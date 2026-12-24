@@ -1,0 +1,110 @@
+package workspace
+
+import "github.com/samber/mo"
+
+// GitRef describes a local branch or remote-tracking ref and its observed tracking state.
+type GitRef struct {
+	// Name is the short ref name used to select the branch.
+	Name string
+	// OID is the object ID at the tip of the ref.
+	OID string
+	// Remote is the owning remote for a remote-tracking ref.
+	Remote mo.Option[string]
+	// Upstream is the configured tracking ref for a local branch.
+	Upstream mo.Option[string]
+	// Behind counts commits present on the upstream but not on the local branch, when known.
+	Behind mo.Option[int]
+}
+
+// OccupancyKind classifies which checkout occupies a branch.
+type OccupancyKind string
+
+// Occupancy kinds distinguish the main checkout from registered and unregistered linked checkouts.
+const (
+	// OccupancyMainCheckout identifies the main checkout.
+	OccupancyMainCheckout OccupancyKind = "main_checkout"
+	// OccupancyRegisteredWorktree identifies a registered linked checkout.
+	OccupancyRegisteredWorktree OccupancyKind = "registered_worktree"
+	// OccupancyExternalWorktree identifies an unregistered linked checkout.
+	OccupancyExternalWorktree OccupancyKind = "external_worktree"
+)
+
+// BranchOccupancy describes a checkout that holds a local branch.
+type BranchOccupancy struct {
+	// Kind classifies the occupying checkout.
+	Kind OccupancyKind
+	// Path is the canonical checkout path.
+	Path string
+	// WorktreeID identifies the checkout in the registry, when registered.
+	WorktreeID mo.Option[string]
+	// Prunable records whether Git considers the checkout stale.
+	Prunable bool
+}
+
+// WorktreeGitStatus is the observed Git state used to evaluate managed worktree removal.
+type WorktreeGitStatus struct {
+	// Branch is the checked-out branch, absent for detached HEAD.
+	Branch mo.Option[string]
+	// HeadOID is the observed HEAD object ID, when present.
+	HeadOID mo.Option[string]
+	// ModifiedCount counts changed tracked files.
+	ModifiedCount int
+	// UntrackedCount counts untracked files.
+	UntrackedCount int
+	// DirtySubmodules records whether a submodule has uncommitted changes.
+	DirtySubmodules bool
+	// IgnoredPresent records the presence of ignored files.
+	IgnoredPresent bool
+	// UnpushedCount counts commits not present on the upstream, when known.
+	UnpushedCount mo.Option[int]
+	// DetachedUnreferencedCommits records detached work that would be left unreferenced.
+	DetachedUnreferencedCommits bool
+	// Locked records whether Git has locked the worktree.
+	Locked bool
+	// Merged records whether the branch is merged into an authoritative distinct target.
+	Merged bool
+}
+
+// CheckoutInfo records the identity and current HEAD of an existing checkout.
+type CheckoutInfo struct {
+	// Root is the canonical checkout root.
+	Root string
+	// GitCommonDir is the canonical shared Git metadata directory, when present.
+	GitCommonDir mo.Option[string]
+	// Branch is the observed local branch, absent for detached HEAD.
+	Branch mo.Option[string]
+	// IsLinked reports whether this is a linked worktree.
+	IsLinked bool
+	// Detached reports whether HEAD points to an object rather than a branch.
+	Detached bool
+	// Bare reports whether the target is a bare Git repository.
+	Bare bool
+	// MissingOnDisk reports whether the requested working directory is absent.
+	MissingOnDisk bool
+}
+
+// BranchAvailability describes whether a local branch can be checked out.
+type BranchAvailability struct {
+	// Exists records whether the local branch ref exists.
+	Exists bool
+	// Occupied records whether any checkout already holds the branch.
+	Occupied bool
+}
+
+// LinkedWorktreeEntry represents one entry from Git's worktree inventory.
+type LinkedWorktreeEntry struct {
+	// Path is the checkout path reported by Git.
+	Path string
+	// Branch is the observed local branch, when present.
+	Branch mo.Option[string]
+	// Detached records whether the checkout has a detached HEAD.
+	Detached bool
+	// Bare records whether this entry is a bare repository.
+	Bare bool
+	// Prunable records whether Git considers the entry stale.
+	Prunable bool
+	// Locked records whether Git has locked this checkout.
+	Locked bool
+	// IsMain identifies the main entry in the worktree inventory.
+	IsMain bool
+}

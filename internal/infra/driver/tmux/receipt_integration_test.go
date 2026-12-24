@@ -273,6 +273,8 @@ func receiptExecution(
 		LogLevel:                 "",
 		LogMaxSizeMiB:            0,
 		LogMaxArchives:           0,
+		WorktreesDir:             "",
+		WorktreeBranchPrefix:     "",
 		StateDir:                 "",
 		Workflows:                nil,
 		ManagedOrchestrators:     nil,

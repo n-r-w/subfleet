@@ -27,6 +27,10 @@ type Service struct {
 	mu sync.Mutex
 	// wake is closed and replaced whenever committed state or faults change.
 	wake chan struct{}
+	// workspaceRev advances when the workspace registry changes.
+	workspaceRev int64
+	// workspaceWake is closed and replaced on workspace invalidation only.
+	workspaceWake chan struct{}
 	// chatFaults tracks active chat durability failures keyed by session ID.
 	chatFaults map[string]chat.State
 	// faults tracks active execution write faults keyed by session ID.
@@ -54,14 +58,32 @@ var (
 // New creates a shared observation source for the daemon.
 func New() *Service {
 	return &Service{
-		mu:         sync.Mutex{},
-		wake:       make(chan struct{}),
-		chatFaults: make(map[string]chat.State),
-		faults:     make(map[string]delegation.View),
-		hints:      make(map[string]execution.AttachHint),
-		history:    make(map[string]map[chan struct{}]struct{}),
-		deleted:    make(map[chan struct{}][]string),
+		mu:            sync.Mutex{},
+		wake:          make(chan struct{}),
+		workspaceRev:  0,
+		workspaceWake: make(chan struct{}),
+		chatFaults:    make(map[string]chat.State),
+		faults:        make(map[string]delegation.View),
+		hints:         make(map[string]execution.AttachHint),
+		history:       make(map[string]map[chan struct{}]struct{}),
+		deleted:       make(map[chan struct{}][]string),
 	}
+}
+
+// WorkspaceState returns the current workspace revision and its next invalidation signal.
+func (s *Service) WorkspaceState() (revision int64, wake <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.workspaceRev, s.workspaceWake
+}
+
+// NotifyWorkspaceChanged invalidates snapshots of the committed workspace registry.
+func (s *Service) NotifyWorkspaceChanged() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.workspaceRev++
+	close(s.workspaceWake)
+	s.workspaceWake = make(chan struct{})
 }
 
 // CallCommitted wakes the managed actor and task readers without retiring a storage fault.

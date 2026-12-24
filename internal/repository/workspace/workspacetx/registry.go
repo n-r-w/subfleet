@@ -1,0 +1,116 @@
+// Package workspacetx shares registry operations across SQLite writer transactions.
+package workspacetx
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
+)
+
+// UpsertProjectParams describes the project established by a managed launch.
+type UpsertProjectParams struct {
+	// Key is the canonical project identity.
+	Key string
+	// Name is the project name.
+	Name string
+	// RootPath is the canonical project root.
+	RootPath string
+	// GitCommonDir is the shared Git metadata directory, or empty for a non-Git project.
+	GitCommonDir string
+	// NowMs is the write time in Unix milliseconds.
+	NowMs int64
+}
+
+// UpsertManagedProjectTx makes a managed launch's project explicitly registered.
+func UpsertManagedProjectTx(ctx context.Context, tx *sql.Tx, params UpsertProjectParams) error {
+	deleting, err := taskroot.CheckProjectDeleting(ctx, tx, params.Key)
+	if err != nil {
+		return fmt.Errorf("check deletion guard for project %q: %w", params.Key, err)
+	}
+	if deleting {
+		return workspace.ErrProjectDeleting
+	}
+
+	const query = `INSERT INTO projects(key, name, root_path, git_common_dir, explicit, created_at_ms, updated_at_ms)
+ VALUES(?1, ?2, ?3, NULLIF(?4, ''), 1, ?5, ?5)
+ ON CONFLICT(key) DO UPDATE SET
+  name = excluded.name,
+  root_path = excluded.root_path,
+  git_common_dir = COALESCE(projects.git_common_dir, excluded.git_common_dir),
+  explicit = 1,
+  updated_at_ms = excluded.updated_at_ms`
+	if _, err = tx.ExecContext(
+		ctx,
+		query,
+		params.Key,
+		params.Name,
+		params.RootPath,
+		params.GitCommonDir,
+		params.NowMs,
+	); err != nil {
+		return fmt.Errorf("upsert managed project %q: %w", params.Key, err)
+	}
+	return nil
+}
+
+// ValidateReadyWorktreeTx loads a worktree eligible for execution in the given project.
+func ValidateReadyWorktreeTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	projectKey, worktreeID string,
+) (workspace.Worktree, error) {
+	const query = `SELECT id, project_key, path, ownership, base_ref, last_known_branch, status,
+  created_branch, created_branch_oid, cleanup_diagnostic, created_at_ms, updated_at_ms, removed_at_ms
+ FROM worktrees WHERE id = ? AND project_key = ?`
+	var tree workspace.Worktree
+	err := tx.QueryRowContext(ctx, query, worktreeID, projectKey).Scan(
+		&tree.ID, &tree.ProjectKey, &tree.Path, &tree.Ownership, &tree.BaseRef, &tree.LastKnownBranch, &tree.Status,
+		&tree.CreatedBranch, &tree.CreatedBranchOID, &tree.CleanupDiagnostic,
+		&tree.CreatedAtMs, &tree.UpdatedAtMs, &tree.RemovedAtMs,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return workspace.Worktree{}, workspace.ErrWorktreeNotFound
+	}
+	if err != nil {
+		return workspace.Worktree{}, fmt.Errorf("read worktree %q: %w", worktreeID, err)
+	}
+	switch tree.Status {
+	case workspace.WorktreeStatusReady:
+		return tree, nil
+	case workspace.WorktreeStatusRemoved:
+		return workspace.Worktree{}, workspace.ErrWorktreeRemoved
+	case workspace.WorktreeStatusCreating:
+		return workspace.Worktree{}, workspace.ErrWorktreeBusy
+	default:
+		return workspace.Worktree{}, fmt.Errorf("unknown status %q for worktree %q", tree.Status, worktreeID)
+	}
+}
+
+// DeleteProjectRegistryTx deletes a project and its worktree registry when no active managed worktree remains.
+func DeleteProjectRegistryTx(ctx context.Context, tx *sql.Tx, projectKey string) (bool, error) {
+	const active = `SELECT COUNT(*) FROM worktrees WHERE project_key = ? AND ownership = ? AND status IN (?, ?)`
+	var count int
+	if err := tx.QueryRowContext(ctx, active, projectKey, workspace.OwnershipManaged,
+		workspace.WorktreeStatusCreating, workspace.WorktreeStatusReady).Scan(&count); err != nil {
+		return false, fmt.Errorf("count active managed worktrees for project %q: %w", projectKey, err)
+	}
+	if count > 0 {
+		return false, workspace.ErrProjectHasManagedWorktrees
+	}
+
+	const deleteWorktrees = `DELETE FROM worktrees WHERE project_key = ?`
+	if _, err := tx.ExecContext(ctx, deleteWorktrees, projectKey); err != nil {
+		return false, fmt.Errorf("delete worktrees for project %q: %w", projectKey, err)
+	}
+	const deleteProject = `DELETE FROM projects WHERE key = ?`
+	result, err := tx.ExecContext(ctx, deleteProject, projectKey)
+	if err != nil {
+		return false, fmt.Errorf("delete project %q: %w", projectKey, err)
+	}
+	rows, err := result.RowsAffected()
+	return rows > 0, err
+}

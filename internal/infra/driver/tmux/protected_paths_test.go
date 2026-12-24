@@ -45,6 +45,8 @@ func TestProtectedPaths(t *testing.T) {
 		LogLevel:                 "",
 		LogMaxSizeMiB:            0,
 		LogMaxArchives:           0,
+		WorktreesDir:             "",
+		WorktreeBranchPrefix:     "",
 		ManagedOrchestrators:     nil,
 		ManagedAgents:            nil,
 		OrchestratorInstructions: "",

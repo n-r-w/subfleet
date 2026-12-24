@@ -252,14 +252,16 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 
 	// Act and Assert empty-table Materialize error and unregistered Launch/ValidateSaved errors.
 	_, matErr := svc.Materialize(t.Context(), config.Config{
-		Port:           0,
-		Web:            config.WebConfig{},
-		MaxDepth:       0,
-		IdleTTLSeconds: 0,
-		LogLevel:       "",
-		LogMaxSizeMiB:  0,
-		LogMaxArchives: 0,
-		StateDir:       "",
+		Port:                 0,
+		Web:                  config.WebConfig{},
+		MaxDepth:             0,
+		IdleTTLSeconds:       0,
+		LogLevel:             "",
+		LogMaxSizeMiB:        0,
+		LogMaxArchives:       0,
+		WorktreesDir:         "",
+		WorktreeBranchPrefix: "",
+		StateDir:             "",
 
 		Backends: map[string]config.Backend{
 			"empty": {

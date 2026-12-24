@@ -1,0 +1,59 @@
+package workspace
+
+import "errors"
+
+// Workspace errors classify project, checkout, and provisioning outcomes.
+var (
+	// ErrProjectNotFound indicates that project not found.
+	ErrProjectNotFound = errors.New("project not found")
+	// ErrProjectAlreadyExists indicates that project already exists.
+	ErrProjectAlreadyExists = errors.New("project already exists")
+	// ErrProjectHasManagedWorktrees indicates that project still has managed worktrees.
+	ErrProjectHasManagedWorktrees = errors.New("project still has managed worktrees")
+	// ErrProjectDeleting indicates that project deletion is in progress.
+	ErrProjectDeleting = errors.New("project deletion is in progress")
+	// ErrBareRepositoryUnsupported indicates that bare repositories are unsupported.
+	ErrBareRepositoryUnsupported = errors.New("bare repositories are unsupported")
+	// ErrNotGitProject indicates that project is not a Git repository.
+	ErrNotGitProject = errors.New("project is not a Git repository")
+	// ErrWorktreeNotFound indicates that worktree not found.
+	ErrWorktreeNotFound = errors.New("worktree not found")
+	// ErrWorktreeNotManaged indicates that worktree is not managed.
+	ErrWorktreeNotManaged = errors.New("worktree is not managed")
+	// ErrWorktreeNotExternal indicates that worktree is not external.
+	ErrWorktreeNotExternal = errors.New("worktree is not external")
+	// ErrWorktreeBusy indicates that worktree has an operation in progress.
+	ErrWorktreeBusy = errors.New("worktree has an operation in progress")
+	// ErrWorktreeLocked indicates that worktree is locked by Git.
+	ErrWorktreeLocked = errors.New("worktree is locked by Git")
+	// ErrWorktreeActiveWork indicates that worktree has active work.
+	ErrWorktreeActiveWork = errors.New("worktree has active work")
+	// ErrWorktreeDirty indicates that worktree has uncommitted changes.
+	ErrWorktreeDirty = errors.New("worktree has uncommitted changes")
+	// ErrWorktreeContainsNestedCheckout indicates that worktree contains a nested checkout.
+	ErrWorktreeContainsNestedCheckout = errors.New("worktree contains a nested checkout")
+	// ErrWorktreeStatusRestricted indicates that worktree status prevents removal.
+	ErrWorktreeStatusRestricted = errors.New("worktree status prevents removal")
+	// ErrWorktreeBranchChanged indicates that worktree branch or head changed.
+	ErrWorktreeBranchChanged = errors.New("worktree branch or head changed")
+	// ErrWorktreeBranchUnmerged indicates that worktree branch is not merged.
+	ErrWorktreeBranchUnmerged = errors.New("worktree branch is not merged")
+	// ErrWorktreeBranchProtected indicates that worktree branch is protected.
+	ErrWorktreeBranchProtected = errors.New("worktree branch is protected")
+	// ErrWorktreeOutsideStorageRoot indicates that worktree is outside the configured storage root.
+	ErrWorktreeOutsideStorageRoot = errors.New("worktree is outside the configured storage root")
+	// ErrWorktreeRemoved indicates that worktree was removed.
+	ErrWorktreeRemoved = errors.New("worktree was removed")
+	// ErrBranchAlreadyCheckedOut indicates that branch is already checked out.
+	ErrBranchAlreadyCheckedOut = errors.New("branch is already checked out")
+	// ErrBranchAlreadyExists indicates that branch already exists.
+	ErrBranchAlreadyExists = errors.New("branch already exists")
+	// ErrLocalBranchExists indicates that a local branch of the same name already exists.
+	ErrLocalBranchExists = errors.New("a local branch of the same name already exists")
+	// ErrImportNotEligible indicates that checkout is not eligible for import.
+	ErrImportNotEligible = errors.New("checkout is not eligible for import")
+	// ErrOperationNotFound indicates that worktree operation not found.
+	ErrOperationNotFound = errors.New("worktree operation not found")
+	// ErrDaemonShuttingDown indicates that daemon is shutting down.
+	ErrDaemonShuttingDown = errors.New("daemon is shutting down")
+)

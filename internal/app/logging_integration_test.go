@@ -25,14 +25,16 @@ func TestForegroundDiagnostics(t *testing.T) {
 	var foreground bytes.Buffer
 	stateDir := t.TempDir()
 	level, closeLogging, err := ConfigureLogging(config.Config{
-		Port:           0,
-		Web:            config.WebConfig{},
-		MaxDepth:       0,
-		IdleTTLSeconds: 0,
-		LogLevel:       "info",
-		LogMaxSizeMiB:  10,
-		LogMaxArchives: 1,
-		StateDir:       stateDir,
+		Port:                 0,
+		Web:                  config.WebConfig{},
+		MaxDepth:             0,
+		IdleTTLSeconds:       0,
+		LogLevel:             "info",
+		LogMaxSizeMiB:        10,
+		LogMaxArchives:       1,
+		WorktreesDir:         "",
+		WorktreeBranchPrefix: "",
+		StateDir:             stateDir,
 
 		Backends:                 nil,
 		Agents:                   nil,

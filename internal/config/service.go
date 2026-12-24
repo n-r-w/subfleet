@@ -137,6 +137,10 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	if err != nil {
 		return policy.Config{}, fmt.Errorf("resolve server.state_dir: %w", err)
 	}
+	worktreesDir, worktreeBranchPrefix, err := decodeWorktreeSettings(fields.New(base, d.Server.Extra), stateDir)
+	if err != nil {
+		return policy.Config{}, err
+	}
 	driverSettings := make(map[driver.Kind][]byte, len(adapters.server))
 	for kind, decoder := range adapters.server {
 		settings, decodeErr := decoder.DecodeServer(fields.New(base, d.Server.Extra))
@@ -165,6 +169,8 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 		Port:                     port,
 		Web:                      webCfg,
 		StateDir:                 stateDir,
+		WorktreesDir:             worktreesDir,
+		WorktreeBranchPrefix:     worktreeBranchPrefix,
 		Backends:                 backends,
 		Agents:                   catalog.workflows.Agents,
 		Orchestrator:             catalog.workflows.Orchestrator,

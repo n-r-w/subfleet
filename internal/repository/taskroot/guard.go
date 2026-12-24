@@ -3,12 +3,57 @@ package taskroot
 import (
 	"context"
 	"database/sql"
+	"path/filepath"
+
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // InitGuardSQL creates the process-local lifecycle exclusion set on the single writer connection.
 const InitGuardSQL = `CREATE TEMP TABLE task_lifecycle_guards (id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID`
+
+// InitWorktreeGuardSQL creates process-local worktree removal exclusions.
+const InitWorktreeGuardSQL = `CREATE TEMP TABLE IF NOT EXISTS worktree_removal_guards (
+ worktree_id TEXT PRIMARY KEY NOT NULL, path TEXT NOT NULL
+)`
+
+// InitProjectDeletionGuardSQL creates process-local project deletion exclusions.
+const InitProjectDeletionGuardSQL = `CREATE TEMP TABLE IF NOT EXISTS project_deletion_guards (
+ project_key TEXT PRIMARY KEY NOT NULL
+)`
+
+// CheckCheckoutGuarded reports whether removal or provisioning excludes a checkout.
+func CheckCheckoutGuarded(
+	ctx context.Context,
+	tx *sql.Tx,
+	physicalCWD string,
+	worktreeID mo.Option[string],
+) (bool, error) {
+	// Match a literal prefix including the separator, not a LIKE pattern.
+	const query = `WITH guarded(id, path) AS (
+  SELECT worktree_id, path FROM worktree_removal_guards
+  UNION ALL
+  SELECT id, path FROM worktrees WHERE status = ?1
+ )
+ SELECT EXISTS (
+  SELECT 1 FROM guarded WHERE id = ?2 OR path = ?3
+  OR instr(?3, rtrim(path, ?4) || ?4) = 1
+ )`
+	var guarded bool
+	err := tx.QueryRowContext(ctx, query, workspace.WorktreeStatusCreating, worktreeID, physicalCWD,
+		string(filepath.Separator)).Scan(&guarded)
+	return guarded, err
+}
+
+// CheckProjectDeleting reports whether project deletion excludes a registry write.
+func CheckProjectDeleting(ctx context.Context, tx *sql.Tx, projectKey string) (bool, error) {
+	const query = `SELECT EXISTS(SELECT 1 FROM project_deletion_guards WHERE project_key = ?)`
+	var deleting bool
+	err := tx.QueryRowContext(ctx, query, projectKey).Scan(&deleting)
+	return deleting, err
+}
 
 // CheckGuard rejects concurrent lifecycle and command admissions within the writer transaction.
 func CheckGuard(ctx context.Context, tx *sql.Tx, id string) error {

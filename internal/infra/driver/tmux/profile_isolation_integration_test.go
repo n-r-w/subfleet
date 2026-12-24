@@ -74,14 +74,16 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 	require.NoError(t, err)
 
 	cfg := policy.Config{
-		Port:           0,
-		Web:            policy.WebConfig{},
-		MaxDepth:       0,
-		IdleTTLSeconds: 0,
-		LogLevel:       "",
-		LogMaxSizeMiB:  0,
-		LogMaxArchives: 0,
-		StateDir:       "",
+		Port:                 0,
+		Web:                  policy.WebConfig{},
+		MaxDepth:             0,
+		IdleTTLSeconds:       0,
+		LogLevel:             "",
+		LogMaxSizeMiB:        0,
+		LogMaxArchives:       0,
+		StateDir:             "",
+		WorktreesDir:         "",
+		WorktreeBranchPrefix: "",
 		Backends: map[string]policy.Backend{
 			"b": {
 				Driver:    driver.TmuxSession,
@@ -302,14 +304,16 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 
 	// Act: Materialize and retainNative skip profiles without ManagedDefinitionProfile.
 	cfg := policy.Config{
-		Port:           0,
-		Web:            policy.WebConfig{},
-		MaxDepth:       0,
-		IdleTTLSeconds: 0,
-		LogLevel:       "",
-		LogMaxSizeMiB:  0,
-		LogMaxArchives: 0,
-		StateDir:       "",
+		Port:                 0,
+		Web:                  policy.WebConfig{},
+		MaxDepth:             0,
+		IdleTTLSeconds:       0,
+		LogLevel:             "",
+		LogMaxSizeMiB:        0,
+		LogMaxArchives:       0,
+		StateDir:             "",
+		WorktreesDir:         "",
+		WorktreeBranchPrefix: "",
 		Backends: map[string]policy.Backend{
 			"b": {
 				Driver:    driver.TmuxSession,

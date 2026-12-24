@@ -70,6 +70,9 @@ func (s *Service) Publish(cfg config.Config) {
 // Config returns the active snapshot. Callers must not mutate its maps or slices.
 func (s *Service) Config() config.Config { return *s.active.Load().cfg }
 
+// WorktreeBranchPrefix returns the active prefix for generated worktree branches.
+func (s *Service) WorktreeBranchPrefix() string { return s.active.Load().cfg.WorktreeBranchPrefix }
+
 // WorkflowCatalog selects a consistent generation for discovery, activation or continuation.
 func (s *Service) WorkflowCatalog() config.WorkflowCatalog {
 	return s.active.Load().cfg.Catalog()

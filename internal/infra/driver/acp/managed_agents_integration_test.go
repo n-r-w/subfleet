@@ -43,14 +43,16 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 	}, "test")
 
 	cfg := policy.Config{
-		Port:           0,
-		Web:            policy.WebConfig{},
-		MaxDepth:       0,
-		IdleTTLSeconds: 0,
-		LogLevel:       "",
-		LogMaxSizeMiB:  0,
-		LogMaxArchives: 0,
-		StateDir:       "",
+		Port:                 0,
+		Web:                  policy.WebConfig{},
+		MaxDepth:             0,
+		IdleTTLSeconds:       0,
+		LogLevel:             "",
+		LogMaxSizeMiB:        0,
+		LogMaxArchives:       0,
+		StateDir:             "",
+		WorktreesDir:         "",
+		WorktreeBranchPrefix: "",
 
 		Backends: map[string]policy.Backend{
 			"acp_b": {
@@ -114,14 +116,16 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		Launch:     "",
 	}}
 	emptyCfg := policy.Config{
-		Port:           0,
-		Web:            policy.WebConfig{},
-		MaxDepth:       0,
-		IdleTTLSeconds: 0,
-		LogLevel:       "",
-		LogMaxSizeMiB:  0,
-		LogMaxArchives: 0,
-		StateDir:       "",
+		Port:                 0,
+		Web:                  policy.WebConfig{},
+		MaxDepth:             0,
+		IdleTTLSeconds:       0,
+		LogLevel:             "",
+		LogMaxSizeMiB:        0,
+		LogMaxArchives:       0,
+		StateDir:             "",
+		WorktreesDir:         "",
+		WorktreeBranchPrefix: "",
 
 		Backends:                 cfg.Backends,
 		Agents:                   map[string]policy.Agent{},

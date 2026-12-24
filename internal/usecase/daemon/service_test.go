@@ -60,12 +60,14 @@ func startupConfig() config.Config {
 			Host: config.Loopback,
 			Port: mo.Some(7338),
 		},
-		StateDir:       "startup-state",
-		LogMaxSizeMiB:  10,
-		LogMaxArchives: 3,
-		LogLevel:       "warn",
-		MaxDepth:       3,
-		IdleTTLSeconds: 100,
+		StateDir:             "startup-state",
+		WorktreesDir:         "startup-worktrees",
+		WorktreeBranchPrefix: "wt/",
+		LogMaxSizeMiB:        10,
+		LogMaxArchives:       3,
+		LogLevel:             "warn",
+		MaxDepth:             3,
+		IdleTTLSeconds:       100,
 
 		Backends:                 nil,
 		Agents:                   nil,
@@ -119,8 +121,10 @@ func TestReloadPublishesBeforeSweep(t *testing.T) {
 	}
 	candidate.LogMaxSizeMiB, candidate.LogMaxArchives = 1, 1
 	candidate.LogLevel, candidate.MaxDepth = "info", 1
+	candidate.WorktreesDir, candidate.WorktreeBranchPrefix = "different-worktrees", "reload/"
 	fixed := initial
 	fixed.LogLevel, fixed.MaxDepth = candidate.LogLevel, candidate.MaxDepth
+	fixed.WorktreeBranchPrefix = candidate.WorktreeBranchPrefix
 	definitions := map[string]string{"role": "active definition"}
 	prepared := fixed
 	prepared.ManagedAgents = definitions

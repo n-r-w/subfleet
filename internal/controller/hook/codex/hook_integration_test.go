@@ -167,6 +167,8 @@ func newHookHarness(t *testing.T) *hookHarness {
 		LogLevel:             "",
 		LogMaxSizeMiB:        0,
 		LogMaxArchives:       0,
+		WorktreesDir:         "",
+		WorktreeBranchPrefix: "",
 		ManagedOrchestrators: nil,
 		ManagedAgents:        nil,
 		Orchestrator: config.Permissions{

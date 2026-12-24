@@ -50,6 +50,8 @@ type startupSettings struct {
 	web config.WebConfig
 	// stateDir stores the immutable daemon state directory path.
 	stateDir string
+	// worktreesDir stores the immutable managed worktree storage root.
+	worktreesDir string
 }
 
 // New prepares the initial configuration before the caller starts serving requests.
@@ -71,11 +73,12 @@ func New(
 		level:        level,
 		toolsChanged: toolsChanged,
 		fixed: startupSettings{
-			port:        initial.Port,
-			web:         initial.Web,
-			logSize:     initial.LogMaxSizeMiB,
-			logArchives: initial.LogMaxArchives,
-			stateDir:    initial.StateDir,
+			port:         initial.Port,
+			web:          initial.Web,
+			logSize:      initial.LogMaxSizeMiB,
+			logArchives:  initial.LogMaxArchives,
+			stateDir:     initial.StateDir,
+			worktreesDir: initial.WorktreesDir,
 		},
 		serial:  sync.Mutex{},
 		admit:   sync.Mutex{},
@@ -114,6 +117,7 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 	}
 	cfg.Port, cfg.Web, cfg.StateDir = s.fixed.port, s.fixed.web, s.fixed.stateDir
 	cfg.LogMaxSizeMiB, cfg.LogMaxArchives = s.fixed.logSize, s.fixed.logArchives
+	cfg.WorktreesDir = s.fixed.worktreesDir
 	if applyErr := s.apply(ctx, &cfg); applyErr != nil {
 		slog.ErrorContext(ctx, reloadFailed, "error", applyErr)
 		return nil, applyErr

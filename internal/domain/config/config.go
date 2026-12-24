@@ -96,6 +96,10 @@ type Config struct {
 	LogMaxArchives int
 	// StateDir is the resolved directory holding daemon state and database files.
 	StateDir string
+	// WorktreesDir is the startup-bound storage root for managed worktrees.
+	WorktreesDir string
+	// WorktreeBranchPrefix is the active prefix for generated worktree branches.
+	WorktreeBranchPrefix string
 
 	// Orchestrator holds grants applied to the external orchestrator caller.
 	Orchestrator Permissions
