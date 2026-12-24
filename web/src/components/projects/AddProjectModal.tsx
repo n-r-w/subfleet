@@ -1,16 +1,17 @@
 import { ArrowRightOutlined, ArrowUpOutlined } from '@ant-design/icons';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Button, Input } from 'antd';
+import { Button } from 'antd';
 import { useState } from 'react';
-import {
-  addProject,
-  inspectProjectPath,
-  listDirectories,
-  WorkspaceApiError,
-} from '../../api/client';
+import { addProject, inspectProjectPath, WorkspaceApiError } from '../../api/client';
 import type { Project } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { abbreviateHomePath } from '../../utils/format';
+import {
+  DirectoryPathInput,
+  EmptyFolders,
+  FolderFilter,
+  useDirectoryBrowser,
+} from '../ui/DirectoryBrowser';
 import { EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
 import { ProjectDialog } from './ProjectDialog';
@@ -36,15 +37,9 @@ export default function AddProjectModal({
   /** Dismisses the dialog. */
   onClose: () => void;
 }) {
-  const [folder, setFolder] = useState<string>();
-  const [hidden, setHidden] = useState(false);
+  const browser = useDirectoryBrowser(undefined, true);
+  const { listing } = browser;
   const [selected, setSelected] = useState<FolderSelection>();
-  const listing = useQuery({
-    queryKey: ['directories', folder, hidden, 'projects'],
-    queryFn: ({ signal }) => listDirectories(folder, hidden, signal, true),
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
   const inspected = useQuery({
     queryKey: ['directories', 'project-inspection', selected?.path],
     queryFn: ({ signal }) => inspectProjectPath(selected?.path ?? '', signal),
@@ -58,7 +53,6 @@ export default function AddProjectModal({
     directory?.entries.some((entry) => entry.path === selected?.path && entry.already_added) ||
     (create.error instanceof WorkspaceApiError && create.error.code === 'project_already_exists');
   const busy = useDelayedValue(listing.isPending ? 'Loading folders…' : undefined);
-  const currentPath = directory?.path ?? folder ?? '';
   const error = create.error ?? inspected.error ?? listing.error;
 
   function select(selection?: FolderSelection) {
@@ -66,7 +60,7 @@ export default function AddProjectModal({
     create.reset();
   }
   function browse(path?: string) {
-    setFolder(path);
+    browser.browse(path);
     select();
   }
 
@@ -85,7 +79,12 @@ export default function AddProjectModal({
             type="primary"
             size="small"
             loading={create.isPending}
-            disabled={!selected || !!duplicate || (selected.inspect && !inspected.isSuccess)}
+            disabled={
+              browser.typed !== undefined ||
+              !selected ||
+              !!duplicate ||
+              (selected.inspect && !inspected.isSuccess)
+            }
             onClick={() => {
               if (selected) create.mutate(selected.path);
             }}
@@ -103,26 +102,21 @@ export default function AddProjectModal({
             disabled={!directory?.parent_path || create.isPending}
             onClick={() => browse(directory?.parent_path)}
           />
-          <Input
-            size="small"
-            aria-label="Directory path"
-            readOnly
-            value={abbreviateHomePath(currentPath, directory?.home_path)}
-            title={currentPath}
-          />
+          <DirectoryPathInput browser={browser} disabled={create.isPending} onBrowse={browse} />
           <label>
             <input
               type="checkbox"
-              checked={hidden}
+              checked={browser.hidden}
               disabled={create.isPending}
-              onChange={(event) => setHidden(event.target.checked)}
+              onChange={(event) => browser.setHidden(event.target.checked)}
             />{' '}
             Hidden
           </label>
         </div>
+        <FolderFilter browser={browser} />
         <section className="sf-project-list" aria-label="Host folders">
           {busy && <small role="status">{busy}</small>}
-          {directory?.entries.map((entry) => (
+          {browser.matches.visible.map((entry) => (
             <div className="sf-project-browser-row" key={entry.path}>
               <button
                 type="button"
@@ -145,7 +139,7 @@ export default function AddProjectModal({
               />
             </div>
           ))}
-          {directory && !directory.entries.length && <small>No subfolders</small>}
+          <EmptyFolders browser={browser} />
         </section>
         <div className="sf-project-browser-hint">
           <small className="sf-project-ellipsis" title={selected?.path}>
@@ -157,7 +151,7 @@ export default function AddProjectModal({
             <Button
               size="small"
               type="text"
-              disabled={create.isPending}
+              disabled={create.isPending || browser.typed !== undefined}
               onClick={() => select({ path: directory.path, inspect: true })}
             >
               Select current folder

@@ -1,11 +1,16 @@
 import { ArrowLeftOutlined, ArrowRightOutlined, ArrowUpOutlined } from '@ant-design/icons';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { Button, Input } from 'antd';
-import { useState } from 'react';
-import { inspectProjectPath, listDirectories } from '../../api/client';
+import { useMutation } from '@tanstack/react-query';
+import { Button } from 'antd';
+import { inspectProjectPath } from '../../api/client';
 import type { ProjectInspection } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { abbreviateHomePath } from '../../utils/format';
+import {
+  DirectoryPathInput,
+  EmptyFolders,
+  FolderFilter,
+  useDirectoryBrowser,
+} from '../ui/DirectoryBrowser';
 import { EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
 
@@ -13,13 +18,11 @@ import { IconButton } from '../ui/ViewHeader';
 const projectBack = 'Back to project';
 const browseUp = 'Up one folder';
 const browseFolder = (name: string) => `Browse ${name}`;
-const directoryPath = 'Directory path';
 const hiddenFolders = 'Show hidden';
 const hostFolders = 'Host folders';
 const selectFolder = 'Select current folder';
 const recentFolders = 'Recent folders';
 const loadingFolders = 'Loading folders…';
-const emptyFolders = 'No subfolders';
 
 /** A bounded directory browser that inspects the chosen path without registering it. */
 export function LaunchBrowser({
@@ -40,18 +43,11 @@ export function LaunchBrowser({
   /** Returns to the current project without changing it. */
   onBack: () => void;
 }) {
-  const [folder, setFolder] = useState(initialPath);
-  const [hidden, setHidden] = useState(false);
-  const [typed, setTyped] = useState<string>();
-  const listing = useQuery({
-    queryKey: ['directories', folder, hidden],
-    queryFn: ({ signal }) => listDirectories(folder, hidden, signal),
-    retry: false,
-  });
+  const browser = useDirectoryBrowser(initialPath);
+  const { listing, path } = browser;
   const inspected = useMutation({ mutationFn: (path: string) => inspectProjectPath(path) });
   const directory = listing.data;
   const home = directory?.home_path || homePath;
-  const path = directory?.path ?? folder ?? '';
   const busy = useDelayedValue(listing.isPending ? loadingFolders : undefined);
   const error = inspected.error ?? listing.error;
 
@@ -62,8 +58,7 @@ export function LaunchBrowser({
 
   function browse(next?: string) {
     inspected.reset();
-    setTyped(undefined);
-    setFolder(next);
+    browser.browse(next);
   }
 
   return (
@@ -76,31 +71,17 @@ export function LaunchBrowser({
           disabled={!directory?.parent_path}
           onClick={() => browse(directory?.parent_path)}
         />
-        <Input
-          size="small"
-          aria-label={directoryPath}
-          title={path}
-          value={typed ?? abbreviateHomePath(path, home)}
-          onChange={(event) => setTyped(event.target.value)}
-          onPressEnter={() => {
-            const value = typed?.trim();
-            if (value)
-              browse(
-                home && (value === '~' || value.startsWith('~/'))
-                  ? `${home.replace(/\/$/, '')}${value.slice(1)}` || '/'
-                  : value,
-              );
-          }}
-        />
+        <DirectoryPathInput browser={browser} homePath={homePath} onBrowse={browse} />
         <label>
           <input
             type="checkbox"
-            checked={hidden}
-            onChange={(event) => setHidden(event.target.checked)}
+            checked={browser.hidden}
+            onChange={(event) => browser.setHidden(event.target.checked)}
           />{' '}
           {hiddenFolders}
         </label>
       </div>
+      <FolderFilter browser={browser} />
       <section className="sf-project-list" aria-label={hostFolders}>
         {busy && <small role="status">{busy}</small>}
         {!!recent.length && <div className="sf-picker-group">{recentFolders}</div>}
@@ -118,7 +99,7 @@ export function LaunchBrowser({
             </button>
           </div>
         ))}
-        {directory?.entries.map((entry) => (
+        {browser.matches.visible.map((entry) => (
           <div className="sf-project-browser-row" key={entry.path}>
             <button
               type="button"
@@ -137,7 +118,7 @@ export function LaunchBrowser({
             />
           </div>
         ))}
-        {directory && !directory.entries.length && !recent.length && <small>{emptyFolders}</small>}
+        {(!recent.length || browser.filter.trim()) && <EmptyFolders browser={browser} />}
       </section>
       <div className="sf-project-browser-hint">
         {error && (
@@ -148,7 +129,7 @@ export function LaunchBrowser({
         <Button
           type="text"
           size="small"
-          disabled={!directory || inspected.isPending || typed !== undefined}
+          disabled={!directory || inspected.isPending || browser.typed !== undefined}
           onClick={() => select(path)}
         >
           {selectFolder}

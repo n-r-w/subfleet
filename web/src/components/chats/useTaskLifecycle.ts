@@ -50,6 +50,16 @@ type LifecycleConfirmation =
     }
   | { kind: 'empty'; count: number };
 
+/** An empty-project confirmation cannot authorize permanent deletion of chat history. */
+export function requiresEmptyProject(action: LifecycleConfirmation) {
+  return (
+    action.kind === 'deleteProject' &&
+    action.scope === 'all' &&
+    action.summary.active_count === 0 &&
+    action.summary.archived_count === 0
+  );
+}
+
 // The shell's lifecycle controls, shared by menus that can unmount on refresh.
 export type TaskLifecycle = ReturnType<typeof useTaskLifecycle>;
 
@@ -341,7 +351,12 @@ export function useTaskLifecycle({
           const result = await (action.kind === 'deleteTask'
             ? deleteTask(action.task.id, stopActive)
             : action.kind === 'deleteProject'
-              ? deleteProject(action.summary.project.key, action.scope, stopActive)
+              ? deleteProject(
+                  action.summary.project.key,
+                  action.scope,
+                  stopActive,
+                  requiresEmptyProject(action),
+                )
               : emptyArchive());
           if (action.kind === 'deleteProject' && result.project_deleted)
             latest.current.reconcileProjectDeleted(
@@ -355,6 +370,20 @@ export function useTaskLifecycle({
       }
       setConfirmation(undefined);
     } catch (error) {
+      if (
+        action.kind === 'deleteProject' &&
+        error instanceof WorkspaceApiError &&
+        error.code === 'project_membership_changed' &&
+        requiresEmptyProject(action)
+      ) {
+        try {
+          const summary = await client.fetchQuery(projectSummaryQuery(action.summary.project.key));
+          setConfirmation({ ...action, summary, counts: summary });
+        } catch (summaryError) {
+          reportMutationFailure(summaryError);
+        }
+        return;
+      }
       if (
         action.kind === 'deleteProject' &&
         error instanceof WorkspaceApiError &&

@@ -18,6 +18,14 @@ it('registers a selected folder and leaves the dialog open on a concurrent dupli
       return Response.json(added, { status: 201 });
     }
     expect(String(input)).toContain('check_projects=true');
+    if (new URL(String(input), location.origin).searchParams.get('path') !== '/dev')
+      return Response.json({
+        path: '/huge',
+        entries: Array.from({ length: 250 }, (_, i) => ({
+          name: `Folder ${i}`,
+          path: `/huge/${i}`,
+        })),
+      });
     return Response.json({
       path: '/dev',
       home_path: '/dev',
@@ -38,6 +46,19 @@ it('registers a selected folder and leaves the dialog open on a concurrent dupli
         </ConfigProvider>
       </QueryClientProvider>,
     );
+    // Act by filtering beyond the visible window and navigating by absolute path.
+    await screen.findByRole('button', { name: 'Browse Folder 0' });
+    expect(screen.getAllByRole('button', { name: /^Browse Folder / })).toHaveLength(200);
+    expect(screen.getByText('Showing 200 of 250 folders')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter folders' }), {
+      target: { value: '249' },
+    });
+    expect(screen.getByRole('button', { name: 'Browse Folder 249' })).toBeInTheDocument();
+    const path = screen.getByRole('textbox', { name: 'Directory path' });
+    expect(path).not.toHaveAttribute('readonly');
+    fireEvent.change(path, { target: { value: '/dev' } });
+    fireEvent.keyDown(path, { key: 'Enter', code: 'Enter', keyCode: 13 });
+
     // Assert a duplicate cannot be selected, and Git status is visible before choosing.
     const existing = await screen.findByRole('button', { name: /^Existing/ });
     expect(existing).toBeDisabled();

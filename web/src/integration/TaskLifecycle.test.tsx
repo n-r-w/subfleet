@@ -244,72 +244,104 @@ it('undoes only the project batch and shows a whole-project delete breakdown', a
   await waitFor(() => expect(items.size).toBe(0));
 });
 
-// Empty registered projects can disappear without a task-deletion event.
-it('blocks project removal while managed worktrees remain and accepts an empty deletion batch', async () => {
-  // Arrange a registered project with no chats and one managed checkout.
-  let registered = true;
-  let managedWorktrees = 1;
-  fleet([], {
-    intercept: (path) => {
-      if (path.startsWith('tasks?'))
-        return Response.json({
-          tasks: [],
-          groups: registered ? [{ key: project, count: 0 }] : [],
-          projects: registered ? [{ ...alpha.project, registered: true }] : [],
-          total: 0,
-          matching: 0,
-          archived_count: 0,
-          has_more: false,
-        });
-      if (path.endsWith('/summary'))
-        return Response.json({
-          project: { ...alpha.project, registered: true },
-          active_count: 0,
-          archived_count: 0,
-          managed_worktrees_count: managedWorktrees,
-          running_chats: 0,
-          active_subagents: 0,
-          external_active_sessions: 0,
-          external_worktrees_count: 0,
-          registered: true,
-        });
-      if (path.startsWith(`projects/${project}?`)) {
-        registered = false;
-        return Response.json({ deleted_ids: [], project_deleted: true });
-      }
-    },
-  });
-  browse();
-  // Act by opening project actions.
-  const trigger = await screen.findByRole('button', { name: 'Actions for alpha-repo' });
-  fireEvent.click(trigger);
-  // Assert the menu blocks removal and points to worktree settings.
-  expect(await screen.findByRole('menuitem', { name: /Remove project/ })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  );
-  await waitFor(() => expect(screen.getByText(/Remove 1 managed worktree/)).toBeVisible());
-
-  // Act after the worktree is removed in another tab, then confirm registry-only deletion.
-  managedWorktrees = 0;
-  act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', { rev: 2 }));
-  await waitFor(() =>
-    expect(screen.getByRole('menuitem', { name: 'Remove project' })).not.toHaveAttribute(
+// Empty projects can disappear without a task-deletion event, but new history needs separate consent.
+it.each([false, true])(
+  'guards empty-project removal (membership changes: %s)',
+  async (membershipChanges) => {
+    // Arrange a registered project with no chats and one managed checkout.
+    let registered = true;
+    let managedWorktrees = 1;
+    let active = 0;
+    let checkRace = membershipChanges;
+    const deletions: URLSearchParams[] = [];
+    fleet([], {
+      intercept: (path) => {
+        if (path.startsWith('tasks?'))
+          return Response.json({
+            tasks: [],
+            groups: registered ? [{ key: project, count: 0 }] : [],
+            projects: registered ? [{ ...alpha.project, registered: true }] : [],
+            total: 0,
+            matching: 0,
+            archived_count: 0,
+            has_more: false,
+          });
+        if (path.endsWith('/summary'))
+          return Response.json({
+            project: { ...alpha.project, registered: true },
+            active_count: active,
+            archived_count: 0,
+            managed_worktrees_count: managedWorktrees,
+            running_chats: 0,
+            active_subagents: 0,
+            external_active_sessions: 0,
+            external_worktrees_count: 0,
+            registered: true,
+          });
+        if (path.startsWith(`projects/${project}?`)) {
+          const query = new URLSearchParams(path.split('?')[1]);
+          deletions.push(query);
+          if (checkRace) {
+            checkRace = false;
+            active = 2;
+            return Response.json(
+              { error: 'Project membership changed', code: 'project_membership_changed' },
+              { status: 409 },
+            );
+          }
+          registered = false;
+          return Response.json({
+            deleted_ids: active ? [alpha.id, beta.id] : [],
+            project_deleted: true,
+          });
+        }
+      },
+    });
+    browse();
+    // Act by opening project actions.
+    const trigger = await screen.findByRole('button', { name: 'Actions for alpha-repo' });
+    fireEvent.click(trigger);
+    // Assert the menu blocks removal and points to worktree settings.
+    expect(await screen.findByRole('menuitem', { name: /Remove project/ })).toHaveAttribute(
       'aria-disabled',
       'true',
-    ),
-  );
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove project' }));
-  const dialog = await screen.findByRole('dialog');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Remove project' }));
+    );
+    await waitFor(() => expect(screen.getByText(/Remove 1 managed worktree/)).toBeVisible());
 
-  // Assert success refreshes the project section even though no task IDs were deleted.
-  await waitFor(() =>
-    expect(
-      screen.queryByRole('button', { name: 'Actions for alpha-repo' }),
-    ).not.toBeInTheDocument(),
-  );
-});
+    // Act after the worktree is removed in another tab, then confirm registry-only deletion.
+    managedWorktrees = 0;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', { rev: 2 }));
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Remove project' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
+    );
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove project' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove project' }));
+
+    // Assert the original consent always reaches the daemon with the empty-project guard.
+    await waitFor(() => expect(deletions[0]?.get('require_empty')).toBe('true'));
+    if (membershipChanges) {
+      const permanent = await within(dialog).findByRole('button', {
+        name: 'Delete project permanently',
+      });
+      expect(dialog).toHaveTextContent('2 total items (2 active, 0 archived).');
+      expect(deletions).toHaveLength(1);
+      // Act by reviewing the new membership and explicitly confirming permanent deletion.
+      fireEvent.click(permanent);
+      await waitFor(() => expect(deletions).toHaveLength(2));
+      expect(deletions[1]?.has('require_empty')).toBe(false);
+    }
+    // Assert project removal refreshes its section, including when no task IDs were deleted.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Actions for alpha-repo' }),
+      ).not.toBeInTheDocument(),
+    );
+  },
+);
 
 // An idle row deletion must be explicitly confirmed, even for an open task.
 it('anchors idle delete at the row and redirects after confirmation', async () => {

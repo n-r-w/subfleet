@@ -1,4 +1,4 @@
-import { LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Spin } from 'antd';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
@@ -218,18 +218,29 @@ export function ChangeList({
     files.push(file);
     dirs.set(dir, files);
   }
+  const heading = `${activeBranch || (data ? detachedBranchLabel : changesLabel)}${data?.unborn ? ' · No commits yet' : ''}`;
+  const backLabel = returnCheckoutLabel(rootCheckoutLabel(rootBranch, rootPath));
   return (
     <div className="sf-scroll sf-changes">
-      <div className="sf-row">
-        <strong>
-          {activeBranch || (data ? detachedBranchLabel : changesLabel)}
-          {data?.unborn ? ' · No commits yet' : ''}
-        </strong>
-        {session && (
-          <Button type="text" size="small" onClick={() => select(undefined)}>
-            {returnCheckoutLabel(rootCheckoutLabel(rootBranch, rootPath))}
+      {session && (
+        <div className="sf-row">
+          <Button
+            type="text"
+            size="small"
+            className="sf-inline-action sf-changes-back"
+            icon={<ArrowLeftOutlined aria-hidden />}
+            aria-label={backLabel}
+            title={backLabel}
+            onClick={() => select(undefined)}
+          >
+            {backLabel}
           </Button>
-        )}
+        </div>
+      )}
+      <div className="sf-row">
+        <strong className="sf-changes-branch sf-project-ellipsis" title={heading}>
+          {heading}
+        </strong>
         <IconButton
           label="Refresh changes"
           icon={<ReloadOutlined />}

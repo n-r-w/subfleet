@@ -12,6 +12,7 @@ import {
   type LifecycleProject,
   managedWorktreesBlock,
   projectSummaryQuery,
+  requiresEmptyProject,
   requiresStop,
   type TaskLifecycle,
 } from './useTaskLifecycle';
@@ -279,7 +280,7 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
       button = 'Delete archived';
       scope = `Permanently delete ${archive} archived items. Active items in this project are unaffected.`;
     } else {
-      if (!active && !archive) {
+      if (requiresEmptyProject(action)) {
         title = `Remove “${name}”?`;
         button = REMOVE_PROJECT;
       } else {
@@ -288,13 +289,17 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
       }
     }
   }
+  const blocked =
+    action.kind === 'deleteProject' && action.scope === 'all'
+      ? action.summary.managed_worktrees_count
+      : 0;
   return (
     <Modal
       open
       title={title}
       classNames={{ body: 'sf-lifecycle-confirmation' }}
       okText={button}
-      okButtonProps={{ danger: !archived }}
+      okButtonProps={{ danger: !archived, disabled: blocked > 0 }}
       confirmLoading={busy}
       cancelButtonProps={{ disabled: busy }}
       keyboard={!busy}
@@ -303,6 +308,7 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
       onOk={confirm}
     >
       {scope && <p>{scope}</p>}
+      {blocked > 0 && <p>{managedWorktreesBlock(blocked)}</p>}
       {stopping && <p>{formatStopFirstMessage(stopCounts)}</p>}
       {external > 0 && <p>External CLI processes will not be closed by Subfleet.</p>}
       {!archived && button !== REMOVE_PROJECT && (

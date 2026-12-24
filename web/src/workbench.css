@@ -1141,11 +1141,19 @@ body .ant-message .ant-message-notice-title {
 .sf-task-meta .sf-task-facts {
   flex: 1 1 0;
 }
-.sf-checkout-chip del {
+.sf-checkout-chip:disabled del {
   color: var(--sf-text-muted);
 }
+/* Checkout navigation must be distinguishable from static header metadata. */
+.sf-checkout-chip:not(:disabled) {
+  color: var(--sf-link);
+  background: var(--sf-surface-active);
+}
+.sf-checkout-chip:not(:disabled):is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--sf-link) 14%, var(--sf-surface));
+  text-decoration: underline;
+}
 .sf-launch-project-pill:hover:not(:disabled),
-.sf-checkout-chip:hover:not(:disabled),
 .sf-launch-orchestrators button[aria-pressed="true"],
 .sf-launch-modes button[aria-pressed="true"] {
   color: var(--sf-text);
@@ -1189,7 +1197,7 @@ body .ant-message .ant-message-notice-title {
   grid-row: 4;
 }
 .sf-launch-browser {
-  grid-template-rows: var(--sf-project-control) minmax(0, 1fr) 55px;
+  grid-template-rows: repeat(2, var(--sf-project-control)) minmax(0, 1fr) 55px;
 }
 .sf-launch-existing {
   grid-template-rows: var(--sf-project-control) minmax(0, 1fr);
@@ -1258,11 +1266,50 @@ body .ant-message .ant-message-notice-title {
   padding: 3px 8px;
   font-size: 11.5px;
 }
-.sf-launch-worktree {
+/* Put the directory on its own line so it never competes with the branch. */
+.sf-project-pick.sf-launch-worktree {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   text-align: start;
   gap: 2px;
+}
+.sf-launch-worktree > code {
+  color: var(--sf-text-muted);
+  font-size: 11px;
+}
+.sf-launch-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.sf-launch-conflict-actions {
+  flex-wrap: wrap;
+}
+.sf-checkout-path-wrap {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.sf-inline-action.ant-btn.ant-btn-sm.ant-btn-text:enabled {
+  color: var(--sf-link);
+}
+.sf-inline-action.ant-btn.ant-btn-sm.ant-btn-text:enabled:is(:hover, :focus-visible) {
+  color: var(--sf-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sf-changes-branch {
+  flex: 1;
+}
+.sf-changes-back.ant-btn {
+  max-width: 100%;
+  justify-content: flex-start;
+  padding-inline: 5px;
+}
+.sf-changes-back > :where(span:last-child) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sf-launch-feedback {
   padding: 4px 8px;
@@ -1331,7 +1378,11 @@ body .ant-message .ant-message-notice-title {
   grid-template-rows: var(--sf-project-control) minmax(0, 1fr);
 }
 .sf-project-browser {
-  grid-template-rows: var(--sf-project-control) minmax(0, 1fr) var(--sf-project-control) 42px;
+  grid-template-rows: repeat(2, var(--sf-project-control)) minmax(0, 1fr) var(--sf-project-control) 42px;
+}
+.sf-folder-filter > small {
+  flex: none;
+  color: var(--sf-text-muted);
 }
 .sf-project-setup {
   grid-template-rows: auto auto minmax(0, 1fr) auto 42px;
@@ -1470,7 +1521,9 @@ body .ant-message .ant-message-notice-title {
   min-height: 0;
   height: 100%;
   resize: none;
+  padding-block-end: 10px;
   font-family: var(--sf-font-mono);
+  line-height: 1.4;
 }
 .sf-project-env {
   display: grid;

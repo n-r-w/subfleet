@@ -1,6 +1,5 @@
 import { ReloadOutlined } from '@ant-design/icons';
 import { Button, Input } from 'antd';
-import { useState } from 'react';
 import type { Project, Worktree } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { abbreviateHomePath } from '../../utils/format';
@@ -17,6 +16,7 @@ const existingLabel = (count: number) => (count ? `Existing (${count})` : 'Exist
 const baseLabel = 'Base branch';
 const branchNameLabel = 'New branch name';
 const branchNamePlaceholder = 'Generated automatically if blank';
+const directBranchPlaceholder = (branch?: string) => `Using ${branch} directly`;
 const searchRefs = 'Search remote and local branches';
 const refreshRefs = 'Refresh remote branches';
 const searchWorktrees = 'Search worktrees';
@@ -33,6 +33,9 @@ const useMain = 'Use Main checkout';
 const useExisting = 'Use existing worktree';
 const newInstead = 'Create new branch instead';
 const branchOccupied = 'Branch already checked out in';
+const staleOccupancy = 'Branch still registered to a missing checkout';
+const lostOperation =
+  'Worktree creation status is no longer available. Check Existing for the checkout before trying again.';
 const importGuidance = 'To reuse this checkout, import it in Project settings → Worktrees.';
 const localExistsGuidance = (name?: string) =>
   `Local branch ${name} already exists. Select it under Local or create a new branch instead.`;
@@ -81,11 +84,7 @@ function ExistingPicker({
   workspace: LaunchWorkspaceState;
   homePath?: string;
 }) {
-  const [search, setSearch] = useState('');
-  const term = search.trim().toLowerCase();
-  const matches = workspace.worktrees.filter(({ branch, path }) =>
-    `${branch ?? ''}\n${path}`.toLowerCase().includes(term),
-  );
+  const { worktreeSearch: search, matches } = workspace;
   const progress = useDelayedValue(
     workspace.counts.isFetching && !workspace.counts.data ? loadingCheckouts : undefined,
   );
@@ -96,13 +95,13 @@ function ExistingPicker({
         placeholder={searchWorktrees}
         aria-label={searchWorktrees}
         value={search}
-        onChange={(event) => setSearch(event.target.value)}
+        onChange={(event) => workspace.searchWorktrees(event.target.value)}
       />
       <section className="sf-project-list" aria-label={existingLabel(0)}>
         {progress && <small role="status">{progress}</small>}
         {workspace.counts.error && <small role="alert">{workspace.counts.error.message}</small>}
         {workspace.counts.isSuccess && !matches.length && (
-          <small>{term ? noMatches : noCheckouts}</small>
+          <small>{search.trim() ? noMatches : noCheckouts}</small>
         )}
         {matches.map(
           ({ id, branch, path, ownership, chat_count, running_count }) =>
@@ -117,12 +116,10 @@ function ExistingPicker({
                   <span className="sf-checkout-label">
                     <strong title={branch}>{branch || detached}</strong>
                     {ownership === 'external' && <small className="sf-pill">{externalLabel}</small>}
-                  </span>
-                  <span className="sf-checkout-label">
-                    <CheckoutPath path={path} homePath={homePath} />
                     <small>{chatCount(chat_count)}</small>
                     <small>{runningCount(running_count)}</small>
                   </span>
+                  <CheckoutPath path={path} homePath={homePath} />
                 </button>
               </div>
             ),
@@ -141,6 +138,12 @@ function ProvisionStatus({
   homePath?: string;
 }) {
   const operation = provision.operation;
+  if (provision.lost)
+    return (
+      <div role="alert" className="sf-launch-diagnostic">
+        {lostOperation}
+      </div>
+    );
   if (provision.running)
     return (
       <div className="sf-project-toolbar">
@@ -221,6 +224,10 @@ export function LaunchWorkspace({
 }) {
   const { mode, setMode, ref, selectRef, short, occupied, localExists, upstream, worktrees } =
     workspace;
+  const existingId =
+    !occupied?.prunable && occupied?.kind === 'registered_worktree'
+      ? worktrees.find(({ id }) => id === occupied.worktree_id)?.id
+      : undefined;
   const canRetryFetch =
     provision.operation?.error_code === 'git_fetch_failed' && workspace.refs.data?.has_remote;
   const ready: Worktree | undefined = provision.operation?.worktree;
@@ -328,24 +335,26 @@ export function LaunchWorkspace({
                   </Button>
                 </div>
               )}
-              {!workspace.directly && (
-                <label className="sf-launch-field" htmlFor="sf-launch-branch-name">
-                  {branchNameLabel}
-                  <Input
-                    id="sf-launch-branch-name"
-                    size="small"
-                    placeholder={branchNamePlaceholder}
-                    value={workspace.branchName}
-                    onChange={(event) => workspace.setBranchName(event.target.value)}
-                  />
-                </label>
-              )}
+              <label className="sf-launch-field" htmlFor="sf-launch-branch-name">
+                {branchNameLabel}
+                <Input
+                  id="sf-launch-branch-name"
+                  size="small"
+                  disabled={workspace.directly || disabled}
+                  placeholder={
+                    workspace.directly ? directBranchPlaceholder(short) : branchNamePlaceholder
+                  }
+                  value={workspace.directly ? '' : workspace.branchName}
+                  onChange={(event) => workspace.setBranchName(event.target.value)}
+                />
+              </label>
               {upstream && (
                 <div className="sf-launch-feedback">
                   <small>{staleWarning(ref?.behind_count ?? 0)}</small>
                   <Button
                     size="small"
                     type="text"
+                    className="sf-inline-action"
                     onClick={() => {
                       provision.reset();
                       selectRef(upstream.ref);
@@ -355,30 +364,50 @@ export function LaunchWorkspace({
                   </Button>
                 </div>
               )}
-              {workspace.allowDirect && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={workspace.directly}
-                    onChange={(event) => {
-                      provision.reset();
-                      workspace.setDirect(event.target.checked);
-                    }}
-                  />{' '}
-                  {directLabel(short)}
-                </label>
+              {(workspace.allowDirect || project?.has_setup_script) && (
+                <div className="sf-launch-checks">
+                  {workspace.allowDirect && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={workspace.directly}
+                        onChange={(event) => {
+                          provision.reset();
+                          workspace.setDirect(event.target.checked);
+                        }}
+                      />{' '}
+                      {directLabel(short)}
+                    </label>
+                  )}
+                  {project?.has_setup_script && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={workspace.runSetup}
+                        onChange={(event) => workspace.setRunSetup(event.target.checked)}
+                      />{' '}
+                      {runSetupLabel}
+                    </label>
+                  )}
+                </div>
               )}
               {occupied ? (
                 <div className="sf-launch-feedback">
                   <div>
-                    {branchOccupied} <CheckoutPath path={occupied.path} homePath={homePath} />.
+                    {occupied.prunable ? staleOccupancy : branchOccupied}
+                    <code className="sf-checkout-path-wrap" title={occupied.path}>
+                      {abbreviateHomePath(occupied.path, homePath)}
+                    </code>
                   </div>
-                  {occupied.kind === 'external_worktree' && <small>{importGuidance}</small>}
-                  <div className="sf-project-toolbar">
-                    {occupied.kind === 'main_checkout' && (
+                  {!occupied.prunable && occupied.kind === 'external_worktree' && (
+                    <small>{importGuidance}</small>
+                  )}
+                  <div className="sf-project-toolbar sf-launch-conflict-actions">
+                    {!occupied.prunable && occupied.kind === 'main_checkout' && (
                       <Button
                         size="small"
                         type="text"
+                        className="sf-inline-action"
                         onClick={() => {
                           provision.reset();
                           setMode('main');
@@ -387,13 +416,14 @@ export function LaunchWorkspace({
                         {useMain}
                       </Button>
                     )}
-                    {occupied.kind === 'registered_worktree' && occupied.worktree_id && (
+                    {existingId && (
                       <Button
                         size="small"
                         type="text"
+                        className="sf-inline-action"
                         onClick={() => {
                           provision.reset();
-                          workspace.selectWorktree(occupied.worktree_id ?? '');
+                          workspace.selectWorktree(existingId);
                         }}
                       >
                         {useExisting}
@@ -402,6 +432,7 @@ export function LaunchWorkspace({
                     <Button
                       size="small"
                       type="text"
+                      className="sf-inline-action"
                       onClick={() => {
                         provision.reset();
                         workspace.setDirect(false);
@@ -413,16 +444,6 @@ export function LaunchWorkspace({
                 </div>
               ) : (
                 localExists && <small>{localExistsGuidance(short)}</small>
-              )}
-              {project?.has_setup_script && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={workspace.runSetup}
-                    onChange={(event) => workspace.setRunSetup(event.target.checked)}
-                  />{' '}
-                  {runSetupLabel}
-                </label>
               )}
               {provision.rejection && !occupied && !localExists && (
                 <div className="sf-launch-diagnostic" role="alert">

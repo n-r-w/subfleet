@@ -23,6 +23,11 @@ function shortBranch(ref: LaunchRef) {
   return ref.remote ? ref.name.slice(ref.remote.length + 1) : ref.name;
 }
 
+/** Matches the branch or full path shown in Existing. */
+function matchesWorktree(tree: { branch?: string; path: string }, search: string) {
+  return `${tree.branch ?? ''}\n${tree.path}`.toLowerCase().includes(search.trim().toLowerCase());
+}
+
 /** Keeps launcher inputs and live checkout choices together for the selected project. */
 export function useLaunchWorkspace(
   project: Project | undefined,
@@ -34,6 +39,7 @@ export function useLaunchWorkspace(
   const [pickedMode, setMode] = useState<LaunchMode>();
   const [pickedRef, setRef] = useState<string>();
   const [worktreeId, setWorktreeId] = useState(preset.worktreeId);
+  const [worktreeSearch, setWorktreeSearch] = useState('');
   const [branchName, setBranchName] = useState('');
   const [wantsDirect, setDirect] = useState(preset.checkoutDirectly ?? false);
   const [runSetup, setRunSetup] = useState(true);
@@ -55,7 +61,7 @@ export function useLaunchWorkspace(
     retry: false,
   });
   const refresh = useMutation({
-    mutationFn: (remote?: string) =>
+    mutationFn: ({ remote }: { remote?: string; ref?: string }) =>
       key ? fetchProjectGitRefs(key, remote) : fetchGitRefsByPath(path ?? '', remote),
     onSuccess: (next) => client.setQueryData(refsKey, next),
     onError: (error) => {
@@ -85,7 +91,9 @@ export function useLaunchWorkspace(
     (rejection?.code === 'local_branch_exists' || (!!ref?.remote && ref.has_local));
   const useCachedRefs =
     refresh.error instanceof GitFetchApiError &&
-    (!refresh.variables || refresh.variables === ref?.remote);
+    (refresh.variables?.remote
+      ? refresh.variables.remote === ref?.remote
+      : refresh.variables?.ref === ref?.ref);
   const upstream =
     ref && !ref.remote && (ref.behind_count ?? 0) > 0
       ? remote.find(
@@ -96,18 +104,28 @@ export function useLaunchWorkspace(
     (entry) => !!entry.id && !entry.missing_on_disk && !entry.cleanup_diagnostic,
   );
 
+  const matches = worktrees.filter((tree) => matchesWorktree(tree, worktreeSearch));
+  const existing = matches.find(({ id }) => id === worktreeId);
+
   function selectRef(value: string) {
+    if (!refresh.variables?.remote && refresh.variables?.ref !== value) refresh.reset();
     setRef(value);
     setDirect(false);
   }
 
   function selectWorktree(id: string) {
+    if (mode !== 'existing') setWorktreeSearch('');
     setWorktreeId(id);
     setMode('existing');
   }
 
+  function searchWorktrees(value: string) {
+    setWorktreeSearch(value);
+    if (existing && !matchesWorktree(existing, value)) setWorktreeId(undefined);
+  }
+
   function fetchRefs() {
-    refresh.mutate(ref?.remote);
+    refresh.mutate({ remote: ref?.remote, ref: ref?.ref });
   }
 
   return {
@@ -121,7 +139,10 @@ export function useLaunchWorkspace(
     counts,
     worktrees,
     selectWorktree,
-    existing: worktrees.find(({ id }) => id === worktreeId),
+    worktreeSearch,
+    searchWorktrees,
+    matches,
+    existing,
     mainBranch: counts.data?.main_checkout?.branch ?? data?.main_checkout_branch,
     short,
     allowDirect,

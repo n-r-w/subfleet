@@ -20,7 +20,7 @@ const clean: WorktreeGitStatus = {
 };
 
 /** Request handlers keep status and count sampling independently observable. */
-function mount(handler: (url: URL, init?: RequestInit) => Response) {
+function mount(handler: (url: URL, init?: RequestInit) => Response | Promise<Response>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const fetch = vi
     .spyOn(globalThis, 'fetch')
@@ -49,6 +49,15 @@ function mount(handler: (url: URL, init?: RequestInit) => Response) {
       fetch.mockRestore();
     },
   };
+}
+
+/** Holds a single status response until the test releases it. */
+function responseGate() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
 }
 
 /** Locates the confirmation by title; Ant Design's test environment reuses dialog title IDs. */
@@ -117,6 +126,146 @@ it('keeps the lightweight list on status failure and retries without losing the 
     // Assert the recovered status does not overwrite the live running count.
     expect(await screen.findByText('Merged')).toBeVisible();
     expect(screen.getByText('2 running')).toBeVisible();
+  } finally {
+    settings.close();
+  }
+});
+
+// Disk confirmation waits for the current status read, but a failed preview has a retry.
+it.each(['http error', 'missing per-row status'] as const)(
+  'warns about unverified risks after %s and reviews a successful retry',
+  async (failure) => {
+    // Arrange lightweight registration data and an outstanding Git preview.
+    const gate = responseGate();
+    let reads = 0;
+    let removals = 0;
+    const settings = mount((url, init) => {
+      if (init?.method === 'DELETE') {
+        removals++;
+        return Response.json({ removed: true, affected_task_ids: [] });
+      }
+      if (url.searchParams.get('include_status') === 'true') {
+        reads++;
+        return reads === 1
+          ? gate.promise
+          : Response.json(
+              worktrees({
+                ...clean,
+                detached_unreferenced_commits: true,
+                unpushed_count: 1,
+              }),
+            );
+      }
+      return Response.json(worktrees());
+    });
+    try {
+      // Act by opening confirmation before the status preview arrives.
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove feat/26' }));
+      const dialog = within(await removalDialog());
+      const remove = dialog.getByRole('button', { name: 'Remove worktree' });
+      // Assert a click cannot bypass the pending status check.
+      expect(remove).toBeDisabled();
+      fireEvent.click(remove);
+      expect(removals).toBe(0);
+
+      // Act by returning a failed preview and retrying it inside confirmation.
+      gate.resolve(
+        failure === 'http error'
+          ? Response.json({ error: 'Git unavailable' }, { status: 503 })
+          : Response.json(worktrees()),
+      );
+      await dialog.findByText(/could not verify.*ignored files/i);
+      expect(remove).toBeEnabled();
+      fireEvent.click(dialog.getByRole('button', { name: 'Retry' }));
+
+      // Assert warnings from the recovered preview and singular grammar.
+      await dialog.findByText(/ignored files will also be removed/i);
+      expect(dialog.getByText(/unreferenced commits/i)).toBeInTheDocument();
+      expect(dialog.getByText(/1 unpushed commit\./)).toBeInTheDocument();
+      expect(remove).toBeEnabled();
+    } finally {
+      settings.close();
+    }
+  },
+);
+
+// The lightweight view can reconcile a missing directory without waiting for Git.
+it('allows removal of a checkout already missing from disk while Git status loads', async () => {
+  // Arrange a pending status request and a registered checkout missing from disk.
+  const gate = responseGate();
+  const removed = vi.fn();
+  const settings = mount((url, init) => {
+    if (init?.method === 'DELETE') {
+      removed();
+      return Response.json({ removed: true, affected_task_ids: [] });
+    }
+    if (url.searchParams.get('include_status') === 'true') return gate.promise;
+    const data = worktrees();
+    return Response.json({
+      ...data,
+      worktrees: data.worktrees.map((tree) =>
+        tree.id === 'w26' ? { ...tree, missing_on_disk: true } : tree,
+      ),
+    });
+  });
+  try {
+    // Act by confirming the missing checkout.
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove feat/26' }));
+    fireEvent.click(within(await removalDialog()).getByRole('button', { name: 'Remove worktree' }));
+    // Assert the reconciliation request reaches the daemon before status returns.
+    await waitFor(() => expect(removed).toHaveBeenCalledOnce());
+  } finally {
+    settings.close();
+    gate.resolve(Response.json(worktrees()));
+  }
+});
+
+// Ending live work allows retrying against the daemon guard within the same confirmation.
+it('retries removal after an active-work conflict without reopening the dialog', async () => {
+  // Arrange a checkout with no visible running chats but an active delegated user.
+  let running = 0;
+  let attempts = 0;
+  const settings = mount((url, init) => {
+    if (init?.method === 'DELETE') {
+      attempts++;
+      return Response.json(
+        {
+          error: 'Checkout in use',
+          code: 'worktree_active_work',
+          running_chats: 0,
+          active_subagents: 1,
+          external_active_sessions: 0,
+        },
+        { status: 409 },
+      );
+    }
+    return Response.json(
+      worktrees(url.searchParams.get('include_status') === 'true' ? clean : undefined, running),
+    );
+  });
+  try {
+    // Act by confirming once and applying live counts as work starts then stops.
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove feat/26' }));
+    const dialog = within(await removalDialog());
+    const remove = dialog.getByRole('button', { name: 'Remove worktree' });
+    await waitFor(() => expect(remove).toBeEnabled());
+    fireEvent.click(remove);
+    await dialog.findByText('Checkout in use');
+    running = 1;
+    await act(() => settings.client.invalidateQueries({ queryKey: ['worktreeCounts'] }));
+    expect(await screen.findByText('1 running')).toBeInTheDocument();
+    expect(remove).toBeDisabled();
+
+    // Act once the live count reaches zero: reset and confirm against the server again.
+    running = 0;
+    await act(() => settings.client.invalidateQueries({ queryKey: ['worktreeCounts'] }));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(remove).toBeEnabled());
+    fireEvent.click(remove);
+    // Assert the guard still controls the result and leaves the original dialog open.
+    await waitFor(() => expect(attempts).toBe(2));
+    await dialog.findByText('Checkout in use');
+    expect(remove).toBeDisabled();
   } finally {
     settings.close();
   }

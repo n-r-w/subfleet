@@ -22,6 +22,7 @@
   --sf-text: #e6edf3;
   --sf-text-muted: #8b949e;
   --sf-accent: #1677ff;
+  --sf-link: var(--sf-hl-value);
   --sf-code-bg: #0b0e14;
   --sf-prompt-bg: #171f29;
   --sf-answer-accent: color-mix(in srgb, var(--sf-hl-addition) 55%, var(--sf-border));

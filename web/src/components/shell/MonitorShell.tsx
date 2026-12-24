@@ -487,7 +487,14 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             visible={chats.visible}
             chatList={chatList}
             lifecycle={lifecycle}
-            launch={<Launch homePath={homePath} work={work} dismiss={dismiss} />}
+            launch={
+              <Launch
+                homePath={homePath}
+                work={work}
+                dismiss={dismiss}
+                showTrigger={!chatList.archived}
+              />
+            }
             selected={id}
             onSelect={dismiss}
             onNewChat={work.live ? work.setLaunchPreset : undefined}

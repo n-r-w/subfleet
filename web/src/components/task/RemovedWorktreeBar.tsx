@@ -33,6 +33,7 @@ export function RemovedWorktreeBar({
       {branch && (
         <Button
           type="text"
+          className="sf-inline-action"
           size="small"
           disabled={!onLaunch}
           onClick={() =>

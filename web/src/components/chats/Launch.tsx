@@ -47,12 +47,15 @@ export function Launch({
   homePath,
   work,
   dismiss,
+  showTrigger,
 }: {
   /** Home directory used for display paths. */
   homePath?: string;
   work: Workbench;
   /** Dismisses any overlay after navigation. */
   dismiss: () => void;
+  /** Sidebar launch chrome is hidden in Archive, but presets can still open the modal. */
+  showTrigger: boolean;
 }) {
   const preset = work.launchPreset;
   function close() {
@@ -77,8 +80,10 @@ export function Launch({
   );
   return (
     <>
-      <IconButton label={title} disabled={!work.live} icon={<PlusOutlined />} onClick={open} />
-      {!preset && (work.pending('create') || recovered) && (
+      {showTrigger && (
+        <IconButton label={title} disabled={!work.live} icon={<PlusOutlined />} onClick={open} />
+      )}
+      {showTrigger && !preset && (work.pending('create') || recovered) && (
         <div className="sf-launch-notice">
           {work.pending('create') && <small>{launchPending}</small>}
           {recovered}
@@ -119,7 +124,10 @@ function LaunchDialog({
   /** Recovery link for an admitted task following a lost response. */
   recovered?: React.ReactNode;
 }) {
-  const [picked, setPicked] = useState<{ project: Project; registered: boolean }>();
+  const [picked, setPicked] = useState<
+    { key: string } | { project: Project; registered: boolean }
+  >();
+  const [initialKey, setInitialKey] = useState<string>();
   const [browsing, setBrowsing] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -129,10 +137,20 @@ function LaunchDialog({
     queryFn: ({ signal }) => getProjects(signal),
     retry: false,
   });
-  const registeredProject = projects.data?.find(
-    ({ key }) => key === (picked?.project.key ?? preset.projectKey),
-  );
   const [projectKey, cwd] = [preset.projectKey, preset.cwd];
+  // Pin the first available default before the form renders; later lists supply metadata only.
+  const initialProject = projectKey
+    ? projects.data?.find(({ key }) => key === projectKey)
+    : !cwd
+      ? projects.data?.[0]
+      : undefined;
+  if (!initialKey && !picked && initialProject) setInitialKey(initialProject.key);
+  const selectedKey = picked
+    ? 'key' in picked
+      ? picked.key
+      : picked.project.key
+    : (projectKey ?? initialKey);
+  const registeredProject = projects.data?.find(({ key }) => key === selectedKey);
   const lookup = useQuery({
     queryKey: ['launchProject', projectKey, cwd],
     queryFn: async ({ signal }) => {
@@ -146,13 +164,28 @@ function LaunchDialog({
       const project = await inspectProjectPath(cwd ?? '', signal);
       return { project, registered: project.registered };
     },
-    enabled: !picked && !projects.isPending && !registeredProject && (!!projectKey || !!cwd),
+    enabled:
+      !picked &&
+      !projects.isPending &&
+      !initialKey &&
+      !registeredProject &&
+      (!!projectKey || !!cwd),
     retry: false,
   });
-  const automatic = !projectKey && !cwd ? projects.data?.[0] : undefined;
-  const project = registeredProject ?? picked?.project ?? lookup.data?.project ?? automatic;
+  const project =
+    registeredProject ??
+    (picked
+      ? 'project' in picked
+        ? picked.project
+        : undefined
+      : !initialKey
+        ? lookup.data?.project
+        : undefined);
   const registered =
-    !!registeredProject || (picked?.registered ?? lookup.data?.registered ?? !!automatic);
+    !!registeredProject ||
+    (picked && 'project' in picked
+      ? picked.registered
+      : !initialKey && !picked && !!lookup.data?.registered);
   const options = useQuery({
     queryKey: ['launch-options'],
     queryFn: ({ signal }) => launchOptions(signal),
@@ -179,7 +212,12 @@ function LaunchDialog({
   function select(project: Project, registered: boolean) {
     work.report('create');
     provision.reset();
-    setPicked({ project, registered });
+    // An inspected directory may be registered without appearing in the project list yet.
+    setPicked(
+      registered && projects.data?.some(({ key }) => key === project.key)
+        ? { key: project.key }
+        : { project, registered },
+    );
     setPickerOpen(false);
     setBrowsing(false);
   }
@@ -271,7 +309,7 @@ function LaunchDialog({
       }
     >
       <LaunchForm
-        key={project ? `${project.key}:${picked ? 'picked' : 'initial'}` : ''}
+        key={`${selectedKey ?? project?.key ?? ''}:${picked ? 'picked' : 'initial'}`}
         work={work}
         project={project}
         registered={registered}

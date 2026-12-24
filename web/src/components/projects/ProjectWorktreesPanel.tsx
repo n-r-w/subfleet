@@ -171,7 +171,15 @@ export function ProjectWorktreesPanel({
     listing?.worktrees.map((tree) => {
       const live = latest.get(tree.id);
       return live
-        ? { ...tree, chat_count: live.chat_count, running_count: live.running_count }
+        ? {
+            ...tree,
+            chat_count: live.chat_count,
+            running_count: live.running_count,
+            missing_on_disk:
+              counts.dataUpdatedAt >= preview.dataUpdatedAt
+                ? live.missing_on_disk
+                : tree.missing_on_disk,
+          }
         : tree;
     }) ?? [];
   const main = listing?.main_checkout;
@@ -317,6 +325,7 @@ export function ProjectWorktreesPanel({
           <Button
             size="small"
             type="text"
+            className="sf-inline-action"
             onClick={() => {
               add.reset();
               onImportChange(true);
@@ -334,6 +343,8 @@ export function ProjectWorktreesPanel({
           projectKey={projectKey}
           homePath={homePath}
           tree={liveTarget ? { ...liveTarget, id: target.id } : { ...target, status: undefined }}
+          checkingStatus={preview.isFetching}
+          onRetryStatus={() => void preview.refetch()}
           onClose={() => setTarget(undefined)}
           onChanged={() => onChanged?.()}
         />

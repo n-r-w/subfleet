@@ -15,11 +15,23 @@ interface BranchConsent {
   oid: string;
 }
 
+/** Removal diagnostics shown when a preview is pending or unavailable. */
+const checkingGit = 'Checking Git status…';
+const unverifiedRisks =
+  'Could not verify local risks, including ignored files and unpushed or unreferenced commits. Check the directory before removing it.';
+const retryLabel = 'Retry';
+const unpushedWarning = (count: number) =>
+  count === 1
+    ? '1 unpushed commit. Push the branch if you need it remotely.'
+    : `${count} unpushed commits. Push the branch if you need them remotely.`;
+
 /** Confirms disk removal or a registry-only external forget without moving settings. */
 export function RemoveWorktreeDialog({
   projectKey,
   tree,
   homePath,
+  checkingStatus,
+  onRetryStatus,
   onClose,
   onChanged,
 }: {
@@ -29,6 +41,10 @@ export function RemoveWorktreeDialog({
   tree: Worktree & { id: string };
   /** Home directory for path abbreviation. */
   homePath?: string;
+  /** Whether the current Git safety preview is still being fetched. */
+  checkingStatus: boolean;
+  /** Requests a fresh Git safety preview. */
+  onRetryStatus: () => void;
   /** Returns focus to the settings view. */
   onClose: () => void;
   /** Refreshes settings and other workspace consumers after disk or registry changes. */
@@ -38,7 +54,10 @@ export function RemoveWorktreeDialog({
   const [branchConsent, setBranchConsent] = useState<BranchConsent>();
   const [dirtyConflict, setDirtyConflict] = useState<WorkspaceApiError['workspace']>();
   const external = tree.ownership === 'external';
-  const status = tree.status;
+  // A stale preview cannot authorize disk removal or branch deletion.
+  const inspecting = !external && !tree.missing_on_disk;
+  const waitingForStatus = inspecting && checkingStatus;
+  const status = inspecting && !checkingStatus ? tree.status : undefined;
   const branch = tree.branch ?? detachedCheckout;
   const action = external ? 'Forget worktree' : 'Remove worktree';
   const forget = useMutation({
@@ -67,7 +86,8 @@ export function RemoveWorktreeDialog({
   });
   const error = forget.error ?? remove.error;
   const conflict = error instanceof WorkspaceApiError ? error.workspace : undefined;
-  const active = !external && (tree.running_count > 0 || conflict?.code === 'worktree_active_work');
+  const activeConflict = conflict?.code === 'worktree_active_work';
+  const active = !external && (tree.running_count > 0 || activeConflict);
   const dirty = uncommittedChanges(
     dirtyConflict
       ? {
@@ -110,7 +130,7 @@ export function RemoveWorktreeDialog({
               type="primary"
               danger={!external}
               loading={busy}
-              disabled={active || (needsDiscard && !discard)}
+              disabled={active || waitingForStatus || (needsDiscard && !discard)}
               onClick={confirm}
             >
               {action}
@@ -123,7 +143,7 @@ export function RemoveWorktreeDialog({
         <strong className="sf-project-ellipsis" title={branch}>
           {branch}
         </strong>
-        <small className="sf-project-ellipsis" title={tree.path}>
+        <small className="sf-checkout-path-wrap" title={tree.path}>
           {abbreviateHomePath(tree.path, homePath)}
         </small>
         {partial ? (
@@ -134,17 +154,32 @@ export function RemoveWorktreeDialog({
         ) : external ? (
           <p>Forget this worktree in Subfleet only. Its files and Git branch stay on disk.</p>
         ) : active ? (
-          <p>
-            Stop active work before removing this checkout.{' '}
-            {conflict?.running_chats ?? tree.running_count} running chats
-            {conflict?.active_subagents !== undefined
-              ? ` · ${conflict.active_subagents} active subagents`
-              : ''}
-            .
-          </p>
+          <>
+            <p>
+              Stop active work before removing this checkout. {tree.running_count} running chats
+              {conflict?.active_subagents !== undefined
+                ? ` · ${conflict.active_subagents} active subagents at last attempt`
+                : ''}
+              .
+            </p>
+            {activeConflict && tree.running_count === 0 && (
+              <Button size="small" onClick={() => remove.reset()}>
+                {retryLabel}
+              </Button>
+            )}
+          </>
         ) : (
           <>
             <p>Remove this directory from disk. Existing chats remain readable.</p>
+            {waitingForStatus && <p role="status">{checkingGit}</p>}
+            {inspecting && !checkingStatus && !status && (
+              <div className="sf-project-removal-warning">
+                <p>{unverifiedRisks}</p>
+                <Button size="small" onClick={onRetryStatus} disabled={busy}>
+                  {retryLabel}
+                </Button>
+              </div>
+            )}
             {status?.locked && <p>This checkout is locked. Unlock it in Git before removing it.</p>}
             {(needsDiscard ||
               status?.detached_unreferenced_commits ||
@@ -153,12 +188,7 @@ export function RemoveWorktreeDialog({
                 {needsDiscard && (
                   <p>Uncommitted changes will be lost{dirty ? `: ${dirty}` : ''}.</p>
                 )}
-                {!!status?.unpushed_count && (
-                  <p>
-                    {status.unpushed_count} unpushed commits. Push the branch if you need them
-                    remotely.
-                  </p>
-                )}
+                {!!status?.unpushed_count && <p>{unpushedWarning(status.unpushed_count)}</p>}
                 {status?.detached_unreferenced_commits && (
                   <p>Unreferenced commits may be lost. Save them on a branch first if needed.</p>
                 )}

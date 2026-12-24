@@ -123,7 +123,7 @@ export function ChatListControls({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        {!archived && launch}
+        {launch}
         {!archived && onOpenAddProject && (
           <IconButton label={ADD_PROJECT} icon={<FolderAddOutlined />} onClick={onOpenAddProject} />
         )}

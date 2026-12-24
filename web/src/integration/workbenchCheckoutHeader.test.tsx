@@ -1,7 +1,7 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import type { TaskCard } from '../api/types';
-import { browse } from '../test/shell';
+import { browse, page, task } from '../test/shell';
 import { connect, managed, peer } from '../test/workbench';
 
 // A project with a single ready registered linked checkout.
@@ -25,8 +25,24 @@ const linked: NonNullable<TaskCard['worktree']> = {
 };
 
 /** Starts on the specified chat checkout with live project choices available. */
-async function openCheckout(checkout: typeof linked) {
+async function openCheckout(checkout: typeof linked, archive = false) {
   peer((path) => {
+    if (archive && path.startsWith('tasks?')) {
+      const archived = new URLSearchParams(path.split('?')[1]).get('archived') === 'true';
+      const card = {
+        ...task,
+        title: 'Archived feature',
+        archived: true,
+        project: { ...task.project, key: project.key, name: project.name, path: project.root_path },
+        worktree: linked,
+      };
+      return Response.json({
+        ...page,
+        projects: [card.project],
+        archived_count: 1,
+        tasks: archived ? [{ group_key: 'feed', task: card }] : page.tasks,
+      });
+    }
     if (path === 'tasks/orch-alpha')
       return Response.json({
         ...managed,
@@ -137,6 +153,40 @@ it.each([false, true])('opens the recovery branch with occupied=%s', async (occu
   if (occupied) expect(direct).not.toBeChecked();
   else expect(direct).toBeChecked();
 });
+
+// Header, archived card and removed-history shortcuts share the Archive-independent dialog.
+it.each(['header', 'archived card', 'removed history'])(
+  'opens New chat immediately from %s while browsing Archive',
+  async (entry) => {
+    // Arrange an open chat alongside an archived checkout card.
+    const main = await openCheckout({ ...linked, removed: entry === 'removed history' }, true);
+    // Act by entering Archive and choosing the requested launch shortcut.
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive 1' }));
+    expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
+    if (entry === 'archived card') {
+      fireEvent.click(await screen.findByRole('button', { name: 'Actions for Archived feature' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'New chat in this worktree' }));
+    } else {
+      fireEvent.click(
+        await main.findByRole('button', {
+          name: entry === 'header' ? 'New chat in this checkout' : 'New chat on feature',
+        }),
+      );
+    }
+    // Assert the preset opens immediately and does not reopen on returning to Chats.
+    const dialog = within(await screen.findByRole('dialog'));
+    const mode = entry === 'removed history' ? 'New worktree' : 'Existing (1)';
+    expect(await dialog.findByRole('button', { name: mode })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Back to chats' }));
+    expect(await screen.findByRole('button', { name: 'New chat' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  },
+);
 
 // Removed history cannot propose a chat on a branch that no longer exists.
 it('omits branch recovery when the local branch was deleted', async () => {

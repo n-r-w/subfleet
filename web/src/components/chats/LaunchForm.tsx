@@ -72,7 +72,7 @@ export function LaunchForm({
   const directConflict = workspace.occupied || workspace.localExists;
   const checkout =
     provisionedWorktree ?? (workspace.mode === 'existing' ? workspace.existing : undefined);
-  const cwd = workspace.mode === 'main' ? project?.root_path : checkout?.path;
+  const cwd = checkout?.path ?? (workspace.mode === 'main' ? project?.root_path : undefined);
   const canLaunch =
     !!catalog &&
     !!configuration &&

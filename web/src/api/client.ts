@@ -583,8 +583,14 @@ export function restoreProject(key: string, task_ids?: string[]) {
 }
 
 // Permanently delete the requested project scope.
-export function deleteProject(key: string, scope: ProjectDeleteScope, stopActive = false) {
+export function deleteProject(
+  key: string,
+  scope: ProjectDeleteScope,
+  stopActive = false,
+  requireEmpty = false,
+) {
   const query = new URLSearchParams({ scope, stop_active: String(stopActive) });
+  if (requireEmpty) query.set('require_empty', 'true');
   return requestJson<TaskDeleteResult>(
     `${projectUrl(key)}?${query}`,
     { method: 'DELETE' },
