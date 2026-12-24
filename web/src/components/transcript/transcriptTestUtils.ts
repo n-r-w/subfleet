@@ -1,17 +1,4 @@
-import type { Action, TranscriptEntry } from '../../api/types';
-
-// Builds an action-only history row, without a corresponding native transcript entry.
-export function waitHistoryRow(action: Action) {
-  return {
-    cursor: action.invoked,
-    slot: 0,
-    action,
-    seq: 1,
-    prompt_number: 1,
-    created_at: action.invoked_at,
-    kind: 'call_invoked',
-  };
-}
+import type { TranscriptEntry } from '../../api/types';
 
 // Build a transcript entry with stable ordering and optional overrides.
 export function makeEntry(

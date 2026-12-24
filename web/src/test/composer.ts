@@ -39,7 +39,7 @@ export const controls = {
 };
 
 // Host limits available before a session reports capabilities.
-export const hostImages = {
+const hostImages = {
   max_count: 4,
   max_bytes: 5 * 1024 * 1024,
   max_total_bytes: 12 * 1024 * 1024,

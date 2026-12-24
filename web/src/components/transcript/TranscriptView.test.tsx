@@ -4,7 +4,20 @@ import type { Action, TranscriptEntry, WebSessionSummary } from '../../api/types
 import styles from '../../styles.css?inline';
 import { renderStream as render } from '../../test/virtual';
 import { type TranscriptPosition, TranscriptView } from './TranscriptView';
-import { makeEntry, mockScrollMetrics, waitHistoryRow } from './transcriptTestUtils';
+import { makeEntry, mockScrollMetrics } from './transcriptTestUtils';
+
+// Builds an action-only history row, without a corresponding native transcript entry.
+function waitHistoryRow(action: Action) {
+  return {
+    cursor: action.invoked,
+    slot: 0,
+    action,
+    seq: 1,
+    prompt_number: 1,
+    created_at: action.invoked_at,
+    kind: 'call_invoked',
+  };
+}
 
 // Verified waits show the matching status note and result sections across the five operator scenarios.
 it.each([
