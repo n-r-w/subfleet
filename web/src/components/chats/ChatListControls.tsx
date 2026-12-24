@@ -1,5 +1,8 @@
+import { FolderAddOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
 import { Button, Input } from 'antd';
 import { type ReactNode, useState } from 'react';
+import { listAllWorktrees } from '../../api/client';
 import type { TaskFilters } from '../../api/types';
 import { abbreviateHomePath } from '../../utils/format';
 import { SearchSelect } from '../ui/SearchSelect';
@@ -14,6 +17,13 @@ const backToChatsLabel = 'Back to chats';
 const FILTERS_LABEL = 'Filters';
 const SHOW_FILTERS_TITLE = 'Show filters';
 const HIDE_FILTERS_TITLE = 'Hide filters';
+
+/** Values shared by checkout choices and task filtering. */
+const ALL_CHECKOUTS = '';
+const MAIN_CHECKOUT = 'main';
+
+/** Toolbar action for explicit project registration. */
+const ADD_PROJECT = 'Add project';
 
 // Three-bar filter icon that rotates 180 degrees when the filter drawer is expanded.
 function FilterBarsIcon() {
@@ -40,9 +50,14 @@ function FilterBarsIcon() {
 export function ChatListControls({
   chatList,
   launch,
+  onOpenAddProject,
 }: {
+  /** Sidebar state and filter operations. */
   chatList: ReturnType<typeof useChatList>;
+  /** Existing chat launcher. */
   launch: ReactNode;
+  /** Opens the folder registration dialog. */
+  onOpenAddProject?: () => void;
 }) {
   const {
     activeWorkspace,
@@ -57,6 +72,33 @@ export function ChatListControls({
     setSearch,
   } = chatList;
   const [expanded, setExpanded] = useState(false);
+  const checkouts = useQuery({
+    queryKey: ['allWorktrees'],
+    queryFn: ({ signal }) => listAllWorktrees(signal),
+    enabled: expanded && !archived,
+  });
+  const projects = new Map(first?.projects.map((project) => [project.key, project.name]));
+  const checkoutChoices = (checkouts.data ?? [])
+    .filter((tree) => !filters.project || tree.project_key === filters.project)
+    .map((tree) => ({
+      value: tree.id,
+      label: [
+        tree.branch ?? abbreviateHomePath(tree.path, homePath),
+        !filters.project ? projects.get(tree.project_key) : undefined,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    }));
+  // A checkout removed in another tab must not expose its opaque ID in the filter.
+  if (
+    filters.checkout &&
+    filters.checkout !== MAIN_CHECKOUT &&
+    !checkoutChoices.some((choice) => choice.value === filters.checkout)
+  )
+    checkoutChoices.push({
+      value: filters.checkout,
+      label: checkouts.isPending ? 'Selected checkout' : 'Unavailable checkout',
+    });
   const activeSuffix = activeFilterCount ? ` (${activeFilterCount} active)` : '';
   return (
     <div className="sf-chat-tools">
@@ -82,6 +124,9 @@ export function ChatListControls({
           onChange={(event) => setSearch(event.target.value)}
         />
         {!archived && launch}
+        {!archived && onOpenAddProject && (
+          <IconButton label={ADD_PROJECT} icon={<FolderAddOutlined />} onClick={onOpenAddProject} />
+        )}
       </div>
       {!archived && (
         <div className="sf-row">
@@ -128,7 +173,16 @@ export function ChatListControls({
             allowClear
             listHeight={240}
             value={filters.project || undefined}
-            onChange={(value) => setFilters({ ...filters, project: value ?? '' })}
+            onChange={(value) => {
+              const selectedCheckout = checkouts.data?.find((tree) => tree.id === filters.checkout);
+              const checkout =
+                !value ||
+                filters.checkout === MAIN_CHECKOUT ||
+                selectedCheckout?.project_key === value
+                  ? filters.checkout
+                  : undefined;
+              setFilters({ ...filters, project: value || undefined, checkout });
+            }}
             options={(first?.projects ?? []).map((project) => ({
               value: project.key,
               label: project.path
@@ -151,6 +205,27 @@ export function ChatListControls({
               );
             }}
           />
+          <SearchSelect
+            size="small"
+            aria-label="Checkout"
+            searchPlaceholder="Filter checkouts"
+            listHeight={240}
+            value={filters.checkout ?? ALL_CHECKOUTS}
+            onChange={(value) => setFilters({ ...filters, checkout: value || undefined })}
+            options={[
+              { value: ALL_CHECKOUTS, label: 'All checkouts' },
+              { value: MAIN_CHECKOUT, label: 'Main checkout only' },
+              ...checkoutChoices,
+            ]}
+          />
+          {checkouts.error && (
+            <small role="alert">
+              {checkouts.error.message}{' '}
+              <Button size="small" type="text" onClick={() => checkouts.refetch()}>
+                Retry
+              </Button>
+            </small>
+          )}
           <label>
             <input
               type="checkbox"

@@ -1,0 +1,53 @@
+import { Modal } from 'antd';
+import type { ReactNode } from 'react';
+import { EntityIcon } from '../ui/EntityIcon';
+import { ViewHeader } from '../ui/ViewHeader';
+
+/** A top-anchored project dialog with the Workbench's quiet header. */
+export function ProjectDialog({
+  title,
+  fixed,
+  onClose,
+  footer,
+  busy,
+  children,
+}: {
+  /** Accessible title and visible heading. */
+  title: string;
+  /** Uses the shared fixed-height body for tab and browser transitions. */
+  fixed?: boolean;
+  /** Dismisses the dialog. */
+  onClose: () => void;
+  /** Explicit dialog actions. */
+  footer?: ReactNode;
+  /** Keeps a committed operation's result reachable. */
+  busy?: boolean;
+  /** Main content, optionally including tabs. */
+  children: ReactNode;
+}) {
+  return (
+    <Modal
+      open
+      title={
+        <ViewHeader
+          heading={<strong title={title}>{title}</strong>}
+          icon={<EntityIcon kind="project" />}
+          onClose={busy ? undefined : onClose}
+        />
+      }
+      closable={false}
+      keyboard={!busy}
+      mask={{ closable: !busy }}
+      onCancel={onClose}
+      className={
+        fixed
+          ? 'sf-project-dialog sf-project-dialog-fixed'
+          : 'sf-project-dialog sf-project-confirmation'
+      }
+      footer={footer ?? null}
+      width={fixed ? 620 : 460}
+    >
+      {children}
+    </Modal>
+  );
+}

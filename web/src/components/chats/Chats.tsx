@@ -6,6 +6,7 @@ import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
 import { useLiveNow } from '../../state/useLiveNow';
 import { taskPath } from '../../state/useReview';
 import { stoppedLabel } from '../../utils/format';
+import type { ProjectSettingsTab } from '../projects/ProjectSettingsModal';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
 import { EntityTiming } from '../ui/Timing';
@@ -24,14 +25,15 @@ function cardTitle(task: TaskCard) {
 // Renders the chat title, supporting metadata and always-visible entity timing.
 function Card({
   task,
-  branch,
+  mainBranch,
   grouped,
   active,
   now,
   outcome,
 }: {
   task: TaskCard;
-  branch?: string;
+  /** Optional branch context from the current Changes panel for main checkout titles. */
+  mainBranch?: string;
   active: boolean;
   now: number;
   grouped: boolean;
@@ -44,6 +46,8 @@ function Card({
   const callState = chatCallState(iconStatus, task.outcome);
   const label = callState === 'stopped' ? stoppedLabel : iconStatus;
   const context = grouped ? undefined : task.project.name;
+  const checkout = task.worktree?.is_linked ? task.worktree : undefined;
+  const checkoutLabel = checkout?.branch ?? (checkout ? 'Detached HEAD' : undefined);
   return (
     <>
       <div className="sf-row">
@@ -52,7 +56,11 @@ function Card({
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}
-        <strong title={[title || 'New chat', branch].filter(Boolean).join(' · ')}>
+        <strong
+          title={[title || 'New chat', checkout ? undefined : mainBranch]
+            .filter(Boolean)
+            .join(' · ')}
+        >
           {title || <em>New chat</em>}
         </strong>
         {outcome && (
@@ -65,6 +73,11 @@ function Card({
           />
         )}
       </div>
+      {checkout && (
+        <div className="sf-card-branch" title={`${checkoutLabel} · ${checkout.path}`}>
+          {checkout.removed ? <del>{checkoutLabel}</del> : checkoutLabel}
+        </div>
+      )}
       {(context || workflow) && (
         <div
           className="sf-card-meta"
@@ -130,18 +143,28 @@ export function Chats({
   unseen,
   onSelect,
   onNewInProject,
+  onNewInCheckout,
+  onOpenAddProject,
+  onOpenProjectSettings,
   error,
   visible = true,
 }: {
   visible?: boolean;
   chatList: ReturnType<typeof useChatList>;
   lifecycle: TaskLifecycle;
+  /** Legacy Changes context used only in main-checkout title tooltips. */
   branch: (cwd?: string) => string | undefined;
   selected?: string;
   launch: React.ReactNode;
   unseen: Map<string, string>;
   onSelect: () => void;
   onNewInProject?: (path: string) => void;
+  /** Opens the launcher with a specific existing checkout path. */
+  onNewInCheckout?: (path: string) => void;
+  /** Opens the explicit project-registration dialog. */
+  onOpenAddProject?: () => void;
+  /** Opens settings for the chosen Git project. */
+  onOpenProjectSettings?: (key: string, initialTab?: ProjectSettingsTab) => void;
   error: Error | null;
 }) {
   const navigate = useNavigate();
@@ -164,7 +187,7 @@ export function Chats({
   );
   return (
     <>
-      <ChatListControls chatList={chatList} launch={launch} />
+      <ChatListControls chatList={chatList} launch={launch} onOpenAddProject={onOpenAddProject} />
       {error && <div role="alert">Cannot refresh outcomes: {error.message}</div>}
       {list.error && (
         <div role="alert">
@@ -180,10 +203,10 @@ export function Chats({
         onPointerDown={handleListPointerDown}
       >
         {list.isLoading && <Spin />}
-        {first && !first.total && (
+        {first && !first.total && !renderedSections.length && (
           <div className="sf-empty-pad">{archived ? 'Archive is empty' : 'No chats yet'}</div>
         )}
-        {first && first.total > 0 && !first.matching && (
+        {first && first.total > 0 && !renderedSections.length && (
           <div className="sf-empty-pad">
             <p>{archived ? 'No matching archived items' : 'No matching chats'}</p>
             <Button
@@ -195,7 +218,7 @@ export function Chats({
             </Button>
           </div>
         )}
-        {renderedSections.map(({ key, project, closed, extra, more, visible, hidden }) => {
+        {renderedSections.map(({ key, project, closed, extra, more, visible, hidden, empty }) => {
           const hiddenActivity =
             grouped && hidden.length ? summarizeHiddenActivity(hidden, unseen) : undefined;
           return (
@@ -268,6 +291,7 @@ export function Chats({
                       project={project}
                       archived={archived}
                       lifecycle={lifecycle}
+                      onOpenSettings={onOpenProjectSettings}
                     />
                   </div>
                 </div>
@@ -281,6 +305,7 @@ export function Chats({
                   </div>
                 )
               )}
+              {!closed && empty && <div className="sf-empty-project">No chats yet</div>}
               {visible.map((task) => {
                 const outcome = unseen.get(task.id);
                 return (
@@ -300,11 +325,15 @@ export function Chats({
                         now={now}
                         outcome={outcome}
                         task={task}
-                        branch={branch(task.physical_cwd)}
+                        mainBranch={branch(task.physical_cwd)}
                         grouped={grouped}
                       />
                     </button>
-                    <TaskLifecycleMenu task={task} lifecycle={lifecycle} />
+                    <TaskLifecycleMenu
+                      task={task}
+                      lifecycle={lifecycle}
+                      onNewInCheckout={onNewInCheckout}
+                    />
                   </div>
                 );
               })}

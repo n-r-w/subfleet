@@ -1,4 +1,5 @@
 import { MoreOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
 import { Dropdown, type MenuProps, Modal, Popconfirm } from 'antd';
 import { type ReactElement, useRef, useState } from 'react';
 import type { TaskCard } from '../../api/types';
@@ -7,6 +8,8 @@ import { IconButton } from '../ui/ViewHeader';
 import {
   itemHasActiveWork,
   type LifecycleProject,
+  managedWorktreesBlock,
+  projectSummaryQuery,
   requiresStop,
   type TaskLifecycle,
 } from './useTaskLifecycle';
@@ -74,17 +77,37 @@ export function ConfirmItemDelete({
   );
 }
 
+/** Project registry and checkout menu actions. */
+const PROJECT_SETTINGS = 'Project settings';
+const REMOVE_PROJECT = 'Remove project';
+const DELETE_PROJECT = 'Delete project permanently';
+const NEW_LINKED = 'New chat in this worktree';
+const NEW_MAIN = 'New chat in Main checkout';
+
 // Overflow item actions for the sidebar.
 export function TaskLifecycleMenu({
   task,
   lifecycle,
+  onNewInCheckout,
 }: {
+  /** Task represented by the originating sidebar card. */
   task: TaskCard;
+  /** Existing chat actions. */
   lifecycle: TaskLifecycle;
+  /** Opens the launcher at the current checkout. */
+  onNewInCheckout?: (path: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const items: MenuProps['items'] = [];
+  const linked = task.worktree?.is_linked;
+  const checkout = linked
+    ? task.worktree?.id && !task.worktree.removed
+      ? task.worktree.path
+      : undefined
+    : (task.project.path ?? task.physical_cwd);
+  if (checkout && onNewInCheckout)
+    items.push({ key: 'launch', label: linked ? NEW_LINKED : NEW_MAIN });
   if (!task.archived && task.kind === 'managed') items.push({ key: 'rename', label: 'Rename' });
   items.push({ key: 'lifecycle', label: task.archived ? 'Restore' : 'Archive' });
   items.push({ type: 'divider' });
@@ -109,7 +132,8 @@ export function TaskLifecycleMenu({
             items,
             onClick: ({ key }) => {
               setOpen(false);
-              if (key === 'rename') lifecycle.requestRename(task.id);
+              if (key === 'launch' && checkout) onNewInCheckout?.(checkout);
+              else if (key === 'rename') lifecycle.requestRename(task.id);
               else if (key === 'lifecycle') {
                 if (task.archived) void lifecycle.restore(task);
                 else void lifecycle.item('archiveTask', task);
@@ -135,21 +159,58 @@ export function ProjectLifecycleMenu({
   project,
   archived,
   lifecycle,
+  onOpenSettings,
 }: {
+  /** Authoritative canonical project identity and visible name. */
   project: LifecycleProject;
+  /** Whether these actions are scoped to Archive. */
   archived: boolean;
+  /** Existing project lifecycle actions. */
   lifecycle: TaskLifecycle;
+  /** Opens settings for the project. */
+  onOpenSettings?: (key: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const items: MenuProps['items'] = archived
-    ? [
-        { key: 'restore', label: 'Restore project' },
-        { key: 'delete', label: 'Delete archived', danger: true },
-      ]
-    : [
-        { key: 'archive', label: 'Archive project' },
-        { key: 'delete', label: 'Delete project permanently', danger: true },
-      ];
+  const summary = useQuery({
+    ...projectSummaryQuery(project.key),
+    staleTime: 0,
+    enabled: open && !archived,
+  });
+  const active = summary.data?.active_count ?? 0;
+  const archivedCount = summary.data?.archived_count ?? 0;
+  const managed = summary.data?.managed_worktrees_count ?? 0;
+  const items: MenuProps['items'] = [];
+  if (project.is_git && onOpenSettings) items.push({ key: 'settings', label: PROJECT_SETTINGS });
+  if (archived) {
+    items.push(
+      { key: 'restore', label: 'Restore project' },
+      { key: 'delete', label: 'Delete archived', danger: true },
+    );
+  } else if (summary.isError) {
+    items.push({
+      key: 'retry',
+      label: (
+        <span className="sf-project-menu-detail">
+          Retry project actions: {summary.error.message}
+        </span>
+      ),
+    });
+  } else if (!summary.data) {
+    items.push({ key: 'loading', label: 'Loading project actions…', disabled: true });
+  } else {
+    if (active > 0) items.push({ key: 'archive', label: 'Archive project' });
+    items.push({
+      key: 'delete',
+      label: (
+        <span className="sf-project-menu-detail">
+          {active || archivedCount ? DELETE_PROJECT : REMOVE_PROJECT}
+          {managed > 0 && <small>{managedWorktreesBlock(managed)}</small>}
+        </span>
+      ),
+      disabled: managed > 0,
+      danger: true,
+    });
+  }
   return (
     <Dropdown
       autoFocus
@@ -159,8 +220,13 @@ export function ProjectLifecycleMenu({
       menu={{
         items,
         onClick: ({ key }) => {
+          if (key === 'retry') {
+            void summary.refetch();
+            return;
+          }
           setOpen(false);
-          if (key === 'restore') void lifecycle.restore(project);
+          if (key === 'settings') onOpenSettings?.(project.key);
+          else if (key === 'restore') void lifecycle.restore(project);
           else if (key === 'archive') void lifecycle.projectAction('archiveProject', project);
           else
             void lifecycle.projectAction('deleteProject', project, archived ? 'archived' : 'all');
@@ -214,8 +280,13 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
       button = 'Delete archived';
       scope = `Permanently delete ${archive} archived items. Active items in this project are unaffected.`;
     } else {
-      if (!stopping) button = 'Delete project permanently';
-      scope = `${active + archive} total items (${active} active, ${archive} archived).`;
+      if (!active && !archive) {
+        title = `Remove “${name}”?`;
+        button = REMOVE_PROJECT;
+      } else {
+        if (!stopping) button = DELETE_PROJECT;
+        scope = `${active + archive} total items (${active} active, ${archive} archived).`;
+      }
     }
   }
   return (
@@ -235,7 +306,9 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
       {scope && <p>{scope}</p>}
       {stopping && <p>{formatStopFirstMessage(stopCounts)}</p>}
       {external > 0 && <p>External CLI processes will not be closed by Subfleet.</p>}
-      {!archived && <p>Subfleet history will be removed permanently.</p>}
+      {!archived && button !== REMOVE_PROJECT && (
+        <p>Subfleet history will be removed permanently.</p>
+      )}
       <p>{repositoryAssurance}</p>
     </Modal>
   );

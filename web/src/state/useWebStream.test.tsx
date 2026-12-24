@@ -7,6 +7,7 @@ import {
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getProjectWorktrees } from '../api/client';
 import type { SessionDetailResponse, TranscriptEntry, WebSessionDetail } from '../api/types';
 import { transcriptHistory } from '../test/transcript';
 import {
@@ -336,6 +337,96 @@ describe('useWebStream hook', () => {
       { queryKey: ['outcomes'] },
       { cancelRefetch: false },
     );
+  });
+
+  // Fleet streaming, workspace changes, and reconnects refresh different families.
+  it('invalidates the refresh matrix without running heavy Git status on fleet events', () => {
+    // Arrange an open stream and record family invalidations.
+    const queryClient = new QueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    renderHook(() => useWebStream({}), {
+      wrapper: ({ children }) => (
+        <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+      ),
+    });
+    const stream = FakeEventSource.instances[0];
+    if (!stream) throw new Error('Expected an open stream');
+    const fleet = ['tasks', 'task', 'outcomes', 'stopScope', 'worktreeCounts'];
+    const workspace = [
+      'projects',
+      'project',
+      'worktrees',
+      'worktreeCounts',
+      'allWorktrees',
+      'directories',
+      'launch-options',
+      'gitRefs',
+      'changes',
+      'tasks',
+      'task',
+      'projectSummary',
+    ];
+    const families = () =>
+      new Set(invalidate.mock.calls.flatMap(([filter]) => filter?.queryKey ?? []));
+
+    // Act and assert separately so opening the stream cannot mask a fleet invalidation.
+    act(() => stream.emitEvent('fleet_changed', { rev: 1 }));
+    expect(families()).toEqual(new Set(fleet));
+    invalidate.mockClear();
+    act(() => stream.emitEvent('workspace_changed', { rev: 2 }));
+    expect(families()).toEqual(new Set(workspace));
+    invalidate.mockClear();
+    act(() => {
+      stream.emitError(FakeEventSource.CONNECTING);
+      stream.emitOpen();
+    });
+    expect(families()).toEqual(new Set([...fleet, ...workspace, 'sessionDetail']));
+  });
+
+  // Live query observers turn the matrix into real count updates without more Git probes.
+  it('refetches lightweight worktree counts but sends no status request on fleet_changed', async () => {
+    // Arrange status and count observers using the production API client.
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let countReads = 0;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('false')) countReads++;
+      return Response.json({ running_count: countReads });
+    });
+    try {
+      renderHook(
+        () => {
+          useWebStream({});
+          useQuery({
+            queryKey: ['worktrees', 'p', 'status'],
+            queryFn: ({ signal }) => getProjectWorktrees('p', true, signal),
+          });
+          useQuery({
+            queryKey: ['worktreeCounts', 'p'],
+            queryFn: ({ signal }) => getProjectWorktrees('p', false, signal),
+          });
+        },
+        {
+          wrapper: ({ children }) => (
+            <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+          ),
+        },
+      );
+      await act(async () => {});
+      expect(fetch).toHaveBeenCalledTimes(2);
+      fetch.mockClear();
+
+      // Act by emitting only the fleet invalidation.
+      await act(async () => FakeEventSource.instances[0]?.emitEvent('fleet_changed', { rev: 2 }));
+
+      // Assert the only fetch was lightweight and that its value reached the cache.
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(fetch.mock.calls[0]?.[0]).toBe(
+        '/api/v1/web/projects/p/worktrees?include_status=false',
+      );
+      expect(queryClient.getQueryData(['worktreeCounts', 'p'])).toEqual({ running_count: 2 });
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   // Verifies reconnect refetches sessionDetail also when its query is currently in error state.

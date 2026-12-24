@@ -1207,3 +1207,234 @@ body .ant-message .ant-message-notice-title {
 .sf-step[open] > summary .sf-tool-preview {
   display: none;
 }
+
+/* Project dialogs use one geometry across tabs, discovery, and inline feedback. */
+.sf-project-dialog.ant-modal {
+  --sf-project-control: 28px;
+  top: clamp(14px, 8vh, 60px);
+  max-width: calc(100vw - 24px);
+}
+.sf-project-dialog.ant-modal .ant-modal-container {
+  padding: 14px 16px;
+}
+.sf-project-dialog.ant-modal .ant-modal-header {
+  margin-block-end: 8px;
+}
+.sf-project-dialog .sf-view-header-title,
+.sf-project-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sf-project-tabs,
+.sf-project-toolbar,
+.sf-project-footer,
+.sf-project-browser-hint {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+.sf-project-tabs {
+  border-bottom: 1px solid var(--sf-border);
+  margin-bottom: 8px;
+}
+.sf-project-tabs button {
+  height: var(--sf-project-control);
+  padding-inline: 10px;
+  color: var(--sf-text-muted);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.sf-project-tabs button[aria-selected="true"] {
+  color: var(--sf-text);
+  border-color: var(--sf-accent);
+}
+.sf-project-tabs button:hover {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+.sf-project-slot {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  height: clamp(190px, calc(100dvh - 220px), 350px);
+  min-height: 0;
+}
+.sf-project-worktrees {
+  grid-template-rows: var(--sf-project-control) minmax(0, 1fr);
+}
+.sf-project-browser {
+  grid-template-rows: var(--sf-project-control) minmax(0, 1fr) var(--sf-project-control) 42px;
+}
+.sf-project-setup {
+  grid-template-rows: auto auto minmax(0, 1fr) auto 42px;
+}
+.sf-project-list {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+}
+.sf-project-dialog .sf-project-list > small {
+  display: block;
+  padding: 8px;
+}
+.sf-project-toolbar > label,
+.sf-project-worktree-heading > :not(strong),
+.sf-project-pick > .sf-pill {
+  flex: none;
+}
+.sf-project-toolbar > label,
+.sf-project-dialog
+  :is(.sf-project-browser-hint, .sf-project-list, .sf-project-setup, .sf-project-removal-details)
+  small {
+  color: var(--sf-text-muted);
+}
+.sf-project-toolbar :is(.ant-input, .ant-input-affix-wrapper),
+.sf-project-dialog .ant-btn:where(:not(.sf-icon-btn)) {
+  min-height: var(--sf-project-control);
+}
+.sf-project-toolbar .ant-input-affix-wrapper .ant-input {
+  min-height: 0;
+}
+.sf-project-footer {
+  justify-content: flex-end;
+  height: 36px;
+  border-top: 1px solid var(--sf-border);
+  margin-top: 8px;
+}
+.sf-project-footer[data-spread] > :last-child,
+.sf-project-browser-hint > :last-child {
+  margin-inline-start: auto;
+}
+.sf-project-browser-row,
+.sf-project-worktree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-project-worktree-row {
+  align-items: flex-start;
+  padding-block: 7px;
+}
+.sf-project-browser-row:last-child,
+.sf-project-worktree-row:last-child {
+  border-bottom: none;
+}
+.sf-project-worktree-main,
+.sf-project-removal-details {
+  flex: 1;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.sf-project-worktree-heading,
+.sf-project-pick,
+.sf-project-status-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sf-project-worktree-row .sf-project-worktree-heading > strong {
+  font-family: var(--sf-font-mono);
+}
+.sf-project-pick {
+  flex: 1;
+  min-height: var(--sf-project-control);
+  color: var(--sf-text);
+  font: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.sf-project-pick:disabled {
+  color: var(--sf-text-muted);
+  cursor: default;
+}
+.sf-project-pick:not(:disabled):hover {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+.sf-project-pick[aria-pressed="true"] {
+  background: var(--sf-surface-active);
+}
+.sf-project-pick > .sf-project-ellipsis {
+  flex: 1;
+  text-align: start;
+}
+.sf-project-merged {
+  color: var(--sf-hl-addition);
+  font-size: 11px;
+}
+.sf-project-notice,
+.sf-project-removal-warning {
+  color: var(--sf-hl-warning);
+}
+.sf-project-message {
+  min-width: 0;
+  overflow: auto;
+  color: var(--sf-text-muted);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.sf-project-worktrees .sf-project-message {
+  max-height: 42px;
+}
+.sf-project-worktrees .sf-project-message:empty {
+  display: none;
+}
+.sf-project-message [role="alert"] {
+  white-space: pre-wrap;
+}
+.sf-project-status-error > .ant-btn {
+  flex: none;
+  margin-inline-start: auto;
+}
+.sf-project-diagnostic {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sf-project-setup textarea.ant-input {
+  min-height: 0;
+  height: 100%;
+  resize: none;
+  font-family: var(--sf-font-mono);
+}
+.sf-project-env {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 4px 8px;
+  margin: 0;
+  color: var(--sf-text-muted);
+  font-size: 11px;
+}
+.sf-project-env dd {
+  margin: 0;
+}
+.sf-project-removal-details {
+  max-height: 60vh;
+  overflow: auto;
+  gap: 6px;
+}
+.sf-project-removal-details p {
+  margin: 4px 0;
+}
+.sf-project-menu-detail {
+  display: grid;
+  max-width: 240px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ant-dropdown-menu .sf-project-menu-detail > small {
+  color: var(--sf-text-muted);
+}

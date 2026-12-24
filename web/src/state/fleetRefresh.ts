@@ -1,15 +1,44 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-const TRACKED_FAMILIES = ['tasks', 'task', 'outcomes', 'stopScope'] as const;
-type FleetQueryFamily = (typeof TRACKED_FAMILIES)[number];
+/** Query families refreshed by each cursor-free Web Workbench signal. */
+const REFRESH_MATRIX = {
+  fleet: ['tasks', 'task', 'outcomes', 'stopScope', 'worktreeCounts'],
+  workspace: [
+    'projects',
+    'project',
+    'worktrees',
+    'worktreeCounts',
+    'allWorktrees',
+    'directories',
+    'launch-options',
+    'gitRefs',
+    'changes',
+    'tasks',
+    'task',
+    'projectSummary',
+  ],
+} as const;
 
+/** A signal or a reconnect, which can miss either kind of event. */
+type RefreshSignal = keyof typeof REFRESH_MATRIX | 'reconnect';
+
+/** Every family that participates in coalescing. */
+const TRACKED_FAMILIES = new Set([...REFRESH_MATRIX.fleet, ...REFRESH_MATRIX.workspace]);
+/** A cache family refreshed by one or both signals. */
+type FleetQueryFamily = (typeof REFRESH_MATRIX)[keyof typeof REFRESH_MATRIX][number];
+
+/** Narrows cache keys to the coalescer's refresh matrix. */
 function isTrackedFamily(key: unknown): key is FleetQueryFamily {
-  return TRACKED_FAMILIES.some((family) => key === family);
+  return typeof key === 'string' && TRACKED_FAMILIES.has(key as FleetQueryFamily);
 }
 
+/** Coordinates invalidations without canceling ongoing requests. */
 export interface FleetRefreshCoalescer {
+  /** Requests one family, e.g. for a selected-task signal. */
   requestFamily: (family: FleetQueryFamily) => void;
-  requestAll: (skip?: FleetQueryFamily) => void;
+  /** Requests the matrix, marking a family stale without a second read if it is handled separately. */
+  request: (signal: RefreshSignal, invalidateOnly?: FleetQueryFamily) => void;
+  /** Unsubscribes from query-cache events. */
   dispose: () => void;
 }
 
@@ -72,9 +101,13 @@ export function createFleetRefreshCoalescer(queryClient: QueryClient): FleetRefr
     triggerInvalidation(family);
   };
 
-  const requestAll = (skip?: FleetQueryFamily): void => {
-    for (const family of TRACKED_FAMILIES) {
-      if (family !== skip) requestFamily(family);
+  const request = (signal: RefreshSignal, invalidateOnly?: FleetQueryFamily): void => {
+    if (disposed) return;
+    const families = signal === 'reconnect' ? TRACKED_FAMILIES : REFRESH_MATRIX[signal];
+    for (const family of families) {
+      if (family === invalidateOnly) {
+        void queryClient.invalidateQueries({ queryKey: [family], refetchType: 'none' });
+      } else requestFamily(family);
     }
   };
 
@@ -87,7 +120,7 @@ export function createFleetRefreshCoalescer(queryClient: QueryClient): FleetRefr
 
   return {
     requestFamily,
-    requestAll,
+    request,
     dispose,
   };
 }

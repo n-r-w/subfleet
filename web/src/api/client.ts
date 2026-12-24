@@ -2,16 +2,24 @@ import type {
   ActiveWorkConflict,
   ArchiveRequest,
   Changes,
+  CreateWorktreeRequest,
   Diff,
   DirectoryListing,
   ErrorDetail,
+  ExternalWorktrees,
+  GitFetchError,
   Intent,
   LaunchOptions,
   Mentions,
   PauseQueueBody,
+  Project,
   ProjectDeleteScope,
+  ProjectDetail,
+  ProjectGitRefs,
+  ProjectInspection,
   ProjectRestoreRequest,
   ProjectSummary,
+  ProjectWorktrees,
   Receipt,
   ReloadResult,
   Resolution,
@@ -28,6 +36,13 @@ import type {
   WebFileErrorDetail,
   WebFileResponse,
   Workspace,
+  WorkspaceError,
+  Worktree,
+  WorktreeChoice,
+  WorktreeForgetResult,
+  WorktreeOperation,
+  WorktreeRemoveOptions,
+  WorktreeRemoveResult,
 } from './types';
 
 export class ApiError extends Error {
@@ -53,8 +68,10 @@ export class ApiError extends Error {
 // Error envelopes returned by the Operator API.
 type ParsedError = ErrorDetail &
   Partial<ActiveWorkConflict> &
+  Partial<WorkspaceError> &
   Partial<Omit<WebFileErrorDetail, 'code'>> & {
-    code?: WebFileErrorCode | ReviewError['code'];
+    code?: string;
+    cached_refs?: ProjectGitRefs;
     field?: string;
     recovery?: string;
     scope?: StopScope;
@@ -84,8 +101,11 @@ function formatApiErrorMessage(error: string, recovery?: string): string {
   return `${diagnostic}${separator}${guidance}`;
 }
 
-// Requests JSON and preserves structured API failure details for callers.
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+/** Selects error envelopes by the contract of the requested route. */
+type ErrorContract = 'workspace' | 'workspaceConflict' | 'review';
+
+/** Reads the response and preserves failures before decoding a success body. */
+async function requestResponse(url: string, init?: RequestInit, contract?: ErrorContract) {
   const response = await fetch(url, {
     ...init,
     headers: {
@@ -95,12 +115,32 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const detail = parseErrorDetail(response, await response.text().catch(() => ''));
+    if (typeof detail.code === 'string') {
+      if (
+        contract === 'workspace' &&
+        response.status === 502 &&
+        detail.code === 'git_fetch_failed' &&
+        detail.cached_refs
+      ) {
+        throw new GitFetchApiError(response.status, {
+          ...detail,
+          code: detail.code,
+          cached_refs: detail.cached_refs,
+        });
+      }
+      if (
+        contract === 'workspace' ||
+        (contract === 'workspaceConflict' && response.status === 409)
+      ) {
+        throw new WorkspaceApiError(response.status, { ...detail, code: detail.code });
+      }
+    }
     throw new ApiError(
       response.status,
       formatApiErrorMessage(detail.error, detail.recovery),
       detail.field,
       detail.scope,
-      detail.code ? (detail as ReviewError) : undefined,
+      contract === 'review' && detail.code ? (detail as ReviewError) : undefined,
       response.status === 409 &&
         typeof detail.running_chats === 'number' &&
         typeof detail.active_subagents === 'number' &&
@@ -114,19 +154,38 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
         : undefined,
     );
   }
+  return response;
+}
+
+/** Requests a typed JSON success response. */
+async function requestJson<T>(
+  url: string,
+  init?: RequestInit,
+  contract?: ErrorContract,
+): Promise<T> {
+  const response = await requestResponse(url, init, contract);
   return (await response.json()) as T;
 }
 
-const tasksUrl = '/api/v1/web/tasks';
+/** Requests JSON from routes with a workspace failure contract. */
+function requestWorkspace<T>(url: string, init?: RequestInit) {
+  return requestJson<T>(url, { cache: 'no-store', ...init }, 'workspace');
+}
+
+/** Operator Workbench API base. */
+const webUrl = '/api/v1/web';
+const tasksUrl = `${webUrl}/tasks`;
 
 export function listDirectories(
   path: string | undefined,
   showHidden: boolean,
   signal: AbortSignal,
+  checkProjects?: boolean,
 ) {
   const query = new URLSearchParams();
   if (path) query.set('path', path);
   if (showHidden) query.set('show_hidden', 'true');
+  if (checkProjects !== undefined) query.set('check_projects', String(checkProjects));
   return requestJson<DirectoryListing>(`/api/v1/web/directories${query.size ? `?${query}` : ''}`, {
     signal,
     cache: 'no-store',
@@ -142,10 +201,14 @@ function jsonBody(value: unknown, method = 'POST') {
 }
 
 export function resolveWorkspace(workspace: Workspace, signal: AbortSignal) {
-  return requestJson<Resolution>('/api/v1/web/workspace-resolution', {
-    ...jsonBody(workspace),
-    signal,
-  });
+  return requestJson<Resolution>(
+    '/api/v1/web/workspace-resolution',
+    {
+      ...jsonBody(workspace),
+      signal,
+    },
+    'workspaceConflict',
+  );
 }
 
 export function messageBody(metadata: unknown, images: readonly Blob[] = []) {
@@ -169,6 +232,7 @@ function reviewRead<T>(
   return requestJson<T>(
     `${tasksUrl}/${encodeURIComponent(task)}/${resource}${search ? `?${search}` : ''}`,
     { signal, cache: 'no-store' },
+    'review',
   );
 }
 
@@ -257,13 +321,17 @@ export function submit(intent: Intent, operation_id: string) {
     settings: '/settings',
     workflow: '/workflow',
   }[intent.kind];
-  return requestJson<Receipt>(url + action, {
-    ...jsonBody(
-      metadata,
-      intent.kind === 'rename' || intent.kind === 'settings' ? 'PATCH' : 'POST',
-    ),
-    signal,
-  });
+  return requestJson<Receipt>(
+    url + action,
+    {
+      ...jsonBody(
+        metadata,
+        intent.kind === 'rename' || intent.kind === 'settings' ? 'PATCH' : 'POST',
+      ),
+      signal,
+    },
+    'workspaceConflict',
+  );
 }
 
 export function fetchReceipt(operationId: string, signal: AbortSignal) {
@@ -281,7 +349,189 @@ export function fetchTasks(filters: TaskFilters, signal: AbortSignal) {
 }
 
 // Project lifecycle routes use canonical project keys, including pathless groups.
-const projectsUrl = '/api/v1/web/projects';
+const projectsUrl = `${webUrl}/projects`;
+/** Checkout registry and provisioning collection. */
+const worktreesUrl = `${webUrl}/worktrees`;
+
+/** Encodes a canonical project key as a single segment. */
+function projectUrl(key: string) {
+  return `${projectsUrl}/${encodeURIComponent(key)}`;
+}
+
+/** Addresses one registered checkout under its owning project. */
+function worktreeUrl(key: string, id: string) {
+  return `${projectUrl(key)}/worktrees/${encodeURIComponent(id)}`;
+}
+
+/** Addresses an asynchronous provisioning operation. */
+function operationUrl(id: string) {
+  return `${webUrl}/worktree-operations/${encodeURIComponent(id)}`;
+}
+
+/** Structured workspace rejection, separate from lifecycle and review conflicts. */
+export class WorkspaceApiError extends ApiError {
+  constructor(
+    status: number,
+    readonly workspace: WorkspaceError,
+  ) {
+    super(status, workspace.error);
+    this.name = 'WorkspaceApiError';
+  }
+
+  /** Machine-readable workspace rejection code. */
+  get code() {
+    return this.workspace.code;
+  }
+}
+
+/** Remote refresh rejection with refs that remain usable. */
+export class GitFetchApiError extends ApiError {
+  constructor(
+    status: number,
+    readonly failure: GitFetchError,
+  ) {
+    super(status, failure.error);
+    this.name = 'GitFetchApiError';
+  }
+
+  /** Machine-readable remote fetch rejection code. */
+  get code() {
+    return this.failure.code;
+  }
+
+  /** Cached refs retained after the failure. */
+  get cached_refs() {
+    return this.failure.cached_refs;
+  }
+}
+
+/** List registered projects. */
+export function getProjects(signal?: AbortSignal) {
+  return requestWorkspace<Project[]>(projectsUrl, { signal });
+}
+
+/** Inspect a host folder without registering it. */
+export function inspectProjectPath(path: string, signal?: AbortSignal) {
+  return requestWorkspace<ProjectInspection>(`${projectsUrl}/inspect`, {
+    ...jsonBody({ path }),
+    signal,
+  });
+}
+
+/** Register a host folder as a project. */
+export function addProject(path: string) {
+  return requestWorkspace<Project>(projectsUrl, jsonBody({ path }));
+}
+
+/** Read project settings including the setup script. */
+export function getProject(key: string, signal?: AbortSignal) {
+  return requestWorkspace<ProjectDetail>(projectUrl(key), { signal });
+}
+
+/** Save or clear the default setup script. */
+export function updateProjectSetupScript(key: string, setup_script: string) {
+  return requestWorkspace<ProjectDetail>(
+    `${projectUrl(key)}/setup-script`,
+    jsonBody({ setup_script }, 'PUT'),
+  );
+}
+
+/** Read cached Git refs for a project. */
+export function getProjectGitRefs(key: string, signal?: AbortSignal) {
+  return requestWorkspace<ProjectGitRefs>(`${projectUrl(key)}/git-refs`, { signal });
+}
+
+/** Refresh a project’s remote refs. */
+export function fetchProjectGitRefs(key: string, remote?: string, signal?: AbortSignal) {
+  return requestWorkspace<ProjectGitRefs>(`${projectUrl(key)}/git-fetch`, {
+    ...jsonBody({ remote }),
+    signal,
+  });
+}
+
+/** Inspect cached refs for an unregistered folder. */
+export function inspectGitRefsByPath(path: string, signal?: AbortSignal) {
+  return requestWorkspace<ProjectGitRefs>(`${webUrl}/git/refs`, { ...jsonBody({ path }), signal });
+}
+
+/** Refresh remote refs for an unregistered folder. */
+export function fetchGitRefsByPath(path: string, remote?: string, signal?: AbortSignal) {
+  return requestWorkspace<ProjectGitRefs>(`${webUrl}/git/fetch`, {
+    ...jsonBody({ path, remote }),
+    signal,
+  });
+}
+
+/** List live registered checkout choices. */
+export function listAllWorktrees(signal?: AbortSignal) {
+  return requestWorkspace<WorktreeChoice[]>(worktreesUrl, { signal });
+}
+
+/** Read checkout counts with optional Git status. */
+export function getProjectWorktrees(key: string, includeStatus: boolean, signal?: AbortSignal) {
+  return requestWorkspace<ProjectWorktrees>(
+    `${projectUrl(key)}/worktrees?include_status=${includeStatus}`,
+    { signal },
+  );
+}
+
+/** Start asynchronous checkout provisioning. */
+export function createWorktree(body: CreateWorktreeRequest, signal?: AbortSignal) {
+  return requestWorkspace<WorktreeOperation>(worktreesUrl, { ...jsonBody(body), signal });
+}
+
+/** Read checkout provisioning progress. */
+export function getWorktreeOperation(id: string, signal?: AbortSignal) {
+  return requestWorkspace<WorktreeOperation>(operationUrl(id), { signal });
+}
+
+/** Read complete provisioning diagnostics. */
+export async function getWorktreeOperationOutput(id: string, signal?: AbortSignal) {
+  const response = await requestResponse(
+    `${operationUrl(id)}/output`,
+    { signal, headers: { Accept: 'text/plain' } },
+    'workspace',
+  );
+  return response.text();
+}
+
+/** Cancel checkout provisioning. */
+export function cancelWorktreeOperation(id: string) {
+  return requestWorkspace<WorktreeOperation>(operationUrl(id), { method: 'DELETE' });
+}
+
+/** Find importable external checkouts. */
+export function discoverExternalWorktrees(key: string, signal?: AbortSignal) {
+  return requestWorkspace<ExternalWorktrees>(`${projectUrl(key)}/worktrees/discover`, { signal });
+}
+
+/** Register an existing external checkout. */
+export function importExternalWorktree(key: string, path: string) {
+  return requestWorkspace<Worktree>(`${projectUrl(key)}/worktrees/import`, jsonBody({ path }));
+}
+
+/** Forget an external checkout without touching disk. */
+export function forgetExternalWorktree(key: string, id: string) {
+  return requestWorkspace<WorktreeForgetResult>(`${worktreeUrl(key, id)}/forget`, {
+    method: 'POST',
+  });
+}
+
+/** Remove a managed checkout with explicit consent. */
+export function removeManagedWorktree(
+  key: string,
+  id: string,
+  options: WorktreeRemoveOptions = {},
+) {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(options)) {
+    if (value !== undefined) query.set(name, String(value));
+  }
+  return requestWorkspace<WorktreeRemoveResult>(
+    `${worktreeUrl(key, id)}${query.size ? `?${query}` : ''}`,
+    { method: 'DELETE' },
+  );
+}
 
 // Archive a task, interrupting active work only after explicit confirmation.
 export function archiveTask(id: string, stop_active = false) {
@@ -335,9 +585,11 @@ export function restoreProject(key: string, task_ids?: string[]) {
 // Permanently delete the requested project scope.
 export function deleteProject(key: string, scope: ProjectDeleteScope, stopActive = false) {
   const query = new URLSearchParams({ scope, stop_active: String(stopActive) });
-  return requestJson<TaskDeleteResult>(`${projectsUrl}/${encodeURIComponent(key)}?${query}`, {
-    method: 'DELETE',
-  });
+  return requestJson<TaskDeleteResult>(
+    `${projectUrl(key)}?${query}`,
+    { method: 'DELETE' },
+    'workspaceConflict',
+  );
 }
 
 // Permanently delete all archived items without changing active items.

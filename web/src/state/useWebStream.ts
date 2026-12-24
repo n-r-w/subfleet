@@ -32,6 +32,8 @@ export interface UseWebStreamResult {
   reconnectNow: () => void;
   /** Advances when process-local file grants may have been lost. */
   grantEpoch: number;
+  /** Refreshes workspace families after a successful local mutation. */
+  refreshWorkspace: () => void;
 }
 
 export function useWebStream({
@@ -154,7 +156,7 @@ export function useWebStream({
           }
         }
         // Even the first connection can miss changes after the initial HTTP reads.
-        fleetRefreshRef.current?.requestAll(skipBootstrapTask ? 'task' : undefined);
+        fleetRefreshRef.current?.request('reconnect', skipBootstrapTask ? 'task' : undefined);
       };
 
       eventSource.onerror = () => {
@@ -177,7 +179,11 @@ export function useWebStream({
         if (disposed) return;
         // Task streams also receive the paired task_changed signal for the same daemon sample.
         const detached = queryClient.getQueryData<TaskState>(taskKey)?.has_after;
-        fleetRefreshRef.current?.requestAll(detached ? 'task' : undefined);
+        fleetRefreshRef.current?.request('fleet', detached ? 'task' : undefined);
+      };
+
+      const onWorkspaceChanged = () => {
+        if (!disposed) fleetRefreshRef.current?.request('workspace');
       };
 
       const onTaskChanged = () => {
@@ -250,6 +256,7 @@ export function useWebStream({
       eventSource.addEventListener('task_reset', onTaskReset);
       eventSource.addEventListener('task_activity', onTaskActivity);
       eventSource.addEventListener('fleet_changed', onFleetChanged);
+      eventSource.addEventListener('workspace_changed', onWorkspaceChanged);
 
       return () => {
         eventSource.removeEventListener('tasks_deleted', onDeleted);
@@ -257,14 +264,18 @@ export function useWebStream({
         eventSource.removeEventListener('task_reset', onTaskReset);
         eventSource.removeEventListener('task_activity', onTaskActivity);
         eventSource.removeEventListener('fleet_changed', onFleetChanged);
+        eventSource.removeEventListener('workspace_changed', onWorkspaceChanged);
         eventSource.close();
       };
     }
   }, [clearReconnectTimer, queryClient, reconnectNonce, taskId, reset, onReconnect, resumeVersion]);
 
+  // Local mutations use the same matrix and coalescing as the server's workspace event.
+  const refreshWorkspace = useCallback(() => fleetRefreshRef.current?.request('workspace'), []);
   return {
     connectionState,
     reconnectNow,
     grantEpoch,
+    refreshWorkspace,
   };
 }

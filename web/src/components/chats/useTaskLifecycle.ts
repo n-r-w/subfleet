@@ -12,6 +12,7 @@ import {
   fetchProjectSummary,
   restoreProject,
   restoreTask,
+  WorkspaceApiError,
 } from '../../api/client';
 import type {
   ActiveWorkConflict,
@@ -24,6 +25,16 @@ import type { useChatList } from './useChatList';
 
 // The project shape shared by sidebar rows and authoritative project summaries.
 export type LifecycleProject = TaskCard['project'];
+
+/** Authoritative lifecycle counts shared by the menu and delete preview. */
+export function projectSummaryQuery(key: string) {
+  return { queryKey: ['projectSummary', key], queryFn: () => fetchProjectSummary(key) };
+}
+
+/** Explains how to unblock deletion without changing files on disk here. */
+export function managedWorktreesBlock(count: number) {
+  return `Remove ${count} managed ${count === 1 ? 'worktree' : 'worktrees'} in Project settings → Worktrees first.`;
+}
 
 // Work counts shared by the authoritative preview and the conflict response.
 type WorkCounts = Omit<ActiveWorkConflict, 'error'>;
@@ -96,6 +107,7 @@ export function useTaskLifecycle({
   archived,
   dismiss,
   reconcileDeleted,
+  reconcileProjectDeleted,
 }: {
   chatList: ReturnType<typeof useChatList>;
   selected?: string;
@@ -103,6 +115,8 @@ export function useTaskLifecycle({
   archived?: boolean;
   dismiss: () => void;
   reconcileDeleted: (ids: string[], previous?: SidebarView) => void;
+  /** Refreshes project/navigation state even when there were no chats. */
+  reconcileProjectDeleted: (key: string, ids: string[], previous: SidebarView) => void;
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -112,7 +126,13 @@ export function useTaskLifecycle({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const view = useRef<SidebarView>({ rows: [] });
-  const latest = useRef({ chatList, reconcileDeleted, dismiss, locationKey: location.key });
+  const latest = useRef({
+    chatList,
+    reconcileDeleted,
+    reconcileProjectDeleted,
+    dismiss,
+    locationKey: location.key,
+  });
   const requestId = useRef(0);
   const [request, setRequest] = useState<{
     token: number;
@@ -152,7 +172,13 @@ export function useTaskLifecycle({
       rows: chatList.sections.flatMap(({ visible }) => visible),
     };
     view.current = current;
-    latest.current = { chatList, reconcileDeleted, dismiss, locationKey: location.key };
+    latest.current = {
+      chatList,
+      reconcileDeleted,
+      reconcileProjectDeleted,
+      dismiss,
+      locationKey: location.key,
+    };
     const previous = sidebar.current?.view.selected === selected ? sidebar.current : undefined;
     const sameFilters = previous?.filters === chatList.filters;
     const visible = current.rows.some(({ id }) => id === selected);
@@ -317,18 +343,41 @@ export function useTaskLifecycle({
             : action.kind === 'deleteProject'
               ? deleteProject(action.summary.project.key, action.scope, stopActive)
               : emptyArchive());
-          latest.current.reconcileDeleted(result.deleted_ids, previous);
+          if (action.kind === 'deleteProject' && result.project_deleted)
+            latest.current.reconcileProjectDeleted(
+              action.summary.project.key,
+              result.deleted_ids,
+              previous,
+            );
+          else latest.current.reconcileDeleted(result.deleted_ids, previous);
           break;
         }
       }
       setConfirmation(undefined);
     } catch (error) {
+      if (
+        action.kind === 'deleteProject' &&
+        error instanceof WorkspaceApiError &&
+        error.code === 'managed_worktrees_remaining'
+      ) {
+        const key = action.summary.project.key;
+        void client.invalidateQueries(projectSummaryQuery(key));
+        const count = error.workspace.managed_worktrees_count;
+        reportMutationFailure(
+          count === undefined
+            ? error
+            : new Error(`${error.message}\n${managedWorktreesBlock(count)}`),
+        );
+        return;
+      }
       const counts = error instanceof ApiError ? error.activeWork : undefined;
       if (action.kind !== 'empty' && counts && hasWork(counts) && !stopActive) {
         try {
           // A project retry may act on a different set of histories than the initial preview.
           if ('summary' in action) {
-            const summary = await fetchProjectSummary(action.summary.project.key);
+            const summary = await client.fetchQuery(
+              projectSummaryQuery(action.summary.project.key),
+            );
             setConfirmation({
               ...action,
               summary,
@@ -368,12 +417,16 @@ export function useTaskLifecycle({
     busyRef.current = true;
     let summary: ProjectSummary;
     try {
-      summary = await fetchProjectSummary(project.key);
+      summary = await client.fetchQuery(projectSummaryQuery(project.key));
     } catch (error) {
       report(error);
       return;
     } finally {
       busyRef.current = false;
+    }
+    if (kind === 'deleteProject' && scope === 'all' && summary.managed_worktrees_count > 0) {
+      report(new Error(managedWorktreesBlock(summary.managed_worktrees_count)));
+      return;
     }
     const counts =
       scope === 'all'

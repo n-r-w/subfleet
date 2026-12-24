@@ -1,0 +1,297 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConfigProvider } from 'antd';
+import { expect, it, vi } from 'vitest';
+import type { WorktreeGitStatus } from '../../api/types';
+import ProjectSettingsModal from './ProjectSettingsModal';
+
+/** A verified merged checkout reported by Git status. */
+const clean: WorktreeGitStatus = {
+  modified_count: 0,
+  untracked_count: 0,
+  dirty_submodules: false,
+  ignored_present: true,
+  unpushed_count: 0,
+  detached_unreferenced_commits: false,
+  locked: false,
+  head_oid: 'abc',
+  merged: true,
+  can_delete_branch: true,
+};
+
+/** Request handlers keep status and count sampling independently observable. */
+function mount(handler: (url: URL, init?: RequestInit) => Response) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async (input, init) =>
+      handler(new URL(String(input), location.origin), init),
+    );
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <ProjectSettingsModal
+          projectKey="p"
+          onClose={vi.fn()}
+          onWorkspaceChanged={() => {
+            void client.invalidateQueries({ queryKey: ['worktrees'] });
+            void client.invalidateQueries({ queryKey: ['worktreeCounts'] });
+          }}
+        />
+      </ConfigProvider>
+    </QueryClientProvider>,
+  );
+  return {
+    client,
+    fetch,
+    close: () => {
+      view.unmount();
+      fetch.mockRestore();
+    },
+  };
+}
+
+/** Locates the confirmation by title; Ant Design's test environment reuses dialog title IDs. */
+async function removalDialog(title = 'Remove worktree?') {
+  const heading = await screen.findByText(title);
+  const dialog = heading.closest<HTMLElement>('[role="dialog"]');
+  if (!dialog) throw new Error('Expected a worktree confirmation dialog');
+  return dialog;
+}
+
+/** The fixture covers enough checkouts to exercise use at real scale. */
+function worktrees(status?: WorktreeGitStatus, running = 0) {
+  return {
+    main_checkout: { branch: 'main', path: '/repo', chat_count: 1, running_count: 0 },
+    worktrees: Array.from({ length: 28 }, (_, i) => ({
+      id: `w${i}`,
+      branch: `feat/${i}`,
+      path: `/trees/${i}`,
+      ownership: i === 27 ? 'external' : 'managed',
+      chat_count: i === 26 ? running + 2 : 0,
+      running_count: i === 26 ? running : 0,
+      status: i === 26 ? status : undefined,
+    })),
+  };
+}
+
+// Status failure leaves live lightweight rows, import, and lifecycle actions usable.
+it('keeps the lightweight list on status failure and retries without losing the filtered checkout', async () => {
+  // Arrange a failing status probe and live counts for 28 registered checkouts.
+  let fail = true;
+  let running = 0;
+  let statusReads = 0;
+  const settings = mount((url) => {
+    if (url.searchParams.get('include_status') === 'true') {
+      statusReads++;
+      if (fail)
+        return Response.json(
+          { code: 'worktree_status_restricted', error: 'Status restricted by policy' },
+          { status: 409 },
+        );
+      return Response.json(worktrees(clean));
+    }
+    return Response.json(worktrees(undefined, running));
+  });
+  try {
+    // Assert the main checkout is first and remains pinned when searching.
+    const main = await screen.findByText('Main checkout');
+    await waitFor(() => expect(screen.getByText('Status restricted by policy')).toBeVisible());
+    expect(
+      main.compareDocumentPosition(screen.getByText('feat/0')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search worktrees' }), {
+      target: { value: '/trees/26' },
+    });
+    expect(screen.getByText('Main checkout')).toBeVisible();
+    expect(screen.queryByText('feat/25')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove feat/26' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Import external worktree' })).toBeVisible();
+    // Act: update counts without running Git status, then retry the heavy preview manually.
+    running = 2;
+    await act(() => settings.client.invalidateQueries({ queryKey: ['worktreeCounts'] }));
+    expect(await screen.findByText('2 running')).toBeVisible();
+    expect(statusReads).toBe(1);
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    // Assert the recovered status does not overwrite the live running count.
+    expect(await screen.findByText('Merged')).toBeVisible();
+    expect(screen.getByText('2 running')).toBeVisible();
+  } finally {
+    settings.close();
+  }
+});
+
+// The deletion consent is bound to the reviewed branch tip; dirty and CAS outcomes stay distinct.
+it('blocks active removal, obtains discard consent, and reports partial branch deletion', async () => {
+  // Arrange a merged checkout with ignored files, then simulate dirt appearing before removal.
+  let running = 1;
+  const removals: URL[] = [];
+  const settings = mount((url, init) => {
+    if (init?.method === 'DELETE') {
+      removals.push(url);
+      if (removals.length === 1)
+        return Response.json(
+          {
+            code: 'worktree_dirty',
+            error: 'Recently modified',
+            modified_count: 1,
+            untracked_count: 2,
+            dirty_submodules: true,
+          },
+          { status: 409 },
+        );
+      return Response.json({
+        removed: true,
+        branch_deleted: false,
+        branch_delete_error: 'Branch tip no longer matches',
+        affected_task_ids: [],
+      });
+    }
+    return Response.json(
+      worktrees(url.searchParams.get('include_status') === 'true' ? clean : undefined, running),
+    );
+  });
+  try {
+    // Act on an active checkout and verify stop-first guidance.
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove feat/26' }));
+    let dialog = await removalDialog();
+    expect(within(dialog).getByRole('button', { name: 'Remove worktree' })).toBeDisabled();
+    await waitFor(() => expect(within(dialog).getByText(/stop active work/i)).toBeVisible());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    // Act after activity ends, and confirm ignored files don't demand discard consent.
+    running = 0;
+    await act(() => settings.client.invalidateQueries({ queryKey: ['worktreeCounts'] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove feat/26' }));
+    dialog = await removalDialog();
+    await waitFor(() => expect(within(dialog).getByText(/ignored files/i)).toBeVisible());
+    expect(
+      within(dialog).queryByRole('checkbox', { name: 'Discard uncommitted files' }),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole('checkbox', { name: 'Delete local branch feat/26' }),
+    ).not.toBeChecked();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove worktree' }));
+    // Assert the new dirty preview requires consent, then choose optional branch deletion.
+    expect(await within(dialog).findByText('Recently modified')).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Remove worktree' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Discard uncommitted files' }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Delete local branch feat/26' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove worktree' }));
+    // Assert consent reaches the server and partial success preserves the disk outcome.
+    expect(await within(dialog).findByText('Branch tip no longer matches')).toBeVisible();
+    expect(within(dialog).getByText(/worktree was removed/i)).toBeVisible();
+    expect(removals[0]?.searchParams.has('delete_branch_name')).toBe(false);
+    expect(Object.fromEntries(removals[1]?.searchParams ?? [])).toEqual({
+      force_discard_uncommitted: 'true',
+      delete_branch_name: 'feat/26',
+      expected_branch_oid: 'abc',
+    });
+  } finally {
+    settings.close();
+  }
+});
+
+// Import discovery is on demand; Forget unregisters rather than removing the checkout from disk.
+it('imports and forgets an external worktree while Git status is unavailable', async () => {
+  // Arrange lightweight rows, a discoverable candidate, and a failing status probe.
+  const calls: string[] = [];
+  let imported = false;
+  const candidate = {
+    id: 'outside',
+    path: '/external/feature',
+    branch: 'external-feature',
+    ownership: 'external',
+    chat_count: 0,
+    running_count: 0,
+  };
+  const settings = mount((url, init) => {
+    calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+    if (url.pathname.endsWith('/discover'))
+      return Response.json({ candidates: imported ? [] : [candidate] });
+    if (url.pathname.endsWith('/import')) {
+      expect(JSON.parse(String(init?.body))).toEqual({ path: candidate.path });
+      imported = true;
+      return Response.json(candidate, { status: 201 });
+    }
+    if (url.pathname.endsWith('/forget')) {
+      imported = false;
+      return Response.json({ worktree_id: candidate.id, forgotten: true });
+    }
+    if (url.searchParams.get('include_status') === 'true')
+      return Response.json(
+        { error: 'Status unavailable', code: 'worktree_status_restricted' },
+        { status: 409 },
+      );
+    const data = worktrees();
+    return Response.json({
+      ...data,
+      worktrees: imported ? [...data.worktrees, candidate] : data.worktrees,
+    });
+  });
+  try {
+    // Act by entering inline discovery only after the Worktrees tab is populated.
+    await screen.findByText('Main checkout');
+    expect(calls.some((call) => call.endsWith('/discover'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Import external worktree' }));
+    expect(await screen.findByText(candidate.branch)).toHaveAttribute('title', candidate.branch);
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(await screen.findByText('No unimported external worktrees found.')).toBeVisible();
+
+    // Act by using Back, then confirm that reselecting Worktrees also returns to its list.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to worktrees' }));
+    expect(screen.getByRole('textbox', { name: 'Search worktrees' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Import external worktree' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Setup script' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Worktrees' }));
+    expect(screen.getByRole('textbox', { name: 'Search worktrees' })).toBeVisible();
+
+    // Act on the imported worktree and confirm the registry-only operation.
+    fireEvent.click(await screen.findByRole('button', { name: 'Forget external-feature' }));
+    const dialog = await removalDialog('Forget worktree?');
+    expect(within(dialog).getByText(/files and Git branch stay on disk/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Forget worktree' }));
+
+    // Assert the worktree vanishes from the registry but no disk removal request was sent.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Forget external-feature' }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(calls).toContain('POST /api/v1/web/projects/p/worktrees/outside/forget');
+    expect(calls.some((call) => call.startsWith('DELETE'))).toBe(false);
+  } finally {
+    settings.close();
+  }
+});
+
+// Setup edits are based on the saved version at the start of editing, not background responses.
+it('preserves unsaved setup text after a project refresh and saves explicitly', async () => {
+  // Arrange a project whose setup script can change externally.
+  let script = 'echo original';
+  const settings = mount((url, init) => {
+    if (init?.method === 'PUT') script = JSON.parse(String(init.body)).setup_script;
+    if (url.pathname.endsWith('/p') || init?.method === 'PUT')
+      return Response.json({ key: 'p', name: 'Repo', setup_script: script });
+    return Response.json(worktrees());
+  });
+  try {
+    // Act by editing and refreshing the project query with a remote change.
+    fireEvent.click(screen.getByRole('tab', { name: 'Setup script' }));
+    const field = await screen.findByRole('textbox', { name: 'Default setup script' });
+    await waitFor(() => expect(field).toHaveValue('echo original'));
+    fireEvent.change(field, { target: { value: 'echo local\necho draft' } });
+    script = 'echo remote';
+    await act(() => settings.client.invalidateQueries({ queryKey: ['project', 'p'] }));
+    // Assert the draft and explanation stay visible.
+    expect(field).toHaveValue('echo local\necho draft');
+    await waitFor(() => expect(screen.getByText(/saved script changed/i)).toBeVisible());
+    // Act and assert: explicit save persists the draft, clearing the dirty state.
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Setup script saved.')).toBeVisible();
+    expect(script).toBe('echo local\necho draft');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  } finally {
+    settings.close();
+  }
+});

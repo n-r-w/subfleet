@@ -312,7 +312,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   it('keeps server group membership and totals across page overlap and refresh', async () => {
     localStorage.clear();
     let refreshed = false;
-    const project = { ...task.project, name: 'Beta' };
+    const project = { ...task.project, key: 'b', name: 'Beta' };
+    const empty = { ...task.project, key: 'z', name: 'Empty repo', registered: true };
     const first = Array.from({ length: 30 }, (_, i) => ({
       group_key: 'a',
       task: { ...task, id: String(i), title: `Card ${i}` },
@@ -327,7 +328,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         groups: [
           { key: 'a', count: 31 },
           { key: 'b', count: refreshed ? 2 : 1 },
+          { key: 'z', count: 0 },
         ],
+        projects: [task.project, project, empty],
         tasks: more
           ? first
           : [
@@ -349,7 +352,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'false',
     );
     expect(screen.getByText('Project', { selector: '.ant-select-content' })).toBeVisible();
+    // Assert a zero-chat registration appears without promoting a later populated section.
     expect(await screen.findByRole('button', { name: 'alpha-repo 31' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Empty repo' })).toBeVisible();
+    expect(screen.getByText('No chats yet')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Beta' })).not.toBeInTheDocument();
+    // Act by loading the next page, which includes Beta's first card.
     fireEvent.click(screen.getByText('Show more (24)'));
     fireEvent.click(screen.getByText('Load more'));
     expect(await screen.findByRole('button', { name: 'Beta' })).toBeVisible();
@@ -375,6 +383,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         return Response.json({
           outcomes: failure ? [{ id: 'b', cursor: 9, failure_cursor: 8 }] : [],
         });
+      if (url.pathname.endsWith('/worktrees')) return Response.json([]);
       if (url.pathname.endsWith('/b')) return Response.json({ ...detail, task: other });
       if (url.searchParams.get('hide_external'))
         return Response.json({ ...page, matching: 0, tasks: [], groups: [] });
@@ -399,6 +408,99 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Chats.*1.*failure/i }));
     expect(screen.queryByRole('button', { name: /failed outside filter/i })).toBeNull();
     expect(screen.getByLabelText('Hide external')).toBeChecked();
+  });
+
+  // The linked checkout is distinct from title and metadata, and the filter reaches the server.
+  it('shows a removed linked branch and filters chats by a searchable checkout', async () => {
+    // Arrange a linked chat and the live checkout choice endpoint.
+    const linked = {
+      ...task,
+      worktree: {
+        id: 'w',
+        path: '/trees/ui',
+        branch: 'feat/ui',
+        is_linked: true,
+        removed: true,
+        chat_count: 1,
+      },
+    };
+    const fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/worktrees'))
+        return Response.json([
+          {
+            id: 'w',
+            project_key: task.project.key,
+            branch: 'feat/ui',
+            path: '/trees/ui',
+            ownership: 'managed',
+          },
+        ]);
+      return Response.json({ ...page, tasks: [{ group_key: task.project.key, task: linked }] });
+    });
+    globalThis.fetch = fetch;
+    browse();
+
+    // Assert the branch is separately labeled with its checkout path.
+    const name = await screen.findByText('feat/ui');
+    expect(name.closest('[title]')).toHaveAttribute('title', 'feat/ui · /trees/ui');
+    expect(name.closest('del')).not.toBeNull();
+
+    // Act by searching and applying the checkout choice.
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Checkout' }));
+    fireEvent.change(await screen.findByPlaceholderText('Filter checkouts'), {
+      target: { value: 'feat/ui' },
+    });
+    fireEvent.click(await screen.findByText('feat/ui · alpha-repo'));
+
+    // Assert filtering was requested for the chosen checkout rather than applied to one page.
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([input]) => String(input).includes('checkout=w'))).toBe(true),
+    );
+  });
+
+  // Explicit Add project refreshes the sidebar without waiting for a later SSE event.
+  it('reveals a newly added project with no chats', async () => {
+    // Arrange an empty sidebar and a directory that can be registered.
+    const project = { ...task.project, key: 'new', name: 'New repo', registered: true };
+    let added = false;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/directories'))
+        return Response.json({
+          path: '/repo',
+          entries: [{ path: '/repo/new', name: 'New repo', is_git: true }],
+        });
+      if (url.pathname.endsWith('/projects') && init?.method === 'POST') {
+        added = true;
+        return Response.json(
+          { key: project.key, name: project.name, root_path: '/repo/new' },
+          { status: 201 },
+        );
+      }
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      return Response.json({
+        ...page,
+        tasks: [],
+        total: 0,
+        matching: 0,
+        projects: added ? [project] : [],
+        groups: added ? [{ key: project.key, count: 0 }] : [],
+      });
+    });
+    browse();
+    // Act by opening the lazy folder dialog and confirming a host folder.
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^New repo/ }));
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Add project' }),
+    );
+    // Assert the dialog closed and the new empty section is immediately usable.
+    expect(await screen.findByRole('button', { name: 'New repo' })).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Actions for New repo' })).toBeInTheDocument();
   });
 
   // Verifies right-aligned icon-only New and Filters controls and all four open/filtered button states.

@@ -39,6 +39,41 @@ export type Intent =
   | { kind: 'settings'; task: string; body: Body<'WebSettings'> }
   | { kind: 'workflow'; task: string; body: Body<'WebWorkflowChoice'> }
   | { kind: 'open'; task: string; body?: never };
+/** Project contract from the Operator API. */
+export type Project = components['schemas']['WebProject'];
+/** Project Detail contract from the Operator API. */
+export type ProjectDetail = components['schemas']['WebProjectDetail'];
+/** Project Inspection contract from the Operator API. */
+export type ProjectInspection = components['schemas']['WebProjectInspection'];
+/** Project Git Refs contract from the Operator API. */
+export type ProjectGitRefs = components['schemas']['WebProjectGitRefs'];
+/** Project Worktrees contract from the Operator API. */
+export type ProjectWorktrees = components['schemas']['WebProjectWorktrees'];
+/** Workspace Error contract from the Operator API. */
+export type WorkspaceError = components['schemas']['WebWorkspaceError'];
+/** Git Fetch Error contract from the Operator API. */
+export type GitFetchError = components['schemas']['WebGitFetchError'];
+/** Worktree contract from the Operator API. */
+export type Worktree = components['schemas']['WebWorktree'];
+/** Worktree Choice contract from the Operator API. */
+export type WorktreeChoice = components['schemas']['WebWorktreeChoice'];
+/** Worktree Git Status contract from the Operator API. */
+export type WorktreeGitStatus = components['schemas']['WebWorktreeGitStatus'];
+/** Worktree Operation contract from the Operator API. */
+export type WorktreeOperation = components['schemas']['WebWorktreeProvisionOperation'];
+/** Create Worktree Request contract from the Operator API. */
+export type CreateWorktreeRequest = components['schemas']['WebCreateWorktree'];
+/** External Worktrees contract from the Operator API. */
+export type ExternalWorktrees = components['schemas']['WebExternalWorktreeCandidates'];
+/** Worktree Forget Result contract from the Operator API. */
+export type WorktreeForgetResult = components['schemas']['WebWorktreeForgetResult'];
+/** Worktree Remove Result contract from the Operator API. */
+export type WorktreeRemoveResult = components['schemas']['WebWorktreeRemoveResult'];
+/** Consent options for guarded managed checkout removal. */
+export type WorktreeRemoveOptions = NonNullable<
+  operations['RemoveManagedWorktree']['parameters']['query']
+>;
+
 export type TaskCard = components['schemas']['WebTask'];
 export type TaskPage = components['schemas']['WebTasksResponse'];
 export type TaskSnapshot = components['schemas']['WebTaskResponse'];

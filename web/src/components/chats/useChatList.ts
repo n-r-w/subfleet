@@ -56,6 +56,7 @@ export function useChatList(selected?: string) {
   }, [archivedCount, lastArchivedCount]);
   const activeFilterCount = [
     filters.project,
+    filters.checkout,
     filters.active_workflow,
     filters.hide_external,
   ].filter(Boolean).length;
@@ -73,8 +74,14 @@ export function useChatList(selected?: string) {
     groups.set(key, group);
   }
   const grouped = filters.grouping === 'project';
-  const sections = [...groups].map(([key, items]) => {
-    const project = grouped ? items[0]?.project : undefined;
+  const projects = new Map(first?.projects.map((project) => [project.key, project]));
+  // Only zero-count project sections may appear before any of their cards are paged in.
+  const keys = [...new Set([...totals.keys(), ...groups.keys()])].filter(
+    (key) => groups.has(key) || (grouped && totals.get(key) === 0 && projects.get(key)?.registered),
+  );
+  const sections = keys.map((key) => {
+    const items = groups.get(key) ?? [];
+    const project = grouped ? (projects.get(key) ?? items[0]?.project) : undefined;
     const closed = grouped && (archived ? archiveCollapsed : collapsed).includes(key);
     const extra = grouped && !filters.q ? Math.max(0, items.length - projectLimit) : 0;
     const more = full.includes(key);
@@ -90,7 +97,7 @@ export function useChatList(selected?: string) {
       : visible.length < items.length
         ? items.filter((task) => !visible.includes(task))
         : [];
-    return { key, project, closed, extra, more, visible, hidden };
+    return { key, project, closed, extra, more, visible, hidden, empty: !items.length };
   });
 
   function openArchive(preserveSearch = false) {
@@ -107,6 +114,13 @@ export function useChatList(selected?: string) {
     setSearch('');
     setFilters((prev) => ({ grouping: prev.archived ? activeGrouping.current : prev.grouping }));
     if (project) setCollapsed(collapsed.filter((key) => key !== project));
+  }
+
+  // Explicit Add project reveals a new zero-chat section even from filtered or flat views.
+  function revealProject(project: string) {
+    setFilters({ grouping: 'project' });
+    setSearch('');
+    setCollapsed(collapsed.filter((key) => key !== project));
   }
 
   function clearSearch() {
@@ -135,6 +149,7 @@ export function useChatList(selected?: string) {
     homePath: first?.home_path,
     openArchive,
     activeWorkspace,
+    revealProject,
     clearSearch,
     clearFilters,
     toggleCollapsed: (key: string) => {

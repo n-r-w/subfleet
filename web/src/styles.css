@@ -281,6 +281,15 @@ details[open] > summary > .sf-chevron,
   max-height: 55%;
 }
 
+.sf-empty-project {
+  color: var(--sf-text-muted);
+  font-size: 12px;
+  padding: 5px 12px 8px 36px;
+}
+.sf-chat-tools .sf-launch-notice {
+  order: 1;
+}
+
 .sf-launch [role="alert"] {
   color: var(--sf-hl-keyword);
 }
@@ -429,13 +438,20 @@ details[open] > summary > .sf-chevron,
   font-size: 11.5px;
 }
 /* Match the title offset: 16px entity icon plus the 6px title gap. */
-.sf-card > :is(.sf-card-meta, .sf-card-time),
+.sf-card > :is(.sf-card-branch, .sf-card-meta, .sf-card-time),
 .sf-session-card > :is(.sf-session-meta, .sf-item-path, .sf-card-time) {
   padding-inline-start: 22px;
 }
 .sf-card-meta {
   min-height: 18px;
   gap: 4px;
+}
+.sf-card-branch {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sf-text-muted);
+  font: 11px / 17px var(--sf-font-mono);
 }
 .sf-card-meta .sf-chat-context {
   min-width: 0;

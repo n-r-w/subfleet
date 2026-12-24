@@ -14,6 +14,8 @@ interface ChunkErrorBoundaryProps {
   navigation?: ReactNode;
   /** Recovery title for viewers that do not use the File Viewer copy. */
   errorTitle?: string;
+  /** Optional recovery surface such as a dialog with its own close navigation. */
+  wrapFallback?: (content: ReactNode) => ReactNode;
   /** The lazy viewer subtree, including its Suspense boundary. */
   children: ReactNode;
 }
@@ -40,7 +42,7 @@ export class ChunkErrorBoundary extends Component<
   /** Renders the viewer or an inline recovery prompt with independent navigation. */
   render() {
     if (!this.state.failed) return this.props.children;
-    return (
+    const fallback = (
       <Flex vertical>
         {this.props.navigation}
         <div className="sf-empty-pad">
@@ -52,6 +54,7 @@ export class ChunkErrorBoundary extends Component<
         </div>
       </Flex>
     );
+    return this.props.wrapFallback ? this.props.wrapFallback(fallback) : fallback;
   }
 }
 

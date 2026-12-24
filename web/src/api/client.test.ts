@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as workspace from './client';
 import {
   buildFileContentUrl,
   buildFileViewerRoute,
@@ -9,6 +10,206 @@ import {
   listDirectories,
   WebFileApiError,
 } from './client';
+
+describe('Workspace API', () => {
+  const signal = new AbortController().signal;
+  // Each operation sends the generated method, encoded path, and body.
+  it.each([
+    ['getProjects', () => workspace.getProjects(), '/projects', 'GET', undefined],
+    [
+      'inspectProjectPath',
+      () => workspace.inspectProjectPath('/tmp/a', signal),
+      '/projects/inspect',
+      'POST',
+      { path: '/tmp/a' },
+    ],
+    ['addProject', () => workspace.addProject('/tmp/a'), '/projects', 'POST', { path: '/tmp/a' }],
+    ['getProject', () => workspace.getProject('a/b', signal), '/projects/a%2Fb', 'GET', undefined],
+    [
+      'updateProjectSetupScript',
+      () => workspace.updateProjectSetupScript('a/b', 'echo setup'),
+      '/projects/a%2Fb/setup-script',
+      'PUT',
+      { setup_script: 'echo setup' },
+    ],
+    [
+      'getProjectGitRefs',
+      () => workspace.getProjectGitRefs('a/b', signal),
+      '/projects/a%2Fb/git-refs',
+      'GET',
+      undefined,
+    ],
+    [
+      'fetchProjectGitRefs',
+      () => workspace.fetchProjectGitRefs('a/b', 'origin', signal),
+      '/projects/a%2Fb/git-fetch',
+      'POST',
+      { remote: 'origin' },
+    ],
+    [
+      'inspectGitRefsByPath',
+      () => workspace.inspectGitRefsByPath('/tmp/a', signal),
+      '/git/refs',
+      'POST',
+      { path: '/tmp/a' },
+    ],
+    [
+      'fetchGitRefsByPath',
+      () => workspace.fetchGitRefsByPath('/tmp/a', undefined, signal),
+      '/git/fetch',
+      'POST',
+      { path: '/tmp/a' },
+    ],
+    ['listAllWorktrees', () => workspace.listAllWorktrees(signal), '/worktrees', 'GET', undefined],
+    [
+      'getProjectWorktrees',
+      () => workspace.getProjectWorktrees('a/b', false, signal),
+      '/projects/a%2Fb/worktrees?include_status=false',
+      'GET',
+      undefined,
+    ],
+    [
+      'createWorktree',
+      () =>
+        workspace.createWorktree(
+          { operation_id: 'o', project_key: 'a/b', base_ref: 'refs/heads/main' },
+          signal,
+        ),
+      '/worktrees',
+      'POST',
+      { operation_id: 'o', project_key: 'a/b', base_ref: 'refs/heads/main' },
+    ],
+    [
+      'getWorktreeOperation',
+      () => workspace.getWorktreeOperation('op/a', signal),
+      '/worktree-operations/op%2Fa',
+      'GET',
+      undefined,
+    ],
+    [
+      'getWorktreeOperationOutput',
+      () => workspace.getWorktreeOperationOutput('op/a', signal),
+      '/worktree-operations/op%2Fa/output',
+      'GET',
+      undefined,
+    ],
+    [
+      'cancelWorktreeOperation',
+      () => workspace.cancelWorktreeOperation('op/a'),
+      '/worktree-operations/op%2Fa',
+      'DELETE',
+      undefined,
+    ],
+    [
+      'discoverExternalWorktrees',
+      () => workspace.discoverExternalWorktrees('a/b', signal),
+      '/projects/a%2Fb/worktrees/discover',
+      'GET',
+      undefined,
+    ],
+    [
+      'importExternalWorktree',
+      () => workspace.importExternalWorktree('a/b', '/tmp/a'),
+      '/projects/a%2Fb/worktrees/import',
+      'POST',
+      { path: '/tmp/a' },
+    ],
+    [
+      'forgetExternalWorktree',
+      () => workspace.forgetExternalWorktree('a/b', 'w/t'),
+      '/projects/a%2Fb/worktrees/w%2Ft/forget',
+      'POST',
+      undefined,
+    ],
+    [
+      'removeManagedWorktree',
+      () =>
+        workspace.removeManagedWorktree('a/b', 'w/t', {
+          force_discard_uncommitted: true,
+          delete_branch_name: 'feat/a',
+          expected_branch_oid: 'abc',
+        }),
+      '/projects/a%2Fb/worktrees/w%2Ft?force_discard_uncommitted=true&delete_branch_name=feat%2Fa&expected_branch_oid=abc',
+      'DELETE',
+      undefined,
+    ],
+  ] as const)(
+    'sends %s with the workspace wire contract',
+    async (name, request, path, method, body) => {
+      // Arrange a successful response, using plain text for operation output.
+      const output = 'first\nlast\n';
+      const fetch = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(
+          name === 'getWorktreeOperationOutput' ? new Response(output) : Response.json({}),
+        );
+      try {
+        // Act via the public client.
+        const result = await request();
+        // Assert the request and its response representation.
+        expect(fetch).toHaveBeenCalledOnce();
+        const [url, init] = fetch.mock.calls[0] ?? [];
+        expect(url).toBe(`/api/v1/web${path}`);
+        expect(init?.method ?? 'GET').toBe(method);
+        expect(init?.body ? JSON.parse(String(init.body)) : undefined).toEqual(body);
+        if (name === 'getWorktreeOperationOutput') expect(result).toBe(output);
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
+
+  // Structured errors retain fields without being mistaken for workflow or lifecycle errors.
+  it('preserves workspace and Git fetch diagnostics separately', async () => {
+    // Arrange rejecting workspace operations with complete diagnostic details.
+    const detail = {
+      code: 'worktree_dirty',
+      error: 'git diagnostic\nsecond line',
+      managed_worktrees_count: 2,
+      running_chats: 0,
+      active_subagents: 1,
+      modified_count: 3,
+      untracked_count: 0,
+      dirty_submodules: false,
+      ignored_present: true,
+      nested_checkout_path: '/nested',
+      occupancy: { path: '/checkout' },
+      existing_project: { key: 'p' },
+    };
+    const refs = { has_remote: true, remote_branches: [], local_branches: [] };
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(detail, { status: 409 }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: 'git_fetch_failed', error: detail.error, cached_refs: refs },
+          { status: 502 },
+        ),
+      );
+    try {
+      // Act and assert each route yields its own structured rejection.
+      await expect(workspace.removeManagedWorktree('p', 'w')).rejects.toBeInstanceOf(
+        workspace.WorkspaceApiError,
+      );
+      await expect(workspace.fetchGitRefsByPath('/p')).rejects.toMatchObject({
+        name: 'GitFetchApiError',
+        code: 'git_fetch_failed',
+        message: detail.error,
+        cached_refs: refs,
+      });
+      fetch.mockResolvedValueOnce(Response.json(detail, { status: 409 }));
+      await expect(workspace.removeManagedWorktree('p', 'w')).rejects.toMatchObject({
+        code: detail.code,
+        message: detail.error,
+        workspace: detail,
+        review: undefined,
+        activeWork: undefined,
+      });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+});
 
 describe('API URL builders', () => {
   // File endpoints and viewer routes encode the same opaque grant.
@@ -32,11 +233,18 @@ describe('API URL builders', () => {
     const signal = new AbortController().signal;
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
     await fetchTasks(
-      { q: 'a & b', hide_external: false, active_workflow: true, project: '', offset: 20 },
+      {
+        q: 'a & b',
+        hide_external: false,
+        active_workflow: true,
+        project: '',
+        offset: 20,
+        checkout: 'main',
+      },
       signal,
     );
     expect(fetch).toHaveBeenCalledWith(
-      '/api/v1/web/tasks?q=a+%26+b&active_workflow=true&offset=20',
+      '/api/v1/web/tasks?q=a+%26+b&active_workflow=true&offset=20&checkout=main',
       expect.objectContaining({ signal }),
     );
     fetch.mockRestore();
@@ -49,6 +257,53 @@ describe('API URL builders', () => {
     expect(buildWebStreamUrl('sf-1', 0)).toBe('/api/v1/web/stream?session=sf-1&after_seq=0');
     expect(buildWebStreamUrl('sf-1', 42)).toBe('/api/v1/web/stream?session=sf-1&after_seq=42');
   });
+});
+
+// Existing workspace-aware operations preserve their added fields.
+it('passes directory, task creation and changes checkout fields on the wire', async () => {
+  // Arrange workspace-aware payloads and capture all three requests.
+  const review = {
+    root_branch: 'main',
+    root_path: '/repo',
+    workspaces: [{ branch: 'feat/x', session_count: 2 }],
+  };
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ entries: [{ already_added: true }] }))
+    .mockResolvedValueOnce(Response.json({ operation_id: 'create-1' }, { status: 202 }))
+    .mockResolvedValueOnce(Response.json(review));
+  const signal = new AbortController().signal;
+  try {
+    // Act via the existing operations, including the journaled create entry point.
+    await expect(listDirectories('/repo', true, signal, true)).resolves.toMatchObject({
+      entries: [{ already_added: true }],
+    });
+    await workspace.submit(
+      {
+        kind: 'create',
+        body: {
+          cwd: '/tree',
+          physical_cwd: '/tree',
+          revision: 'r',
+          configuration: 'test',
+          worktree_id: 'w',
+        },
+      },
+      'create-1',
+    );
+    await expect(workspace.fetchChanges('task', undefined, signal)).resolves.toEqual(review);
+
+    // Assert query and JSON names exactly match the generated wire shape.
+    expect(fetch.mock.calls[0]?.[0]).toBe(
+      '/api/v1/web/directories?path=%2Frepo&show_hidden=true&check_projects=true',
+    );
+    expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toMatchObject({
+      worktree_id: 'w',
+      operation_id: 'create-1',
+    });
+  } finally {
+    fetch.mockRestore();
+  }
 });
 
 describe('JSON API errors', () => {
