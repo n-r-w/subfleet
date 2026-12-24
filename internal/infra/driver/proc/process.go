@@ -458,13 +458,14 @@ func runCaptured(
 		return "", errors.Join(err, ctx.Err())
 	}
 	// A descendant may still own the probe's output pipes when the deadline expires.
-	cmd.Cancel = func() error {
+	killGroup := func() error {
 		killErr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		if errors.Is(killErr, syscall.ESRCH) {
 			return os.ErrProcessDone
 		}
 		return killErr
 	}
+	cmd.Cancel = killGroup
 	cmd.WaitDelay = pipeCloseTimeout
 	stderr, err := newDiagnosticTail()
 	if err != nil {
@@ -472,7 +473,14 @@ func runCaptured(
 	}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if runErr := cmd.Run(); runErr != nil {
-		return stderrText(stderr), errors.Join(runErr, ctx.Err())
+		ctxErr := ctx.Err()
+		if cmd.Process != nil && (errors.Is(runErr, exec.ErrWaitDelay) || ctxErr != nil) {
+			// The leader may have exited before cancellation, leaving its group alive.
+			if killErr := killGroup(); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
+				runErr = errors.Join(runErr, fmt.Errorf("kill probe process group: %w", killErr))
+			}
+		}
+		return stderrText(stderr), errors.Join(runErr, ctxErr)
 	}
 	return stderrText(stderr), nil
 }
