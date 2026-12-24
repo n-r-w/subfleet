@@ -56,7 +56,7 @@ Add a read-only `Files` tab to the Web Workbench right panel (alongside `Activit
 
 Archive and restore managed chats, external sessions, or entire projects. The read-only Archive supports search, exact Undo for idle archive actions, permanent deletion of individual items or projects, and Empty archive. Confirmed cleanup stops active Subfleet work without closing external CLIs or touching repository files. Renewed external activity automatically restores archived sessions. See the [requirements](specs/features/web-workbench-chat-archive-delete/prd.md) and [technical solution](specs/features/web-workbench-chat-archive-delete/solution.md).
 
-## RM16[planned]: End-to-end integration test coverage for Web Workbench and MCP/ACP gaps
+## RM16[implemented]: End-to-end integration test coverage for Web Workbench and MCP/ACP gaps
 
 Add end-to-end `itestkit` coverage in `tests/` for Web Workbench and managed chats (`/api/v1/web/...` endpoints, chat lifecycle, resume and provisional-session recovery, uniform managed `Stop`, steering, controls, and attachments across managed drivers), and close remaining end-to-end fixture gaps in `tests/cases/mcp/` (`ToolAnnotations` in `initialization.jsonc`) and `tests/cases/drivers/acp/` (Antigravity empty model-catalog retries on default-model launch and `session/resume`, and non-poisoning `MODEL_PLACEHOLDER_*` recovery).
 

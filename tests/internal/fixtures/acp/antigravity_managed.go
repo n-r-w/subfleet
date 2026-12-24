@@ -5,6 +5,7 @@ package acp
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"os"
 	"os/exec"
 	"testing"
@@ -12,9 +13,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	configenv "github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 const (
@@ -25,6 +28,167 @@ const (
 	// agyManagedAlias represents the session-scoped name chosen by the mock ACP peer.
 	agyManagedAlias = "subfleet_f5e7b250"
 )
+
+// Workbench scenario identifiers and advertised ACP values.
+const (
+	agyWorkbenchScenario = "managed-workbench"
+	agyDefaultModel      = "default-model"
+	agyAlternateModel    = "agy-model-2"
+	agyLowThinking       = "low"
+	agyHighThinking      = "high"
+	agyModelOption       = "model"
+	agyThinkingOption    = "thinking_level"
+	agyWorkbenchImage    = "image-and-steer"
+	agyWorkbenchHold     = "hold"
+	agyWorkbenchQueued   = "keep this paused"
+)
+
+// agyWorkbench scripts startup retries and prompts on a single managed peer process.
+type agyWorkbench struct {
+	// proof detects accidental reuse without persisting the value.
+	proof string
+	// model and thinking are the current select option values.
+	model, thinking string
+	// active is the prompt awaiting concurrent steer or cancellation.
+	active jsontext.Value
+	// resumed identifies a peer that completed the native resume handshake.
+	resumed bool
+}
+
+// options advertises the current configuration; failed opens omit the model.
+func (w *agyWorkbench) options(empty bool) []map[string]any {
+	choice := func(id, category, current, first, second string) map[string]any {
+		return map[string]any{
+			"type": "select", "id": id, "category": category, "currentValue": current,
+			"options": []map[string]string{{"value": first}, {"value": second}},
+		}
+	}
+	thinking := choice(agyThinkingOption, "thought_level", w.thinking, agyLowThinking, agyHighThinking)
+	if empty {
+		return []map[string]any{thinking}
+	}
+	return []map[string]any{
+		choice(agyModelOption, agyModelOption, w.model, agyDefaultModel, agyAlternateModel),
+		thinking,
+	}
+}
+
+// open verifies bridge rotation across an empty-catalog retry of either handshake method.
+func (w *agyWorkbench) open(t *testing.T, send func(any), req framing.Envelope, empty bool) {
+	t.Helper()
+	var params struct {
+		Servers   []handshake.MCPServer `json:"mcpServers"`
+		SessionID string                `json:"sessionId"`
+	}
+	require.NoError(t, json.Unmarshal(req.Params, &params))
+	require.Len(t, params.Servers, 1)
+	if req.Method == framing.MethodSessionResume {
+		require.Equal(t, agySessionID, params.SessionID)
+	}
+	proof := ""
+	for _, v := range params.Servers[0].Env {
+		if v.Name == configenv.ManagedProofEnv {
+			proof = v.Value
+		}
+	}
+	require.NotEmpty(t, proof)
+	if w.proof == proof {
+		t.Fatal("startup retry did not rotate bridge proof")
+	}
+	w.proof = proof
+	// Do not block the new handshake on shutdown of the revoked bridge subprocess.
+	// The fixture process owns both connections and cleans them up on exit.
+	connectAgyBridge(t, req.Params)
+	const bridgeBound = "bridge-bound:"
+	recordLine(metaFile, bridgeBound+req.Method)
+	if !empty {
+		w.resumed = req.Method == framing.MethodSessionResume
+		agyManagedToolUpdate(send, map[string]any{
+			"sessionUpdate":     "available_commands_update",
+			"availableCommands": []map[string]string{{"name": "fixture", "description": "Run fixture"}},
+		})
+	}
+	sendAgySession(send, req.ID, agySessionID, w.options(empty))
+}
+
+// setting applies ACP config selections and echoes the full authoritative readback.
+func (w *agyWorkbench) setting(t *testing.T, send func(any), req framing.Envelope) {
+	t.Helper()
+	var params struct {
+		ID    string `json:"configId"`
+		Value string `json:"value"`
+	}
+	require.NoError(t, json.Unmarshal(req.Params, &params))
+	switch params.ID {
+	case agyModelOption:
+		w.model = params.Value
+	case agyThinkingOption:
+		w.thinking = params.Value
+	default:
+		t.Fatalf("unexpected fixture setting %q", params.ID)
+	}
+	send(framing.ResultResponse{
+		Version: framing.RPCVersion,
+		ID:      req.ID,
+		Result:  map[string]any{"configOptions": w.options(false)},
+	})
+}
+
+// prompt responds synchronously so overlapping prompts and cancellation have deterministic boundaries.
+func (w *agyWorkbench) prompt(t *testing.T, send func(any), req framing.Envelope) {
+	t.Helper()
+	var params struct {
+		Prompt []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+			MIME string `json:"mimeType"`
+			Data []byte `json:"data"`
+		} `json:"prompt"`
+	}
+	require.NoError(t, json.Unmarshal(req.Params, &params))
+	var text string
+	images := 0
+	for _, block := range params.Prompt {
+		switch block.Type {
+		case "text":
+			text = harness.Task(block.Text)
+		case "image":
+			require.Equal(t, "image/png", block.MIME)
+			require.NotEmpty(t, block.Data)
+			images++
+		}
+	}
+	if len(w.active) != 0 {
+		const steerAnswer = "steered: "
+		sendUsageUpdate(send, agySessionID)
+		sendEndTurn(send, w.active, submission.StopReasonEndTurn)
+		w.active = nil
+		sendAgyChunk(send, agySessionID, agyAssistantChunk, steerAnswer+text)
+		sendEndTurn(send, req.ID, submission.StopReasonEndTurn)
+		return
+	}
+	switch text {
+	case agyWorkbenchImage, agyWorkbenchHold:
+		w.active = req.ID.Clone()
+		const imageAnswer = "images: %d"
+		sendAgyChunk(send, agySessionID, agyAssistantChunk, fmt.Sprintf(imageAnswer, images))
+	case agyWorkbenchQueued:
+		require.True(t, w.resumed, "queued follow-up did not use a resumed peer")
+		const resumedAnswer = "resumed peer completed queued follow-up"
+		sendAgyChunk(send, agySessionID, agyAssistantChunk, resumedAnswer)
+		sendEndTurn(send, req.ID, submission.StopReasonEndTurn)
+	default:
+		t.Fatalf("unexpected Workbench prompt %q", text)
+	}
+}
+
+// cancel concludes the active prompt without closing the fixture process.
+func (w *agyWorkbench) cancel(send func(any)) {
+	if len(w.active) != 0 {
+		sendEndTurn(send, w.active, submission.StopReasonCancelled)
+		w.active = nil
+	}
+}
 
 // connectAgyBridge discovers tools via the stdio bridge supplied by the session handshake.
 func connectAgyBridge(t *testing.T, params jsontext.Value) *mcp.ClientSession {

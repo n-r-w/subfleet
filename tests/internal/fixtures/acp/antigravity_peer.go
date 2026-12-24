@@ -78,6 +78,13 @@ func RunAntigravityPeer(t *testing.T) {
 	activePrompt := false
 	openAttempts, resumeAttempts, prompts := 0, 0, 0
 	var bridge *mcp.ClientSession
+	workbench := agyWorkbench{
+		proof:    "",
+		model:    agyDefaultModel,
+		thinking: agyLowThinking,
+		active:   nil,
+		resumed:  false,
+	}
 
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(nil, framing.MaxRPCFrame)
@@ -99,6 +106,10 @@ func RunAntigravityPeer(t *testing.T) {
 		}
 		if env.Method == framing.MethodSessionCancel {
 			recordLine(requestsFile, framing.MethodSessionCancel)
+			if scenario == agyWorkbenchScenario {
+				workbench.cancel(send)
+				continue
+			}
 			if scenario == "stall-cancel" {
 				_, _ = fmt.Fprintln(os.Stderr, "antigravity peer stalled on cancel")
 				continue
@@ -119,6 +130,10 @@ func RunAntigravityPeer(t *testing.T) {
 			handleAgyInitialize(send, env.ID, env.Params, scenario)
 		case framing.MethodSessionNew:
 			openAttempts++
+			if scenario == agyWorkbenchScenario {
+				workbench.open(t, send, env, openAttempts == 1)
+				continue
+			}
 			withTLSFailure := scenario == agyCatalogDown || (scenario == agyCatalogRecovers && openAttempts == 1)
 			if withTLSFailure || scenario == agyEmptyCatalogDown ||
 				(scenario == agyEmptyCatalogRecovers && openAttempts == 1) {
@@ -139,6 +154,10 @@ func RunAntigravityPeer(t *testing.T) {
 				select {}
 			}
 			resumeAttempts++
+			if scenario == agyWorkbenchScenario {
+				workbench.open(t, send, env, resumeAttempts == 1)
+				continue
+			}
 			options := agyConfigOptions(scenario)
 			if scenario == agyResumeCatalogDown || (scenario == agyResumeCatalogRecovers && resumeAttempts == 1) {
 				options = options[1:]
@@ -148,8 +167,16 @@ func RunAntigravityPeer(t *testing.T) {
 				bridge = connectAgyBridge(t, env.Params)
 			}
 		case framing.MethodSessionSetConfigOpt:
+			if scenario == agyWorkbenchScenario {
+				workbench.setting(t, send, env)
+				continue
+			}
 			handleSetConfigOpt(send, env.ID, env.Params)
 		case framing.MethodSessionPrompt:
+			if scenario == agyWorkbenchScenario {
+				workbench.prompt(t, send, env)
+				continue
+			}
 			prompts++
 			req := agyPromptReq{
 				id:     env.ID,
@@ -220,6 +247,9 @@ func handleAgyInitialize(send func(any), id, params jsontext.Value, scenario str
 		"sessionCapabilities": map[string]any{
 			"resume": map[string]any{},
 		},
+	}
+	if scenario == agyWorkbenchScenario {
+		agentCaps["promptCapabilities"] = map[string]bool{"image": true}
 	}
 	if scenario != "no-meta-append" {
 		agentCaps["_meta"] = map[string]any{

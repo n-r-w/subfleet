@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"mime"
@@ -36,6 +37,10 @@ type Request struct {
 	Project string `json:"project"`
 	// Token substitutes an opaque file grant returned by a previous response.
 	Token string `json:"token"`
+	// Part substitutes an immutable attachment ID.
+	Part string `json:"part"`
+	// Item substitutes a pending queue item ID.
+	Item string `json:"item"`
 	// RawQuery supplies an unencoded query string when Query is nil.
 	RawQuery string `json:"raw_query"`
 	// Query supplies structured query parameters encoded over RawQuery when non-nil.
@@ -119,7 +124,7 @@ func readRecords(body []byte) ([]any, error) {
 	}
 }
 
-// encodeImages builds multipart metadata followed by test PNGs.
+// encodeImages builds multipart metadata followed by test PNG or JPEG files.
 func (in Request) encodeImages(body *bytes.Buffer) (string, error) {
 	writer := multipart.NewWriter(body)
 	if err := writer.WriteField("metadata", string(in.Body)); err != nil {
@@ -130,7 +135,14 @@ func (in Request) encodeImages(body *bytes.Buffer) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if err = png.Encode(part, image.NewRGBA(image.Rect(0, 0, max(1, in.ImageWidth), 1))); err != nil {
+		pixels := image.NewRGBA(image.Rect(0, 0, max(1, in.ImageWidth), 1))
+		const jpegShort, jpegLong = ".jpg", ".jpeg"
+		if strings.HasSuffix(name, jpegShort) || strings.HasSuffix(name, jpegLong) {
+			err = jpeg.Encode(part, pixels, nil)
+		} else {
+			err = png.Encode(part, pixels)
+		}
+		if err != nil {
 			return "", err
 		}
 	}
@@ -162,6 +174,8 @@ func (in Request) openWithClient(ctx context.Context, endpoint string, client *h
 		"{task}", url.PathEscape(in.Task),
 		"{project}", url.PathEscape(in.Project),
 		"{token}", url.PathEscape(in.Token),
+		"{part}", url.PathEscape(in.Part),
+		"{item}", url.PathEscape(in.Item),
 	).Replace(in.Path)
 	req, err := http.NewRequestWithContext(ctx, in.Method, endpoint+path, &body)
 	if err != nil {

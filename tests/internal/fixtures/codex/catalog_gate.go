@@ -24,6 +24,15 @@ const (
 	catalogVision = "v"
 )
 
+// managedLifecycleFile opts a case into the managed lifecycle peer and its full catalog.
+const managedLifecycleFile = "managed-codex-lifecycle"
+
+// managedFixtureModels name the two models used to exercise selection and image delivery.
+const (
+	managedFixtureModel   = "fixture"
+	managedAlternateModel = "alt"
+)
+
 // openCatalogGate enables explicit model discovery releases for this case.
 func (h *Fixture) openCatalogGate() error {
 	path := filepath.Join(h.dir, catalogFIFO)
@@ -59,12 +68,20 @@ func (h *Fixture) ReleaseCatalog(_ context.Context, in struct {
 	return nil, err
 }
 
-// managedCatalog preserves default peer behavior unless the case installed a catalog gate.
+// managedCatalog preserves the empty default unless the case requests a controlled catalog.
 func managedCatalog(t *testing.T) map[string]any {
 	t.Helper()
 	f, err := os.OpenFile(filepath.Join(os.Getenv("CODEX_HOME"), catalogFIFO), os.O_RDWR, 0)
 	if errors.Is(err, os.ErrNotExist) {
-		return map[string]any{"data": []any{}}
+		_, lifecycleErr := os.Stat(filepath.Join(os.Getenv("CODEX_HOME"), managedLifecycleFile))
+		if errors.Is(lifecycleErr, os.ErrNotExist) {
+			return map[string]any{"data": []any{}}
+		}
+		require.NoError(t, lifecycleErr)
+		return map[string]any{"data": []any{
+			managedCatalogModel(managedFixtureModel, []string{"text", "image"}, "high", "low"),
+			managedCatalogModel(managedAlternateModel, []string{"text"}, "medium"),
+		}}
 	}
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, f.Close()) })
@@ -76,8 +93,14 @@ func managedCatalog(t *testing.T) map[string]any {
 	if string(signal[:]) == catalogVision {
 		modalities = append(modalities, "image")
 	}
-	return map[string]any{"data": []any{map[string]any{
-		"model": "fixture", "inputModalities": modalities,
-		"supportedReasoningEfforts": []map[string]string{{"reasoningEffort": "high"}},
-	}}}
+	return map[string]any{"data": []any{managedCatalogModel(managedFixtureModel, modalities, "high")}}
+}
+
+// managedCatalogModel encodes one model entry for a model/list reply.
+func managedCatalogModel(model string, modalities []string, efforts ...string) map[string]any {
+	supported := make([]map[string]string, 0, len(efforts))
+	for _, effort := range efforts {
+		supported = append(supported, map[string]string{"reasoningEffort": effort})
+	}
+	return map[string]any{"model": model, "inputModalities": modalities, "supportedReasoningEfforts": supported}
 }

@@ -5,7 +5,9 @@ package codex
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	configenv "github.com/n-r-w/subfleet/internal/config/env"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
@@ -105,7 +108,9 @@ func RunManagedPeer(t *testing.T) {
 	sdk := mcp.NewClient(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
 	var client *mcp.ClientSession
 	scanner := bufio.NewScanner(os.Stdin)
-	const thread, turn = "native", "turn"
+	thread := managedNativeThread
+	var turn, prompt, answer string
+	turns := 0
 	// Act on each ordered request using the actual bound tool inventory.
 	for scanner.Scan() {
 		var req struct {
@@ -122,7 +127,16 @@ func RunManagedPeer(t *testing.T) {
 		case "initialized":
 		case "config/read":
 			reply(map[string]any{"config": config})
-		case "thread/start", "thread/resume":
+		case framing.ThreadStart, framing.ThreadResume:
+			if req.Method == framing.ThreadResume {
+				thread = p[framing.NativeThreadKey].(string)
+				if rejectManagedResume(t, thread) {
+					managedRequestError(t, req.ID, managedMissingThread)
+					continue
+				}
+			} else if checkManagedReplacement(t) {
+				thread = managedFreshThread
+			}
 			var err error
 			client, err = sdk.Connect(
 				t.Context(),
@@ -140,7 +154,7 @@ func RunManagedPeer(t *testing.T) {
 				"approvalPolicy":  "never",
 				"cwd":             p["cwd"],
 				"sandbox":         map[string]string{"type": "workspaceWrite"},
-				"model":           "fixture",
+				"model":           managedFixtureModel,
 				"modelProvider":   "fixture-provider",
 				"reasoningEffort": "high",
 			})
@@ -156,23 +170,42 @@ func RunManagedPeer(t *testing.T) {
 				"name": "subfleet", "runtimeStatus": "connected",
 				"serverInfo": client.InitializeResult().ServerInfo, "tools": tools,
 			}}})
-		case "turn/start":
+		case framing.TurnStart:
+			turns++
+			const turnID = "turn-%d"
+			turn = fmt.Sprintf(turnID, turns)
 			reply(map[string]any{"turn": map[string]string{"id": turn}})
-			codexItem(
-				t,
-				"item/started",
-				thread,
-				turn,
-				map[string]any{
-					"type":     "userMessage",
-					"id":       "u",
-					"clientId": p["clientUserMessageId"],
-					"content":  p["input"],
-				},
-			)
-			prompt := p["input"].([]any)[0].(map[string]any)["text"].(string)
-			managedAnswer(t, thread, turn, prompt)
-		case "turn/interrupt":
+			managedUserItem(t, thread, turn, p)
+			prompt = p["input"].([]any)[0].(map[string]any)["text"].(string)
+			switch prompt {
+			case managedFailInterrupt:
+				// Hold without producing events that could race the settlement write fault.
+			case managedComplete, managedHoldImages:
+				answer = managedSelection(p)
+				if prompt == managedComplete {
+					managedCompleteTurn(t, thread, turn, answer)
+				}
+			default:
+				managedAnswer(t, thread, turn, prompt)
+			}
+		case framing.TurnSteer:
+			require.Equal(t, turn, p["expectedTurnId"])
+			reply(map[string]string{"turnId": turn})
+			managedUserItem(t, thread, turn, p)
+			managedCompleteTurn(t, thread, turn, answer)
+		case managedUpdateSettings:
+			reply(struct{}{})
+			codexFrame(t, map[string]any{"method": managedSettingsUpdated, "params": map[string]any{
+				"threadId": thread, "threadSettings": map[string]any{"model": p["model"], "effort": p["effort"]},
+			}})
+		case framing.TurnInterrupt:
+			if prompt == managedFailInterrupt {
+				managedRequestError(t, req.ID, managedInterruptRefused)
+				// An independent natural completion ends the drain without changing the refusal.
+				const completed = "completed"
+				codexTerminal(t, thread, turn, completed, "")
+				continue
+			}
 			reply(struct{}{})
 			codexTerminal(t, thread, turn, "interrupted", "")
 		default:
@@ -181,6 +214,105 @@ func RunManagedPeer(t *testing.T) {
 	}
 	// Assert shutdown did not truncate the request stream.
 	require.NoError(t, scanner.Err())
+}
+
+// Managed fixture commands and settings methods drive the lifecycle without external models.
+const (
+	managedComplete         = "complete"
+	managedHoldImages       = "hold-images"
+	managedUpdateSettings   = "thread/settings/update"
+	managedSettingsUpdated  = "thread/settings/updated"
+	managedFailInterrupt    = "fail-interrupt"
+	managedInterruptRefused = "interrupt refused"
+)
+
+// Provisional probe controls are local to the fixture and never record the raw bridge proof.
+const (
+	managedResumeRefusalFile = "fail-provisional-resume"
+	managedRejectedProofFile = "rejected-proof-digest"
+	managedMissingThread     = "provisional thread not found"
+	managedNativeThread      = "native"
+	managedFreshThread       = "native-replacement"
+)
+
+// managedRequestError sends a correlated native error without exiting or settling the turn.
+func managedRequestError(t *testing.T, id int, message string) {
+	t.Helper()
+	const internalError = -32603
+	codexFrame(t, map[string]any{"id": id, "error": map[string]any{"code": internalError, "message": message}})
+}
+
+// rejectManagedResume consumes the case's one-shot refusal only when the named ID is probed.
+func rejectManagedResume(t *testing.T, thread string) bool {
+	t.Helper()
+	home := os.Getenv("CODEX_HOME")
+	marker := filepath.Join(home, managedResumeRefusalFile)
+	missing, err := os.ReadFile(marker)
+	if errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	require.NoError(t, err)
+	require.Equal(t, strings.TrimSpace(string(missing)), thread)
+	require.NoError(t, os.Remove(marker))
+	digest := managedProofDigest(t, home)
+	require.NoError(t, os.WriteFile(filepath.Join(home, managedRejectedProofFile), digest[:], 0o600))
+	return true
+}
+
+// checkManagedReplacement verifies a fresh thread opens with a rotated bridge proof after the refusal.
+func checkManagedReplacement(t *testing.T) bool {
+	t.Helper()
+	home := os.Getenv("CODEX_HOME")
+	path := filepath.Join(home, managedRejectedProofFile)
+	before, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	require.NoError(t, err)
+	after := managedProofDigest(t, home)
+	require.NotEqual(t, before, after[:], "fresh fallback reused the rejected probe's proof")
+	require.NoError(t, os.Remove(path))
+	return true
+}
+
+// managedProofDigest reads the existing case-local bridge binding captured by the peer wrapper.
+func managedProofDigest(t *testing.T, home string) [sha256.Size]byte {
+	t.Helper()
+	proof, err := os.ReadFile(filepath.Join(home, managedProofFile))
+	require.NoError(t, err)
+	require.NotEmpty(t, proof)
+	return sha256.Sum256(proof)
+}
+
+// managedUserItem acknowledges the specific client message, including on steer.
+func managedUserItem(t *testing.T, thread, turn string, p map[string]any) {
+	t.Helper()
+	const userPrefix = "user-"
+	const userMessage = "userMessage"
+	clientID := p["clientUserMessageId"].(string)
+	codexItem(t, framing.ItemStarted, thread, turn, map[string]any{
+		"type": userMessage, "id": userPrefix + clientID, "clientId": clientID, "content": p["input"],
+	})
+}
+
+// managedSelection summarizes the actual start payload so tests can verify native delivery.
+func managedSelection(p map[string]any) string {
+	const imageKind, readback = "image", "model=%s effort=%s images=%d"
+	images := 0
+	for _, part := range p["input"].([]any) {
+		if part.(map[string]any)["type"] == imageKind {
+			images++
+		}
+	}
+	return fmt.Sprintf(readback, p["model"], p["effort"], images)
+}
+
+// managedCompleteTurn emits an authoritative answer followed by a successful terminal observation.
+func managedCompleteTurn(t *testing.T, thread, turn, answer string) {
+	t.Helper()
+	const item, phase, completed = "answer", "final_answer", "completed"
+	codexItem(t, framing.ItemCompleted, thread, turn, codexMessage(item, answer, phase))
+	codexTerminal(t, thread, turn, completed, "")
 }
 
 // managedAnswer keeps streamed items open until Stop or a separate failure.

@@ -26,8 +26,9 @@ const line = obj => console.log(JSON.stringify(obj));
 line({type:'extension_ui_request',method:'notify',id:'ready',notifyType:'info',
   message:JSON.stringify({nonce:config.nonce,tools})});
 const sessionId = process.argv[process.argv.indexOf('--session-id')+1];
+const attachments = existsSync('workbench-attachments');
 const model = {provider:'local',id:'fixture',input:['text','image'],
-  inputLimits:{images:{maxPerMessage:1},maxRequestBytes:350}};
+  inputLimits:{images:{maxPerMessage:attachments ? 2 : 1},maxRequestBytes:attachments ? 4096 : 350}};
 const resumed = existsSync('history');
 const writes = [];
 let active = false;
@@ -119,6 +120,10 @@ for await (const input of createInterface({input:process.stdin})) {
       }));
       writes.push({text:req.message,images:req.images?.length??0});
       writeFileSync('writes.json',JSON.stringify(writes));
+      if (req.message === '/fixture') {
+        reply({disposition:'handled'});
+        break;
+      }
       active = true;
       reply({disposition:'started'});
       if (req.message === 'inspect workflow results') {
@@ -137,7 +142,7 @@ for await (const input of createInterface({input:process.stdin})) {
       } else if (req.message === 'correlate workflow tools') {
         correlateTools();
       }
-      if (writes.length > 1 && writes[0].text.startsWith('/skill:')) settle();
+      if (attachments && req.message === 'edited' || writes.length > 1 && writes[0].text.startsWith('/skill:')) settle();
       break;
     case 'clear_queue': reply({steering:[],followUp:[]}); break;
     case 'abort': line({type:'agent_settled',aborted:true}); reply(); break;
