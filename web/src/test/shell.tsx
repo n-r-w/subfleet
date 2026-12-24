@@ -7,6 +7,8 @@ import { vi } from 'vitest';
 import { MonitorShell } from '../components/shell/MonitorShell';
 import { FeedbackProvider } from '../components/ui/FeedbackProvider';
 
+export { ALPHA_PROJECT, detail, PRIOR_DAY_ISO, page, task } from './fixtures';
+
 export class StubEventSource {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
@@ -66,61 +68,9 @@ export class StubEventSource {
   }
 }
 
-export const PRIOR_DAY_ISO = '2026-12-10T14:22:05Z';
-
 // Exercise the docked desktop shell unless a test explicitly resizes it.
 Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
-export const ALPHA_PROJECT = {
-  key: 'p_alpha',
-  name: 'alpha-repo',
-  path: '/work/alpha-repo',
-};
 
-export const task = {
-  archived: false,
-  id: 'orch-alpha',
-  title: 'Plan migration',
-  status: 'external',
-  kind: 'external',
-  origin: 'observed',
-  project: ALPHA_PROJECT,
-  waiting: false,
-  active_count: 0,
-  created_at: PRIOR_DAY_ISO,
-  latest_activity_at: PRIOR_DAY_ISO,
-};
-export const page = {
-  archived_count: 0,
-  tasks: [{ group_key: 'feed', task }],
-  projects: [ALPHA_PROJECT],
-  groups: [{ key: 'feed', count: 1 }],
-  has_more: false,
-  total: 1,
-  matching: 1,
-};
-export const detail = {
-  task,
-  cursor: 9,
-  sessions: [],
-  workflows: [],
-  timeline: [
-    {
-      cursor: 7,
-      created_at: PRIOR_DAY_ISO,
-      kind: 'workflow',
-      workflow: {
-        workflow_id: 'planning',
-        kind: 'transition',
-        to: { id: 'research' },
-        basis: 'Check dependencies',
-      },
-    },
-  ],
-  has_before: false,
-  has_after: false,
-};
-
-// Renders the workbench with its production feedback and test-local routing and cache.
 // Ask for the preceding timeline page through a user wheel gesture at the current upper edge.
 export function wheelEarlier() {
   const scroller = document.querySelector<HTMLElement>('.sf-timeline');
@@ -130,6 +80,7 @@ export function wheelEarlier() {
   return scroller;
 }
 
+// Renders the workbench with its production feedback and test-local routing and cache.
 export function browse(path = '/') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(

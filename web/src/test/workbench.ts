@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { EditorView } from '@codemirror/view';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
-import { detail, page, StubEventSource, task } from './shell';
+import { detail, PRIOR_DAY_ISO, page, StubEventSource, task } from './shell';
 
 // jsdom does not measure text ranges for CodeMirror.
 Range.prototype.getClientRects ??= vi.fn(() => [] as unknown as DOMRectList);
@@ -83,3 +83,18 @@ export async function connect() {
   act(() => StubEventSource.instances.at(-1)?.emitOpen());
   await screen.findByText('Live');
 }
+
+// Build a managed task timeline event with a stable item and attempt identity.
+export const activity = (
+  cursor: number,
+  kind: string,
+  text: string,
+  delta = false,
+  attempt = 1,
+  item = 'reply',
+) => ({
+  cursor,
+  kind,
+  created_at: PRIOR_DAY_ISO,
+  chat: { attempt_id: attempt, item_id: item, text, delta },
+});

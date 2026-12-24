@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Activity, TaskSnapshot } from '../api/types';
-import { detail } from '../test/shell';
+import { detail } from '../test/fixtures';
 import { appendActivity, taskState } from './taskHistory';
 
 // A server correction updates saved activity without changing its resume cursor.

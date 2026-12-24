@@ -1,0 +1,342 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { browse, page, StubEventSource, task, wheelEarlier } from '../test/shell';
+import { activity, connect, managed, peer } from '../test/workbench';
+
+describe('Managed workbench', () => {
+  it('opens only available task grants, refreshing the original item on expiry', async () => {
+    let expired = false;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha' || path === 'tasks/orch-alpha?before=8&limit=5')
+        return Response.json({
+          ...managed,
+          timeline: [
+            {
+              ...activity(7, 'turn_finished', ''),
+              chat: {
+                attempt_id: 1,
+                item_id: 'reply',
+                text: '[docs](doc.md) [missing](other.md)',
+                file_links: [
+                  { raw_target: 'doc.md', token: expired ? 'new' : 'old' },
+                  { raw_target: 'other.md', token: 'missing' },
+                ],
+              },
+            },
+          ],
+        });
+      if (path.startsWith('file-availability?')) return Response.json(['old', 'new']);
+      if (path === 'files/old') {
+        expired = true;
+        return Response.json({ code: 'grant_invalid', error: 'expired' }, { status: 404 });
+      }
+      if (path === 'files/new')
+        return Response.json({
+          token: 'new',
+          origin: { kind: 'task', id: task.id },
+          name: 'doc.md',
+          path: '/actual/doc.md',
+          preview_kind: 'markdown',
+          text: 'Fresh evidence',
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    fireEvent.click(await screen.findByRole('link', { name: 'docs' }));
+    expect(screen.getByText('missing')).not.toHaveAttribute('href');
+    expect(await screen.findByText('Fresh evidence')).toBeVisible();
+    // Assert a separate tab will inspect the same managed grant as the drawer.
+    expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
+      'href',
+      '/files/new',
+    );
+  });
+
+  // A row consumes its bounded renewal only after all availability batches are accounted for.
+  it.each([false, true])(
+    'renews 129 expired grants together (second batch first: %s)',
+    async (reverse) => {
+      // Arrange one answer with enough independent grants to require two availability requests.
+      const files = Array.from({ length: 129 }, (_, i) => `file-${i}.md`);
+      const renewal = 'tasks/orch-alpha?before=8&limit=5';
+      const renewals: string[] = [];
+      const availability = new Map<number, () => void>();
+      peer((path) => {
+        if (path === 'tasks/orch-alpha' || path === renewal) {
+          const refresh = path === renewal;
+          if (refresh) renewals.push(path);
+          const row = activity(
+            7,
+            'turn_finished',
+            files.map((name) => `[${name}](${name})`).join(' '),
+          );
+          return Response.json({
+            ...managed,
+            timeline: [
+              {
+                ...row,
+                chat: {
+                  ...row.chat,
+                  file_links: files.map((raw_target, i) => ({
+                    raw_target,
+                    token: `${refresh ? 'new' : 'old'}-${i}`,
+                  })),
+                },
+              },
+            ],
+          });
+        }
+        if (path.startsWith('file-availability?')) {
+          const tokens = new URLSearchParams(path.split('?')[1]).getAll('token');
+          if (tokens[0]?.startsWith('old-'))
+            return new Promise<Response>((resolve) =>
+              availability.set(tokens.length, () => resolve(Response.json([]))),
+            );
+          return Response.json(tokens);
+        }
+      });
+      browse('/tasks/orch-alpha');
+      await waitFor(() => expect([...availability.keys()].sort((a, b) => a - b)).toEqual([1, 128]));
+
+      // Act: complete both batches in the chosen order.
+      await act(async () => availability.get(reverse ? 1 : 128)?.());
+      await act(async () => availability.get(reverse ? 128 : 1)?.());
+
+      // Assert every renewed target is clickable after exactly one source read.
+      await waitFor(() => {
+        expect(screen.getByRole('link', { name: 'file-0.md' })).toBeVisible();
+        expect(screen.getByRole('link', { name: 'file-128.md' })).toBeVisible();
+        expect(screen.getAllByRole('link', { name: /^file-\d+\.md$/ })).toHaveLength(129);
+      });
+      expect(renewals).toEqual([renewal]);
+    },
+  );
+
+  // Build a timeline page with a retained and a removed source path.
+  function linkedPage(kept: string, removed: string) {
+    const row = activity(7, 'turn_finished', '[keep](kept.md) [remove](removed.md)');
+    const file_links = [
+      { raw_target: 'kept.md', token: kept },
+      { raw_target: 'removed.md', token: removed },
+    ];
+    return Response.json({
+      ...managed,
+      timeline: [{ ...row, chat: { ...row.chat, file_links } }],
+    });
+  }
+
+  it('renews earlier task links in place on reconnect and rechecks removed files', async () => {
+    // Arrange a page which will be retained outside the next snapshot.
+    let restarted = false;
+    let active = 0;
+    let earlierReads = 0;
+    const other = { ...task, id: 'beta', title: 'Other task' };
+    peer((path) => {
+      if (path.startsWith('tasks?'))
+        return Response.json({
+          ...page,
+          tasks: [...page.tasks, { group_key: 'feed', task: other }],
+        });
+      if (path === 'tasks/beta') return Response.json({ ...managed, task: other });
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          task: { ...managed.task, active_count: active },
+          has_before: true,
+          timeline: [activity(9, 'input_sent', 'Recent', false, 2, 'instruction')],
+        });
+      if (path.startsWith('tasks/orch-alpha?before=')) {
+        earlierReads++;
+        return linkedPage(restarted ? 'fresh' : 'old', restarted ? 'removed' : 'present');
+      }
+      if (path.startsWith('file-availability?'))
+        return Response.json(restarted ? ['fresh'] : ['old', 'present']);
+    });
+    browse('/tasks/orch-alpha');
+    await screen.findByText('Recent');
+    await connect();
+    wheelEarlier();
+    const anchor = (await screen.findByRole('link', { name: 'keep' })).closest('article');
+    expect(screen.getByRole('link', { name: 'remove' })).toBeVisible();
+
+    // Act by reopening the stream after the daemon lost its grant store.
+    restarted = true;
+    const stream = StubEventSource.instances.at(-1);
+    act(() => {
+      stream?.emitError();
+      stream?.emitOpen();
+    });
+
+    // Assert the existing row stays mounted and only a surviving file activates.
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'keep' })).toHaveAttribute('href', '/files/fresh'),
+    );
+    expect(screen.getByText('keep').closest('article')).toBe(anchor);
+    expect(screen.getByText('remove')).not.toHaveAttribute('href');
+    expect(screen.queryByText('Earlier activity')).toBeNull();
+
+    // Act on an unrelated controls refresh, then unmount and revisit the page.
+    active = 4;
+    act(() => stream?.emitEvent('task_changed', {}));
+    expect(await screen.findByTitle('4 active')).toHaveTextContent(/^4$/);
+    expect(earlierReads).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: /^(?!Actions for).*Other task/ }));
+    await waitFor(() => expect(anchor).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ }));
+
+    // Assert a remounted row requests availability with the renewed grant.
+    expect(await screen.findByRole('link', { name: 'keep' })).toHaveAttribute(
+      'href',
+      '/files/fresh',
+    );
+    expect(screen.getByText('remove')).not.toHaveAttribute('href');
+  });
+
+  it('renews expired links on virtual remount without retrying removed paths', async () => {
+    // Arrange a retained page outside the latest snapshot and enough rows to scroll it away.
+    let expired = false;
+    const reads: string[] = [];
+    const checks: string[] = [];
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          cursor: 28,
+          has_before: true,
+          timeline: Array.from({ length: 20 }, (_, i) =>
+            activity(i + 9, 'input_sent', `Recent ${i}`, false, i + 2, 'instruction'),
+          ),
+        });
+      if (path.startsWith('tasks/orch-alpha?before=')) {
+        reads.push(path);
+        return linkedPage(expired ? 'fresh' : 'old', 'removed');
+      }
+      if (path.startsWith('file-availability?')) {
+        checks.push(path);
+        return Response.json(expired ? ['fresh'] : ['old', 'removed']);
+      }
+    });
+    const view = browse('/tasks/orch-alpha');
+    await connect();
+    // Wait for the virtual viewport to render the tail before prepending a page.
+    await screen.findByText('Recent 19');
+    wheelEarlier();
+    const scroller = view.container.querySelector('.sf-timeline') as HTMLElement;
+    Object.defineProperties(scroller, {
+      scrollHeight: { value: 1050 },
+      offsetHeight: { value: 600 },
+      clientHeight: { value: 600 },
+    });
+    fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
+    const original = await screen.findByRole('link', { name: 'keep' });
+    expect(screen.getByRole('link', { name: 'remove' })).toBeVisible();
+
+    // Act by using the header shortcut and returning after grant expiry.
+    const latest = await screen.findByRole('button', { name: 'Jump to latest' });
+    expect(latest.closest('header')).toBeNull();
+    expect(screen.queryByText('Ready')).toBeNull();
+    expired = true;
+    fireEvent.click(latest);
+    // jsdom does not dispatch the native scroll event produced by scrollToIndex.
+    fireEvent.scroll(scroller, { target: { scrollTop: 450 } });
+    expect(await screen.findByText('Recent 19')).toBeVisible();
+    await waitFor(() => expect(screen.queryByLabelText('Jump to latest')).toBeNull());
+    await waitFor(() => expect(original).not.toBeInTheDocument());
+    fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
+
+    // Assert one source read, rechecking only the changed token.
+    expect(await screen.findByRole('link', { name: 'keep' })).toHaveAttribute(
+      'href',
+      '/files/fresh',
+    );
+    expect(screen.getByText('remove')).not.toHaveAttribute('href');
+    expect(reads).toEqual([
+      'tasks/orch-alpha?before=9&limit=50',
+      'tasks/orch-alpha?before=8&limit=5',
+    ]);
+    expect(checks[0]).toBe('file-availability?token=old&token=removed');
+    expect(checks.at(-1)).toBe('file-availability?token=fresh');
+  });
+
+  it('renders complete earlier logical items from one edge request', async () => {
+    // Arrange the reserved input, bodyless acceptance and a split reply before a complete page.
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const input = activity(4, 'input_sent', 'Original request', false, 2, 'instruction');
+    const accepted = activity(5, 'turn_accepted', '', false, 2, 'instruction');
+    const rows = [
+      { ...input, chat: { ...input.chat, images: [{ id: 'preview' }] } },
+      { ...accepted, chat: { ...accepted.chat, delivery: 'acknowledged' } },
+      activity(6, 'text', 'First ', true, 2),
+      activity(7, 'text', 'part', true, 2),
+    ];
+    const prior = [
+      activity(1, 'input_sent', 'Earlier request', false, 1, 'instruction'),
+      activity(2, 'text', 'Earlier ', true),
+      activity(3, 'text', 'reply', true),
+    ];
+    let finishPrior: () => void;
+    const preceding = new Promise<Response>((resolve) => {
+      finishPrior = () => resolve(Response.json({ ...managed, timeline: prior }));
+    });
+    const reads: string[] = [];
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          has_before: true,
+          timeline: [activity(9, 'input_sent', 'Next request', false, 3, 'instruction')],
+        });
+      if (path.startsWith('tasks/orch-alpha?before=')) reads.push(path);
+      if (path === 'tasks/orch-alpha?before=9&limit=50')
+        return Response.json({ ...managed, has_before: true, timeline: rows });
+      if (path === 'tasks/orch-alpha?before=4&limit=50') return preceding;
+    });
+    browse('/tasks/orch-alpha');
+    await screen.findByText('Next request');
+    await connect();
+
+    // Act once, even when acceptance became a separate row at first output.
+    const scroller = wheelEarlier();
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 600 },
+      scrollHeight: { value: 200 },
+    });
+
+    // Assert complete, ordered messages with original attachment and copy payloads.
+    const first = await screen.findByText('Original request');
+    await waitFor(() => expect(first).toBeVisible());
+    const instruction = within(first.closest('article') ?? first);
+    expect(instruction.queryByText('Pending')).toBeNull();
+    expect(instruction.queryByText('Accepted')).toBeNull();
+    expect(instruction.getByRole('img', { name: 'Attachment 1' })).toHaveAttribute(
+      'src',
+      '/api/v1/web/tasks/orch-alpha/images/preview',
+    );
+    expect(screen.getAllByText('Original request')).toHaveLength(1);
+    const reply = screen.getByText('First part');
+    expect(first.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(instruction.getByRole('button', { name: 'Copy message' }));
+    fireEvent.click(
+      within(reply.closest('article') ?? reply).getByRole('button', { name: 'Copy message' }),
+    );
+    expect(writeText.mock.calls).toEqual([['Original request'], ['First part']]);
+    // The short page still fits the viewport, so Virtuoso reaches the new start.
+    await waitFor(() =>
+      expect(reads).toEqual([
+        'tasks/orch-alpha?before=9&limit=50',
+        'tasks/orch-alpha?before=4&limit=50',
+      ]),
+    );
+    expect(screen.queryByText('reply')).toBeNull();
+    expect(screen.queryByText('Earlier request')).toBeNull();
+
+    // Act by completing the automatic request for the preceding turn.
+    expect(await screen.findByRole('status', { name: 'Loading activity' })).toBeVisible();
+    await act(async () => finishPrior());
+
+    // Assert the omitted prefix is still reachable and appears exactly once.
+    expect(await screen.findByText('Earlier reply')).toBeVisible();
+    expect(screen.queryByText('Earlier activity')).toBeNull();
+  });
+});

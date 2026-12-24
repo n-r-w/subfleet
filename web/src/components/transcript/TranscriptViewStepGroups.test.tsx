@@ -1,0 +1,280 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { TranscriptEntry } from '../../api/types';
+import { renderStream as render } from '../../test/virtual';
+import { type TranscriptPosition, TranscriptView } from './TranscriptView';
+import { makeEntry } from './transcriptTestUtils';
+
+// A group grows around an earlier selection and restores its individual rows after moving between views.
+it('keeps new members expanded across a cropped and remounted transcript', async () => {
+  // Arrange two intermediate steps and stream-scoped persisted membership.
+  const members = new Set<string>();
+  const thought = (n: number) => makeEntry(n, { kind: 'thinking', text: `Reasoning ${n}` });
+  const view = (entries: TranscriptEntry[]) => (
+    <TranscriptView
+      sessionId="scope"
+      entries={entries}
+      subagentRoles={{}}
+      expandedMembers={members}
+    />
+  );
+  const mounted = render(view([thought(2), thought(3)]));
+  // Act by expanding, joining both edges, then remounting with only new appended members.
+  fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
+  mounted.rerender(view([thought(1), thought(2), thought(3), thought(4), thought(5)]));
+  mounted.unmount();
+  render(view([thought(4), thought(5)]));
+  // Assert the new members preserve the group and remain separate virtual items.
+  expect(await screen.findByRole('button', { name: /2 thoughts/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  expect(screen.getByRole('button', { name: /Reasoning 4/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: /Reasoning 5/ })).toBeVisible();
+});
+
+// A collapsed group's reading position survives a prepend that changes its first member.
+it('restores a saved collapsed group when earlier members coalesce with it', async () => {
+  // Arrange a measured transcript and a positioned collapsed header.
+  const positions = new Map<string, TranscriptPosition>();
+  const thought = (n: number) => makeEntry(n, { kind: 'thinking', text: `Reasoning ${n}` });
+  const client = new QueryClient();
+  const pane = (entries: TranscriptEntry[]) => (
+    <QueryClientProvider client={client}>
+      <TranscriptView
+        sessionId="scope"
+        entries={entries}
+        positions={positions}
+        subagentRoles={{}}
+        pages={{ before: false, after: true, busy: false }}
+      />
+    </QueryClientProvider>
+  );
+  const mounted = render(pane([thought(100), thought(101)]));
+  const scroll = screen.getByTestId('transcript-scroll-container');
+  const group = (await screen.findByRole('button', { name: /2 thoughts/ })).closest(
+    '[data-member]',
+  );
+  if (!group) throw new Error('Missing collapsed row');
+  vi.spyOn(group, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 30));
+  vi.spyOn(scroll, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 5, 300, 600));
+  fireEvent.scroll(scroll);
+
+  // Act by leaving the view and returning with a larger cut and a coalescing member.
+  mounted.unmount();
+  const earlier = Array.from({ length: 40 }, (_, i) =>
+    makeEntry(i + 1, { kind: 'answer', text: `Earlier message ${i + 1}` }),
+  );
+  render(pane([...earlier, thought(99), thought(100), thought(101)]));
+
+  // Assert the group, not the top of the prepended page, is restored.
+  expect(await screen.findByRole('button', { name: /3 thoughts/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  expect(screen.queryByText('Earlier message 1')).toBeNull();
+  expect(positions.get('scope')).toMatchObject({ anchor: '100', offset: 5 });
+});
+
+// Starting and successfully settling an adjacent tool preserves the collapsed tail row.
+it('groups live calls immediately and pins failures and inactive calls outside the group', async () => {
+  // Arrange an existing collapsed group and a tool about to start on its turn.
+  try {
+    const thought = makeEntry(1, { kind: 'thinking', text: 'Independent reasoning' });
+    const prior = makeEntry(2, { kind: 'tool', tool_name: 'bash', tool_state: 'succeeded' });
+    const tool = makeEntry(3, {
+      kind: 'tool',
+      tool_name: 'read',
+      tool_state: 'pending',
+      subject: 'src/main.ts',
+      created_at: '2026-12-17T08:00:01Z',
+    });
+    const view = (entry?: TranscriptEntry, sessionActive = true) => (
+      <TranscriptView
+        sessionId="active"
+        entries={entry ? [thought, prior, entry] : [thought, prior]}
+        sessionActive={sessionActive}
+        activeTurn={1}
+        subagentRoles={{}}
+      />
+    );
+    const { rerender } = render(view());
+    const viewport = screen.getByTestId('transcript-scroll-container');
+    const group = await screen.findByRole('button', { name: /bash \(1\), 1 thought/ });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-17T08:00:02Z'));
+    const rows = () => viewport.querySelectorAll('[data-member]');
+    expect(rows()).toHaveLength(1);
+
+    // Act by starting the read, then let its elapsed time tick.
+    rerender(view(tool));
+    // Assert the running summary takes the existing row, not a second row.
+    expect(within(group).getByRole('img', { name: 'Steps: running' })).toBeVisible();
+    expect(group).toHaveTextContent('read · src/main.ts');
+    expect(group).toHaveTextContent('2s');
+    expect(rows()).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(group).toHaveTextContent('3s');
+
+    // Act by settling successfully.
+    rerender(view({ ...tool, tool_state: 'succeeded', completed_at: '2026-12-17T08:00:03Z' }));
+    // Assert the same collapsed row returns to thought preview and stops ticking.
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    expect(group).toHaveTextContent('Independent reasoning');
+    expect(group).not.toHaveTextContent('src/main.ts');
+    expect(screen.queryByRole('img', { name: 'Steps: running' })).toBeNull();
+    expect(rows()).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(group).toHaveTextContent('3s');
+
+    // Act by observing the failure outcome instead.
+    rerender(view({ ...tool, tool_state: 'failed', result: 'Failed to read' }));
+    // Assert failure stays visible as its own row.
+    expect(rows()).toHaveLength(2);
+    expect(screen.getByRole('img', { name: 'Tool: failed' })).toBeVisible();
+
+    // Act by opening an inactive turn with an unfinished call.
+    rerender(view(tool, false));
+    // Assert the orphan remains outside with no running indicator.
+    expect(rows()).toHaveLength(2);
+    expect(group).not.toHaveTextContent('read (1)');
+    expect(screen.queryByRole('img', { name: /: running$/ })).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+describe('TranscriptView folding and auto-follow', () => {
+  // Expanded live groups retain their child disclosures as calls settle and new answers arrive.
+  it('shows messages in full, folds activity and preserves manual toggles across live patches', async () => {
+    // Arrange prompt, answer, thinking, and tool entries.
+    const promptEntry = makeEntry(0, { kind: 'prompt', text: 'UNIQUE_PROMPT_FULL_BODY' });
+    const thinkingEntry = makeEntry(1, { kind: 'thinking', text: 'UNIQUE_THINKING_FULL_BODY' });
+    const toolEntry = makeEntry(2, {
+      kind: 'tool',
+      tool_name: 'run_command',
+      tool_state: 'pending',
+      detail: 'go test ./...',
+      result: 'UNIQUE_TOOL_RESULT_BODY',
+    });
+    const answerEntry = makeEntry(3, {
+      kind: 'answer',
+      text: 'Answer heading\n\nUNIQUE_ANSWER_SECOND_LINE',
+    });
+    const initialEntries: TranscriptEntry[] = [promptEntry, thinkingEntry, toolEntry, answerEntry];
+
+    const { rerender } = render(
+      <TranscriptView
+        sessionId="sf-1"
+        sessionActive
+        activeTurn={1}
+        entries={initialEntries}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert the prompt and answer show their bodies once without expanding activity.
+    await waitFor(() => expect(screen.getByText('UNIQUE_PROMPT_FULL_BODY')).toBeVisible());
+    expect(screen.getByText('UNIQUE_ANSWER_SECOND_LINE')).toBeVisible();
+    const answerHeader = screen.getByText('Answer').closest('.sf-entry-toggle');
+    fireEvent.click(screen.getByText('Answer'));
+    expect(answerHeader).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('UNIQUE_TOOL_RESULT_BODY')).not.toBeInTheDocument();
+
+    // Act by opening the live step group, then its tool disclosure.
+    fireEvent.click(screen.getByRole('button', { name: /run_command \(1\), 1 thought/ }));
+    const toolIcon = screen.getByRole('img', { name: 'Tool: running' });
+    expect(toolIcon).toBeVisible();
+    expect(toolIcon).toHaveAttribute('data-call-state', 'pending');
+    const toolHeader = toolIcon.closest('.sf-entry-toggle');
+    expect(toolHeader).not.toBeNull();
+    if (!toolHeader) {
+      throw new Error('expected tool collapse header');
+    }
+    fireEvent.click(toolHeader);
+    expect(screen.getByText('UNIQUE_TOOL_RESULT_BODY')).toBeInTheDocument();
+
+    // Act apply live patch updating entry 2 and appending entry 4.
+    const updatedEntries: TranscriptEntry[] = [
+      promptEntry,
+      thinkingEntry,
+      {
+        ...toolEntry,
+        tool_state: 'succeeded',
+        result: 'UPDATED_TOOL_RESULT_BODY',
+      },
+      answerEntry,
+      makeEntry(4, { kind: 'answer', text: 'New streamed answer\n\nUNIQUE_STREAMED_BODY' }),
+    ];
+    rerender(<TranscriptView sessionId="sf-1" entries={updatedEntries} subagentRoles={{}} />);
+
+    // Assert its group and its child tool both retain their manual disclosures after settling.
+    expect(screen.getByRole('button', { name: /run_command \(1\), 1 thought/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByText('UPDATED_TOOL_RESULT_BODY')).toBeInTheDocument();
+    expect(answerHeader).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('UNIQUE_STREAMED_BODY')).toBeVisible();
+
+    // Act by reopening the older answer without changing the streamed row.
+    fireEvent.click(screen.getAllByRole('button', { name: /Answer/ })[0] as HTMLElement);
+    // Assert the answer body is restored and no toolbar is necessary.
+    expect(screen.getByText('UNIQUE_ANSWER_SECOND_LINE')).toBeInTheDocument();
+    expect(screen.getByText('UNIQUE_STREAMED_BODY')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /expand all|collapse all/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  // Settled group duration and end time reflect the latest completion across overlapping members.
+  it('uses the latest completion across out-of-order overlapping calls in a step group', async () => {
+    // Arrange an active long command followed by a shorter read that finishes first.
+    const longStart = new Date(2026, 11, 21, 12, 0, 0).toISOString();
+    const shortStart = new Date(2026, 11, 21, 12, 0, 1).toISOString();
+    const shortEnd = new Date(2026, 11, 21, 12, 0, 2).toISOString();
+    const longEnd = new Date(2026, 11, 21, 12, 1, 0).toISOString();
+    const longCmd = makeEntry(1, {
+      kind: 'tool',
+      tool_name: 'execute',
+      tool_state: 'pending',
+      turn_number: 1,
+      created_at: longStart,
+    });
+    const quickRead = makeEntry(2, {
+      kind: 'tool',
+      tool_name: 'read',
+      tool_state: 'succeeded',
+      turn_number: 1,
+      created_at: shortStart,
+      completed_at: shortEnd,
+    });
+    const { rerender } = render(
+      <TranscriptView
+        sessionId="sf-overlap"
+        sessionActive
+        activeTurn={1}
+        entries={[longCmd, quickRead]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Act by settling the earlier-started long command one minute later.
+    rerender(
+      <TranscriptView
+        sessionId="sf-overlap"
+        sessionActive
+        activeTurn={1}
+        entries={[{ ...longCmd, tool_state: 'succeeded', completed_at: longEnd }, quickRead]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert the collapsed group reflects the full 1m span and 12:01 completion time, not 2s / 12:00.
+    const group = await screen.findByRole('button', { name: /execute \(1\), read \(1\)/ });
+    expect(group.querySelector('.sf-op-duration')).toHaveTextContent('1m');
+    expect(group.querySelector('time')).toHaveAttribute('datetime', longEnd);
+    expect(group.querySelector('time')).toHaveTextContent('12:01');
+  });
+});

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Action, WebSessionSummary } from '../../api/types';
-import { PRIOR_DAY_ISO } from '../../test/shell';
+import { PRIOR_DAY_ISO } from '../../test/fixtures';
 import { ChildSettlement, Delegation } from './Delegation';
 
 // Completed waits distinguish cancellation, timeout, and diagnostic icon failure.

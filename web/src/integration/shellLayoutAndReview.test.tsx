@@ -1,0 +1,474 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import { MonitorShell } from '../components/shell/MonitorShell';
+import { FeedbackProvider } from '../components/ui/FeedbackProvider';
+import { registerMonitorShellHooks, SAMPLE_SESSIONS, snapshot } from '../test/monitorShell';
+import { browse, detail, page, StubEventSource, task } from '../test/shell';
+
+describe('MonitorShell cached data preservation and timestamps', () => {
+  registerMonitorShellHooks();
+
+  it('scopes changes and diff paging to the selected physical checkout and keeps review open independently', async () => {
+    localStorage.clear();
+    const root = '/other tree';
+    let joined = false;
+    let branch: string | undefined = 'fix/tax';
+    const workspaces = [
+      { physical_cwd: '/main', root: '/main', shared: true },
+      { physical_cwd: '/main', session_id: 'sf-same', shared: true },
+      {
+        physical_cwd: '/gone',
+        session_id: 'sf-old',
+        problem: { code: 'missing_directory', error: 'Directory vanished' },
+      },
+      {
+        physical_cwd: '/bad',
+        session_id: 'sf-bad',
+        problem: { code: 'read_error', error: 'Permission denied' },
+      },
+      { physical_cwd: '/main/sub', root: '/main', session_id: 'sf-shared', shared: true },
+      { physical_cwd: root, root, session_id: 'sf-cached-1', shared: false },
+    ];
+    const files = ['src/a.ts', 'src/b.ts'].map((path) => ({
+      path,
+      index: { status: 'M', lines: { added: 1, removed: 2 } },
+      worktree: { status: path.endsWith('a.ts') ? 'M' : '?', lines: { added: 2, removed: 0 } },
+      preview: 'binary',
+    }));
+    const paths: string[] = [];
+    let revoked = false;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/sf-cached-1')) return Response.json(snapshot);
+      if (url.pathname.endsWith('/orch-alpha'))
+        return Response.json({
+          ...detail,
+          task: { ...task, physical_cwd: '/main' },
+          sessions: joined
+            ? [
+                ...SAMPLE_SESSIONS,
+                { ...SAMPLE_SESSIONS[0], id: 'sf-shared', physical_cwd: '/main/sub' },
+              ]
+            : [],
+        });
+      if (url.pathname.endsWith('/changes') && revoked)
+        return Response.json(
+          { code: 'protected', error: 'Checkout unavailable', workspaces },
+          { status: 403 },
+        );
+      if (url.pathname.endsWith('/changes'))
+        return Response.json(
+          url.searchParams.get('session_id') === 'sf-cached-1'
+            ? { workspaces, root, branch, files }
+            : {
+                workspaces: joined ? workspaces : [],
+                root: '/main',
+                branch: 'trunk',
+                restricted: true,
+                files: [],
+              },
+        );
+      if (url.pathname.endsWith('/diff')) {
+        expect(url.searchParams.get('root')).toBe(root);
+        expect(url.searchParams.get('session_id')).toBe('sf-cached-1');
+        const path = url.searchParams.get('path') ?? '';
+        paths.push(path);
+        return Response.json({ file: files.find((f) => f.path === path), index: '', worktree: '' });
+      }
+      return Response.json({
+        ...page,
+        tasks: [
+          { group_key: 'feed', task: { ...task, physical_cwd: '/main/sub' } },
+          {
+            group_key: 'feed',
+            task: { ...task, id: 'other', title: 'Other checkout', physical_cwd: root },
+          },
+        ],
+      });
+    });
+    browse('/tasks/orch-alpha');
+    const mainCard = await screen.findByRole('button', {
+      name: /^(?!Actions for).*Plan migration/,
+    });
+    const otherCard = screen.getByRole('button', { name: /^(?!Actions for).*Other checkout/ });
+    fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
+    expect(await screen.findByText(/restricted/i)).toBeVisible();
+    expect(screen.queryByText(/clean|no local changes/i)).toBeNull();
+    expect(screen.getAllByText('/main')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /other tree/ })).toBeNull();
+    joined = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    expect(await screen.findByRole('button', { name: /^\/main\/sub$/ })).toBeVisible();
+    expect(screen.queryByText(/sf-same/)).toBeNull();
+    expect(screen.getByText('Other worktrees')).toBeVisible();
+    expect(screen.getByText('Permission denied')).toBeVisible();
+    const removed = screen.getByText('/gone');
+    expect(removed).not.toBeVisible();
+    const summary = screen.getByText('Removed worktrees');
+    expect(summary.querySelector('svg[aria-hidden="true"][width="12"][height="12"]')).toBeVisible();
+    fireEvent.click(summary);
+    expect(removed).toBeVisible();
+    expect(removed).toHaveTextContent(/^\/gone$/);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(mainCard).not.toHaveTextContent('trunk');
+    expect(within(mainCard).getByTitle(/trunk/)).toBeVisible();
+    expect(otherCard).not.toHaveTextContent('trunk');
+    fireEvent.click(screen.getByRole('button', { name: /other tree/ }));
+    const inspector = screen.getByRole('complementary', { name: 'Activity' });
+    expect(screen.queryByLabelText('Session detail')).toBeNull();
+    expect(within(inspector).queryByText(/view only/i)).toBeNull();
+    await within(inspector).findByText(/fix\/tax/);
+    expect(within(inspector).getByRole('button', { name: 'Main repo' })).toBeVisible();
+    expect(otherCard).not.toHaveTextContent('fix/tax');
+    expect(within(otherCard).getByTitle(/fix\/tax/)).toBeVisible();
+    const file = within(within(inspector).getByRole('button', { name: /a\.ts/ }));
+    expect(file.getByTitle('Staged · Modified')).toHaveTextContent('M');
+    expect(file.getByTitle('Unstaged · Modified')).toHaveTextContent('M');
+    expect(file.queryByText('−0')).toBeNull();
+    expect(within(inspector).getByTitle('Untracked')).toHaveTextContent('U');
+    expect(mainCard).not.toHaveTextContent('fix/tax');
+    fireEvent.click(within(inspector).getByRole('button', { name: /a\.ts/ }));
+    await waitFor(() => expect(paths).toEqual(['src/a.ts']));
+    const diffPane = within(await screen.findByLabelText('Diff'));
+    expect(diffPane.getByTitle('fix/tax')).toHaveTextContent('fix/tax');
+    fireEvent.click(diffPane.getByLabelText('Next file'));
+    await waitFor(() => expect(paths).toEqual(['src/a.ts', 'src/b.ts']));
+    expect(within(inspector).getByRole('button', { name: /b\.ts/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    fireEvent.click(within(screen.getByLabelText('Diff')).getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
+    expect(within(inspector).getByText(/fix\/tax/)).toBeVisible();
+    branch = undefined;
+    fireEvent.click(within(inspector).getByLabelText('Refresh changes'));
+    await waitFor(() => expect(within(otherCard).queryByTitle(/fix\/tax/)).toBeNull());
+    expect(mainCard).not.toHaveTextContent('trunk');
+    expect(within(mainCard).getByTitle(/trunk/)).toBeVisible();
+    fireEvent.click(within(inspector).getByRole('button', { name: /a\.ts/ }));
+    const binaryDiff = within(await screen.findByLabelText('Diff'));
+    await binaryDiff.findByText('Preview unavailable: binary');
+    revoked = true;
+    fireEvent.click(binaryDiff.getByLabelText('Refresh diff'));
+    await waitFor(() => expect(binaryDiff.queryByText('Preview unavailable: binary')).toBeNull());
+    expect(screen.getAllByText('Checkout unavailable').length).toBeGreaterThan(0);
+    expect(within(inspector).queryByRole('button', { name: /a\.ts/ })).toBeNull();
+    expect(binaryDiff.getByLabelText('Next file')).toBeDisabled();
+  });
+
+  it('only acknowledges a visible snapshot, keeping subsequent outcomes distinct from viewed failures', async () => {
+    localStorage.clear();
+    let cursor = 9;
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes'))
+        return Response.json({ outcomes: [{ id: task.id, cursor, failure_cursor: 8 }] });
+      return Response.json(url.includes('/tasks/') ? detail : page);
+    });
+    const first = browse('/tasks/orch-alpha');
+    await screen.findByTitle('Check dependencies');
+    expect(await screen.findByRole('button', { name: /Failed/ })).toBeVisible();
+    const toggle = screen.getByRole('button', { name: 'Chats' });
+    expect(toggle).not.toHaveTextContent('1');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveTextContent('1');
+    expect(toggle).toHaveAccessibleName(/Chats · 1 new/);
+    fireEvent.click(toggle);
+    visibility.mockReturnValue('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Failed/ })).toBeNull());
+    first.unmount();
+    cursor++;
+    browse();
+    const updatedCard = await screen.findByRole('button', { name: /Updated/ });
+    expect(updatedCard).toBeVisible();
+    expect(within(updatedCard).getByRole('img', { name: 'Updated' })).toHaveAttribute(
+      'data-state',
+      'Updated',
+    );
+    localStorage.clear();
+  });
+
+  // Install controllable viewport measurements for the docked shells.
+  function observeWidth() {
+    let resize: (width: number) => void = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(element: HTMLElement) {
+          if (element.classList.contains('sf-work'))
+            resize = (width) =>
+              this.callback([{ contentRect: { width } } as ResizeObserverEntry], this);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    return (width: number) => act(() => resize(width));
+  }
+
+  it('retraces inspector tabs but not explicit closure on Back and Forward', async () => {
+    localStorage.clear();
+    const resize = observeWidth();
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/changes'))
+        return Response.json({ root: '/main', files: [], workspaces: [] });
+      return Response.json(url.endsWith('/orch-alpha') ? detail : page);
+    });
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/tasks/:taskId',
+          element: <MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />,
+        },
+      ],
+      { initialEntries: ['/tasks/orch-alpha'] },
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FeedbackProvider>
+          <RouterProvider router={router} />
+        </FeedbackProvider>
+      </QueryClientProvider>,
+    );
+    resize(400);
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
+    expect(await screen.findByText('/main')).toBeVisible();
+    await act(() => router.navigate(-1));
+    expect(screen.getByText('No subagents yet')).toBeVisible();
+    await act(() => router.navigate(1));
+    expect(await screen.findByText('/main')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Close Activity'));
+    await act(() => router.navigate(-1));
+    expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    resize(1200);
+    expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(screen.getByText('No subagents yet')).toBeVisible();
+    expect(screen.queryByLabelText('Dismiss panel')).toBeNull();
+    localStorage.clear();
+  });
+
+  // The modal has priority over the narrow Chats drawer, and dismissal restores toolbar focus.
+  it('dismisses New chat before Chats and restores overlay Escape and focus after Cancel', async () => {
+    // Arrange the workbench at a narrow width with a launchable session.
+    localStorage.clear();
+    const resize = observeWidth();
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/launch-options'))
+        return Response.json({ configurations: [], workflows: [], directories: [] });
+      if (url.includes('/directories')) return Response.json({ path: '/home', entries: [] });
+      return Response.json(url.endsWith('/outcomes') ? { outcomes: [] } : page);
+    });
+    browse();
+    resize(760);
+    act(() => StubEventSource.instances.at(-1)?.emitOpen());
+    await screen.findByText('Live');
+    const chats = screen.getByRole('button', { name: 'Chats' });
+    // Act: open Chats from the toolbar, then dismiss the launch modal twice.
+    chats.focus();
+    fireEvent.click(chats);
+    const launch = screen.getByRole('button', { name: 'New chat' });
+    fireEvent.click(launch);
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape', keyCode: 27 });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(chats).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(launch);
+    fireEvent.click(await screen.findByText('Cancel'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { hidden: true })).toBeNull());
+    render(<div hidden role="dialog" />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    // Assert Escape dismisses the drawer and returns focus to its relocated button.
+    expect(chats).toHaveAttribute('aria-expanded', 'false');
+    expect(chats).toHaveFocus();
+
+    // Act and assert the other drawer still closes from the backdrop.
+    const activity = screen.getByRole('button', { name: 'Activity' });
+    activity.focus();
+    fireEvent.click(activity);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss panel' }));
+    expect(activity).toHaveAttribute('aria-expanded', 'false');
+    expect(activity).toHaveFocus();
+  });
+
+  it('drags and persists docked widths, protects the timeline and resets on double-click', async () => {
+    localStorage.clear();
+    globalThis.fetch = vi.fn(async (input) =>
+      Response.json(String(input).endsWith('/outcomes') ? { outcomes: [] } : page),
+    );
+    const resize = observeWidth();
+    const first = browse();
+    resize(1300);
+    const handle = (side: string) =>
+      screen.getByRole('separator', { name: `Resize ${side} panel` });
+    for (const [side, dx] of [
+      ['Chats', 70],
+      ['Activity', -90],
+    ] as const) {
+      const target = handle(side);
+      target.setPointerCapture = vi.fn();
+      fireEvent.pointerDown(target, { clientX: 500, button: 0, pointerId: 1 });
+      fireEvent.pointerMove(target, { clientX: 500 + dx, pointerId: 1 });
+      fireEvent.pointerUp(target, { pointerId: 1 });
+    }
+    expect(localStorage.getItem('subfleet:chats-width')).toBe('330');
+    expect(localStorage.getItem('subfleet:activity-width')).toBe('410');
+    first.unmount();
+    browse();
+    resize(1300);
+    expect(handle('Chats')).toHaveAttribute('aria-valuenow', '330');
+    expect(handle('Activity')).toHaveAttribute('aria-valuenow', '410');
+    resize(960);
+    expect(screen.queryByRole('separator', { name: 'Resize Activity panel' })).toBeNull();
+    const bar = within(screen.getByRole('banner')).getAllByRole('button');
+    expect(bar.at(-2)).toHaveAccessibleName('Chats');
+    expect(bar.at(-1)).toHaveAccessibleName('Activity');
+    fireEvent.click(bar.at(-1) as HTMLElement);
+    resize(920);
+    const width = (side: string) => Number(handle(side).getAttribute('aria-valuenow'));
+    expect(width('Chats') + width('Activity')).toBeLessThanOrEqual(560);
+    resize(1300);
+    fireEvent.doubleClick(handle('Chats'));
+    fireEvent.doubleClick(handle('Activity'));
+    expect(width('Chats')).toBe(260);
+    expect(width('Activity')).toBe(320);
+    resize(650);
+    fireEvent.click(screen.getByRole('button', { name: 'Chats' }));
+    expect(screen.queryByRole('separator')).toBeNull();
+    await screen.findByText(task.title);
+    localStorage.clear();
+  });
+
+  it('retains independent panel visibility across resize and reload without promoting a hidden side', async () => {
+    localStorage.clear();
+    globalThis.fetch = vi.fn(async (input) =>
+      Response.json(String(input).endsWith('/outcomes') ? { outcomes: [] } : page),
+    );
+    const resize = observeWidth();
+    const first = browse();
+    const left = screen.getByRole('button', { name: 'Chats' });
+    const right = screen.getByRole('button', { name: 'Activity' });
+    expect(screen.queryByLabelText(/pin |Close (Chats|Activity)/i)).toBeNull();
+    fireEvent.click(left);
+    expect(right).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(left);
+    resize(700);
+    if (left.getAttribute('aria-expanded') === 'false') fireEvent.click(left);
+    fireEvent.click(left);
+    expect(right).toHaveAttribute('aria-expanded', 'false');
+    for (const close of [
+      () => fireEvent.click(screen.getByLabelText('Close Activity')),
+      () => fireEvent.keyDown(window, { key: 'Escape' }),
+      () => fireEvent.click(screen.getByLabelText('Dismiss panel')),
+    ]) {
+      resize(700);
+      fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+      close();
+      resize(1200);
+      expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+    }
+    expect(left).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(left);
+    first.unmount();
+    browse();
+    expect(screen.getByRole('button', { name: 'Chats' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    localStorage.clear();
+  });
+
+  // Reopening a review keeps navigation separate from the wrapped source lines.
+  it('toggles detail and diff panes closed when re-clicking the selected sidebar item and places Back on the leading edge', async () => {
+    // Arrange a task with one subagent and a long, indented change in each layer.
+    const line = `  ${'x'.repeat(240)}  end`;
+    const patch = `--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+${line}\n`;
+    localStorage.clear();
+    const file = {
+      path: 'src/app.ts',
+      index: {},
+      worktree: { status: 'M', lines: { added: 2, removed: 0 } },
+    };
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/tasks/orch-alpha/changes'))
+        return Response.json({
+          root: '/main',
+          branch: 'main',
+          files: [file],
+          workspaces: [],
+        });
+      if (url.includes('/tasks/orch-alpha/diff'))
+        return Response.json({
+          file: { ...file, preview: 'text' },
+          index: patch,
+          worktree: patch,
+        });
+      if (url.includes('/sessions/sf-cached-1'))
+        return Response.json({
+          cursor: 1,
+          session: SAMPLE_SESSIONS[0],
+          transcript: [],
+        });
+      return Response.json(
+        url.includes('/tasks/orch-alpha') ? { ...detail, sessions: SAMPLE_SESSIONS } : page,
+      );
+    });
+    browse('/tasks/orch-alpha');
+
+    // Act: open a subagent from Activity and confirm Back leads the header.
+    const inspector = screen.getByRole('complementary', { name: 'Activity' });
+    const subagentCard = (await within(inspector).findAllByRole('listitem'))[0]?.querySelector(
+      'button',
+    ) as HTMLElement;
+    fireEvent.click(subagentCard);
+    const sessionPane = await screen.findByLabelText('Session detail');
+    expect(within(sessionPane).getAllByRole('button')[0]).toHaveAccessibleName('Back');
+    expect(within(sessionPane).queryByRole('button', { name: 'Changes' })).toBeNull();
+    expect(within(sessionPane).queryByRole('button', { name: 'Close session' })).toBeNull();
+    fireEvent.click(subagentCard);
+    await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
+
+    // Act: switch to Changes and open a file diff.
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Changes' }));
+    const fileBtn = await within(inspector).findByRole('button', { name: /app\.ts/ });
+    fireEvent.click(fileBtn);
+    const diffPane = await screen.findByLabelText('Diff');
+    // Assert Back precedes the distinct file paging controls.
+    expect(within(diffPane).getByRole('button', { name: 'Back' })).toAppearBefore(
+      within(diffPane).getByRole('button', { name: 'Previous file' }),
+    );
+    // Assert both layers soft-wrap without splitting or changing the source line.
+    await waitFor(() => {
+      const patches = diffPane.querySelectorAll('diffs-container');
+      expect(patches).toHaveLength(2);
+      for (const host of patches) {
+        const pre = host.shadowRoot?.querySelector('pre');
+        expect(pre).toHaveAttribute('data-overflow', 'wrap');
+        expect(pre?.textContent).toContain(line);
+      }
+    });
+    fireEvent.click(fileBtn);
+    await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
+  });
+});

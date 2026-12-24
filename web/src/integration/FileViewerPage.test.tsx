@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../App';
-import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
+import { App } from '../App';
+import type { WebFileErrorCode, WebFileResponse } from '../api/types';
 
 const file: WebFileResponse = {
   token: 'grant',

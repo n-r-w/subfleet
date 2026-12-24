@@ -9,7 +9,7 @@ import type {
   TranscriptEntry,
   WebSessionDetail,
 } from '../api/types';
-import { detail } from '../test/shell';
+import { detail } from '../test/fixtures';
 import { transcriptHistory } from '../test/transcript';
 import { nextReadSequence } from './readSequence';
 import { taskState } from './taskHistory';

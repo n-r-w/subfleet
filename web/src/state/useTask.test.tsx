@@ -4,7 +4,7 @@ import type { PropsWithChildren } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fetchTask } from '../api/client';
 import type { Activity, TaskSnapshot } from '../api/types';
-import { detail } from '../test/shell';
+import { detail } from '../test/fixtures';
 import { appendActivity, type TaskState } from './taskHistory';
 import { useTask } from './useTask';
 

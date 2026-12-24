@@ -1,0 +1,466 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { registerMonitorShellHooks } from '../test/monitorShell';
+import { browse, detail, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
+import { formatFullDateTime } from '../utils/time';
+
+describe('MonitorShell cached data preservation and timestamps', () => {
+  registerMonitorShellHooks();
+
+  // Closing Chats pauses its clock without unmounting the list.
+  it('resamples a live chat immediately when the Chats panel reopens', async () => {
+    // Arrange a live chat with a clock close to the next duration boundary.
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      vi.setSystemTime(new Date(Date.parse(PRIOR_DAY_ISO) + 58000));
+      const live = { ...task, waiting: true };
+      globalThis.fetch = vi.fn(async (input) =>
+        Response.json(
+          String(input).endsWith('/outcomes')
+            ? { outcomes: [] }
+            : { ...page, tasks: [{ group_key: 'feed', task: live }] },
+        ),
+      );
+      const { container } = browse('/');
+      await screen.findByText('Plan migration');
+      const timing = () => container.querySelector('.sf-card-time');
+      const toggle = screen.getByRole('button', { name: 'Chats' });
+      expect(timing()).toHaveTextContent('58s');
+      // Act by hiding Chats and advancing the clock.
+      fireEvent.click(toggle);
+      act(() => vi.advanceTimersByTime(70000));
+      expect(timing()).toHaveTextContent('58s');
+      fireEvent.click(toggle);
+      // Assert reopening updates the duration before any interval callback.
+      expect(timing()).toHaveTextContent('2m');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Settled chat cards keep their creation time and duration even after a refresh fails.
+  it('keeps cached cards and standalone workflow activity on failed refresh', async () => {
+    // Arrange a settled chat whose last activity happened after creation.
+    const latestActivityAt = new Date(Date.parse(PRIOR_DAY_ISO) + 300000).toISOString();
+    let fail = false;
+    globalThis.fetch = vi.fn(async (input) => {
+      if (fail) throw new TypeError('Network unavailable');
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      const external = { ...task, initiator: 'orchestrator', latest_activity_at: latestActivityAt };
+      return Response.json(
+        url.includes('/tasks/')
+          ? { ...detail, task: external }
+          : { ...page, tasks: [{ group_key: 'feed', task: external }] },
+      );
+    });
+    // Act by opening the workbench on the settled chat.
+    browse('/tasks/orch-alpha');
+    await waitFor(() => expect(screen.getByTitle('Check dependencies')).toBeVisible());
+    // Assert the card shows creation time, with elapsed time to the last activity.
+    const card = await screen.findByRole('button', { name: /^(?!Actions for).*Plan migration/ });
+    const cardTiming = card.querySelector('.sf-card-time');
+    expect(cardTiming).toHaveTextContent(/, \d{2}:\d{2}, 5m/);
+    expect(cardTiming?.querySelector('time')).toHaveAttribute('datetime', PRIOR_DAY_ISO);
+    expect(cardTiming?.querySelector('time')).toHaveAttribute(
+      'title',
+      formatFullDateTime(PRIOR_DAY_ISO),
+    );
+    expect(card.querySelector('.sf-row time')).toBeNull();
+    expect(screen.queryByText(/view only/i)).toBeNull();
+    expect(
+      await screen.findByRole('button', { name: /^(?!Actions for).*Plan migration/ }),
+    ).not.toHaveTextContent('orchestrator');
+    expect(screen.queryByText(/orchestrator/i)).toBeNull();
+    expect(screen.getAllByRole('img', { name: 'External session' })).toHaveLength(2);
+    expect(screen.queryByText(/^external$/i)).toBeNull();
+    expect(
+      screen
+        .getByRole('button', { name: /^(?!Actions for).*Plan migration/ })
+        .querySelector('.sf-card-meta'),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /send|stop|steer/i })).toBeNull();
+    fail = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    await waitFor(() =>
+      expect(screen.getAllByText(/Network unavailable/).length).toBeGreaterThan(0),
+    );
+    expect(screen.getByTitle('Check dependencies')).toBeVisible();
+    expect(screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ })).toBeVisible();
+  });
+
+  it('keeps the selected chat in capped projects and starts chats at the project path', async () => {
+    localStorage.clear();
+    const tasks = Array.from({ length: 8 }, (_, i) => ({
+      group_key: 'a',
+      task: {
+        ...task,
+        kind: 'managed',
+        status: 'working',
+        configuration: 'pi',
+        title: i === 7 ? 'pi' : `Chat ${i}`,
+        id: i === 7 ? task.id : String(i),
+      },
+    }));
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/orch-alpha')) return Response.json(detail);
+      if (url.endsWith('/launch-options'))
+        return Response.json({
+          configurations: ['pi'],
+          directories: ['/elsewhere'],
+          workflows: [],
+        });
+      if (url.includes('/directories'))
+        return Response.json({ path: task.project.path, entries: [] });
+      return Response.json({
+        ...page,
+        tasks,
+        groups: [{ key: 'a', count: 8 }],
+        matching: 8,
+        total: 8,
+      });
+    });
+    const first = browse('/tasks/orch-alpha');
+    const toggle = () => screen.getByRole('button', { name: /alpha-repo 8/ });
+    const selected = await screen.findByRole('button', {
+      name: /New chat.*working|working.*New chat/,
+    });
+    expect(selected).toHaveAttribute('aria-current', 'page');
+    expect(within(selected).queryByText('pi')).toBeNull();
+    expect(
+      toggle().querySelector('svg[aria-hidden="true"][width="12"][height="12"]'),
+    ).toBeVisible();
+    expect(toggle().querySelector('[data-entity="project"]')).toBeVisible();
+    expect(within(selected).getByRole('img', { name: 'working' })).toHaveAttribute(
+      'data-state',
+      'working',
+    );
+    const chatCards = () =>
+      screen.getByRole('complementary', { name: 'Chats' }).querySelectorAll('button.sf-card');
+    expect(chatCards()).toHaveLength(6);
+    fireEvent.click(screen.getByText('Show more (2)'));
+    expect(chatCards()).toHaveLength(8);
+    fireEvent.click(screen.getByText('Show less'));
+    fireEvent.click(toggle());
+    expect(chatCards()).toHaveLength(0);
+    first.unmount();
+    browse('/tasks/orch-alpha');
+    await screen.findByRole('button', { name: /alpha-repo 8/ });
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle());
+    fireEvent.change(screen.getByLabelText('Search chats'), { target: { value: 'chat' } });
+    await waitFor(() => expect(chatCards()).toHaveLength(8));
+    act(() => StubEventSource.instances.at(-1)?.emitOpen());
+    await screen.findByText('Live');
+    fireEvent.click(screen.getByLabelText('New chat in alpha-repo'));
+    expect(await screen.findByLabelText('Workspace path')).toHaveValue(task.project.path);
+    await waitFor(() => expect(screen.getByText('Start chat').closest('button')).toBeEnabled());
+  });
+
+  // Verifies project headers surface compact active/failed indicators only when matching tasks are hidden.
+  it('shows compact activity indicators on collapsed projects and hidden Show more items', async () => {
+    // Arrange a project with 7 tasks: visible active/failed cards and one hidden active card under Show more.
+    localStorage.clear();
+    const items = [
+      {
+        group_key: 'a',
+        task: { ...task, id: 't-1', active_count: 2, status: 'external' as const },
+      },
+      { group_key: 'a', task: { ...task, id: 't-2', active_count: 0, status: 'failed' as const } },
+      ...Array.from({ length: 4 }, (_, i) => ({
+        group_key: 'a',
+        task: { ...task, id: `t-${i + 3}`, active_count: 0, status: 'finished' as const },
+      })),
+      { group_key: 'a', task: { ...task, id: 't-7', active_count: 0, status: 'working' as const } },
+    ];
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/outcomes')) return Response.json({ outcomes: [{ id: 't-7', cursor: 5 }] });
+      if (url.includes('/tasks/t-1')) return Response.json(detail);
+      return Response.json({
+        ...page,
+        tasks: items,
+        groups: [{ key: 'a', count: 7 }],
+        matching: 7,
+        total: 7,
+      });
+    });
+
+    // Act by opening the project list while expanded with 1 hidden working+updated task under Show more.
+    browse('/tasks/t-1');
+    const toggle = await screen.findByRole('button', { name: /alpha-repo 7/ });
+
+    // Assert only the hidden task's active count and Updated unread dot appear while expanded.
+    expect(within(toggle).getByRole('img', { name: '1 active' })).toHaveTextContent('1');
+    expect(within(toggle).getByRole('img', { name: 'Updated' })).toHaveAttribute(
+      'data-state',
+      'Updated',
+    );
+    expect(within(toggle).queryByTitle(/failed/i)).toBeNull();
+    const cardCount = screen.getByTitle('2 active');
+    expect(cardCount).toHaveTextContent(/^2$/);
+    expect(cardCount).toHaveAttribute('aria-label', '2 active');
+    expect(cardCount.querySelector('[data-entity="subagent"]')).not.toBeNull();
+
+    // Act by expanding Show more so all 7 tasks are visible.
+    fireEvent.click(screen.getByText('Show more (1)'));
+    expect(within(toggle).queryByTitle(/active/i)).toBeNull();
+    expect(within(toggle).queryByTitle(/failed/i)).toBeNull();
+    expect(within(toggle).queryByRole('img', { name: 'Updated' })).toBeNull();
+
+    // Act by collapsing the project so all 7 tasks are hidden.
+    fireEvent.click(toggle);
+
+    // Assert combined active (2 + 1 = 3), failed (1), and Updated unread indicators appear on the collapsed header.
+    expect(within(toggle).getByRole('img', { name: '3 active' })).toHaveTextContent('3');
+    expect(within(toggle).getByRole('img', { name: '1 failed' })).toHaveTextContent('1');
+    expect(within(toggle).getByRole('img', { name: 'Updated' })).toHaveAttribute(
+      'data-state',
+      'Updated',
+    );
+  });
+
+  // Active subagent count sits right-aligned on the timing row so cards avoid an extra metadata row.
+  it('places the active subagent count on the timing row instead of the metadata row', async () => {
+    // Arrange two project-grouped chat cards with active subagents: one without metadata and one with an active workflow.
+    localStorage.clear();
+    const items = [
+      {
+        group_key: 'a',
+        task: {
+          ...task,
+          id: 't-no-meta',
+          title: 'Active without workflow',
+          active_count: 2,
+          kind: 'managed' as const,
+          status: 'working' as const,
+          waiting: true,
+          workflow: undefined,
+        },
+      },
+      {
+        group_key: 'a',
+        task: {
+          ...task,
+          id: 't-with-workflow',
+          title: 'Active with workflow',
+          active_count: 3,
+          status: 'external' as const,
+          waiting: false,
+          workflow: {
+            run_id: 'run-1',
+            workflow_id: 'coding',
+            stage_id: 'implement',
+            stage_summary: 'Implement change',
+            description: 'Build feature',
+            cwd: task.project.path,
+            status: 'active' as const,
+            revision: 1,
+          },
+        },
+      },
+    ];
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.includes('/tasks/t-no-meta')) return Response.json(detail);
+      return Response.json({
+        ...page,
+        tasks: items,
+        groups: [{ key: 'a', count: 2 }],
+        matching: 2,
+        total: 2,
+      });
+    });
+
+    // Act by opening the project-grouped chats list.
+    browse('/tasks/t-no-meta');
+    const plainCard = await screen.findByRole('button', {
+      name: /^(?!Actions for).*Active without workflow/,
+    });
+    const workflowCard = await screen.findByRole('button', {
+      name: /^(?!Actions for).*Active with workflow/,
+    });
+
+    // Assert a waiting card without workflow omits Waiting and .sf-card-meta, keeping the working chat icon on the title row and <time> plus active count on .sf-card-time.
+    expect(plainCard.querySelector('.sf-card-meta')).toBeNull();
+    expect(within(plainCard).queryByText('Waiting')).toBeNull();
+    expect(plainCard.querySelector('svg[data-entity="chat"]')).toHaveAttribute(
+      'data-call-state',
+      'pending',
+    );
+    const plainTime = plainCard.querySelector('.sf-card-time') as HTMLElement;
+    expect(plainTime).not.toBeNull();
+    expect(plainTime.querySelector('time')).not.toBeNull();
+    const plainActive = within(plainTime).getByRole('img', { name: '2 active' });
+    expect(plainActive).toHaveTextContent(/^2$/);
+
+    // Assert the card with an active workflow keeps the badge in .sf-card-meta without the count, and renders the count on .sf-card-time.
+    const workflowMeta = workflowCard.querySelector('.sf-card-meta') as HTMLElement;
+    expect(workflowMeta).not.toBeNull();
+    expect(workflowMeta).toHaveTextContent('coding');
+    expect(within(workflowMeta).queryByRole('img', { name: '3 active' })).toBeNull();
+    const workflowTime = workflowCard.querySelector('.sf-card-time') as HTMLElement;
+    expect(workflowTime).not.toBeNull();
+    expect(workflowTime.querySelector('time')).not.toBeNull();
+    const workflowActive = within(workflowTime).getByRole('img', { name: '3 active' });
+    expect(workflowActive).toHaveTextContent(/^3$/);
+  });
+
+  it('keeps server group membership and totals across page overlap and refresh', async () => {
+    localStorage.clear();
+    let refreshed = false;
+    const project = { ...task.project, name: 'Beta' };
+    const first = Array.from({ length: 30 }, (_, i) => ({
+      group_key: 'a',
+      task: { ...task, id: String(i), title: `Card ${i}` },
+    }));
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.searchParams.get('grouping') !== 'project') return Response.json(page);
+      const more = !url.searchParams.get('offset');
+      return Response.json({
+        ...page,
+        groups: [
+          { key: 'a', count: 31 },
+          { key: 'b', count: refreshed ? 2 : 1 },
+        ],
+        tasks: more
+          ? first
+          : [
+              first[29],
+              { group_key: 'a', task: { ...task, id: '30', title: 'End of Alpha' } },
+              { group_key: 'b', task: { ...task, project, id: '31', title: 'Start of Beta' } },
+              ...(refreshed
+                ? [{ group_key: 'b', task: { ...task, project, id: '32', title: 'Added' } }]
+                : []),
+            ],
+        has_more: more,
+        total: refreshed ? 33 : 32,
+        matching: refreshed ? 33 : 32,
+      });
+    });
+    browse();
+    expect(screen.getByRole('combobox', { name: 'Grouping' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.getByText('Project', { selector: '.ant-select-content' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'alpha-repo 31' })).toBeVisible();
+    fireEvent.click(screen.getByText('Show more (24)'));
+    fireEvent.click(screen.getByText('Load more'));
+    expect(await screen.findByRole('button', { name: 'Beta' })).toBeVisible();
+    expect(screen.getAllByText('Card 29')).toHaveLength(1);
+    expect(
+      screen.getByRole('button', { name: 'alpha-repo 31' }).closest('section'),
+    ).toContainElement(screen.getByText('End of Alpha'));
+    refreshed = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    expect(
+      (await screen.findByRole('button', { name: 'Beta 2' })).closest('section'),
+    ).toContainElement(screen.getByText('Added'));
+    expect(screen.getAllByText('Card 29')).toHaveLength(1);
+  });
+
+  it('paginates by server offset, filters before paging and reveals hidden failures without changing filters', async () => {
+    localStorage.clear();
+    const other = { ...task, id: 'b', title: 'Review patch' };
+    let failure = false;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({
+          outcomes: failure ? [{ id: 'b', cursor: 9, failure_cursor: 8 }] : [],
+        });
+      if (url.pathname.endsWith('/b')) return Response.json({ ...detail, task: other });
+      if (url.searchParams.get('hide_external'))
+        return Response.json({ ...page, matching: 0, tasks: [], groups: [] });
+      const more = !url.searchParams.get('offset');
+      return Response.json({
+        ...page,
+        tasks: more ? [{ group_key: 'feed', task }] : [{ group_key: 'feed', task: other }],
+        has_more: more,
+        total: 2,
+        matching: 2,
+      });
+    });
+    browse();
+    fireEvent.click(await screen.findByText('Load more'));
+    expect(await screen.findByText('Review patch')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    fireEvent.click(screen.getByLabelText('Hide external'));
+    expect(await screen.findByText('No matching chats')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Chats' }));
+    failure = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    fireEvent.click(await screen.findByRole('button', { name: /Chats.*1.*failure/i }));
+    expect(screen.queryByRole('button', { name: /failed outside filter/i })).toBeNull();
+    expect(screen.getByLabelText('Hide external')).toBeChecked();
+  });
+
+  // Verifies right-aligned icon-only New and Filters controls and all four open/filtered button states.
+  it('renders icon-only right-aligned New and Filters controls with open and active filter state cues', async () => {
+    // Arrange: render the chat sidebar with a loaded task list.
+    localStorage.clear();
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      return Response.json(page);
+    });
+    browse();
+    await screen.findByText(task.title);
+
+    // Assert: Search precedes the neutral icon-only New button, and Grouping precedes the icon-only Filters button.
+    const search = screen.getByRole('textbox', { name: 'Search chats' });
+    const newBtn = screen.getByRole('button', { name: 'New chat' });
+    const grouping = screen.getByRole('combobox', { name: 'Grouping' });
+    const filterBtn = screen.getByRole('button', { name: 'Filters' });
+    expect(newBtn).toHaveAttribute('title', 'New chat');
+    expect(newBtn.textContent?.trim()).toBe('');
+    expect(search.compareDocumentPosition(newBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(filterBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(filterBtn).toHaveAttribute('title', 'Show filters');
+    expect(filterBtn).not.toHaveAttribute('data-filtered');
+    expect(grouping.compareDocumentPosition(filterBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(
+      0,
+    );
+    expect(document.querySelector('.sf-filter-badge')).toBeNull();
+
+    // Act: expand the filter drawer without active filters.
+    fireEvent.click(filterBtn);
+
+    // Assert: button reflects expanded state while remaining unfiltered.
+    expect(filterBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(filterBtn).toHaveAttribute('title', 'Hide filters');
+    expect(filterBtn).not.toHaveAttribute('data-filtered');
+
+    // Act: enable two filters and collapse the drawer.
+    fireEvent.click(screen.getByLabelText('Hide external'));
+    fireEvent.click(screen.getByLabelText('Active workflow only'));
+
+    // Assert: button shows filtered state, accessible active count, and numeric badge both while open and after closing.
+    expect(filterBtn).toHaveAttribute('data-filtered', 'true');
+    expect(filterBtn).toHaveAttribute('aria-label', 'Filters (2 active)');
+    expect(filterBtn).toHaveAttribute('title', 'Hide filters (2 active)');
+    expect(document.querySelector('.sf-filter-badge')?.textContent).toBe('2');
+
+    fireEvent.click(filterBtn);
+    expect(filterBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(filterBtn).toHaveAttribute('data-filtered', 'true');
+    expect(filterBtn).toHaveAttribute('title', 'Show filters (2 active)');
+    expect(document.querySelector('.sf-filter-badge')?.textContent).toBe('2');
+
+    // Act: reopen and clear filters.
+    fireEvent.click(filterBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    // Assert: filtered cues and badge clear while drawer stays open.
+    expect(filterBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(filterBtn).not.toHaveAttribute('data-filtered');
+    expect(filterBtn).toHaveAttribute('aria-label', 'Filters');
+    expect(document.querySelector('.sf-filter-badge')).toBeNull();
+  });
+});

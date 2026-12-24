@@ -1,0 +1,421 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { browse, PRIOR_DAY_ISO, StubEventSource } from '../test/shell';
+import { activity, connect, managed, peer, ready } from '../test/workbench';
+
+describe('Managed workbench', () => {
+  it('merges a tool result into its own call without losing arguments or grouping a different attempt', async () => {
+    const timeline = ['tool_call', 'tool_result', 'tool_call'].map((kind, i) => {
+      const row = activity(
+        i + 1,
+        kind,
+        i === 1 ? 'file contents' : '',
+        false,
+        i === 2 ? 2 : 1,
+        kind,
+      );
+      return {
+        ...row,
+        chat: {
+          ...row.chat,
+          tool: 'Read',
+          tool_id: 't',
+          tool_args: i === 0 ? { file: 'a.ts' } : undefined,
+        },
+      };
+    });
+    peer((path) =>
+      path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
+    );
+    browse('/tasks/orch-alpha');
+    await connect();
+    const rows = await screen.findAllByText('Read');
+    expect(rows).toHaveLength(2);
+    const step = screen.getByText('file contents').closest('details');
+    expect(step).toContainElement(rows[0] as HTMLElement);
+    fireEvent.click(rows[0]?.closest('summary') as HTMLElement);
+    expect(step).toHaveAttribute('open');
+    await waitFor(() => expect(screen.getByText(/a\.ts/)).toBeVisible());
+    expect(screen.getByText('file contents')).toBeVisible();
+  });
+
+  it('omits empty thoughts but keeps later content and diagnostics in the history', async () => {
+    // Arrange blank snapshots, a streamed thought, and a diagnostic without text.
+    const failure = activity(6, 'thinking', '', false, 1, 'failure');
+    const timeline = [
+      activity(1, 'thinking', '', false, 1, 'empty'),
+      activity(2, 'thinking', '  \n', false, 1, 'blank'),
+      activity(3, 'thinking', '', true, 1, 'stream'),
+      activity(4, 'thinking', 'Reading files', true, 1, 'stream'),
+      activity(5, 'thinking', ' ', true, 1, 'stream'),
+      { ...failure, chat: { ...failure.chat, error: 'Unavailable' } },
+      activity(7, 'thinking', 'Draft', true, 1, 'cleared'),
+      activity(8, 'thinking', '', false, 1, 'cleared'),
+    ];
+    peer((path) =>
+      path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
+    );
+
+    // Act by opening the managed task.
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert that only meaningful entries occupy virtual rows.
+    const thought = await screen.findByText('Reading files', {
+      selector: 'summary .sf-step-preview',
+    });
+    expect(thought.closest('.sf-history')?.querySelectorAll('article[data-anchor]')).toHaveLength(
+      2,
+    );
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+  });
+
+  it('renders all thoughts consistently as collapsible rows', async () => {
+    // Arrange both short single-line and multi-line thinking entries.
+    const timeline = [
+      activity(1, 'thinking', 'Check the UI', false, 1, 'first'),
+      activity(2, 'thinking', 'Read files\nCheck usage', false, 1, 'second'),
+    ];
+    peer((path) =>
+      path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
+    );
+
+    // Act by opening the managed task and expanding both thoughts.
+    browse('/tasks/orch-alpha');
+    await connect();
+    fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
+    const shortSummary = await screen.findByText('Check the UI', {
+      selector: 'summary .sf-step-preview',
+    });
+    await waitFor(() => expect(shortSummary).toBeVisible());
+    expect(shortSummary.closest('details')).not.toBeNull();
+    fireEvent.click(shortSummary.closest('summary') as HTMLElement);
+    expect(screen.getByText('Check the UI', { selector: 'pre' })).toBeVisible();
+
+    // Assert multi-line thinking also expands from its single-line summary.
+    const multiSummary = screen.getByText(/Read files/, { selector: 'summary .sf-step-preview' });
+    fireEvent.click(multiSummary.closest('summary') as HTMLElement);
+    expect(screen.getByText(/Check usage/, { selector: 'pre' })).toBeVisible();
+  });
+
+  it('does not guess which message was interrupted from a separate terminal event', async () => {
+    // Arrange progress followed by a tool, a failed stream, and a successful turn.
+    const timeline = [
+      activity(1, 'text', 'Checking files', true, 1, 'update'),
+      activity(2, 'tool_call', 'Read', false, 1, 'read'),
+      { ...activity(3, 'turn_finished', '', false, 1, ''), outcome: 'stopped' },
+      activity(4, 'text', 'Running tests', true, 2, 'progress'),
+      activity(5, 'text', 'Test results so far', true, 2, 'result'),
+      { ...activity(6, 'turn_finished', '', false, 2, ''), outcome: 'failed' },
+      activity(7, 'text', 'Trying again', true, 3, 'progress'),
+      { ...activity(8, 'turn_finished', 'Done', false, 3), outcome: 'completed' },
+    ];
+    peer((path) =>
+      path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
+    );
+
+    // Act by opening history after settlement.
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert that no progress message inherited a terminal failure.
+    await waitFor(() => expect(screen.getByText('Done')).toBeVisible());
+    expect(screen.getByText('Test results so far')).toBeVisible();
+    expect(screen.queryByText('Partial')).toBeNull();
+  });
+
+  // Verifies user prompts render only delivery-exception badges with semantic states while replies mark partial states.
+  it('shows exceptional delivery and answer states without routine or in-flight prompt badges', async () => {
+    // Arrange ongoing text, prompt deliveries (including dispatching and steered), and terminal replies.
+    const timeline = [
+      ...[
+        undefined,
+        'preparing',
+        'dispatching',
+        'canceled',
+        'refused',
+        'uncertain',
+        'acknowledged',
+      ].map((delivery, index) => {
+        const row = activity(
+          index + 1,
+          'input_sent',
+          `Request ${index}`,
+          false,
+          index + 1,
+          'instruction',
+        );
+        return { ...row, chat: { ...row.chat, delivery } };
+      }),
+      activity(8, 'turn_steered', 'Correction', false, 8),
+      activity(9, 'text', 'In progress', false, 9),
+      activity(10, 'text', 'Interrupted draft', true, 9, 'draft'),
+      {
+        ...activity(11, 'turn_finished', '', false, 9, ''),
+        chat: { attempt_id: 9, item_id: '', interrupted_answer_id: 'draft' },
+        outcome: 'stopped',
+      },
+      ...['failed', 'stopped', 'completed'].map((outcome, index) => ({
+        ...activity(index + 12, 'turn_finished', `Reply ${index}`, false, index + 10),
+        outcome,
+      })),
+    ];
+    peer((path) =>
+      path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
+    );
+    // Act by opening the task.
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert that only the stopped and failed replies are partial, and prompt bubbles show only failure badges.
+    await waitFor(() => expect(screen.getByText('Reply 2')).toBeVisible());
+    expect(
+      screen.getAllByText('Partial').map((badge) => badge.closest('article')?.textContent),
+    ).toEqual([
+      expect.stringContaining('Interrupted draft'),
+      expect.stringContaining('Reply 0'),
+      expect.stringContaining('Reply 1'),
+    ]);
+    for (const state of ['Canceled', 'Not delivered', 'Delivery uncertain', 'failed'])
+      expect(screen.getByText(state)).toBeVisible();
+    expect(screen.getByText('Not delivered')).toHaveAttribute('data-state', 'failed');
+    expect(screen.getByText('Delivery uncertain')).toHaveAttribute('data-state', 'uncertain');
+    expect(screen.getByText('Canceled')).not.toHaveAttribute('data-state');
+    for (const omitted of ['Pending', 'Sending', 'Steered'])
+      expect(screen.queryByText(omitted)).toBeNull();
+    expect(
+      within(screen.getByText('Reply 1').closest('article') as HTMLElement).getByText('Stopped'),
+    ).toBeVisible();
+    expect(screen.getByText('Request 6')).toBeVisible();
+    expect(screen.getByText('Correction')).toBeVisible();
+    expect(screen.queryByText('Accepted')).toBeNull();
+    expect(screen.queryByText('completed')).toBeNull();
+  });
+
+  it.each(['stream', 'snapshot'])('folds wait results with %s first', async (first) => {
+    const targets = [
+      { local_id: 'first', session_id: 'one' },
+      { local_id: 'second', session_id: 'two' },
+    ];
+    const action = {
+      id: 'w',
+      tool: 'subagent_wait',
+      targets,
+      timeout_seconds: 3,
+      invoked: 4,
+      invoked_at: PRIOR_DAY_ISO,
+    };
+    const row = { cursor: 4, kind: 'tool_call', created_at: PRIOR_DAY_ISO, action };
+    let paged = false;
+    peer((path) => {
+      if (paged && path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          cursor: 13,
+          has_before: true,
+          task: { ...managed.task, waiting: true, active_count: 10 },
+          chat: { ...ready, status: 'working' },
+          timeline: [
+            activity(7, 'text', 'Latest page'),
+            {
+              ...row,
+              cursor: 11,
+              action: { ...action, id: 'other', invoked: 11, returned: 12, timed_out: true },
+            },
+          ],
+        });
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          task: { ...managed.task, waiting: true, active_count: 10 },
+          chat: { ...ready, status: 'working' },
+          timeline: [
+            row,
+            {
+              ...activity(6, 'tool_result', 'raw result'),
+              chat: {
+                tool: 'subagent_wait',
+                tool_id: 'unverified-call',
+                call_id: 'private-call',
+                item_id: 'tool',
+                attempt_id: 1,
+                tool_subject: 'unit tests',
+                tool_args: { suite: 'web' },
+                tool_failed: true,
+                text: 'raw result',
+              },
+            },
+          ],
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    expect(
+      await screen.findByText('Waiting for subagents…', { selector: '.sf-chat-progress > span' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Waiting', { selector: '.sf-view-header-actions *' })).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: 'Wait: running' })).toHaveAttribute(
+        'data-call-state',
+        'pending',
+      ),
+    );
+    expect(screen.getByTitle('10 active')).toHaveTextContent(/^10$/);
+    const stream = StubEventSource.instances.at(-1);
+    async function refresh() {
+      paged = true;
+      act(() => stream?.emitEvent('task_changed', {}));
+      await screen.findByText('Latest page');
+    }
+    if (first === 'snapshot') await refresh();
+    act(() => {
+      stream?.emitEvent('task_activity', {
+        ...row,
+        cursor: 10,
+        action: {
+          ...action,
+          returned: 10,
+          targets: [{ ...targets[0], outcome: 'stopped', stopped_by: 'user' }, targets[1]],
+        },
+      });
+      stream?.emitEvent('task_activity', {
+        ...row,
+        cursor: 12,
+        action: { ...action, id: 'other', invoked: 11, returned: 12, timed_out: true },
+      });
+    });
+    await screen.findByText(/Timed out/);
+    await screen.findByText('Stopped');
+    const entries = await screen.findAllByRole('article');
+    expect(entries).toHaveLength(paged ? 4 : 3);
+    expect(entries[0]?.querySelector('svg[data-entity="wait"]')).toHaveAttribute(
+      'data-call-state',
+      'succeeded',
+    );
+    expect(entries[0]?.querySelector('summary')).not.toHaveTextContent(/Waited|Waiting/);
+    expect(entries[0]).toHaveTextContent('Wait results');
+    expect(entries[0]).toHaveTextContent('Stopped');
+    expect(entries[1]).toHaveTextContent('unit tests');
+    expect(entries[1]).not.toHaveTextContent(/unverified-call|private-call/);
+    expect(entries[1]).not.toHaveTextContent('Stopped');
+    expect(entries[1]).toHaveTextContent('web');
+    expect(entries[1]).toHaveTextContent('raw result');
+    expect(entries.at(-1)).not.toHaveTextContent('Stopped');
+    // A snapshot folds results at invocation, which can now be on a previous page.
+    if (!paged) await refresh();
+    expect(screen.getAllByText('Stopped')).toHaveLength(1);
+    expect(screen.getAllByText('Timed out')).toHaveLength(1);
+  });
+
+  it('renders a complete streamed answer before copying it', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    let active = 0;
+    const start = activity(2, 'input_sent', 'start', false, 1, 'instruction');
+    const readStart = vi.fn(() => start.chat);
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          task: { ...managed.task, active_count: active },
+          has_before: active > 0,
+          timeline: [
+            ...(active
+              ? []
+              : [
+                  {
+                    ...start,
+                    get chat() {
+                      return readStart();
+                    },
+                  },
+                  activity(4, 'turn_accepted', '', false, 1, 'instruction'),
+                ]),
+            activity(5, 'text', 'let', true),
+            activity(7, 'text', 'ter', true),
+            activity(9, 'text', 's', true),
+          ],
+        });
+    });
+    browse('/tasks/orch-alpha');
+    const reply = await screen.findByText('letters');
+    expect(screen.getAllByText('start')).toHaveLength(1);
+    fireEvent.click(
+      await within(reply.closest('article') ?? reply).findByRole('button', {
+        name: 'Copy message',
+      }),
+    );
+    expect(writeText).toHaveBeenCalledWith('letters');
+
+    // A controls-only refresh must not fold the earlier page again.
+    await connect();
+    readStart.mockClear();
+    active = 3;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    expect(await screen.findByTitle('3 active')).toHaveTextContent(/^3$/);
+    expect(readStart).not.toHaveBeenCalled();
+    expect(screen.getAllByText('start')).toHaveLength(1);
+  });
+
+  it('merges task SSE by attempt and item, replaces deltas, copies Markdown and resets a cursor gap', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    let reset = false;
+    // Once folded, an older fragment should not be read again on a live update.
+    const fragment = activity(6, 'text', 'ear', true, 1);
+    const readFragment = vi.fn(() => fragment.chat);
+    peer((path) => {
+      if (path !== 'tasks/orch-alpha') return;
+      const response = Response.json({});
+      vi.spyOn(response, 'json').mockResolvedValue({
+        ...managed,
+        cursor: reset ? 21 : 9,
+        timeline: reset
+          ? [activity(21, 'turn_finished', 'Recovered')]
+          : [
+              {
+                ...fragment,
+                get chat() {
+                  return readFragment();
+                },
+              },
+              activity(7, 'text', 'lier', true, 1),
+              activity(9, 'text', 'par', true, 2),
+            ],
+      });
+      return response;
+    });
+    browse('/tasks/orch-alpha');
+    await screen.findByText('earlier');
+    await connect();
+    const stream = StubEventSource.instances.at(-1);
+    expect(stream?.url).toBe('/api/v1/web/stream?task=orch-alpha&after_seq=9');
+    readFragment.mockClear();
+    const delta = activity(12, 'text', 'tial', true, 2);
+    act(() => {
+      stream?.emitEvent('task_activity', delta);
+      stream?.emitEvent('task_activity', delta);
+    });
+    await waitFor(() => expect(screen.getByText('partial')).toBeVisible());
+    // Assert that an active stream is not labeled as interrupted.
+    expect(screen.queryByText('Partial')).toBeNull();
+    expect(readFragment).not.toHaveBeenCalled();
+    const markdown = '**final**\n\n    indented';
+    act(() =>
+      stream?.emitEvent('task_activity', activity(14, 'turn_finished', markdown, false, 2)),
+    );
+    const final = await screen.findByText('final');
+    expect(screen.queryByText('partial')).toBeNull();
+    expect(screen.getByText('earlier')).toBeVisible();
+    fireEvent.click(
+      within(final.closest('article') ?? final).getByRole('button', { name: 'Copy message' }),
+    );
+    expect(writeText).toHaveBeenCalledWith(markdown);
+    act(() => {
+      reset = true;
+      stream?.emitEvent('task_reset', {});
+    });
+    expect(await screen.findByText('Recovered')).toBeVisible();
+    await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('after_seq=21'));
+  });
+});

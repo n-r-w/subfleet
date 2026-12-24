@@ -1,13 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { App } from '../../App';
+import { App } from '../App';
 
-vi.mock('./FileViewerPage', () => ({
+vi.mock('../components/fileviewer/FileViewerPage', () => ({
   FileViewerPage: () => {
     throw new Error('viewer unavailable');
   },
 }));
-vi.mock('../shell/MonitorShell', () => ({ MonitorShell: () => <main>Workbench</main> }));
+vi.mock('../components/shell/MonitorShell', () => ({ MonitorShell: () => <main>Workbench</main> }));
 
 afterEach(() => window.history.replaceState({}, '', '/'));
 
