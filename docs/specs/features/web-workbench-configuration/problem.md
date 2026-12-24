@@ -58,6 +58,7 @@ Covered:
   - Log rotation limits (`server.log_max_size_mib`, `server.log_max_archives`), either upgraded to apply live or explicitly marked as taking effect after restart.
   - `backends`, `agents`, `workflows_dir`, and `orchestrator` (grants, `managed` choices, shared instructions, `agent_name`, and `clients.*`), with a clear indicator on external-CLI setup fields (`orchestrator.clients.*`, `agent_name`) that external CLIs require re-running `subfleet setup <client>` to materialize changes.
 - Viewing and editing linked external configuration files referenced by the active configuration (`instructions_file` documents and workflow YAML files plus referenced prompt/rule files under `workflows_dir`), subject to the existing Antigravity protected-path restrictions.
+- Defining and managing reusable default worktree setup script templates (for example, per language or build toolchain) so projects in Web Workbench can select a project default from predefined templates (see [Web Workbench Worktrees PRD](../web-workbench-worktrees/prd.md)).
 - Keeping the configuration UI itself accessible even if misconfigured backends, roles, or workflows prevent starting new chats, so operators can always recover from the browser.
 
 Not covered:
