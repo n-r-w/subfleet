@@ -294,14 +294,13 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 
 // admitFollowUp rejects unavailable checkouts before admitting a delegated send, without faulting on reversible guards.
 func (a *actor) admitFollowUp(ctx context.Context, cmd command) bool {
-	if path := a.saved.Request.PhysicalCWD; path != "" {
-		if err := a.manager.checkPhysicalCheckout(path); err != nil {
-			a.replyStart(err)
-			if errors.Is(err, workspace.ErrWorktreeRemoved) {
-				a.detach()
-			}
-			return false
+	if err := a.manager.checkDelegatedCheckout(ctx, a.saved); err != nil {
+		a.replyStart(err)
+		// Refusing a steer must not fence observations from the acknowledged turn.
+		if a.view.Status != execution.Running && errors.Is(err, workspace.ErrWorktreeRemoved) {
+			a.detach()
 		}
+		return false
 	}
 	next := a.view.Admit()
 	if err := a.manager.repo.AdmitAttempt(ctx, next, a.view.NextPrompt(a.saved.PromptNumber), cmd.call.ID); err != nil {

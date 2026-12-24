@@ -1211,6 +1211,8 @@ op deleteTask(@path id: string, @query stop_active?: boolean):
 @tag("web")
 op deleteProject(
   @path projectKey: string,
+  @doc("For scope=all, reject deletion if the project contains any task history.")
+  @query require_empty?: boolean,
   @doc("Delete all project tasks by default, or select only archived tasks.")
   @query scope?: "all" | "archived",
   @query stop_active?: boolean,

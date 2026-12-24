@@ -18,7 +18,7 @@ func (s *Service) DeleteTask(ctx context.Context, id string, stopActive bool) ([
 		Task:         id,
 		Project:      "",
 		RestoringIDs: mo.None[[]string](),
-	}, false, stopActive)
+	}, false, stopActive, false)
 	return deleted.TaskIDs, err
 }
 
@@ -26,7 +26,7 @@ func (s *Service) DeleteTask(ctx context.Context, id string, stopActive bool) ([
 func (s *Service) DeleteProject(
 	ctx context.Context,
 	projectKey string,
-	archivedOnly, stopActive bool,
+	archivedOnly, stopActive, requireEmpty bool,
 ) (web.ProjectDeletion, error) {
 	if projectKey == "" {
 		return web.ProjectDeletion{}, errors.New("missing project key")
@@ -35,7 +35,7 @@ func (s *Service) DeleteProject(
 		Task:         "",
 		Project:      projectKey,
 		RestoringIDs: mo.None[[]string](),
-	}, archivedOnly, stopActive)
+	}, archivedOnly, stopActive, requireEmpty)
 	return web.ProjectDeletion{
 		TaskIDs: deleted.TaskIDs,
 		Deleted: deleted.ProjectDeleted.IsSome(),
@@ -44,13 +44,17 @@ func (s *Service) DeleteProject(
 
 // EmptyArchive permanently deletes roots that are still archived at commit.
 func (s *Service) EmptyArchive(ctx context.Context) ([]string, error) {
-	deleted, err := s.delete(ctx, Selection{}, true, false)
+	deleted, err := s.delete(ctx, Selection{}, true, false, false)
 	return deleted.TaskIDs, err
 }
 
 // delete drains the admitted closure, then clears process-local state only after commit.
-func (s *Service) delete(ctx context.Context, selection Selection, archivedOnly, stopActive bool) (Deleted, error) {
-	admitted, err := s.store.AdmitDelete(ctx, selection, archivedOnly, stopActive)
+func (s *Service) delete(
+	ctx context.Context,
+	selection Selection,
+	archivedOnly, stopActive, requireEmpty bool,
+) (Deleted, error) {
+	admitted, err := s.store.AdmitDelete(ctx, selection, archivedOnly, stopActive, requireEmpty)
 	if err != nil {
 		return Deleted{}, webLifecycleError(err)
 	}

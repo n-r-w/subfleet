@@ -3591,6 +3591,8 @@ export interface operations {
     DeleteProject: {
         parameters: {
             query?: {
+                /** @description For scope=all, reject deletion if the project contains any task history. */
+                require_empty?: boolean;
                 /** @description Delete all project tasks by default, or select only archived tasks. */
                 scope?: "all" | "archived";
                 stop_active?: boolean;

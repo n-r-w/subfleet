@@ -28,7 +28,7 @@ var (
 	ErrProjectHasManagedWorktrees = errors.New("project still has managed worktrees")
 	// ErrProjectDeleting indicates that project deletion is in progress.
 	ErrProjectDeleting = errors.New("project deletion is in progress")
-	// ErrProjectMembershipChanged means new roots appeared while project deletion drained.
+	// ErrProjectMembershipChanged means project deletion found roots not covered by the caller's consent.
 	ErrProjectMembershipChanged = errors.New("project membership changed during deletion")
 	// ErrBareRepositoryUnsupported indicates that bare repositories are unsupported.
 	ErrBareRepositoryUnsupported = errors.New("bare repositories are unsupported")

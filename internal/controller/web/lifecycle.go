@@ -154,6 +154,7 @@ func (s *Service) DeleteProject(
 		req.ProjectKey,
 		scope == webapi.Archived,
 		lo.FromPtr(req.Params.StopActive),
+		lo.FromPtr(req.Params.RequireEmpty),
 	)
 	if err == nil {
 		return webapi.DeleteProject200JSONResponse{

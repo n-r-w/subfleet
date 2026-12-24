@@ -130,7 +130,11 @@ func TestAddWorktreeModes(t *testing.T) {
 	paths := t.TempDir()
 	first, second, third := filepath.Join(paths, "new"), filepath.Join(paths, "remote"), filepath.Join(paths, "local")
 
-	// Act through all three creation modes.
+	// Arrange a config lock held by another writer while creating a fresh non-tracking branch.
+	lock := filepath.Join(root, ".git", "config.lock")
+	require.NoError(t, os.WriteFile(lock, []byte("other writer"), 0o600))
+
+	// Act by creating the fresh non-tracking branch.
 	oid, err := s.ResolveCommitOID(ctx, root, "refs/remotes/origin/master")
 	require.NoError(t, err)
 	require.NoError(t, s.CheckRefFormat(ctx, "new-branch"))
@@ -145,6 +149,13 @@ func TestAddWorktreeModes(t *testing.T) {
 		BaseRef:    oid,
 		Mode:       wsuc.AddNewBranch,
 	}))
+	// Assert the non-tracking branch was created without touching the foreign lock.
+	lockContents, err := os.ReadFile(lock)
+	require.NoError(t, err)
+	require.Equal(t, "other writer", string(lockContents))
+	require.NoError(t, os.Remove(lock))
+
+	// Act through the remaining creation modes, which may write tracking configuration.
 	require.NoError(t, s.AddWorktree(ctx, wsuc.AddWorktreeParams{
 		RepoRoot:   root,
 		TargetPath: second,

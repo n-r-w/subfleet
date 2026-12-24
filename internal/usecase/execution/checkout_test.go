@@ -187,6 +187,163 @@ func TestDelegatedSendAfterCheckoutLoss(t *testing.T) {
 	require.Equal(t, state, a.view.State)
 }
 
+// TestDelegatedFollowUpGitIdentity checks saved identity on warm and cold follow-ups.
+func TestDelegatedFollowUpGitIdentity(t *testing.T) {
+	t.Parallel()
+	const path, common = "/checkout/subdir", "/main/.git"
+	for _, tc := range []struct {
+		name string
+		warm bool
+		live mo.Option[string]
+		want bool
+	}{
+		{"warm replacement", true, mo.Some("/foreign/.git"), false},
+		{"cold missing metadata", false, mo.None[string](), false},
+		{"same repository, different branch", true, mo.Some(common), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a follow-up at the original physical directory but with live Git facts.
+			state := execution.Reserve("session").BeginTurn().Settle(execution.Settlement{})
+			var view delegation.View
+			view.State = state
+			a, repo, _ := newFaultActor(t, view)
+			dirs := NewMockProjectDirResolver(gomock.NewController(t))
+			a.manager.dirs = dirs
+			a.saved.Request.PhysicalCWD = path
+			a.saved.GitCommonDir = mo.Some(common)
+			if tc.warm {
+				a.handle = NewMockAgentHandle(gomock.NewController(t))
+			}
+			dirs.EXPECT().ResolveWorkingDirectory(path).Return(path, nil)
+			dirs.EXPECT().ResolveGitCommonDir(t.Context(), path).Return(tc.live, nil)
+			if tc.want {
+				repo.EXPECT().AdmitAttempt(t.Context(), state.Admit(), int64(2), mo.None[string]()).Return(nil)
+			}
+			jobs := make(chan func() workerResult, 1)
+			cmd := newCommand(sendCommand, "follow up")
+
+			// Act by attempting a follow-up after the checkout may have changed.
+			a.submit(t.Context(), jobs, cmd)
+
+			// Assert only the same Git identity admits input and schedules driver work.
+			if tc.want {
+				require.Len(t, jobs, 1)
+				require.Equal(t, state.Admit(), a.view.State)
+			} else {
+				require.ErrorIs(t, (<-cmd.reply).err, workspace.ErrWorktreeRemoved)
+				require.Empty(t, jobs)
+				require.Equal(t, state, a.view.State)
+			}
+		})
+	}
+}
+
+// TestDelegatedSteerAfterCheckoutLoss leaves the accepted turn able to deliver its own result.
+func TestDelegatedSteerAfterCheckoutLoss(t *testing.T) {
+	t.Parallel()
+	// Arrange a running, acknowledged turn whose working directory has been removed.
+	ctx := t.Context()
+	var view delegation.View
+	view.State = execution.Reserve("session").BeginTurn()
+	a, repo, _ := newFaultActor(t, view)
+	dirs := NewMockProjectDirResolver(gomock.NewController(t))
+	a.manager.dirs = dirs
+	a.saved.Request.PhysicalCWD = "/lost"
+	a.saved.Request.BackendID = "backend"
+	a.handle = NewMockAgentHandle(gomock.NewController(t))
+	dirs.EXPECT().ResolveWorkingDirectory("/lost").Return("", fs.ErrNotExist)
+	jobs := make(chan func() workerResult, 1)
+	cmd := newCommand(sendCommand, "refused steer")
+
+	// Act on the follow-up and assert that it has no effect on the existing turn.
+	a.submit(ctx, jobs, cmd)
+	require.ErrorIs(t, (<-cmd.reply).err, workspace.ErrWorktreeRemoved)
+	require.Empty(t, jobs)
+	require.Nil(t, a.release)
+	require.Equal(t, view.State, a.view.State)
+
+	// Act on the original turn's settlement through its existing handle epoch.
+	repo.EXPECT().CommitTurn(ctx, gomock.Cond(func(u TurnUpdate) bool {
+		return u.Event == execution.TurnFinished && u.View.Response.OrEmpty() == "original answer"
+	})).Return(int64(1), nil)
+	a.applyEvent(ctx, NewSettlementEvent(a.epoch, execution.Settlement{
+		Response:     "original answer",
+		Failure:      nil,
+		Stopped:      false,
+		NonResumable: false,
+	}))
+
+	// Assert the original result remains available to the caller.
+	require.True(t, a.view.DeliverableForWait())
+	require.Equal(t, "original answer", a.view.Response.OrEmpty())
+}
+
+// TestManagedSteerAfterCheckoutLoss refuses only the steer, preserving the original turn.
+func TestManagedSteerAfterCheckoutLoss(t *testing.T) {
+	t.Parallel()
+	// Arrange an acknowledged managed turn and a steer admitted just before checkout loss.
+	ctx := t.Context()
+	ctrl := gomock.NewController(t)
+	dirs, store := NewMockProjectDirResolver(ctrl), NewMockManagedRepository(ctrl)
+	svc := New(nil, nil, dirs, nil, nil, newPublisher(t), nil)
+	svc.managed.services.Store = store
+	svc.managed.handles = make(map[string]*chatActor)
+	a := checkoutChatActor(svc, "target", NewMockAgentHandle(ctrl))
+	a.record.CWD = "/lost"
+	a.record.State.Status = chat.Working
+	a.record.State.Version.AttemptID = 1
+	a.record.State.Delivery = execution.Acknowledged
+	const steerID = "steer"
+	a.record.State.Active = mo.Some(chat.Action{
+		ID:                 steerID,
+		Kind:               chat.Steer,
+		AttemptID:          1,
+		Text:               "steer",
+		Binding:            mo.None[chat.PromptBinding](),
+		Images:             nil,
+		CapabilityRevision: 0,
+	})
+	dirs.EXPECT().ResolveWorkingDirectory("/lost").Return("", fs.ErrNotExist)
+	var changed ManagedChange
+	store.EXPECT().ChangeChat(ctx, a.id, mo.None[chat.Intent](), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ string, _ mo.Option[chat.Intent], decide ChatDecision) (chat.Receipt, bool, error) {
+			var err error
+			changed, err = decide(a.record)
+			return chat.Receipt{}, false, err
+		},
+	)
+
+	// Act on the steer after the directory disappears.
+	err := a.runAction(ctx, a.record, a.handle, a.record.State.Active.MustGet())
+	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
+	keep := a.finishJob(ctx, chatJob{
+		handle:   nil,
+		model:    "",
+		attempt:  0,
+		action:   steerID,
+		settings: 0,
+		err:      err,
+	})
+
+	// Assert only the steer receipt is refused and no turn event is fabricated.
+	require.True(t, keep)
+	require.Equal(t, chat.Failed, changed.ActionResult)
+	require.Equal(t, chat.Working, changed.Record.State.Status)
+	require.Equal(t, execution.Acknowledged, changed.Record.State.Delivery)
+	require.Empty(t, changed.FinishInput)
+	require.Empty(t, changed.Event)
+	finished, err := settlementChange(changed.Record, NewSettlementEvent(1, execution.Settlement{
+		Response:     "original answer",
+		Failure:      nil,
+		Stopped:      false,
+		NonResumable: false,
+	}))
+	require.NoError(t, err)
+	require.Equal(t, chat.Done, finished.FinishInput)
+	require.Equal(t, "original answer", finished.Item.Text)
+}
+
 // TestReleaseCheckoutClosesOnlyAdmittedHandle preserves an idle sibling in another checkout.
 func TestReleaseCheckoutClosesOnlyAdmittedHandle(t *testing.T) {
 	t.Parallel()

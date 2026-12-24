@@ -104,7 +104,7 @@ var (
 type Store interface {
 	AdmitArchive(context.Context, Selection, bool) (Admission, error)
 	FinalizeArchive(context.Context, Admission) ([]string, error)
-	AdmitDelete(context.Context, Selection, bool, bool) (Admission, error)
+	AdmitDelete(ctx context.Context, selection Selection, archivedOnly, stop, requireEmpty bool) (Admission, error)
 	FinalizeDelete(context.Context, Admission, bool) (Deleted, error)
 	Abort(context.Context, Admission) error
 	Restore(context.Context, Selection) ([]string, error)

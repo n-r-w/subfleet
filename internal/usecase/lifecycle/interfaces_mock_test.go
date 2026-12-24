@@ -73,18 +73,18 @@ func (mr *MockStoreMockRecorder) AdmitArchive(arg0, arg1, arg2 any) *gomock.Call
 }
 
 // AdmitDelete mocks base method.
-func (m *MockStore) AdmitDelete(arg0 context.Context, arg1 Selection, arg2, arg3 bool) (Admission, error) {
+func (m *MockStore) AdmitDelete(ctx context.Context, selection Selection, archivedOnly, stop, requireEmpty bool) (Admission, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AdmitDelete", arg0, arg1, arg2, arg3)
+	ret := m.ctrl.Call(m, "AdmitDelete", ctx, selection, archivedOnly, stop, requireEmpty)
 	ret0, _ := ret[0].(Admission)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // AdmitDelete indicates an expected call of AdmitDelete.
-func (mr *MockStoreMockRecorder) AdmitDelete(arg0, arg1, arg2, arg3 any) *gomock.Call {
+func (mr *MockStoreMockRecorder) AdmitDelete(ctx, selection, archivedOnly, stop, requireEmpty any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitDelete", reflect.TypeOf((*MockStore)(nil).AdmitDelete), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitDelete", reflect.TypeOf((*MockStore)(nil).AdmitDelete), ctx, selection, archivedOnly, stop, requireEmpty)
 }
 
 // FinalizeArchive mocks base method.

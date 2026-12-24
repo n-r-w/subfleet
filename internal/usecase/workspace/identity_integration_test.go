@@ -26,6 +26,7 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 	_, err = svc.UpdateSetupScript(t.Context(), p.Key, "touch '"+marker+"'")
 	require.NoError(t, err)
 	require.NoError(t, os.Rename(root, filepath.Join(canonicalTemp(t), "original")))
+	runGit(t, other, "branch", "-m", "foreign")
 	require.NoError(t, os.Symlink(other, root))
 
 	// Act by provisioning with the original project key.
@@ -51,6 +52,17 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 	// Act by refreshing the replaced project by key and assert it cannot fetch through the stale main path.
 	_, err = svc.FetchProjectGitRefs(t.Context(), p.Key, mo.None[string]())
 	require.ErrorIs(t, err, workspace.ErrProjectNotFound)
+
+	// Act on both keyed read surfaces.
+	refs, refsErr := svc.GetProjectGitRefs(t.Context(), p.Key)
+	views, viewsErr := svc.ListProjectWorktrees(t.Context(), p.Key, false)
+
+	// Assert neither read represents the replacement repository as the registered main checkout.
+	require.ErrorIs(t, refsErr, workspace.ErrProjectNotFound)
+	require.True(t, refs.MainBranch.IsNone())
+	require.NoError(t, viewsErr)
+	require.True(t, views.Main.Checkout.MissingOnDisk)
+	require.True(t, views.Main.Checkout.Branch.IsNone())
 }
 
 // TestRegisteredSeparateGitDirLaunch retains the verified main checkout when launching from a linked worktree.

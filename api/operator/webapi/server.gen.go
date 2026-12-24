@@ -2865,6 +2865,9 @@ type GetWebFileAvailabilityParams struct {
 
 // DeleteProjectParams defines parameters for DeleteProject.
 type DeleteProjectParams struct {
+	// RequireEmpty For scope=all, reject deletion if the project contains any task history.
+	RequireEmpty *bool `form:"require_empty,omitempty" json:"require_empty,omitempty"`
+
 	// Scope Delete all project tasks by default, or select only archived tasks.
 	Scope      *DeleteProjectParamsScope `form:"scope,omitempty" json:"scope,omitempty"`
 	StopActive *bool                     `form:"stop_active,omitempty" json:"stop_active,omitempty"`
@@ -4268,6 +4271,19 @@ func (siw *ServerInterfaceWrapper) DeleteProject(w http.ResponseWriter, r *http.
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params DeleteProjectParams
+
+	// ------------- Optional query parameter "require_empty" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "require_empty", r.URL.Query(), &params.RequireEmpty, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "require_empty"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "require_empty", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "scope" -------------
 

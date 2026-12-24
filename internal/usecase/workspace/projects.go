@@ -233,21 +233,27 @@ func (s *Service) findVerifiedMain(ctx context.Context, common string, cause err
 	return p, nil
 }
 
-// verifyProjectMain prevents repository writes through a moved or repointed registered main path.
+// verifyProjectMain prevents repository operations through a moved or repointed registered main path.
 func (s *Service) verifyProjectMain(ctx context.Context, p workspace.Project) error {
+	_, err := s.inspectProjectMain(ctx, p)
+	return err
+}
+
+// inspectProjectMain returns checkout facts only when they identify the registered Git main checkout.
+func (s *Service) inspectProjectMain(ctx context.Context, p workspace.Project) (workspace.CheckoutInfo, error) {
 	observed, err := s.git.InspectCheckout(ctx, p.RootPath, p.GitCommonDir)
 	if err != nil {
-		return err
+		return workspace.CheckoutInfo{}, err
 	}
 	if observed.MissingOnDisk || observed.Root != p.RootPath || observed.IsLinked || observed.Bare ||
 		observed.GitCommonDir != p.GitCommonDir || p.GitCommonDir.IsNone() {
-		return fmt.Errorf(
+		return workspace.CheckoutInfo{}, fmt.Errorf(
 			"%w: registered main checkout %q no longer identifies the project",
 			workspace.ErrProjectNotFound,
 			p.RootPath,
 		)
 	}
-	return nil
+	return observed, nil
 }
 
 // newProject assigns a stable identity from canonical paths.

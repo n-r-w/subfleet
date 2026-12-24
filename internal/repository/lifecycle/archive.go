@@ -11,6 +11,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
@@ -100,7 +101,7 @@ func addWork(total *uc.WorkCounts, part uc.WorkCounts) {
 
 // AdmitArchive resolves and guards exact roots and durably admits any managed stops before drain.
 func (s *Service) AdmitArchive(ctx context.Context, selection uc.Selection, stop bool) (uc.Admission, error) {
-	return s.admit(ctx, selection, selectActive, stop)
+	return s.admit(ctx, selection, selectActive, stop, false)
 }
 
 // archiveFilter selects which archive states can be admitted for a lifecycle mutation.
@@ -120,23 +121,20 @@ func (s *Service) admit(
 	ctx context.Context,
 	selection uc.Selection,
 	filter archiveFilter,
-	stop bool,
+	stop, requireEmpty bool,
 ) (uc.Admission, error) {
 	var admitted uc.Admission
 	txErr := s.db.Transact(ctx, func(tx *sql.Tx) error {
-		allProjects := filter == selectArchived && selection.Task == "" && selection.Project == ""
-		selected, err := roots(ctx, tx, selection, allProjects)
-		if errors.Is(err, uc.ErrUnknownProject) && selection.Project != "" && filter != selectActive {
-			if _, registryErr := registeredProject(ctx, tx, selection.Project); registryErr != nil {
-				return registryErr
-			}
-			err = nil
-		}
+		selected, err := rootsForAdmission(ctx, tx, selection, filter)
 		if err != nil {
 			return err
 		}
 		deletingProject := filter == selectAll && selection.Project != "" && selection.Task == ""
 		if deletingProject {
+			// Empty-only consent cannot authorize deleting any newly visible history.
+			if requireEmpty && len(selected) > 0 {
+				return workspace.ErrProjectMembershipChanged
+			}
 			if guardErr := guardProjectDeletion(ctx, tx, selection.Project); guardErr != nil {
 				return guardErr
 			}
@@ -153,6 +151,16 @@ func (s *Service) admit(
 		return uc.Admission{}, txErr
 	}
 	return admitted, nil
+}
+
+// rootsForAdmission recognizes registered zero-task projects for delete admission.
+func rootsForAdmission(ctx context.Context, tx *sql.Tx, selection uc.Selection, filter archiveFilter) ([]root, error) {
+	allProjects := filter == selectArchived && selection.Task == "" && selection.Project == ""
+	selected, err := roots(ctx, tx, selection, allProjects)
+	if errors.Is(err, uc.ErrUnknownProject) && selection.Project != "" && filter != selectActive {
+		_, err = registeredProject(ctx, tx, selection.Project)
+	}
+	return selected, err
 }
 
 // admitRoots guards the chosen roots and admits all stops only after confirmation.

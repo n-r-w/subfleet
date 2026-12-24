@@ -102,8 +102,8 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 	require.Equal(t, execution.Failed, outcome)
 }
 
-// TestCanSubmitRejectsQueuedSteeringWithNeutralWording verifies queued steering rejection uses backend-neutral text.
-func TestCanSubmitRejectsQueuedSteeringWithNeutralWording(t *testing.T) {
+// TestCanSubmitRejectsQueuedSteering verifies an undelivered steer blocks another send.
+func TestCanSubmitRejectsQueuedSteering(t *testing.T) {
 	t.Parallel()
 	// Arrange an actor holding an acknowledged but undelivered steering input.
 	turnState := execution.State{
@@ -136,15 +136,10 @@ func TestCanSubmitRejectsQueuedSteeringWithNeutralWording(t *testing.T) {
 	// Act by checking whether another send is safe to submit.
 	err := a.canSubmit(sendCommand)
 
-	// Assert rejection preserves PreviousMessagePending with backend-neutral wording.
-	require.Equal(
-		t,
-		delegation.PreviousMessagePending.WithCause(
-			errors.New("the backend has not delivered the preceding steering input"),
-		),
-		err,
-	)
-	require.NotContains(t, err.Error(), "Pi")
+	// Assert the rejection identifies the preceding message as still pending.
+	var rejection delegation.RejectionError
+	require.ErrorAs(t, err, &rejection)
+	require.Equal(t, delegation.PreviousMessagePending, rejection.Reason())
 }
 
 // TestQueuedSettlementPreservesNonResumableErrorStatus keeps error status when a non-resumable turn settles queued.

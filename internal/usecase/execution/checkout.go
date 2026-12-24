@@ -24,6 +24,30 @@ func (s *Service) checkPhysicalCheckout(path string) error {
 	return err
 }
 
+// checkDelegatedCheckout verifies the physical path and, when recorded, its repository identity.
+func (s *Service) checkDelegatedCheckout(ctx context.Context, saved SavedLaunch) error {
+	path := saved.Request.PhysicalCWD
+	if path != "" {
+		if err := s.checkPhysicalCheckout(path); err != nil {
+			return err
+		}
+	}
+	if saved.GitCommonDir.IsNone() {
+		return nil
+	}
+	if path == "" {
+		return workspace.ErrWorktreeRemoved
+	}
+	live, err := s.dirs.ResolveGitCommonDir(ctx, path)
+	if err != nil {
+		return err
+	}
+	if live != saved.GitCommonDir {
+		return workspace.ErrWorktreeRemoved
+	}
+	return nil
+}
+
 // ReleaseCheckout closes only the supplied, writer-admitted checkout members without stopping a live turn.
 func (s *Service) ReleaseCheckout(ctx context.Context, drain wsuc.CheckoutDrain) error {
 	if err := s.enterChat(); err != nil {

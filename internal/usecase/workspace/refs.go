@@ -38,6 +38,11 @@ func (s *Service) GetProjectGitRefs(ctx context.Context, key string) (ProjectGit
 	if err != nil {
 		return ProjectGitRefs{}, err
 	}
+	if p.IsGit() {
+		if verifyErr := s.verifyProjectMain(ctx, p); verifyErr != nil {
+			return ProjectGitRefs{}, verifyErr
+		}
+	}
 	return s.projectRefs(ctx, p)
 }
 

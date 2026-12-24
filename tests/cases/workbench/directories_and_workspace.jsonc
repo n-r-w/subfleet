@@ -119,7 +119,42 @@
     {"id":"pin-delegated-dir","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects","body":{"path":"{{steps.delegated-only.response.cwd}}"},"headers":{"Content-Type":"application/json"}}},
     {"id":"check-pin-delegated-dir","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pin-delegated-dir.response}}","mode":"partial","expected":{"status":201,"body":{"explicit":true}}}},
     {"id":"recent-after-pin","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
-    {"id":"check-recent-after-pin","kind":"verify","handler":"Verify","request":{"actual":"{{steps.recent-after-pin.response}}","mode":"partial","expected":{"status":200,"body":{"directories":["{{steps.delegated-only.response.cwd}}","{{steps.repo.response.cwd}}","{{steps.plain.response.cwd}}"]}}}}
+    {"id":"check-recent-after-pin","kind":"verify","handler":"Verify","request":{"actual":"{{steps.recent-after-pin.response}}","mode":"partial","expected":{"status":200,"body":{"directories":["{{steps.delegated-only.response.cwd}}","{{steps.repo.response.cwd}}","{{steps.plain.response.cwd}}"]}}}},
+
+    // Arrange one registered checkout and aliases escaping the listed directory.
+    {"id":"register-repo","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects","body":{"path":"{{steps.repo.response.cwd}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"alias-dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"aliases","alias":"alias-directory"}},
+    {"id":"linked-subdir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"browse/repo-linked/subdir","alias":"aliases/linked"}},
+    {"id":"plain-subdir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"browse/plain/subdir","alias":"aliases/plain"}},
+    // Act on the checked listing and assert only the linked checkout alias has the registered badge.
+    {"id":"alias-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.alias-dir.response.cwd}}"],"check_projects":["true"]}}},
+    {"id":"check-alias-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.alias-list.response}}","mode":"partial","expected":{"status":200,"body":{"entries":[{"name":"linked","already_added":true},{"name":"plain","already_added":false}]}}}},
+
+    // Arrange two delegated sessions in the linked checkout: one settled, one still running.
+    {"id":"checkout-owner","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{"cwd":"{{steps.repo.response.cwd}}"}}},
+    {"id":"settled-checkout-session","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.checkout-owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.linked.response.cwd}}","description":"Settled checkout worker","prompt":"probe:original"}}},
+    {"id":"read-checkout-result","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.checkout-owner.response.structured.orchestrator_token}}","session_ids":["{{steps.settled-checkout-session.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-checkout-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.read-checkout-result.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed"}]}}}},
+    // Act after a branch change in the same repository and assert a warm follow-up still completes.
+    {"id":"switch-linked-branch","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.linked.response.cwd}}","args":["switch","-c","new-linked"]}},
+    {"id":"send-same-checkout","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.checkout-owner.response.structured.orchestrator_token}}","session_id":"{{steps.settled-checkout-session.response.structured.session_id}}","message":"same repository"}}},
+    {"id":"check-send-same-checkout","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-same-checkout.response}}","mode":"partial","expected":{"is_error":false}}},
+    {"id":"read-same-checkout-result","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.checkout-owner.response.structured.orchestrator_token}}","session_ids":["{{steps.settled-checkout-session.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-same-checkout-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.read-same-checkout-result.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed"}]}}}},
+    {"id":"active-checkout-session","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.checkout-owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.linked.response.cwd}}","description":"Running checkout worker","prompt":"hold"}}},
+    {"id":"move-checkout","kind":"prepare","handler":"RenameReloadPath","request":{"from":"browse/repo-linked","to":"parked-linked"}},
+    // Act on the running turn after the checkout disappears. It must remain stoppable after the rejected steer.
+    {"id":"refuse-missing-steer","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.checkout-owner.response.structured.orchestrator_token}}","session_id":"{{steps.active-checkout-session.response.structured.session_id}}","message":"not delivered"}}},
+    {"id":"check-refuse-missing-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refuse-missing-steer.response}}","mode":"partial","expected":{"is_error":true}}},
+    {"id":"stop-original-turn","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.checkout-owner.response.structured.orchestrator_token}}","session_id":"{{steps.active-checkout-session.response.structured.session_id}}"}}},
+    {"id":"check-stop-original-turn","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-original-turn.response}}","mode":"partial","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    // Arrange an unrelated Git repository at exactly the old physical directory.
+    {"id":"replacement-dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"browse/repo-linked","alias":"replacement-alias"}},
+    {"id":"replacement-git","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.replacement-dir.response.cwd}}","branch":"foreign"}},
+    // Act on the idle session and assert neither refused follow-up created a durable attempt.
+    {"id":"refuse-foreign-followup","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.checkout-owner.response.structured.orchestrator_token}}","session_id":"{{steps.settled-checkout-session.response.structured.session_id}}","message":"not delivered to foreign repo"}}},
+    {"id":"check-refuse-foreign-followup","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refuse-foreign-followup.response}}","mode":"partial","expected":{"is_error":true}}},
+    {"id":"check-no-followup-attempts","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM execution_attempts a JOIN sessions s ON s.id=a.session_id WHERE s.physical_cwd LIKE '%/browse/repo-linked'","expected":{"values":["3"]}}}
   ],
   // Assert the selected task is archived.
   "assert":{"code":"OK","response_from_step":"archive-plain","response":{"status":200,"media_type":"application/json","session_id":"","body":{"archived":true,"task_ids":["orch-2"]}}}

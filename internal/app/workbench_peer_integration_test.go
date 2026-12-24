@@ -93,6 +93,15 @@ func managedPeer(
 	peer = NewMockManagedDriver(ctrl)
 	handle := NewMockAgentHandle(ctrl)
 	var live uc.AgentHandle = handle
+	if scenario == "steer-checkout-loss" {
+		live = struct {
+			*MockAgentHandle
+			*MockManagedSteerer
+		}{
+			MockAgentHandle:    handle,
+			MockManagedSteerer: NewMockManagedSteerer(ctrl),
+		}
+	}
 	if scenario == "stop-images" || scenario == "auto-resume" {
 		selector := NewMockManagedSelector(ctrl)
 		if scenario == "auto-resume" {
@@ -228,7 +237,8 @@ func managedPeer(
 	if scenario == "pause" {
 		submissions = 6
 	}
-	if scenario == "auto-resume" || scenario == "unsent" || scenario == "effect-first" || scenario == "wake-first" {
+	if scenario == "auto-resume" || scenario == "unsent" || scenario == "effect-first" || scenario == "wake-first" ||
+		scenario == "steer-checkout-loss" {
 		submissions++
 	}
 	handle.EXPECT().

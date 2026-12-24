@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -197,6 +198,10 @@ func finishAction(r ManagedRecord, disposition, diagnostic string) ManagedChange
 // runAction executes a steer or standalone native command against the live handle.
 func (a *chatActor) runAction(ctx context.Context, r ManagedRecord, h AgentHandle, action chat.Action) error {
 	if _, err := a.manager.chatCheckout(ctx, r); err != nil {
+		if action.Kind == chat.Steer && errors.Is(err, workspace.ErrWorktreeRemoved) {
+			// A checkout refusal affects this action, not the turn already using the handle.
+			return RefusalError{Cause: err}
+		}
 		return err
 	}
 	if action.CapabilityRevision != r.State.Controls.Capabilities.Revision {

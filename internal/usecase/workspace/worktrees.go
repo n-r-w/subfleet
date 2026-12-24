@@ -60,7 +60,7 @@ func (s *Service) ListProjectWorktrees(ctx context.Context, key string, includeS
 	if err != nil {
 		return ProjectWorktrees{}, err
 	}
-	main, err := s.observeCheckout(ctx, p, p.RootPath)
+	main, err := s.observeMainCheckout(ctx, p)
 	if err != nil {
 		return ProjectWorktrees{}, err
 	}
@@ -240,6 +240,15 @@ func (s *Service) chatCheckout(
 	return info, nil
 }
 
+// observeMainCheckout isolates a missing or foreign Git main checkout from its sibling rows.
+func (s *Service) observeMainCheckout(ctx context.Context, p workspace.Project) (workspace.CheckoutInfo, error) {
+	if !p.IsGit() {
+		return s.observeCheckout(ctx, p, p.RootPath)
+	}
+	info, err := s.inspectProjectMain(ctx, p)
+	return checkoutObservation(ctx, p.RootPath, info, err)
+}
+
 // observeCheckout keeps a broken checkout from hiding sibling checkouts on reads.
 func (s *Service) observeCheckout(
 	ctx context.Context,
@@ -247,6 +256,16 @@ func (s *Service) observeCheckout(
 	path string,
 ) (workspace.CheckoutInfo, error) {
 	info, err := s.git.InspectCheckout(ctx, path, p.GitCommonDir)
+	return checkoutObservation(ctx, path, info, err)
+}
+
+// checkoutObservation preserves cancellation but treats per-checkout errors as unavailable facts.
+func checkoutObservation(
+	ctx context.Context,
+	path string,
+	info workspace.CheckoutInfo,
+	err error,
+) (workspace.CheckoutInfo, error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return workspace.CheckoutInfo{}, ctxErr
 	}

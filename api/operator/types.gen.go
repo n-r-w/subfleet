@@ -2883,6 +2883,9 @@ type GetWebFileContentParams struct {
 
 // DeleteProjectParams defines parameters for DeleteProject.
 type DeleteProjectParams struct {
+	// RequireEmpty For scope=all, reject deletion if the project contains any task history.
+	RequireEmpty *bool `form:"require_empty,omitempty" json:"require_empty,omitempty"`
+
 	// Scope Delete all project tasks by default, or select only archived tasks.
 	Scope      *DeleteProjectParamsScope `form:"scope,omitempty" json:"scope,omitempty"`
 	StopActive *bool                     `form:"stop_active,omitempty" json:"stop_active,omitempty"`

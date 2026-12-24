@@ -42,7 +42,7 @@ func TestWorkbenchProjectDeleteGuardBlocksLaunchAndProvision(t *testing.T) {
 		Task:         "",
 		Project:      key,
 		RestoringIDs: mo.None[[]string](),
-	}, false, false)
+	}, false, false, false)
 	require.NoError(t, err)
 	options, err := client.GetLaunchOptionsWithResponse(ctx)
 	require.NoError(t, err)

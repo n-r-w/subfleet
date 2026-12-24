@@ -34,9 +34,10 @@ func (s *Service) ListDirectories(
 			return web.DirectoryListing{}, err
 		}
 	}
+	repositories := make(map[string]mo.Option[string])
 	if len(keys) > 0 && len(listing.Entries) > 0 {
 		if parent, err = s.dirs.ResolveWorkingDirectory(listing.Path); err == nil {
-			enclosing, _ = s.dirs.ResolveGitCommonDir(ctx, parent)
+			enclosing = s.browseRepository(ctx, parent, repositories)
 		}
 	}
 	entries := make([]web.DirectoryEntry, 0, len(listing.Entries))
@@ -45,7 +46,7 @@ func (s *Service) ListDirectories(
 			Name:         entry.Name,
 			Path:         entry.Path,
 			IsGit:        entry.IsGit,
-			AlreadyAdded: s.alreadyAdded(ctx, entry, parent, enclosing, keys),
+			AlreadyAdded: s.alreadyAdded(ctx, entry, parent, enclosing, keys, repositories),
 		})
 	}
 	return web.DirectoryListing{
@@ -59,7 +60,8 @@ func (s *Service) ListDirectories(
 
 // alreadyAdded matches canonical directory or repository identity without making browsing fail on a disappearing entry.
 func (s *Service) alreadyAdded(
-	ctx context.Context, entry DirectoryEntry, parent string, enclosing mo.Option[string], keys map[string]struct{},
+	ctx context.Context, entry DirectoryEntry, parent string, enclosing mo.Option[string],
+	keys map[string]struct{}, repositories map[string]mo.Option[string],
 ) bool {
 	if len(keys) == 0 {
 		return false
@@ -72,15 +74,28 @@ func (s *Service) alreadyAdded(
 		return true
 	}
 	common := enclosing
-	if entry.IsGit {
-		common, err = s.dirs.ResolveGitCommonDir(ctx, physical)
-	} else if filepath.Dir(physical) != parent {
-		// A link leaving the listed directory does not inherit its Git identity.
-		return false
+	if entry.IsGit || filepath.Dir(physical) != parent {
+		// A nested checkout or escaping link needs its own Git discovery, shared by aliases to the same target.
+		common = s.browseRepository(ctx, physical, repositories)
 	}
-	if err != nil || common.IsNone() {
+	if common.IsNone() {
 		return false
 	}
 	_, added := keys[projectid.Key(common.OrEmpty(), physical)]
 	return added
+}
+
+// browseRepository memoizes enclosing Git discovery, including targets with no usable repository.
+func (s *Service) browseRepository(
+	ctx context.Context, physical string, repositories map[string]mo.Option[string],
+) mo.Option[string] {
+	if common, cached := repositories[physical]; cached {
+		return common
+	}
+	common, err := s.dirs.ResolveGitCommonDir(ctx, physical)
+	if err != nil {
+		common = mo.None[string]()
+	}
+	repositories[physical] = common
+	return common
 }

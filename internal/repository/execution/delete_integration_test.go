@@ -56,7 +56,7 @@ func TestDeleteStandaloneLinks(t *testing.T) {
 				Task:         tc.task,
 				Project:      project,
 				RestoringIDs: mo.None[[]string](),
-			}, tc.archivedOnly, false)
+			}, tc.archivedOnly, false, false)
 			require.NoError(t, err)
 			result, err := repo.FinalizeDelete(ctx, admitted, tc.archivedOnly)
 

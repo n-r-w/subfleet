@@ -78,12 +78,18 @@
     {"id":"offline-origin","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["remote","set-url","origin","{{steps.parent.response.cwd}}"],"allow_failure":false}},
     {"id":"offline","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects/{project}/git-fetch","project":"{{steps.add.response.body.key}}","body":{"remote":"origin"},"headers":{"Content-Type":"application/json"}}},
     {"id":"check-offline","kind":"verify","handler":"Verify","request":{"actual":"{{steps.offline.response}}","mode":"partial","expected":{"status":502,"body":{"code":"git_fetch_failed","cached_refs":{"default_ref":"refs/remotes/origin/master","default_branch":"master"},"error":{"$not_empty":true}}}}},
+    // Arrange a config writer holding the lock while the requested fresh branch needs no tracking keys.
+    {"id":"hold-config-lock","kind":"prepare","handler":"WriteReloadFile","request":{"path":"projects/demo/.git/config.lock","content":"other writer\n"}},
     {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/worktrees","body":{"project_key":"{{steps.add.response.body.key}}","base_ref":"refs/remotes/origin/master","operation_id":"create","branch_name":"wt/topic"},"headers":{"Content-Type":"application/json"}}},
     {"id":"check-create","kind":"verify","handler":"Verify","request":{"actual":"{{steps.create.response}}","mode":"partial","expected":{"status":202,"body":{"operation_id":"create"}}}},
     {"id":"ready-a","kind":"action","handler":"ReadHistory","request":{"name":"tab-a","event":"workspace_changed","count":1}},
     {"id":"ready-b","kind":"action","handler":"ReadHistory","request":{"name":"tab-b","event":"workspace_changed","count":1}},
     {"id":"ready","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/worktree-operations/create"}},
     {"id":"check-ready","kind":"verify","handler":"Verify","request":{"actual":"{{steps.ready.response}}","mode":"partial","expected":{"status":200,"body":{"status":"succeeded","worktree":{"branch":"wt/topic","ownership":"managed","path":{"$matches":"/checkouts/"}}}}}},
+    // Assert successful provision did not need to touch the config lock, then release it for later tracking operations.
+    {"id":"config-lock","kind":"verify","handler":"WorktreeFile","request":{"path":"{{steps.repo.response.cwd}}","name":".git/config.lock","remove":false}},
+    {"id":"check-config-lock","kind":"verify","handler":"Verify","request":{"actual":"{{steps.config-lock.response}}","mode":"partial","expected":{"content":"other writer\n"}}},
+    {"id":"release-config-lock","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.repo.response.cwd}}","name":".git/config.lock","remove":true}},
     {"id":"checkout-tip","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.ready.response.body.worktree.path}}","args":["rev-parse","HEAD"],"allow_failure":false}},
     {"id":"check-checkout-tip","kind":"verify","handler":"Verify","request":{"actual":"{{steps.checkout-tip.response}}","mode":"partial","expected":{"output":"{{steps.remote-tip.response.output}}"}}},
     {"id":"no-track","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.ready.response.body.worktree.path}}","args":["for-each-ref","--format=%(upstream)","refs/heads/wt/topic"],"allow_failure":false}},
@@ -198,6 +204,18 @@
     {"id":"check-clear-setup","kind":"verify","handler":"Verify","request":{"actual":"{{steps.clear-setup.response}}","mode":"partial","expected":{"status":200,"body":{"has_setup_script":false,"setup_script":{"$absent":true},"ready_worktrees_count":1,"active_chats_count":3}}}},
     {"id":"check-clear-setup-persisted","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM projects WHERE setup_script IS NULL","expected":{"values":["1"]}}},
     {"id":"check-populated-duplicate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.populated-duplicate.response}}","mode":"partial","expected":{"status":409,"body":{"code":"project_already_exists","existing_project":{"ready_worktrees_count":1,"active_chats_count":3}}}}},
+
+    // Arrange a foreign repository at the registered main path while keeping the registered linked row.
+    {"id":"foreign","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"foreign","alias":"foreign-alias"}},
+    {"id":"foreign-checkout","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.foreign.response.cwd}}","branch":"foreign"}},
+    {"id":"replace-main","kind":"prepare","handler":"WorktreeAlias","request":{"path":"{{steps.repo.response.cwd}}","target":"{{steps.foreign.response.cwd}}"}},
+    // Act on the keyed refs and worktrees reads with the replaced main checkout.
+    {"id":"replaced-refs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/git-refs","project":"{{steps.add.response.body.key}}"}},
+    {"id":"replaced-worktrees","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/worktrees","project":"{{steps.add.response.body.key}}"}},
+    // Assert refs are refused, the main row hides the foreign branch and the sibling remains visible.
+    {"id":"check-replaced-refs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replaced-refs.response}}","mode":"partial","expected":{"status":404,"body":{"code":"project_not_found"}}}},
+    {"id":"check-replaced-worktrees","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replaced-worktrees.response}}","mode":"partial","expected":{"status":200,"body":{"main_checkout":{"missing_on_disk":true,"branch":{"$absent":true}},"worktrees":[{"id":"{{steps.direct-ready.response.body.worktree.id}}"}]}}}},
+    {"id":"restore-main","kind":"prepare","handler":"WorktreeAlias","request":{"path":"{{steps.repo.response.cwd}}","target":"{{steps.foreign.response.cwd}}","undo":true}},
 
     // Act by removing the direct checkout and deleting the project; assert the repository survives and the registry is empty.
     {"id":"remove-direct","kind":"action","handler":"HTTP","request":{"method":"DELETE","path":"/api/v1/web/projects/{project}/worktrees/{worktree}","project":"{{steps.add.response.body.key}}","worktree":"{{steps.direct-ready.response.body.worktree.id}}"}},

@@ -205,9 +205,16 @@ func clearTrackingIfBranchAbsent(ctx context.Context, root, branch string) error
 		return err
 	}
 	const local, unsetAll = "--local", "--unset-all"
-	const noMatchingKey = 5
+	const noMatchingKey, noEffectiveKey = 5, 1
 	for _, suffix := range [...]string{".remote", ".merge"} {
 		key := "branch." + branch + suffix
+		// An absent effective key needs no config lock or local mutation.
+		if _, readErr := gitAt(ctx, localTimeout, root, configCommand, configGet, key); readErr != nil {
+			if gitExit(readErr, noEffectiveKey) {
+				continue
+			}
+			return readErr
+		}
 		if _, unsetErr := gitAt(ctx, mutationTimeout, root, configCommand, local, unsetAll, key); unsetErr != nil &&
 			!gitExit(unsetErr, noMatchingKey) {
 			return unsetErr
@@ -217,7 +224,7 @@ func clearTrackingIfBranchAbsent(ctx context.Context, root, branch string) error
 		if readErr == nil {
 			return fmt.Errorf("%w: branch tracking key %q is still configured", workspace.ErrInvalidRequest, key)
 		}
-		if !gitExit(readErr, 1) {
+		if !gitExit(readErr, noEffectiveKey) {
 			return readErr
 		}
 	}

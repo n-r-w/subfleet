@@ -105,7 +105,7 @@ func TestDeleteManagedGraph(t *testing.T) {
 		Project:      "",
 		RestoringIDs: mo.None[[]string](),
 	}
-	admitted, err := repo.AdmitDelete(ctx, selection, false, false)
+	admitted, err := repo.AdmitDelete(ctx, selection, false, false, false)
 	require.NoError(t, err)
 	require.Equal(t, []string{"orch-1"}, admitted.IDs)
 
@@ -172,7 +172,7 @@ func TestLifecycleRejectsUnfinishedBranchStop(t *testing.T) {
 	// Act and assert neither lifecycle mutation admits a concurrent drain or leaves a guard behind.
 	_, err = repo.AdmitArchive(ctx, selection, true)
 	require.ErrorIs(t, err, branch.ErrFenced)
-	_, err = repo.AdmitDelete(ctx, selection, false, true)
+	_, err = repo.AdmitDelete(ctx, selection, false, true, false)
 	require.ErrorIs(t, err, branch.ErrFenced)
 
 	// Act after the interrupt has finished with a retained resource.

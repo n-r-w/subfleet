@@ -44,7 +44,7 @@ func TestDeleteTask(t *testing.T) {
 		RestoringIDs: mo.None[[]string](),
 	}
 	gomock.InOrder(
-		store.EXPECT().AdmitDelete(t.Context(), selection, false, false).Return(admitted, nil),
+		store.EXPECT().AdmitDelete(t.Context(), selection, false, false, false).Return(admitted, nil),
 		execution.EXPECT().ReleaseTasks(gomock.Any(), admitted.Members).Return(nil),
 		store.EXPECT().FinalizeDelete(gomock.Any(), admitted, false).Return(deleted, nil),
 		execution.EXPECT().EvictDeleted(deleted.SessionIDs),
@@ -92,7 +92,9 @@ func TestDeleteBatchScope(t *testing.T) {
 				ProjectDeleted: mo.TupleToOption(tc.project, !tc.archivedOnly),
 			}
 			gomock.InOrder(
-				store.EXPECT().AdmitDelete(ctx, selection, tc.archivedOnly, false).Return(Admission{}, nil),
+				store.EXPECT().
+					AdmitDelete(ctx, selection, tc.archivedOnly, false, !tc.archivedOnly).
+					Return(Admission{}, nil),
 				execution.EXPECT().ReleaseTasks(gomock.Any(), nil).Return(nil),
 				store.EXPECT().FinalizeDelete(gomock.Any(), Admission{}, tc.archivedOnly).Return(deleted, nil),
 			)
@@ -106,7 +108,7 @@ func TestDeleteBatchScope(t *testing.T) {
 			if tc.project == "" {
 				ids, err = svc.EmptyArchive(ctx)
 			} else {
-				result, deleteErr := svc.DeleteProject(ctx, tc.project, tc.archivedOnly, false)
+				result, deleteErr := svc.DeleteProject(ctx, tc.project, tc.archivedOnly, false, !tc.archivedOnly)
 				ids, err = result.TaskIDs, deleteErr
 				require.Equal(t, !tc.archivedOnly, result.Deleted)
 			}
@@ -144,8 +146,8 @@ func TestDeleteActiveTaskDoesNotCommitWhenReleaseFails(t *testing.T) {
 	}
 	cause := errors.New("handle could not close")
 	gomock.InOrder(
-		store.EXPECT().AdmitDelete(ctx, selection, false, false).Return(Admission{}, conflict),
-		store.EXPECT().AdmitDelete(ctx, selection, false, true).Return(admitted, nil),
+		store.EXPECT().AdmitDelete(ctx, selection, false, false, false).Return(Admission{}, conflict),
+		store.EXPECT().AdmitDelete(ctx, selection, false, true, false).Return(admitted, nil),
 		execution.EXPECT().ReleaseTasks(gomock.Any(), admitted.Members).Return(cause),
 		store.EXPECT().Abort(gomock.Any(), admitted).Return(nil),
 	)

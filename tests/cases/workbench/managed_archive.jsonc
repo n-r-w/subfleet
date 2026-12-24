@@ -17,6 +17,11 @@
     {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"media_type":"application/json","session_id":"","body":{"chat":{"status":"ready","can_send":true}}}}},
     {"id":"name","kind":"action","handler":"HTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"name","title":"Archive audit prototype"},"headers":{"Content-Type":"application/json"}}},
     {"id":"check-name","kind":"verify","handler":"Verify","request":{"actual":"{{steps.name.response}}","expected":{"status":202},"mode":"partial"}},
+    // Act on an empty-only confirmation after an idle chat arrived.
+    {"id":"delete-nonempty-project","kind":"action","handler":"HTTP","request":{"method":"DELETE","path":"/api/v1/web/projects/{project}","project":"{{steps.registered-projects.response.body.0.key}}","query":{"scope":["all"],"require_empty":["true"]}}},
+    // Assert the conflict is structured and keeps the original durable chat.
+    {"id":"check-project-membership","kind":"verify","handler":"Verify","request":{"actual":"{{steps.delete-nonempty-project.response}}","expected":{"status":409,"media_type":"application/json","session_id":"","body":{"code":"project_membership_changed","error":{"$not_empty":true}}}}},
+    {"id":"project-chat-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT id FROM orchestrators WHERE archived_at_ms IS NULL","expected":{"values":["orch-1"]}}},
     // Arrange the durable state after a child has stopped working but before its stop receipt has settled.
     {"id":"hold-child-stop","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO managed_operations(id,kind,target,digest,owner,epoch,disposition) SELECT 'child-stop','stop','sf-child','reviewed',id,managed_epoch,'stopping' FROM orchestrators WHERE id='orch-1'; INSERT INTO stop_members(operation,id,name,epoch,attempt,owner,local_id,preparing,disposition) VALUES ('child-stop','sf-child','child',1,1,'orch-1','child',0,'stopping'); INSERT INTO stop_exclusions(operation,id) VALUES ('child-stop','sf-child'); COMMIT;"}},
     // Act by requesting both lifecycle mutations while only the child stop owns the interrupt.
@@ -84,7 +89,7 @@
     {"id":"empty-summary","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/summary","project":"{{steps.after-restart.response.body.task.project.key}}"}},
     {"id":"check-empty-summary","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-summary.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"project":"{{steps.after-restart.response.body.task.project}}","active_count":0,"archived_count":0,"running_chats":0,"active_subagents":0,"external_active_sessions":0,"registered":true,"managed_worktrees_count":0,"external_worktrees_count":0}}}},
     // Act by deleting the empty project. Assert the project record is gone even though no task needed deletion.
-    {"id":"delete-empty-project","kind":"action","handler":"HTTP","request":{"method":"DELETE","path":"/api/v1/web/projects/{project}","project":"{{steps.after-restart.response.body.task.project.key}}","query":{"scope":["all"]}}},
+    {"id":"delete-empty-project","kind":"action","handler":"HTTP","request":{"method":"DELETE","path":"/api/v1/web/projects/{project}","project":"{{steps.after-restart.response.body.task.project.key}}","query":{"scope":["all"],"require_empty":["true"]}}},
     {"id":"check-project-deleted","kind":"verify","handler":"Verify","request":{"actual":"{{steps.delete-empty-project.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"deleted_ids":[],"project_deleted":true}}}},
     {"id":"registry-empty","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM projects","expected":{"values":["0"]}}}
   ],

@@ -47,11 +47,11 @@ func TestDeleteBatchRoutes(t *testing.T) {
 	// Arrange both project scopes and an archive which has already been emptied.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, nil, lifecycle, nil)
-	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", false, false).Return(ProjectDeletion{
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", false, false, false).Return(ProjectDeletion{
 		TaskIDs: []string{"active", "archived"},
 		Deleted: true,
 	}, nil)
-	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", true, true).Return(ProjectDeletion{
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", true, true, false).Return(ProjectDeletion{
 		TaskIDs: []string{"archived"},
 		Deleted: false,
 	}, nil)
@@ -86,12 +86,12 @@ func TestDeleteProjectWorkspaceConflict(t *testing.T) {
 	// Arrange distinct checkout-count and ongoing-deletion conflicts.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, nil, lifecycle, nil)
-	lifecycle.EXPECT().DeleteProject(gomock.Any(), "worktrees", false, false).
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "worktrees", false, false, false).
 		Return(ProjectDeletion{}, workspace.ProjectHasManagedWorktreesError{ManagedWorktreesCount: 2})
-	lifecycle.EXPECT().DeleteProject(gomock.Any(), "deleting", false, false).
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "deleting", false, false, false).
 		Return(ProjectDeletion{}, workspace.ErrProjectDeleting)
 
-	lifecycle.EXPECT().DeleteProject(gomock.Any(), "membership", false, false).
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "membership", false, false, true).
 		Return(ProjectDeletion{}, workspace.ErrProjectMembershipChanged)
 
 	// Act and assert the blocking worktree count is exposed separately from ordinary active work.
@@ -107,8 +107,8 @@ func TestDeleteProjectWorkspaceConflict(t *testing.T) {
 	require.Equal(t, 409, got.Code)
 	require.Contains(t, got.Body.String(), `"code":"project_deleting"`)
 
-	// Act and assert an unreviewed root added during drain also returns a workspace conflict.
-	got = workspaceHTTP(t, svc, http.MethodDelete, "/api/v1/web/projects/membership", "")
+	// Act and assert the empty-only confirmation forwards the guard and returns a membership conflict.
+	got = workspaceHTTP(t, svc, http.MethodDelete, "/api/v1/web/projects/membership?scope=all&require_empty=true", "")
 	require.Equal(t, http.StatusConflict, got.Code)
 	require.NoError(t, json.Unmarshal(got.Body.Bytes(), &payload))
 	require.Equal(t, "project_membership_changed", payload.Code)

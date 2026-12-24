@@ -883,6 +883,13 @@ paths:
           required: true
           schema:
             type: string
+        - name: require_empty
+          in: query
+          required: false
+          description: For scope=all, reject deletion if the project contains any task history.
+          schema:
+            type: boolean
+          explode: false
         - name: scope
           in: query
           required: false

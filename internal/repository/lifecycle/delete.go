@@ -17,13 +17,13 @@ import (
 func (s *Service) AdmitDelete(
 	ctx context.Context,
 	selection uc.Selection,
-	archivedOnly, stop bool,
+	archivedOnly, stop, requireEmpty bool,
 ) (uc.Admission, error) {
 	filter := selectAll
 	if archivedOnly {
 		filter = selectArchived
 	}
-	return s.admit(ctx, selection, filter, stop)
+	return s.admit(ctx, selection, filter, stop, requireEmpty)
 }
 
 // FinalizeDelete revalidates the drained roots and deletes their frozen ownership graph on the writer.

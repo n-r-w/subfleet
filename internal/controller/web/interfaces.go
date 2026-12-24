@@ -163,7 +163,11 @@ type LifecycleUsecase interface {
 	ArchiveProject(context.Context, string, bool) ([]string, error)
 	RestoreProject(context.Context, string, mo.Option[[]string]) ([]string, error)
 	DeleteTask(context.Context, string, bool) ([]string, error)
-	DeleteProject(ctx context.Context, projectKey string, archivedOnly, stopActive bool) (ProjectDeletion, error)
+	DeleteProject(
+		ctx context.Context,
+		projectKey string,
+		archivedOnly, stopActive, requireEmpty bool,
+	) (ProjectDeletion, error)
 	EmptyArchive(context.Context) ([]string, error)
 }
 

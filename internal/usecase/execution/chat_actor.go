@@ -58,6 +58,12 @@ type chatJob struct {
 	err      error       // Operation error, if any.
 }
 
+// checkoutUnavailable indicates checkout loss that retires the handle rather than refusing one action.
+func (job chatJob) checkoutUnavailable() bool {
+	_, refused := errors.AsType[RefusalError](job.err)
+	return errors.Is(job.err, workspace.ErrWorktreeRemoved) && !refused
+}
+
 // failedSubmission records a submission failure while retaining healthy handles on refusal or preflight errors.
 func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
 	if r.State.Version.AttemptID != job.attempt || !r.State.InFlight() {
@@ -336,7 +342,7 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) bool {
 		a.cancelWork()
 		a.cancelWork = nil
 	}
-	if errors.Is(job.err, workspace.ErrWorktreeRemoved) {
+	if job.checkoutUnavailable() {
 		if job.attempt != 0 || job.action != "" {
 			_ = a.apply(ctx, releaseUnavailableChat)
 		}

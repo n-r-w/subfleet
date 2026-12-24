@@ -52,7 +52,7 @@ func TestArchivedDeletionRechecksAfterDrain(t *testing.T) {
 				Task:         "",
 				Project:      tc.project,
 				RestoringIDs: mo.None[[]string](),
-			}, true, false)
+			}, true, false, false)
 			require.NoError(t, err)
 			_, err = repo.Restore(ctx, during)
 
