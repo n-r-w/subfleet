@@ -16,6 +16,9 @@ const (
 	schemeHTTP    = "http"
 	schemeHTTPS   = "https"
 	localhostName = "localhost"
+
+	// DaemonIdleConnTimeout retires pooled loopback client connections before the daemon idle timeout closes them.
+	DaemonIdleConnTimeout = 60 * time.Second
 )
 
 // ClientOptions configures timeouts for a loopback HTTP client. Zero values disable the corresponding timeouts.

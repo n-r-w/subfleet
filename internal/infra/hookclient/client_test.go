@@ -3,10 +3,13 @@
 package hookclient
 
 import (
+	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/clienthook"
 )
 
@@ -38,4 +41,24 @@ func TestClientRejectsMalformedAndNonLoopbackEndpoints(t *testing.T) {
 	require.Error(t, err)
 	_, err = nilClient.Restore(t.Context(), clienthook.RestoreRequest{})
 	require.Error(t, err)
+}
+
+// TestNewConfiguresBoundedIdlePooling verifies hook clients retire idle connections cleanly.
+func TestNewConfiguresBoundedIdlePooling(t *testing.T) {
+	t.Parallel()
+
+	// Arrange and Act by constructing a hook client with default timeout settings.
+	client := New("http://127.0.0.1:7337", 0)
+
+	// Assert the underlying loopback transport sets a bounded idle connection timeout.
+	require.NoError(t, client.setupErr)
+	raw, ok := client.client.ClientInterface.(*operator.Client)
+	require.True(t, ok)
+	httpClient, ok := raw.Client.(*http.Client)
+	require.True(t, ok)
+	require.Equal(t, defaultDaemonTimeout, httpClient.Timeout)
+	transport, ok := httpClient.Transport.(*http.Transport)
+	require.True(t, ok)
+	require.Zero(t, transport.ResponseHeaderTimeout)
+	require.Equal(t, 60*time.Second, transport.IdleConnTimeout)
 }

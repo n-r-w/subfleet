@@ -49,3 +49,4 @@
 | ISS.45 | Fixed | [Unprioritized single-line truncation crushes workflow labels and primary metadata behind free-text previews](web-information-display-priority/problem.md) |
 | ISS.46 | Superseded | [Main Chat mixes child subagent workflow transitions into the parent stream, overloads entity icons, and formats delegation and wait rows inconsistently](../features/web-workbench-visual-rebuild/problem.md) (consolidated into [`RM21`](../../roadmap.md#rm21implemented-web-workbench-unified-visual-interface-rebuild)) |
 | ISS.47 | Open | [Inconsistent framing between the docked Archive footer and the floating chat composer](web-composer-footer-consistency/problem.md) ([analysis and proposals](web-composer-footer-consistency/analysis.md)) |
+| ISS.48 | Open | [Unread chat indicator triggers on internal subagent and workflow activity during active work](web-chat-unread-indicator/problem.md) |

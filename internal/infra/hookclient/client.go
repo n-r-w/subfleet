@@ -45,7 +45,7 @@ func New(endpoint string, timeout time.Duration) *Client {
 	httpClient := loopbackhttp.NewClient(loopbackhttp.ClientOptions{
 		Timeout:               timeout,
 		ResponseHeaderTimeout: 0,
-		IdleConnTimeout:       0,
+		IdleConnTimeout:       loopbackhttp.DaemonIdleConnTimeout,
 	})
 	baseURL := strings.TrimRight(target.String(), "/")
 	apiClient, err := operator.NewClientWithResponses(baseURL, operator.WithHTTPClient(httpClient))

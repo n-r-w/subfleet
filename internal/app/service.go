@@ -60,8 +60,14 @@ const (
 	// shutdownTimeout bounds graceful HTTP shutdown before forced connection close.
 	shutdownTimeout = 5 * time.Second
 
-	// readTimeout bounds incomplete requests before the longer shutdown deadline.
-	readTimeout = 2 * time.Second
+	// readHeaderTimeout bounds stalled HTTP request headers before body reads begin.
+	readHeaderTimeout = 10 * time.Second
+
+	// readTimeout bounds reading the full HTTP request headers and body uniformly across routes.
+	readTimeout = 60 * time.Second
+
+	// idleTimeout keeps idle keep-alive connections open longer than standard and bridge client pools.
+	idleTimeout = 120 * time.Second
 
 	// reloadReplyTimeout bounds the time a reload can spend writing its completed response.
 	reloadReplyTimeout = 2 * time.Second

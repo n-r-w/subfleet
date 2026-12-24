@@ -3,16 +3,14 @@
 package app
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"hash/crc32"
 	"image"
 	"image/png"
-	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -729,84 +727,72 @@ func TestWorkbenchUploadValidation(t *testing.T) {
 	}
 }
 
-// TestWorkbenchSlowUpload lets a normal request expire while an upload is still streaming on each mount.
-func TestWorkbenchSlowUpload(t *testing.T) {
+// TestWorkbenchUploadMiddlewareOnBothMounts verifies upload middleware runs on shared and dedicated mounts.
+func TestWorkbenchUploadMiddlewareOnBothMounts(t *testing.T) {
 	t.Parallel()
 	for name, web := range map[string]string{"shared": "", "dedicated": "  web: {host: 127.0.0.1, port: 0}\n"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			// Arrange an upload that has already reached its generated handler.
+			// Arrange a daemon with either the shared or dedicated web listener and one valid PNG attachment.
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			daemon, stop := startWebMonitorDaemon(t, ctx, "server:\n  port: 0\n  state_dir: state\n"+web)
 			defer stop()
-			addr := daemon.WebAddr()
-			begin := func(method, path, media string, size int) (net.Conn, *bufio.Reader) {
-				conn, err := new(net.Dialer).DialContext(ctx, "tcp", addr)
-				require.NoError(t, err)
-				t.Cleanup(func() { _ = conn.Close() })
-				deadline, _ := ctx.Deadline()
-				require.NoError(t, conn.SetDeadline(deadline))
-				_, err = fmt.Fprintf(
-					conn,
-					"%s /api/v1/web/tasks/absent/%s HTTP/1.1\r\nHost: %s\r\nContent-Type: %s\r\n"+
-						"Content-Length: %d\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
-					method, path,
-					addr,
-					media,
-					size,
-				)
-				require.NoError(t, err)
-				reader := bufio.NewReader(conn)
-				response, err := http.ReadResponse(reader, nil)
-				require.NoError(t, err)
-				closeBody(t, response)
-				require.Equal(t, http.StatusContinue, response.StatusCode)
-				return conn, reader
-			}
+			base := "http://" + daemon.WebAddr() + "/api/v1/web/tasks/absent/"
+			httpClient := newTestHTTPClient(t)
 			var pngFile bytes.Buffer
 			require.NoError(t, png.Encode(&pngFile, image.NewRGBA(image.Rect(0, 0, 1, 1))))
-			slow := func(method, path string, metadata any) func() {
-				media, body := upload.Body(t, metadata, pngFile.Bytes())
-				conn, reader := begin(method, path, media, body.Len())
-				offset := bytes.Index(body.Bytes(), pngFile.Bytes())
-				require.Positive(t, offset)
-				_, err := conn.Write(body.Next(offset + 1))
-				require.NoError(t, err)
-				return func() {
-					_, writeErr := body.WriteTo(conn)
-					require.NoError(t, writeErr)
-					result, readErr := http.ReadResponse(reader, nil)
-					require.NoError(t, readErr)
-					closeBody(t, result)
-					require.Equal(t, http.StatusConflict, result.StatusCode, path)
-				}
-			}
 			message := operator.WebQueuedMessage{
 				Binding:     nil,
-				OperationId: "slow",
-				Text:        "late",
+				OperationId: "upload",
+				Text:        "hello",
 			}
-			send := slow(http.MethodPost, "messages", message)
-			queue := slow(http.MethodPost, "queue", message)
-			edit := slow(http.MethodPatch, "queue/1", operator.WebEditMessage{
+			edit := operator.WebEditMessage{
 				Binding:     nil,
 				EditOwner:   "tab",
 				OperationId: "edit",
-				Text:        "late",
+				Text:        "hello",
 				Revision:    1,
 				ImageIds:    []string{""},
-			})
-			// Act only after an ordinary incomplete request times out, without sleeping.
-			_, ordinary := begin(http.MethodPost, "open", "application/json", 20)
-			expired, err := http.ReadResponse(ordinary, nil)
-			require.NoError(t, err)
-			closeBody(t, expired)
-			require.Equal(t, http.StatusBadRequest, expired.StatusCode)
-			// Assert every upload still reaches normal task validation.
-			send()
-			queue()
-			edit()
+			}
+			for _, route := range []struct {
+				method   string
+				path     string
+				metadata any
+			}{
+				{method: http.MethodPost, path: "messages", metadata: message},
+				{method: http.MethodPost, path: "queue", metadata: message},
+				{method: http.MethodPatch, path: "queue/1", metadata: edit},
+			} {
+				// Act by sending a non-multipart body that the upload middleware must reject before handlers run.
+				badReq, err := http.NewRequestWithContext(
+					ctx, route.method, base+route.path, strings.NewReader(`{}`),
+				)
+				require.NoError(t, err)
+				badReq.Header.Set("Content-Type", "application/json")
+				badResp, err := httpClient.Do(badReq)
+				require.NoError(t, err)
+				var errDetail operator.WebCommandError
+				decodeErr := json.UnmarshalRead(badResp.Body, &errDetail)
+				closeBody(t, badResp)
+				// Assert non-multipart upload requests are rejected by limitUploads with a structured images error.
+				require.Equal(t, http.StatusBadRequest, badResp.StatusCode, route.path)
+				require.NoError(t, decodeErr, route.path)
+				require.NotEmpty(t, errDetail.Error, route.path)
+				require.NotNil(t, errDetail.Field, route.path)
+				require.Equal(t, "images", *errDetail.Field, route.path)
+
+				// Act by sending a valid multipart upload to verify it passes middleware into task validation.
+				media, body := upload.Body(t, route.metadata, pngFile.Bytes())
+				goodReq, err := http.NewRequestWithContext(ctx, route.method, base+route.path, body)
+				require.NoError(t, err)
+				goodReq.Header.Set("Content-Type", media)
+				goodResp, err := httpClient.Do(goodReq)
+				require.NoError(t, err)
+				closeBody(t, goodResp)
+				// Assert valid multipart uploads reach normal task validation (409 for an absent task).
+				require.Equal(t, http.StatusConflict, goodResp.StatusCode, route.path)
+			}
 		})
 	}
 }

@@ -141,7 +141,7 @@ Because `controls.images` now carries `HostImageLimits()` during `Starting`:
 
 ## Security Considerations
 
-- Host upload validation (`internal/controller/web/upload.go`: `MaxBytesReader`, 60-second deadline, magic-byte PNG/JPEG verification, pixel limit, full decode) remains unchanged on every multipart endpoint (`messages`, `queue`, `queue/{item}`).
+- Host upload validation (`internal/controller/web/upload.go`: `MaxBytesReader`, 60-second deadline, magic-byte PNG/JPEG verification, pixel limit, full decode) remains unchanged on every multipart endpoint (`messages`, `queue`, `queue/{item}`). *(Outdated: the controller-level 60-second read deadline was later removed when the daemon moved to a uniform server-wide `ReadTimeout: 60s` in [http_runtime.go](../../../../internal/app/http_runtime.go) and [service.go](../../../../internal/app/service.go).)*
 - Backend dispatch (`submit` and `inputBarrier`) continues to enforce strict per-model `Capabilities.ImageBudget` checks before any bytes reach a managed driver.
 - No impact on authentication, access control, secrets, or trust boundaries.
 

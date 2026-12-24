@@ -70,12 +70,13 @@ type Client struct {
 
 var _ bridgeuc.Upstream = (*Client)(nil)
 
-// New constructs a direct, redirect-rejecting Streamable HTTP MCP client with no response header timeout.
+// New constructs a direct, redirect-rejecting Streamable HTTP MCP client with bounded idle pooling
+// and no response header timeout.
 func New(options Options) *Client {
 	client := loopbackhttp.NewClient(loopbackhttp.ClientOptions{
 		Timeout:               0,
 		ResponseHeaderTimeout: 0,
-		IdleConnTimeout:       0,
+		IdleConnTimeout:       loopbackhttp.DaemonIdleConnTimeout,
 	})
 	endpoint, err := parseEndpoint(options.Endpoint)
 	return &Client{

@@ -13,7 +13,6 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -23,18 +22,17 @@ import (
 
 // Multipart upload limits, field names, and HTTP route patterns enforced by limitUploads.
 const (
-	uploadDeadline = 60 * time.Second
-	maxMetadata    = 1 << 20
-	maxFraming     = 64 << 10
-	maxUpload      = chat.MaxTotalBytes + maxMetadata + maxFraming
-	fieldImages    = "images"
-	fieldMetadata  = "metadata"
-	sendPattern    = "POST /api/v1/web/tasks/{id}/messages"
-	queuePattern   = "POST /api/v1/web/tasks/{id}/queue"
-	editPattern    = "PATCH /api/v1/web/tasks/{id}/queue/{item}"
+	maxMetadata   = 1 << 20
+	maxFraming    = 64 << 10
+	maxUpload     = chat.MaxTotalBytes + maxMetadata + maxFraming
+	fieldImages   = "images"
+	fieldMetadata = "metadata"
+	sendPattern   = "POST /api/v1/web/tasks/{id}/messages"
+	queuePattern  = "POST /api/v1/web/tasks/{id}/queue"
+	editPattern   = "PATCH /api/v1/web/tasks/{id}/queue/{item}"
 )
 
-// limitUploads validates multipart headers, size limits, and read deadlines before parsing uploads.
+// limitUploads validates multipart headers and enforces request body size limits before parsing uploads.
 // Both mounts run this middleware before the strict handler opens the multipart reader.
 func limitUploads(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,10 +45,6 @@ func limitUploads(next http.Handler) http.Handler {
 			}
 			if r.ContentLength > maxUpload {
 				writeUploadError(w, r, errors.New("message exceeds upload limit"))
-				return
-			}
-			if err = http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadDeadline)); err != nil {
-				writeWebError(r.Context(), w, http.StatusInternalServerError, err)
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxUpload)

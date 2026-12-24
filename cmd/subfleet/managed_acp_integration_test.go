@@ -38,6 +38,20 @@ func TestWorkbenchACP(t *testing.T) {
 	}
 }
 
+// requireACPOutcome asserts the settled turn outcome while surfacing chat error and delivery details on failure.
+func requireACPOutcome(t *testing.T, v *operator.WebTaskResponse, expected string) {
+	t.Helper()
+	require.NotNil(t, v.Chat.Outcome, "error=%q delivery=%q", lo.FromPtr(v.Chat.Error), lo.FromPtr(v.Chat.Delivery))
+	require.Equal(
+		t,
+		expected,
+		string(*v.Chat.Outcome),
+		"error=%q delivery=%q",
+		lo.FromPtr(v.Chat.Error),
+		lo.FromPtr(v.Chat.Delivery),
+	)
+}
+
 // startACPDaemon bounds construction independently of the daemon's serving lifetime.
 func startACPDaemon(t *testing.T, ctx context.Context, path string) (*operator.ClientWithResponses, func()) {
 	t.Helper()
@@ -113,7 +127,7 @@ func checkACPCommand(
 	require.NoError(t, e)
 	require.NotNil(t, r.JSON202, string(r.Body))
 	v = wait(settled)
-	require.Equal(t, "completed", string(*v.Chat.Outcome))
+	requireACPOutcome(t, v, "completed")
 	require.Empty(t, v.Chat.Controls.Commands)
 	return v, false
 }
@@ -143,7 +157,7 @@ func checkWorkflowSwitch(
 		v = snapshot()
 		// Assert the peer verified the active run on this turn, not a previous one.
 		require.EqualValues(t, i+1, *v.Chat.AttemptId)
-		require.Equal(t, "completed", string(*v.Chat.Outcome))
+		requireACPOutcome(t, v, "completed")
 		run.RunId = *selected.JSON202.RunId
 		run.Revision = *selected.JSON202.Revision
 	}
@@ -180,7 +194,7 @@ func checkACPSteer(
 	require.NoError(t, err)
 	require.NotNil(t, op.JSON200)
 	require.Equal(t, "completed", op.JSON200.Disposition)
-	require.Equal(t, "completed", string(*v.Chat.Outcome))
+	requireACPOutcome(t, v, "completed")
 	var sawSteered, sawFinished bool
 	for _, item := range v.Timeline {
 		if item.Kind == "turn_steered" && item.Chat != nil {
@@ -566,7 +580,7 @@ orchestrator:
 		return
 	case "limit":
 		require.Equal(t, "acknowledged", *v.Chat.Delivery)
-		require.Equal(t, "failed", string(*v.Chat.Outcome))
+		requireACPOutcome(t, v, "failed")
 		return
 	case "discovery":
 		require.Equal(t, "uncertain", *v.Chat.Delivery)
@@ -577,9 +591,9 @@ orchestrator:
 		require.True(t, v.Chat.Controls.Paused)
 		require.Len(t, v.Chat.Controls.Queue, 1)
 		require.Len(t, v.Sessions, 1)
-		require.Equal(t, "failed", string(*v.Chat.Outcome))
+		requireACPOutcome(t, v, "failed")
 	default:
-		require.Equal(t, "completed", string(*v.Chat.Outcome))
+		requireACPOutcome(t, v, "completed")
 	}
 	require.Equal(t, "acknowledged", *v.Chat.Delivery)
 	var inputs []string
@@ -755,7 +769,7 @@ orchestrator:
 		after = wait(settled)
 		// Assert the original and new turns share one conversation.
 		require.Equal(t, int64(2), *after.Chat.AttemptId)
-		require.Equal(t, "completed", string(*after.Chat.Outcome))
+		requireACPOutcome(t, after, "completed")
 	}
 	for _, item := range after.Timeline {
 		if item.Chat != nil && item.Chat.Text != nil {

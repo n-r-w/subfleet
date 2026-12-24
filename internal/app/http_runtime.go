@@ -52,8 +52,10 @@ func newHTTPRuntime(admission context.Context, handler http.Handler, replyTimeou
 			}
 			handler.ServeHTTP(w, r)
 		}),
-		ReadTimeout: readTimeout,
-		BaseContext: func(net.Listener) context.Context { close(h.serving); return admission },
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		IdleTimeout:       idleTimeout,
+		BaseContext:       func(net.Listener) context.Context { close(h.serving); return admission },
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
 			return context.WithValue(ctx, httpConnKey{}, conn)
 		},
@@ -109,9 +111,12 @@ var (
 	_ io.Writer           = reloadWriter{}
 )
 
-// WriteHeader starts the socket write deadline after the reply has been encoded.
+// WriteHeader starts the socket write and unread-body drain deadlines once the reply begins.
 func (w reloadWriter) WriteHeader(status int) {
-	_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(w.timeout))
+	deadline := time.Now().Add(w.timeout)
+	controller := http.NewResponseController(w.ResponseWriter)
+	_ = controller.SetReadDeadline(deadline)
+	_ = controller.SetWriteDeadline(deadline)
 	w.ResponseWriter.WriteHeader(status)
 }
 

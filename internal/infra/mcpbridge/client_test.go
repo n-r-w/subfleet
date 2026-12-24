@@ -8,8 +8,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -237,4 +239,28 @@ func TestStreamMessages(t *testing.T) {
 	req, ok := frames[0].(*jsonrpc.Request)
 	require.True(t, ok)
 	assert.Equal(t, "notifications/progress", req.Method)
+}
+
+// TestNewConfiguresBoundedIdlePooling verifies bridge clients retire idle connections without bounding long RPCs.
+func TestNewConfiguresBoundedIdlePooling(t *testing.T) {
+	t.Parallel()
+
+	// Arrange loopback bridge options for a local daemon endpoint.
+	opts := Options{
+		Endpoint:       "http://127.0.0.1:7337",
+		SessionID:      mo.None[string](),
+		ManagedProof:   mo.None[string](),
+		ManagedByHooks: false,
+	}
+
+	// Act by constructing the MCP bridge upstream client.
+	client := New(opts)
+
+	// Assert long-lived RPCs stay unbounded while idle keep-alive pooling is finite.
+	require.NoError(t, client.setupErr)
+	require.Zero(t, client.client.Timeout)
+	transport, ok := client.client.Transport.(*http.Transport)
+	require.True(t, ok)
+	require.Zero(t, transport.ResponseHeaderTimeout)
+	require.Equal(t, 60*time.Second, transport.IdleConnTimeout)
 }

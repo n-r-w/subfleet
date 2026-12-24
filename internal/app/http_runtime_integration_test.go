@@ -194,3 +194,50 @@ func TestReloadReplyWriteIsBounded(t *testing.T) {
 		t.Fatal("reload reply outlived its write budget")
 	}
 }
+
+// TestReloadReplyUnreadBodyIsBounded verifies a partially sent reload body cannot stall shutdown for ReadTimeout.
+func TestReloadReplyUnreadBodyIsBounded(t *testing.T) {
+	t.Parallel()
+	// Arrange a reload handler that replies without reading an incomplete small request body.
+	ctx, expire := context.WithTimeout(t.Context(), time.Second)
+	defer expire()
+	listener, err := listen(ctx, listenerNetwork, "127.0.0.1:0")
+	require.NoError(t, err)
+	replied := make(chan struct{})
+	runtime := newHTTPRuntime(ctx, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+		close(replied)
+	}), 50*time.Millisecond)
+	served := make(chan error, 1)
+	go func() { served <- runtime.server.Serve(listener) }()
+	defer func() {
+		require.NoError(t, runtime.server.Close())
+		require.ErrorIs(t, <-served, http.ErrServerClosed)
+	}()
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, listenerNetwork, listener.Addr().String())
+	require.NoError(t, err)
+	defer func() { require.NoError(t, conn.Close()) }()
+	_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: %s\r\nContent-Length: 2\r\n\r\n{",
+		httpcontroller.ReloadPath, listener.Addr())
+	require.NoError(t, err)
+	select {
+	case <-replied:
+	case <-ctx.Done():
+		t.Fatal("reload request did not reach the handler")
+	}
+
+	// Act by shutting down while the remaining declared request byte is never sent.
+	drained := make(chan error, 1)
+	go func() { drained <- runtime.shutdown(ctx, 10*time.Millisecond) }()
+
+	// Assert HTTP teardown finishes within the reply timeout instead of waiting for ReadTimeout.
+	select {
+	case err := <-drained:
+		require.NoError(t, err)
+		require.NoError(t, ctx.Err())
+	case <-ctx.Done():
+		t.Fatal("reload shutdown waited beyond its reply budget on an unread body")
+	}
+}
