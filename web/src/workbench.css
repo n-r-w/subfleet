@@ -241,7 +241,6 @@
 [data-entity="workflow"] {
   color: var(--sf-entity-workflow);
 }
-[data-state="Waiting"],
 [data-state="uncertain"] {
   color: light-dark(#946000, #eab650);
 }
@@ -249,6 +248,12 @@
 .sf-task-head [data-entity="chat"][data-state="Ready"],
 :is(.sf-step, .sf-entry-wait) [data-state="canceled"] {
   color: var(--sf-text-muted);
+}
+/* Routine wait timeouts are expected behavior and render as calm muted metadata, not warnings. */
+.sf-event-note[data-state="timed_out"] {
+  color: var(--sf-text-muted);
+  font-weight: 400;
+  font-size: 12px;
 }
 .sf-meta-state {
   display: inline-flex;

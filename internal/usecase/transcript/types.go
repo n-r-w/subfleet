@@ -41,7 +41,7 @@ const (
 	StatusInfo      EntryStatus = "info"      // StatusInfo marks active prompts, pending calls, or workflow updates.
 	StatusAssistant EntryStatus = "assistant" // StatusAssistant marks assistant output.
 	StatusSuccess   EntryStatus = "success"   // StatusSuccess marks completed calls or workflow exits.
-	StatusWarning   EntryStatus = "warning"   // StatusWarning marks canceled/non-standard settlements or wait timeouts.
+	StatusWarning   EntryStatus = "warning"   // StatusWarning marks canceled or non-standard settlements.
 	StatusFailure   EntryStatus = "failure"   // StatusFailure marks failed calls, turns, or diagnostic errors.
 )
 

@@ -5,6 +5,7 @@ import {
   buildEntryPreview,
   hasSubagentCallBody,
   hasWorkflowCallBody,
+  nativeWaitSummary,
   stoppedChat,
   subagentCallPreview,
   workflowCallPreview,
@@ -128,6 +129,11 @@ it('expands subagent calls only when body content is present', () => {
   expect(hasSubagentCallBody(emptyStatus)).toBe(false);
   expect(hasSubagentCallBody(emptyWait)).toBe(false);
   expect(hasSubagentCallBody(timedOutWait)).toBe(true);
+  expect(nativeWaitSummary(timedOutWait)).toMatchObject({
+    callState: 'succeeded',
+    note: { label: 'Timed out', state: 'timed_out' },
+    badge: { label: 'Timed out', state: 'timed_out' },
+  });
   expect(hasSubagentCallBody(multiTargetWait)).toBe(true);
   expect(subagentCallPreview(multiTargetWait, { 'sf-1': 'coder' })).toEqual({
     title: 'Wait',

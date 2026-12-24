@@ -7,7 +7,7 @@ import { ChildSettlement, Delegation } from './Delegation';
 // Completed waits distinguish cancellation, timeout, and diagnostic icon failure.
 it.each([
   [{ canceled: true, timed_out: true }, 'Canceled', 'canceled', 'succeeded', false],
-  [{ timed_out: true }, 'Timed out', 'Waiting', 'succeeded', false],
+  [{ timed_out: true }, 'Timed out', 'timed_out', 'succeeded', false],
   [
     { canceled: true, timed_out: true, diagnostic: 'Unknown session' },
     undefined,

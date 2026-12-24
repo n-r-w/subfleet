@@ -581,12 +581,12 @@ func TestSubagentProjectsEmptyListsAndSafeErrors(t *testing.T) {
 	invalidAnswerEntry := p.Apply(waitInvalidAnswer).Patches[0].Entry
 	emptySendEntry := p.Apply(sendEmpty).Patches[0].Entry
 
-	// Assert recognized empty collections and semantic warning/failure states.
+	// Assert recognized empty collections and semantic success/failure states.
 	listCall := listEntry.Subagent.MustGet()
 	require.True(t, listCall.ListParsed)
 	require.Empty(t, listCall.ListItems)
 	waitCall := waitEntry.Subagent.MustGet()
-	require.Equal(t, StatusWarning, waitEntry.Status)
+	require.Equal(t, StatusSuccess, waitEntry.Status)
 	require.True(t, waitCall.WaitParsed)
 	require.True(t, waitCall.WaitTimeout)
 	require.Empty(t, waitCall.WaitResults)

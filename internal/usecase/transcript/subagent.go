@@ -313,15 +313,12 @@ func (p *Projector) recordSubagentRoles(call *SubagentCall) bool {
 	return changed
 }
 
-// subagentEntryStatus maps a subagent call state and wait-timeout flag to its semantic EntryStatus.
+// subagentEntryStatus maps a subagent call state to its semantic EntryStatus.
 func subagentEntryStatus(call *SubagentCall) EntryStatus {
 	switch call.State {
 	case SubagentFailed:
 		return StatusFailure
 	case SubagentSucceeded:
-		if call.Op == SubagentOpWait && call.WaitTimeout {
-			return StatusWarning
-		}
 		return StatusSuccess
 	case SubagentPending:
 		return StatusInfo

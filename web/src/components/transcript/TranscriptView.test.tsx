@@ -81,8 +81,11 @@ it.each([
     fireEvent.click(summary);
 
     // Assert matching summary note and body sections.
-    if (note) expect(within(summary).getByText(note)).toBeVisible();
-    else expect(within(summary).queryByText(/result|Pending|Error/)).toBeNull();
+    if (note) {
+      const noteEl = within(summary).getByText(note);
+      expect(noteEl).toBeVisible();
+      if (timedOut) expect(noteEl).toHaveAttribute('data-state', 'timed_out');
+    } else expect(within(summary).queryByText(/result|Pending|Error/)).toBeNull();
     expect(summary).toHaveAttribute('aria-expanded', 'true');
     expect(screen.queryByText(/^(Any|All|Operation|State)$/)).toBeNull();
     await waitFor(() => expect(screen.getByText('5m')).toBeVisible());

@@ -328,7 +328,7 @@ export function waitStatus({
     : canceled
       ? { label: waitLabels.canceled, state: 'canceled' }
       : timedOut
-        ? { label: waitLabels.timedOut, state: 'Waiting' }
+        ? { label: waitLabels.timedOut, state: 'timed_out' }
         : undefined;
   const badge =
     outcome ??
@@ -349,7 +349,7 @@ export function waitStatus({
       : canceled
         ? { label: waitLabels.canceled, state: 'canceled' }
         : timedOut
-          ? { label: waitLabels.timedOut, state: 'Waiting' }
+          ? { label: waitLabels.timedOut, state: 'timed_out' }
           : inactive > 0 && inactive === total
             ? { label: waitLabels.inactive, state: 'inactive' }
             : undefined;
