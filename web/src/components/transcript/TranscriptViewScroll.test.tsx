@@ -516,6 +516,8 @@ describe('TranscriptView folding and auto-follow', () => {
       />,
     );
     expect(scroller.scrollTop).toBeGreaterThanOrEqual(1200);
+    // Assert the paged row body mounts after Virtuoso settles.
+    expect(await screen.findByText('More')).toBeInTheDocument();
 
     // Act by scrolling up, clicking Jump to latest, and immediately interrupting with an upward wheel tick.
     scroller.scrollTop = 200;

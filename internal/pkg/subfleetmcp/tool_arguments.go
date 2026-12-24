@@ -11,7 +11,7 @@ const (
 
 // DisplayToolArgs copies tool arguments without credentials or internal Subfleet workflow coordinates.
 func DisplayToolArgs(server, tool string, args map[string]any) map[string]any {
-	cleaned := SanitizeToolArgs(args)
+	cleaned := sanitizeToolArgs(args)
 	if WorkflowMutationOp(server, tool) != "" || WorkflowReadOp(server, tool) != "" {
 		delete(cleaned, workflowRunIDArg)
 		delete(cleaned, workflowRevisionArg)
@@ -19,8 +19,8 @@ func DisplayToolArgs(server, tool string, args map[string]any) map[string]any {
 	return cleaned
 }
 
-// SanitizeToolArgs copies the JSON argument tree without any orchestrator_token fields.
-func SanitizeToolArgs(args map[string]any) map[string]any {
+// sanitizeToolArgs copies the JSON argument tree without any orchestrator_token fields.
+func sanitizeToolArgs(args map[string]any) map[string]any {
 	if args == nil {
 		return nil
 	}
@@ -37,7 +37,7 @@ func SanitizeToolArgs(args map[string]any) map[string]any {
 func sanitizeToolArg(value any) any {
 	switch typed := value.(type) {
 	case map[string]any:
-		return SanitizeToolArgs(typed)
+		return sanitizeToolArgs(typed)
 	case []any:
 		if typed == nil {
 			return nil
@@ -53,7 +53,7 @@ func sanitizeToolArg(value any) any {
 		}
 		cleaned := make([]map[string]any, len(typed))
 		for i, item := range typed {
-			cleaned[i] = SanitizeToolArgs(item)
+			cleaned[i] = sanitizeToolArgs(item)
 		}
 		return cleaned
 	default:

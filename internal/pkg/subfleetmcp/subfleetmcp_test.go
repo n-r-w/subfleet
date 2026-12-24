@@ -387,8 +387,8 @@ func TestSanitizeToolArgs(t *testing.T) {
 		"null_objects":       []map[string]any(nil),
 	}
 	// Act on populated and absent arguments.
-	cleaned := SanitizeToolArgs(original)
-	absent := SanitizeToolArgs(nil)
+	cleaned := sanitizeToolArgs(original)
+	absent := sanitizeToolArgs(nil)
 	// Assert recursive pruning, input immutability and preserved absence.
 	require.Equal(
 		t,
