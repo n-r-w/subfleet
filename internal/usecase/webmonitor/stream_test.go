@@ -147,8 +147,6 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 		TurnStartedAt:      mo.None[time.Time](),
 		LastTurnAt:         mo.None[time.Time](),
 		LatestActivityAt:   now,
-		HasWriteFault:      false,
-		ContextOnly:        false,
 		Launch:             driver.SavedLaunch{},
 	}
 

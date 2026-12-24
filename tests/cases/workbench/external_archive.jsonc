@@ -22,8 +22,6 @@
     {"id":"check-before-sessions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.before-sessions.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"sessions":[{"id":"{{steps.delegate.response.structured.session_id}}"}]}},"mode":"partial"}},
     {"id":"before-runs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs"}},
     {"id":"check-before-runs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.before-runs.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"runs":[{"run_id":"{{steps.run.response.structured.run_id}}"}]}},"mode":"partial"}},
-    {"id":"before-projects","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/projects"}},
-    {"id":"check-before-projects","kind":"verify","handler":"Verify","request":{"actual":"{{steps.before-projects.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"projects":[{"name":{"$not_empty":true}}]}},"mode":"partial"}},
     // Act by archiving the idle external root. Assert it is hidden in every active view but still readable by ID.
     {"id":"archive","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/archive","task":"orch-1","body":{"stop_active":false},"headers":{"Content-Type":"application/json"}}},
     {"id":"check-archive","kind":"verify","handler":"Verify","request":{"actual":"{{steps.archive.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"task_ids":["orch-1"],"archived":true}}}},
@@ -37,8 +35,6 @@
     {"id":"check-hidden-sessions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hidden-sessions.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"sessions":[]}},"mode":"partial"}},
     {"id":"hidden-runs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs"}},
     {"id":"check-hidden-runs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hidden-runs.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"runs":[]}},"mode":"partial"}},
-    {"id":"hidden-projects","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/projects"}},
-    {"id":"check-hidden-projects","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hidden-projects.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"projects":[]}},"mode":"partial"}},
     {"id":"direct","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"orch-1"}},
     {"id":"check-direct","kind":"verify","handler":"Verify","request":{"actual":"{{steps.direct.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"task":{"id":"orch-1","archived":true,"archived_at":{"$rfc3339":true}},"sessions":[{"id":"{{steps.delegate.response.structured.session_id}}"}]}},"mode":"partial"}},
     {"id":"archive-committed","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM orchestrators WHERE archived_at_ms IS NOT NULL","expected":{"values":["1"]}}},

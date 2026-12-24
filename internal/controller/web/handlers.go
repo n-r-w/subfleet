@@ -3,83 +3,17 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
-
-	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
-// Pagination bounds for session and task list endpoints.
+// Pagination bounds for timeline and task list endpoints.
 const (
 	defaultSessionsLimit = 50
 	minSessionsLimit     = 1
 	maxSessionsLimit     = 200
 )
-
-// GetProjects returns listener metadata and all discovered projects.
-func (s *Service) GetProjects(
-	ctx context.Context,
-	_ webapi.GetProjectsRequestObject,
-) (webapi.GetProjectsResponseObject, error) {
-	projects, err := s.monitor.ListProjects(ctx)
-	if err != nil {
-		//nolint:nilerr // A typed HTTP error response is returned instead of a transport failure.
-		return webapi.GetProjects500JSONResponse{Error: err.Error()}, nil
-	}
-	items := make([]webapi.ProjectSummary, 0, len(projects))
-	for i := range projects {
-		items = append(items, mapProjectSummary(&projects[i]))
-	}
-	return webapi.GetProjects200JSONResponse{
-		WebMode:  webapi.WebMode(s.webMode),
-		WebAddr:  s.webAddr,
-		Projects: items,
-	}, nil
-}
-
-// GetProjectSessions validates filter/pagination bounds and returns one paginated project snapshot.
-func (s *Service) GetProjectSessions(
-	ctx context.Context,
-	req webapi.GetProjectSessionsRequestObject,
-) (webapi.GetProjectSessionsResponseObject, error) {
-	query, validationErr := buildProjectSessionsQuery(req)
-	if validationErr != nil {
-		//nolint:nilerr // A typed HTTP 400 response is returned instead of a handler failure.
-		return webapi.GetProjectSessions400JSONResponse{Error: validationErr.Error()}, nil
-	}
-	page, err := s.monitor.ListProjectSessions(ctx, query)
-	if err != nil {
-		if errors.Is(err, ErrUnknownProject) {
-			return webapi.GetProjectSessions404JSONResponse{Error: err.Error()}, nil
-		}
-		return webapi.GetProjectSessions500JSONResponse{Error: err.Error()}, nil
-	}
-	roles := page.AvailableRoles
-	if roles == nil {
-		roles = make([]string, 0)
-	}
-	sessions := make([]webapi.WebSessionSummary, 0, len(page.Sessions))
-	for i := range page.Sessions {
-		sessions = append(sessions, mapWebSessionSummary(&page.Sessions[i]))
-	}
-	return webapi.GetProjectSessions200JSONResponse{
-		Project: mapProjectSummary(&page.Project),
-		Summary: webapi.ProjectSessionsSummary{
-			Total:   page.Summary.Total,
-			Active:  page.Summary.Active,
-			Errored: page.Summary.Errored,
-			Faulted: page.Summary.Faulted,
-		},
-		AvailableRoles: roles,
-		Sessions:       sessions,
-		TotalMatching:  page.TotalMatching,
-		TotalGroups:    page.TotalGroups,
-		HasMore:        page.HasMore,
-	}, nil
-}
 
 // GetSessionDetail returns full session metadata and a projected transcript page.
 func (s *Service) GetSessionDetail(
@@ -142,67 +76,4 @@ func (s *Service) PostReload(
 		Applied: true,
 		Warning: message,
 	}, nil
-}
-
-// buildProjectSessionsQuery validates request parameters and builds a ProjectSessionsQuery.
-func buildProjectSessionsQuery(req webapi.GetProjectSessionsRequestObject) (ProjectSessionsQuery, error) {
-	if req.ProjectKey == "" {
-		return ProjectSessionsQuery{}, errors.New("project key is required")
-	}
-
-	limit := defaultSessionsLimit
-	if req.Params.Limit != nil {
-		limit = *req.Params.Limit
-		if limit < minSessionsLimit || limit > maxSessionsLimit {
-			return ProjectSessionsQuery{}, fmt.Errorf(
-				"limit must be between %d and %d", minSessionsLimit, maxSessionsLimit,
-			)
-		}
-	}
-
-	offset := 0
-	if req.Params.Offset != nil {
-		offset = *req.Params.Offset
-		if offset < 0 {
-			return ProjectSessionsQuery{}, errors.New("offset must be non-negative")
-		}
-	}
-
-	var status mo.Option[execution.Status]
-	if req.Params.Status != nil {
-		parsed, ok := parseSessionStatus(string(*req.Params.Status))
-		if !ok {
-			return ProjectSessionsQuery{}, fmt.Errorf("invalid status filter %q", *req.Params.Status)
-		}
-		status = mo.Some(parsed)
-	}
-
-	var role mo.Option[string]
-	if req.Params.Role != nil && *req.Params.Role != "" {
-		role = mo.Some(*req.Params.Role)
-	}
-
-	var textQuery mo.Option[string]
-	if req.Params.Q != nil && *req.Params.Q != "" {
-		textQuery = mo.Some(*req.Params.Q)
-	}
-
-	return ProjectSessionsQuery{
-		ProjectKey: req.ProjectKey,
-		Status:     status,
-		Role:       role,
-		Query:      textQuery,
-		Limit:      limit,
-		Offset:     offset,
-	}, nil
-}
-
-// parseSessionStatus validates a raw session status filter string.
-func parseSessionStatus(raw string) (execution.Status, bool) {
-	switch execution.Status(raw) {
-	case execution.Starting, execution.Running, execution.Idle, execution.Suspended, execution.Error:
-		return execution.Status(raw), true
-	default:
-		return "", false
-	}
 }

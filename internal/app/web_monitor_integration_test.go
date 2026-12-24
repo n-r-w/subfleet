@@ -27,8 +27,12 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
 )
+
+// webTasksPath is a Workbench route served by both listener configurations.
+const webTasksPath = "/api/v1/web/tasks"
 
 // TestWebMonitorDefaultLocalOnlyMode verifies default config reuses the primary loopback listener for Web UI and APIs.
 func TestWebMonitorDefaultLocalOnlyMode(t *testing.T) {
@@ -54,14 +58,12 @@ func TestWebMonitorDefaultLocalOnlyMode(t *testing.T) {
 	require.Contains(t, rootResp.Header.Get("Content-Type"), "text/html")
 	require.NotEmpty(t, rootResp.Header.Get("Content-Security-Policy"))
 
-	projectsResp := doHTTPRequest(t, ctx, client, http.MethodGet, baseURL+"/api/v1/projects", "", nil)
-	defer closeBody(t, projectsResp)
-	require.Equal(t, http.StatusOK, projectsResp.StatusCode)
-	var projects webapi.ProjectsResponse
-	require.NoError(t, json.UnmarshalRead(projectsResp.Body, &projects))
-	require.Equal(t, webapi.WebModeLocal, projects.WebMode)
-	require.Equal(t, daemon.WebAddr(), projects.WebAddr)
-	require.Empty(t, projects.Projects)
+	// Assert the removed JSON routes are not served by the SPA fallback.
+	for _, path := range []string{"/api/v1/projects", "/api/v1/projects/removed/sessions"} {
+		resp := doHTTPRequest(t, ctx, client, http.MethodGet, baseURL+path, "", nil)
+		closeBody(t, resp)
+		require.Equal(t, http.StatusNotFound, resp.StatusCode, path)
+	}
 
 	streamCtx, cancelStream := context.WithCancel(ctx)
 	defer cancelStream()
@@ -87,11 +89,6 @@ func TestWebMonitorDefaultLocalOnlyMode(t *testing.T) {
 	defer closeBody(t, hookGetResp)
 	require.Equal(t, http.StatusMethodNotAllowed, hookGetResp.StatusCode)
 	require.Equal(t, http.MethodPost, hookGetResp.Header.Get("Allow"))
-
-	projectsPostResp := doHTTPRequest(t, ctx, client, http.MethodPost, baseURL+"/api/v1/projects", "", nil)
-	defer closeBody(t, projectsPostResp)
-	require.Equal(t, http.StatusMethodNotAllowed, projectsPostResp.StatusCode)
-	require.Equal(t, "GET, HEAD", projectsPostResp.Header.Get("Allow"))
 
 	mcpSession := connectTestMCP(t, ctx, baseURL+mcpwire.Path)
 	require.NoError(t, mcpSession.Close())
@@ -122,7 +119,7 @@ func TestWebMonitorDedicatedLoopbackListeners(t *testing.T) {
 		client := newTestHTTPClient(t)
 
 		// Act and Assert valid loopback Host/Origin succeed on the dedicated listener.
-		okResp := doHTTPRequest(t, ctx, client, http.MethodGet, webURL+"/api/v1/projects", "localhost:"+webPort,
+		okResp := doHTTPRequest(t, ctx, client, http.MethodGet, webURL+webTasksPath, "localhost:"+webPort,
 			http.Header{"Origin": {"http://localhost:" + webPort}})
 		defer closeBody(t, okResp)
 		require.Equal(t, http.StatusOK, okResp.StatusCode)
@@ -179,7 +176,7 @@ func TestWebMonitorDedicatedLoopbackListeners(t *testing.T) {
 		client := newTestHTTPClient(t)
 
 		// Act and Assert bracketed IPv6 Host and Origin succeed.
-		okResp := doHTTPRequest(t, ctx, client, http.MethodGet, webURL+"/api/v1/projects", "[::1]:"+webPort,
+		okResp := doHTTPRequest(t, ctx, client, http.MethodGet, webURL+webTasksPath, "[::1]:"+webPort,
 			http.Header{"Origin": {"http://[::1]:" + webPort}})
 		defer closeBody(t, okResp)
 		require.Equal(t, http.StatusOK, okResp.StatusCode)
@@ -236,18 +233,9 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 	defer closeBody(t, rootResp)
 	require.Equal(t, http.StatusOK, rootResp.StatusCode)
 
-	projectsResp := doHTTPRequest(t, ctx, client, http.MethodGet, lanDialBase+"/api/v1/projects", lanHost, nil)
-	defer closeBody(t, projectsResp)
-	require.Equal(t, http.StatusOK, projectsResp.StatusCode)
-	var projects webapi.ProjectsResponse
-	require.NoError(t, json.UnmarshalRead(projectsResp.Body, &projects))
-	require.Equal(t, webapi.WebModeLAN, projects.WebMode)
-	require.Equal(t, daemon.WebAddr(), projects.WebAddr)
-	require.Len(t, projects.Projects, 1)
-	projectKey := projects.Projects[0].Key
-
-	// Act through the dedicated listener's generated task routes.
-	tasksURL := lanDialBase + "/api/v1/web/tasks"
+	// Act through the dedicated listener’s generated task routes.
+	projectKey := projectid.Key("", projectDir)
+	tasksURL := lanDialBase + webTasksPath
 	taskList := doHTTPRequest(
 		t,
 		ctx,
@@ -333,16 +321,6 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 	closeBody(t, missing)
 	require.Equal(t, http.StatusNotFound, missing.StatusCode)
 
-	sessionsResp := doHTTPRequest(
-		t, ctx, client, http.MethodGet, lanDialBase+"/api/v1/projects/"+projectKey+"/sessions", lanHost, nil,
-	)
-	defer closeBody(t, sessionsResp)
-	require.Equal(t, http.StatusOK, sessionsResp.StatusCode)
-	var projectSessions webapi.ProjectSessionsResponse
-	require.NoError(t, json.UnmarshalRead(sessionsResp.Body, &projectSessions))
-	require.Len(t, projectSessions.Sessions, 1)
-	require.Equal(t, sessionID, projectSessions.Sessions[0].Id)
-
 	detailResp := doHTTPRequest(
 		t, ctx, client, http.MethodGet, lanDialBase+"/api/v1/sessions/"+sessionID, lanHost, nil,
 	)
@@ -407,7 +385,7 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 
 	// Act and Assert the primary loopback listener still serves MCP, hooks, Operator APIs, and Web UI.
 	loopbackBase := "http://" + daemon.Addr()
-	for _, path := range []string{"/health", "/api/v1/agents", "/api/v1/sessions", "/", "/api/v1/projects"} {
+	for _, path := range []string{"/health", "/api/v1/agents", "/api/v1/sessions", "/", webTasksPath} {
 		resp := doHTTPRequest(t, ctx, client, http.MethodGet, loopbackBase+path, "", nil)
 		closeBody(t, resp)
 		require.Equal(t, http.StatusOK, resp.StatusCode, "GET %s", path)
@@ -847,7 +825,7 @@ func TestWebMonitorConcurrentShutdownWithActiveSSEClients(t *testing.T) {
 
 		// Wait until the dedicated web listener is actively serving requests before forcing its socket closed.
 		client := newTestHTTPClient(t)
-		resp := doHTTPRequest(t, ctx, client, http.MethodGet, "http://"+daemon.WebAddr()+"/api/v1/projects", "", nil)
+		resp := doHTTPRequest(t, ctx, client, http.MethodGet, "http://"+daemon.WebAddr()+webTasksPath, "", nil)
 		closeBody(t, resp)
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -894,7 +872,7 @@ func assertForbiddenAuthorities(
 		if tc.origin != "" {
 			headers.Set("Origin", tc.origin)
 		}
-		resp := doHTTPRequest(t, ctx, client, http.MethodGet, webURL+"/api/v1/projects", tc.host, headers)
+		resp := doHTTPRequest(t, ctx, client, http.MethodGet, webURL+webTasksPath, tc.host, headers)
 		closeBody(t, resp)
 		require.Equal(t, http.StatusForbidden, resp.StatusCode, "host=%s origin=%s", tc.host, tc.origin)
 	}

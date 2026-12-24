@@ -519,20 +519,6 @@ op hookRestore(@body body: HookRestoreRequest): HookRestoreResponse
   | { @statusCode status: 403; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
-/** Active web monitoring access mode reported by the listener. */
-@extension("x-enum-varnames", #["WebModeLocal", "WebModeLAN"])
-enum WebMode {
-  local,
-  lan,
-}
-
-/** Canonical project identity classification. */
-@extension("x-enum-varnames", #["ProjectKindGit", "ProjectKindDir"])
-enum ProjectKind {
-  git,
-  dir,
-}
-
 /** Session lifecycle status exposed by the Web Monitoring API. */
 @extension("x-enum-varnames", #["WebSessionStatusStarting", "WebSessionStatusRunning", "WebSessionStatusIdle", "WebSessionStatusSuspended", "WebSessionStatusError"])
 enum WebSessionStatus {
@@ -651,34 +637,6 @@ enum TranscriptSettlement {
 enum TranscriptPatchOp {
   append,
   update,
-}
-
-/** Aggregated project entry discovered from durable sessions. */
-model ProjectSummary {
-  key: string;
-  name: string;
-  path: string;
-  kind: ProjectKind;
-  total_count: int64;
-  active_count: int64;
-  error_count: int64;
-  fault_count: int64;
-  latest_activity_at: utcDateTime;
-}
-
-/** Listener metadata and all discovered projects ordered active-first then newest activity. */
-model ProjectsResponse {
-  web_mode: WebMode;
-  web_addr: string;
-  projects: ProjectSummary[];
-}
-
-/** Unfiltered status counts for the selected project. */
-model ProjectSessionsSummary {
-  total: int64;
-  active: int64;
-  errored: int64;
-  faulted: int64;
 }
 
 @extension("x-enum-varnames", #["WebTaskKindExternal", "WebTaskKindManaged"])
@@ -1591,17 +1549,6 @@ model WebSessionSummary {
   context_only?: boolean;
 }
 
-/** Paginated root-orchestrator session trees, summary counters, and unfiltered available roles for one project. */
-model ProjectSessionsResponse {
-  project: ProjectSummary;
-  summary: ProjectSessionsSummary;
-  available_roles: string[];
-  sessions: WebSessionSummary[];
-  total_matching: int64;
-  total_groups: int64;
-  has_more: boolean;
-}
-
 /** Full metadata for a selected session, including live storage fault overlay. */
 model WebSessionDetail {
   ...WebSessionSummary;
@@ -1845,34 +1792,6 @@ model WebStreamTranscriptPatches {
   /** Verified delegation actions to insert or replace by call ID. */
   actions?: WebAction[];
 }
-
-@get
-@route("/api/v1/projects")
-@operationId("GetProjects")
-@tag("web")
-@doc("List all projects discovered across durable sessions, ordered active-first then newest activity.")
-op getProjects(): ProjectsResponse
-  | { @statusCode status: 400; @body detail: ErrorDetail; }
-  | { @statusCode status: 500; @body detail: ErrorDetail; };
-
-@get
-@route("/api/v1/projects/{projectKey}/sessions")
-@operationId("GetProjectSessions")
-@tag("web")
-@doc("List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters.")
-op getProjectSessions(
-  @path projectKey: string,
-  @query status?: WebSessionStatus,
-  @query role?: string,
-  @query q?: string,
-  @doc("Maximum number of root orchestrator groups returned in this page.")
-  @query @minValue(1) @maxValue(200) limit?: integer,
-  @doc("Number of root orchestrator groups to skip before this page.")
-  @query @minValue(0) offset?: integer,
-): ProjectSessionsResponse
-  | { @statusCode status: 400; @body detail: ErrorDetail; }
-  | { @statusCode status: 404; @body detail: ErrorDetail; }
-  | { @statusCode status: 500; @body detail: ErrorDetail; };
 
 @get
 @route("/api/v1/sessions/{id}")

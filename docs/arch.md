@@ -232,7 +232,7 @@ flowchart TD
         OperatorUC["`**usecase/operator**
         views + history`"]
         WebMonitorUC["`**usecase/webmonitor**
-        projects + pagination + SSE`"]
+        tasks + session history + SSE`"]
         TranscriptUC["`**usecase/transcript**
         shared pure projector`"]
     end

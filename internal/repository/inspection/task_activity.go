@@ -74,7 +74,7 @@ func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRo
 // taskSessions loads all sessions belonging to the task rooted at id in creation order.
 func taskSessions(ctx context.Context, tx dbtx, id string) (_ []webmonitor.SessionRecord, err error) {
 	query := `WITH RECURSIVE ` + rootSessionsAllCTE + `
- SELECT ` + webSessionBaseColumns() + `, 0, 1` + webSessionLaunchColumns + viewrow.CurrentResult + `
+ SELECT ` + webSessionBaseColumns() + webSessionLaunchColumns + viewrow.CurrentResult + `
  JOIN roots rt ON rt.session_id=s.id
  JOIN orchestrators so ON so.id=s.orchestrator_id
  WHERE rt.root_orchestrator_id=? ORDER BY s.rowid`
@@ -85,7 +85,7 @@ func taskSessions(ctx context.Context, tx dbtx, id string) (_ []webmonitor.Sessi
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	var sessions []webmonitor.SessionRecord
 	for rows.Next() {
-		record, _, scanErr := scanWebSession(rows)
+		record, scanErr := scanWebSession(rows)
 		if scanErr != nil {
 			return nil, fmt.Errorf("scan task session: %w", scanErr)
 		}

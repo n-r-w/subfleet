@@ -257,7 +257,7 @@ func TestFollowupWriteFault(t *testing.T) {
 	require.NotNil(t, session.WriteFault)
 	assert.Equal(t, writeErr.Error(), session.WriteFault.Message)
 
-	// Act through detail and the project status filter using the same snapshot.
+	// Act through session detail using the same snapshot.
 	detail, err := monitor.GetSessionDetail(t.Context(), web.SessionQuery{
 		ID: candidate.ID,
 		Page: web.TimelinePage{
@@ -267,20 +267,7 @@ func TestFollowupWriteFault(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	page, err := monitor.ListProjectSessions(t.Context(), web.ProjectSessionsQuery{
-		ProjectKey: detail.ProjectKey,
-		Status:     mo.Some(execution.Error),
-		Role:       mo.None[string](),
-		Query:      mo.None[string](),
-		Limit:      1,
-		Offset:     0,
-	})
 	// Assert the failed follow-up and the historical completion remain distinct.
-	require.NoError(t, err)
-	require.Len(t, page.Sessions, 1)
-	assert.Zero(t, page.Summary.Active)
-	assert.EqualValues(t, 1, page.Summary.Faulted)
-	assert.Equal(t, detail.Session.Summary, page.Sessions[0])
 	assert.Equal(t, mo.Some(execution.Failed), detail.Session.Summary.Outcome)
 	assert.Equal(t, fault.Failure, detail.Session.Summary.WriteFault)
 	assert.True(t, detail.Session.Summary.Failure.IsNone())
@@ -288,10 +275,10 @@ func TestFollowupWriteFault(t *testing.T) {
 	assert.Equal(t, mo.Some(execution.Completed), detail.History[len(detail.History)-1].Outcome)
 }
 
-// TestCurrentAttemptSelection compares SQL selection with the current view before paging.
+// TestCurrentAttemptSelection compares Operator selection and task counts with the current attempt.
 func TestCurrentAttemptSelection(t *testing.T) {
 	t.Parallel()
-	// Arrange an old follow-up and newer inactive sessions in its own and another group.
+	// Arrange an old follow-up and newer inactive sessions in the same project.
 	db, writer := openStores(t)
 	repo := store.New(db, nil)
 	queries := inspection.New(db.Reader)
@@ -319,27 +306,6 @@ func TestCurrentAttemptSelection(t *testing.T) {
 		Project:      mo.None[string](),
 		GitCommonDir: mo.Some(git),
 	}
-
-	// Act with a stale fault and a page size of one orchestrator group.
-	projects, err := monitor.ListProjects(t.Context())
-	require.NoError(t, err)
-	require.Len(t, projects, 1)
-	query := web.ProjectSessionsQuery{
-		ProjectKey: projects[0].Key,
-		Status:     mo.None[execution.Status](),
-		Role:       mo.None[string](),
-		Query:      mo.None[string](),
-		Limit:      1,
-		Offset:     0,
-	}
-	first, err := monitor.ListProjectSessions(t.Context(), query)
-	// Assert both group selection and ordering within the group prioritize the pending attempt.
-	require.NoError(t, err)
-	assert.EqualValues(t, 1, projects[0].ActiveCount)
-	assert.True(t, first.HasMore)
-	require.Len(t, first.Sessions, 2)
-	assert.Equal(t, candidate.ID, first.Sessions[0].ID)
-	assert.Equal(t, candidate.Current().Status, first.Sessions[0].Status)
 
 	// Act through the scoped Operator selection before and after the matching fault.
 	active, err := ops.ListSessions(t.Context(), selection)
@@ -378,13 +344,7 @@ func TestCurrentAttemptSelection(t *testing.T) {
 		// Assert admission still fences B, even when A owns the visible result.
 		assert.Equal(t, candidate.Version, current.Version)
 		assert.Equal(t, test.result, current.ResultAttempt, phase)
-		// Act with both filters and read the matching task snapshot.
-		query.Status = mo.Some(execution.Starting)
-		starting, pageErr := monitor.ListProjectSessions(t.Context(), query)
-		require.NoError(t, pageErr)
-		query.Status = mo.Some(execution.Idle)
-		idle, pageErr := monitor.ListProjectSessions(t.Context(), query)
-		require.NoError(t, pageErr)
+		// Act by reading the matching task snapshot.
 		task, taskErr := monitor.GetTask(
 			t.Context(),
 			web.TaskQuery{
@@ -396,18 +356,12 @@ func TestCurrentAttemptSelection(t *testing.T) {
 				},
 			},
 		)
-		// Assert counts and filter membership agree with the domain decision before LIMIT.
+		// Assert the active count agrees with the current attempt.
 		require.NoError(t, taskErr)
 		want := 0
 		if current.Status == execution.Starting {
 			want = 1
-			require.Len(t, starting.Sessions, 1)
-			assert.Equal(t, candidate.ID, starting.Sessions[0].ID)
 		}
-		assert.EqualValues(t, want, starting.TotalMatching)
-		assert.EqualValues(t, want, starting.TotalGroups)
-		assert.EqualValues(t, 3-want, idle.TotalMatching)
-		assert.EqualValues(t, want, idle.Summary.Active)
 		assert.Equal(t, want, task.Task.ActiveCount, phase)
 	}
 }

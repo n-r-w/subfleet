@@ -1,5 +1,7 @@
 # Delivery Plan: Web Page for Monitoring All Subagent Sessions
 
+This plan describes the original Web Monitor; see [solution.md](solution.md) for the status of its legacy routes.
+
 Deliver the complete browser-accessible fleet monitoring interface specified in [solution.md](solution.md) and [prd.md](prd.md) (`FRQ.01`-`FRQ.10`, `NRQ.01`-`NRQ.06`, `SCN.01`-`SCN.10`), preserving existing `sfw`, MCP, hook, and Operator API behavior.
 
 ## Key definitions and abbreviations

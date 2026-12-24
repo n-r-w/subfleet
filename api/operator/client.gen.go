@@ -115,16 +115,6 @@ type ClientInterface interface {
 	// Initialize startup credentials and permitted catalogs for a client SessionStart hook.
 	PostHookSessionStart(ctx context.Context, body PostHookSessionStartJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetProjects performs a GET /api/v1/projects (the `GetProjects` operationId) request.
-	//
-	// List all projects discovered across durable sessions, ordered active-first then newest activity.
-	GetProjects(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetProjectSessions performs a GET /api/v1/projects/{projectKey}/sessions (the `GetProjectSessions` operationId) request.
-	//
-	// List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters.
-	GetProjectSessions(ctx context.Context, projectKey string, params *GetProjectSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// PostReload performs a POST /api/v1/reload (the `PostReload` operationId) request.
 	//
 	// Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.
@@ -424,36 +414,6 @@ func (c *Client) PostHookSessionStartWithBody(ctx context.Context, contentType s
 // Initialize startup credentials and permitted catalogs for a client SessionStart hook.
 func (c *Client) PostHookSessionStart(ctx context.Context, body PostHookSessionStartJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostHookSessionStartRequest(c.Server, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// GetProjects performs a GET /api/v1/projects (the `GetProjects` operationId) request.
-//
-// List all projects discovered across durable sessions, ordered active-first then newest activity.
-func (c *Client) GetProjects(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetProjectsRequest(c.Server)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// GetProjectSessions performs a GET /api/v1/projects/{projectKey}/sessions (the `GetProjectSessions` operationId) request.
-//
-// List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters.
-func (c *Client) GetProjectSessions(ctx context.Context, projectKey string, params *GetProjectSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetProjectSessionsRequest(c.Server, projectKey, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1378,142 +1338,6 @@ func NewPostHookSessionStartRequestWithBody(server string, contentType string, b
 	}
 
 	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewGetProjectsRequest constructs an http.Request for the GetProjects method
-func NewGetProjectsRequest(server string) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/api/v1/projects"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewGetProjectSessionsRequest constructs an http.Request for the GetProjectSessions method
-func NewGetProjectSessionsRequest(server string, projectKey string, params *GetProjectSessionsParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/api/v1/projects/" + pathParam0 + "/sessions"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Status != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Role != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "role", *params.Role, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Q != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Limit != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Offset != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
 
 	return req, nil
 }
@@ -4052,20 +3876,6 @@ type ClientWithResponsesInterface interface {
 	// Initialize startup credentials and permitted catalogs for a client SessionStart hook.
 	PostHookSessionStartWithResponse(ctx context.Context, body PostHookSessionStartJSONRequestBody, reqEditors ...RequestEditorFn) (*PostHookSessionStartResponse, error)
 
-	// GetProjectsWithResponse performs a GET /api/v1/projects (the `GetProjects` operationId) request.
-	//
-	// List all projects discovered across durable sessions, ordered active-first then newest activity.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	GetProjectsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetProjectsResponse, error)
-
-	// GetProjectSessionsWithResponse performs a GET /api/v1/projects/{projectKey}/sessions (the `GetProjectSessions` operationId) request.
-	//
-	// List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	GetProjectSessionsWithResponse(ctx context.Context, projectKey string, params *GetProjectSessionsParams, reqEditors ...RequestEditorFn) (*GetProjectSessionsResponse, error)
-
 	// PostReloadWithResponse performs a POST /api/v1/reload (the `PostReload` operationId) request.
 	//
 	// Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.
@@ -4561,123 +4371,6 @@ func (r PostHookSessionStartResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PostHookSessionStartResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type GetProjectsResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *ProjectsResponse
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *ErrorDetail
-	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *ErrorDetail
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetProjectsResponse) GetJSON200() *ProjectsResponse {
-	return r.JSON200
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r GetProjectsResponse) GetJSON400() *ErrorDetail {
-	return r.JSON400
-}
-
-// GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r GetProjectsResponse) GetJSON500() *ErrorDetail {
-	return r.JSON500
-}
-
-// GetBody returns the raw response body bytes
-func (r GetProjectsResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GetProjectsResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetProjectsResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetProjectsResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type GetProjectSessionsResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *ProjectSessionsResponse
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *ErrorDetail
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *ErrorDetail
-	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *ErrorDetail
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetProjectSessionsResponse) GetJSON200() *ProjectSessionsResponse {
-	return r.JSON200
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r GetProjectSessionsResponse) GetJSON400() *ErrorDetail {
-	return r.JSON400
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r GetProjectSessionsResponse) GetJSON404() *ErrorDetail {
-	return r.JSON404
-}
-
-// GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r GetProjectSessionsResponse) GetJSON500() *ErrorDetail {
-	return r.JSON500
-}
-
-// GetBody returns the raw response body bytes
-func (r GetProjectSessionsResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GetProjectSessionsResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetProjectSessionsResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetProjectSessionsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7516,32 +7209,6 @@ func (c *ClientWithResponses) PostHookSessionStartWithResponse(ctx context.Conte
 	return ParsePostHookSessionStartResponse(rsp)
 }
 
-// GetProjectsWithResponse performs a GET /api/v1/projects (the `GetProjects` operationId) request.
-//
-// List all projects discovered across durable sessions, ordered active-first then newest activity.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetProjectsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetProjectsResponse, error) {
-	rsp, err := c.GetProjects(ctx, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetProjectsResponse(rsp)
-}
-
-// GetProjectSessionsWithResponse performs a GET /api/v1/projects/{projectKey}/sessions (the `GetProjectSessions` operationId) request.
-//
-// List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetProjectSessionsWithResponse(ctx context.Context, projectKey string, params *GetProjectSessionsParams, reqEditors ...RequestEditorFn) (*GetProjectSessionsResponse, error) {
-	rsp, err := c.GetProjectSessions(ctx, projectKey, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetProjectSessionsResponse(rsp)
-}
-
 // PostReloadWithResponse performs a POST /api/v1/reload (the `PostReload` operationId) request.
 //
 // Reload the daemon's configuration file. Once admitted, the reload runs independently of the connection.
@@ -8332,93 +7999,6 @@ func ParsePostHookSessionStartResponse(rsp *http.Response) (*PostHookSessionStar
 			return nil, err
 		}
 		response.JSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorDetail
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetProjectsResponse parses an HTTP response from a GetProjectsWithResponse call
-func ParseGetProjectsResponse(rsp *http.Response) (*GetProjectsResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetProjectsResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ProjectsResponse
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorDetail
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorDetail
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetProjectSessionsResponse parses an HTTP response from a GetProjectSessionsWithResponse call
-func ParseGetProjectSessionsResponse(rsp *http.Response) (*GetProjectSessionsResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetProjectSessionsResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ProjectSessionsResponse
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorDetail
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorDetail
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorDetail

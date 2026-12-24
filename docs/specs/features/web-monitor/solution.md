@@ -1,5 +1,7 @@
 # Technical Solution: Web Page for Monitoring All Subagent Sessions
 
+This document records the original Web Monitor design. The legacy `GET /api/v1/projects` and `GET /api/v1/projects/{projectKey}/sessions` routes below have been removed. See the [Web Workbench architecture](../../../arch.md) and the [current Operator API contract](../../../../api/operator/main.tsp) for the routes served today.
+
 ## Problem Statement
 
 See [problem.md](problem.md) (`PRM.01`, `PRB.01`-`PRB.04`) and [prd.md](prd.md) (`FRQ.01`-`FRQ.10`, `NRQ.01`-`NRQ.06`, `SCN.01`-`SCN.10`).

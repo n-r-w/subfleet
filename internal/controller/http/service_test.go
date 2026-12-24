@@ -144,14 +144,6 @@ func TestServeHTTPDelegatesNonLegacyRoutesToWeb(t *testing.T) {
 		{name: "get favicon", method: http.MethodGet, path: "/favicon.ico", status: http.StatusOK, allow: ""},
 		{name: "get projects spa", method: http.MethodGet, path: "/projects", status: http.StatusOK, allow: ""},
 		{name: "get unknown spa", method: http.MethodGet, path: "/unknown-spa-route", status: http.StatusOK, allow: ""},
-		{name: "get web api projects", method: http.MethodGet, path: "/api/v1/projects", status: http.StatusOK, allow: ""},
-		{
-			name:   "post web api projects",
-			method: http.MethodPost,
-			path:   "/api/v1/projects",
-			status: http.StatusMethodNotAllowed,
-			allow:  "GET, HEAD",
-		},
 		{
 			name:   "delete web api session",
 			method: http.MethodDelete,
@@ -208,7 +200,7 @@ func TestServeHTTPDefaultsNilWebHandlerToNotFound(t *testing.T) {
 	// Arrange an HTTP controller constructed with a nil web handler.
 	svc := New("7337", "/mcp", http.NotFoundHandler(), nil, nil, nil, nil, nil)
 
-	for _, path := range []string{"/", "/api/v1/projects"} {
+	for _, path := range []string{"/", "/api/v1/web/tasks"} {
 		// Act by requesting a non-legacy route.
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:7337"+path, nil)
 		rec := httptest.NewRecorder()

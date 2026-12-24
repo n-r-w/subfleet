@@ -11,66 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-// ProjectKind distinguishes Git repositories from plain directories.
-type ProjectKind string
-
-// Canonical project kinds.
-const (
-	ProjectKindGit ProjectKind = "git"
-	ProjectKindDir ProjectKind = "dir"
-)
-
-// ProjectSummary aggregates session counts and latest activity for one canonical project.
-type ProjectSummary struct {
-	// Key is the canonical project grouping key.
-	Key string
-	// Name is the human-readable project label.
-	Name string
-	// Path is the representative host directory path.
-	Path string
-	// Kind indicates whether the project is a Git repository or plain directory.
-	Kind ProjectKind
-	// TotalCount is the total number of sessions in the project.
-	TotalCount int64
-	// ActiveCount is the number of currently active sessions.
-	ActiveCount int64
-	// ErrorCount is the number of sessions in error state.
-	ErrorCount int64
-	// FaultCount is the number of sessions with write faults.
-	FaultCount int64
-	// LatestActivityAt is the most recent activity timestamp across project sessions.
-	LatestActivityAt time.Time
-}
-
-// ProjectSessionsQuery filters and paginates sessions within one selected project.
-type ProjectSessionsQuery struct {
-	// ProjectKey selects the canonical project to query.
-	ProjectKey string
-	// Status optionally filters sessions by execution status.
-	Status mo.Option[execution.Status]
-	// Role optionally filters sessions by configured agent role.
-	Role mo.Option[string]
-	// Query optionally filters sessions by a text search string.
-	Query mo.Option[string]
-	// Limit bounds the number of sessions returned per page.
-	Limit int
-	// Offset is the zero-based pagination offset.
-	Offset int
-}
-
-// ProjectSessionsSummary holds unfiltered session status counts for one selected project.
-type ProjectSessionsSummary struct {
-	// Total is the unfiltered session count.
-	Total int64
-	// Active is the count of active sessions.
-	Active int64
-	// Errored is the count of errored sessions.
-	Errored int64
-	// Faulted is the count of sessions with write faults.
-	Faulted int64
-}
-
-// SessionSummary holds one session row displayed in the selected project's session list.
+// SessionSummary holds metadata shared by task and session views.
 type SessionSummary struct {
 	// TranscriptCursor is the highest committed cursor affecting the transcript.
 	TranscriptCursor int64
@@ -118,26 +59,6 @@ type SessionSummary struct {
 	LastActivityAt mo.Option[time.Time]
 	// LatestActivityAt is the effective timestamp used for sorting.
 	LatestActivityAt time.Time
-	// ContextOnly marks ancestor rows included only to preserve tree context.
-	ContextOnly bool
-}
-
-// ProjectSessionsPage contains project metadata, unfiltered roles, and one paginated slice of root-orchestrator trees.
-type ProjectSessionsPage struct {
-	// Project is the summary for the selected project.
-	Project ProjectSummary
-	// Summary holds unfiltered status counts for the project.
-	Summary ProjectSessionsSummary
-	// AvailableRoles lists distinct agent roles present in the project.
-	AvailableRoles []string
-	// Sessions holds the paginated slice of session rows.
-	Sessions []SessionSummary
-	// TotalMatching is the number of sessions matching the filters.
-	TotalMatching int64
-	// TotalGroups is the number of root-orchestrator groups matching the filters.
-	TotalGroups int64
-	// HasMore reports whether additional pages exist.
-	HasMore bool
 }
 
 // SessionDetail holds full metadata for a selected session.

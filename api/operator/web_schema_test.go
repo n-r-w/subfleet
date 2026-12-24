@@ -207,22 +207,9 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.Contains(t, resource.Get.Responses, "200")
 	}
 
-	projectsOp := contract.Paths["/api/v1/projects"].Get
-	require.NotNil(t, projectsOp)
-	require.Equal(t, "GetProjects", projectsOp.OperationID)
-	require.Contains(t, projectsOp.Tags, "web")
-	require.Contains(t, projectsOp.Responses, "200")
-	require.Contains(t, projectsOp.Responses, "400")
-	require.Contains(t, projectsOp.Responses, "500")
-
-	projectSessionsOp := contract.Paths["/api/v1/projects/{projectKey}/sessions"].Get
-	require.NotNil(t, projectSessionsOp)
-	require.Equal(t, "GetProjectSessions", projectSessionsOp.OperationID)
-	require.Contains(t, projectSessionsOp.Tags, "web")
-	require.Contains(t, projectSessionsOp.Responses, "200")
-	require.Contains(t, projectSessionsOp.Responses, "400")
-	require.Contains(t, projectSessionsOp.Responses, "404")
-	require.Contains(t, projectSessionsOp.Responses, "500")
+	// Assert the removed legacy project routes are not part of the published contract.
+	require.NotContains(t, contract.Paths, "/api/v1/projects")
+	require.NotContains(t, contract.Paths, "/api/v1/projects/{projectKey}/sessions")
 
 	sessionDetailOp := contract.Paths["/api/v1/sessions/{id}"].Get
 	require.NotNil(t, sessionDetailOp)
@@ -318,9 +305,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.Subset(t, schemas[name].Required, []string{"cursor", "has_before", "has_after"})
 		require.NotContains(t, schemas[name].Properties, "has_more")
 	}
-	for _, name := range []string{"ProjectSessionsResponse", "WebTasksResponse"} {
-		require.Contains(t, schemas[name].Required, "has_more")
-	}
+	require.Contains(t, schemas["WebTasksResponse"].Required, "has_more")
 	require.Contains(t, schemas["SessionDetailResponse"].Required, "history")
 	require.NotContains(t, schemas["SessionDetailResponse"].Properties, "entries")
 	require.Equal(t, "int64", schemas["SessionDetailResponse"].Properties["active_turn"].Format)
@@ -472,8 +457,6 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		"WebFileErrorCode": {
 			"grant_invalid", "file_not_found", "permission_denied", "non_regular_file", "internal_error",
 		},
-		"WebMode":                     {"local", "lan"},
-		"ProjectKind":                 {"git", "dir"},
 		"WebSessionStatus":            {"starting", "running", "idle", "suspended", "error"},
 		"WebSessionOutcome":           {"completed", "failed", "stopped"},
 		"TranscriptPatchOp":           {"append", "update"},

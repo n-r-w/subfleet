@@ -42,10 +42,6 @@ const (
 
 // Service serves the Web Monitor SPA, Web REST endpoints, reload endpoint, and unified SSE stream.
 type Service struct {
-	// webMode identifies the configured listener mode exposed via /api/v1/projects.
-	webMode string
-	// webAddr is the bound HTTP address exposed via /api/v1/projects.
-	webAddr   string
 	apiMux    *http.ServeMux
 	monitor   MonitorUsecase
 	workbench WorkbenchUsecase
@@ -68,7 +64,6 @@ var (
 
 // New builds the Web Monitor HTTP controller using the embedded SPA bundle.
 func New(
-	webMode, webAddr string,
 	monitor MonitorUsecase,
 	files FileUsecase,
 	reloader ReloadUsecase,
@@ -81,12 +76,11 @@ func New(
 		// Embedded dist/ directory is verified at compile time via //go:embed dist.
 		panic(err)
 	}
-	return newWithAssets(webMode, webAddr, monitor, files, reloader, workbench, reviewer, lifecycle, sub)
+	return newWithAssets(monitor, files, reloader, workbench, reviewer, lifecycle, sub)
 }
 
 // newWithAssets constructs a Service backed by the supplied SPA filesystem.
 func newWithAssets(
-	webMode, webAddr string,
 	monitor MonitorUsecase,
 	files FileUsecase,
 	reloader ReloadUsecase,
@@ -104,8 +98,6 @@ func newWithAssets(
 	}
 	apiMux := http.NewServeMux()
 	s := &Service{
-		webMode:           webMode,
-		webAddr:           webAddr,
 		apiMux:            apiMux,
 		monitor:           monitor,
 		workbench:         workbench,

@@ -132,24 +132,6 @@ func (e HistoryOutputKind) Valid() bool {
 	}
 }
 
-// Defines values for ProjectKind.
-const (
-	ProjectKindDir ProjectKind = "dir"
-	ProjectKindGit ProjectKind = "git"
-)
-
-// Valid indicates whether the value is a known member of the ProjectKind enum.
-func (e ProjectKind) Valid() bool {
-	switch e {
-	case ProjectKindDir:
-		return true
-	case ProjectKindGit:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ReloadResultApplied.
 const (
 	True ReloadResultApplied = true
@@ -555,24 +537,6 @@ func (e WebGrouping) Valid() bool {
 	case WebGroupFeed:
 		return true
 	case WebGroupProject:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for WebMode.
-const (
-	WebModeLAN   WebMode = "lan"
-	WebModeLocal WebMode = "local"
-)
-
-// Valid indicates whether the value is a known member of the WebMode enum.
-func (e WebMode) Valid() bool {
-	switch e {
-	case WebModeLAN:
-		return true
-	case WebModeLocal:
 		return true
 	default:
 		return false
@@ -1148,56 +1112,6 @@ type HookWorkflowStage struct {
 	Id          string             `json:"id"`
 	Prompt      *string            `json:"prompt,omitempty"`
 	Transitions []HookWorkflowEdge `json:"transitions"`
-}
-
-// ProjectKind Canonical project identity classification.
-type ProjectKind string
-
-// ProjectSessionsResponse Paginated root-orchestrator session trees, summary counters, and unfiltered available roles for one project.
-type ProjectSessionsResponse struct {
-	AvailableRoles []string `json:"available_roles"`
-	HasMore        bool     `json:"has_more"`
-
-	// Project Aggregated project entry discovered from durable sessions.
-	Project  ProjectSummary      `json:"project"`
-	Sessions []WebSessionSummary `json:"sessions"`
-
-	// Summary Unfiltered status counts for the selected project.
-	Summary       ProjectSessionsSummary `json:"summary"`
-	TotalGroups   int64                  `json:"total_groups"`
-	TotalMatching int64                  `json:"total_matching"`
-}
-
-// ProjectSessionsSummary Unfiltered status counts for the selected project.
-type ProjectSessionsSummary struct {
-	Active  int64 `json:"active"`
-	Errored int64 `json:"errored"`
-	Faulted int64 `json:"faulted"`
-	Total   int64 `json:"total"`
-}
-
-// ProjectSummary Aggregated project entry discovered from durable sessions.
-type ProjectSummary struct {
-	ActiveCount int64  `json:"active_count"`
-	ErrorCount  int64  `json:"error_count"`
-	FaultCount  int64  `json:"fault_count"`
-	Key         string `json:"key"`
-
-	// Kind Canonical project identity classification.
-	Kind             ProjectKind `json:"kind"`
-	LatestActivityAt time.Time   `json:"latest_activity_at"`
-	Name             string      `json:"name"`
-	Path             string      `json:"path"`
-	TotalCount       int64       `json:"total_count"`
-}
-
-// ProjectsResponse Listener metadata and all discovered projects ordered active-first then newest activity.
-type ProjectsResponse struct {
-	Projects []ProjectSummary `json:"projects"`
-	WebAddr  string           `json:"web_addr"`
-
-	// WebMode Active web monitoring access mode reported by the listener.
-	WebMode WebMode `json:"web_mode"`
 }
 
 // ReloadResult Publication result with an optional cleanup warning.
@@ -1849,9 +1763,6 @@ type WebMessage struct {
 	SteerAttempt *int64 `json:"steer_attempt,omitempty"`
 	Text         string `json:"text"`
 }
-
-// WebMode Active web monitoring access mode reported by the listener.
-type WebMode string
 
 // WebModelChoice defines model for WebModelChoice.
 type WebModelChoice struct {
@@ -2543,19 +2454,6 @@ type WorkflowRuns struct {
 type WorkflowStage struct {
 	Id      string `json:"id"`
 	Summary string `json:"summary"`
-}
-
-// GetProjectSessionsParams defines parameters for GetProjectSessions.
-type GetProjectSessionsParams struct {
-	Status *WebSessionStatus `form:"status,omitempty" json:"status,omitempty"`
-	Role   *string           `form:"role,omitempty" json:"role,omitempty"`
-	Q      *string           `form:"q,omitempty" json:"q,omitempty"`
-
-	// Limit Maximum number of root orchestrator groups returned in this page.
-	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// Offset Number of root orchestrator groups to skip before this page.
-	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // GetSessionsParams defines parameters for GetSessions.

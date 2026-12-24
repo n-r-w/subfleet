@@ -54,40 +54,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description List all projects discovered across durable sessions, ordered active-first then newest activity. */
-        get: operations["GetProjects"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectKey}/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description List active and historical session trees strictly for the selected project, paginated by root orchestrator groups with optional filters. */
-        get: operations["GetProjectSessions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/reload": {
         parameters: {
             query?: never;
@@ -948,57 +914,6 @@ export interface components {
             final: boolean;
             transitions: components["schemas"]["HookWorkflowEdge"][];
         };
-        /**
-         * @description Canonical project identity classification.
-         * @enum {string}
-         */
-        ProjectKind: "git" | "dir";
-        /** @description Paginated root-orchestrator session trees, summary counters, and unfiltered available roles for one project. */
-        ProjectSessionsResponse: {
-            project: components["schemas"]["ProjectSummary"];
-            summary: components["schemas"]["ProjectSessionsSummary"];
-            available_roles: string[];
-            sessions: components["schemas"]["WebSessionSummary"][];
-            /** Format: int64 */
-            total_matching: number;
-            /** Format: int64 */
-            total_groups: number;
-            has_more: boolean;
-        };
-        /** @description Unfiltered status counts for the selected project. */
-        ProjectSessionsSummary: {
-            /** Format: int64 */
-            total: number;
-            /** Format: int64 */
-            active: number;
-            /** Format: int64 */
-            errored: number;
-            /** Format: int64 */
-            faulted: number;
-        };
-        /** @description Aggregated project entry discovered from durable sessions. */
-        ProjectSummary: {
-            key: string;
-            name: string;
-            path: string;
-            kind: components["schemas"]["ProjectKind"];
-            /** Format: int64 */
-            total_count: number;
-            /** Format: int64 */
-            active_count: number;
-            /** Format: int64 */
-            error_count: number;
-            /** Format: int64 */
-            fault_count: number;
-            /** Format: date-time */
-            latest_activity_at: string;
-        };
-        /** @description Listener metadata and all discovered projects ordered active-first then newest activity. */
-        ProjectsResponse: {
-            web_mode: components["schemas"]["WebMode"];
-            web_addr: string;
-            projects: components["schemas"]["ProjectSummary"][];
-        };
         /** @description Publication result with an optional cleanup warning. */
         ReloadResult: {
             /** @enum {boolean} */
@@ -1570,11 +1485,6 @@ export interface components {
             /** Format: int64 */
             capability_revision?: number;
         } & components["schemas"]["WebQueuedMessage"];
-        /**
-         * @description Active web monitoring access mode reported by the listener.
-         * @enum {string}
-         */
-        WebMode: "local" | "lan";
         WebModelChoice: {
             model: string;
             thinking: string[];
@@ -2281,101 +2191,6 @@ export interface operations {
             };
             /** @description Access is forbidden. */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorDetail"];
-                };
-            };
-            /** @description Server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorDetail"];
-                };
-            };
-        };
-    };
-    GetProjects: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The request has succeeded. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectsResponse"];
-                };
-            };
-            /** @description The server could not understand the request due to invalid syntax. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorDetail"];
-                };
-            };
-            /** @description Server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorDetail"];
-                };
-            };
-        };
-    };
-    GetProjectSessions: {
-        parameters: {
-            query?: {
-                status?: components["schemas"]["WebSessionStatus"];
-                role?: string;
-                q?: string;
-                /** @description Maximum number of root orchestrator groups returned in this page. */
-                limit?: number;
-                /** @description Number of root orchestrator groups to skip before this page. */
-                offset?: number;
-            };
-            header?: never;
-            path: {
-                projectKey: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The request has succeeded. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectSessionsResponse"];
-                };
-            };
-            /** @description The server could not understand the request due to invalid syntax. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorDetail"];
-                };
-            };
-            /** @description The server cannot find the requested resource. */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };

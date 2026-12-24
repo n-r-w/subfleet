@@ -13,27 +13,8 @@ import (
 // subagentOpInit identifies init calls whose raw JSON payload is omitted from transcript views.
 const subagentOpInit = "init"
 
-// mapProjectSummary converts a domain ProjectSummary into the Web API model.
-func mapProjectSummary(p *ProjectSummary) webapi.ProjectSummary {
-	return webapi.ProjectSummary{
-		Key:              p.Key,
-		Name:             p.Name,
-		Path:             p.Path,
-		Kind:             webapi.ProjectKind(p.Kind),
-		TotalCount:       p.TotalCount,
-		ActiveCount:      p.ActiveCount,
-		ErrorCount:       p.ErrorCount,
-		FaultCount:       p.FaultCount,
-		LatestActivityAt: p.LatestActivityAt,
-	}
-}
-
 // mapWebSessionSummary converts a domain SessionSummary into the Web API model.
 func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
-	var contextOnly *bool
-	if s.ContextOnly {
-		contextOnly = new(true)
-	}
 	return webapi.WebSessionSummary{
 		TranscriptCursor:   s.TranscriptCursor,
 		Waiting:            s.Waiting,
@@ -58,7 +39,7 @@ func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
 		LastTurnAt:         s.LastTurnAt.ToPointer(),
 		LastActivityAt:     s.LastActivityAt.ToPointer(),
 		LatestActivityAt:   s.LatestActivityAt,
-		ContextOnly:        contextOnly,
+		ContextOnly:        nil,
 	}
 }
 

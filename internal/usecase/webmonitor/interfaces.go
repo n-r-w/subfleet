@@ -18,34 +18,11 @@ import (
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=webmonitor -build_constraint=!integration
 
-// FaultOverride injects an in-memory live write fault into SQLite project and session queries.
+// FaultOverride injects an in-memory live write fault into SQLite task and session queries.
 type FaultOverride struct {
 	SessionID string            // Session identifier affected by the live write fault.
 	Expected  execution.Version // Persisted version required for the fault overlay to apply.
 	Status    execution.Status  // Effective session status substituted when the version matches.
-}
-
-// ProjectRow aggregates durable session counts for one canonical root project.
-type ProjectRow struct {
-	ProjectGitDir    string    // Canonical Git common directory when scoped to a repository.
-	ProjectDir       string    // Canonical directory path when not inside a Git repository.
-	TotalCount       int64     // Total number of sessions belonging to the project.
-	ActiveCount      int64     // Number of currently active sessions in the project.
-	ErrorCount       int64     // Number of sessions currently in an error state.
-	FaultCount       int64     // Number of sessions carrying a write fault.
-	LatestActivityAt time.Time // Timestamp of the newest activity across the project.
-}
-
-// ProjectSessionsQuery filters and paginates sessions belonging to one canonical project.
-type ProjectSessionsQuery struct {
-	ProjectGitDir string                      // Canonical Git common directory filter.
-	ProjectDir    string                      // Canonical working directory filter for non-Git projects.
-	Status        mo.Option[execution.Status] // Optional session status filter.
-	Role          mo.Option[string]           // Optional subagent role filter.
-	Query         mo.Option[string]           // Optional free-text search query.
-	Limit         int                         // Maximum number of sessions to return.
-	Offset        int                         // Pagination offset within matching sessions.
-	Faults        []FaultOverride             // Live write-fault overrides applied during querying.
 }
 
 // SessionRecord holds durable session metadata together with its resolved root project and hierarchy identity.
@@ -69,20 +46,7 @@ type SessionRecord struct {
 	TurnStartedAt      mo.Option[time.Time] // Start timestamp of the active turn, if running.
 	LastTurnAt         mo.Option[time.Time] // Timestamp of the most recent turn.
 	LatestActivityAt   time.Time            // Combined latest activity timestamp across session and turns.
-	HasWriteFault      bool                 // Reports whether a durable write fault is recorded.
-	ContextOnly        bool                 // Reports whether the session is retained only as tree context.
 	Launch             driver.SavedLaunch   // Persisted launch payload used to inspect model and thinking.
-}
-
-// ProjectSessionsResult holds one consistent transaction snapshot of project counters, roles, and session trees.
-type ProjectSessionsResult struct {
-	Found          bool            // Reports whether the requested project existed in the snapshot.
-	Project        ProjectRow      // Aggregated project summary counters.
-	AvailableRoles []string        // Distinct subagent roles present in the project.
-	Sessions       []SessionRecord // Paginated session records matching the query.
-	TotalMatching  int64           // Total number of sessions matching the filter.
-	TotalGroups    int64           // Total number of root session groups matching the filter.
-	HasMore        bool            // Reports whether additional sessions exist past this page.
 }
 
 // WebEventQuery selects one bounded page of durable session history events.
@@ -288,8 +252,6 @@ type SessionQueryRepository interface {
 	ListTaskRows(context.Context, []FaultOverride) ([]TaskRow, error)
 	ListOutcomeRows(context.Context) ([]OutcomeRow, error)
 	WithReadSnapshot(context.Context, func(SessionReadSnapshot) error) error
-	ListProjects(ctx context.Context, faults []FaultOverride) ([]ProjectRow, error)
-	ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsResult, error)
 	ReadWebEventPage(ctx context.Context, query WebEventQuery) ([]execution.HistoryEvent, error)
 }
 

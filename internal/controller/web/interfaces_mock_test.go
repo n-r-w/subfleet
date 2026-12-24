@@ -517,36 +517,6 @@ func (mr *MockMonitorUsecaseMockRecorder) GetTask(arg0, arg1 any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTask", reflect.TypeOf((*MockMonitorUsecase)(nil).GetTask), arg0, arg1)
 }
 
-// ListProjectSessions mocks base method.
-func (m *MockMonitorUsecase) ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsPage, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListProjectSessions", ctx, query)
-	ret0, _ := ret[0].(ProjectSessionsPage)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ListProjectSessions indicates an expected call of ListProjectSessions.
-func (mr *MockMonitorUsecaseMockRecorder) ListProjectSessions(ctx, query any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjectSessions", reflect.TypeOf((*MockMonitorUsecase)(nil).ListProjectSessions), ctx, query)
-}
-
-// ListProjects mocks base method.
-func (m *MockMonitorUsecase) ListProjects(ctx context.Context) ([]ProjectSummary, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListProjects", ctx)
-	ret0, _ := ret[0].([]ProjectSummary)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ListProjects indicates an expected call of ListProjects.
-func (mr *MockMonitorUsecaseMockRecorder) ListProjects(ctx any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjects", reflect.TypeOf((*MockMonitorUsecase)(nil).ListProjects), ctx)
-}
-
 // ListTaskOutcomes mocks base method.
 func (m *MockMonitorUsecase) ListTaskOutcomes(arg0 context.Context) ([]TaskOutcome, error) {
 	m.ctrl.T.Helper()

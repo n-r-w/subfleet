@@ -49,7 +49,6 @@ func makeSessionSummary(id string, now time.Time) SessionSummary {
 		LastTurnAt:         mo.Some(now),
 		LastActivityAt:     mo.Some(now),
 		LatestActivityAt:   now,
-		ContextOnly:        false,
 	}
 }
 
@@ -107,217 +106,6 @@ func makeSubagentCall(op, callState string) TranscriptSubagentCall {
 		ListItems:              nil,
 		AvailableWorkflows:     nil,
 	}
-}
-
-// TestGetProjectsReturnsListenerMetadataAndNonNilArray checks controller web_mode/web_addr, empty array, and 500 error.
-func TestGetProjectsReturnsListenerMetadataAndNonNilArray(t *testing.T) {
-	t.Parallel()
-	// Arrange a monitor returning nil projects, populated projects, and a backend error.
-	ctrl := gomock.NewController(t)
-	monitor := NewMockMonitorUsecase(ctrl)
-	reloader := NewMockReloadUsecase(ctrl)
-	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-
-	gomock.InOrder(
-		monitor.EXPECT().ListProjects(gomock.Any()).Return(nil, nil),
-		monitor.EXPECT().ListProjects(gomock.Any()).Return([]ProjectSummary{
-			{
-				Key:              "p_1",
-				Name:             "demo",
-				Path:             "/repos/demo",
-				Kind:             ProjectKindGit,
-				TotalCount:       2,
-				ActiveCount:      1,
-				ErrorCount:       0,
-				FaultCount:       0,
-				LatestActivityAt: now,
-			},
-		}, nil),
-		monitor.EXPECT().ListProjects(gomock.Any()).Return(nil, errors.New("db offline")),
-	)
-
-	svc := New(policy.WebModeLAN, "0.0.0.0:7338", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
-
-	// Act & Assert 200 JSON with empty array, no-store, and CSP headers.
-	recEmpty := httptest.NewRecorder()
-	svc.ServeHTTP(
-		recEmpty,
-		httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/projects", http.NoBody),
-	)
-	require.Equal(t, http.StatusOK, recEmpty.Code)
-	require.Equal(t, "no-store", recEmpty.Header().Get("Cache-Control"))
-	require.Equal(t, expectedCSP, recEmpty.Header().Get("Content-Security-Policy"))
-	require.Equal(t, "nosniff", recEmpty.Header().Get("X-Content-Type-Options"))
-	require.Equal(t, "no-referrer", recEmpty.Header().Get("Referrer-Policy"))
-	require.JSONEq(t, `{"web_mode":"lan","web_addr":"0.0.0.0:7338","projects":[]}`, recEmpty.Body.String())
-
-	// Act & Assert 200 JSON with populated project.
-	recPop := httptest.NewRecorder()
-	svc.ServeHTTP(recPop, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/projects", http.NoBody))
-	require.Equal(t, http.StatusOK, recPop.Code)
-	require.Contains(t, recPop.Body.String(), `"key":"p_1"`)
-
-	// Act & Assert 500 JSON on monitor error.
-	rec500 := httptest.NewRecorder()
-	svc.ServeHTTP(rec500, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/projects", http.NoBody))
-	require.Equal(t, http.StatusInternalServerError, rec500.Code)
-	require.JSONEq(t, `{"error":"db offline"}`, rec500.Body.String())
-}
-
-// TestGetProjectSessionsValidationAndErrors checks query bounds, syntax errors, status enum, 404/500, and mapping.
-func TestGetProjectSessionsValidationAndErrors(t *testing.T) {
-	t.Parallel()
-	// Arrange mock monitor for unknown project, empty page, populated page with faults, and 500 error.
-	ctrl := gomock.NewController(t)
-	monitor := NewMockMonitorUsecase(ctrl)
-	reloader := NewMockReloadUsecase(ctrl)
-	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-
-	parentContextSummary := makeSessionSummary("sf-parent", now)
-	parentContextSummary.OrchestratorID = "orch-1"
-	parentContextSummary.RootOrchestratorID = "orch-1"
-	parentContextSummary.Status = execution.Suspended
-	parentContextSummary.ContextOnly = true
-
-	faultedSummary := makeSessionSummary("sf-child", now)
-	faultedSummary.OrchestratorID = "orch-sub-1"
-	faultedSummary.RootOrchestratorID = "orch-1"
-	faultedSummary.ParentSessionID = mo.Some("sf-parent")
-	faultedSummary.HasWriteFault = true
-	faultedSummary.Failure = mo.Some(execution.FailureError{
-		Code:           "turn_failed",
-		Cause:          errors.New("boom"),
-		Uncertain:      false,
-		MayHaveEffects: false,
-	})
-	faultedSummary.WriteFault = mo.Some(execution.FailureError{
-		Code:           "storage_error",
-		Cause:          errors.New("disk full"),
-		Uncertain:      true,
-		MayHaveEffects: true,
-	})
-
-	monitor.EXPECT().ListProjectSessions(gomock.Any(), ProjectSessionsQuery{
-		ProjectKey: "p_missing",
-		Status:     mo.None[execution.Status](),
-		Role:       mo.None[string](),
-		Query:      mo.None[string](),
-		Limit:      50,
-		Offset:     0,
-	}).Return(ProjectSessionsPage{}, ErrUnknownProject)
-
-	monitor.EXPECT().ListProjectSessions(gomock.Any(), ProjectSessionsQuery{
-		ProjectKey: "p_err",
-		Status:     mo.None[execution.Status](),
-		Role:       mo.None[string](),
-		Query:      mo.None[string](),
-		Limit:      50,
-		Offset:     0,
-	}).Return(ProjectSessionsPage{}, errors.New("read failed"))
-
-	monitor.EXPECT().ListProjectSessions(gomock.Any(), ProjectSessionsQuery{
-		ProjectKey: "p_ok",
-		Status:     mo.Some(execution.Error),
-		Role:       mo.Some("coder"),
-		Query:      mo.Some("bug"),
-		Limit:      20,
-		Offset:     10,
-	}).Return(ProjectSessionsPage{
-		Project: ProjectSummary{
-			Key:              "p_ok",
-			Name:             "demo",
-			Path:             "/repos/demo",
-			Kind:             ProjectKindGit,
-			TotalCount:       1,
-			ActiveCount:      0,
-			ErrorCount:       1,
-			FaultCount:       1,
-			LatestActivityAt: now,
-		},
-		Summary: ProjectSessionsSummary{
-			Total:   1,
-			Active:  0,
-			Errored: 1,
-			Faulted: 1,
-		},
-		AvailableRoles: nil,
-		Sessions:       []SessionSummary{parentContextSummary, faultedSummary},
-		TotalMatching:  1,
-		TotalGroups:    1,
-		HasMore:        false,
-	}, nil)
-
-	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
-
-	// Act & Assert 400 on invalid bounds, invalid status, binding error, and malformed raw query.
-	for _, target := range []string{
-		"/api/v1/projects/p_ok/sessions?limit=0",
-		"/api/v1/projects/p_ok/sessions?limit=201",
-		"/api/v1/projects/p_ok/sessions?offset=-1",
-		"/api/v1/projects/p_ok/sessions?limit=abc",
-		"/api/v1/projects/p_ok/sessions?status=bogus",
-		"/api/v1/projects/p_ok/sessions?q=%ZZ",
-	} {
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
-		rec := httptest.NewRecorder()
-		svc.ServeHTTP(rec, req)
-		require.Equal(t, http.StatusBadRequest, rec.Code, target)
-		var detail map[string]string
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &detail), target)
-		require.NotEmpty(t, detail["error"], target)
-	}
-
-	// Act & Assert 404 on unknown project and 500 on internal error.
-	rec404 := httptest.NewRecorder()
-	svc.ServeHTTP(
-		rec404,
-		httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/projects/p_missing/sessions", http.NoBody),
-	)
-	require.Equal(t, http.StatusNotFound, rec404.Code)
-
-	rec500 := httptest.NewRecorder()
-	svc.ServeHTTP(
-		rec500,
-		httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/projects/p_err/sessions", http.NoBody),
-	)
-	require.Equal(t, http.StatusInternalServerError, rec500.Code)
-
-	// Act & Assert 200 with non-nil empty available_roles and populated faulted session summary.
-	rec200 := httptest.NewRecorder()
-	svc.ServeHTTP(
-		rec200,
-		httptest.NewRequestWithContext(
-			t.Context(),
-			http.MethodGet,
-			"/api/v1/projects/p_ok/sessions?status=error&role=coder&q=bug&limit=20&offset=10",
-			http.NoBody,
-		),
-	)
-	require.Equal(t, http.StatusOK, rec200.Code)
-	var body map[string]any
-	require.NoError(t, json.Unmarshal(rec200.Body.Bytes(), &body))
-	require.Equal(t, []any{}, body["available_roles"])
-	require.EqualValues(t, 1, body["total_groups"])
-	sessions := body["sessions"].([]any)
-	require.Len(t, sessions, 2)
-	parent := sessions[0].(map[string]any)
-	require.Equal(t, "sf-parent", parent["id"])
-	require.Equal(t, "orch-1", parent["orchestrator_id"])
-	require.Equal(t, "orch-1", parent["root_orchestrator_id"])
-	require.Equal(t, true, parent["context_only"])
-	_, parentHasParent := parent["parent_session_id"]
-	require.False(t, parentHasParent)
-
-	child := sessions[1].(map[string]any)
-	require.Equal(t, "sf-child", child["id"])
-	require.Equal(t, "orch-sub-1", child["orchestrator_id"])
-	require.Equal(t, "orch-1", child["root_orchestrator_id"])
-	require.Equal(t, "sf-parent", child["parent_session_id"])
-	_, childHasContextOnly := child["context_only"]
-	require.False(t, childHasContextOnly)
-	require.Equal(t, true, child["has_write_fault"])
-	require.NotNil(t, child["write_fault"])
-	require.NotNil(t, child["failure"])
 }
 
 // TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings checks JSON parity and init raw_result omission.
@@ -436,7 +224,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 		SubagentRoles: nil,
 	}, nil)
 
-	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
 
 	// Act for missing, failing, and present sessions.
 	rec404 := httptest.NewRecorder()
@@ -556,7 +344,7 @@ func TestTimelineParametersRejectInvalidBounds(t *testing.T) {
 	t.Parallel()
 	// Arrange a server whose monitor must not be called for invalid pagination.
 	ctrl := gomock.NewController(t)
-	svc := New(policy.WebModeLocal, "127.0.0.1:7337", NewMockMonitorUsecase(ctrl),
+	svc := New(NewMockMonitorUsecase(ctrl),
 		NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil)
 
 	for _, path := range []string{"/api/v1/sessions/sf-1", "/api/v1/web/tasks/orch-1"} {
@@ -588,7 +376,7 @@ func TestPostReloadStatusesAndCrossOriginProtection(t *testing.T) {
 		reloader.EXPECT().Reload(gomock.Any()).Return(nil, nil),
 	)
 
-	svc := New(policy.WebModeLAN, "0.0.0.0:7338", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
 	protected := http.NewCrossOriginProtection().Handler(svc)
 
 	// Act & Assert 200 with warning, 400 on error, 503 on ErrReloadClosed.
@@ -655,8 +443,6 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 		"assets/app.js": {Data: []byte("console.log('ok');"), Mode: 0o644, ModTime: time.Time{}, Sys: nil},
 	}
 	svc := newWithAssets(
-		policy.WebModeLocal,
-		"127.0.0.1:7337",
 		monitor,
 		NewMockFileUsecase(ctrl),
 		reloader,
@@ -672,7 +458,6 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 		path   string
 	}{
 		{method: http.MethodGet, path: "/api/v1/reload"},
-		{method: http.MethodPost, path: "/api/v1/projects"},
 		{method: http.MethodDelete, path: "/api/v1/sessions/sf-1"},
 		{method: http.MethodPost, path: "/api/v1/web/stream"},
 	} {
@@ -769,8 +554,6 @@ func TestNewWithAssetsPanicsWhenIndexMissing(t *testing.T) {
 	// Act / Assert constructing the controller panics instead of serving empty HTML.
 	require.Panics(t, func() {
 		newWithAssets(
-			policy.WebModeLocal,
-			"127.0.0.1:7337",
 			monitor,
 			NewMockFileUsecase(ctrl),
 			reloader,

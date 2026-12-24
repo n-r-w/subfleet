@@ -97,272 +97,6 @@ func makeHistoryFacts(
 	}
 }
 
-// TestListProjectsDerivesIdentityAndSortsDeterministically checks git/.git/bare/dir derivation and sort tie-breakers.
-func TestListProjectsDerivesIdentityAndSortsDeterministically(t *testing.T) {
-	t.Parallel()
-	// Arrange projects covering standard .git, bare git dir, plain dir, active priority, and identical timestamps.
-	ctrl := gomock.NewController(t)
-	repo := NewMockSessionQueryRepository(ctrl)
-	source := NewMockSessionSource(ctrl)
-
-	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	source.EXPECT().InspectLiveFaults().Return(
-		map[string]delegation.View{
-			"sf-fault": makeSessionView(
-				"sf-fault", "", "", "", execution.Error, 7, false,
-				mo.None[execution.Outcome](), mo.None[string](), mo.None[execution.FailureError](),
-			),
-		},
-	)
-	repo.EXPECT().ListProjects(gomock.Any(), []FaultOverride{
-		{SessionID: "sf-fault", Expected: execution.Version{
-			Revision:  7,
-			AttemptID: 1,
-		}, Status: execution.Error},
-	}).Return([]ProjectRow{
-		{
-			ProjectGitDir:    "",
-			ProjectDir:       "/srv/plain-b",
-			TotalCount:       2,
-			ActiveCount:      0,
-			ErrorCount:       0,
-			FaultCount:       0,
-			LatestActivityAt: now,
-		},
-		{
-			ProjectGitDir:    "",
-			ProjectDir:       "/srv/plain-a",
-			TotalCount:       2,
-			ActiveCount:      0,
-			ErrorCount:       0,
-			FaultCount:       0,
-			LatestActivityAt: now,
-		},
-		{
-			ProjectGitDir:    "/repos/alpha/.git",
-			ProjectDir:       "",
-			TotalCount:       5,
-			ActiveCount:      1,
-			ErrorCount:       1,
-			FaultCount:       1,
-			LatestActivityAt: now.Add(-1 * time.Hour),
-		},
-		{
-			ProjectGitDir:    "/repos/bare.git",
-			ProjectDir:       "",
-			TotalCount:       1,
-			ActiveCount:      0,
-			ErrorCount:       0,
-			FaultCount:       0,
-			LatestActivityAt: now.Add(5 * time.Minute),
-		},
-	}, nil)
-
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
-
-	// Act by listing projects through MonitorUsecase.
-	projects, err := svc.ListProjects(t.Context())
-
-	// Assert active-first, newest activity, key ASC tie-break, and canonical name/path/kind derivation.
-	require.NoError(t, err)
-	require.Len(t, projects, 4)
-
-	require.Equal(t, webcontroller.ProjectKindGit, projects[0].Kind)
-	require.Equal(t, "alpha", projects[0].Name)
-	require.Equal(t, "/repos/alpha", projects[0].Path)
-	require.Equal(t, projectid.Key("/repos/alpha/.git", ""), projects[0].Key)
-
-	require.Equal(t, webcontroller.ProjectKindGit, projects[1].Kind)
-	require.Equal(t, "bare.git", projects[1].Name)
-	require.Equal(t, "/repos/bare.git", projects[1].Path)
-
-	require.Less(t, projects[2].Key, projects[3].Key)
-	require.Equal(t, webcontroller.ProjectKindDir, projects[2].Kind)
-	require.Equal(t, webcontroller.ProjectKindDir, projects[3].Kind)
-}
-
-// TestListProjectSessionsResolvesKeyAndOverlaysLiveFault verifies key lookup, unknown project error, and fault overlay.
-func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
-	t.Parallel()
-	// Arrange one known project with a committed failure + live write fault and one unknown project lookup.
-	ctrl := gomock.NewController(t)
-	repo := NewMockSessionQueryRepository(ctrl)
-	source := NewMockSessionSource(ctrl)
-
-	now := time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)
-	gitDir := "/repos/demo/.git"
-	key := projectid.Key(gitDir, "")
-
-	committedErr := execution.FailureError{
-		Code:           "turn_failed",
-		Cause:          errors.New("original turn failure"),
-		Uncertain:      false,
-		MayHaveEffects: false,
-	}
-	writeFaultErr := execution.FailureError{
-		Code:           "storage_error",
-		Cause:          errors.New("disk full"),
-		Uncertain:      true,
-		MayHaveEffects: true,
-	}
-
-	faultMap := map[string]delegation.View{
-		"sf-1": makeSessionView(
-			"sf-1", "", "", "", execution.Error, 3, false,
-			mo.Some(execution.Failed), mo.None[string](), mo.Some(writeFaultErr),
-		),
-		"sf-2": makeSessionView(
-			"sf-2", "", "", "", execution.Error, 2, false,
-			mo.Some(execution.Failed), mo.None[string](), mo.Some(writeFaultErr),
-		),
-	}
-
-	source.EXPECT().InspectLiveFaults().Return(faultMap)
-	repo.EXPECT().ListProjects(gomock.Any(), gomock.Any()).Return([]ProjectRow{
-		{
-			ProjectGitDir:    gitDir,
-			ProjectDir:       "",
-			TotalCount:       2,
-			ActiveCount:      0,
-			ErrorCount:       0,
-			FaultCount:       0,
-			LatestActivityAt: now,
-		},
-	}, nil)
-
-	source.EXPECT().InspectLiveFaults().Return(faultMap)
-	repo.EXPECT().ListProjects(gomock.Any(), gomock.Any()).Return([]ProjectRow{
-		{
-			ProjectGitDir:    gitDir,
-			ProjectDir:       "",
-			TotalCount:       2,
-			ActiveCount:      0,
-			ErrorCount:       2,
-			FaultCount:       2,
-			LatestActivityAt: now,
-		},
-	}, nil)
-	repo.EXPECT().ListProjectSessions(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ any, q ProjectSessionsQuery) (ProjectSessionsResult, error) {
-			require.Equal(t, gitDir, q.ProjectGitDir)
-			require.Empty(t, q.ProjectDir)
-			require.Len(t, q.Faults, 2)
-			return ProjectSessionsResult{
-				Found: true,
-				Project: ProjectRow{
-					ProjectGitDir:    gitDir,
-					ProjectDir:       "",
-					TotalCount:       2,
-					ActiveCount:      0,
-					ErrorCount:       2,
-					FaultCount:       2,
-					LatestActivityAt: now,
-				},
-				AvailableRoles: []string{"coder", "reviewer"},
-				TotalMatching:  2,
-				TotalGroups:    1,
-				HasMore:        false,
-				Sessions: []SessionRecord{
-					{
-						TranscriptCursor: 0,
-						Waiting:          false,
-						View: makeSessionView(
-							"sf-1", "loc-1", "coder", "task 1", execution.Running, 3, false,
-							mo.None[execution.Outcome](), mo.None[string](), mo.Some(committedErr),
-						),
-						Owner:              "orch-1",
-						RootOrchestratorID: "orch-1",
-						ParentSessionID:    mo.None[string](),
-						Initiator:          "orchestrator",
-						Backend:            "local",
-						Driver:             "pi_rpc",
-						CWD:                "/repos/demo",
-						PhysicalCWD:        "/repos/demo",
-						ProjectGitDir:      gitDir,
-						ProjectDir:         "",
-						CreatedAt:          now.Add(-time.Hour),
-						UpdatedAt:          now,
-						LastActivityAt:     now,
-						TurnStartedAt:      mo.None[time.Time](),
-						LastTurnAt:         mo.None[time.Time](),
-						LatestActivityAt:   now,
-						HasWriteFault:      true,
-						ContextOnly:        false,
-						Launch:             driver.SavedLaunch{},
-					},
-					{
-						TranscriptCursor: 0,
-						Waiting:          false,
-						View: makeSessionView(
-							"sf-2", "loc-2", "reviewer", "task 2", execution.Idle, 2, false,
-							mo.Some(execution.Completed), mo.None[string](), mo.None[execution.FailureError](),
-						),
-						Owner:              "orch-1",
-						RootOrchestratorID: "orch-1",
-						ParentSessionID:    mo.None[string](),
-						Initiator:          "orchestrator",
-						Backend:            "local",
-						Driver:             "pi_rpc",
-						CWD:                "/repos/demo",
-						PhysicalCWD:        "/repos/demo",
-						ProjectGitDir:      gitDir,
-						ProjectDir:         "",
-						CreatedAt:          now.Add(-2 * time.Hour),
-						UpdatedAt:          now.Add(-time.Minute),
-						LastActivityAt:     now.Add(-time.Minute),
-						TurnStartedAt:      mo.None[time.Time](),
-						LastTurnAt:         mo.None[time.Time](),
-						LatestActivityAt:   now.Add(-time.Minute),
-						HasWriteFault:      true,
-						ContextOnly:        false,
-						Launch:             driver.SavedLaunch{},
-					},
-				},
-			}, nil
-		},
-	)
-
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
-
-	// Act for unknown project and known project.
-	_, unknownErr := svc.ListProjectSessions(t.Context(), webcontroller.ProjectSessionsQuery{
-		ProjectKey: "p_0000000000000000",
-		Status:     mo.None[execution.Status](),
-		Role:       mo.None[string](),
-		Query:      mo.None[string](),
-		Limit:      50,
-		Offset:     0,
-	})
-	page, err := svc.ListProjectSessions(t.Context(), webcontroller.ProjectSessionsQuery{
-		ProjectKey: key,
-		Status:     mo.None[execution.Status](),
-		Role:       mo.None[string](),
-		Query:      mo.None[string](),
-		Limit:      50,
-		Offset:     0,
-	})
-
-	// Assert ErrUnknownProject on missing key and exact overlay semantics on known project.
-	require.ErrorIs(t, unknownErr, webcontroller.ErrUnknownProject)
-	require.NoError(t, err)
-	require.Equal(t, key, page.Project.Key)
-	require.Equal(t, int64(2), page.Summary.Total)
-	require.Equal(t, int64(2), page.Summary.Errored)
-	require.Equal(t, int64(2), page.Summary.Faulted)
-	require.Equal(t, []string{"coder", "reviewer"}, page.AvailableRoles)
-	require.Len(t, page.Sessions, 2)
-
-	require.Equal(t, execution.Error, page.Sessions[0].Status)
-	require.Equal(t, mo.Some(execution.Failed), page.Sessions[0].Outcome)
-	require.True(t, page.Sessions[0].HasWriteFault)
-	require.Equal(t, "turn_failed", page.Sessions[0].Failure.MustGet().Code)
-	require.Equal(t, "storage_error", page.Sessions[0].WriteFault.MustGet().Code)
-
-	require.Equal(t, execution.Error, page.Sessions[1].Status)
-	require.Equal(t, mo.Some(execution.Completed), page.Sessions[1].Outcome)
-	require.True(t, page.Sessions[1].HasWriteFault)
-}
-
 // TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch checks detail loading, bounding, and projection.
 func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testing.T) {
 	t.Parallel()
@@ -417,8 +151,6 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 			TurnStartedAt:      mo.Some(now.Add(-10 * time.Second)),
 			LastTurnAt:         mo.Some(now),
 			LatestActivityAt:   now,
-			HasWriteFault:      false,
-			ContextOnly:        false,
 			Launch: driver.SavedLaunch{
 				Snapshot:        []byte(`{"model":"sonnet"}`),
 				HasManagedAgent: false,
@@ -651,22 +383,17 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 // TestInspectLaunchToleratesReaderErrors checks that corrupted launch JSON does not fail session detail reads.
 func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 	t.Parallel()
-	// Arrange a launch reader that returns an error and a repo error check.
+	// Arrange a launch reader that returns an error.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
-
-	repoErr := errors.New("sqlite busy")
-	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{})
-	repo.EXPECT().ListProjects(gomock.Any(), nil).Return(nil, repoErr)
-
 	svc := New(repo, source, map[driver.Kind]LaunchReader{
 		driver.PiRPC: func(_ driver.SavedLaunch) (driver.LaunchSelection, error) {
 			return driver.LaunchSelection{}, errors.New("corrupt snapshot")
 		},
 	}, NewMockFileGrantIssuer(ctrl), "")
 
-	// Act by inspecting launch on a corrupted record and calling ListProjects on repo error.
+	// Act by inspecting launch on a corrupted record.
 	sel := svc.inspectLaunch(t.Context(), &SessionRecord{
 		TranscriptCursor: 0,
 		Waiting:          false,
@@ -690,17 +417,13 @@ func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 		TurnStartedAt:      mo.None[time.Time](),
 		LastTurnAt:         mo.None[time.Time](),
 		LatestActivityAt:   time.Time{},
-		HasWriteFault:      false,
-		ContextOnly:        false,
 		Launch: driver.SavedLaunch{
 			Snapshot:        []byte("{"),
 			HasManagedAgent: false,
 		},
 	})
-	_, err := svc.ListProjects(t.Context())
 
-	// Assert corrupt launch degrades to zero selection and repo error propagates.
+	// Assert corrupt launch degrades to a zero selection.
 	require.Empty(t, sel.Model)
 	require.Empty(t, sel.Thinking)
-	require.ErrorIs(t, err, repoErr)
 }

@@ -24,8 +24,6 @@ func fileHandler(t *testing.T) (*Service, *MockFileUsecase) {
 	ctrl := gomock.NewController(t)
 	files := NewMockFileUsecase(ctrl)
 	return New(
-		"local",
-		"localhost",
 		NewMockMonitorUsecase(ctrl),
 		files,
 		NewMockReloadUsecase(ctrl),

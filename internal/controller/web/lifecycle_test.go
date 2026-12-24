@@ -20,7 +20,7 @@ func TestDeleteTaskRoute(t *testing.T) {
 	t.Parallel()
 	// Arrange a task deletion confirmed by the operator.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New("local", "localhost", nil, nil, nil, nil, nil, lifecycle)
+	svc := New(nil, nil, nil, nil, nil, lifecycle)
 	lifecycle.EXPECT().DeleteTask(gomock.Any(), "orch-1", true).Return([]string{"orch-1"}, nil)
 	req := httptest.NewRequestWithContext(
 		t.Context(),
@@ -45,7 +45,7 @@ func TestDeleteBatchRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange both project scopes and an archive which has already been emptied.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New("local", "localhost", nil, nil, nil, nil, nil, lifecycle)
+	svc := New(nil, nil, nil, nil, nil, lifecycle)
 	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", false, false).Return([]string{"active", "archived"}, nil)
 	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", true, true).Return([]string{"archived"}, nil)
 	lifecycle.EXPECT().EmptyArchive(gomock.Any()).Return(nil, nil)
@@ -76,7 +76,7 @@ func TestDeleteTaskActiveConflict(t *testing.T) {
 	t.Parallel()
 	// Arrange a task that became active before the unconfirmed request.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New("local", "localhost", nil, nil, nil, nil, nil, lifecycle)
+	svc := New(nil, nil, nil, nil, nil, lifecycle)
 	lifecycle.EXPECT().DeleteTask(gomock.Any(), "orch-1", false).Return(nil, ActiveWorkConflictError{
 		RunningChats:           0,
 		ActiveSubagents:        2,
@@ -101,7 +101,7 @@ func TestArchiveTaskActiveConflict(t *testing.T) {
 	t.Parallel()
 	// Arrange an idle-looking task that started work before the request arrived.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New("local", "localhost", nil, nil, nil, nil, nil, lifecycle)
+	svc := New(nil, nil, nil, nil, nil, lifecycle)
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodPost,

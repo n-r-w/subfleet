@@ -210,8 +210,6 @@ func New(
 	}
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
 	webCtrl := webcontroller.New(
-		webMode,
-		webAddr,
 		monitor,
 		webFiles,
 		lifecycle,

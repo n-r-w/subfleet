@@ -204,8 +204,6 @@ type MonitorUsecase interface {
 	ListTasks(context.Context, TasksQuery) (TasksPage, error)
 	ListTaskOutcomes(context.Context) ([]TaskOutcome, error)
 	GetTask(context.Context, TaskQuery) (TaskSnapshot, error)
-	ListProjects(ctx context.Context) ([]ProjectSummary, error)
-	ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsPage, error)
 	GetSessionDetail(ctx context.Context, query SessionQuery) (SessionDetailView, error)
 	OpenStream(ctx context.Context, req StreamRequest) (TranscriptStream, error)
 }

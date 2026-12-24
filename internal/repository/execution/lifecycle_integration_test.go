@@ -27,7 +27,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
-// verifyArchivedReaders checks active Operator and project lists against archived direct history.
+// verifyArchivedReaders checks active Operator lists against archived direct history.
 func verifyArchivedReaders(
 	t *testing.T, ctx context.Context, db *sqlite.Service, queries *inspection.Service, monitor *webmonitor.Service,
 ) {
@@ -42,15 +42,11 @@ func verifyArchivedReaders(
 	require.NoError(t, err)
 	runs, err := workflowrepo.New(db).ListOperatorRuns(ctx, operator.Scope{}, time.UnixMilli(0))
 	require.NoError(t, err)
-	projects, err := monitor.ListProjects(ctx)
-	// Assert archived rows are filtered before the window and project aggregate.
-	require.NoError(t, err)
+	// Assert archived rows are filtered before the active window.
 	require.Len(t, sessions, 1)
 	require.Equal(t, "other", sessions[0].View.ID)
 	require.Len(t, runs, 1)
 	require.Equal(t, "known", runs[0].RunID)
-	require.Len(t, projects, 1)
-	require.EqualValues(t, 1, projects[0].TotalCount)
 
 	// Act by opening the archived root directly and checking its Operator history boundary.
 	detail, err := monitor.GetTask(ctx, web.TaskQuery{

@@ -223,36 +223,6 @@ func (mr *MockSessionQueryRepositoryMockRecorder) ListOutcomeRows(arg0 any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListOutcomeRows", reflect.TypeOf((*MockSessionQueryRepository)(nil).ListOutcomeRows), arg0)
 }
 
-// ListProjectSessions mocks base method.
-func (m *MockSessionQueryRepository) ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsResult, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListProjectSessions", ctx, query)
-	ret0, _ := ret[0].(ProjectSessionsResult)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ListProjectSessions indicates an expected call of ListProjectSessions.
-func (mr *MockSessionQueryRepositoryMockRecorder) ListProjectSessions(ctx, query any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjectSessions", reflect.TypeOf((*MockSessionQueryRepository)(nil).ListProjectSessions), ctx, query)
-}
-
-// ListProjects mocks base method.
-func (m *MockSessionQueryRepository) ListProjects(ctx context.Context, faults []FaultOverride) ([]ProjectRow, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListProjects", ctx, faults)
-	ret0, _ := ret[0].([]ProjectRow)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ListProjects indicates an expected call of ListProjects.
-func (mr *MockSessionQueryRepositoryMockRecorder) ListProjects(ctx, faults any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjects", reflect.TypeOf((*MockSessionQueryRepository)(nil).ListProjects), ctx, faults)
-}
-
 // ListTaskRows mocks base method.
 func (m *MockSessionQueryRepository) ListTaskRows(arg0 context.Context, arg1 []FaultOverride) ([]TaskRow, error) {
 	m.ctrl.T.Helper()

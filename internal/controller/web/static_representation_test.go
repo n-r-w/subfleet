@@ -57,7 +57,7 @@ func TestStaticRepresentationMetadata(t *testing.T) {
 			Sys:     nil,
 		}
 	}
-	svc := newWithAssets("", "", nil, nil, nil, nil, nil, nil, assets)
+	svc := newWithAssets(nil, nil, nil, nil, nil, nil, assets)
 	fetch := func(method, target, coding string, more http.Header) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), method, target, http.NoBody)
 		req.Header.Set(accept, coding)

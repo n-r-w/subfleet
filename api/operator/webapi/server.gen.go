@@ -142,24 +142,6 @@ func (e HistoryOutputKind) Valid() bool {
 	}
 }
 
-// Defines values for ProjectKind.
-const (
-	ProjectKindDir ProjectKind = "dir"
-	ProjectKindGit ProjectKind = "git"
-)
-
-// Valid indicates whether the value is a known member of the ProjectKind enum.
-func (e ProjectKind) Valid() bool {
-	switch e {
-	case ProjectKindDir:
-		return true
-	case ProjectKindGit:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ReloadResultApplied.
 const (
 	True ReloadResultApplied = true
@@ -565,24 +547,6 @@ func (e WebGrouping) Valid() bool {
 	case WebGroupFeed:
 		return true
 	case WebGroupProject:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for WebMode.
-const (
-	WebModeLAN   WebMode = "lan"
-	WebModeLocal WebMode = "local"
-)
-
-// Valid indicates whether the value is a known member of the WebMode enum.
-func (e WebMode) Valid() bool {
-	switch e {
-	case WebModeLAN:
-		return true
-	case WebModeLocal:
 		return true
 	default:
 		return false
@@ -1158,56 +1122,6 @@ type HookWorkflowStage struct {
 	Id          string             `json:"id"`
 	Prompt      *string            `json:"prompt,omitempty"`
 	Transitions []HookWorkflowEdge `json:"transitions"`
-}
-
-// ProjectKind Canonical project identity classification.
-type ProjectKind string
-
-// ProjectSessionsResponse Paginated root-orchestrator session trees, summary counters, and unfiltered available roles for one project.
-type ProjectSessionsResponse struct {
-	AvailableRoles []string `json:"available_roles"`
-	HasMore        bool     `json:"has_more"`
-
-	// Project Aggregated project entry discovered from durable sessions.
-	Project  ProjectSummary      `json:"project"`
-	Sessions []WebSessionSummary `json:"sessions"`
-
-	// Summary Unfiltered status counts for the selected project.
-	Summary       ProjectSessionsSummary `json:"summary"`
-	TotalGroups   int64                  `json:"total_groups"`
-	TotalMatching int64                  `json:"total_matching"`
-}
-
-// ProjectSessionsSummary Unfiltered status counts for the selected project.
-type ProjectSessionsSummary struct {
-	Active  int64 `json:"active"`
-	Errored int64 `json:"errored"`
-	Faulted int64 `json:"faulted"`
-	Total   int64 `json:"total"`
-}
-
-// ProjectSummary Aggregated project entry discovered from durable sessions.
-type ProjectSummary struct {
-	ActiveCount int64  `json:"active_count"`
-	ErrorCount  int64  `json:"error_count"`
-	FaultCount  int64  `json:"fault_count"`
-	Key         string `json:"key"`
-
-	// Kind Canonical project identity classification.
-	Kind             ProjectKind `json:"kind"`
-	LatestActivityAt time.Time   `json:"latest_activity_at"`
-	Name             string      `json:"name"`
-	Path             string      `json:"path"`
-	TotalCount       int64       `json:"total_count"`
-}
-
-// ProjectsResponse Listener metadata and all discovered projects ordered active-first then newest activity.
-type ProjectsResponse struct {
-	Projects []ProjectSummary `json:"projects"`
-	WebAddr  string           `json:"web_addr"`
-
-	// WebMode Active web monitoring access mode reported by the listener.
-	WebMode WebMode `json:"web_mode"`
 }
 
 // ReloadResult Publication result with an optional cleanup warning.
@@ -1859,9 +1773,6 @@ type WebMessage struct {
 	SteerAttempt *int64 `json:"steer_attempt,omitempty"`
 	Text         string `json:"text"`
 }
-
-// WebMode Active web monitoring access mode reported by the listener.
-type WebMode string
 
 // WebModelChoice defines model for WebModelChoice.
 type WebModelChoice struct {
@@ -2555,19 +2466,6 @@ type WorkflowStage struct {
 	Summary string `json:"summary"`
 }
 
-// GetProjectSessionsParams defines parameters for GetProjectSessions.
-type GetProjectSessionsParams struct {
-	Status *WebSessionStatus `form:"status,omitempty" json:"status,omitempty"`
-	Role   *string           `form:"role,omitempty" json:"role,omitempty"`
-	Q      *string           `form:"q,omitempty" json:"q,omitempty"`
-
-	// Limit Maximum number of root orchestrator groups returned in this page.
-	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// Offset Number of root orchestrator groups to skip before this page.
-	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
-}
-
 // GetSessionDetailParams defines parameters for GetSessionDetail.
 type GetSessionDetailParams struct {
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
@@ -2702,12 +2600,6 @@ type ResolveWorkspaceJSONRequestBody = WebWorkspace
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
-	// (GET /api/v1/projects)
-	GetProjects(w http.ResponseWriter, r *http.Request)
-
-	// (GET /api/v1/projects/{projectKey}/sessions)
-	GetProjectSessions(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectSessionsParams)
-
 	// (POST /api/v1/reload)
 	PostReload(w http.ResponseWriter, r *http.Request)
 
@@ -2828,114 +2720,6 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
-
-// GetProjects operation middleware
-func (siw *ServerInterfaceWrapper) GetProjects(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetProjects(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetProjectSessions operation middleware
-func (siw *ServerInterfaceWrapper) GetProjectSessions(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "projectKey" -------------
-	var projectKey string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetProjectSessionsParams
-
-	// ------------- Optional query parameter "status" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "role" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "role", r.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "role"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "q" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "limit" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "offset" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetProjectSessions(w, r, projectKey, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
 
 // PostReload operation middleware
 func (siw *ServerInterfaceWrapper) PostReload(w http.ResponseWriter, r *http.Request) {
@@ -4348,8 +4132,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects", wrapper.GetProjects)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{projectKey}/sessions", wrapper.GetProjectSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/reload", wrapper.PostReload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions/{id}", wrapper.GetSessionDetail)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/archive", wrapper.EmptyArchive)
@@ -4389,120 +4171,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/workspace-resolution", wrapper.ResolveWorkspace)
 
 	return m
-}
-
-type GetProjectsRequestObject struct {
-}
-
-type GetProjectsResponseObject interface {
-	VisitGetProjectsResponse(w http.ResponseWriter) error
-}
-
-type GetProjects200JSONResponse ProjectsResponse
-
-func (response GetProjects200JSONResponse) VisitGetProjectsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProjects400JSONResponse ErrorDetail
-
-func (response GetProjects400JSONResponse) VisitGetProjectsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProjects500JSONResponse ErrorDetail
-
-func (response GetProjects500JSONResponse) VisitGetProjectsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(500)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProjectSessionsRequestObject struct {
-	ProjectKey string `json:"projectKey"`
-	Params     GetProjectSessionsParams
-}
-
-type GetProjectSessionsResponseObject interface {
-	VisitGetProjectSessionsResponse(w http.ResponseWriter) error
-}
-
-type GetProjectSessions200JSONResponse ProjectSessionsResponse
-
-func (response GetProjectSessions200JSONResponse) VisitGetProjectSessionsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProjectSessions400JSONResponse ErrorDetail
-
-func (response GetProjectSessions400JSONResponse) VisitGetProjectSessionsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProjectSessions404JSONResponse ErrorDetail
-
-func (response GetProjectSessions404JSONResponse) VisitGetProjectSessionsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProjectSessions500JSONResponse ErrorDetail
-
-func (response GetProjectSessions500JSONResponse) VisitGetProjectSessionsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(500)
-	_, err := buf.WriteTo(w)
-	return err
 }
 
 type PostReloadRequestObject struct {
@@ -6923,12 +6591,6 @@ func (response ResolveWorkspace500JSONResponse) VisitResolveWorkspaceResponse(w 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
-	// (GET /api/v1/projects)
-	GetProjects(ctx context.Context, request GetProjectsRequestObject) (GetProjectsResponseObject, error)
-
-	// (GET /api/v1/projects/{projectKey}/sessions)
-	GetProjectSessions(ctx context.Context, request GetProjectSessionsRequestObject) (GetProjectSessionsResponseObject, error)
-
 	// (POST /api/v1/reload)
 	PostReload(ctx context.Context, request PostReloadRequestObject) (PostReloadResponseObject, error)
 
@@ -7081,57 +6743,6 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
-}
-
-// GetProjects operation middleware
-func (sh *strictHandler) GetProjects(w http.ResponseWriter, r *http.Request) {
-	var request GetProjectsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetProjects(ctx, request.(GetProjectsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetProjects")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetProjectsResponseObject); ok {
-		if err := validResponse.VisitGetProjectsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetProjectSessions operation middleware
-func (sh *strictHandler) GetProjectSessions(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectSessionsParams) {
-	var request GetProjectSessionsRequestObject
-
-	request.ProjectKey = projectKey
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetProjectSessions(ctx, request.(GetProjectSessionsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetProjectSessions")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetProjectSessionsResponseObject); ok {
-		if err := validResponse.VisitGetProjectSessionsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
 }
 
 // PostReload operation middleware

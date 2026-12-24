@@ -123,7 +123,7 @@ func TestSessionWindowReadsBoundedAtomicGroups(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, paired.History, forward.History)
 
-	// Act by reading the same session through task and project summaries.
+	// Act by reading the same session through task detail.
 	task, err := monitor.GetTask(ctx, web.TaskQuery{
 		ID: "root",
 		Page: web.TimelinePage{
@@ -133,26 +133,15 @@ func TestSessionWindowReadsBoundedAtomicGroups(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	project, err := monitor.ListProjectSessions(ctx, web.ProjectSessionsQuery{
-		ProjectKey: tail.ProjectKey,
-		Status:     mo.None[execution.Status](),
-		Role:       mo.None[string](),
-		Query:      mo.None[string](),
-		Limit:      50,
-		Offset:     0,
-	})
-	require.NoError(t, err)
 
-	// Assert the child settlement advances the same cursor in all three views.
-	for _, summaries := range [][]web.SessionSummary{task.Sessions, project.Sessions} {
-		var cursor int64
-		for i := range summaries {
-			if summaries[i].ID == query.ID {
-				cursor = summaries[i].TranscriptCursor
-			}
+	// Assert the child settlement advances the same cursor in task and session detail.
+	var cursor int64
+	for _, session := range task.Sessions {
+		if session.ID == query.ID {
+			cursor = session.TranscriptCursor
 		}
-		require.Equal(t, tail.Session.Summary.TranscriptCursor, cursor)
 	}
+	require.Equal(t, tail.Session.Summary.TranscriptCursor, cursor)
 
 	// Act by comparing both pagination directions with chronological canonical replay.
 	assertSessionPageReplay(t, monitor, query.ID)

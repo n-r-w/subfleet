@@ -26,7 +26,7 @@ const (
 	defaultThrottleInterval = 150 * time.Millisecond
 )
 
-// Service orchestrates project-scoped monitoring queries and live SSE streams.
+// Service orchestrates Workbench task and session queries and live SSE streams.
 type Service struct {
 	grants           FileGrantIssuer
 	homeDir          string // User home directory used when resolving tilde-prefixed file references.
@@ -54,81 +54,6 @@ func New(
 		homeDir:          homeDir,
 		throttleInterval: defaultThrottleInterval,
 	}
-}
-
-// ListProjects returns all canonical projects ordered active-first, then newest activity, then key ascending.
-func (s *Service) ListProjects(ctx context.Context) ([]webcontroller.ProjectSummary, error) {
-	faults := s.source.InspectLiveFaults()
-	rows, err := s.repo.ListProjects(ctx, buildFaultOverrides(faults))
-	if err != nil {
-		return nil, err
-	}
-	projects := make([]webcontroller.ProjectSummary, 0, len(rows))
-	for i := range rows {
-		projects = append(projects, projectSummaryFromRow(&rows[i]))
-	}
-	slices.SortFunc(projects, compareProjectSummaries)
-	return projects, nil
-}
-
-// ListProjectSessions resolves the opaque project key and returns one consistent filtered/paginated snapshot.
-func (s *Service) ListProjectSessions(
-	ctx context.Context,
-	query webcontroller.ProjectSessionsQuery,
-) (webcontroller.ProjectSessionsPage, error) {
-	faults := s.source.InspectLiveFaults()
-	overrides := buildFaultOverrides(faults)
-
-	rows, err := s.repo.ListProjects(ctx, overrides)
-	if err != nil {
-		return webcontroller.ProjectSessionsPage{}, err
-	}
-	target, found := findProjectByKey(rows, query.ProjectKey)
-	if !found {
-		return webcontroller.ProjectSessionsPage{}, fmt.Errorf(
-			"%w: %q", webcontroller.ErrUnknownProject, query.ProjectKey,
-		)
-	}
-
-	result, err := s.repo.ListProjectSessions(ctx, ProjectSessionsQuery{
-		ProjectGitDir: target.ProjectGitDir,
-		ProjectDir:    target.ProjectDir,
-		Status:        query.Status,
-		Role:          query.Role,
-		Query:         query.Query,
-		Limit:         query.Limit,
-		Offset:        query.Offset,
-		Faults:        overrides,
-	})
-	if err != nil {
-		return webcontroller.ProjectSessionsPage{}, err
-	}
-	if !result.Found {
-		return webcontroller.ProjectSessionsPage{}, fmt.Errorf(
-			"%w: %q", webcontroller.ErrUnknownProject, query.ProjectKey,
-		)
-	}
-
-	sessions := make([]webcontroller.SessionSummary, 0, len(result.Sessions))
-	for i := range result.Sessions {
-		sessions = append(sessions, buildSessionSummary(&result.Sessions[i], faults))
-	}
-
-	project := projectSummaryFromRow(&result.Project)
-	return webcontroller.ProjectSessionsPage{
-		Project: project,
-		Summary: webcontroller.ProjectSessionsSummary{
-			Total:   project.TotalCount,
-			Active:  project.ActiveCount,
-			Errored: project.ErrorCount,
-			Faulted: project.FaultCount,
-		},
-		AvailableRoles: result.AvailableRoles,
-		Sessions:       sessions,
-		TotalMatching:  result.TotalMatching,
-		TotalGroups:    result.TotalGroups,
-		HasMore:        result.HasMore,
-	}, nil
 }
 
 // GetSessionDetail projects one bounded transcript window and overlays instantaneous session metadata.
@@ -258,7 +183,7 @@ func buildSessionSummary(record *SessionRecord, faults map[string]delegation.Vie
 		Outcome:            view.Outcome,
 		StoppedBy:          view.StoppedBy,
 		Description:        view.Description,
-		HasWriteFault:      record.HasWriteFault || matched,
+		HasWriteFault:      matched,
 		WriteFault:         writeFault,
 		Failure:            view.Failure,
 		CreatedAt:          record.CreatedAt,
@@ -266,52 +191,5 @@ func buildSessionSummary(record *SessionRecord, faults map[string]delegation.Vie
 		LastTurnAt:         record.LastTurnAt,
 		LastActivityAt:     lastActivity,
 		LatestActivityAt:   record.LatestActivityAt,
-		ContextOnly:        record.ContextOnly,
 	}
-}
-
-// projectSummaryFromRow derives display identity and opaque key for an aggregated project row.
-func projectSummaryFromRow(row *ProjectRow) webcontroller.ProjectSummary {
-	identity := projectid.Identity(row.ProjectGitDir, row.ProjectDir)
-	kind := webcontroller.ProjectKindDir
-	if identity.IsGit {
-		kind = webcontroller.ProjectKindGit
-	}
-	return webcontroller.ProjectSummary{
-		Key:              projectid.Key(row.ProjectGitDir, row.ProjectDir),
-		Name:             identity.Name,
-		Path:             identity.Path,
-		Kind:             kind,
-		TotalCount:       row.TotalCount,
-		ActiveCount:      row.ActiveCount,
-		ErrorCount:       row.ErrorCount,
-		FaultCount:       row.FaultCount,
-		LatestActivityAt: row.LatestActivityAt,
-	}
-}
-
-// findProjectByKey locates the project row whose derived opaque key matches key.
-func findProjectByKey(rows []ProjectRow, key string) (ProjectRow, bool) {
-	for i := range rows {
-		if projectid.Key(rows[i].ProjectGitDir, rows[i].ProjectDir) == key {
-			return rows[i], true
-		}
-	}
-	return ProjectRow{}, false
-}
-
-// compareProjectSummaries orders active projects first, then newest activity, then key ascending.
-func compareProjectSummaries(a, b webcontroller.ProjectSummary) int {
-	aActive := a.ActiveCount > 0
-	bActive := b.ActiveCount > 0
-	if aActive != bActive {
-		if aActive {
-			return -1
-		}
-		return 1
-	}
-	if diff := cmp.Compare(b.LatestActivityAt.UnixMilli(), a.LatestActivityAt.UnixMilli()); diff != 0 {
-		return diff
-	}
-	return cmp.Compare(a.Key, b.Key)
 }

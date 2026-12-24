@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 
@@ -14,7 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
-// SQL fragments for canonical root-project lineage, project aggregates, and web monitor session queries.
+// SQL fragments for canonical root-project lineage and web session queries.
 const (
 	rootSessionsCTEHead = `lineage(session_id, cur_session_id, cur_orch_id, visited) AS (
     SELECT s.id, s.id, s.orchestrator_id, ',' || s.id || ','
@@ -51,123 +50,10 @@ roots AS (
 	// rootSessionSeededCTE resolves one target session by primary key to its canonical root project identity.
 	rootSessionSeededCTE = rootSessionsCTEHead + "\n    WHERE s.id = ?" + rootSessionsCTETail
 
-	// activeProjectRoots filters project-list queries without hiding direct archived history.
-	activeProjectRoots = `JOIN roots rt ON rt.session_id = s.id
- JOIN orchestrators ro ON ro.id=rt.root_orchestrator_id AND ro.archived_at_ms IS NULL`
-
-	projectCounts = `COUNT(*),
-    COUNT(*) FILTER (WHERE ` + sessionActive + `),
-    COUNT(*) FILTER (WHERE ` + sessionStatus + ` = '` + string(execution.Error) + `'),
-    COUNT(fo.session_id),
-    COALESCE(MAX(COALESCE(s.last_turn_at_ms, s.updated_at_ms)), 0)
-` + statusSource + `
-` + activeProjectRoots
-
 	webSessionLaunchColumns = `, s.driver_launch_json, coalesce(s.managed_agent_json,'')<>'',
  EXISTS(SELECT 1 FROM managed_calls w WHERE w.caller_session=s.id AND w.caller_attempt=` + viewrow.PromptAttempt + `
  AND w.caller_prompt=s.prompt_number AND ` + outstandingWait + `)`
-
-	webSearchPredicate = `(LOWER(s.id) LIKE ? ESCAPE '\' OR LOWER(s.local_session_id) LIKE ? ESCAPE '\'` +
-		` OR LOWER(s.agent) LIKE ? ESCAPE '\' OR LOWER(s.initiator) LIKE ? ESCAPE '\'` +
-		` OR LOWER(s.description) LIKE ? ESCAPE '\' OR LOWER(s.cwd) LIKE ? ESCAPE '\'` +
-		` OR LOWER(s.physical_cwd) LIKE ? ESCAPE '\')`
-
-	webSearchColumnCount = 7
-	maxInitialPageCap    = 64
 )
-
-// ListProjects groups all durable sessions by canonical root project identity and applies live fault overrides.
-func (s *Service) ListProjects(
-	ctx context.Context,
-	faults []webmonitor.FaultOverride,
-) (_ []webmonitor.ProjectRow, err error) {
-	faultCTE, args := buildFaultOverridesCTE(faults)
-	//nolint:gosec // G202: SQL is assembled solely from fixed constants and parameterized VALUES placeholders.
-	query := `WITH RECURSIVE ` + rootSessionsAllCTE + `, ` + faultCTE + `
-SELECT
-    rt.project_git_dir,
-    rt.project_dir,
-    ` + projectCounts + `
-GROUP BY rt.project_git_dir, rt.project_dir`
-
-	rows, err := s.reader.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("query web monitor projects: %w", err)
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-
-	projects := make([]webmonitor.ProjectRow, 0)
-	for rows.Next() {
-		var row webmonitor.ProjectRow
-		var latestMS int64
-		if scanErr := rows.Scan(
-			&row.ProjectGitDir,
-			&row.ProjectDir,
-			&row.TotalCount,
-			&row.ActiveCount,
-			&row.ErrorCount,
-			&row.FaultCount,
-			&latestMS,
-		); scanErr != nil {
-			return nil, fmt.Errorf("scan web monitor project: %w", scanErr)
-		}
-		row.LatestActivityAt = time.UnixMilli(latestMS).UTC()
-		projects = append(projects, row)
-	}
-	return projects, rows.Err()
-}
-
-// ListProjectSessions reads project counters, unfiltered roles, exact match count, and one page in one read tx.
-func (s *Service) ListProjectSessions(
-	ctx context.Context,
-	query webmonitor.ProjectSessionsQuery,
-) (_ webmonitor.ProjectSessionsResult, err error) {
-	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{
-		Isolation: sql.LevelDefault,
-		ReadOnly:  true,
-	})
-	if err != nil {
-		return webmonitor.ProjectSessionsResult{}, fmt.Errorf("begin web monitor read transaction: %w", err)
-	}
-	defer func() {
-		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
-			err = errors.Join(err, rbErr)
-		}
-	}()
-
-	project, found, err := queryProjectSummaryTx(ctx, tx, query.ProjectGitDir, query.ProjectDir, query.Faults)
-	if err != nil {
-		return webmonitor.ProjectSessionsResult{}, err
-	}
-	if !found {
-		return webmonitor.ProjectSessionsResult{}, nil
-	}
-
-	roles, err := queryProjectRolesTx(ctx, tx, query.ProjectGitDir, query.ProjectDir)
-	if err != nil {
-		return webmonitor.ProjectSessionsResult{}, err
-	}
-
-	totalMatching, totalGroups, err := queryProjectMatchingStatsTx(ctx, tx, &query)
-	if err != nil {
-		return webmonitor.ProjectSessionsResult{}, err
-	}
-
-	sessions, hasMore, err := queryProjectSessionPageTx(ctx, tx, &query)
-	if err != nil {
-		return webmonitor.ProjectSessionsResult{}, err
-	}
-
-	return webmonitor.ProjectSessionsResult{
-		Found:          true,
-		Project:        project,
-		AvailableRoles: roles,
-		Sessions:       sessions,
-		TotalMatching:  totalMatching,
-		TotalGroups:    totalGroups,
-		HasMore:        hasMore,
-	}, nil
-}
 
 // GetWebSession reads one session together with its canonical root project identity.
 func (s *Service) GetWebSession(
@@ -181,7 +67,7 @@ func (s *Service) GetWebSession(
 // webSessionQuery loads one session row with its root project identity and launch state.
 func webSessionQuery() string {
 	return `WITH RECURSIVE ` + rootSessionSeededCTE + `
-SELECT ` + webSessionBaseColumns() + `, 0, 1` + webSessionLaunchColumns + viewrow.CurrentResult + `
+SELECT ` + webSessionBaseColumns() + webSessionLaunchColumns + viewrow.CurrentResult + `
 JOIN roots rt ON rt.session_id = s.id
 JOIN orchestrators so ON so.id = s.orchestrator_id
 WHERE s.id = ?`
@@ -198,7 +84,7 @@ func readWebSession(sessionID string, rows *sql.Rows, queryErr error) (_ webmoni
 	if !rows.Next() {
 		return webmonitor.SessionRecord{}, false, rows.Err()
 	}
-	record, _, err := scanWebSession(rows)
+	record, err := scanWebSession(rows)
 	if err != nil {
 		return webmonitor.SessionRecord{}, false, fmt.Errorf("scan web session %s: %w", sessionID, err)
 	}

@@ -160,7 +160,7 @@ func TestSessionStreamWaitResponses(t *testing.T) {
 	require.NoError(t, err)
 	source := live.New()
 	monitor := webmonitor.New(repo, source, nil, nil, "")
-	server := httptest.NewServer(web.New("local", "", monitor, nil, nil, nil, nil, nil))
+	server := httptest.NewServer(web.New(monitor, nil, nil, nil, nil, nil))
 	defer server.Close()
 	client, err := operator.NewClientWithResponses(server.URL)
 	require.NoError(t, err)
