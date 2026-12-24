@@ -1,0 +1,328 @@
+package gitworktree
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+)
+
+// Git checkout markers, metadata files, and discovery flags.
+const (
+	dotGit                 = ".git"
+	headName               = "HEAD"
+	gitFilePrefix          = "gitdir: "
+	commonFile             = "commondir"
+	symrefPrefix           = "ref: "
+	invalidReftableHead    = ".invalid"
+	showTopLevel           = "--show-toplevel"
+	absolutePaths          = "--path-format=absolute"
+	gitDirectoryFlag       = "--absolute-git-dir"
+	gitCommonDirectoryFlag = "--git-common-dir"
+	gitIsBareFlag          = "--is-bare-repository"
+	gitTrue                = "true"
+	configCommand          = "config"
+	configGet              = "--get"
+	coreWorktree           = "core.worktree"
+)
+
+// MainCheckoutInfo identifies a repository and its canonical main checkout.
+type MainCheckoutInfo struct {
+	// RootPath is the canonical main checkout directory.
+	RootPath string
+	// GitCommonDir is the canonical shared Git metadata directory.
+	GitCommonDir string
+	// Name is the repository name derived from its main checkout directory.
+	Name string
+}
+
+// ResolveMainCheckout finds the canonical main checkout even when called from a linked worktree.
+func (s *Service) ResolveMainCheckout(ctx context.Context, path string) (MainCheckoutInfo, error) {
+	out, err := gitAt(ctx, localTimeout, path, revParse, gitIsBareFlag)
+	if err != nil {
+		if outsideGit(err) {
+			err = errors.Join(workspace.ErrNotGitProject, err)
+		}
+		return MainCheckoutInfo{}, err
+	}
+	if stripLineEnding(out) == gitTrue {
+		return MainCheckoutInfo{}, workspace.ErrBareRepositoryUnsupported
+	}
+	gitDir, common, err := checkoutGitDirs(ctx, path)
+	if err != nil {
+		return MainCheckoutInfo{}, err
+	}
+	root, err := s.mainRoot(ctx, path, gitDir, common)
+	if err != nil {
+		return MainCheckoutInfo{}, err
+	}
+	return MainCheckoutInfo{
+		RootPath:     root,
+		GitCommonDir: common,
+		Name:         filepath.Base(root),
+	}, nil
+}
+
+// mainRoot locates the worktree directory rather than the repository metadata directory.
+func (s *Service) mainRoot(ctx context.Context, path, gitDir, common string) (string, error) {
+	if gitDir == common {
+		out, err := gitAt(ctx, localTimeout, path, revParse, showTopLevel)
+		if err != nil {
+			return "", err
+		}
+		return physicalDirectory(stripLineEnding(out))
+	}
+	entries, err := s.ListLinkedWorktrees(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	if len(entries) == 0 {
+		return "", errors.New("no main checkout reported by Git")
+	}
+	if entries[0].Bare {
+		return "", workspace.ErrBareRepositoryUnsupported
+	}
+	root, err := physicalDirectory(entries[0].Path)
+	if err != nil || root != common {
+		return root, err
+	}
+	// Separate metadata can appear as Git's first worktree entry even though it is not a checkout.
+	out, err := gitAt(ctx, localTimeout, path, configCommand, configGet, coreWorktree)
+	if gitExit(err, 1) || err == nil && stripLineEnding(out) == "" {
+		return "", errors.New(
+			"cannot determine the main checkout of a separate-git-dir repository from a linked worktree",
+		)
+	}
+	if err != nil {
+		return "", err
+	}
+	root, err = physicalDirectory(resolveRelative(common, stripLineEnding(out)))
+	if err == nil && root == common {
+		return "", errors.New("configured main checkout points to the Git metadata directory")
+	}
+	return root, err
+}
+
+// checkoutGitDirs queries each Git directory separately because paths may contain newlines.
+func checkoutGitDirs(ctx context.Context, path string) (gitDir, common string, err error) {
+	out, err := gitAt(ctx, localTimeout, path, revParse, gitDirectoryFlag)
+	if err != nil {
+		return "", "", err
+	}
+	gitDir, err = physicalDirectory(stripLineEnding(out))
+	if err != nil {
+		return "", "", err
+	}
+	out, err = gitAt(ctx, localTimeout, path, revParse, absolutePaths, gitCommonDirectoryFlag)
+	if err != nil {
+		return "", "", err
+	}
+	common, err = physicalDirectory(stripLineEnding(out))
+	return gitDir, common, err
+}
+
+// InspectCheckout reads live checkout identity and HEAD, without invoking Git in the common case.
+func (*Service) InspectCheckout(
+	ctx context.Context,
+	physicalCWD string,
+	projectGitCommonDir mo.Option[string],
+) (workspace.CheckoutInfo, error) {
+	info, err := os.Stat(physicalCWD)
+	if errors.Is(err, os.ErrNotExist) {
+		return workspace.CheckoutInfo{
+			Root:          "",
+			GitCommonDir:  mo.None[string](),
+			Branch:        mo.None[string](),
+			HeadOID:       mo.None[string](),
+			IsLinked:      false,
+			Detached:      false,
+			Bare:          false,
+			MissingOnDisk: true,
+		}, nil
+	}
+	if err != nil {
+		return workspace.CheckoutInfo{}, err
+	}
+	if !info.IsDir() {
+		return workspace.CheckoutInfo{}, fmt.Errorf("checkout path %q is not a directory", physicalCWD)
+	}
+	dir, err := filepath.Abs(physicalCWD)
+	if err != nil {
+		return workspace.CheckoutInfo{}, err
+	}
+	for {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return workspace.CheckoutInfo{}, ctxErr
+		}
+		marker := filepath.Join(dir, dotGit)
+		entry, statErr := os.Lstat(marker)
+		if statErr == nil {
+			checkout, inspectErr := markedCheckout(ctx, dir, entry, projectGitCommonDir)
+			// An empty or unrelated .git directory is not a checkout if Git rejects discovery too.
+			if outsideGit(inspectErr) && !errors.Is(inspectErr, os.ErrPermission) {
+				return workspace.CheckoutInfo{}, nil
+			}
+			return checkout, inspectErr
+		}
+		if !errors.Is(statErr, os.ErrNotExist) {
+			return workspace.CheckoutInfo{}, statErr
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return workspace.CheckoutInfo{}, nil
+		}
+		dir = parent
+	}
+}
+
+// outsideGit recognizes failed repository discovery without masking invalid gitfile targets.
+func outsideGit(err error) bool {
+	const discoveryFailure = "fatal: not a git repository ("
+	return gitExit(err, gitFatalExit) && strings.Contains(err.Error(), discoveryFailure)
+}
+
+// markedCheckout recognizes the nearest marker and classifies only links into the specified repository.
+func markedCheckout(
+	ctx context.Context,
+	dir string,
+	entry os.FileInfo,
+	projectCommon mo.Option[string],
+) (workspace.CheckoutInfo, error) {
+	root, err := physicalDirectory(dir)
+	if err != nil {
+		return workspace.CheckoutInfo{}, err
+	}
+	gitDir, common, err := metadataFromMarker(root, entry)
+	if err != nil {
+		gitDir, common, err = checkoutGitDirs(ctx, root)
+		if err != nil {
+			return workspace.CheckoutInfo{}, err
+		}
+	}
+	branch, oid, detached, err := checkoutHEAD(ctx, root, gitDir)
+	if err != nil {
+		return workspace.CheckoutInfo{}, err
+	}
+	linked := gitDir != common && projectCommon.OrEmpty() == common
+	return workspace.CheckoutInfo{
+		Root:          root,
+		GitCommonDir:  mo.Some(common),
+		Branch:        branch,
+		HeadOID:       oid,
+		IsLinked:      linked,
+		Detached:      detached,
+		Bare:          false,
+		MissingOnDisk: false,
+	}, nil
+}
+
+// metadataFromMarker reads a standard directory or gitfile and its optional commondir pointer.
+func metadataFromMarker(root string, entry os.FileInfo) (gitDir, common string, err error) {
+	marker := filepath.Join(root, dotGit)
+	if entry.IsDir() {
+		return marker, marker, nil
+	}
+	if !entry.Mode().IsRegular() {
+		return "", "", errors.New("unrecognized Git metadata marker")
+	}
+	out, err := readMetadata(marker)
+	if err != nil {
+		return "", "", err
+	}
+	target, ok := strings.CutPrefix(out, gitFilePrefix)
+	if !ok || target == "" {
+		return "", "", errors.New("invalid gitfile pointer")
+	}
+	gitDir, err = physicalDirectory(resolveRelative(root, target))
+	if err != nil {
+		return "", "", err
+	}
+	relative, err := readMetadata(filepath.Join(gitDir, commonFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return gitDir, gitDir, nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	common, err = physicalDirectory(resolveRelative(gitDir, relative))
+	return gitDir, common, err
+}
+
+// checkoutHEAD reads ordinary loose HEAD pointers, deferring unusual reference storage to Git.
+func checkoutHEAD(ctx context.Context, root, gitDir string) (branch, oid mo.Option[string], detached bool, err error) {
+	head, readErr := readMetadata(filepath.Join(gitDir, headName))
+	if readErr == nil {
+		if name, ok := strings.CutPrefix(
+			head,
+			symrefPrefix+localRefPrefix,
+		); ok && name != "" &&
+			name != invalidReftableHead {
+			return mo.Some(name), mo.None[string](), false, nil
+		}
+		if isObjectID(head) {
+			return mo.None[string](), mo.Some(head), true, nil
+		}
+	}
+	const quiet, short = "--quiet", "--short"
+	out, err := gitAt(ctx, localTimeout, root, symbolicRef, quiet, short, headName)
+	if err == nil {
+		return mo.Some(stripLineEnding(out)), mo.None[string](), false, nil
+	}
+	if !gitExit(err, 1) {
+		return mo.None[string](), mo.None[string](), false, errors.Join(readErr, err)
+	}
+	commit, err := resolveCommitOID(ctx, root, headName)
+	if err != nil {
+		return mo.None[string](), mo.None[string](), false, err
+	}
+	return mo.None[string](), mo.Some(commit), true, nil
+}
+
+// readMetadata reads a Git-owned pointer and removes its line terminator.
+func readMetadata(path string) (string, error) {
+	//nolint:gosec // G304: reads Git marker and pointer files in the local checkout.
+	data, err := os.ReadFile(path)
+	return strings.TrimSuffix(stripLineEnding(string(data)), "\r"), err
+}
+
+// resolveRelative anchors a Git metadata pointer against its containing directory.
+func resolveRelative(dir, pointer string) string {
+	if filepath.IsAbs(pointer) {
+		return pointer
+	}
+	// Keep parent segments until symlinks have been resolved, as the kernel does.
+	return dir + string(filepath.Separator) + pointer
+}
+
+// physicalDirectory canonicalizes symlinks and requires an existing directory.
+func physicalDirectory(path string) (string, error) {
+	actual, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(actual)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("repository path %q is not a directory", actual)
+	}
+	return actual, nil
+}
+
+// isObjectID recognizes the full hexadecimal object IDs of both Git hash formats.
+func isObjectID(value string) bool {
+	const sha1Length, sha256Length = 40, 64
+	if len(value) != sha1Length && len(value) != sha256Length {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}

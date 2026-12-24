@@ -86,6 +86,26 @@ func TestListDirectories(t *testing.T) {
 	}
 }
 
+// TestFilterExistingDirectories retains live directories in first-seen order.
+func TestFilterExistingDirectories(t *testing.T) {
+	t.Parallel()
+	// Arrange directories, a regular file, and live and broken directory links.
+	first, second := t.TempDir(), t.TempDir()
+	file := filepath.Join(first, "file")
+	missing := filepath.Join(first, "missing")
+	link := filepath.Join(first, "link")
+	broken := filepath.Join(first, "broken")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	require.NoError(t, os.Symlink(second, link))
+	require.NoError(t, os.Symlink(missing, broken))
+
+	// Act on a recent-directory list with duplicates and stale entries.
+	got := New().FilterExistingDirectories(t.Context(), []string{missing, second, file, link, broken, first, second})
+
+	// Assert a stable order and that live links retain their supplied paths.
+	require.Equal(t, []string{second, link, first}, got)
+}
+
 // TestDirectoryHome verifies blank input and the no-home fallback.
 func TestDirectoryHome(t *testing.T) {
 	// Arrange an isolated home for this process.

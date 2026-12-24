@@ -45,6 +45,8 @@ type (
 	// Directories resolves host paths, treating Git as optional metadata.
 	Directories interface {
 		ListDirectories(context.Context, string, bool) (DirectoryListing, error)
+		// FilterExistingDirectories returns live directory paths in input order without duplicates.
+		FilterExistingDirectories(ctx context.Context, paths []string) []string
 		ResolveWorkingDirectory(string) (string, error)
 		ResolveGitCommonDir(context.Context, string) (mo.Option[string], error)
 	}

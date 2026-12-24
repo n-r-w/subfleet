@@ -1,6 +1,10 @@
 package workspace
 
-import "github.com/samber/mo"
+import (
+	"time"
+
+	"github.com/samber/mo"
+)
 
 // GitRef describes a local branch or remote-tracking ref and its observed tracking state.
 type GitRef struct {
@@ -14,6 +18,10 @@ type GitRef struct {
 	Upstream mo.Option[string]
 	// Behind counts commits present on the upstream but not on the local branch, when known.
 	Behind mo.Option[int]
+	// Ahead counts commits present on the local branch but not its upstream, when known.
+	Ahead mo.Option[int]
+	// CommittedAt records the tip commit's committer timestamp.
+	CommittedAt time.Time
 }
 
 // OccupancyKind classifies which checkout occupies a branch.
@@ -45,6 +53,8 @@ type BranchOccupancy struct {
 type WorktreeGitStatus struct {
 	// Branch is the checked-out branch, absent for detached HEAD.
 	Branch mo.Option[string]
+	// Detached reports whether HEAD points to an object rather than a branch.
+	Detached bool
 	// HeadOID is the observed HEAD object ID, when present.
 	HeadOID mo.Option[string]
 	// ModifiedCount counts changed tracked files.
@@ -55,7 +65,7 @@ type WorktreeGitStatus struct {
 	DirtySubmodules bool
 	// IgnoredPresent records the presence of ignored files.
 	IgnoredPresent bool
-	// UnpushedCount counts commits not present on the upstream, when known.
+	// UnpushedCount counts commits not present on the upstream or authoritative remote default, when known.
 	UnpushedCount mo.Option[int]
 	// DetachedUnreferencedCommits records detached work that would be left unreferenced.
 	DetachedUnreferencedCommits bool
@@ -63,6 +73,8 @@ type WorktreeGitStatus struct {
 	Locked bool
 	// Merged records whether the branch is merged into an authoritative distinct target.
 	Merged bool
+	// CanDeleteBranch reports whether the observed branch passes the optional deletion checks.
+	CanDeleteBranch bool
 }
 
 // CheckoutInfo records the identity and current HEAD of an existing checkout.
@@ -73,6 +85,8 @@ type CheckoutInfo struct {
 	GitCommonDir mo.Option[string]
 	// Branch is the observed local branch, absent for detached HEAD.
 	Branch mo.Option[string]
+	// HeadOID is the observed detached HEAD object ID, when available.
+	HeadOID mo.Option[string]
 	// IsLinked reports whether this is a linked worktree.
 	IsLinked bool
 	// Detached reports whether HEAD points to an object rather than a branch.
@@ -95,6 +109,8 @@ type BranchAvailability struct {
 type LinkedWorktreeEntry struct {
 	// Path is the checkout path reported by Git.
 	Path string
+	// HeadOID is the object ID reported by Git for this checkout, when available.
+	HeadOID mo.Option[string]
 	// Branch is the observed local branch, when present.
 	Branch mo.Option[string]
 	// Detached records whether the checkout has a detached HEAD.

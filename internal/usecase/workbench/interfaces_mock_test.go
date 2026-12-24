@@ -43,6 +43,20 @@ func (m *MockDirectories) EXPECT() *MockDirectoriesMockRecorder {
 	return m.recorder
 }
 
+// FilterExistingDirectories mocks base method.
+func (m *MockDirectories) FilterExistingDirectories(ctx context.Context, paths []string) []string {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FilterExistingDirectories", ctx, paths)
+	ret0, _ := ret[0].([]string)
+	return ret0
+}
+
+// FilterExistingDirectories indicates an expected call of FilterExistingDirectories.
+func (mr *MockDirectoriesMockRecorder) FilterExistingDirectories(ctx, paths any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FilterExistingDirectories", reflect.TypeOf((*MockDirectories)(nil).FilterExistingDirectories), ctx, paths)
+}
+
 // ListDirectories mocks base method.
 func (m *MockDirectories) ListDirectories(arg0 context.Context, arg1 string, arg2 bool) (DirectoryListing, error) {
 	m.ctrl.T.Helper()

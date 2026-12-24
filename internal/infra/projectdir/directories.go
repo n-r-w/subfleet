@@ -89,6 +89,25 @@ func (s *Service) ListDirectories(
 	}, nil
 }
 
+// FilterExistingDirectories returns live directory paths in input order without duplicates.
+func (*Service) FilterExistingDirectories(ctx context.Context, paths []string) []string {
+	live := make([]string, 0, len(paths))
+	seen := make(map[string]struct{}, len(paths))
+	for _, path := range paths {
+		if ctx.Err() != nil {
+			break
+		}
+		if _, ok := seen[path]; ok {
+			continue
+		}
+		seen[path] = struct{}{}
+		if info, err := os.Stat(path); err == nil && info.IsDir() {
+			live = append(live, path)
+		}
+	}
+	return live
+}
+
 // listingPath resolves parent-segment traversal physically while keeping ordinary paths lexical.
 func (s *Service) listingPath(target string) (string, error) {
 	// The host must follow links before evaluating parent segments, just as at launch.

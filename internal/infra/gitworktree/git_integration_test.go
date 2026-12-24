@@ -1,0 +1,222 @@
+//go:build integration
+
+package gitworktree
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+)
+
+// fixtureGit runs Git with isolated configuration and fixed commit identity.
+func fixtureGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(
+		slices.DeleteFunc(cmd.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") }),
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=Fixture",
+		"GIT_AUTHOR_EMAIL=fixture@example.invalid",
+		"GIT_COMMITTER_NAME=Fixture",
+		"GIT_COMMITTER_EMAIL=fixture@example.invalid",
+	)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v: %s", args, out)
+	return strings.TrimSuffix(string(out), "\n")
+}
+
+// repo creates an initialized main checkout with one committed file.
+func repo(t *testing.T, options ...string) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	fixtureGit(t, root, append([]string{"init", "-q", "-b", "main"}, options...)...)
+	put(t, root, "tracked", "original\n")
+	fixtureGit(t, root, "add", "tracked")
+	fixtureGit(t, root, "commit", "-qm", "initial")
+	return root
+}
+
+// put writes a fixture file without changing working directory.
+func put(t *testing.T, root, name, content string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(content), 0o600))
+}
+
+// TestCheckouts verifies canonical roots and live HEAD across real Git layouts.
+func TestCheckouts(t *testing.T) {
+	t.Parallel()
+	// Arrange one main checkout and a linked worktree with a child folder.
+	s := New(hostfile.New(), 0)
+	root := repo(t)
+	linked := filepath.Join(t.TempDir(), "linked")
+	fixtureGit(t, root, "worktree", "add", "-qb", "feature", linked)
+	linked, err := filepath.EvalSymlinks(linked)
+	require.NoError(t, err)
+	child := filepath.Join(linked, "child")
+	require.NoError(t, os.Mkdir(child, 0o700))
+	ctx := t.Context()
+	common := filepath.Join(root, ".git")
+
+	// Act from the linked child and the main checkout.
+	main, err := s.ResolveMainCheckout(ctx, child)
+	require.NoError(t, err)
+	info, err := s.InspectCheckout(ctx, child, mo.Some(common))
+	require.NoError(t, err)
+	local, err := s.InspectCheckout(ctx, root, mo.Some(common))
+	require.NoError(t, err)
+	// Assert the linked child resolves to its checkout, and registration to the main checkout.
+	require.Equal(t, MainCheckoutInfo{
+		RootPath:     root,
+		GitCommonDir: common,
+		Name:         filepath.Base(root),
+	}, main)
+	require.True(t, info.IsLinked)
+	require.Equal(t, linked, info.Root)
+	require.Equal(t, "feature", info.Branch.OrEmpty())
+	require.False(t, local.IsLinked)
+	require.Equal(t, "main", local.Branch.OrEmpty())
+
+	// Act after an external rename, then detach the same checkout.
+	fixtureGit(t, linked, "branch", "-m", "renamed")
+	info, err = s.InspectCheckout(ctx, child, mo.Some(common))
+	// Assert fresh branch state without rebuilding the adapter.
+	require.NoError(t, err)
+	require.Equal(t, "renamed", info.Branch.OrEmpty())
+	fixtureGit(t, linked, "checkout", "-q", "--detach")
+	info, err = s.InspectCheckout(ctx, child, mo.Some(common))
+	// Assert the detached object is reported without a branch.
+	require.NoError(t, err)
+	require.True(t, info.Detached)
+	require.True(t, info.Branch.IsNone())
+	require.Equal(t, fixtureGit(t, linked, "rev-parse", "HEAD"), info.HeadOID.OrEmpty())
+
+	// Act on a missing working directory.
+	missing, err := s.InspectCheckout(ctx, filepath.Join(child, "missing"), mo.Some(common))
+	// Assert the distinct missing-on-disk result.
+	require.NoError(t, err)
+	require.True(t, missing.MissingOnDisk)
+}
+
+// TestSpecialCheckoutLayouts verifies separate metadata, submodules, bare Git, and reftable.
+func TestSpecialCheckoutLayouts(t *testing.T) {
+	t.Parallel()
+	// Arrange a separate Git directory, its linked checkout, and a bare repository.
+	s := New(hostfile.New(), 0)
+	storage, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	metadata := filepath.Join(storage, "metadata")
+	root := repo(t, "--separate-git-dir", metadata)
+	linked := filepath.Join(storage, "linked")
+	fixtureGit(t, root, "worktree", "add", "-qb", "feature", linked)
+	bare := filepath.Join(storage, "bare.git")
+	fixtureGit(t, storage, "init", "--bare", "-q", bare)
+	ctx := t.Context()
+
+	// Act on both separate-git-dir checkouts and the bare repository.
+	main, err := s.ResolveMainCheckout(ctx, root)
+	require.NoError(t, err)
+	info, err := s.InspectCheckout(ctx, root, mo.Some(metadata))
+	require.NoError(t, err)
+	_, linkedErr := s.ResolveMainCheckout(ctx, linked)
+	_, bareErr := s.ResolveMainCheckout(ctx, bare)
+	// Assert metadata is never mistaken for a checkout root.
+	require.Equal(t, root, main.RootPath)
+	require.Equal(t, metadata, main.GitCommonDir)
+	require.Equal(t, root, info.Root)
+	require.False(t, info.IsLinked)
+	require.Error(t, linkedErr)
+	require.ErrorIs(t, bareErr, workspace.ErrBareRepositoryUnsupported)
+
+	// Act once Git has a main-checkout path in the repository configuration.
+	relative, err := filepath.Rel(metadata, root)
+	require.NoError(t, err)
+	fixtureGit(t, root, "config", "core.worktree", relative)
+	configured, err := s.ResolveMainCheckout(ctx, linked)
+	// Assert the relative configuration was interpreted against the metadata directory.
+	require.NoError(t, err)
+	require.Equal(t, root, configured.RootPath)
+
+	// Act when core.worktree instead points at the Git metadata itself.
+	fixtureGit(t, root, "config", "core.worktree", ".")
+	_, metadataErr := s.ResolveMainCheckout(ctx, linked)
+	// Assert a configured path still cannot promote the metadata directory into a project checkout.
+	require.Error(t, metadataErr)
+
+	// Arrange an initialized submodule with its own separate metadata.
+	parent, source := repo(t), repo(t)
+	fixtureGit(t, parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "sub")
+	// Act inside the submodule, giving the parent project's common directory.
+	sub, err := s.InspectCheckout(ctx, filepath.Join(parent, "sub"), mo.Some(filepath.Join(parent, ".git")))
+	// Assert that a submodule is a different repo, not a linked checkout of the parent.
+	require.NoError(t, err)
+	require.False(t, sub.IsLinked)
+	require.Equal(t, filepath.Join(parent, "sub"), sub.Root)
+	require.NotEqual(t, filepath.Join(parent, ".git"), sub.GitCommonDir.OrEmpty())
+
+	// Arrange then inspect a reftable repo whose on-disk HEAD is a compatibility stub.
+	reftable := repo(t, "--ref-format=reftable")
+	reftableInfo, err := s.InspectCheckout(ctx, reftable, mo.None[string]())
+	// Assert Git resolves the branch despite the stub.
+	require.NoError(t, err)
+	require.Equal(t, "main", reftableInfo.Branch.OrEmpty())
+}
+
+// TestWorktreeInventory verifies exact NUL-delimited paths, lock state and stale occupancy.
+func TestWorktreeInventory(t *testing.T) {
+	t.Parallel()
+	// Arrange linked, locked, detached and prunable checkouts.
+	root := repo(t)
+	base := t.TempDir()
+	special := filepath.Join(base, "lock \t\n checkout")
+	stale := filepath.Join(base, "stale")
+	detached := filepath.Join(base, "detached")
+	fixtureGit(t, root, "worktree", "add", "-qb", "locked", special)
+	fixtureGit(t, root, "worktree", "lock", "--reason", "multiple\nlines", special)
+	fixtureGit(t, root, "worktree", "add", "-qb", "stale", stale)
+	fixtureGit(t, root, "worktree", "add", "-q", "--detach", detached)
+	require.NoError(t, os.RemoveAll(stale))
+	s := New(hostfile.New(), 0)
+	ctx := t.Context()
+
+	// Act on worktree inventory and branch availability.
+	entries, err := s.ListLinkedWorktrees(ctx, root)
+	require.NoError(t, err)
+	available, err := s.BranchAvailability(ctx, filepath.Join(root, ".git"), "stale")
+	require.NoError(t, err)
+	absent, err := s.BranchAvailability(ctx, filepath.Join(root, ".git"), "absent")
+	require.NoError(t, err)
+	// Assert exact paths and the stale branch's occupied state.
+	require.Len(t, entries, 4)
+	require.Equal(t, root, entries[0].Path)
+	require.True(t, entries[0].IsMain)
+	for _, entry := range entries[1:] {
+		switch filepath.Base(entry.Path) {
+		case filepath.Base(special):
+			require.True(t, entry.Locked)
+		case "stale":
+			require.True(t, entry.Prunable)
+		case "detached":
+			require.True(t, entry.Detached)
+			require.True(t, entry.HeadOID.IsSome())
+		default:
+			t.Fatalf("unexpected checkout %q", entry.Path)
+		}
+	}
+	require.Equal(t, workspace.BranchAvailability{
+		Exists:   true,
+		Occupied: true,
+	}, available)
+	require.Empty(t, absent)
+}
