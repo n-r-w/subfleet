@@ -10,6 +10,7 @@
     {"id":"fast-retries","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  agy_acp_override:\n    type: acp","to":"  agy_acp_override:\n    startup_retry_max_attempts: 2\n    startup_retry_initial_delay_seconds: 0.05\n    startup_retry_multiplier: 1\n    startup_retry_timeout_seconds: 5\n    type: acp"}},
     {"id":"daemon","kind":"action","handler":"Start","request":{}},
     {"id":"fleet","kind":"action","handler":"OpenHistory","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    // Act by fetching launch options and creating the managed ACP chat.
     {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
     {"id":"options-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.options.response}}","expected":{"status":200},"mode":"partial"}},
     {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"create","configuration":"coding","cwd":"{{steps.workdir.response.cwd}}","physical_cwd":"{{steps.workdir.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
@@ -60,6 +61,7 @@
     // Act by reopening the released conversation without restarting the daemon.
     {"id":"open","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/open","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"open"},"headers":{"Content-Type":"application/json"}}},
     {"id":"open-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.open.response}}","expected":{"status":202},"mode":"partial"}},
+    // Assert cold session/resume retries with a rotated bridge proof and reaches ready.
     {"id":"reopened","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready","epoch":"{{steps.open.response.body.epoch}}","controls":{"paused":true,"queue":[{"id":3}]}}}}}},
     {"id":"resume-retried","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.workdir.response.cwd}}"}},
     {"id":"resume-retried-state","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resume-retried.response}}","expected":{"gone":false,"meta":["headless_caps_ok","bridge-bound:session/new","bridge-bound:session/new","image-digests:[{\"media_type\":\"image/png\",\"sha256_digest\":\"2e39f08959218012438d1b58a05b73fe326f02823732d5201cb330225869bfe0\"},{\"media_type\":\"image/jpeg\",\"sha256_digest\":\"d267998c3594ce7f02341a5a8ef2b2705627f2552960e332d73747022406a30b\"}]","headless_caps_ok","bridge-bound:session/resume","bridge-bound:session/resume"]},"mode":"partial"}},

@@ -73,6 +73,7 @@
     // Assert the active writer, not the idle foreign peer, is alive before Stop.
     {"id":"writer-live","kind":"verify","handler":"ObserveQueueWriter","request":{}},
     {"id":"check-writer-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.writer-live.response}}","expected":{"gone":false,"pid":{"$not_empty":true}}}},
+    // Act by reviewing scope and stopping the active Pi turn.
     {"id":"stop-scope","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","task":"{{steps.create.response.body.task_id}}"}},
     {"id":"stop-scope-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-scope.response}}","expected":{"status":200,"body":{"available":true}},"mode":"partial"}},
     {"id":"stop","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/stops","body":{"operation_id":"stop","task_id":"{{steps.create.response.body.task_id}}","scope_token":"{{steps.stop-scope.response.body.scope_token}}"},"headers":{"Content-Type":"application/json"}}},
@@ -81,6 +82,7 @@
     // Assert the same writer has exited before reopening.
     {"id":"writer-exited","kind":"verify","handler":"ObserveQueueWriter","request":{}},
     {"id":"check-writer-exited","kind":"verify","handler":"Verify","request":{"actual":"{{steps.writer-exited.response}}","expected":{"gone":true,"pid":"{{steps.writer-live.response.pid}}"}}},
+    // Act by reopening the released Pi chat and assert it reaches ready on a new epoch.
     {"id":"open","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/open","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"open"},"headers":{"Content-Type":"application/json"}}},
     {"id":"open-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.open.response}}","expected":{"status":202},"mode":"partial"}},
     {"id":"reopened","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready","epoch":"{{steps.open.response.body.epoch}}"}}}}}
