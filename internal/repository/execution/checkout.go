@@ -94,7 +94,7 @@ func readCheckoutMembers(ctx context.Context, tx *sql.Tx, path, id string) ([]ch
  WHERE o.worktree_id=?1 OR o.physical_cwd=?2 OR instr(o.physical_cwd,?3)=1
  UNION ALL
  SELECT ?7,s.id,s.orchestrator_id,s.local_session_id,0,0,s.status,coalesce(a.phase,''),
-  s.runtime_json IS NOT NULL OR EXISTS(SELECT 1 FROM stop_members m
+  s.status=?9 OR s.runtime_json IS NOT NULL OR EXISTS(SELECT 1 FROM stop_members m
     WHERE m.id=s.id AND m.attempt=s.attempt_id AND m.retained=1)
  FROM sessions s LEFT JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id
  WHERE s.physical_cwd=?2 OR instr(s.physical_cwd,?3)=1
@@ -109,7 +109,7 @@ func readCheckoutMembers(ctx context.Context, tx *sql.Tx, path, id string) ([]ch
 	sep := string(filepath.Separator)
 	prefix := strings.TrimRight(path, sep) + sep
 	rows, err := tx.QueryContext(ctx, query, id, path, prefix, branch.Stop, branch.Stopping,
-		checkoutRoot, checkoutSession, checkoutReservation)
+		checkoutRoot, checkoutSession, checkoutReservation, execution.Idle)
 	if err != nil {
 		return nil, err
 	}
@@ -137,8 +137,13 @@ func inspectCheckoutRoot(ctx context.Context, tx *sql.Tx, member checkoutMember,
 	}
 	if record.State.HasWork() {
 		work.RunningChats++
-	} else if !member.archived && record.State.Status == chat.Ready {
-		work.IdleTaskIDs = append(work.IdleTaskIDs, member.id)
+	} else if !member.archived {
+		switch record.State.Status {
+		case chat.Ready:
+			work.IdleTaskIDs = append(work.IdleTaskIDs, member.id)
+		case chat.Failed:
+			work.FailedTaskIDs = append(work.FailedTaskIDs, member.id)
+		}
 	}
 	return nil
 }
@@ -179,7 +184,7 @@ func (*Service) AdmitCheckoutDrain(ctx context.Context, tx *sql.Tx, path, id str
 		return wsuc.CheckoutDrain{}, idleErr
 	}
 	drain := wsuc.CheckoutDrain{
-		TaskIDs:  work.IdleTaskIDs,
+		TaskIDs:  append(work.IdleTaskIDs, work.FailedTaskIDs...),
 		Sessions: nil,
 	}
 	for _, member := range members {

@@ -50,6 +50,8 @@ type Service struct {
 	closing bool
 	// wg owns provisions and detached removals through their storage settlement.
 	wg sync.WaitGroup
+	// stopping asks shared fetches to cancel independently of their callers.
+	stopping chan struct{}
 	// closed is closed once startup-bound workspace operations have drained.
 	closed chan struct{}
 }
@@ -90,6 +92,7 @@ func New(
 		operations: make(map[string]*provision),
 		closing:    false,
 		wg:         sync.WaitGroup{},
+		stopping:   make(chan struct{}),
 		closed:     make(chan struct{}),
 	}
 }
@@ -102,6 +105,7 @@ func (s *Service) BeginShutdown() {
 		return
 	}
 	s.closing = true
+	close(s.stopping)
 	for _, op := range s.operations {
 		if op.cancel != nil {
 			op.cancel()

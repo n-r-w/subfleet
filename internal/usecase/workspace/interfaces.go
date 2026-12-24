@@ -46,7 +46,6 @@ type Repository interface {
 type DirResolver interface {
 	ResolveWorkingDirectory(string) (string, error)
 	ResolveGitCommonDir(context.Context, string) (mo.Option[string], error)
-	FilterExistingDirectories(context.Context, []string) []string
 }
 
 // CatalogConfig supplies the active default prefix for new branches.
@@ -125,6 +124,10 @@ type RemovalAdmission struct {
 type TaskCheckout struct {
 	// PhysicalCWD is the original working directory.
 	PhysicalCWD string
+	// WorktreeID identifies the bound worktree, if one is still registered.
+	WorktreeID mo.Option[string]
+	// ProjectKey identifies the bound worktree's project.
+	ProjectKey string
 	// Removed is the durable removal marker, independent of path reuse.
 	Removed bool
 }

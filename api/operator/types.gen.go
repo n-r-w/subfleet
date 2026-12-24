@@ -9,6 +9,7 @@ import (
 
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
+	mo "github.com/samber/mo"
 )
 
 // Defines values for HistoryEventKind.
@@ -2046,7 +2047,7 @@ type WebProjectRestoreRequest struct {
 
 // WebProjectSetupScript defines model for WebProjectSetupScript.
 type WebProjectSetupScript struct {
-	SetupScript string `json:"setup_script"`
+	SetupScript mo.Option[string] `json:"setup_script"`
 }
 
 // WebProjectSummary defines model for WebProjectSummary.

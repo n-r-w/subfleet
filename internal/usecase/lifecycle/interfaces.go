@@ -98,8 +98,6 @@ type ProjectSummary struct {
 var (
 	ErrUnknownTask    = errors.New("unknown task")
 	ErrUnknownProject = errors.New("unknown project")
-	// ErrProjectMembershipChanged means new roots appeared during project drain.
-	ErrProjectMembershipChanged = errors.New("project membership changed during deletion")
 )
 
 // Store owns the short writer phases and authoritative project summaries.

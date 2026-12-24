@@ -24,7 +24,6 @@ const (
 	ignoredMatching      = "--ignored=matching"
 	ignoreNoSubmodules   = "--ignore-submodules=none"
 	listFiles            = "ls-files"
-	cachedFiles          = "--cached"
 	statusHeadPrefix     = "# branch.head "
 	statusOIDPrefix      = "# branch.oid "
 	statusUpstreamPrefix = "# branch.upstream "
@@ -50,15 +49,16 @@ func (s *Service) InspectWorktreeStatus(
 	if root != params.WorktreePath || s.files.IsDenied(root) {
 		return workspace.WorktreeGitStatus{}, workspace.ErrWorktreeStatusRestricted
 	}
-	if indexErr := s.checkStatusIndex(ctx, root); indexErr != nil {
-		return workspace.WorktreeGitStatus{}, indexErr
+	hidden, err := s.inspectStatusIndex(ctx, root)
+	if err != nil {
+		return workspace.WorktreeGitStatus{}, err
 	}
 	out, err := gitAt(ctx, localTimeout, root, statusCommand, porcelainV2, zeroTerminated, statusBranch,
 		untrackedAll, ignoredMatching, ignoreNoSubmodules, endOptions)
 	if err != nil {
 		return workspace.WorktreeGitStatus{}, err
 	}
-	status, hasUpstream, err := s.parseStatus(root, out)
+	status, hasUpstream, err := s.parseStatus(root, out, hidden)
 	if err != nil {
 		return workspace.WorktreeGitStatus{}, err
 	}
@@ -76,20 +76,6 @@ func (s *Service) InspectWorktreeStatus(
 	return status, nil
 }
 
-// checkStatusIndex prevents Git clean filters from reading denied tracked files during status.
-func (s *Service) checkStatusIndex(ctx context.Context, root string) error {
-	out, err := gitAt(ctx, localTimeout, root, listFiles, zeroTerminated, cachedFiles, endOptions)
-	if err != nil {
-		return err
-	}
-	for path := range strings.SplitSeq(out, "\x00") {
-		if path != "" && s.statusPathDenied(root, path) {
-			return workspace.ErrWorktreeStatusRestricted
-		}
-	}
-	return nil
-}
-
 // statusPathDenied validates the Git-relative name before applying the shared lexical path policy.
 func (s *Service) statusPathDenied(root, path string) bool {
 	path = strings.TrimSuffix(path, "/")
@@ -97,7 +83,7 @@ func (s *Service) statusPathDenied(root, path string) bool {
 }
 
 // parseStatus collects checkout metadata and status counters from one NUL-delimited stream.
-func (s *Service) parseStatus(root, raw string) (workspace.WorktreeGitStatus, bool, error) {
+func (s *Service) parseStatus(root, raw string, hidden map[string]struct{}) (workspace.WorktreeGitStatus, bool, error) {
 	var status workspace.WorktreeGitStatus
 	var hasUpstream bool
 	for raw != "" {
@@ -116,7 +102,7 @@ func (s *Service) parseStatus(root, raw string) (workspace.WorktreeGitStatus, bo
 		case strings.HasPrefix(record, "# "):
 			// Additional porcelain headers are forward-compatible.
 		default:
-			if err := s.addStatusRecord(root, record, &raw, &status); err != nil {
+			if err := s.addStatusRecord(root, record, &raw, &status, hidden); err != nil {
 				return workspace.WorktreeGitStatus{}, false, err
 			}
 		}
@@ -124,11 +110,14 @@ func (s *Service) parseStatus(root, raw string) (workspace.WorktreeGitStatus, bo
 	if !status.Detached && status.Branch.IsNone() {
 		return workspace.WorktreeGitStatus{}, false, errors.New("missing HEAD in Git status")
 	}
+	status.ModifiedCount += len(hidden)
 	return status, hasUpstream, nil
 }
 
 // addStatusRecord accounts for each file once and rejects protected names, including rename sources.
-func (s *Service) addStatusRecord(root, record string, remaining *string, status *workspace.WorktreeGitStatus) error {
+func (s *Service) addStatusRecord(
+	root, record string, remaining *string, status *workspace.WorktreeGitStatus, hidden map[string]struct{},
+) error {
 	kind, path, ok := strings.Cut(record, " ")
 	if !ok {
 		return errors.New("malformed Git status record")
@@ -167,6 +156,7 @@ func (s *Service) addStatusRecord(root, record string, remaining *string, status
 		}
 		*remaining = rest
 	}
+	delete(hidden, fields[count-1])
 	applyTrackedStatus(status, kind, fields[1], fields[2])
 	return nil
 }

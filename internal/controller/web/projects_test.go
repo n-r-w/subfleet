@@ -63,8 +63,17 @@ func TestProjectRoutes(t *testing.T) {
 	mock.EXPECT().ListProjects(ctx).Return([]ProjectSummary{p}, nil)
 	mock.EXPECT().InspectPath(ctx, p.Project.RootPath).Return(p, nil)
 	mock.EXPECT().AddProject(ctx, p.Project.RootPath).Return(p.Project, nil)
-	mock.EXPECT().GetProject(ctx, p.Project.Key).Return(p, nil)
+	mock.EXPECT().
+		AddProject(ctx, p.Project.RootPath).
+		Return(workspace.Project{}, &ProjectAlreadyExistsError{Project: p.Project})
+	mock.EXPECT().GetProject(ctx, p.Project.Key).Return(p, nil).Times(4)
 	mock.EXPECT().UpdateSetupScript(ctx, p.Project.Key, "printf hello").Return(p.Project, nil)
+	cleared := p.Project
+	cleared.SetupScript = mo.None[string]()
+	mock.EXPECT().UpdateSetupScript(ctx, p.Project.Key, "").Return(cleared, nil)
+	clearSummary := p
+	clearSummary.Project = cleared
+	mock.EXPECT().GetProject(ctx, p.Project.Key).Return(clearSummary, nil)
 
 	// Act and assert each route forwards its input and exposes only its contractual fields.
 	list := workspaceHTTP(t, svc, http.MethodGet, projects, "")
@@ -84,12 +93,26 @@ func TestProjectRoutes(t *testing.T) {
 	added := workspaceHTTP(t, svc, http.MethodPost, projects, body)
 	require.Equal(t, 201, added.Code)
 	require.Contains(t, added.Body.String(), `"key":"p_demo"`)
+	require.Contains(t, added.Body.String(), `"ready_worktrees_count":2`)
+	duplicate := workspaceHTTP(t, svc, http.MethodPost, projects, body)
+	require.Equal(t, http.StatusConflict, duplicate.Code)
+	require.Contains(t, duplicate.Body.String(), `"active_chats_count":1`)
 	detail := workspaceHTTP(t, svc, http.MethodGet, projects+"/p_demo", "")
 	require.Equal(t, 200, detail.Code)
 	require.Contains(t, detail.Body.String(), `"setup_script":"printf hello"`)
 	updated := workspaceHTTP(t, svc, http.MethodPut, projects+"/p_demo/setup-script", `{"setup_script":"printf hello"}`)
 	require.Equal(t, 200, updated.Code)
 	require.Contains(t, updated.Body.String(), `"setup_script":"printf hello"`)
+	require.Contains(t, updated.Body.String(), `"archived_chats_count":3`)
+
+	// Act and assert only an explicit empty string is a valid clear request.
+	const settings = projects + "/p_demo/setup-script"
+	for _, body := range []string{`{}`, `{"setup_script":null}`} {
+		require.Equal(t, http.StatusBadRequest, workspaceHTTP(t, svc, http.MethodPut, settings, body).Code)
+	}
+	clearedResponse := workspaceHTTP(t, svc, http.MethodPut, settings, `{"setup_script":""}`)
+	require.Equal(t, http.StatusOK, clearedResponse.Code)
+	require.NotContains(t, clearedResponse.Body.String(), `"setup_script"`)
 }
 
 // TestGitRefsRoutes maps cached refs, selected remote and occupied checkouts on the real HTTP wire.
@@ -165,7 +188,7 @@ func TestWorkspaceErrorDetails(t *testing.T) {
 		code    string
 		field   string
 	}{
-		{&ProjectAlreadyExistsError{Project: p}, 409, "project_already_exists", "existing_project"},
+		{&ProjectAlreadyExistsError{Project: p}, 409, "project_already_exists", ""},
 		{
 			workspace.ProjectHasManagedWorktreesError{ManagedWorktreesCount: 2},
 			409,

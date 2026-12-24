@@ -43,6 +43,8 @@ func TestRefQueriesClassifyRegisteredOccupancy(t *testing.T) {
 		GitCommonDir: p.GitCommonDir.OrEmpty(),
 		Name:         p.Name,
 	}, nil).Times(3)
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+		Return(checkoutFixture(p, p.RootPath, false, false), nil).Times(2)
 	m.git.EXPECT().ListRefs(ctx, p.RootPath).Return(refs, nil).Times(4)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{w}, nil).Times(4)
 
@@ -80,6 +82,8 @@ func TestRefQueriesPropagatePortFailures(t *testing.T) {
 	m.dirs.EXPECT().ResolveWorkingDirectory("/denied").Return("", cause).Times(2)
 	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(2)
 	m.git.EXPECT().ListRefs(ctx, p.RootPath).Return(RawGitRefs{}, cause)
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+		Return(checkoutFixture(p, p.RootPath, false, false), nil)
 	m.git.EXPECT().ListRefs(ctx, p.RootPath).Return(branchChoices(), nil)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return(nil, cause)
 

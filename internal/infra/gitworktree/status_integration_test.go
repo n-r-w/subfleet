@@ -68,6 +68,53 @@ func TestWorktreeStatus(t *testing.T) {
 	require.ErrorIs(t, err, workspace.ErrWorktreeStatusRestricted)
 }
 
+// TestHiddenTrackedStatus distinguishes sparse absence from local edits hidden by index flags.
+func TestHiddenTrackedStatus(t *testing.T) {
+	t.Parallel()
+	// Arrange a sparse checkout with one excluded file and two flagged files still on disk.
+	root := repo(t)
+	require.NoError(t, os.Mkdir(filepath.Join(root, "excluded"), 0o700))
+	put(t, root, "excluded/sparse", "sparse\n")
+	put(t, root, "assumed", "assumed\n")
+	fixtureGit(t, root, "add", "--", "excluded", "assumed")
+	fixtureGit(t, root, "commit", "-qm", "status fixtures")
+	path := filepath.Join(t.TempDir(), "linked")
+	fixtureGit(t, root, "worktree", "add", "-qb", "topic", path)
+	path, err := filepath.EvalSymlinks(path)
+	require.NoError(t, err)
+	fixtureGit(t, path, "sparse-checkout", "set", "--cone")
+	fixtureGit(t, path, "update-index", "--skip-worktree", "tracked")
+	fixtureGit(t, path, "update-index", "--assume-unchanged", "assumed")
+	require.NoFileExists(t, filepath.Join(path, "excluded", "sparse"))
+	s := New(hostfile.New(), 0)
+	params := wsuc.StatusParams{
+		RepoRoot:     root,
+		WorktreePath: path,
+		BaseRef:      mo.None[string](),
+	}
+
+	// Act on an untouched sparse checkout, then assert absence alone is clean.
+	status, err := s.InspectWorktreeStatus(t.Context(), params)
+	require.NoError(t, err)
+	require.Zero(t, status.ModifiedCount)
+
+	// Act after editing the files whose index flags hide their changes.
+	put(t, path, "tracked", "local skip-worktree edit\n")
+	put(t, path, "assumed", "local assume-unchanged edit\n")
+	status, err = s.InspectWorktreeStatus(t.Context(), params)
+	// Assert both existing tracked edits require discard consent.
+	require.NoError(t, err)
+	require.Equal(t, 2, status.ModifiedCount)
+
+	// Act on a skipped deletion inside the sparse rules, unlike the excluded sparse entry.
+	put(t, path, "assumed", "assumed\n")
+	require.NoError(t, os.Remove(filepath.Join(path, "tracked")))
+	status, err = s.InspectWorktreeStatus(t.Context(), params)
+	// Assert one expected file is missing while the excluded file still does not count.
+	require.NoError(t, err)
+	require.Equal(t, 1, status.ModifiedCount)
+}
+
 // TestSubmoduleAndDetachedStatus distinguishes a clean submodule pointer change from submodule dirt.
 func TestSubmoduleAndDetachedStatus(t *testing.T) {
 	t.Parallel()

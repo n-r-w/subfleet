@@ -53,7 +53,7 @@ func (index CheckoutIndex) Associate(p Project, cwd string, id mo.Option[string]
 			Linked: false,
 		}
 	}
-	if tree, ok := index.ready[root]; ok && tree.ProjectKey == p.Key {
+	if tree, ok := index.ready[root]; ok && tree.ProjectKey == p.Key && observed.MatchesLinked(root, p.GitCommonDir) {
 		return Association{
 			Tree:   mo.Some(tree),
 			Main:   false,

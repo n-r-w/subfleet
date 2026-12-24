@@ -25,7 +25,7 @@ func TestParseStatus(t *testing.T) {
 	}
 	for _, raw := range invalid {
 		// Act on omitted headers or malformed changes.
-		_, _, err := s.parseStatus(root, raw)
+		_, _, err := s.parseStatus(root, raw, nil)
 		// Assert parsing cannot be used to approve removal.
 		require.Error(t, err)
 	}
@@ -34,14 +34,14 @@ func TestParseStatus(t *testing.T) {
 	}
 	for _, raw := range protected {
 		// Act on denied paths from each relevant record class.
-		_, _, err := s.parseStatus(root, head+raw)
+		_, _, err := s.parseStatus(root, head+raw, nil)
 		// Assert the result is specifically restricted.
 		require.ErrorIs(t, err, workspace.ErrWorktreeStatusRestricted)
 	}
 
 	// Act on ordinary rename and unmerged records with spaces and ignored content.
 	raw := head + rename + "old name\x00u UU N... a b c d a b c conflict\x00! ignored/\x00"
-	status, _, err := s.parseStatus(root, raw)
+	status, _, err := s.parseStatus(root, raw, nil)
 	// Assert the rename's source is not counted again, and the conflict counts as tracked dirt.
 	require.NoError(t, err)
 	require.Equal(t, 2, status.ModifiedCount)

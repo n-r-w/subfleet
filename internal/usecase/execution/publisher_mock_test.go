@@ -58,6 +58,18 @@ func (mr *MockLivePublisherMockRecorder) ExecutionCommitted(id any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExecutionCommitted", reflect.TypeOf((*MockLivePublisher)(nil).ExecutionCommitted), id)
 }
 
+// NotifyWorkspaceChanged mocks base method.
+func (m *MockLivePublisher) NotifyWorkspaceChanged() {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "NotifyWorkspaceChanged")
+}
+
+// NotifyWorkspaceChanged indicates an expected call of NotifyWorkspaceChanged.
+func (mr *MockLivePublisherMockRecorder) NotifyWorkspaceChanged() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NotifyWorkspaceChanged", reflect.TypeOf((*MockLivePublisher)(nil).NotifyWorkspaceChanged))
+}
+
 // PublishFault mocks base method.
 func (m *MockLivePublisher) PublishFault(view delegation.View) {
 	m.ctrl.T.Helper()

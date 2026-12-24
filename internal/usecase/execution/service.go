@@ -21,6 +21,7 @@ type Service struct {
 	repo            SessionRepository
 	views           ViewReader
 	dirs            ProjectDirResolver
+	checkouts       CheckoutInspector
 	catalog         CatalogPolicy
 	drivers         map[driver.Kind]Driver
 	inFlight        map[*pendingStart]struct{} // Selected launches not yet handed to resident actors.
@@ -45,6 +46,11 @@ var (
 	_ daemon.SessionLifecycle     = (*Service)(nil)
 )
 
+// ConfigureCheckoutInspector supplies the live Git observations needed for bound execution.
+func (s *Service) ConfigureCheckoutInspector(checkouts CheckoutInspector) {
+	s.checkouts = checkouts
+}
+
 // New constructs the service for owner-scoped delegation.
 func New(
 	repo SessionRepository,
@@ -61,6 +67,7 @@ func New(
 		repo:            repo,
 		views:           views,
 		dirs:            dirs,
+		checkouts:       nil,
 		catalog:         catalog,
 		drivers:         drivers,
 		inFlight:        make(map[*pendingStart]struct{}),

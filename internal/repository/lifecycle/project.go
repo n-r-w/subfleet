@@ -58,7 +58,7 @@ func revalidateProjectDeletion(ctx context.Context, tx *sql.Tx, admitted uc.Admi
 	}
 	for _, r := range current {
 		if !slices.Contains(admitted.IDs, r.id) {
-			return uc.ErrProjectMembershipChanged
+			return workspace.ErrProjectMembershipChanged
 		}
 	}
 	return nil

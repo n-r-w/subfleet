@@ -43,20 +43,6 @@ func (m *MockDirResolver) EXPECT() *MockDirResolverMockRecorder {
 	return m.recorder
 }
 
-// FilterExistingDirectories mocks base method.
-func (m *MockDirResolver) FilterExistingDirectories(arg0 context.Context, arg1 []string) []string {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FilterExistingDirectories", arg0, arg1)
-	ret0, _ := ret[0].([]string)
-	return ret0
-}
-
-// FilterExistingDirectories indicates an expected call of FilterExistingDirectories.
-func (mr *MockDirResolverMockRecorder) FilterExistingDirectories(arg0, arg1 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FilterExistingDirectories", reflect.TypeOf((*MockDirResolver)(nil).FilterExistingDirectories), arg0, arg1)
-}
-
 // ResolveGitCommonDir mocks base method.
 func (m *MockDirResolver) ResolveGitCommonDir(arg0 context.Context, arg1 string) (mo.Option[string], error) {
 	m.ctrl.T.Helper()

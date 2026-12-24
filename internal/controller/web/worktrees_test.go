@@ -92,6 +92,10 @@ func TestWorktreeRoutes(t *testing.T) {
 	}
 	mock.EXPECT().DiscoverExternalWorktrees(ctx, "p_demo").Return([]workspace.LinkedWorktreeEntry{candidate}, nil)
 	mock.EXPECT().ImportExternalWorktree(ctx, "p_demo", candidate.Path).Return(w.Worktree, nil)
+	mock.EXPECT().ListProjectWorktrees(ctx, "p_demo", false).Return(ProjectWorktrees{
+		Main:      WorktreeView{},
+		Worktrees: []WorktreeView{w},
+	}, nil)
 	mock.EXPECT().ForgetExternalWorktree(ctx, "p_demo", w.ID).Return(nil)
 	mock.EXPECT().RemoveManagedWorktree(ctx, RemoveRequest{
 		ProjectKey:              "p_demo",
@@ -119,7 +123,7 @@ func TestWorktreeRoutes(t *testing.T) {
 			[]string{`"chat_count":3`, `"running_count":1`, `"ignored_present":true`, `"unpushed_count":0`},
 		},
 		{http.MethodGet, base + "/discover", "", 200, []string{`"path":"/external"`, `"branch":"fix"`}},
-		{http.MethodPost, base + "/import", `{"path":"/external"}`, 201, []string{`"id":"wt_demo"`}},
+		{http.MethodPost, base + "/import", `{"path":"/external"}`, 201, []string{`"id":"wt_demo"`, `"chat_count":3`}},
 		{http.MethodPost, base + "/wt_demo/forget", "", 200, []string{`"forgotten":true`}},
 		{
 			http.MethodDelete,

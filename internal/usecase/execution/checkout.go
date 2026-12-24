@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 
 	"github.com/samber/mo"
 
@@ -13,6 +14,15 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
+
+// checkPhysicalCheckout rejects a missing path or one resolving to a different directory.
+func (s *Service) checkPhysicalCheckout(path string) error {
+	physical, err := s.dirs.ResolveWorkingDirectory(path)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && physical != path {
+		return workspace.ErrWorktreeRemoved
+	}
+	return err
+}
 
 // ReleaseCheckout closes only the supplied, writer-admitted checkout members without stopping a live turn.
 func (s *Service) ReleaseCheckout(ctx context.Context, drain wsuc.CheckoutDrain) error {
@@ -50,8 +60,13 @@ func (s *Service) releaseCheckoutChat(ctx context.Context, id string) error {
 			forceClose: true,
 			idleReply:  reply,
 		}):
-			if err := <-reply; err != nil {
-				return err
+			// The retiring actor may never receive the buffered request.
+			select {
+			case err := <-reply:
+				if err != nil {
+					return err
+				}
+			case <-a.done:
 			}
 		case <-a.done:
 		}

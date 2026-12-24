@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -70,8 +71,13 @@ func gitAt(ctx context.Context, timeout time.Duration, dir string, args ...strin
 	return runGit(ctx, timeout, scope, args)
 }
 
-// runGit executes Git without inherited repository overrides and retains complete stderr on errors.
+// runGit executes Git without supplying input on stdin.
 func runGit(ctx context.Context, timeout time.Duration, scope, args []string) (string, error) {
+	return runGitInput(ctx, timeout, scope, args, nil)
+}
+
+// runGitInput strips inherited repository overrides and retains complete stderr on errors.
+func runGitInput(ctx context.Context, timeout time.Duration, scope, args []string, input io.Reader) (string, error) {
 	const noPager, configFlag, noMonitor = "--no-pager", "-c", "core.fsmonitor=false"
 	const noLocks, localeC, noPrompt = "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0"
 	const gitFailure = "git %s: %w\n%s"
@@ -81,6 +87,7 @@ func runGit(ctx context.Context, timeout time.Duration, scope, args []string) (s
 	//nolint:gosec // G204: fixed executable and subcommands with operation-specific argument boundaries.
 	cmd := exec.CommandContext(ctx, gitBinary, append(options, args...)...)
 	cmd.Env = sanitizedEnv(cmd.Environ(), []string{noLocks, localeC, noPrompt})
+	cmd.Stdin = input
 	killProcessGroupOnCancel(cmd)
 	var diagnostic bytes.Buffer
 	cmd.Stderr = &diagnostic

@@ -14,6 +14,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // actor owns transitions and the handle; pending and cancelLoad use the manager lock.
@@ -257,29 +258,8 @@ func (a *actor) canSubmit(kind commandKind) error {
 // submit snapshots the next worker operation without giving it ownership of actor state.
 func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd command) {
 	a.startReply = cmd.reply
-	if cmd.kind == sendCommand {
-		next := a.view.Admit()
-		if err := a.manager.repo.AdmitAttempt(
-			ctx,
-			next,
-			a.view.NextPrompt(a.saved.PromptNumber),
-			cmd.call.ID,
-		); err != nil {
-			if _, rejected := errors.AsType[delegation.RejectionError](err); rejected ||
-				errors.Is(err, mcp.ErrStaleCall) || errors.Is(err, branch.ErrFenced) {
-				a.replyStart(err)
-				return
-			}
-			const admission execution.EventKind = "admission"
-			a.writeFailed(ctx, a.update(admission), err)
-			return
-		}
-		a.view.State = next
-		a.view.CandidateDelivered = false
-		a.manager.live.ExecutionCommitted(a.view.ID)
-		if cmd.call.ID.IsSome() {
-			a.manager.managedNotify(cmd.call.Owner)
-		}
+	if cmd.kind == sendCommand && !a.admitFollowUp(ctx, cmd) {
+		return
 	}
 	var handleCtx context.Context
 	resuming := a.handle == nil && cmd.kind != startCommand
@@ -310,6 +290,38 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 	jobs <- func() workerResult {
 		return submitWork(handleCtx, submitCtx, handle, adapter, saved, cmd, attemptID, workflows, events)
 	}
+}
+
+// admitFollowUp rejects unavailable checkouts before admitting a delegated send, without faulting on reversible guards.
+func (a *actor) admitFollowUp(ctx context.Context, cmd command) bool {
+	if path := a.saved.Request.PhysicalCWD; path != "" {
+		if err := a.manager.checkPhysicalCheckout(path); err != nil {
+			a.replyStart(err)
+			if errors.Is(err, workspace.ErrWorktreeRemoved) {
+				a.detach()
+			}
+			return false
+		}
+	}
+	next := a.view.Admit()
+	if err := a.manager.repo.AdmitAttempt(ctx, next, a.view.NextPrompt(a.saved.PromptNumber), cmd.call.ID); err != nil {
+		if _, rejected := errors.AsType[delegation.RejectionError](err); rejected ||
+			errors.Is(err, mcp.ErrStaleCall) || errors.Is(err, branch.ErrFenced) ||
+			errors.Is(err, workspace.ErrWorktreeBusy) || errors.Is(err, workspace.ErrWorktreeRemoved) {
+			a.replyStart(err)
+			return false
+		}
+		const admission execution.EventKind = "admission"
+		a.writeFailed(ctx, a.update(admission), err)
+		return false
+	}
+	a.view.State = next
+	a.view.CandidateDelivered = false
+	a.manager.live.ExecutionCommitted(a.view.ID)
+	if cmd.call.ID.IsSome() {
+		a.manager.managedNotify(cmd.call.Owner)
+	}
+	return true
 }
 
 // finishSubmit attaches only a current worker handle and disposes of a detached one before reuse.

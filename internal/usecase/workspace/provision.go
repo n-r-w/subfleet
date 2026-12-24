@@ -142,6 +142,9 @@ func (s *Service) prepareProvision(ctx context.Context, r ProvisionRequest) (pro
 		!workspace.DisjointDirectories(s.options.StorageRoot, p.GitCommonDir.OrEmpty()) {
 		return provisionPlan{}, workspace.ErrWorktreeOutsideStorageRoot
 	}
+	if verifyErr := s.verifyProjectMain(ctx, p); verifyErr != nil {
+		return provisionPlan{}, verifyErr
+	}
 	refs, err := s.projectRefs(ctx, p)
 	if err != nil {
 		return provisionPlan{}, err
@@ -334,18 +337,15 @@ func (s *Service) executeProvision(
 	op *provision,
 	plan *provisionPlan,
 ) (mo.Option[workspace.Worktree], SetupScriptResult, error) {
-	var output SetupScriptResult
-	if remote, ok := plan.Remote.Get(); ok {
-		if err := s.fetchRemote(ctx, plan.Project.RootPath, remote); err != nil {
-			fetchOutput, writeErr := s.saveOperationOutput(op.request.OperationID, err.Error())
-			return mo.None[workspace.Worktree](), fetchOutput, errors.Join(err, writeErr)
-		}
+	output, err := s.fetchForProvision(ctx, op, plan)
+	if err != nil {
+		return mo.None[workspace.Worktree](), output, err
 	}
 	s.setPhase(op, workspace.ProvisionPhaseCreating)
 	if plan.Add.Mode != AddLocalBranch {
-		oid, err := s.git.ResolveCommitOID(ctx, plan.Project.RootPath, plan.Add.BaseRef)
-		if err != nil {
-			return mo.None[workspace.Worktree](), output, err
+		oid, resolveErr := s.git.ResolveCommitOID(ctx, plan.Project.RootPath, plan.Add.BaseRef)
+		if resolveErr != nil {
+			return mo.None[workspace.Worktree](), output, resolveErr
 		}
 		if intentErr := s.repo.UpdateCreatingBranchIntent(
 			ctx,
@@ -360,13 +360,16 @@ func (s *Service) executeProvision(
 			plan.Add.BaseRef = oid
 		}
 	}
-	if err := s.git.AddWorktree(ctx, plan.Add); err != nil {
-		return mo.None[workspace.Worktree](), output, err
+	if addErr := s.git.AddWorktree(ctx, plan.Add); addErr != nil {
+		return mo.None[workspace.Worktree](), output, addErr
+	}
+	if verifyErr := s.verifyLinkedCheckout(ctx, plan.Project, plan.Worktree.Path); verifyErr != nil {
+		return mo.None[workspace.Worktree](), output, verifyErr
 	}
 	if script, ok := plan.Project.SetupScript.Get(); ok && op.request.RunSetupScript.OrElse(true) {
 		s.setPhase(op, workspace.ProvisionPhaseSetup)
-		var err error
-		output, err = s.git.RunSetupScript(ctx, SetupScriptParams{
+		var scriptErr error
+		output, scriptErr = s.git.RunSetupScript(ctx, SetupScriptParams{
 			Script:       script,
 			RootPath:     plan.Project.RootPath,
 			WorktreePath: plan.Worktree.Path,
@@ -374,13 +377,43 @@ func (s *Service) executeProvision(
 			ProjectName:  plan.Project.Name,
 			OutputPath:   s.operationPath(op.request.OperationID),
 		})
-		if err != nil {
-			return mo.None[workspace.Worktree](), output, err
+		if scriptErr != nil {
+			return mo.None[workspace.Worktree](), output, scriptErr
+		}
+		if verifyErr := s.verifyLinkedCheckout(ctx, plan.Project, plan.Worktree.Path); verifyErr != nil {
+			return mo.None[workspace.Worktree](), output, verifyErr
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return mo.None[workspace.Worktree](), output, err
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return mo.None[workspace.Worktree](), output, ctxErr
 	}
 	ready, err := s.repo.MarkWorktreeReady(ctx, plan.Worktree.ID, plan.Add.Branch)
 	return mo.TupleToOption(ready, err == nil), output, err
+}
+
+// fetchForProvision validates the main checkout and separates compact failure polling from full Git output.
+func (s *Service) fetchForProvision(
+	ctx context.Context,
+	op *provision,
+	plan *provisionPlan,
+) (SetupScriptResult, error) {
+	if err := s.verifyProjectMain(ctx, plan.Project); err != nil {
+		return SetupScriptResult{}, err
+	}
+	remote, requested := plan.Remote.Get()
+	if !requested {
+		return SetupScriptResult{}, nil
+	}
+	fetchErr := s.fetchRemote(ctx, plan.Project.RootPath, remote)
+	if fetchErr == nil {
+		return SetupScriptResult{}, s.verifyProjectMain(ctx, plan.Project)
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return SetupScriptResult{}, ctxErr
+	}
+	output, writeErr := s.saveOperationOutput(op.request.OperationID, fetchErr.Error())
+	if writeErr != nil {
+		return output, errors.Join(fetchErr, writeErr)
+	}
+	return output, workspace.ErrGitFetchFailed
 }

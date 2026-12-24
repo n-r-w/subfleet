@@ -49,7 +49,10 @@ func TestUpsertManagedProject(t *testing.T) {
 		NowMs:        10,
 	}
 	upsert := func() error {
-		return db.Transact(ctx, func(tx *sql.Tx) error { return workspacetx.UpsertManagedProjectTx(ctx, tx, params) })
+		return db.Transact(ctx, func(tx *sql.Tx) error {
+			_, err := workspacetx.UpsertManagedProjectTx(ctx, tx, params)
+			return err
+		})
 	}
 	// Act by upserting the launch.
 	require.NoError(t, upsert())
@@ -246,7 +249,7 @@ func TestRegistryHelpersPropagateTransactionFailure(t *testing.T) {
 	require.ErrorIs(t, rollback, sql.ErrTxDone)
 
 	// Act through the registry operations after the transaction ends.
-	upsertErr := workspacetx.UpsertManagedProjectTx(ctx, closed, workspacetx.UpsertProjectParams{})
+	_, upsertErr := workspacetx.UpsertManagedProjectTx(ctx, closed, workspacetx.UpsertProjectParams{})
 	_, loadErr := workspacetx.ValidateReadyWorktreeTx(ctx, closed, "p", "worktree")
 	_, deleteErr := workspacetx.DeleteProjectRegistryTx(ctx, closed, "p")
 

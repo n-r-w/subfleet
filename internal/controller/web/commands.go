@@ -71,7 +71,8 @@ func commandError(err error) (message webapi.WebCommandError, code int) {
 		Current:  nil,
 	}
 	if errors.Is(err, branch.ErrFenced) || errors.Is(err, workspace.ErrWorktreeRemoved) ||
-		errors.Is(err, workspace.ErrProjectDeleting) || errors.Is(err, workspace.ErrWorktreeBusy) {
+		errors.Is(err, workspace.ErrProjectDeleting) || errors.Is(err, workspace.ErrWorktreeBusy) ||
+		errors.Is(err, workspace.ErrWorktreeNotFound) {
 		return detail, http.StatusConflict
 	}
 	if errors.Is(err, chat.ErrArchived) {
@@ -103,6 +104,7 @@ func commandConflict[T any, P commandConflictJSON[T]](err error, detail webapi.W
 	var result T
 	switch {
 	case errors.Is(err, workspace.ErrWorktreeRemoved),
+		errors.Is(err, workspace.ErrWorktreeNotFound),
 		errors.Is(err, workspace.ErrProjectDeleting),
 		errors.Is(err, workspace.ErrWorktreeBusy):
 		problem, _ := workspaceProblem(err)

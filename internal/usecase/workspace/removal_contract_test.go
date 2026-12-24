@@ -142,6 +142,8 @@ func TestPostCommitBranchPolicyDoesNotCASWhenUnavailable(t *testing.T) {
 		DeleteBranchName:        "topic",
 		ExpectedBranchOID:       "validated",
 	}
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+		Return(checkoutFixture(p, p.RootPath, false, false), nil).Times(2)
 	lookupErr := errors.New("fixture Git inventory not readable")
 	m.git.EXPECT().BranchAvailability(ctx, p.GitCommonDir.OrEmpty(), r.DeleteBranchName).
 		Return(workspace.BranchAvailability{}, lookupErr)

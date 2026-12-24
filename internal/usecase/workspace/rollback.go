@@ -50,6 +50,9 @@ func (s *Service) SweepInterruptedWorktrees(ctx context.Context) error {
 
 // rollbackWorktree reconciles observed Git state rather than relying on a subprocess exit status.
 func (s *Service) rollbackWorktree(ctx context.Context, p workspace.Project, w workspace.Worktree) error {
+	if err := s.verifyProjectMain(ctx, p); err != nil {
+		return s.recordCleanupFailure(ctx, w, err)
+	}
 	entries, err := s.git.ListLinkedWorktrees(ctx, p.RootPath)
 	if err != nil {
 		return s.recordCleanupFailure(ctx, w, err)

@@ -82,7 +82,6 @@ func TestInspectAndAddProject(t *testing.T) {
 	}, nil).Times(2)
 	m.repo.EXPECT().GetProject(ctx, p.Key).Return(workspace.Project{}, workspace.ErrProjectNotFound)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return(nil, nil)
-	m.dirs.EXPECT().FilterExistingDirectories(ctx, nil).Return(nil)
 	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
 
 	// Act on read-only inspection; no write or notification is expected.
@@ -169,7 +168,10 @@ func TestRefFetchPreservesCachedChoices(t *testing.T) {
 	}
 	m.git.EXPECT().ListRefs(ctx, p.RootPath).Return(refs, nil)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return(nil, nil)
-	m.git.EXPECT().FetchRemote(ctx, p.RootPath, "origin").Return(cause)
+	m.git.EXPECT().
+		InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+		Return(checkoutFixture(p, p.RootPath, false, false), nil)
+	m.git.EXPECT().FetchRemote(gomock.Any(), p.RootPath, "origin").Return(cause)
 
 	// Act by refreshing the default remote.
 	cached, err := m.svc.FetchProjectGitRefs(ctx, p.Key, mo.None[string]())
@@ -189,23 +191,73 @@ func TestFetchCoalescesSameRemote(t *testing.T) {
 		// Arrange one blocked Git fetch.
 		ctx := t.Context()
 		m := mockWorkspace(t)
-		started, unblock := make(chan struct{}), make(chan struct{})
-		m.git.EXPECT().FetchRemote(ctx, "/repo", "origin").DoAndReturn(func(context.Context, string, string) error {
-			close(started)
-			<-unblock
-			return nil
-		})
+		started, unblock := make(chan struct{}), make(chan struct{}, 1)
+		defer close(unblock)
+		m.git.EXPECT().
+			FetchRemote(gomock.Any(), "/repo", "origin").
+			DoAndReturn(func(fetchCtx context.Context, _, _ string) error {
+				close(started)
+				select {
+				case <-unblock:
+					return nil
+				case <-fetchCtx.Done():
+					return fetchCtx.Err()
+				}
+			})
 		results := make(chan error, 2)
 
-		// Act with overlapping requests for the same key.
-		go func() { results <- m.svc.fetchRemote(ctx, "/repo", "origin") }()
+		// Act with overlapping requests, then cancel the caller that started Git.
+		leader, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() { results <- m.svc.fetchRemote(leader, "/repo", "origin") }()
 		<-started
 		go func() { results <- m.svc.fetchRemote(ctx, "/repo", "origin") }()
 		synctest.Wait()
-		close(unblock)
-		// Assert both callers get the shared result; the mock allows exactly one fetch.
+		cancel()
+		synctest.Wait()
+
+		// Assert only the canceled waiter has returned before the single fetch completes.
+		require.Len(t, results, 1)
+		require.ErrorIs(t, <-results, context.Canceled)
+		unblock <- struct{}{}
 		require.NoError(t, <-results)
-		require.NoError(t, <-results)
+	})
+}
+
+// TestSharedFetchFollowerCancellation lets a follower stop waiting without interrupting the shared Git process.
+func TestSharedFetchFollowerCancellation(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange an active shared fetch that exits only when the daemon shuts down.
+		ctx := t.Context()
+		m := mockWorkspace(t)
+		started := make(chan struct{})
+		m.git.EXPECT().FetchRemote(gomock.Any(), "/repo", "origin").
+			DoAndReturn(func(fetchCtx context.Context, _, _ string) error {
+				close(started)
+				<-fetchCtx.Done()
+				return fetchCtx.Err()
+			})
+		leader, follower := make(chan error, 1), make(chan error, 1)
+		followerCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer m.svc.BeginShutdown()
+		go func() { leader <- m.svc.fetchRemote(ctx, "/repo", "origin") }()
+		<-started
+		go func() { follower <- m.svc.fetchRemote(followerCtx, "/repo", "origin") }()
+		synctest.Wait()
+
+		// Act by canceling the follower, then assert the leader remains pending.
+		cancel()
+		synctest.Wait()
+		require.Empty(t, leader)
+		require.Len(t, follower, 1)
+		require.ErrorIs(t, <-follower, context.Canceled)
+
+		// Act by shutting down the daemon, then assert it cancels the shared Git command.
+		require.NoError(t, m.svc.Close(ctx))
+		require.ErrorIs(t, <-leader, context.Canceled)
+		require.ErrorIs(t, m.svc.fetchRemote(ctx, "/repo", "origin"), workspace.ErrDaemonShuttingDown)
 	})
 }
 

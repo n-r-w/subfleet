@@ -112,18 +112,12 @@ func TestReadModelsPropagateObservationFailures(t *testing.T) {
 			m.repo.EXPECT().ListAllReadyWorktrees(ctx).Return(nil, nil)
 			m.repo.EXPECT().ListProjectChats(ctx, "").Return(nil, cause)
 		}, read: func(s *Service) error { _, err := s.ListProjects(ctx); return err }},
-		{name: "checkout detail", arrange: func(m workspaceMocks) {
-			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
-			m.git.EXPECT().
-				InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
-				Return(checkoutFixture(p, p.RootPath, false, false), nil)
-			m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{w}, nil)
-			m.git.EXPECT().InspectCheckout(ctx, w.Path, p.GitCommonDir).Return(workspace.CheckoutInfo{}, cause)
-		}, read: func(s *Service) error { _, err := s.ListProjectWorktrees(ctx, p.Key, false); return err }},
 		{name: "project snapshot", arrange: func(m workspaceMocks) {
 			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
 			m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{w}, nil)
-			m.dirs.EXPECT().FilterExistingDirectories(ctx, []string{w.Path}).Return([]string{w.Path})
+			m.git.EXPECT().
+				InspectCheckout(ctx, w.Path, p.GitCommonDir).
+				Return(checkoutFixture(p, w.Path, true, false), nil)
 			m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, cause)
 		}, read: func(s *Service) error { _, err := s.GetProject(ctx, p.Key); return err }},
 		{name: "path lookup", arrange: func(m workspaceMocks) {

@@ -133,6 +133,9 @@ func (*Service) AddWorktree(ctx context.Context, params wsuc.AddWorktreeParams) 
 	args := []string{worktreeCommand, worktreeAdd}
 	switch params.Mode {
 	case wsuc.AddNewBranch:
+		if err := clearTrackingIfBranchAbsent(ctx, params.RepoRoot, params.Branch); err != nil {
+			return err
+		}
 		args = append(args, noTrack, newBranch, params.Branch, endOptions, params.TargetPath, params.BaseRef)
 	case wsuc.AddRemoteBranch:
 		if !strings.HasPrefix(params.BaseRef, remoteRefPrefix) {
@@ -186,5 +189,37 @@ func (*Service) DeleteBranchCAS(ctx context.Context, repoRoot, branch, expectedO
 		localRefPrefix+branch,
 		expectedOID,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if cleanupErr := clearTrackingIfBranchAbsent(ctx, repoRoot, branch); cleanupErr != nil {
+		return errors.Join(workspace.ErrBranchTrackingCleanup, cleanupErr)
+	}
+	return nil
+}
+
+// clearTrackingIfBranchAbsent removes only upstream keys, leaving all other branch settings intact.
+func clearTrackingIfBranchAbsent(ctx context.Context, root, branch string) error {
+	exists, err := localBranchExists(ctx, []string{gitChangeDirectory, root}, branch)
+	if err != nil || exists {
+		return err
+	}
+	const local, unsetAll = "--local", "--unset-all"
+	const noMatchingKey = 5
+	for _, suffix := range [...]string{".remote", ".merge"} {
+		key := "branch." + branch + suffix
+		if _, unsetErr := gitAt(ctx, mutationTimeout, root, configCommand, local, unsetAll, key); unsetErr != nil &&
+			!gitExit(unsetErr, noMatchingKey) {
+			return unsetErr
+		}
+		// Included or global config is not ours to change. Refuse to inherit it.
+		_, readErr := gitAt(ctx, localTimeout, root, configCommand, configGet, key)
+		if readErr == nil {
+			return fmt.Errorf("%w: branch tracking key %q is still configured", workspace.ErrInvalidRequest, key)
+		}
+		if !gitExit(readErr, 1) {
+			return readErr
+		}
+	}
+	return nil
 }

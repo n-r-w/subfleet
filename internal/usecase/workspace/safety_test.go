@@ -141,15 +141,21 @@ func TestWorktreeRemovedForTask(t *testing.T) {
 	m := mockWorkspace(t)
 	m.repo.EXPECT().TaskCheckout(ctx, "removed").Return(TaskCheckout{
 		PhysicalCWD: "/removed",
+		WorktreeID:  mo.None[string](),
+		ProjectKey:  "",
 		Removed:     true,
 	}, nil)
 	m.repo.EXPECT().TaskCheckout(ctx, "missing").Return(TaskCheckout{
 		PhysicalCWD: "/missing",
+		WorktreeID:  mo.None[string](),
+		ProjectKey:  "",
 		Removed:     false,
 	}, nil)
 	m.dirs.EXPECT().ResolveWorkingDirectory("/missing").Return("", fs.ErrNotExist)
 	m.repo.EXPECT().TaskCheckout(ctx, "inaccessible").Return(TaskCheckout{
 		PhysicalCWD: "/denied",
+		WorktreeID:  mo.None[string](),
+		ProjectKey:  "",
 		Removed:     false,
 	}, nil)
 	m.dirs.EXPECT().ResolveWorkingDirectory("/denied").Return("", fs.ErrPermission)
@@ -190,6 +196,9 @@ func TestProvisionIntentMustCommitBeforeGit(t *testing.T) {
 	}
 	var op provision
 	writerErr := errors.New("writer unavailable")
+	m.git.EXPECT().
+		InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+		Return(checkoutFixture(p, p.RootPath, false, false), nil)
 	m.git.EXPECT().ResolveCommitOID(ctx, p.RootPath, "refs/heads/main").Return("oid", nil)
 	m.repo.EXPECT().UpdateCreatingBranchIntent(ctx, w.ID, "topic", "oid").Return(writerErr)
 

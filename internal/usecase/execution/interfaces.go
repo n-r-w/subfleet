@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // StopRepository keeps membership, exclusions and pending launches in the admission writer.
@@ -27,7 +28,7 @@ type StopRepository interface {
 
 //go:generate go tool mockgen -destination=repository_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution SessionRepository,ViewReader,StopRepository,ManagedRepository,ChatSignals
 
-//go:generate go tool mockgen -destination=selection_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution CatalogPolicy,ProjectDirResolver,Driver
+//go:generate go tool mockgen -destination=selection_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution CatalogPolicy,ProjectDirResolver,Driver,CheckoutInspector
 
 //go:generate go tool mockgen -destination=handle_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution AgentHandle,AttachableHandle
 
@@ -68,6 +69,7 @@ type ManagedProof struct {
 // LivePublisher receives observations after execution decisions and journal writes.
 type LivePublisher interface {
 	ExecutionCommitted(id string)
+	NotifyWorkspaceChanged()
 	PublishFault(view delegation.View)
 	SetAttachHint(id string, hint execution.AttachHint)
 }
@@ -76,6 +78,11 @@ type LivePublisher interface {
 type ProjectDirResolver interface {
 	ResolveWorkingDirectory(path string) (string, error)
 	ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error)
+}
+
+// CheckoutInspector provides the live checkout identity for comparison with a managed task's binding.
+type CheckoutInspector interface {
+	InspectCheckout(context.Context, string, mo.Option[string]) (workspace.CheckoutInfo, error)
 }
 
 // ViewReader resolves delegated sessions and reviewed operations for command decisions.

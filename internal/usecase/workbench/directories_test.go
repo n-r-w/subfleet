@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
 
 // TestDirectoryErrors identifies correctable inputs without reclassifying infrastructure failures.
@@ -38,4 +40,45 @@ func TestDirectoryErrors(t *testing.T) {
 	// Assert this is not a validation error.
 	require.ErrorIs(t, err, failure)
 	require.NotErrorAs(t, err, &rejection)
+}
+
+// TestDirectoryProjectBadges uses one enclosing Git lookup for ordinary directories.
+func TestDirectoryProjectBadges(t *testing.T) {
+	t.Parallel()
+	// Arrange a repository containing an ordinary child, a nested repo and an alias to a plain project.
+	ctrl := gomock.NewController(t)
+	dirs := NewMockDirectories(ctrl)
+	workspaces := NewMockWorkspaces(ctrl)
+	svc := New(nil, dirs, nil, nil, nil, workspaces)
+	listing := DirectoryListing{
+		Path:       "/repo",
+		HomePath:   "",
+		ParentPath: mo.Some("/"),
+		IsRoot:     false,
+		Entries: []DirectoryEntry{
+			{Name: "child", Path: "/repo/child", IsGit: false},
+			{Name: "nested", Path: "/repo/nested", IsGit: true},
+			{Name: "alias", Path: "/repo/alias", IsGit: false},
+		},
+	}
+	dirs.EXPECT().ListDirectories(t.Context(), "/repo", false).Return(listing, nil)
+	workspaces.EXPECT().ExplicitProjectKeys(t.Context()).Return(map[string]struct{}{
+		projectid.Key("/repo/.git", ""): {}, projectid.Key("", "/plain"): {},
+	}, nil)
+	dirs.EXPECT().ResolveWorkingDirectory("/repo").Return("/repo", nil).MaxTimes(1)
+	dirs.EXPECT().ResolveGitCommonDir(t.Context(), "/repo").Return(mo.Some("/repo/.git"), nil).Times(1)
+	dirs.EXPECT().ResolveWorkingDirectory("/repo/child").Return("/repo/child", nil)
+	dirs.EXPECT().ResolveWorkingDirectory("/repo/nested").Return("/repo/nested", nil)
+	dirs.EXPECT().ResolveGitCommonDir(t.Context(), "/repo/nested").Return(mo.Some("/repo/nested/.git"), nil)
+	dirs.EXPECT().ResolveWorkingDirectory("/repo/alias").Return("/plain", nil)
+
+	// Act on a browse request with project checks enabled.
+	result, err := svc.ListDirectories(t.Context(), "/repo", false, true)
+
+	// Assert inherited identity, distinct nested identity and direct canonical path matching.
+	require.NoError(t, err)
+	require.Len(t, result.Entries, 3)
+	require.True(t, result.Entries[0].AlreadyAdded)
+	require.False(t, result.Entries[1].AlreadyAdded)
+	require.True(t, result.Entries[2].AlreadyAdded)
 }

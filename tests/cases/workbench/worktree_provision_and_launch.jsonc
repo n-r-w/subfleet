@@ -4,6 +4,7 @@
     // Arrange local Git history with an ahead bare remote and an unregistered folder.
     {"id":"parent","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"projects","alias":"alias-parent"}},
     {"id":"repo","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"projects/demo","alias":"alias-repo"}},
+    {"id":"ordinary-child","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"projects/demo/subdir","alias":"alias-subdir"}},
     {"id":"remote","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"remote.git","alias":"alias-remote"}},
     {"id":"env","kind":"prepare","handler":"WriteReloadFile","request":{"path":"projects/demo/.env","content":"fixture secret\n"}},
     {"id":"ignore","kind":"prepare","handler":"WriteReloadFile","request":{"path":"projects/demo/.gitignore","content":"*\n!.gitignore\n"}},
@@ -46,10 +47,32 @@
     {"id":"check-duplicate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.duplicate.response}}","mode":"partial","expected":{"status":409,"body":{"code":"project_already_exists","existing_project":{"key":"{{steps.add.response.body.key}}"}}}}},
     {"id":"directories","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.parent.response.cwd}}"],"check_projects":["true"]}}},
     {"id":"check-directories","kind":"verify","handler":"Verify","request":{"actual":"{{steps.directories.response}}","mode":"partial","expected":{"status":200,"body":{"entries":[{"path":"{{steps.repo.response.cwd}}","already_added":true}]}}}},
+    // Assert a child without a Git marker inherits its enclosing checkout's registration badge.
+    {"id":"subdirs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.repo.response.cwd}}"],"check_projects":["true"]}}},
+    {"id":"check-subdirs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.subdirs.response}}","mode":"partial","expected":{"status":200,"body":{"entries":[{"path":"{{steps.ordinary-child.response.cwd}}","is_git":false,"already_added":true}]}}}},
     {"id":"save-setup","kind":"action","handler":"HTTP","request":{"method":"PUT","path":"/api/v1/web/projects/{project}/setup-script","project":"{{steps.add.response.body.key}}","body":{"setup_script":"cp \"$SUBFLEET_ROOT_PATH/.env\" \"$SUBFLEET_WORKTREE_PATH/.env\"\ncp \"$SUBFLEET_ROOT_PATH/before-ack\" \"$SUBFLEET_WORKTREE_PATH/before-ack\"\nprintf \"%s\\n\" \"$SUBFLEET_BRANCH\" \"$SUBFLEET_PROJECT_NAME\" > \"$SUBFLEET_WORKTREE_PATH/setup-marker\"\n"},"headers":{"Content-Type":"application/json"}}},
     {"id":"check-save-setup","kind":"verify","handler":"Verify","request":{"actual":"{{steps.save-setup.response}}","mode":"partial","expected":{"status":200,"body":{"setup_script":"cp \"$SUBFLEET_ROOT_PATH/.env\" \"$SUBFLEET_WORKTREE_PATH/.env\"\ncp \"$SUBFLEET_ROOT_PATH/before-ack\" \"$SUBFLEET_WORKTREE_PATH/before-ack\"\nprintf \"%s\\n\" \"$SUBFLEET_BRANCH\" \"$SUBFLEET_PROJECT_NAME\" > \"$SUBFLEET_WORKTREE_PATH/setup-marker\"\n"}}}},
     {"id":"setup-a","kind":"action","handler":"ReadHistory","request":{"name":"tab-a","event":"workspace_changed","count":1}},
     {"id":"setup-b","kind":"action","handler":"ReadHistory","request":{"name":"tab-b","event":"workspace_changed","count":1}},
+
+    // Arrange a branch that is present remotely but no longer cached locally.
+    {"id":"uncache-feature","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["update-ref","-d","refs/remotes/origin/feature"],"allow_failure":false}},
+    // Act by listing the registered project refs and explicitly fetching origin.
+    {"id":"registered-refs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/git-refs","project":"{{steps.add.response.body.key}}"}},
+    {"id":"check-registered-refs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.registered-refs.response}}","mode":"partial","expected":{"status":200,"body":{"remote_branches":[{"ref":"refs/remotes/origin/master"}],"default_ref":"refs/remotes/origin/master"}}}},
+    {"id":"registered-fetch","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects/{project}/git-fetch","project":"{{steps.add.response.body.key}}","body":{"remote":"origin"},"headers":{"Content-Type":"application/json"}}},
+    // Assert the fetch returned and persisted the renewed remote branch.
+    {"id":"check-registered-fetch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.registered-fetch.response}}","mode":"partial","expected":{"status":200,"body":{"remote_branches":[{"ref":"refs/remotes/origin/feature"},{"ref":"refs/remotes/origin/master"}]}}}},
+    {"id":"fetched-ref","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["show-ref","--verify","--quiet","refs/remotes/origin/feature"],"allow_failure":false}},
+
+    // Act with invalid setup bodies and a malformed branch name. Assert all are rejected without changing setup or reserving a checkout.
+    {"id":"setup-absent","kind":"action","handler":"HTTP","request":{"method":"PUT","path":"/api/v1/web/projects/{project}/setup-script","project":"{{steps.add.response.body.key}}","body":{},"headers":{"Content-Type":"application/json"}}},
+    {"id":"check-setup-absent","kind":"verify","handler":"Verify","request":{"actual":"{{steps.setup-absent.response}}","mode":"partial","expected":{"status":400,"body":{"code":"invalid_request"}}}},
+    {"id":"setup-null","kind":"action","handler":"HTTP","request":{"method":"PUT","path":"/api/v1/web/projects/{project}/setup-script","project":"{{steps.add.response.body.key}}","body":{"setup_script":null},"headers":{"Content-Type":"application/json"}}},
+    {"id":"check-setup-null","kind":"verify","handler":"Verify","request":{"actual":"{{steps.setup-null.response}}","mode":"partial","expected":{"status":400,"body":{"code":"invalid_request"}}}},
+    {"id":"invalid-branch","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/worktrees","body":{"project_key":"{{steps.add.response.body.key}}","base_ref":"refs/heads/master","operation_id":"invalid-branch","branch_name":"bad..branch"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"check-invalid-branch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-branch.response}}","mode":"partial","expected":{"status":400,"body":{"code":"invalid_request"}}}},
+    {"id":"check-invalid-branch-registry","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM worktrees","expected":{"values":["0"]}}},
 
     // Act with offline fetch and asynchronous cached-remote creation. Assert ahead commit, no upstream and setup environment.
     {"id":"offline-origin","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["remote","set-url","origin","{{steps.parent.response.cwd}}"],"allow_failure":false}},
@@ -152,6 +175,29 @@
     {"id":"rolled-back-branch","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["show-ref","--verify","--quiet","refs/heads/wt/failure"],"allow_failure":true}},
     {"id":"check-rolled-back-branch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rolled-back-branch.response}}","mode":"partial","expected":{"succeeded":false}}},
     {"id":"rolled-back-row","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM worktrees WHERE status='creating'","expected":{"values":["0"]}}},
+
+    // Arrange a setup script that cannot finish without being canceled.
+    {"id":"save-blocking-setup","kind":"action","handler":"HTTP","request":{"method":"PUT","path":"/api/v1/web/projects/{project}/setup-script","project":"{{steps.add.response.body.key}}","body":{"setup_script":"mkfifo checkout-gate; read release < checkout-gate"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"blocking-setup-a","kind":"action","handler":"ReadHistory","request":{"name":"tab-a","event":"workspace_changed","count":1}},
+    // Act by starting provisioning and canceling through the public operation route.
+    {"id":"cancel-start","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/worktrees","body":{"project_key":"{{steps.add.response.body.key}}","base_ref":"refs/heads/master","operation_id":"cancel","branch_name":"wt/cancel"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"cancel-operation","kind":"action","handler":"HTTP","request":{"method":"DELETE","path":"/api/v1/web/worktree-operations/cancel"}},
+    {"id":"check-cancel-response","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cancel-operation.response}}","mode":"partial","expected":{"status":200,"body":{"operation_id":"cancel"}}}},
+    {"id":"canceled-a","kind":"action","handler":"ReadHistory","request":{"name":"tab-a","event":"workspace_changed","count":1}},
+    // Assert canceled polling status and absence of the abandoned registry record and ref.
+    {"id":"canceled","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/worktree-operations/cancel"}},
+    {"id":"check-canceled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.canceled.response}}","mode":"partial","expected":{"status":200,"body":{"status":"canceled","worktree":{"$absent":true}}}}},
+    {"id":"canceled-row","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM worktrees WHERE status='creating'","expected":{"values":["0"]}}},
+    {"id":"canceled-ref","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["show-ref","--verify","--quiet","refs/heads/wt/cancel"],"allow_failure":true}},
+    {"id":"check-canceled-ref","kind":"verify","handler":"Verify","request":{"actual":"{{steps.canceled-ref.response}}","mode":"partial","expected":{"succeeded":false}}},
+
+    // Act by explicitly clearing the setup script and re-adding the same populated project.
+    {"id":"clear-setup","kind":"action","handler":"HTTP","request":{"method":"PUT","path":"/api/v1/web/projects/{project}/setup-script","project":"{{steps.add.response.body.key}}","body":{"setup_script":""},"headers":{"Content-Type":"application/json"}}},
+    {"id":"populated-duplicate","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects","body":{"path":"{{steps.repo.response.cwd}}"},"headers":{"Content-Type":"application/json"}}},
+    // Assert clear persists and both mutation results report the current checkout and chat counts.
+    {"id":"check-clear-setup","kind":"verify","handler":"Verify","request":{"actual":"{{steps.clear-setup.response}}","mode":"partial","expected":{"status":200,"body":{"has_setup_script":false,"setup_script":{"$absent":true},"ready_worktrees_count":1,"active_chats_count":3}}}},
+    {"id":"check-clear-setup-persisted","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM projects WHERE setup_script IS NULL","expected":{"values":["1"]}}},
+    {"id":"check-populated-duplicate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.populated-duplicate.response}}","mode":"partial","expected":{"status":409,"body":{"code":"project_already_exists","existing_project":{"ready_worktrees_count":1,"active_chats_count":3}}}}},
 
     // Act by removing the direct checkout and deleting the project; assert the repository survives and the registry is empty.
     {"id":"remove-direct","kind":"action","handler":"HTTP","request":{"method":"DELETE","path":"/api/v1/web/projects/{project}/worktrees/{worktree}","project":"{{steps.add.response.body.key}}","worktree":"{{steps.direct-ready.response.body.worktree.id}}"}},

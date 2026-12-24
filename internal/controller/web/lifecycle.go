@@ -161,7 +161,8 @@ func (s *Service) DeleteProject(
 			ProjectDeleted: mo.TupleToOption(true, deleted.Deleted).ToPointer(),
 		}, nil
 	}
-	if errors.Is(err, workspace.ErrProjectHasManagedWorktrees) || errors.Is(err, workspace.ErrProjectDeleting) {
+	if errors.Is(err, workspace.ErrProjectHasManagedWorktrees) || errors.Is(err, workspace.ErrProjectDeleting) ||
+		errors.Is(err, workspace.ErrProjectMembershipChanged) {
 		var response webapi.DeleteProject409JSONResponse
 		detail, _ := workspaceProblem(err)
 		encodeErr := response.FromWebWorkspaceError(detail)

@@ -22,6 +22,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
@@ -57,7 +58,10 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 		Binding:    mo.None[delegation.ManagedBinding](),
 		WaitPolicy: delegation.WaitPolicy{},
 	}
-	view := reserveSession(t, repo)
+	dirs := projectdir.New()
+	cwd, err := dirs.ResolveWorkingDirectory(dir)
+	require.NoError(t, err)
+	view := reserveSessionAt(t, repo, cwd)
 	answerFirstPrompt(t, repo, view, mo.None[string]())
 	saved, _, err := repo.ReadLaunch(ctx, view.ID)
 	require.NoError(t, err)
@@ -66,7 +70,7 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	handle := NewMockAgentHandle(ctrl)
 	var events chan<- uc.DriverEvent
 	var epoch uint64
-	adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, "/physical").Return(saved.Prepared, nil)
+	adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, cwd).Return(saved.Prepared, nil)
 	adapter.EXPECT().Launch(gomock.Any(), saved.Prepared, gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ uc.PreparedLaunch, req uc.LaunchRequest, ch chan<- uc.DriverEvent) (uc.AgentHandle, error) {
 			events, epoch = ch, req.Epoch
@@ -88,7 +92,7 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 		})
 	handle.EXPECT().Close()
 	flows := workflow.New(nil, signals, nil, catalog.New(config.Config{}, nil), workflow.ActivationText{})
-	svc := uc.New(repo, reads, nil, nil, flows, signals, map[driver.Kind]uc.Driver{driver.ACP: adapter})
+	svc := uc.New(repo, reads, dirs, nil, flows, signals, map[driver.Kind]uc.Driver{driver.ACP: adapter})
 	defer func() { require.NoError(t, svc.Close(ctx)) }()
 	parent := status.New(reads, repo, signals, svc.Shutdown(), time.Now)
 	tools := mcp.New(nil, identity, parent, nil, nil, repo, signals)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
@@ -335,7 +336,10 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) bool {
 		a.cancelWork()
 		a.cancelWork = nil
 	}
-	if job.attempt == 0 && job.action == "" && errors.Is(job.err, workspace.ErrWorktreeRemoved) {
+	if errors.Is(job.err, workspace.ErrWorktreeRemoved) {
+		if job.attempt != 0 || job.action != "" {
+			_ = a.apply(ctx, releaseUnavailableChat)
+		}
 		return false
 	}
 	if job.handle != nil {
@@ -367,6 +371,18 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) bool {
 	}
 	_ = a.apply(ctx, job.failedSubmission)
 	return true
+}
+
+// releaseUnavailableChat restores any undispatched claim without emitting a fabricated assistant turn.
+func releaseUnavailableChat(r ManagedRecord) (ManagedChange, error) {
+	c := releaseChat(r)
+	c.holdQueue()
+	if r.State.Delivery == execution.Preparing {
+		c.Record.State.Delivery = execution.Canceled
+		c.Record.State.Outcome = mo.Some(execution.Stopped)
+		c.FinishInput = branch.Stopped
+	}
+	return c, nil
 }
 
 // shutdown flushes pending deltas and persists the shutdown transition for this conversation.

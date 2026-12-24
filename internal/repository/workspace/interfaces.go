@@ -26,6 +26,8 @@ type CheckoutWork struct {
 	AffectedTaskIDs []string
 	// IdleTaskIDs lists managed chats that may retain idle handles.
 	IdleTaskIDs []string
+	// FailedTaskIDs lists chats whose process-local close fence still needs verification.
+	FailedTaskIDs []string
 	// IdleSessionIDs lists inactive sessions retaining resources.
 	IdleSessionIDs []string
 }

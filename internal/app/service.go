@@ -196,6 +196,7 @@ func New(
 		executor,
 		observations,
 	)
+	executor.ConfigureCheckoutInspector(git)
 	if recoveryErr := recoverWorkspaces(ctx, workspaces); recoveryErr != nil {
 		return nil, errors.Join(recoveryErr, closeStartup())
 	}

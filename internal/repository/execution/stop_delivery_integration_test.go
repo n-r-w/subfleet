@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
@@ -577,14 +578,17 @@ func newStopDeliveryFixture(t *testing.T) *stopDeliveryFixture {
 	identity := orchestrator.New(registration.New(db), nil, signals, time.Now)
 	token, _, err := identity.Initialize(ctx, mo.None[string](), mo.None[string]())
 	require.NoError(t, err)
-	view := reserveSession(t, repo)
+	dirs := projectdir.New()
+	cwd, err := dirs.ResolveWorkingDirectory(dir)
+	require.NoError(t, err)
+	view := reserveSessionAt(t, repo, cwd)
 	answerFirstPrompt(t, repo, view, mo.None[string]())
 	saved, _, err := repo.ReadLaunch(ctx, view.ID)
 	require.NoError(t, err)
 	ctrl := gomock.NewController(t)
 	adapter, handle := NewMockDriver(ctrl), NewMockAgentHandle(ctrl)
 	flows := workflow.New(nil, signals, nil, catalog.New(config.Config{}, nil), workflow.ActivationText{})
-	svc := uc.New(repo, reads, nil, nil, flows, signals, map[driver.Kind]uc.Driver{driver.ACP: adapter})
+	svc := uc.New(repo, reads, dirs, nil, flows, signals, map[driver.Kind]uc.Driver{driver.ACP: adapter})
 	t.Cleanup(func() { require.NoError(t, svc.Close(context.WithoutCancel(ctx))) })
 	parent := status.New(reads, repo, signals, svc.Shutdown(), time.Now)
 	f := &stopDeliveryFixture{
@@ -607,7 +611,7 @@ func newStopDeliveryFixture(t *testing.T) *stopDeliveryFixture {
 		epoch:   0,
 		events:  nil,
 	}
-	adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, "/physical").Return(saved.Prepared, nil)
+	adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, cwd).Return(saved.Prepared, nil)
 	adapter.EXPECT().Launch(gomock.Any(), saved.Prepared, gomock.Any(), gomock.Any()).DoAndReturn(
 		func(
 			_ context.Context, _ uc.PreparedLaunch, req uc.LaunchRequest, events chan<- uc.DriverEvent,

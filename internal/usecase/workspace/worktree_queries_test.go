@@ -105,6 +105,49 @@ func TestProjectCheckoutCountsRespectDurableBinding(t *testing.T) {
 	require.Equal(t, 1, results.Worktrees[0].RunningCount)
 }
 
+// TestProjectWorktreeStatusIsolatesBrokenCheckouts keeps sibling previews usable.
+func TestProjectWorktreeStatusIsolatesBrokenCheckouts(t *testing.T) {
+	t.Parallel()
+	// Arrange a broken gitfile, a live checkout whose status fails, and a healthy checkout.
+	ctx := t.Context()
+	m := mockWorkspace(t)
+	p := projectFixture()
+	broken := treeFixture(p)
+	unreadable, healthy := broken, broken
+	unreadable.ID, unreadable.Path = "status-failed", "/storage/status-failed"
+	healthy.ID, healthy.Path = "healthy", "/storage/healthy"
+	failure := errors.New("fixture checkout failure")
+	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+		Return(checkoutFixture(p, p.RootPath, false, false), nil)
+	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{broken, unreadable, healthy}, nil)
+	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
+	m.git.EXPECT().InspectCheckout(gomock.Any(), broken.Path, p.GitCommonDir).Return(workspace.CheckoutInfo{}, failure)
+	for _, tree := range []workspace.Worktree{unreadable, healthy} {
+		m.git.EXPECT().InspectCheckout(gomock.Any(), tree.Path, p.GitCommonDir).
+			Return(checkoutFixture(p, tree.Path, true, false), nil)
+		statusErr := error(nil)
+		if tree.ID == unreadable.ID {
+			statusErr = failure
+		}
+		m.git.EXPECT().InspectWorktreeStatus(gomock.Any(), StatusParams{
+			RepoRoot:     p.RootPath,
+			WorktreePath: tree.Path,
+			BaseRef:      tree.BaseRef,
+		}).Return(workspace.WorktreeGitStatus{}, statusErr)
+	}
+
+	// Act by requesting worktree status previews.
+	views, err := m.svc.ListProjectWorktrees(ctx, p.Key, true)
+
+	// Assert the broken checkout is unavailable, the unreadable preview is omitted, and the healthy preview remains.
+	require.NoError(t, err)
+	require.Len(t, views.Worktrees, 3)
+	require.True(t, views.Worktrees[0].Checkout.MissingOnDisk)
+	require.True(t, views.Worktrees[1].GitStatus.IsNone())
+	require.True(t, views.Worktrees[2].GitStatus.IsSome())
+}
+
 // TestValidateLaunchRechecksLiveCheckout rejects unknown, busy, absent and replaced targets.
 func TestValidateLaunchRechecksLiveCheckout(t *testing.T) {
 	t.Parallel()
@@ -169,7 +212,6 @@ func TestActivePlainProjectCanBeReadButNotSetUp(t *testing.T) {
 	m.dirs.EXPECT().ResolveWorkingDirectory(root).Return(root, nil).Times(2)
 	m.dirs.EXPECT().ResolveGitCommonDir(ctx, root).Return(mo.None[string](), nil).Times(2)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, key).Return(nil, nil)
-	m.dirs.EXPECT().FilterExistingDirectories(ctx, nil).Return(nil)
 	m.repo.EXPECT().ListProjectChats(ctx, key).Return([]ProjectChat{
 		{
 			ID:          "active",

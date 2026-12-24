@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 	workspace "github.com/n-r-w/subfleet/internal/usecase/workspace"
@@ -19,6 +20,7 @@ type Service struct {
 
 // Service implements the workspace and monitoring Git ports.
 var (
+	_ execution.CheckoutInspector  = (*Service)(nil)
 	_ workspace.GitAdapter         = (*Service)(nil)
 	_ webmonitor.CheckoutInspector = (*Service)(nil)
 	_ workbench.RootCheckoutReader = (*Service)(nil)

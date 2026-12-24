@@ -42,6 +42,7 @@ func TestCheckoutWork(t *testing.T) {
 			ActiveSubagents: 1,
 			AffectedTaskIDs: []string{"orch-1"},
 			IdleTaskIDs:     nil,
+			FailedTaskIDs:   nil,
 			IdleSessionIDs:  nil,
 		}, work)
 		_, drainErr := repo.AdmitCheckoutDrain(ctx, tx, "/wt", "wt_test")
@@ -66,7 +67,9 @@ func TestCheckoutWork(t *testing.T) {
 		return nil
 	}))
 
-	// Arrange an idle checkout with a sibling reservation that must not be drained.
+	// Arrange a settled stdio session with no runtime descriptor and a reservation in a sibling checkout.
+	_, err = writer.ExecContext(ctx, `UPDATE sessions SET status='idle',runtime_json=NULL WHERE id=?`, view.ID)
+	require.NoError(t, err)
 	_, err = writer.ExecContext(ctx, `UPDATE launch_reservations SET physical_cwd='/wt-2' WHERE id='sibling'`)
 	require.NoError(t, err)
 
@@ -155,7 +158,7 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 	}
 
 	// Act and assert that creating is rejected before the explicit-project promotion commits.
-	_, _, err = repo.ReserveChat(ctx, creation, reservation, "verifier")
+	_, _, _, err = repo.ReserveChat(ctx, creation, reservation, "verifier")
 	require.ErrorIs(t, err, workspace.ErrWorktreeBusy)
 	var explicit bool
 	require.NoError(
@@ -167,7 +170,7 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 	// Arrange a ready checkout, then admit the launch and verify its persisted binding.
 	_, err = writer.ExecContext(ctx, "UPDATE worktrees SET status='ready' WHERE id='wt'")
 	require.NoError(t, err)
-	created, replay, err := repo.ReserveChat(ctx, creation, reservation, "verifier")
+	created, replay, _, err := repo.ReserveChat(ctx, creation, reservation, "verifier")
 	require.NoError(t, err)
 	require.False(t, replay)
 	var binding string
@@ -279,6 +282,22 @@ func TestCheckoutManagedWork(t *testing.T) {
 		require.NoError(t, admitErr)
 		require.Equal(t, []string{"orch-1"}, drain.TaskIDs)
 		require.Empty(t, drain.Sessions)
+		return nil
+	}))
+
+	// Arrange the durable state after a failed handle close.
+	_, err = writer.ExecContext(ctx, `UPDATE managed_conversations SET status='failed' WHERE owner='orch-1'`)
+	require.NoError(t, err)
+
+	// Act and assert teardown consults the close fence without classifying the failed chat as active or retained.
+	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+		drain, admitErr := repo.AdmitCheckoutDrain(ctx, tx, "/wt", "wt_test")
+		require.NoError(t, admitErr)
+		require.Equal(t, []string{"orch-1"}, drain.TaskIDs)
+		work, inspectErr := repo.InspectCheckoutWork(ctx, tx, "/wt", "wt_test")
+		require.NoError(t, inspectErr)
+		require.NoError(t, work.CheckIdle())
+		require.Empty(t, work.IdleTaskIDs)
 		return nil
 	}))
 

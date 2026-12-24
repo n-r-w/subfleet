@@ -84,6 +84,8 @@ func TestProvisionValidationDoesNotWriteRegistry(t *testing.T) {
 	r := provisionRequestFixture(p.Key)
 	m.repo.EXPECT().GetProject(gomock.Any(), p.Key).Return(p, nil).Times(3)
 	m.repo.EXPECT().ListProjectWorktrees(gomock.Any(), p.Key).Return(nil, nil).Times(3)
+	m.git.EXPECT().InspectCheckout(gomock.Any(), p.RootPath, p.GitCommonDir).
+		Return(checkoutFixture(p, p.RootPath, false, false), nil).Times(3)
 	m.git.EXPECT().ListRefs(gomock.Any(), p.RootPath).Return(branchChoices(), nil).Times(3)
 
 	// Act and assert an existing local branch cannot be recreated.

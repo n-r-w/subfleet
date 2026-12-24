@@ -93,8 +93,28 @@ type CheckoutInfo struct {
 	Detached bool
 	// Bare reports whether the target is a bare Git repository.
 	Bare bool
-	// MissingOnDisk reports whether the requested working directory is absent.
+	// MissingOnDisk reports that no usable checkout was observed at the requested directory.
 	MissingOnDisk bool
+}
+
+// UnavailableCheckout returns a read observation with no usable live identity or HEAD.
+func UnavailableCheckout() CheckoutInfo {
+	return CheckoutInfo{
+		Root:          "",
+		GitCommonDir:  mo.None[string](),
+		Branch:        mo.None[string](),
+		HeadOID:       mo.None[string](),
+		IsLinked:      false,
+		Detached:      false,
+		Bare:          false,
+		MissingOnDisk: true,
+	}
+}
+
+// MatchesLinked verifies the live path and repository of a registered linked checkout.
+func (c CheckoutInfo) MatchesLinked(path string, common mo.Option[string]) bool {
+	return !c.MissingOnDisk && c.IsLinked && !c.Bare && c.Root == path &&
+		common.IsSome() && c.GitCommonDir == common
 }
 
 // BranchAvailability describes whether a local branch can be checked out.

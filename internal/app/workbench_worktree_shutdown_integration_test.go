@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
@@ -155,7 +156,7 @@ func TestWorkbenchWorktreeShutdown(t *testing.T) {
 	saved, err := client.UpdateProjectSetupScriptWithResponse(
 		ctx,
 		setupKey,
-		operator.WebProjectSetupScript{SetupScript: script},
+		operator.WebProjectSetupScript{SetupScript: mo.Some(script)},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, saved.JSON200)

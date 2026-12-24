@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"time"
 
@@ -31,7 +30,7 @@ func (a *chatActor) guidance(ctx context.Context) (string, error) {
 
 // open resolves the workspace and guidance and opens a fresh, provisional, or resumed managed handle.
 func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, error) {
-	physical, err := a.manager.chatCheckout(r)
+	physical, err := a.manager.chatCheckout(ctx, r)
 	if err != nil {
 		return nil, err
 	}
@@ -57,21 +56,27 @@ func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, err
 }
 
 // chatCheckout checks durable and physical availability without attempting driver recovery.
-func (s *Service) chatCheckout(r ManagedRecord) (string, error) {
+func (s *Service) chatCheckout(ctx context.Context, r ManagedRecord) (string, error) {
 	if r.WorktreeRemoved {
 		return "", workspace.ErrWorktreeRemoved
 	}
-	physical, err := s.dirs.ResolveWorkingDirectory(r.CWD)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", workspace.ErrWorktreeRemoved
-	}
-	if err != nil {
+	if err := s.checkPhysicalCheckout(r.CWD); err != nil {
 		return "", err
 	}
-	if physical != r.CWD {
-		return "", errors.New("saved workspace target changed")
+	if r.WorktreeID.IsNone() {
+		return r.CWD, nil
 	}
-	return physical, nil
+	if s.checkouts == nil {
+		return "", errors.New("bound checkout validation is not configured")
+	}
+	observed, err := s.checkouts.InspectCheckout(ctx, r.CWD, r.GitCommonDir)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return "", ctxErr
+	}
+	if err != nil || !observed.MatchesLinked(r.WorktreePath, r.GitCommonDir) {
+		return "", errors.Join(workspace.ErrWorktreeRemoved, err)
+	}
+	return r.CWD, nil
 }
 
 // openWithProvisional probes a provisional native session ID and falls back to a fresh open on failure.
@@ -203,6 +208,9 @@ func (a *chatActor) loadImages(ctx context.Context, parts []chat.Image) ([]chat.
 
 // submit validates image budgets, reloads guidance, applies settings overrides, and sends input.
 func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle, choice chat.Selection) error {
+	if _, err := a.manager.chatCheckout(ctx, r); err != nil {
+		return err
+	}
 	caps := r.State.Controls.Capabilities
 	if err := caps.ImageBudget(choice, false).CheckGroup(r.Messages); err != nil {
 		return err

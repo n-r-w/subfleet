@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // GetProjects lists compact project records without setup script bodies.
@@ -55,9 +56,22 @@ func (s *Service) AddProject(
 ) (webapi.AddProjectResponseObject, error) {
 	value, err := s.projects.AddProject(ctx, req.Body.Path)
 	if err == nil {
-		return webapi.AddProject201JSONResponse(mapProject(registeredProject(value))), nil
+		var summary ProjectSummary
+		summary, err = s.projects.GetProject(ctx, value.Key)
+		if err == nil {
+			return webapi.AddProject201JSONResponse(mapProject(summary)), nil
+		}
 	}
 	detail, status := workspaceProblem(err)
+	if existing, ok := errors.AsType[*ProjectAlreadyExistsError](err); ok {
+		summary, readErr := s.projects.GetProject(ctx, existing.Project.Key)
+		if readErr != nil {
+			failure, _ := workspaceProblem(readErr)
+			failure.Error = errors.Join(err, readErr).Error()
+			return webapi.AddProject500JSONResponse(failure), nil
+		}
+		detail.ExistingProject = new(mapProject(summary))
+	}
 	switch status {
 	case http.StatusBadRequest:
 		return webapi.AddProject400JSONResponse(detail), nil
@@ -95,9 +109,18 @@ func (s *Service) UpdateProjectSetupScript(
 	ctx context.Context,
 	req webapi.UpdateProjectSetupScriptRequestObject,
 ) (webapi.UpdateProjectSetupScriptResponseObject, error) {
-	value, err := s.projects.UpdateSetupScript(ctx, req.ProjectKey, req.Body.SetupScript)
+	script, ok := req.Body.SetupScript.Get()
+	if !ok {
+		detail, _ := workspaceProblem(errors.Join(workspace.ErrInvalidRequest, errors.New("setup_script is required")))
+		return webapi.UpdateProjectSetupScript400JSONResponse(detail), nil
+	}
+	value, err := s.projects.UpdateSetupScript(ctx, req.ProjectKey, script)
 	if err == nil {
-		return webapi.UpdateProjectSetupScript200JSONResponse(mapProjectDetail(registeredProject(value))), nil
+		var summary ProjectSummary
+		summary, err = s.projects.GetProject(ctx, value.Key)
+		if err == nil {
+			return webapi.UpdateProjectSetupScript200JSONResponse(mapProjectDetail(summary)), nil
+		}
 	}
 	detail, status := workspaceProblem(err)
 	switch status {

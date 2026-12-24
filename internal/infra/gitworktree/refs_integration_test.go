@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
@@ -133,8 +134,8 @@ func TestAddWorktreeModes(t *testing.T) {
 	oid, err := s.ResolveCommitOID(ctx, root, "refs/remotes/origin/master")
 	require.NoError(t, err)
 	require.NoError(t, s.CheckRefFormat(ctx, "new-branch"))
-	require.Error(t, s.CheckRefFormat(ctx, "--help"))
-	require.Error(t, s.CheckRefFormat(ctx, "bad..branch"))
+	require.ErrorIs(t, s.CheckRefFormat(ctx, "--help"), workspace.ErrInvalidRequest)
+	require.ErrorIs(t, s.CheckRefFormat(ctx, "bad..branch"), workspace.ErrInvalidRequest)
 	_, emptyErr := s.ResolveCommitOID(ctx, root, "")
 	require.Error(t, emptyErr)
 	require.NoError(t, s.AddWorktree(ctx, wsuc.AddWorktreeParams{
@@ -168,6 +169,28 @@ func TestAddWorktreeModes(t *testing.T) {
 		fixtureGit(t, second, "rev-parse", "--symbolic-full-name", "@{upstream}"),
 	)
 	require.Equal(t, "local-only", fixtureGit(t, third, "symbolic-ref", "--short", "HEAD"))
+
+	// Act by removing the tracked checkout and CAS-deleting its branch.
+	require.NoError(t, s.RemoveWorktree(ctx, root, second, false))
+	require.NoError(t, s.DeleteBranchCAS(ctx, root, "remote-only", fixtureGit(t, root, "rev-parse", "remote-only")))
+	// Assert successful deletion drops tracking but keeps unrelated branch settings.
+	require.NotContains(t, fixtureGit(t, root, "config", "--list"), "branch.remote-only.remote=")
+
+	// Arrange stale upstream configuration left by an external ref deletion.
+	fixtureGit(t, root, "config", "branch.remote-only.remote", "origin")
+	fixtureGit(t, root, "config", "branch.remote-only.merge", "refs/heads/remote-only")
+	fixtureGit(t, root, "config", "branch.remote-only.description", "keep this")
+	// Act by reusing the absent branch name in no-track mode.
+	require.NoError(t, s.AddWorktree(ctx, wsuc.AddWorktreeParams{
+		RepoRoot:   root,
+		TargetPath: second,
+		Branch:     "remote-only",
+		BaseRef:    oid,
+		Mode:       wsuc.AddNewBranch,
+	}))
+	// Assert stale tracking is not inherited and unrelated configuration is unchanged.
+	require.Empty(t, fixtureGit(t, root, "for-each-ref", "--format=%(upstream)", "refs/heads/remote-only"))
+	require.Equal(t, "keep this", fixtureGit(t, root, "config", "branch.remote-only.description"))
 
 	// Act on a revision that is not a local branch and on an unrecognized creation mode.
 	invalid := filepath.Join(paths, "invalid")

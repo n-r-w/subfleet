@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/samber/mo"
 
@@ -13,6 +14,8 @@ import (
 )
 
 const (
+	// sharedFetchTimeout bounds the shared Git write independently of HTTP waiters.
+	sharedFetchTimeout = 30 * time.Second
 	// localRefPrefix names full local branch refs.
 	localRefPrefix = "refs/heads/"
 	// remoteRefPrefix names full remote-tracking refs.
@@ -79,6 +82,11 @@ func (s *Service) fetchProjectRefs(
 	p workspace.Project,
 	remote mo.Option[string],
 ) (ProjectGitRefs, error) {
+	if p.IsGit() {
+		if verifyErr := s.verifyProjectMain(ctx, p); verifyErr != nil {
+			return ProjectGitRefs{}, verifyErr
+		}
+	}
 	cached, err := s.projectRefs(ctx, p)
 	if err != nil {
 		return ProjectGitRefs{}, err
@@ -104,10 +112,43 @@ func (s *Service) fetchProjectRefs(
 
 // fetchRemote coalesces concurrent Git writes to the same repository and remote.
 func (s *Service) fetchRemote(ctx context.Context, root, remote string) error {
-	_, err, _ := s.fetches.Do(root+"\x00"+remote, func() (any, error) {
-		return nil, s.git.FetchRemote(ctx, root, remote)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	result := s.fetches.DoChan(root+"\x00"+remote, func() (any, error) {
+		return nil, s.runSharedFetch(context.WithoutCancel(ctx), root, remote)
 	})
-	return err
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case fetched := <-result:
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return fetched.Err
+	}
+}
+
+// runSharedFetch binds the actual Git process to the daemon and a hard timeout.
+func (s *Service) runSharedFetch(ctx context.Context, root, remote string) error {
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		return workspace.ErrDaemonShuttingDown
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	defer s.wg.Done()
+	ctx, cancel := context.WithTimeout(ctx, sharedFetchTimeout)
+	defer cancel()
+	go func() {
+		select {
+		case <-s.stopping:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return s.git.FetchRemote(ctx, root, remote)
 }
 
 // projectRefs classifies raw occupancy against only the project's currently registered checkouts.

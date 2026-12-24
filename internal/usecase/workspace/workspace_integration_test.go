@@ -112,6 +112,10 @@ func TestProvisionAndRemove(t *testing.T) {
 	ctx := t.Context()
 	s, repo, signals := newWorkspace(t)
 	root := fixtureRepository(t)
+	const tracked = "tracked"
+	require.NoError(t, os.WriteFile(filepath.Join(root, tracked), []byte("committed\n"), 0o600))
+	runGit(t, root, "add", tracked)
+	runGit(t, root, "commit", "-qm", "track removal fixture")
 	p, err := s.AddProject(ctx, root)
 	require.NoError(t, err)
 	_, err = s.UpdateSetupScript(ctx, p.Key, "printf 'start\\n'; yes content | head -n 10000; printf 'end\\n'")
@@ -211,6 +215,20 @@ func TestProvisionAndRemove(t *testing.T) {
 	require.Equal(t, 1, dirtyErr.Status.UntrackedCount)
 	require.FileExists(t, dirty)
 	require.NoError(t, os.Remove(dirty))
+
+	// Arrange a tracked edit that Git ordinarily hides from status.
+	runGit(t, w.Path, "update-index", "--skip-worktree", tracked)
+	trackedFile := filepath.Join(w.Path, tracked)
+	require.NoError(t, os.WriteFile(trackedFile, []byte("local edit\n"), 0o600))
+
+	// Act without discard consent and assert the dirty file and the checkout survive.
+	_, err = s.RemoveManagedWorktree(ctx, remove)
+	require.ErrorAs(t, err, &dirtyErr)
+	require.Equal(t, 1, dirtyErr.Status.ModifiedCount)
+	saved, err := os.ReadFile(trackedFile)
+	require.NoError(t, err)
+	require.Equal(t, "local edit\n", string(saved))
+	require.NoError(t, os.WriteFile(trackedFile, []byte("committed\n"), 0o600))
 
 	// Arrange a Git lock and exercise the reversible refusal.
 	runGit(t, root, "worktree", "lock", w.Path)

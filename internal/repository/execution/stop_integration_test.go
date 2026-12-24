@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
@@ -151,7 +152,10 @@ func checkInterruptedCandidate(
 	t.Helper()
 	ctx := t.Context()
 	// Arrange a pending B over a running A without a handle or a completed A with a retained resource.
-	view := reserveSession(t, repo)
+	dirs := projectdir.New()
+	cwd, err := dirs.ResolveWorkingDirectory(t.TempDir())
+	require.NoError(t, err)
+	view := reserveSessionAt(t, repo, cwd)
 	if steer {
 		input, accepted := firstPrompt(view, mo.None[string]())
 		_, err := repo.CommitTurn(ctx, input, accepted)
@@ -210,7 +214,7 @@ func checkInterruptedCandidate(
 	}
 	signals := live.New()
 	flows := workflow.New(nil, signals, nil, catalog.New(config.Config{}, nil), workflow.ActivationText{})
-	svc := uc.New(repo, reads, nil, nil, flows, signals, map[driver.Kind]uc.Driver{
+	svc := uc.New(repo, reads, dirs, nil, flows, signals, map[driver.Kind]uc.Driver{
 		driver.ACP: struct {
 			*MockDriver
 			*MockRetainedDriver
@@ -280,7 +284,7 @@ func checkInterruptedCandidate(
 		// Act with an explicit continuation after Fleet releases the fence.
 		saved, _, readErr := repo.ReadLaunch(ctx, view.ID)
 		require.NoError(t, readErr)
-		adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, "/physical").Return(saved.Prepared, nil)
+		adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, cwd).Return(saved.Prepared, nil)
 		var launch uc.LaunchRequest
 		var events chan<- uc.DriverEvent
 		adapter.EXPECT().Launch(gomock.Any(), saved.Prepared, gomock.Any(), gomock.Any()).DoAndReturn(

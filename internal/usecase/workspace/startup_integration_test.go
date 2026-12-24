@@ -86,7 +86,7 @@ func TestStartupSweepProtectsNestedCheckout(t *testing.T) {
 // TestProvisionFetchFailureOutputExpires retains complete fetch diagnostics until the provision TTL.
 func TestProvisionFetchFailureOutputExpires(t *testing.T) {
 	t.Parallel()
-	// Arrange a cached remote ref and remove the local bare remote before provision fetch.
+	// Arrange a cached remote ref and make the local upload-pack emit a large failure diagnostic.
 	ctx := t.Context()
 	var clock atomic.Int64
 	clock.Store(time.Now().UnixNano())
@@ -108,7 +108,13 @@ func TestProvisionFetchFailureOutputExpires(t *testing.T) {
 	inspection, err := s.InspectPath(ctx, root)
 	require.NoError(t, err)
 	require.False(t, inspection.Registered)
-	require.NoError(t, os.Rename(remote, remote+".offline"))
+	const body = "remote diagnostic\n"
+	const head, tail = "BEGIN-FETCH-STDERR\n", "END-FETCH-STDERR\n"
+	uploadPack := filepath.Join(canonicalTemp(t), "reject-fetch")
+	require.NoError(t, os.WriteFile(uploadPack, []byte(
+		"#!/bin/sh\nprintf '"+head+"' >&2\nyes 'remote diagnostic' | head -n 9000 >&2\nprintf '"+tail+"' >&2\nexit 1\n",
+	), 0o700))
+	runGit(t, root, "config", "remote.origin.uploadpack", uploadPack)
 	_, wake := signals.WorkspaceState()
 
 	// Act by provisioning from the remote ref with refresh explicitly enabled.
@@ -124,17 +130,22 @@ func TestProvisionFetchFailureOutputExpires(t *testing.T) {
 	})
 	require.NoError(t, err)
 	waitWorkspace(t, wake)
-	// Assert the operation reports its original failure and its full output can be opened separately.
+	// Assert polling reports a compact failure while full diagnostics remain available separately.
 	failed, err := s.GetOperation(t.Context(), started.ID)
 	require.NoError(t, err)
 	require.Equal(t, workspace.ProvisionPhaseFailed, failed.Phase)
-	require.ErrorContains(t, failed.Err, remote)
+	require.ErrorIs(t, failed.Err, workspace.ErrGitFetchFailed)
+	require.Less(t, len(failed.Err.Error()), 128)
 	file, err := s.OpenOperationOutput(started.ID)
 	require.NoError(t, err)
 	full, err := io.ReadAll(file)
 	require.NoError(t, err)
 	require.NoError(t, file.Close())
-	require.Contains(t, string(full), remote)
+	text := string(full)
+	first, last := strings.Index(text, head), strings.LastIndex(text, tail)
+	require.GreaterOrEqual(t, first, 0, "missing first stderr marker")
+	require.Greater(t, last, first, "missing last stderr marker")
+	require.Equal(t, 9000, strings.Count(text[first:last], body))
 	creating, err := repo.ListCreatingWorktrees(ctx)
 	require.NoError(t, err)
 	require.Empty(t, creating)

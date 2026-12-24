@@ -67,7 +67,9 @@ func (s *Service) inspectCheckouts(
 	}
 	for i := range registry.Worktrees {
 		tree := &registry.Worktrees[i]
-		if tree.Status == workspace.WorktreeStatusReady && !p.observed[tree.Path].MissingOnDisk {
+		project := p.projects[tree.ProjectKey]
+		if tree.Status == workspace.WorktreeStatusReady &&
+			p.observed[tree.Path].MatchesLinked(tree.Path, project.GitCommonDir) {
 			p.visible[tree.ProjectKey] = true
 		}
 	}
@@ -132,7 +134,7 @@ func (p checkoutProjection) taskCheckout(project workspace.Project, origin Check
 	if tree, found := association.Tree.Get(); found {
 		result.ID, result.Path, result.Ownership = mo.Some(tree.ID), tree.Path, mo.Some(tree.Ownership)
 		result.Removed = result.Removed || tree.Status == workspace.WorktreeStatusRemoved ||
-			p.observed[tree.Path].MissingOnDisk
+			!observed.MatchesLinked(tree.Path, project.GitCommonDir)
 		if result.Removed {
 			result.Branch, result.BranchExists = tree.LastKnownBranch, false
 		}

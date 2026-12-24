@@ -25,16 +25,21 @@ type UpsertProjectParams struct {
 	NowMs int64
 }
 
-// UpsertManagedProjectTx makes a managed launch's project explicitly registered.
-func UpsertManagedProjectTx(ctx context.Context, tx *sql.Tx, params UpsertProjectParams) error {
+// UpsertManagedProjectTx explicitly registers a managed launch's project and reports registration or promotion.
+func UpsertManagedProjectTx(ctx context.Context, tx *sql.Tx, params UpsertProjectParams) (bool, error) {
 	deleting, err := taskroot.CheckProjectDeleting(ctx, tx, params.Key)
 	if err != nil {
-		return fmt.Errorf("check deletion guard for project %q: %w", params.Key, err)
+		return false, fmt.Errorf("check deletion guard for project %q: %w", params.Key, err)
 	}
 	if deleting {
-		return workspace.ErrProjectDeleting
+		return false, workspace.ErrProjectDeleting
 	}
 
+	const wasExplicit = "SELECT EXISTS(SELECT 1 FROM projects WHERE key=? AND explicit=1)"
+	var explicit bool
+	if readErr := tx.QueryRowContext(ctx, wasExplicit, params.Key).Scan(&explicit); readErr != nil {
+		return false, readErr
+	}
 	const query = `INSERT INTO projects(key, name, root_path, git_common_dir, explicit, created_at_ms, updated_at_ms)
  VALUES(?1, ?2, ?3, NULLIF(?4, ''), 1, ?5, ?5)
  ON CONFLICT(key) DO UPDATE SET
@@ -52,9 +57,9 @@ func UpsertManagedProjectTx(ctx context.Context, tx *sql.Tx, params UpsertProjec
 		params.GitCommonDir,
 		params.NowMs,
 	); err != nil {
-		return fmt.Errorf("upsert managed project %q: %w", params.Key, err)
+		return false, fmt.Errorf("upsert managed project %q: %w", params.Key, err)
 	}
-	return nil
+	return !explicit, nil
 }
 
 // WorktreeProjection selects the durable checkout fields in ScanWorktree order.

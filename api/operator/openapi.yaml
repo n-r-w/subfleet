@@ -1124,6 +1124,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebProjectDetail'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -4994,6 +5000,10 @@ components:
       properties:
         setup_script:
           type: string
+          x-go-type-import:
+            path: github.com/samber/mo
+            name: mo
+          x-go-type: mo.Option[string]
     WebProjectSummary:
       type: object
       required:

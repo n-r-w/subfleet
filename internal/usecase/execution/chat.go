@@ -79,7 +79,7 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 		run = mo.Some(services.Workflows.PrepareWorkflow(def))
 	}
 	proof := services.Bindings.IssueBinding()
-	receipt, replayed, err := services.Store.ReserveChat(ctx, i, Reservation{
+	receipt, replayed, registered, err := services.Store.ReserveChat(ctx, i, Reservation{
 		Configuration: in.Configuration,
 		Origin:        in.Origin,
 		Project:       in.Project,
@@ -91,6 +91,9 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 	if err != nil || replayed {
 		proof.Retire()
 		return receipt, err
+	}
+	if registered {
+		s.live.NotifyWorkspaceChanged()
 	}
 	s.startChat(ctx, receipt.TaskID, receipt.Epoch, proof)
 	return receipt, nil
@@ -338,7 +341,7 @@ func (s *Service) removedDuringRecovery(ctx context.Context, id string) (bool, e
 	if err != nil {
 		return false, err
 	}
-	_, err = s.chatCheckout(record)
+	_, err = s.chatCheckout(ctx, record)
 	// Preserve existing recovery behavior for non-removal filesystem errors.
 	return errors.Is(err, workspace.ErrWorktreeRemoved), nil
 }

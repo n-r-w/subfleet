@@ -805,7 +805,11 @@ model WebGitFetchError {
 }
 
 model WebProjectPath { path: string; }
-model WebProjectSetupScript { setup_script: string; }
+model WebProjectSetupScript {
+  @extension("x-go-type", "mo.Option[string]")
+  @extension("x-go-type-import", #{ path: "github.com/samber/mo", name: "mo" })
+  setup_script: string;
+}
 model WebGitFetch { remote?: string; }
 model WebGitFetchByPath extends WebProjectPath { remote?: string; }
 model WebExternalWorktreeCandidates { candidates: WebExternalWorktreeCandidate[]; }
@@ -860,6 +864,7 @@ op getProject(@path projectKey: string): WebProjectDetail
 @operationId("UpdateProjectSetupScript")
 @tag("web")
 op updateProjectSetupScript(@path projectKey: string, @body input: WebProjectSetupScript): WebProjectDetail
+  | WebWorkspaceBadRequest
   | WebWorkspaceNotFound
   | WebWorkspaceConflict
   | WebWorkspaceUnprocessable

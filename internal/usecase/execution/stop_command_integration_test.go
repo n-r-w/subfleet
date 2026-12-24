@@ -55,7 +55,7 @@ func TestStopBufferedCommand(t *testing.T) {
 				Digest: "create",
 			}
 			cwd := t.TempDir()
-			opened, _, err := repo.ReserveChat(ctx, create, uc.Reservation{
+			opened, _, _, err := repo.ReserveChat(ctx, create, uc.Reservation{
 				Configuration: "Review",
 				GitError:      "",
 				Settings:      uc.ManagedSettings{},

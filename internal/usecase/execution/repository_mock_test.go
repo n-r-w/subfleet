@@ -410,13 +410,14 @@ func (mr *MockManagedRepositoryMockRecorder) ReadImage(arg0, arg1, arg2 any) *go
 }
 
 // ReserveChat mocks base method.
-func (m *MockManagedRepository) ReserveChat(arg0 context.Context, arg1 chat.Intent, arg2 Reservation, arg3 string) (chat.Receipt, bool, error) {
+func (m *MockManagedRepository) ReserveChat(arg0 context.Context, arg1 chat.Intent, arg2 Reservation, arg3 string) (chat.Receipt, bool, bool, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReserveChat", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(chat.Receipt)
 	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
+	ret2, _ := ret[2].(bool)
+	ret3, _ := ret[3].(error)
+	return ret0, ret1, ret2, ret3
 }
 
 // ReserveChat indicates an expected call of ReserveChat.

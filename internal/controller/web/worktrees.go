@@ -10,6 +10,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // ListAllWorktrees lists ready, live checkout choices across projects.
@@ -138,7 +139,17 @@ func (s *Service) ImportExternalWorktree(
 ) (webapi.ImportExternalWorktreeResponseObject, error) {
 	value, err := s.projects.ImportExternalWorktree(ctx, req.ProjectKey, req.Body.Path)
 	if err == nil {
-		return webapi.ImportExternalWorktree201JSONResponse(mapRegisteredWorktree(value)), nil
+		views, readErr := s.projects.ListProjectWorktrees(ctx, req.ProjectKey, false)
+		err = readErr
+		if err == nil {
+			for i := range views.Worktrees {
+				view := &views.Worktrees[i]
+				if view.ID == value.ID {
+					return webapi.ImportExternalWorktree201JSONResponse(mapWorktree(*view)), nil
+				}
+			}
+			err = workspace.ErrWorktreeNotFound
+		}
 	}
 	detail, status := workspaceProblem(err)
 	switch status {

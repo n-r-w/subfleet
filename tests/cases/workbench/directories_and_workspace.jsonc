@@ -63,6 +63,12 @@
     {"id":"new-options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
     {"id":"resolved-after-reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/workspace-resolution","headers":{"Content-Type":"application/json"},"body":{"cwd":"{{steps.repo.response.alias}}","configuration":"review","revision":"{{steps.new-options.response.body.revision}}"}}},
     {"id":"check-resolved-after-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resolved-after-reload.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"cwd":"{{steps.repo.response.alias}}","configuration":"review","revision":"{{steps.new-options.response.body.revision}}","physical_cwd":"{{steps.repo.response.cwd}}","workflows":["audit"]}}}},
+    // Act on a missing worktree selection through both launch routes. Neither creates a chat.
+    {"id":"missing-worktree-resolution","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/workspace-resolution","headers":{"Content-Type":"application/json"},"body":{"cwd":"{{steps.linked.response.cwd}}","configuration":"review","revision":"{{steps.new-options.response.body.revision}}","worktree_id":"wt_forgotten"}}},
+    {"id":"check-missing-worktree-resolution","kind":"verify","handler":"Verify","request":{"actual":"{{steps.missing-worktree-resolution.response}}","mode":"partial","expected":{"status":409,"body":{"code":"worktree_not_found"}}}},
+    {"id":"missing-worktree-create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"forgotten-selection","cwd":"{{steps.linked.response.cwd}}","physical_cwd":"{{steps.linked.response.cwd}}","configuration":"review","revision":"{{steps.new-options.response.body.revision}}","worktree_id":"wt_forgotten"}}},
+    {"id":"check-missing-worktree-create","kind":"verify","handler":"Verify","request":{"actual":"{{steps.missing-worktree-create.response}}","mode":"partial","expected":{"status":409,"body":{"code":"worktree_not_found"}}}},
+    {"id":"check-no-chat-created","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM orchestrators","expected":{"values":["0"]}}},
     // Arrange two project roots: an idle session in the repository and a failed submission with workflow activity in the plain workspace.
     {"id":"first-owner","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{"cwd":"{{steps.repo.response.cwd}}"}}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.first-owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.repo.response.cwd}}","description":"Needle first audit","prompt":"probe:Needle first audit"}}},
@@ -95,7 +101,25 @@
     {"id":"check-tasks-active","kind":"verify","handler":"Verify","request":{"actual":"{{steps.tasks-active.response}}","mode":"partial","expected":{"status":200,"body":{"matching":1,"has_more":false,"groups":[{"key":"{{steps.repo-task.response.body.task.project.key}}","count":1}],"tasks":[{"group_key":"{{steps.repo-task.response.body.task.project.key}}","task":{"id":"orch-3","project":{"key":"{{steps.repo-task.response.body.task.project.key}}"}}}]}}}},
     {"id":"check-outcomes","kind":"verify","handler":"Verify","request":{"actual":"{{steps.outcomes.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"outcomes":[{"id":"orch-3","cursor":{"$present":true}},{"id":"orch-2","cursor":{"$present":true},"failure_cursor":{"$present":true}},{"id":"orch-1","cursor":{"$present":true}}]}}}},
     // Act by archiving the other project’s only task.
-    {"id":"archive-plain","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/archive","task":"orch-2","headers":{"Content-Type":"application/json"},"body":{"stop_active":false}}}
+    {"id":"archive-plain","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/archive","task":"orch-2","headers":{"Content-Type":"application/json"},"body":{"stop_active":false}}},
+    // Arrange a root without a CWD that delegates into a plain temporary folder.
+    {"id":"delegated-only","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"delegated-only","alias":"delegated-alias"}},
+    {"id":"unknown-origin","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{}}},
+    {"id":"delegated-turn","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.unknown-origin.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.delegated-only.response.cwd}}","description":"Temporary delegated work","prompt":"probe:temporary"}}},
+    {"id":"delegated-settled","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.unknown-origin.response.structured.orchestrator_token}}","session_ids":["{{steps.delegated-turn.response.structured.session_id}}"],"timeout_seconds":5}}},
+    // Act before and after restart. Assert backfill does not add the delegated-only path to Recent.
+    {"id":"recent-before-restart","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"check-before-restart","kind":"verify","handler":"Verify","request":{"actual":"{{steps.recent-before-restart.response}}","mode":"partial","expected":{"status":200},"not_contains":["{{steps.delegated-only.response.cwd}}"]}},
+    {"id":"stop-before-restart","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
+    {"id":"backfilled-project","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT explicit FROM projects WHERE root_path LIKE '%/delegated-only'","expected":{"values":["0"]}}},
+    {"id":"recent-after-restart","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"check-after-restart","kind":"verify","handler":"Verify","request":{"actual":"{{steps.recent-after-restart.response}}","mode":"partial","expected":{"status":200},"not_contains":["{{steps.delegated-only.response.cwd}}"]}},
+    // Act by intentionally registering the directory, then assert Recent includes it.
+    {"id":"pin-delegated-dir","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects","body":{"path":"{{steps.delegated-only.response.cwd}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"check-pin-delegated-dir","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pin-delegated-dir.response}}","mode":"partial","expected":{"status":201,"body":{"explicit":true}}}},
+    {"id":"recent-after-pin","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"check-recent-after-pin","kind":"verify","handler":"Verify","request":{"actual":"{{steps.recent-after-pin.response}}","mode":"partial","expected":{"status":200,"body":{"directories":["{{steps.delegated-only.response.cwd}}","{{steps.repo.response.cwd}}","{{steps.plain.response.cwd}}"]}}}}
   ],
   // Assert the selected task is archived.
   "assert":{"code":"OK","response_from_step":"archive-plain","response":{"status":200,"media_type":"application/json","session_id":"","body":{"archived":true,"task_ids":["orch-2"]}}}

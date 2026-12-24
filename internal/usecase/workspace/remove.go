@@ -77,7 +77,8 @@ func (s *Service) RemoveManagedWorktree(ctx context.Context, request RemoveReque
 	}
 	if request.DeleteBranchName != "" {
 		result.BranchDeleteError = s.deleteRemovedBranch(detached, p, request)
-		result.BranchDeleted = result.BranchDeleteError == nil
+		result.BranchDeleted = result.BranchDeleteError == nil ||
+			errors.Is(result.BranchDeleteError, workspace.ErrBranchTrackingCleanup)
 		if result.BranchDeleted {
 			s.notifyCheckoutChange(affected)
 		}
@@ -185,6 +186,9 @@ func (s *Service) observeRemoval(
 	if err != nil {
 		return removalEvidence{}, nil, err
 	}
+	if verifyErr := s.verifyProjectMain(ctx, p); verifyErr != nil {
+		return removalEvidence{}, nil, verifyErr
+	}
 	entries, err := s.git.ListLinkedWorktrees(ctx, p.RootPath)
 	if err != nil {
 		return removalEvidence{}, nil, err
@@ -248,7 +252,7 @@ func (s *Service) verifyLiveRemovalTarget(ctx context.Context, p workspace.Proje
 	if err != nil {
 		return err
 	}
-	if observed.Root != path || !observed.IsLinked || observed.GitCommonDir.OrEmpty() != p.GitCommonDir.OrEmpty() {
+	if !observed.MatchesLinked(path, p.GitCommonDir) {
 		return workspace.ErrWorktreeNotFound
 	}
 	return s.git.FindNestedCheckout(ctx, path)
@@ -271,6 +275,9 @@ func checkNestedPaths(path string, entries []workspace.LinkedWorktreeEntry, regi
 
 // deleteRemovedBranch rechecks occupancy after SQLite commit before trying atomic CAS.
 func (s *Service) deleteRemovedBranch(ctx context.Context, p workspace.Project, req RemoveRequest) error {
+	if err := s.verifyProjectMain(ctx, p); err != nil {
+		return err
+	}
 	availability, err := s.git.BranchAvailability(ctx, p.GitCommonDir.OrEmpty(), req.DeleteBranchName)
 	if err != nil {
 		return err

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,9 +88,7 @@ func (s *Service) mainRoot(ctx context.Context, path, gitDir, common string) (st
 	// Separate metadata can appear as Git's first worktree entry even though it is not a checkout.
 	out, err := gitAt(ctx, localTimeout, path, configCommand, configGet, coreWorktree)
 	if gitExit(err, 1) || err == nil && stripLineEnding(out) == "" {
-		return "", errors.New(
-			"cannot determine the main checkout of a separate-git-dir repository from a linked worktree",
-		)
+		return "", workspace.ErrMainCheckoutUnknown
 	}
 	if err != nil {
 		return "", err
@@ -138,9 +137,16 @@ func (*Service) InspectCheckouts(
 	observations := make([]workspace.CheckoutInfo, 0, len(paths))
 	roots := make(map[string]workspace.CheckoutInfo)
 	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		info, err := inspectCheckout(ctx, path, roots)
 		if err != nil {
-			return nil, fmt.Errorf("inspect checkout at %q: %w", path, err)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
+			slog.DebugContext(ctx, "inspect checkout", "path", path, "error", err)
+			info = workspace.UnavailableCheckout()
 		}
 		observations = append(observations, info)
 	}
@@ -155,16 +161,7 @@ func inspectCheckout(
 ) (workspace.CheckoutInfo, error) {
 	info, err := os.Stat(physicalCWD)
 	if errors.Is(err, os.ErrNotExist) {
-		return workspace.CheckoutInfo{
-			Root:          "",
-			GitCommonDir:  mo.None[string](),
-			Branch:        mo.None[string](),
-			HeadOID:       mo.None[string](),
-			IsLinked:      false,
-			Detached:      false,
-			Bare:          false,
-			MissingOnDisk: true,
-		}, nil
+		return workspace.UnavailableCheckout(), nil
 	}
 	if err != nil {
 		return workspace.CheckoutInfo{}, err

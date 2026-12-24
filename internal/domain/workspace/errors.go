@@ -28,8 +28,14 @@ var (
 	ErrProjectHasManagedWorktrees = errors.New("project still has managed worktrees")
 	// ErrProjectDeleting indicates that project deletion is in progress.
 	ErrProjectDeleting = errors.New("project deletion is in progress")
+	// ErrProjectMembershipChanged means new roots appeared while project deletion drained.
+	ErrProjectMembershipChanged = errors.New("project membership changed during deletion")
 	// ErrBareRepositoryUnsupported indicates that bare repositories are unsupported.
 	ErrBareRepositoryUnsupported = errors.New("bare repositories are unsupported")
+	// ErrMainCheckoutUnknown means Git found the repository but could not locate its main checkout.
+	ErrMainCheckoutUnknown = errors.New(
+		"cannot determine the main checkout of a separate-git-dir repository from a linked worktree",
+	)
 	// ErrNotGitProject indicates that project is not a Git repository.
 	ErrNotGitProject = errors.New("project is not a Git repository")
 	// ErrWorktreeNotFound indicates that worktree not found.
@@ -60,6 +66,8 @@ var (
 	ErrWorktreeOutsideStorageRoot = errors.New("worktree is outside the configured storage root")
 	// ErrWorktreeRemoved indicates that worktree was removed.
 	ErrWorktreeRemoved = errors.New("worktree was removed")
+	// ErrBranchTrackingCleanup means the branch ref was deleted but its upstream config still needs attention.
+	ErrBranchTrackingCleanup = errors.New("branch tracking cleanup failed")
 	// ErrBranchAlreadyCheckedOut indicates that branch is already checked out.
 	ErrBranchAlreadyCheckedOut = errors.New("branch is already checked out")
 	// ErrBranchAlreadyExists indicates that branch already exists.
@@ -70,6 +78,8 @@ var (
 	ErrImportNotEligible = errors.New("checkout is not eligible for import")
 	// ErrOperationNotFound indicates that worktree operation not found.
 	ErrOperationNotFound = errors.New("worktree operation not found")
+	// ErrGitFetchFailed identifies a failed provisioning fetch whose diagnostics are in the operation output.
+	ErrGitFetchFailed = errors.New("git fetch failed; see operation output")
 	// ErrDaemonShuttingDown indicates that daemon is shutting down.
 	ErrDaemonShuttingDown = errors.New("daemon is shutting down")
 )

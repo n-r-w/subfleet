@@ -196,6 +196,9 @@ func finishAction(r ManagedRecord, disposition, diagnostic string) ManagedChange
 
 // runAction executes a steer or standalone native command against the live handle.
 func (a *chatActor) runAction(ctx context.Context, r ManagedRecord, h AgentHandle, action chat.Action) error {
+	if _, err := a.manager.chatCheckout(ctx, r); err != nil {
+		return err
+	}
 	if action.CapabilityRevision != r.State.Controls.Capabilities.Revision {
 		return RefusalError{Cause: ErrStaleHandle}
 	}

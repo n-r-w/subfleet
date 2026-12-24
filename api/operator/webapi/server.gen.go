@@ -18,6 +18,7 @@ import (
 
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
+	mo "github.com/samber/mo"
 )
 
 // Defines values for HistoryEventKind.
@@ -2055,7 +2056,7 @@ type WebProjectRestoreRequest struct {
 
 // WebProjectSetupScript defines model for WebProjectSetupScript.
 type WebProjectSetupScript struct {
-	SetupScript string `json:"setup_script"`
+	SetupScript mo.Option[string] `json:"setup_script"`
 }
 
 // WebProjectSummary defines model for WebProjectSummary.
@@ -7116,6 +7117,20 @@ func (response UpdateProjectSetupScript200JSONResponse) VisitUpdateProjectSetupS
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectSetupScript400JSONResponse WebWorkspaceError
+
+func (response UpdateProjectSetupScript400JSONResponse) VisitUpdateProjectSetupScriptResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }

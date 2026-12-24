@@ -16,7 +16,8 @@ func (s *Service) KnownDirectories(ctx context.Context) (_ []string, err error) 
   SELECT max(a.created_at_ms) FROM session_activity a WHERE a.task_id=o.id AND a.managed_event IS NOT NULL
  ),0)) AS last_used FROM orchestrators o WHERE o.parent_session_id IS NULL
  UNION ALL SELECT physical_cwd, updated_at_ms FROM workflow_runs WHERE session_id IS NULL AND orchestrator_id IS NULL
- UNION ALL SELECT root_path, updated_at_ms FROM projects
+ UNION ALL SELECT p.root_path, p.updated_at_ms FROM projects p
+ WHERE p.explicit=1 OR p.setup_script IS NOT NULL OR EXISTS(SELECT 1 FROM worktrees w WHERE w.project_key=p.key)
 ) WHERE physical_cwd<>''
  GROUP BY physical_cwd ORDER BY MAX(last_used) DESC, physical_cwd ASC`
 	rows, err := s.reader.QueryContext(ctx, query)

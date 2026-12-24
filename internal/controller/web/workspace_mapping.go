@@ -25,17 +25,6 @@ func apiOptionalCount(count mo.Option[int]) *int32 {
 	return new(apiCount(n))
 }
 
-// registeredProject represents a registry mutation returning only its saved record.
-func registeredProject(p workspace.Project) ProjectSummary {
-	return ProjectSummary{
-		Project:        p,
-		Registered:     true,
-		ReadyWorktrees: 0,
-		ActiveChats:    0,
-		ArchivedChats:  0,
-	}
-}
-
 // mapProject projects the compact list entry without the setup script body.
 func mapProject(p ProjectSummary) webapi.WebProject {
 	return webapi.WebProject{

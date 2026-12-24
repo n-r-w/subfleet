@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	execuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -82,7 +83,7 @@ func TestDeleteRegisteredProjectWithoutTasks(t *testing.T) {
 		},
 		WorktreeID: mo.None[string](),
 	}
-	_, _, err = launch.ReserveChat(ctx, chat.Intent{
+	_, _, _, err = launch.ReserveChat(ctx, chat.Intent{
 		ID:     "create",
 		Kind:   chat.Create,
 		Target: "",
@@ -100,4 +101,44 @@ func TestDeleteRegisteredProjectWithoutTasks(t *testing.T) {
 	require.Equal(t, selection.Project, deleted.ProjectDeleted.OrEmpty())
 	_, err = repo.ProjectSummary(ctx, selection.Project)
 	require.ErrorIs(t, err, uc.ErrUnknownProject)
+}
+
+// TestProjectDeleteRejectsNewExternalRoot preserves membership that appears after the initial review.
+func TestProjectDeleteRejectsNewExternalRoot(t *testing.T) {
+	t.Parallel()
+	// Arrange a registered project and a not-yet-visible external root in that project.
+	ctx := t.Context()
+	db, writer := openStores(t)
+	executions := store.New(db, nil)
+	repo := lifecycle.New(db, executions)
+	const root = "/main"
+	key := projectid.Key("", root)
+	_, err := writer.ExecContext(ctx, `INSERT INTO projects(key,name,root_path,explicit,created_at_ms,updated_at_ms)
+ VALUES(?1,'Project',?2,1,1,1);
+ UPDATE orchestrators SET physical_cwd=?2 WHERE id='orch-1'`, key, root)
+	require.NoError(t, err)
+	selection := uc.Selection{
+		Task:         "",
+		Project:      key,
+		RestoringIDs: mo.None[[]string](),
+	}
+	admitted, err := repo.AdmitDelete(ctx, selection, false, false)
+	require.NoError(t, err)
+	require.Empty(t, admitted.IDs)
+
+	// Act by making the external root visible through delegated work before finalization.
+	reserveSession(t, executions)
+	_, err = repo.FinalizeDelete(ctx, admitted, false)
+
+	// Assert the new root and project survive and the aborted deletion releases the project guard.
+	require.ErrorIs(t, err, workspace.ErrProjectMembershipChanged)
+	require.NoError(t, repo.Abort(ctx, admitted))
+	summary, err := repo.ProjectSummary(ctx, key)
+	require.NoError(t, err)
+	require.True(t, summary.Registered)
+	require.Equal(t, 1, summary.ActiveCount)
+	retry, err := repo.AdmitDelete(ctx, selection, false, true)
+	require.NoError(t, err)
+	require.Equal(t, []string{"orch-1"}, retry.IDs)
+	require.NoError(t, repo.Abort(ctx, retry))
 }

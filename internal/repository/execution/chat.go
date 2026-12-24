@@ -29,15 +29,16 @@ func (s *Service) ReserveChat(
 	i chat.Intent,
 	r uc.Reservation,
 	verifier string,
-) (chat.Receipt, bool, error) {
+) (receipt chat.Receipt, replayed, registered bool, err error) {
 	settings, encodeErr := json.Marshal(r.Settings)
 	if encodeErr != nil {
-		return chat.Receipt{}, false, encodeErr
+		return chat.Receipt{}, false, false, encodeErr
 	}
-	return s.change(ctx, mo.Some(i), func(tx *sql.Tx, receipt *chat.Receipt) (chat.State, error) {
-		id, err := reserveManagedOwner(ctx, tx, r)
-		if err != nil {
-			return chat.State{}, err
+	receipt, replayed, err = s.change(ctx, mo.Some(i), func(tx *sql.Tx, receipt *chat.Receipt) (chat.State, error) {
+		id, promoted, reserveErr := reserveManagedOwner(ctx, tx, r)
+		registered = promoted
+		if reserveErr != nil {
+			return chat.State{}, reserveErr
 		}
 		origin := r.Origin
 		const create = `INSERT INTO managed_chats(orchestrator_id,configuration) VALUES(?,?)`
@@ -57,7 +58,7 @@ func (s *Service) ReserveChat(
 				return chat.State{}, writeErr
 			}
 		}
-		binding, err := registration.BindManaged(ctx, tx, id, verifier)
+		binding, bindErr := registration.BindManaged(ctx, tx, id, verifier)
 		return chat.State{
 			ID:       id,
 			Stopping: false,
@@ -74,49 +75,51 @@ func (s *Service) ReserveChat(
 			Controls:   chat.Controls{},
 			Queue:      nil,
 			Active:     mo.None[chat.Action](),
-		}, err
+		}, bindErr
 	})
+	return receipt, replayed, err == nil && registered, err
 }
 
 // reserveManagedOwner verifies and persists the project and checkout in the same writer transaction.
-func reserveManagedOwner(ctx context.Context, tx *sql.Tx, r uc.Reservation) (string, error) {
+func reserveManagedOwner(ctx context.Context, tx *sql.Tx, r uc.Reservation) (id string, registered bool, err error) {
 	origin := r.Origin
 	now := time.Now()
 	if r.Project.Key == "" {
-		return "", workspace.ErrProjectNotFound
+		return "", false, workspace.ErrProjectNotFound
 	}
-	if err := workspacetx.UpsertManagedProjectTx(ctx, tx, workspacetx.UpsertProjectParams{
+	registered, err = workspacetx.UpsertManagedProjectTx(ctx, tx, workspacetx.UpsertProjectParams{
 		Key:          r.Project.Key,
 		Name:         r.Project.Name,
 		RootPath:     r.Project.RootPath,
 		GitCommonDir: r.Project.GitCommonDir.OrEmpty(),
 		NowMs:        now.UnixMilli(),
-	}); err != nil {
-		return "", err
+	})
+	if err != nil {
+		return "", false, err
 	}
 	if worktreeID, bound := r.WorktreeID.Get(); bound {
-		tree, err := workspacetx.ValidateReadyWorktreeTx(ctx, tx, r.Project.Key, worktreeID)
-		if err != nil {
-			return "", err
+		tree, validateErr := workspacetx.ValidateReadyWorktreeTx(ctx, tx, r.Project.Key, worktreeID)
+		if validateErr != nil {
+			return "", false, validateErr
 		}
 		if origin.PhysicalCWD != tree.Path && !workspace.IsStrictlyInside(origin.PhysicalCWD, tree.Path) {
-			return "", workspace.ErrWorktreeNotFound
+			return "", false, workspace.ErrWorktreeNotFound
 		}
 	}
-	if err := checkExecutionCheckout(ctx, tx, origin.PhysicalCWD, r.WorktreeID); err != nil {
-		return "", err
+	if checkoutErr := checkExecutionCheckout(ctx, tx, origin.PhysicalCWD, r.WorktreeID); checkoutErr != nil {
+		return "", false, checkoutErr
 	}
-	id, err := registration.CreateManaged(ctx, tx, origin.CWD, origin.PhysicalCWD, origin.GitCommonDir, now)
+	id, err = registration.CreateManaged(ctx, tx, origin.CWD, origin.PhysicalCWD, origin.GitCommonDir, now)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if r.WorktreeID.IsSome() {
 		const bind = "UPDATE orchestrators SET worktree_id=? WHERE id=?"
 		if _, bindErr := tx.ExecContext(ctx, bind, r.WorktreeID, id); bindErr != nil {
-			return "", bindErr
+			return "", false, bindErr
 		}
 	}
-	return id, nil
+	return id, registered, nil
 }
 
 // ChangeChat makes evidence and admission decisions on the writer. Independent
@@ -224,7 +227,8 @@ func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, err
 func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived bool) (uc.ManagedRecord, error) {
 	const query = `SELECT o.archived_at_ms IS NOT NULL,o.physical_cwd,o.managed_epoch,c.settings,coalesce(c.prepared,''),
  coalesce(c.native_id,''),c.provisional_id,
- c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),o.git_common_dir,o.worktree_id,coalesce(w.status=?,0),
+ c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),
+ o.git_common_dir,o.worktree_id,coalesce(w.path,''),coalesce(w.status=?,0),
  coalesce(a.queued,0),coalesce(a.selection,'{}'),
  coalesce(a.delivery,''),a.outcome,
  EXISTS(SELECT 1 FROM managed_calls t JOIN session_activity e ON e.call_id=t.id AND e.phase='` +
@@ -241,7 +245,7 @@ func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived 
 	err := tx.QueryRowContext(ctx, query, workspace.WorktreeStatusRemoved, id).
 		Scan(&archived, &r.CWD, &v.Epoch, &settings, &prepared, &r.NativeID, &r.ProvisionalID,
 			&v.Version.Revision, &v.Version.AttemptID, &v.Status, &v.Diagnostic, &r.GitCommonDir, &r.WorktreeID,
-			&r.WorktreeRemoved,
+			&r.WorktreePath, &r.WorktreeRemoved,
 			&r.Queued, &selection, &v.Delivery, &v.Outcome, &r.Evidence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, chat.ErrUnknown

@@ -6,6 +6,7 @@ import (
 	"context"
 	"io/fs"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/samber/mo"
@@ -38,11 +39,152 @@ func TestOpenRemovedCheckout(t *testing.T) {
 	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
 	require.Nil(t, handle)
 
+	// Arrange a replacement at the same physical path as a previously bound worktree.
+	inspector := NewMockCheckoutInspector(gomock.NewController(t))
+	svc.ConfigureCheckoutInspector(inspector)
+	record.CWD, record.WorktreePath = "/reused", "/reused"
+	record.WorktreeID, record.GitCommonDir = mo.Some("wt"), mo.Some("/root/.git")
+	dirs.EXPECT().ResolveWorkingDirectory(record.CWD).Return(record.CWD, nil)
+	inspector.EXPECT().InspectCheckout(ctx, record.CWD, record.GitCommonDir).Return(workspace.CheckoutInfo{}, nil)
+
+	// Act and assert the unchanged path is not sufficient to reopen a bound task.
+	handle, err = actor.open(ctx, record)
+	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
+	require.Nil(t, handle)
+
 	// Act on a durable removal. Assert it wins even when the path need not be inspected.
 	record.WorktreeRemoved = true
 	handle, err = actor.open(ctx, record)
 	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
 	require.Nil(t, handle)
+}
+
+// TestQueuedDispatchAfterCheckoutLoss preserves the settled answer and returns the unsent claim to the held queue.
+func TestQueuedDispatchAfterCheckoutLoss(t *testing.T) {
+	t.Parallel()
+	// Arrange a successful predecessor and its automatically claimed pending message.
+	ctx := t.Context()
+	ctrl := gomock.NewController(t)
+	dirs, store := NewMockProjectDirResolver(ctrl), NewMockManagedRepository(ctrl)
+	svc := New(nil, nil, dirs, nil, nil, newPublisher(t), nil)
+	svc.managed.services.Store = store
+	svc.managed.handles = make(map[string]*chatActor)
+	a := checkoutChatActor(svc, "target", NewMockAgentHandle(ctrl))
+	a.record.CWD = "/lost"
+	a.record.State.Status = chat.Working
+	a.record.State.Version.AttemptID = 1
+	a.record.State.Delivery = execution.Acknowledged
+	pending := chat.Message{
+		ID:       2,
+		Revision: 0,
+		Text:     "pending",
+		Images:   nil,
+		Binding:  mo.None[chat.PromptBinding](),
+	}
+	a.record.State.Queue = []chat.Message{pending}
+	settled, err := settlementChange(a.record, NewSettlementEvent(1, execution.Settlement{
+		Response:     "first answer",
+		Failure:      nil,
+		Stopped:      false,
+		NonResumable: false,
+	}))
+	require.NoError(t, err)
+	require.Equal(t, "first answer", settled.Item.Text)
+	claimed := settled.Following.MustGet()
+	dirs.EXPECT().ResolveWorkingDirectory(claimed.CWD).Return("", fs.ErrNotExist)
+	var held ManagedChange
+	store.EXPECT().ChangeChat(ctx, a.id, mo.None[chat.Intent](), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ string, _ mo.Option[chat.Intent], decide ChatDecision) (chat.Receipt, bool, error) {
+			var err error
+			held, err = decide(claimed)
+			return chat.Receipt{}, false, err
+		},
+	)
+
+	// Act on the queued dispatch after the current working directory disappears.
+	err = a.submit(ctx, claimed, a.handle, chat.Selection{})
+	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
+	keep := a.finishJob(ctx, chatJob{
+		handle:   nil,
+		model:    "",
+		attempt:  2,
+		action:   "",
+		settings: 0,
+		err:      err,
+	})
+
+	// Assert the handle retires and only the unsubmitted claim goes back to a held queue.
+	require.False(t, keep)
+	require.Equal(t, chat.Released, held.Record.State.Status)
+	require.Len(t, held.Record.State.Queue, 1)
+	require.Equal(t, pending.ID, held.Record.State.Queue[0].ID)
+	require.Equal(t, pending.Text, held.Record.State.Queue[0].Text)
+	require.True(t, held.Record.State.Controls.Held())
+	require.Empty(t, held.Event)
+}
+
+// TestDelegatedCheckoutRejectionDoesNotFault keeps a warm actor usable after a reversible guard declines the send.
+func TestDelegatedCheckoutRejectionDoesNotFault(t *testing.T) {
+	t.Parallel()
+	for _, rejection := range []error{workspace.ErrWorktreeBusy, workspace.ErrWorktreeRemoved} {
+		// Arrange a warm delegated session whose writer rejects the next attempt.
+		state := execution.Reserve("session").BeginTurn().Settle(execution.Settlement{
+			Response:     "prior",
+			Failure:      nil,
+			Stopped:      false,
+			NonResumable: false,
+		})
+		var view delegation.View
+		view.State = state
+		a, repo, _ := newFaultActor(t, view)
+		a.handle = NewMockAgentHandle(gomock.NewController(t))
+		repo.EXPECT().AdmitAttempt(t.Context(), state.Admit(), int64(2), mo.None[string]()).Return(rejection)
+		repo.EXPECT().AdmitAttempt(t.Context(), state.Admit(), int64(2), mo.None[string]()).Return(nil)
+		jobs := make(chan func() workerResult, 1)
+		cmd := newCommand(sendCommand, "new")
+
+		// Act and assert refusal occurs without scheduling work, closing the handle, or replacing settled state.
+		a.submit(t.Context(), jobs, cmd)
+		require.ErrorIs(t, (<-cmd.reply).err, rejection)
+		require.Empty(t, jobs)
+		require.Nil(t, a.release)
+		require.NotNil(t, a.handle)
+		require.Equal(t, state, a.view.State)
+
+		// Act and assert the unchanged warm actor can admit a retry after the guard clears.
+		a.submit(t.Context(), jobs, newCommand(sendCommand, "retry"))
+		require.Len(t, jobs, 1)
+		require.Equal(t, state.Admit(), a.view.State)
+	}
+}
+
+// TestDelegatedSendAfterCheckoutLoss refuses warm follow-ups before creating a new attempt.
+func TestDelegatedSendAfterCheckoutLoss(t *testing.T) {
+	t.Parallel()
+	// Arrange a warm idle handle whose physical working directory no longer exists.
+	state := execution.Reserve("session").BeginTurn().Settle(execution.Settlement{
+		Response:     "prior",
+		Failure:      nil,
+		Stopped:      false,
+		NonResumable: false,
+	})
+	var view delegation.View
+	view.State = state
+	a, _, _ := newFaultActor(t, view)
+	dirs := NewMockProjectDirResolver(gomock.NewController(t))
+	a.manager.dirs = dirs
+	a.saved.Request.PhysicalCWD = "/lost"
+	dirs.EXPECT().ResolveWorkingDirectory("/lost").Return("", fs.ErrNotExist)
+	a.handle = NewMockAgentHandle(gomock.NewController(t))
+	jobs := make(chan func() workerResult, 1)
+	cmd := newCommand(sendCommand, "new")
+
+	// Act and assert the send is declined and the handle is scheduled for retirement.
+	a.submit(t.Context(), jobs, cmd)
+	require.ErrorIs(t, (<-cmd.reply).err, workspace.ErrWorktreeRemoved)
+	require.NotNil(t, a.release)
+	require.Empty(t, jobs)
+	require.Equal(t, state, a.view.State)
 }
 
 // TestReleaseCheckoutClosesOnlyAdmittedHandle preserves an idle sibling in another checkout.
@@ -114,6 +256,54 @@ func TestCheckoutReleaseRejectsActiveChat(t *testing.T) {
 	})
 	require.ErrorIs(t, err, workspace.ErrWorktreeBusy)
 	require.True(t, <-pumped)
+}
+
+// TestCheckoutReleaseKeepsFailedCloseFenced refuses a retry even when the actor already retired.
+func TestCheckoutReleaseKeepsFailedCloseFenced(t *testing.T) {
+	t.Parallel()
+	// Arrange the process-local fence left by a failed close and its writer-admitted retry.
+	svc := New(nil, nil, nil, nil, nil, nil, nil)
+	const id = "failed-close"
+	svc.managed.closeFailure = map[string]error{id: fs.ErrPermission}
+	drain := ws.CheckoutDrain{
+		TaskIDs:  []string{id},
+		Sessions: nil,
+	}
+
+	// Act and assert neither the first retry nor subsequent attempts treat the unresolved close as idle.
+	for range 2 {
+		require.ErrorIs(t, svc.ReleaseCheckout(t.Context(), drain), fs.ErrPermission)
+	}
+}
+
+// TestCheckoutReleaseDuringRetirement finishes even when a buffered request has no receiver.
+func TestCheckoutReleaseDuringRetirement(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange an idle actor that has stopped receiving requests but has not finished closing.
+		svc := New(nil, nil, nil, nil, nil, nil, nil)
+		svc.managed.handles = make(map[string]*chatActor)
+		a := checkoutChatActor(svc, "target", nil)
+		a.stop = make(chan stopRequest, 1)
+		closeErr := fs.ErrPermission
+		result := make(chan error, 1)
+
+		// Act by completing retirement after the release request is buffered.
+		go func() { result <- svc.releaseCheckoutChat(t.Context(), a.id) }()
+		stop := <-a.stop
+		defer func() { stop.idleReply <- closeErr }()
+		a.stopErr = closeErr
+		close(a.done)
+		synctest.Wait()
+
+		// Assert the caller observes the retirement error without an idle reply.
+		select {
+		case err := <-result:
+			require.ErrorIs(t, err, closeErr)
+		default:
+			t.Error("release remained blocked after the actor retired")
+		}
+	})
 }
 
 // checkoutChatActor supplies an existing in-memory actor without opening a native process.

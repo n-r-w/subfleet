@@ -3898,6 +3898,15 @@ export interface operations {
                     "application/json": components["schemas"]["WebProjectDetail"];
                 };
             };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {

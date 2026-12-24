@@ -3,6 +3,9 @@ package workbench
 import (
 	"context"
 	"errors"
+	"path/filepath"
+
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
@@ -23,10 +26,17 @@ func (s *Service) ListDirectories(
 		return web.DirectoryListing{}, err
 	}
 	var keys map[string]struct{}
+	var parent string
+	var enclosing mo.Option[string]
 	if checkProjects {
 		keys, err = s.workspaces.ExplicitProjectKeys(ctx)
 		if err != nil {
 			return web.DirectoryListing{}, err
+		}
+	}
+	if len(keys) > 0 && len(listing.Entries) > 0 {
+		if parent, err = s.dirs.ResolveWorkingDirectory(listing.Path); err == nil {
+			enclosing, _ = s.dirs.ResolveGitCommonDir(ctx, parent)
 		}
 	}
 	entries := make([]web.DirectoryEntry, 0, len(listing.Entries))
@@ -35,7 +45,7 @@ func (s *Service) ListDirectories(
 			Name:         entry.Name,
 			Path:         entry.Path,
 			IsGit:        entry.IsGit,
-			AlreadyAdded: checkProjects && s.alreadyAdded(ctx, entry.Path, keys),
+			AlreadyAdded: s.alreadyAdded(ctx, entry, parent, enclosing, keys),
 		})
 	}
 	return web.DirectoryListing{
@@ -48,18 +58,26 @@ func (s *Service) ListDirectories(
 }
 
 // alreadyAdded matches canonical directory or repository identity without making browsing fail on a disappearing entry.
-func (s *Service) alreadyAdded(ctx context.Context, path string, keys map[string]struct{}) bool {
+func (s *Service) alreadyAdded(
+	ctx context.Context, entry DirectoryEntry, parent string, enclosing mo.Option[string], keys map[string]struct{},
+) bool {
 	if len(keys) == 0 {
 		return false
 	}
-	physical, err := s.dirs.ResolveWorkingDirectory(path)
+	physical, err := s.dirs.ResolveWorkingDirectory(entry.Path)
 	if err != nil {
 		return false
 	}
 	if _, added := keys[projectid.Key("", physical)]; added {
 		return true
 	}
-	common, err := s.dirs.ResolveGitCommonDir(ctx, physical)
+	common := enclosing
+	if entry.IsGit {
+		common, err = s.dirs.ResolveGitCommonDir(ctx, physical)
+	} else if filepath.Dir(physical) != parent {
+		// A link leaving the listed directory does not inherit its Git identity.
+		return false
+	}
 	if err != nil || common.IsNone() {
 		return false
 	}

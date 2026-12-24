@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 
 	"github.com/samber/mo"
 	"golang.org/x/sync/errgroup"
@@ -46,7 +47,7 @@ func (s *Service) ListAllWorktrees(ctx context.Context) ([]WorktreeView, error) 
 		if inspectErr != nil {
 			return nil, inspectErr
 		}
-		if !view.Checkout.MissingOnDisk && view.Checkout.IsLinked && view.Checkout.Root == w.Path {
+		if view.Checkout.MatchesLinked(w.Path, p.GitCommonDir) {
 			result = append(result, view)
 		}
 	}
@@ -59,7 +60,7 @@ func (s *Service) ListProjectWorktrees(ctx context.Context, key string, includeS
 	if err != nil {
 		return ProjectWorktrees{}, err
 	}
-	main, err := s.git.InspectCheckout(ctx, p.RootPath, p.GitCommonDir)
+	main, err := s.observeCheckout(ctx, p, p.RootPath)
 	if err != nil {
 		return ProjectWorktrees{}, err
 	}
@@ -150,9 +151,12 @@ func (s *Service) worktreeView(
 	w workspace.Worktree,
 	withStatus bool,
 ) (WorktreeView, error) {
-	checkout, err := s.git.InspectCheckout(ctx, w.Path, p.GitCommonDir)
+	checkout, err := s.observeCheckout(ctx, p, w.Path)
 	if err != nil {
 		return WorktreeView{}, err
+	}
+	if !checkout.MatchesLinked(w.Path, p.GitCommonDir) {
+		checkout = workspace.UnavailableCheckout()
 	}
 	view := WorktreeView{
 		Worktree:     w,
@@ -161,16 +165,19 @@ func (s *Service) worktreeView(
 		ChatCount:    0,
 		RunningCount: 0,
 	}
-	if withStatus && checkout.Root == w.Path && checkout.IsLinked && !checkout.MissingOnDisk {
+	if withStatus && !checkout.MissingOnDisk {
 		status, statusErr := s.git.InspectWorktreeStatus(ctx, StatusParams{
 			RepoRoot:     p.RootPath,
 			WorktreePath: w.Path,
 			BaseRef:      w.BaseRef,
 		})
-		if statusErr != nil {
-			return WorktreeView{}, statusErr
+		if statusErr == nil {
+			view.GitStatus = mo.Some(status)
+		} else if ctxErr := ctx.Err(); ctxErr != nil {
+			return WorktreeView{}, ctxErr
+		} else {
+			slog.DebugContext(ctx, "inspect checkout status", "path", w.Path, "error", statusErr)
 		}
-		view.GitStatus = mo.Some(status)
 	}
 	return view, nil
 }
@@ -225,12 +232,29 @@ func (s *Service) chatCheckout(
 	if info, ok := checked[path]; ok {
 		return info, nil
 	}
-	info, err := s.git.InspectCheckout(ctx, path, p.GitCommonDir)
+	info, err := s.observeCheckout(ctx, p, path)
 	if err != nil {
 		return workspace.CheckoutInfo{}, err
 	}
 	checked[path] = info
 	return info, nil
+}
+
+// observeCheckout keeps a broken checkout from hiding sibling checkouts on reads.
+func (s *Service) observeCheckout(
+	ctx context.Context,
+	p workspace.Project,
+	path string,
+) (workspace.CheckoutInfo, error) {
+	info, err := s.git.InspectCheckout(ctx, path, p.GitCommonDir)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return workspace.CheckoutInfo{}, ctxErr
+	}
+	if err == nil {
+		return info, nil
+	}
+	slog.DebugContext(ctx, "inspect registered checkout", "path", path, "error", err)
+	return workspace.UnavailableCheckout(), nil
 }
 
 // ValidateWorktreeForLaunch verifies project association, ready status, and a live physical working directory.
@@ -265,14 +289,27 @@ func (s *Service) ValidateWorktreeForLaunch(ctx context.Context, key, id, cwd st
 	if err != nil {
 		return workspace.Worktree{}, err
 	}
-	checkout, err := s.git.InspectCheckout(ctx, w.Path, p.GitCommonDir)
-	if err != nil {
-		return workspace.Worktree{}, err
-	}
-	if checkout.MissingOnDisk || checkout.Root != w.Path || !checkout.IsLinked {
-		return workspace.Worktree{}, workspace.ErrWorktreeRemoved
+	if verifyErr := s.verifyLinkedOrigin(ctx, p, w.Path, physical); verifyErr != nil {
+		return workspace.Worktree{}, verifyErr
 	}
 	return w, nil
+}
+
+// verifyLinkedCheckout requires the registered path to remain a linked checkout of the same repository.
+func (s *Service) verifyLinkedCheckout(ctx context.Context, p workspace.Project, path string) error {
+	return s.verifyLinkedOrigin(ctx, p, path, path)
+}
+
+// verifyLinkedOrigin rejects nested repositories as well as replaced worktree roots.
+func (s *Service) verifyLinkedOrigin(ctx context.Context, p workspace.Project, root, cwd string) error {
+	checkout, err := s.git.InspectCheckout(ctx, cwd, p.GitCommonDir)
+	if err != nil {
+		return err
+	}
+	if !checkout.MatchesLinked(root, p.GitCommonDir) {
+		return workspace.ErrWorktreeRemoved
+	}
+	return nil
 }
 
 // WorktreeRemovedForTask applies durable removal before checking the task's original physical directory.
@@ -281,9 +318,16 @@ func (s *Service) WorktreeRemovedForTask(ctx context.Context, id string) (bool, 
 	if err != nil || checkout.Removed || checkout.PhysicalCWD == "" {
 		return checkout.Removed, err
 	}
-	_, err = s.dirs.ResolveWorkingDirectory(checkout.PhysicalCWD)
+	if worktreeID, bound := checkout.WorktreeID.Get(); bound {
+		_, err = s.ValidateWorktreeForLaunch(ctx, checkout.ProjectKey, worktreeID, checkout.PhysicalCWD)
+		if errors.Is(err, workspace.ErrWorktreeRemoved) || errors.Is(err, workspace.ErrWorktreeNotFound) {
+			return true, nil
+		}
+		return false, err
+	}
+	physical, err := s.dirs.ResolveWorkingDirectory(checkout.PhysicalCWD)
 	if errors.Is(err, fs.ErrNotExist) {
 		return true, nil
 	}
-	return false, err
+	return err == nil && physical != checkout.PhysicalCWD, err
 }

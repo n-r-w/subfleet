@@ -84,6 +84,7 @@ type ManagedRecord struct {
 	Settings        ManagedSettings         // Frozen managed launch settings.
 	Prepared        PreparedLaunch          // Saved driver preparation binding.
 	WorktreeID      mo.Option[string]       // Durable checkout binding, when selected at creation.
+	WorktreePath    string                  // Registered root of the bound worktree.
 	WorktreeRemoved bool                    // Durable removal marker for the bound checkout.
 	Evidence        bool                    // True when a committed tool effect proves input execution.
 }
@@ -128,7 +129,12 @@ type (
 
 	// ManagedRepository serializes chat changes with receipt and activity writes.
 	ManagedRepository interface {
-		ReserveChat(context.Context, chat.Intent, Reservation, string) (chat.Receipt, bool, error)
+		ReserveChat(
+			context.Context,
+			chat.Intent,
+			Reservation,
+			string,
+		) (receipt chat.Receipt, replayed, registered bool, err error)
 		ChangeChat(context.Context, string, mo.Option[chat.Intent], ChatDecision) (chat.Receipt, bool, error)
 		ReadImage(context.Context, string, string) ([]byte, error)
 		ActiveChats(context.Context) ([]string, error)

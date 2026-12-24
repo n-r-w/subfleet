@@ -116,16 +116,6 @@ func workspaceProblem(err error) (detail webapi.WebWorkspaceError, status int) {
 		if e, ok := errors.AsType[workspace.ProjectHasManagedWorktreesError](err); ok {
 			result.ManagedWorktreesCount = new(apiCount(e.ManagedWorktreesCount))
 		}
-	case errors.Is(err, workspace.ErrProjectAlreadyExists):
-		if e, ok := errors.AsType[*ProjectAlreadyExistsError](err); ok {
-			result.ExistingProject = new(mapProject(ProjectSummary{
-				Project:        e.Project,
-				Registered:     true,
-				ActiveChats:    0,
-				ArchivedChats:  0,
-				ReadyWorktrees: 0,
-			}))
-		}
 	case errors.Is(err, workspace.ErrWorktreeActiveWork):
 		if e, ok := errors.AsType[*ActiveWorkError](err); ok {
 			result.RunningChats, result.ActiveSubagents = new(
@@ -172,6 +162,8 @@ func workspaceCode(err error) (code string, status int) {
 		{workspace.ErrProjectAlreadyExists, "project_already_exists", http.StatusConflict},
 		{workspace.ErrProjectHasManagedWorktrees, "managed_worktrees_remaining", http.StatusConflict},
 		{workspace.ErrProjectDeleting, "project_deleting", http.StatusConflict},
+		{workspace.ErrProjectMembershipChanged, "project_membership_changed", http.StatusConflict},
+		{workspace.ErrGitFetchFailed, string(webapi.GitFetchFailed), http.StatusBadGateway},
 		{workspace.ErrBareRepositoryUnsupported, "bare_repository_unsupported", http.StatusUnprocessableEntity},
 		{workspace.ErrNotGitProject, "not_git_project", http.StatusUnprocessableEntity},
 		{workspace.ErrWorktreeNotFound, "worktree_not_found", http.StatusNotFound},

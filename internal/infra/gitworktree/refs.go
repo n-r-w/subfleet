@@ -249,12 +249,16 @@ func (*Service) FetchRemote(ctx context.Context, repoRoot, remote string) error 
 func (*Service) CheckRefFormat(ctx context.Context, branch string) error {
 	const checkFormat, branchOption = "check-ref-format", "--branch"
 	if branch == "" || strings.HasPrefix(branch, "-") {
-		return fmt.Errorf("invalid branch name %q", branch)
+		return fmt.Errorf("%w: invalid branch name %q", workspace.ErrInvalidRequest, branch)
 	}
 	// Git 2.53 rejects a -- separator when --branch is used.
 	out, err := gitAt(ctx, localTimeout, "", checkFormat, branchOption, branch)
 	if err == nil && stripLineEnding(out) != branch {
-		return fmt.Errorf("branch name %q is not literal", branch)
+		return fmt.Errorf("%w: branch name %q is not literal", workspace.ErrInvalidRequest, branch)
+	}
+	const invalidBranchDiagnostic = " is not a valid branch name"
+	if gitExit(err, gitFatalExit) && strings.Contains(err.Error(), invalidBranchDiagnostic) {
+		return errors.Join(workspace.ErrInvalidRequest, err)
 	}
 	return err
 }

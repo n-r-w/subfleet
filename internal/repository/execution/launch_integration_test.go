@@ -45,6 +45,12 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 // reserveSession creates a starting session with a saved launch.
 func reserveSession(t *testing.T, repo *store.Service) delegation.View {
 	t.Helper()
+	return reserveSessionAt(t, repo, "/physical")
+}
+
+// reserveSessionAt seeds an explicit physical checkout for scenarios that dispatch follow-up input.
+func reserveSessionAt(t *testing.T, repo *store.Service, cwd string) delegation.View {
+	t.Helper()
 	created, err := repo.CreateSession(t.Context(), executionuc.NewSession{
 		CallID:      mo.None[string](),
 		Reservation: "",
@@ -52,7 +58,7 @@ func reserveSession(t *testing.T, repo *store.Service) delegation.View {
 
 		Owner:        "orch-1",
 		CWD:          "/authored",
-		PhysicalCWD:  "/physical",
+		PhysicalCWD:  cwd,
 		GitCommonDir: mo.None[string](),
 		Description:  "review auth",
 		Settings: executionuc.LaunchSettings{

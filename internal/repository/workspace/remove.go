@@ -57,7 +57,7 @@ func (s *Service) AdmitWorktreeRemoval(ctx context.Context, key, id string) (wsu
 		admission = wsuc.RemovalAdmission{
 			Project:    project,
 			Worktree:   tree,
-			NeedsDrain: len(work.IdleTaskIDs)+len(work.IdleSessionIDs) != 0,
+			NeedsDrain: len(work.IdleTaskIDs)+len(work.FailedTaskIDs)+len(work.IdleSessionIDs) != 0,
 		}
 		return nil
 	})
@@ -161,10 +161,10 @@ func (s *Service) FinalizeWorktreeRemoval(ctx context.Context, id, branch string
 // TaskCheckout reads the original directory and the durable removal marker, if associated.
 func (s *Service) TaskCheckout(ctx context.Context, id string) (wsuc.TaskCheckout, error) {
 	const query = `WITH ` + taskroot.NavigationCTE + `
- SELECT n.origin_physical_cwd,coalesce(w.status=?,0) FROM navigation_roots n
+ SELECT n.origin_physical_cwd,w.id,coalesce(w.project_key,''),coalesce(w.status=?,0) FROM navigation_roots n
  LEFT JOIN orchestrators o ON o.id=n.id AND n.standalone=0 LEFT JOIN worktrees w ON w.id=o.worktree_id WHERE n.id=?`
 	var result wsuc.TaskCheckout
 	err := s.db.Reader.QueryRowContext(ctx, query, workspace.WorktreeStatusRemoved, id).
-		Scan(&result.PhysicalCWD, &result.Removed)
+		Scan(&result.PhysicalCWD, &result.WorktreeID, &result.ProjectKey, &result.Removed)
 	return result, replaceNoRows(err, chat.ErrUnknown)
 }

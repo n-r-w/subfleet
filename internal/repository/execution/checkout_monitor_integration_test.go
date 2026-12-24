@@ -15,11 +15,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	workspacerepo "github.com/n-r-w/subfleet/internal/repository/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+	ws "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // newCheckoutMonitor observes fixture directories through the real checkout adapter.
@@ -82,13 +84,15 @@ func TestCheckoutNavigation(t *testing.T) {
  INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','Review')`)
 	require.NoError(t, err)
 	branches := workspacerepo.New(db, nil)
+	gitAdapter := gitworktree.New(hostfile.New(), 0)
+	workspaces := ws.New(ws.Options{}, branches, gitAdapter, projectdir.New(), nil, nil, nil)
 	svc := webmonitor.New(
 		inspection.New(db.Reader),
 		live.New(),
 		nil,
 		nil,
 		"",
-		gitworktree.New(hostfile.New(), 0),
+		gitAdapter,
 		branches,
 	)
 	query := web.TasksQuery{
@@ -125,9 +129,50 @@ func TestCheckoutNavigation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, mo.Some("feature"), persisted.LastKnownBranch)
 
+	// Arrange a damaged sibling and verify its broken gitfile does not hide the healthy transcript or sidebar.
+	broken := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(broken, ".git"), []byte("gitdir: missing-metadata\n"), 0o600))
+	_, err = writer.ExecContext(
+		ctx,
+		`INSERT INTO worktrees(id,project_key,path,last_known_branch,ownership,status,created_at_ms,updated_at_ms)
+ VALUES('wt_broken',?1,?2,'old','external','ready',1,1)`,
+		key,
+		broken,
+	)
+	require.NoError(t, err)
+
+	// Act and assert the live sibling remains visible in both projections.
+	page, err = svc.ListTasks(ctx, query)
+	require.NoError(t, err)
+	require.Len(t, page.Tasks, 1)
+	selected, err = svc.GetTask(ctx, detail)
+	require.NoError(t, err)
+	require.False(t, selected.Task.Worktree.OrEmpty().Removed)
+
 	// Arrange external checkout removal without deleting the local branch.
 	require.NoError(t, os.Remove(child))
 	git("worktree", "remove", linked)
+	require.NoError(t, os.MkdirAll(child, 0o700))
+	foreign := exec.CommandContext(ctx, "git", "init", "-qb", "replacement", linked)
+	out, gitErr := foreign.CombinedOutput()
+	require.NoError(t, gitErr, "%s", out)
+
+	// Act on a ready binding at a reused directory and assert it is historical, not rebound.
+	selected, err = svc.GetTask(ctx, detail)
+	require.NoError(t, err)
+	require.True(t, selected.Task.Worktree.OrEmpty().Removed)
+	require.Equal(t, mo.Some("feature"), selected.Task.Worktree.OrEmpty().Branch)
+	removed, err := workspaces.WorktreeRemovedForTask(ctx, "orch-1")
+	require.NoError(t, err)
+	require.True(t, removed)
+	choices, err := workspaces.ListAllWorktrees(ctx)
+	require.NoError(t, err)
+	require.Empty(t, choices)
+	persisted, err = branches.GetWorktree(ctx, "wt")
+	require.NoError(t, err)
+	require.Equal(t, mo.Some("feature"), persisted.LastKnownBranch)
+
+	// Arrange durable removal independent of the replacement directory.
 	_, err = writer.ExecContext(ctx, "UPDATE worktrees SET status='removed',removed_at_ms=2 WHERE id='wt'")
 	require.NoError(t, err)
 

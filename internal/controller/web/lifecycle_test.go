@@ -91,6 +91,9 @@ func TestDeleteProjectWorkspaceConflict(t *testing.T) {
 	lifecycle.EXPECT().DeleteProject(gomock.Any(), "deleting", false, false).
 		Return(ProjectDeletion{}, workspace.ErrProjectDeleting)
 
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "membership", false, false).
+		Return(ProjectDeletion{}, workspace.ErrProjectMembershipChanged)
+
 	// Act and assert the blocking worktree count is exposed separately from ordinary active work.
 	got := workspaceHTTP(t, svc, http.MethodDelete, "/api/v1/web/projects/worktrees", "")
 	require.Equal(t, 409, got.Code)
@@ -103,6 +106,12 @@ func TestDeleteProjectWorkspaceConflict(t *testing.T) {
 	got = workspaceHTTP(t, svc, http.MethodDelete, "/api/v1/web/projects/deleting", "")
 	require.Equal(t, 409, got.Code)
 	require.Contains(t, got.Body.String(), `"code":"project_deleting"`)
+
+	// Act and assert an unreviewed root added during drain also returns a workspace conflict.
+	got = workspaceHTTP(t, svc, http.MethodDelete, "/api/v1/web/projects/membership", "")
+	require.Equal(t, http.StatusConflict, got.Code)
+	require.NoError(t, json.Unmarshal(got.Body.Bytes(), &payload))
+	require.Equal(t, "project_membership_changed", payload.Code)
 }
 
 // TestDeleteTaskActiveConflict exposes live counts instead of silently stopping work.

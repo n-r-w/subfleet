@@ -93,8 +93,7 @@ func (s *Service) isImportEligible(
 	if err != nil {
 		return false, err
 	}
-	return !observed.MissingOnDisk && observed.Root == e.Path && observed.IsLinked &&
-		observed.Branch.OrEmpty() == e.Branch.OrEmpty(), nil
+	return observed.MatchesLinked(e.Path, p.GitCommonDir) && observed.Branch.OrEmpty() == e.Branch.OrEmpty(), nil
 }
 
 // ImportExternalWorktree rechecks eligibility immediately before registering an operator-owned checkout.

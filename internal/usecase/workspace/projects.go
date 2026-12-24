@@ -89,13 +89,19 @@ func (s *Service) projectSummary(ctx context.Context, p workspace.Project, regis
 	if err != nil {
 		return ProjectSummary{}, err
 	}
-	var paths []string
 	for i := range trees {
-		if trees[i].Status == workspace.WorktreeStatusReady {
-			paths = append(paths, trees[i].Path)
+		tree := &trees[i]
+		if tree.Status != workspace.WorktreeStatusReady {
+			continue
+		}
+		checkout, inspectErr := s.observeCheckout(ctx, p, tree.Path)
+		if inspectErr != nil {
+			return ProjectSummary{}, inspectErr
+		}
+		if checkout.MatchesLinked(tree.Path, p.GitCommonDir) {
+			result.ReadyWorktrees++
 		}
 	}
-	result.ReadyWorktrees = len(s.dirs.FilterExistingDirectories(ctx, paths))
 	chats, err := s.repo.ListProjectChats(ctx, p.Key)
 	if err != nil {
 		return ProjectSummary{}, err
@@ -204,12 +210,44 @@ func (s *Service) resolvePath(ctx context.Context, path string) (workspace.Proje
 	}
 	if gitDir.IsSome() {
 		main, resolveErr := s.git.ResolveMainCheckout(ctx, dir)
+		if errors.Is(resolveErr, workspace.ErrMainCheckoutUnknown) {
+			return s.findVerifiedMain(ctx, gitDir.OrEmpty(), resolveErr)
+		}
 		if resolveErr != nil {
 			return workspace.Project{}, resolveErr
 		}
 		return s.newProject(main.GitCommonDir, main.RootPath, main.Name), nil
 	}
 	return s.newProject("", dir, projectid.Identity("", dir).Name), nil
+}
+
+// findVerifiedMain recovers the registered main root only for a repository whose linked checkout cannot report it.
+func (s *Service) findVerifiedMain(ctx context.Context, common string, cause error) (workspace.Project, error) {
+	p, err := s.repo.GetProject(ctx, projectid.Key(common, ""))
+	if err != nil {
+		return workspace.Project{}, errors.Join(cause, err)
+	}
+	if verifyErr := s.verifyProjectMain(ctx, p); verifyErr != nil {
+		return workspace.Project{}, errors.Join(cause, verifyErr)
+	}
+	return p, nil
+}
+
+// verifyProjectMain prevents repository writes through a moved or repointed registered main path.
+func (s *Service) verifyProjectMain(ctx context.Context, p workspace.Project) error {
+	observed, err := s.git.InspectCheckout(ctx, p.RootPath, p.GitCommonDir)
+	if err != nil {
+		return err
+	}
+	if observed.MissingOnDisk || observed.Root != p.RootPath || observed.IsLinked || observed.Bare ||
+		observed.GitCommonDir != p.GitCommonDir || p.GitCommonDir.IsNone() {
+		return fmt.Errorf(
+			"%w: registered main checkout %q no longer identifies the project",
+			workspace.ErrProjectNotFound,
+			p.RootPath,
+		)
+	}
+	return nil
 }
 
 // newProject assigns a stable identity from canonical paths.

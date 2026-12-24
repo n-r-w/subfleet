@@ -84,13 +84,14 @@ func checkProjectWrite(ctx context.Context, tx *sql.Tx, key string) error {
 
 // ensureProject pins the supplied canonical project within the same transaction as the mutation.
 func ensureProject(ctx context.Context, tx *sql.Tx, p workspace.Project) error {
-	return workspacetx.UpsertManagedProjectTx(ctx, tx, workspacetx.UpsertProjectParams{
+	_, err := workspacetx.UpsertManagedProjectTx(ctx, tx, workspacetx.UpsertProjectParams{
 		Key:          p.Key,
 		Name:         p.Name,
 		RootPath:     p.RootPath,
 		GitCommonDir: p.GitCommonDir.OrEmpty(),
 		NowMs:        currentMs(),
 	})
+	return err
 }
 
 // UpdateSetupScript registers the project and saves or clears its script atomically.
