@@ -249,7 +249,7 @@ func TestFollowupWriteFault(t *testing.T) {
 	listing := response.(api.GetSessions200JSONResponse)
 	require.Len(t, listing.Sessions, 1)
 	session := listing.Sessions[0]
-	assert.Equal(t, api.Error, session.Status)
+	assert.Equal(t, api.SessionStatusError, session.Status)
 	assert.Equal(t, new(api.SessionOutcomeFailed), session.Outcome)
 	assert.Nil(t, session.Response)
 	assert.Nil(t, session.Failure)

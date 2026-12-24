@@ -1,0 +1,205 @@
+//go:build !integration
+
+package web
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+)
+
+// workspaceHTTP exercises the generated router with a case-owned use-case mock.
+func workspaceHTTP(t *testing.T, s *Service, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
+	if body != "" {
+		r.Header.Set(contentTypeHeader, jsonMedia)
+	}
+	result := httptest.NewRecorder()
+	s.ServeHTTP(result, r)
+	return result
+}
+
+// projectExample is a persisted Git project with script settings and chat counts.
+func projectExample() ProjectSummary {
+	return ProjectSummary{
+		Project: workspace.Project{
+			Key:          "p_demo",
+			Name:         "demo",
+			RootPath:     "/host/demo",
+			GitCommonDir: mo.Some("/host/demo/.git"),
+			Explicit:     true,
+			CreatedAtMs:  10,
+			UpdatedAtMs:  11,
+			SetupScript:  mo.Some("printf hello"),
+		},
+		Registered:     true,
+		ReadyWorktrees: 2,
+		ActiveChats:    1,
+		ArchivedChats:  3,
+	}
+}
+
+// TestProjectRoutes exposes compact lists and path inspection separately from editable settings.
+func TestProjectRoutes(t *testing.T) {
+	t.Parallel()
+	// Arrange exact registrations, path identity and Git picker facts.
+	mock := NewMockProjectUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, nil, nil, nil, mock)
+	ctx := gomock.Any()
+	p := projectExample()
+	const projects = "/api/v1/web/projects"
+	body := `{"path":"/host/demo"}`
+	mock.EXPECT().ListProjects(ctx).Return([]ProjectSummary{p}, nil)
+	mock.EXPECT().InspectPath(ctx, p.Project.RootPath).Return(p, nil)
+	mock.EXPECT().AddProject(ctx, p.Project.RootPath).Return(p.Project, nil)
+	mock.EXPECT().GetProject(ctx, p.Project.Key).Return(p, nil)
+	mock.EXPECT().UpdateSetupScript(ctx, p.Project.Key, "printf hello").Return(p.Project, nil)
+
+	// Act and assert each route forwards its input and exposes only its contractual fields.
+	list := workspaceHTTP(t, svc, http.MethodGet, projects, "")
+	require.Equal(t, 200, list.Code)
+	require.JSONEq(
+		t,
+		`[{"key":"p_demo","name":"demo","root_path":"/host/demo","is_git":true,"explicit":true,"has_setup_script":true,
+		"ready_worktrees_count":2,"active_chats_count":1,"archived_chats_count":3}]`,
+		list.Body.String(),
+	)
+	inspect := workspaceHTTP(t, svc, http.MethodPost, projects+"/inspect", body)
+	require.Equal(t, 200, inspect.Code)
+	var inspected webapi.WebProjectInspection
+	require.NoError(t, json.Unmarshal(inspect.Body.Bytes(), &inspected))
+	require.True(t, inspected.Registered)
+	require.NotContains(t, inspect.Body.String(), "\"setup_script\"")
+	added := workspaceHTTP(t, svc, http.MethodPost, projects, body)
+	require.Equal(t, 201, added.Code)
+	require.Contains(t, added.Body.String(), `"key":"p_demo"`)
+	detail := workspaceHTTP(t, svc, http.MethodGet, projects+"/p_demo", "")
+	require.Equal(t, 200, detail.Code)
+	require.Contains(t, detail.Body.String(), `"setup_script":"printf hello"`)
+	updated := workspaceHTTP(t, svc, http.MethodPut, projects+"/p_demo/setup-script", `{"setup_script":"printf hello"}`)
+	require.Equal(t, 200, updated.Code)
+	require.Contains(t, updated.Body.String(), `"setup_script":"printf hello"`)
+}
+
+// TestGitRefsRoutes maps cached refs, selected remote and occupied checkouts on the real HTTP wire.
+func TestGitRefsRoutes(t *testing.T) {
+	t.Parallel()
+	// Arrange one tracked branch and a remote-only branch with an offline refresh result.
+	mock := NewMockProjectUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, nil, nil, nil, mock)
+	p := projectExample().Project
+	local := workspace.GitRef{}
+	local.Name, local.Behind = "main", mo.Some(2)
+	remote := workspace.GitRef{}
+	remote.Name, remote.Remote = "origin/topic", mo.Some("origin")
+	refs := ProjectRefs{
+		Remote:     []workspace.GitRef{remote},
+		Local:      []workspace.GitRef{local},
+		HasRemote:  true,
+		Default:    mo.Some("refs/remotes/origin/topic"),
+		MainBranch: mo.Some("main"),
+		Occupancy: map[string]workspace.BranchOccupancy{
+			"main": {
+				Kind:       workspace.OccupancyMainCheckout,
+				Path:       p.RootPath,
+				WorktreeID: mo.None[string](),
+				Prunable:   false,
+			},
+		},
+	}
+	failure := &GitFetchError{
+		Cause:  errors.New("fatal: remote offline\noriginal Git diagnostic"),
+		Cached: refs,
+	}
+	mock.EXPECT().ProjectRefs(gomock.Any(), p.Key).Return(refs, nil)
+	mock.EXPECT().PathRefs(gomock.Any(), p.RootPath).Return(refs, nil)
+	mock.EXPECT().FetchProjectRefs(gomock.Any(), p.Key, mo.None[string]()).Return(refs, nil)
+	mock.EXPECT().FetchPathRefs(gomock.Any(), p.RootPath, mo.Some("origin")).Return(ProjectRefs{}, failure)
+
+	// Act and assert the picker exposes qualified refs, behind counts, and occupancy consistently.
+	for _, req := range []struct{ method, path, body string }{
+		{http.MethodGet, "/api/v1/web/projects/p_demo/git-refs", ""},
+		{http.MethodPost, "/api/v1/web/git/refs", `{"path":"/host/demo"}`},
+		{http.MethodPost, "/api/v1/web/projects/p_demo/git-fetch", `{}`},
+	} {
+		got := workspaceHTTP(t, svc, req.method, req.path, req.body)
+		require.Equal(t, 200, got.Code)
+		var result webapi.WebProjectGitRefs
+		require.NoError(t, json.Unmarshal(got.Body.Bytes(), &result))
+		require.Equal(t, "refs/remotes/origin/topic", *result.DefaultRef)
+		require.Equal(t, int32(2), *result.LocalBranches[0].BehindCount)
+		require.False(t, result.RemoteBranches[0].HasLocal)
+		require.Equal(t, p.RootPath, result.Occupancy["main"].Path)
+	}
+	// Act and assert the failure preserves the original message and the usable cached picker.
+	got := workspaceHTTP(t, svc, http.MethodPost, "/api/v1/web/git/fetch", `{"path":"/host/demo","remote":"origin"}`)
+	require.Equal(t, 502, got.Code)
+	var result webapi.WebGitFetchError
+	require.NoError(t, json.Unmarshal(got.Body.Bytes(), &result))
+	require.Equal(t, webapi.GitFetchFailed, result.Code)
+	require.Equal(t, failure.Error(), result.Error)
+	require.Len(t, result.CachedRefs.RemoteBranches, 1)
+}
+
+// TestWorkspaceErrorDetails checks machine-readable status and typed details independently of error prose.
+func TestWorkspaceErrorDetails(t *testing.T) {
+	t.Parallel()
+	// Arrange the possible user decisions and error diagnostics.
+	p := projectExample().Project
+	dirty := workspace.WorktreeGitStatus{}
+	dirty.ModifiedCount, dirty.IgnoredPresent = 2, true
+	for _, tc := range []struct {
+		problem error
+		status  int
+		code    string
+		field   string
+	}{
+		{&ProjectAlreadyExistsError{Project: p}, 409, "project_already_exists", "existing_project"},
+		{
+			workspace.ProjectHasManagedWorktreesError{ManagedWorktreesCount: 2},
+			409,
+			"managed_worktrees_remaining", "managed_worktrees_count",
+		},
+		{&ActiveWorkError{
+			RunningChats:    1,
+			ActiveSubagents: 2,
+		}, 409, "worktree_active_work", "active_subagents"},
+		{&DirtyWorktreeError{Status: dirty}, 409, "worktree_dirty", "ignored_present"},
+		{&BranchOccupiedError{Occupancy: workspace.BranchOccupancy{
+			Kind:       workspace.OccupancyMainCheckout,
+			Path:       p.RootPath,
+			WorktreeID: mo.None[string](),
+			Prunable:   false,
+		}}, 409, "branch_already_checked_out", "occupancy"},
+		{&NestedCheckoutError{Path: "/nested"}, 409, "worktree_contains_nested_checkout", "nested_checkout_path"},
+		{workspace.ErrBareRepositoryUnsupported, 422, "bare_repository_unsupported", ""},
+		{workspace.ErrProjectNotFound, 404, "project_not_found", ""},
+		{workspace.ErrWorktreeOutsideStorageRoot, 403, "worktree_outside_storage_root", ""},
+		{workspace.ErrDaemonShuttingDown, 503, "daemon_shutting_down", ""},
+		{workspace.ErrInvalidRequest, 400, "invalid_request", ""},
+		{errors.New("failure"), 500, "internal_error", ""},
+	} {
+		// Act by building the Operator error body.
+		got, status := workspaceProblem(tc.problem)
+		// Assert the status and diagnostics, including conditionally available fields.
+		require.Equal(t, tc.status, status)
+		require.Equal(t, tc.code, got.Code)
+		require.Equal(t, tc.problem.Error(), got.Error)
+		if tc.field != "" {
+			raw, err := json.Marshal(got)
+			require.NoError(t, err)
+			require.Contains(t, string(raw), `"`+tc.field+`"`)
+		}
+	}
+}

@@ -50,12 +50,40 @@ func TestBackfillKeepsMissingHistoricalIdentity(t *testing.T) {
 		{GitCommonDir: "", PhysicalCWD: "/plain", Managed: false, InitializedAtMs: 12},
 	}, nil)
 	m.dirs.EXPECT().ResolveWorkingDirectory("/gone").Return("", fs.ErrNotExist)
-	m.repo.EXPECT().BackfillProjects(ctx, gomock.Cond(func(rows []workspace.Project) bool {
+	m.repo.EXPECT().BackfillProjects(ctx, gomock.Cond(func(rows []BackfillProject) bool {
+		gitRow := BackfillProject{
+			Project:      gitProject,
+			ResolvedMain: false,
+		}
+		plainRow := BackfillProject{
+			Project:      plain,
+			ResolvedMain: false,
+		}
 		return len(rows) == 2 &&
-			(rows[0] == gitProject && rows[1] == plain || rows[0] == plain && rows[1] == gitProject)
+			(rows[0] == gitRow && rows[1] == plainRow || rows[0] == plainRow && rows[1] == gitRow)
 	})).Return(nil)
 
 	// Act and assert both historical origins reach the writer without inventing checkout liveness.
+	require.NoError(t, m.svc.BackfillProjects(ctx))
+}
+
+// TestBackfillLinkedOnlyHistory preserves a historical working directory rather than separate Git metadata.
+func TestBackfillLinkedOnlyHistory(t *testing.T) {
+	t.Parallel()
+	// Arrange a linked checkout whose separate Git common directory cannot reveal the main root.
+	ctx := t.Context()
+	m := mockWorkspace(t)
+	const common, linked = "/repo-metadata", "/linked"
+	p := m.svc.newProject(common, linked, "linked")
+	p.CreatedAtMs = 10
+	m.repo.EXPECT().ListNavigationOriginsForBackfill(ctx).Return([]NavigationOrigin{
+		{GitCommonDir: common, PhysicalCWD: linked, Managed: false, InitializedAtMs: 10},
+	}, nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory(linked).Return(linked, nil)
+	m.git.EXPECT().ResolveMainCheckout(ctx, linked).Return(MainCheckoutInfo{}, errors.ErrUnsupported)
+	m.repo.EXPECT().BackfillProjects(ctx, []BackfillProject{{Project: p, ResolvedMain: false}}).Return(nil)
+
+	// Act and assert the history is retained under the original project key.
 	require.NoError(t, m.svc.BackfillProjects(ctx))
 }
 

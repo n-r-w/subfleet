@@ -41,6 +41,8 @@ type transcriptStream struct {
 	throttleTimer    *time.Timer     // Trailing-edge timer coalescing rapid change signals.
 	throttleInterval time.Duration   // Coalescing delay applied to change broadcasts.
 	fleetRev         int64           // Monotonic revision emitted on fleet_changed events.
+	workspaceRev     int64           // Last workspace revision observed by this stream.
+	workspaceWake    <-chan struct{} // Signal for the next workspace revision.
 
 	pending []webcontroller.StreamEvent // Queued events ready to return before polling again.
 
@@ -57,6 +59,7 @@ func (s *Service) OpenStream(
 	req webcontroller.StreamRequest,
 ) (webcontroller.TranscriptStream, error) {
 	deletionWake, takeDeleted, releaseDeleted := s.source.SubscribeDeletedTasks()
+	workspaceRev, workspaceWake := s.source.WorkspaceState()
 	stream := &transcriptStream{
 		service:               s,
 		sessionID:             "",
@@ -83,6 +86,8 @@ func (s *Service) OpenStream(
 		throttleTimer:         nil,
 		throttleInterval:      s.throttleInterval,
 		fleetRev:              0,
+		workspaceRev:          workspaceRev,
+		workspaceWake:         workspaceWake,
 		pending:               nil,
 	}
 
@@ -152,6 +157,16 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 
 		case <-s.deletionWake:
 			s.queueDeleted()
+
+		case <-s.workspaceWake:
+			rev, wake := s.service.source.WorkspaceState()
+			s.workspaceWake = wake
+			if rev > s.workspaceRev {
+				s.workspaceRev = rev
+				event := taskSignal(webcontroller.StreamEventWorkspaceChanged)
+				event.WorkspaceRev = mo.Some(rev)
+				return event, nil
+			}
 
 		case <-s.changes:
 			s.changes = nil
@@ -296,6 +311,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 			Kind:             webcontroller.StreamEventTranscriptPatches,
 			DeletedTaskIDs:   nil,
 			FleetRev:         0,
+			WorkspaceRev:     mo.None[int64](),
 			Session:          mo.None[webcontroller.SessionDetail](),
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(webcontroller.TranscriptPatchesEvent{
@@ -334,6 +350,7 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 		Kind:              webcontroller.StreamEventFleetChanged,
 		DeletedTaskIDs:    nil,
 		FleetRev:          s.fleetRev,
+		WorkspaceRev:      mo.None[int64](),
 		Session:           mo.None[webcontroller.SessionDetail](),
 		MissingSessionID:  "",
 		TranscriptPatches: mo.None[webcontroller.TranscriptPatchesEvent](),
@@ -434,6 +451,7 @@ func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontro
 		Kind:              webcontroller.StreamEventSessionUpdated,
 		DeletedTaskIDs:    nil,
 		FleetRev:          0,
+		WorkspaceRev:      mo.None[int64](),
 		Session:           mo.Some(detail),
 		MissingSessionID:  "",
 		TranscriptPatches: mo.None[webcontroller.TranscriptPatchesEvent](),
@@ -447,6 +465,7 @@ func missingSessionEvent(sessionID string) webcontroller.StreamEvent {
 		Kind:              webcontroller.StreamEventSessionMissing,
 		DeletedTaskIDs:    nil,
 		FleetRev:          0,
+		WorkspaceRev:      mo.None[int64](),
 		Session:           mo.None[webcontroller.SessionDetail](),
 		MissingSessionID:  sessionID,
 		TranscriptPatches: mo.None[webcontroller.TranscriptPatchesEvent](),

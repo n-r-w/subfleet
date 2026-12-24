@@ -20,7 +20,7 @@ func TestDirectoryResponses(t *testing.T) {
 	t.Parallel()
 	// Arrange the strict router with a workbench that rejects a path and reports an unexpected failure.
 	wb := NewMockWorkbenchUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, wb, nil, nil)
+	svc := New(nil, nil, nil, wb, nil, nil, nil)
 	const route = "/api/v1/web/directories"
 	wb.EXPECT().ListDirectories(gomock.Any(), "", false, false).Return(DirectoryListing{
 		Path:       "/",
@@ -40,6 +40,14 @@ func TestDirectoryResponses(t *testing.T) {
 		ListDirectories(gomock.Any(), "/fault", false, false).
 		Return(DirectoryListing{}, errors.New("device fault"))
 
+	wb.EXPECT().ListDirectories(gomock.Any(), "/", false, true).Return(DirectoryListing{
+		Path:       "/",
+		HomePath:   "",
+		ParentPath: mo.None[string](),
+		IsRoot:     true,
+		Entries:    []DirectoryEntry{{Name: "repo", Path: "/repo", IsGit: true, AlreadyAdded: true}},
+	}, nil)
+
 	// Act through the generated route.
 	for _, tc := range []struct {
 		query  string
@@ -47,6 +55,7 @@ func TestDirectoryResponses(t *testing.T) {
 		body   string
 	}{
 		{"", http.StatusOK, `"entries":[]`},
+		{"?path=/&check_projects=true", http.StatusOK, `"already_added":true`},
 		{"?path=/locked&show_hidden=true", http.StatusBadRequest, "open /locked: permission denied"},
 		{"?path=/fault", http.StatusInternalServerError, "device fault"},
 	} {

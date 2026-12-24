@@ -70,7 +70,7 @@ func TestOperationOutputTimerEvictsWithoutPolling(t *testing.T) {
 
 		// Assert the timer removed the file before any lookup can trigger lazy eviction.
 		require.NoFileExists(t, logPath)
-		_, err := s.GetOperation(id)
+		_, err := s.GetOperation(t.Context(), id)
 		require.ErrorIs(t, err, workspace.ErrOperationNotFound)
 	})
 }

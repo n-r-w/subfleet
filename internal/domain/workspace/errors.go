@@ -16,6 +16,10 @@ func (ProjectHasManagedWorktreesError) Unwrap() error { return ErrProjectHasMana
 
 // Workspace errors classify project, checkout, and provisioning outcomes.
 var (
+	// ErrInvalidRequest indicates that a workspace selection is malformed.
+	ErrInvalidRequest = errors.New("invalid workspace request")
+	// ErrOperationConflict indicates mismatched reuse of a provisioning operation ID.
+	ErrOperationConflict = errors.New("operation identifier already used for a different request")
 	// ErrProjectNotFound indicates that project not found.
 	ErrProjectNotFound = errors.New("project not found")
 	// ErrProjectAlreadyExists indicates that project already exists.

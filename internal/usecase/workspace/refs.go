@@ -88,7 +88,7 @@ func (s *Service) fetchProjectRefs(
 		return cached, nil
 	}
 	if !slices.Contains(cached.Refs.Remotes, name) {
-		return ProjectGitRefs{}, fmt.Errorf("remote %q is not configured", name)
+		return ProjectGitRefs{}, fmt.Errorf("%w: remote %q is not configured", workspace.ErrInvalidRequest, name)
 	}
 	if fetchErr := s.fetchRemote(ctx, p.RootPath, name); fetchErr != nil {
 		if ctx.Err() != nil {
@@ -179,7 +179,7 @@ func selectRef(refs RawGitRefs, selected string) (workspace.GitRef, error) {
 			return refs.Local[i], nil
 		}
 	}
-	return workspace.GitRef{}, fmt.Errorf("unknown base ref %q", selected)
+	return workspace.GitRef{}, fmt.Errorf("%w: unknown base ref %q", workspace.ErrInvalidRequest, selected)
 }
 
 // shortBranch strips the owning remote name from a selected remote branch.

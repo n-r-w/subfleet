@@ -20,9 +20,14 @@ const (
 	defaultWorktreeBranchPrefix = "wt/"
 )
 
+// DefaultWorktreesPath locates managed checkout storage below the state directory.
+func DefaultWorktreesPath(stateDir string) string {
+	return filepath.Join(stateDir, defaultWorktreesDir)
+}
+
 // decodeWorktreeSettings consumes the built-in worktree keys before driver and unknown-key validation.
 func decodeWorktreeSettings(server fields.Fields, stateDir string) (dir, prefix string, err error) {
-	dir, prefix = filepath.Join(stateDir, defaultWorktreesDir), defaultWorktreeBranchPrefix
+	dir, prefix = DefaultWorktreesPath(stateDir), defaultWorktreeBranchPrefix
 	if server.Has(worktreesDirKey) {
 		if err = server.ReadPath(worktreesDirKey, &dir); err != nil {
 			return "", "", fmt.Errorf("server.%w", err)

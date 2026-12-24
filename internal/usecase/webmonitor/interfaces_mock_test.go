@@ -535,6 +535,21 @@ func (mr *MockSessionSourceMockRecorder) SubscribeHistory(id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubscribeHistory", reflect.TypeOf((*MockSessionSource)(nil).SubscribeHistory), id)
 }
 
+// WorkspaceState mocks base method.
+func (m *MockSessionSource) WorkspaceState() (int64, <-chan struct{}) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WorkspaceState")
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(<-chan struct{})
+	return ret0, ret1
+}
+
+// WorkspaceState indicates an expected call of WorkspaceState.
+func (mr *MockSessionSourceMockRecorder) WorkspaceState() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkspaceState", reflect.TypeOf((*MockSessionSource)(nil).WorkspaceState))
+}
+
 // MockFileGrantIssuer is a mock of FileGrantIssuer interface.
 type MockFileGrantIssuer struct {
 	ctrl     *gomock.Controller

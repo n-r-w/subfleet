@@ -72,7 +72,9 @@ func checkWorkingPause(
 	// Assert a new hold invalidates the stale resume.
 	require.NoError(t, err)
 	require.NotNil(t, old.JSON409)
-	require.Equal(t, new("queue"), old.JSON409.Field)
+	conflict, err := old.JSON409.AsWebCommandError()
+	require.NoError(t, err)
+	require.Equal(t, new("queue"), conflict.Field)
 
 	// Act with a fresh queue revision.
 	resume.Revision++

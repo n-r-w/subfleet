@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
 )
 
 // DeleteTask permanently removes a root and its history, subject to stop confirmation.
@@ -12,11 +14,12 @@ func (s *Service) DeleteTask(ctx context.Context, id string, stopActive bool) ([
 	if id == "" {
 		return nil, errors.New("missing task ID")
 	}
-	return s.delete(ctx, Selection{
+	deleted, err := s.delete(ctx, Selection{
 		Task:         id,
 		Project:      "",
 		RestoringIDs: mo.None[[]string](),
 	}, false, stopActive)
+	return deleted.TaskIDs, err
 }
 
 // DeleteProject deletes all or only archived roots in the canonical project.
@@ -24,33 +27,38 @@ func (s *Service) DeleteProject(
 	ctx context.Context,
 	projectKey string,
 	archivedOnly, stopActive bool,
-) ([]string, error) {
+) (web.ProjectDeletion, error) {
 	if projectKey == "" {
-		return nil, errors.New("missing project key")
+		return web.ProjectDeletion{}, errors.New("missing project key")
 	}
-	return s.delete(ctx, Selection{
+	deleted, err := s.delete(ctx, Selection{
 		Task:         "",
 		Project:      projectKey,
 		RestoringIDs: mo.None[[]string](),
 	}, archivedOnly, stopActive)
+	return web.ProjectDeletion{
+		TaskIDs: deleted.TaskIDs,
+		Deleted: deleted.ProjectDeleted.IsSome(),
+	}, err
 }
 
 // EmptyArchive permanently deletes roots that are still archived at commit.
 func (s *Service) EmptyArchive(ctx context.Context) ([]string, error) {
-	return s.delete(ctx, Selection{}, true, false)
+	deleted, err := s.delete(ctx, Selection{}, true, false)
+	return deleted.TaskIDs, err
 }
 
 // delete drains the admitted closure, then clears process-local state only after commit.
-func (s *Service) delete(ctx context.Context, selection Selection, archivedOnly, stopActive bool) ([]string, error) {
+func (s *Service) delete(ctx context.Context, selection Selection, archivedOnly, stopActive bool) (Deleted, error) {
 	admitted, err := s.store.AdmitDelete(ctx, selection, archivedOnly, stopActive)
 	if err != nil {
-		return nil, webLifecycleError(err)
+		return Deleted{}, webLifecycleError(err)
 	}
 	deleted, err := drainAndFinalize(ctx, s, admitted, func(ctx context.Context, admitted Admission) (Deleted, error) {
 		return s.store.FinalizeDelete(ctx, admitted, archivedOnly)
 	})
 	if err != nil {
-		return nil, webLifecycleError(err)
+		return Deleted{}, webLifecycleError(err)
 	}
 	if len(deleted.TaskIDs) != 0 {
 		s.execution.EvictDeleted(deleted.SessionIDs)
@@ -62,5 +70,5 @@ func (s *Service) delete(ctx context.Context, selection Selection, archivedOnly,
 	if deleted.ProjectDeleted.IsSome() {
 		s.live.NotifyWorkspaceChanged()
 	}
-	return deleted.TaskIDs, nil
+	return deleted, nil
 }

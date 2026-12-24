@@ -9,10 +9,52 @@ import (
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
+
+// TestRemovedCheckoutCommands blocks execution and projects the chat as read-only.
+func TestRemovedCheckoutCommands(t *testing.T) {
+	t.Parallel()
+	// Arrange an idle chat and a command rejected by the use-case checkout gate.
+	wb := NewMockWorkbenchUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, wb, nil, nil, nil)
+	ready := chat.State{
+		Stopping:   false,
+		ID:         "history",
+		Epoch:      1,
+		Version:    execution.Version{},
+		Status:     chat.Ready,
+		Delivery:   "",
+		Outcome:    mo.None[execution.Outcome](),
+		Diagnostic: "",
+		Blocked:    false,
+		Controls:   chat.Controls{},
+		Queue:      nil,
+		Active:     mo.None[chat.Action](),
+	}
+	wb.EXPECT().
+		Execute(gomock.Any(), taskCommand(chat.Open, "reopen", "history", "")).
+		Return(chat.Receipt{}, workspace.ErrWorktreeRemoved)
+
+	// Act and assert normal readiness does not carry execution capabilities into removed checkout history.
+	require.True(t, mapChat(mo.Some(ready), false).CanSend)
+	view := mapChat(mo.Some(ready), true)
+	require.False(t, view.CanSend)
+	require.False(t, view.CanOpen)
+	require.False(t, view.Controls.CanQueue)
+	require.False(t, view.Controls.CanSteer)
+	require.False(t, view.Controls.CanSelectWorkflow)
+
+	// Act and assert the live route classifies the rejected command as a structured checkout conflict.
+	rejected := workspaceHTTP(t, svc, http.MethodPost, "/api/v1/web/tasks/history/open", `{"operation_id":"reopen"}`)
+	require.Equal(t, 409, rejected.Code)
+	require.JSONEq(t, `{"code":"worktree_removed","error":"worktree was removed"}`, rejected.Body.String())
+}
 
 // TestCommandError verifies that only errors with actionable recovery include it.
 func TestCommandError(t *testing.T) {

@@ -15,24 +15,12 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-// ProvisionOperation is a compact status snapshot; full output is read separately.
-type ProvisionOperation struct {
-	// ID is the original client operation key.
-	ID string
-	// Phase describes current progress or the terminal outcome.
-	Phase workspace.ProvisionPhase
-	// Worktree is set on successful provision.
-	Worktree mo.Option[workspace.Worktree]
-	// Err preserves the original provisioning and rollback failures.
-	Err error
-	// OutputBytes counts complete output written to a retained file.
-	OutputBytes int64
-	// OutputPreview is a short prefix of retained output.
-	OutputPreview string
-}
+// ProvisionOperation is the Workbench contract for this workspace operation.
+type ProvisionOperation = web.ProvisionOperation
 
 // provision tracks one admission and background operation under the Service's mutex.
 type provision struct {
@@ -118,7 +106,10 @@ func (s *Service) evictLocked(op *provision) {
 }
 
 // GetOperation retrieves a retained operation state without reading its output file.
-func (s *Service) GetOperation(id string) (ProvisionOperation, error) {
+func (s *Service) GetOperation(ctx context.Context, id string) (ProvisionOperation, error) {
+	if err := ctx.Err(); err != nil {
+		return ProvisionOperation{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	op, err := s.lookupLocked(id)
@@ -147,7 +138,10 @@ func (s *Service) OpenOperationOutput(id string) (io.ReadCloser, error) {
 }
 
 // CancelOperation requests cancellation; the worker owns cleanup and terminal state.
-func (s *Service) CancelOperation(id string) (ProvisionOperation, error) {
+func (s *Service) CancelOperation(ctx context.Context, id string) (ProvisionOperation, error) {
+	if err := ctx.Err(); err != nil {
+		return ProvisionOperation{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	op, err := s.lookupLocked(id)

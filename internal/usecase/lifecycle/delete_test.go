@@ -106,7 +106,9 @@ func TestDeleteBatchScope(t *testing.T) {
 			if tc.project == "" {
 				ids, err = svc.EmptyArchive(ctx)
 			} else {
-				ids, err = svc.DeleteProject(ctx, tc.project, tc.archivedOnly, false)
+				result, deleteErr := svc.DeleteProject(ctx, tc.project, tc.archivedOnly, false)
+				ids, err = result.TaskIDs, deleteErr
+				require.Equal(t, !tc.archivedOnly, result.Deleted)
 			}
 
 			// Assert an empty successful result; only registry deletion notifies workspace listeners.

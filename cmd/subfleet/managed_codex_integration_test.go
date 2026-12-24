@@ -144,6 +144,7 @@ orchestrator:
 	require.NoError(t, err)
 	require.NotNil(t, options.JSON200)
 	created, err := client.CreateTaskWithResponse(ctx, operator.WebCreateTask{
+		WorktreeId:    nil,
 		OperationId:   "launch",
 		Configuration: "coding",
 		Cwd:           dir,

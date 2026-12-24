@@ -10,6 +10,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // ArchiveTask archives a task after optional confirmation to stop active work.
@@ -101,6 +102,9 @@ func (s *Service) GetProjectSummary(
 	if err == nil {
 		return webapi.GetProjectSummary200JSONResponse{
 			Project:                mapTaskProject(summary.Project),
+			Registered:             summary.Registered,
+			ManagedWorktreesCount:  apiCount(summary.ManagedWorktreesCount),
+			ExternalWorktreesCount: apiCount(summary.ExternalWorktreesCount),
 			ActiveCount:            summary.ActiveCount,
 			ArchivedCount:          summary.ArchivedCount,
 			RunningChats:           summary.RunningChats,
@@ -145,21 +149,32 @@ func (s *Service) DeleteProject(
 		detail, _ := commandError(fmt.Errorf("invalid delete scope %q", scope))
 		return webapi.DeleteProject400JSONResponse(detail), nil
 	}
-	ids, err := s.lifecycle.DeleteProject(
+	deleted, err := s.lifecycle.DeleteProject(
 		ctx,
 		req.ProjectKey,
 		scope == webapi.Archived,
 		lo.FromPtr(req.Params.StopActive),
 	)
 	if err == nil {
-		return webapi.DeleteProject200JSONResponse(deleteResult(ids)), nil
+		return webapi.DeleteProject200JSONResponse{
+			DeletedIds:     lo.CoalesceSliceOrEmpty(deleted.TaskIDs),
+			ProjectDeleted: mo.TupleToOption(true, deleted.Deleted).ToPointer(),
+		}, nil
+	}
+	if errors.Is(err, workspace.ErrProjectHasManagedWorktrees) || errors.Is(err, workspace.ErrProjectDeleting) {
+		var response webapi.DeleteProject409JSONResponse
+		detail, _ := workspaceProblem(err)
+		encodeErr := response.FromWebWorkspaceError(detail)
+		return response, encodeErr
 	}
 	detail, conflict, status := lifecycleProblem(err)
 	switch status {
 	case http.StatusNotFound:
 		return webapi.DeleteProject404JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.DeleteProject409JSONResponse(conflict), nil
+		var response webapi.DeleteProject409JSONResponse
+		encodeErr := response.FromWebActiveWorkConflict(conflict)
+		return response, encodeErr
 	default:
 		return webapi.DeleteProject500JSONResponse(detail), nil
 	}
@@ -183,7 +198,10 @@ func (s *Service) EmptyArchive(
 
 // deleteResult represents a successful no-op as an empty list rather than null.
 func deleteResult(ids []string) webapi.WebTaskDeleteResult {
-	return webapi.WebTaskDeleteResult{DeletedIds: lo.CoalesceSliceOrEmpty(ids)}
+	return webapi.WebTaskDeleteResult{
+		DeletedIds:     lo.CoalesceSliceOrEmpty(ids),
+		ProjectDeleted: nil,
+	}
 }
 
 // lifecycleResult keeps an empty changed set distinguishable from a null list on the wire.

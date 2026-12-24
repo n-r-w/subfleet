@@ -27,6 +27,11 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
+	workspaceWake := make(chan struct{})
+	gomock.InOrder(
+		source.EXPECT().WorkspaceState().Return(int64(11), workspaceWake),
+		source.EXPECT().WorkspaceState().Return(int64(12), make(chan struct{})),
+	)
 
 	changes1 := make(chan struct{})
 	changes2 := make(chan struct{})
@@ -45,8 +50,19 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	require.NoError(t, err)
 	defer stream.Close()
 
+	close(workspaceWake)
+	readCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	workspaceEvent, err := stream.ReadNext(readCtx)
+
+	// Assert workspace wakes independently, without a fleet update.
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventWorkspaceChanged, workspaceEvent.Kind)
+	require.Equal(t, mo.Some(int64(12)), workspaceEvent.WorkspaceRev)
+
+	// Act by firing the independent fleet signal.
 	close(changes1)
-	ev, err := stream.ReadNext(t.Context())
+	ev, err := stream.ReadNext(readCtx)
 
 	// Assert fleet_changed arrives with rev=1.
 	require.NoError(t, err)
@@ -62,6 +78,7 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
+	source.EXPECT().WorkspaceState().Return(int64(0), nil)
 
 	changes1 := make(chan struct{})
 	changes2 := make(chan struct{})
@@ -122,6 +139,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
+	source.EXPECT().WorkspaceState().Return(int64(0), nil)
 
 	now := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
 	baseRec := SessionRecord{

@@ -9,36 +9,15 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-// RemoveRequest binds optional branch deletion to the exact reviewed branch tip.
-type RemoveRequest struct {
-	// ProjectKey identifies the owning project.
-	ProjectKey string
-	// WorktreeID identifies the checkout to remove.
-	WorktreeID string
-	// ForceDiscardUncommitted authorizes removal of tracked or untracked changes.
-	ForceDiscardUncommitted bool
-	// DeleteBranchName is the opt-in local branch to delete.
-	DeleteBranchName string
-	// ExpectedBranchOID is the tip reviewed by the operator.
-	ExpectedBranchOID string
-}
+// RemoveRequest is the Workbench contract for this workspace operation.
+type RemoveRequest = web.RemoveRequest
 
-// RemoveResult distinguishes committed disk/registry removal from optional branch deletion.
-type RemoveResult struct {
-	// WorktreeID identifies the removed registry row.
-	WorktreeID string
-	// Removed means disk and SQLite removal have already completed.
-	Removed bool
-	// BranchDeleted indicates the requested CAS completed.
-	BranchDeleted bool
-	// BranchDeleteError preserves a post-commit branch failure for the operator.
-	BranchDeleteError error
-	// AffectedTaskIDs lists roots whose checkout state changed.
-	AffectedTaskIDs []string
-}
+// RemoveResult is the Workbench contract for this workspace operation.
+type RemoveResult = web.RemoveResult
 
 // removalEvidence contains the facts needed for targeted teardown.
 type removalEvidence struct {

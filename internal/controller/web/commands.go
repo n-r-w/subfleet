@@ -13,10 +13,11 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // mapChat projects optional managed chat state into its Web API view.
-func mapChat(c mo.Option[chat.State]) *webapi.WebChat {
+func mapChat(c mo.Option[chat.State], removed bool) *webapi.WebChat {
 	state, ok := c.Get()
 	if !ok {
 		return nil
@@ -28,7 +29,7 @@ func mapChat(c mo.Option[chat.State]) *webapi.WebChat {
 	return &webapi.WebChat{
 		StoppedBy: by,
 		Stopping:  new(state.Stopping),
-		Controls:  mapControls(state),
+		Controls:  mapControls(state, removed),
 		Status:    state.Status,
 		Epoch:     state.Epoch,
 		Revision:  state.Version.Revision,
@@ -36,8 +37,8 @@ func mapChat(c mo.Option[chat.State]) *webapi.WebChat {
 		Delivery:  mo.EmptyableToOption(string(state.Delivery)).ToPointer(),
 		Outcome:   mo.EmptyableToOption(webapi.WebSessionOutcome(state.Outcome.OrEmpty())).ToPointer(),
 		Error:     mo.EmptyableToOption(state.Diagnostic).ToPointer(),
-		CanSend:   state.CanSend(),
-		CanOpen:   state.CanOpen(),
+		CanSend:   !removed && state.CanSend(),
+		CanOpen:   !removed && state.CanOpen(),
 	}
 }
 
@@ -69,7 +70,8 @@ func commandError(err error) (message webapi.WebCommandError, code int) {
 		Recovery: "",
 		Current:  nil,
 	}
-	if errors.Is(err, branch.ErrFenced) {
+	if errors.Is(err, branch.ErrFenced) || errors.Is(err, workspace.ErrWorktreeRemoved) ||
+		errors.Is(err, workspace.ErrProjectDeleting) || errors.Is(err, workspace.ErrWorktreeBusy) {
 		return detail, http.StatusConflict
 	}
 	if errors.Is(err, chat.ErrArchived) {
@@ -79,7 +81,7 @@ func commandError(err error) (message webapi.WebCommandError, code int) {
 	}
 	if e, ok := errors.AsType[CommandError](err); ok {
 		detail.Field = mo.EmptyableToOption(e.Field).ToPointer()
-		detail.Current = mapChat(e.Current)
+		detail.Current = mapChat(e.Current, errors.Is(err, workspace.ErrWorktreeRemoved))
 		detail.Recovery = e.Recovery
 		if e.Conflict {
 			return detail, http.StatusConflict
@@ -87,6 +89,29 @@ func commandError(err error) (message webapi.WebCommandError, code int) {
 		return detail, http.StatusBadRequest
 	}
 	return detail, http.StatusInternalServerError
+}
+
+// commandConflictJSON describes the generated command conflict union.
+type commandConflictJSON[T any] interface {
+	*T
+	FromWebCommandError(webapi.WebCommandError) error
+	FromWebWorkspaceError(webapi.WebWorkspaceError) error
+}
+
+// commandConflict keeps ordinary command recovery separate from checkout and project conflicts.
+func commandConflict[T any, P commandConflictJSON[T]](err error, detail webapi.WebCommandError) (T, error) {
+	var result T
+	switch {
+	case errors.Is(err, workspace.ErrWorktreeRemoved),
+		errors.Is(err, workspace.ErrProjectDeleting),
+		errors.Is(err, workspace.ErrWorktreeBusy):
+		problem, _ := workspaceProblem(err)
+		encodeErr := P(&result).FromWebWorkspaceError(problem)
+		return result, encodeErr
+	default:
+		encodeErr := P(&result).FromWebCommandError(detail)
+		return result, encodeErr
+	}
 }
 
 // GetLaunchOptions returns named choices, never executable configuration.
@@ -117,13 +142,14 @@ func (s *Service) ResolveWorkspace(
 		CWD:           b.Cwd,
 		Configuration: b.Configuration,
 		Revision:      b.Revision,
-		WorktreeID:    mo.None[string](),
+		WorktreeID:    mo.PointerToOption(b.WorktreeId),
 	})
 	if err == nil {
 		return webapi.ResolveWorkspace200JSONResponse{
 			Cwd:           v.CWD,
 			Configuration: v.Configuration,
 			Revision:      v.Revision,
+			WorktreeId:    v.WorktreeID.ToPointer(),
 			PhysicalCwd:   v.PhysicalCWD,
 			Workflows:     v.Workflows,
 		}, nil
@@ -133,7 +159,7 @@ func (s *Service) ResolveWorkspace(
 	case http.StatusBadRequest:
 		return webapi.ResolveWorkspace400JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.ResolveWorkspace409JSONResponse(detail), nil
+		return commandConflict[webapi.ResolveWorkspace409JSONResponse](err, detail)
 	default:
 		return webapi.ResolveWorkspace500JSONResponse(detail), nil
 	}
@@ -175,7 +201,7 @@ func (s *Service) CreateTask(
 		CWD:           b.Cwd,
 		Configuration: b.Configuration,
 		Revision:      b.Revision,
-		WorktreeID:    mo.None[string](),
+		WorktreeID:    mo.PointerToOption(b.WorktreeId),
 	}
 	cmd.PhysicalCWD = b.PhysicalCwd
 	cmd.Workflow = lo.FromPtr(b.Workflow)
@@ -188,7 +214,7 @@ func (s *Service) CreateTask(
 	case http.StatusBadRequest:
 		return webapi.CreateTask400JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.CreateTask409JSONResponse(detail), nil
+		return commandConflict[webapi.CreateTask409JSONResponse](err, detail)
 	default:
 		return webapi.CreateTask500JSONResponse(detail), nil
 	}
@@ -223,7 +249,7 @@ func (s *Service) OpenTask(
 	case http.StatusBadRequest:
 		return webapi.OpenTask400JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.OpenTask409JSONResponse(detail), nil
+		return commandConflict[webapi.OpenTask409JSONResponse](err, detail)
 	default:
 		return webapi.OpenTask500JSONResponse(detail), nil
 	}
@@ -291,7 +317,7 @@ func (s *Service) SendMessage(
 	case http.StatusBadRequest:
 		return webapi.SendMessage400JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.SendMessage409JSONResponse(detail), nil
+		return commandConflict[webapi.SendMessage409JSONResponse](err, detail)
 	default:
 		return webapi.SendMessage500JSONResponse(detail), nil
 	}

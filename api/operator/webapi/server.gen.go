@@ -8,6 +8,7 @@ package webapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -180,25 +181,25 @@ func (e SessionOutcome) Valid() bool {
 
 // Defines values for SessionStatus.
 const (
-	Error     SessionStatus = "error"
-	Idle      SessionStatus = "idle"
-	Running   SessionStatus = "running"
-	Starting  SessionStatus = "starting"
-	Suspended SessionStatus = "suspended"
+	SessionStatusError     SessionStatus = "error"
+	SessionStatusIdle      SessionStatus = "idle"
+	SessionStatusRunning   SessionStatus = "running"
+	SessionStatusStarting  SessionStatus = "starting"
+	SessionStatusSuspended SessionStatus = "suspended"
 )
 
 // Valid indicates whether the value is a known member of the SessionStatus enum.
 func (e SessionStatus) Valid() bool {
 	switch e {
-	case Error:
+	case SessionStatusError:
 		return true
-	case Idle:
+	case SessionStatusIdle:
 		return true
-	case Running:
+	case SessionStatusRunning:
 		return true
-	case Starting:
+	case SessionStatusStarting:
 		return true
-	case Suspended:
+	case SessionStatusSuspended:
 		return true
 	default:
 		return false
@@ -424,6 +425,27 @@ func (e WebActionTool) Valid() bool {
 	}
 }
 
+// Defines values for WebBranchOccupancyKind.
+const (
+	ExternalWorktree   WebBranchOccupancyKind = "external_worktree"
+	MainCheckout       WebBranchOccupancyKind = "main_checkout"
+	RegisteredWorktree WebBranchOccupancyKind = "registered_worktree"
+)
+
+// Valid indicates whether the value is a known member of the WebBranchOccupancyKind enum.
+func (e WebBranchOccupancyKind) Valid() bool {
+	switch e {
+	case ExternalWorktree:
+		return true
+	case MainCheckout:
+		return true
+	case RegisteredWorktree:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebChangePreview.
 const (
 	WebChangePreviewBinary       WebChangePreview = "binary"
@@ -526,6 +548,21 @@ func (e WebFilePreviewKind) Valid() bool {
 	case WebFilePreviewPDF:
 		return true
 	case WebFilePreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitFetchErrorCode.
+const (
+	GitFetchFailed WebGitFetchErrorCode = "git_fetch_failed"
+)
+
+// Valid indicates whether the value is a known member of the WebGitFetchErrorCode enum.
+func (e WebGitFetchErrorCode) Valid() bool {
+	switch e {
+	case GitFetchFailed:
 		return true
 	default:
 		return false
@@ -796,6 +833,78 @@ func (e WebTaskWorkflowStatus) Valid() bool {
 	case WebTaskWorkflowStatusFailed:
 		return true
 	case WebTaskWorkflowStatusReplaced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebWorktreeOwnership.
+const (
+	WebWorktreeOwnershipExternal WebWorktreeOwnership = "external"
+	WebWorktreeOwnershipManaged  WebWorktreeOwnership = "managed"
+)
+
+// Valid indicates whether the value is a known member of the WebWorktreeOwnership enum.
+func (e WebWorktreeOwnership) Valid() bool {
+	switch e {
+	case WebWorktreeOwnershipExternal:
+		return true
+	case WebWorktreeOwnershipManaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebWorktreeProvisionOperationPhase.
+const (
+	WebWorktreeProvisionOperationPhaseCanceled WebWorktreeProvisionOperationPhase = "canceled"
+	WebWorktreeProvisionOperationPhaseCreating WebWorktreeProvisionOperationPhase = "creating"
+	WebWorktreeProvisionOperationPhaseFailed   WebWorktreeProvisionOperationPhase = "failed"
+	WebWorktreeProvisionOperationPhaseFetching WebWorktreeProvisionOperationPhase = "fetching"
+	WebWorktreeProvisionOperationPhaseReady    WebWorktreeProvisionOperationPhase = "ready"
+	WebWorktreeProvisionOperationPhaseSetup    WebWorktreeProvisionOperationPhase = "setup"
+)
+
+// Valid indicates whether the value is a known member of the WebWorktreeProvisionOperationPhase enum.
+func (e WebWorktreeProvisionOperationPhase) Valid() bool {
+	switch e {
+	case WebWorktreeProvisionOperationPhaseCanceled:
+		return true
+	case WebWorktreeProvisionOperationPhaseCreating:
+		return true
+	case WebWorktreeProvisionOperationPhaseFailed:
+		return true
+	case WebWorktreeProvisionOperationPhaseFetching:
+		return true
+	case WebWorktreeProvisionOperationPhaseReady:
+		return true
+	case WebWorktreeProvisionOperationPhaseSetup:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebWorktreeProvisionOperationStatus.
+const (
+	WebWorktreeProvisionOperationStatusCanceled  WebWorktreeProvisionOperationStatus = "canceled"
+	WebWorktreeProvisionOperationStatusFailed    WebWorktreeProvisionOperationStatus = "failed"
+	WebWorktreeProvisionOperationStatusRunning   WebWorktreeProvisionOperationStatus = "running"
+	WebWorktreeProvisionOperationStatusSucceeded WebWorktreeProvisionOperationStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the WebWorktreeProvisionOperationStatus enum.
+func (e WebWorktreeProvisionOperationStatus) Valid() bool {
+	switch e {
+	case WebWorktreeProvisionOperationStatusCanceled:
+		return true
+	case WebWorktreeProvisionOperationStatusFailed:
+		return true
+	case WebWorktreeProvisionOperationStatusRunning:
+		return true
+	case WebWorktreeProvisionOperationStatusSucceeded:
 		return true
 	default:
 		return false
@@ -1474,6 +1583,17 @@ type WebArchiveRequest struct {
 	StopActive *bool `json:"stop_active,omitempty"`
 }
 
+// WebBranchOccupancy defines model for WebBranchOccupancy.
+type WebBranchOccupancy struct {
+	Kind       WebBranchOccupancyKind `json:"kind"`
+	Path       string                 `json:"path"`
+	Prunable   bool                   `json:"prunable"`
+	WorktreeId *string                `json:"worktree_id,omitempty"`
+}
+
+// WebBranchOccupancyKind defines model for WebBranchOccupancy.Kind.
+type WebBranchOccupancyKind string
+
 // WebChange defines model for WebChange.
 type WebChange struct {
 	Diagnostic *string          `json:"diagnostic,omitempty"`
@@ -1502,6 +1622,8 @@ type WebChanges struct {
 	// Restricted Some changes were excluded by host policy. Empty files need not mean clean.
 	Restricted bool                 `json:"restricted"`
 	Root       string               `json:"root"`
+	RootBranch *string              `json:"root_branch,omitempty"`
+	RootPath   *string              `json:"root_path,omitempty"`
 	Unborn     bool                 `json:"unborn"`
 	Workspaces []WebReviewWorkspace `json:"workspaces"`
 }
@@ -1613,6 +1735,19 @@ type WebCreateTask struct {
 	PhysicalCwd   string  `json:"physical_cwd"`
 	Revision      string  `json:"revision"`
 	Workflow      *string `json:"workflow,omitempty"`
+	WorktreeId    *string `json:"worktree_id,omitempty"`
+}
+
+// WebCreateWorktree defines model for WebCreateWorktree.
+type WebCreateWorktree struct {
+	BaseRef           string  `json:"base_ref"`
+	BranchName        *string `json:"branch_name,omitempty"`
+	CheckoutDirectly  *bool   `json:"checkout_directly,omitempty"`
+	FetchBeforeCreate *bool   `json:"fetch_before_create,omitempty"`
+	OperationId       string  `json:"operation_id"`
+	ProjectKey        *string `json:"project_key,omitempty"`
+	ProjectPath       *string `json:"project_path,omitempty"`
+	RunSetupScript    *bool   `json:"run_setup_script,omitempty"`
 }
 
 // WebDiff defines model for WebDiff.
@@ -1628,9 +1763,10 @@ type WebDiff struct {
 
 // WebDirectoryEntry defines model for WebDirectoryEntry.
 type WebDirectoryEntry struct {
-	IsGit bool   `json:"is_git"`
-	Name  string `json:"name"`
-	Path  string `json:"path"`
+	AlreadyAdded *bool  `json:"already_added,omitempty"`
+	IsGit        bool   `json:"is_git"`
+	Name         string `json:"name"`
+	Path         string `json:"path"`
 }
 
 // WebDirectoryListing defines model for WebDirectoryListing.
@@ -1653,6 +1789,17 @@ type WebEditMessage struct {
 	OperationId string   `json:"operation_id"`
 	Revision    int64    `json:"revision"`
 	Text        string   `json:"text"`
+}
+
+// WebExternalWorktreeCandidate defines model for WebExternalWorktreeCandidate.
+type WebExternalWorktreeCandidate struct {
+	Branch string `json:"branch"`
+	Path   string `json:"path"`
+}
+
+// WebExternalWorktreeCandidates defines model for WebExternalWorktreeCandidates.
+type WebExternalWorktreeCandidates struct {
+	Candidates []WebExternalWorktreeCandidate `json:"candidates"`
 }
 
 // WebFileErrorCode Machine-readable error code for Web Monitor file viewer failures.
@@ -1708,6 +1855,38 @@ type WebFileResponse struct {
 	// Text UTF-8 file contents when preview_kind is markdown, html, or text (empty string preserved for 0-byte files).
 	Text  *string `json:"text,omitzero"`
 	Token string  `json:"token"`
+}
+
+// WebGitFetch defines model for WebGitFetch.
+type WebGitFetch struct {
+	Remote *string `json:"remote,omitempty"`
+}
+
+// WebGitFetchByPath defines model for WebGitFetchByPath.
+type WebGitFetchByPath struct {
+	Path   string  `json:"path"`
+	Remote *string `json:"remote,omitempty"`
+}
+
+// WebGitFetchError defines model for WebGitFetchError.
+type WebGitFetchError struct {
+	CachedRefs WebProjectGitRefs    `json:"cached_refs"`
+	Code       WebGitFetchErrorCode `json:"code"`
+	Error      string               `json:"error"`
+}
+
+// WebGitFetchErrorCode defines model for WebGitFetchError.Code.
+type WebGitFetchErrorCode string
+
+// WebGitRef defines model for WebGitRef.
+type WebGitRef struct {
+	BehindCount *int32  `json:"behind_count,omitempty"`
+	HasLocal    bool    `json:"has_local"`
+	Name        string  `json:"name"`
+	Oid         string  `json:"oid"`
+	Ref         string  `json:"ref"`
+	Remote      *string `json:"remote,omitempty"`
+	Upstream    *string `json:"upstream,omitempty"`
 }
 
 // WebGrouping defines model for WebGrouping.
@@ -1812,10 +1991,71 @@ type WebPendingMessage struct {
 	Text     string            `json:"text"`
 }
 
+// WebProject Compact registration and chat counts for a project.
+type WebProject struct {
+	ActiveChatsCount    int32  `json:"active_chats_count"`
+	ArchivedChatsCount  int32  `json:"archived_chats_count"`
+	Explicit            bool   `json:"explicit"`
+	HasSetupScript      bool   `json:"has_setup_script"`
+	IsGit               bool   `json:"is_git"`
+	Key                 string `json:"key"`
+	Name                string `json:"name"`
+	ReadyWorktreesCount int32  `json:"ready_worktrees_count"`
+	RootPath            string `json:"root_path"`
+}
+
+// WebProjectDetail defines model for WebProjectDetail.
+type WebProjectDetail struct {
+	ActiveChatsCount    int32   `json:"active_chats_count"`
+	ArchivedChatsCount  int32   `json:"archived_chats_count"`
+	Explicit            bool    `json:"explicit"`
+	HasSetupScript      bool    `json:"has_setup_script"`
+	IsGit               bool    `json:"is_git"`
+	Key                 string  `json:"key"`
+	Name                string  `json:"name"`
+	ReadyWorktreesCount int32   `json:"ready_worktrees_count"`
+	RootPath            string  `json:"root_path"`
+	SetupScript         *string `json:"setup_script,omitempty"`
+}
+
+// WebProjectGitRefs defines model for WebProjectGitRefs.
+type WebProjectGitRefs struct {
+	DefaultRef         *string                       `json:"default_ref,omitempty"`
+	HasRemote          bool                          `json:"has_remote"`
+	LocalBranches      []WebGitRef                   `json:"local_branches"`
+	MainCheckoutBranch *string                       `json:"main_checkout_branch,omitempty"`
+	Occupancy          map[string]WebBranchOccupancy `json:"occupancy"`
+	RemoteBranches     []WebGitRef                   `json:"remote_branches"`
+}
+
+// WebProjectInspection defines model for WebProjectInspection.
+type WebProjectInspection struct {
+	ActiveChatsCount    int32  `json:"active_chats_count"`
+	ArchivedChatsCount  int32  `json:"archived_chats_count"`
+	Explicit            bool   `json:"explicit"`
+	HasSetupScript      bool   `json:"has_setup_script"`
+	IsGit               bool   `json:"is_git"`
+	Key                 string `json:"key"`
+	Name                string `json:"name"`
+	ReadyWorktreesCount int32  `json:"ready_worktrees_count"`
+	Registered          bool   `json:"registered"`
+	RootPath            string `json:"root_path"`
+}
+
+// WebProjectPath defines model for WebProjectPath.
+type WebProjectPath struct {
+	Path string `json:"path"`
+}
+
 // WebProjectRestoreRequest defines model for WebProjectRestoreRequest.
 type WebProjectRestoreRequest struct {
 	// TaskIds When set, restore only these archived tasks in the project. Omit to restore all.
 	TaskIds *[]string `json:"task_ids,omitempty"`
+}
+
+// WebProjectSetupScript defines model for WebProjectSetupScript.
+type WebProjectSetupScript struct {
+	SetupScript string `json:"setup_script"`
 }
 
 // WebProjectSummary defines model for WebProjectSummary.
@@ -1824,8 +2064,17 @@ type WebProjectSummary struct {
 	ActiveSubagents        int            `json:"active_subagents"`
 	ArchivedCount          int            `json:"archived_count"`
 	ExternalActiveSessions int            `json:"external_active_sessions"`
+	ExternalWorktreesCount int32          `json:"external_worktrees_count"`
+	ManagedWorktreesCount  int32          `json:"managed_worktrees_count"`
 	Project                WebTaskProject `json:"project"`
+	Registered             bool           `json:"registered"`
 	RunningChats           int            `json:"running_chats"`
+}
+
+// WebProjectWorktrees defines model for WebProjectWorktrees.
+type WebProjectWorktrees struct {
+	MainCheckout WebWorktree   `json:"main_checkout"`
+	Worktrees    []WebWorktree `json:"worktrees"`
 }
 
 // WebPromptBinding Selection of a prompt-bound entry in one session snapshot.
@@ -1874,6 +2123,7 @@ type WebResolution struct {
 	PhysicalCwd   string   `json:"physical_cwd"`
 	Revision      string   `json:"revision"`
 	Workflows     []string `json:"workflows"`
+	WorktreeId    *string  `json:"worktree_id,omitempty"`
 }
 
 // WebResumeQueue defines model for WebResumeQueue.
@@ -1887,6 +2137,8 @@ type WebReviewError struct {
 	Code            WebReviewErrorCode `json:"code"`
 	Error           string             `json:"error"`
 	InitialGitError *string            `json:"initial_git_error,omitempty"`
+	RootBranch      *string            `json:"root_branch,omitempty"`
+	RootPath        *string            `json:"root_path,omitempty"`
 
 	// Workspaces Keep other checkouts navigable if the selected checkout failed.
 	Workspaces *[]WebReviewWorkspace `json:"workspaces,omitempty"`
@@ -1906,11 +2158,13 @@ type WebReviewProblemCode string
 
 // WebReviewWorkspace defines model for WebReviewWorkspace.
 type WebReviewWorkspace struct {
-	PhysicalCwd string            `json:"physical_cwd"`
-	Problem     *WebReviewProblem `json:"problem,omitempty"`
-	Root        *string           `json:"root,omitempty"`
-	SessionId   *string           `json:"session_id,omitempty"`
-	Shared      bool              `json:"shared"`
+	Branch       *string           `json:"branch,omitempty"`
+	PhysicalCwd  string            `json:"physical_cwd"`
+	Problem      *WebReviewProblem `json:"problem,omitempty"`
+	Root         *string           `json:"root,omitempty"`
+	SessionCount *int32            `json:"session_count,omitempty"`
+	SessionId    *string           `json:"session_id,omitempty"`
+	Shared       bool              `json:"shared"`
 }
 
 // WebSelection defines model for WebSelection.
@@ -2105,6 +2359,11 @@ type WebStreamTranscriptPatches struct {
 	SubagentRoles *map[string]string `json:"subagent_roles,omitempty"`
 }
 
+// WebStreamWorkspaceChanged Cursor-free SSE invalidation for committed workspace changes.
+type WebStreamWorkspaceChanged struct {
+	Rev int64 `json:"rev"`
+}
+
 // WebTask External means observation only, never a claim about the external client's availability or completion.
 type WebTask struct {
 	ActiveCount   int        `json:"active_count"`
@@ -2131,6 +2390,7 @@ type WebTask struct {
 	// Waiting An outstanding wait by this task's current turn, independent of active_count.
 	Waiting  bool             `json:"waiting"`
 	Workflow *WebTaskWorkflow `json:"workflow,omitempty"`
+	Worktree *WebTaskWorktree `json:"worktree,omitempty"`
 }
 
 // WebTaskOrigin defines model for WebTask.Origin.
@@ -2189,7 +2449,8 @@ type WebTaskCard struct {
 
 // WebTaskDeleteResult Exact roots permanently deleted by the completed request.
 type WebTaskDeleteResult struct {
-	DeletedIds []string `json:"deleted_ids"`
+	DeletedIds     []string `json:"deleted_ids"`
+	ProjectDeleted *bool    `json:"project_deleted,omitempty"`
 }
 
 // WebTaskGroup defines model for WebTaskGroup.
@@ -2223,9 +2484,11 @@ type WebTaskOutcomesResponse struct {
 
 // WebTaskProject defines model for WebTaskProject.
 type WebTaskProject struct {
-	Key  string  `json:"key"`
-	Name string  `json:"name"`
-	Path *string `json:"path,omitempty"`
+	IsGit      bool    `json:"is_git"`
+	Key        string  `json:"key"`
+	Name       string  `json:"name"`
+	Path       *string `json:"path,omitempty"`
+	Registered bool    `json:"registered"`
 }
 
 // WebTaskResponse defines model for WebTaskResponse.
@@ -2263,6 +2526,21 @@ type WebTaskWorkflow struct {
 
 // WebTaskWorkflowStatus defines model for WebTaskWorkflow.Status.
 type WebTaskWorkflowStatus string
+
+// WebTaskWorktree defines model for WebTaskWorktree.
+type WebTaskWorktree struct {
+	Branch         *string `json:"branch,omitempty"`
+	BranchExists   *bool   `json:"branch_exists,omitempty"`
+	BranchOccupied *bool   `json:"branch_occupied,omitempty"`
+	ChatCount      int     `json:"chat_count"`
+	Id             *string `json:"id,omitempty"`
+	IsLinked       bool    `json:"is_linked"`
+
+	// Ownership Explicit checkout ownership in the project registry.
+	Ownership *WebWorktreeOwnership `json:"ownership,omitempty"`
+	Path      string                `json:"path"`
+	Removed   bool                  `json:"removed"`
+}
 
 // WebTasksResponse defines model for WebTasksResponse.
 type WebTasksResponse struct {
@@ -2318,9 +2596,107 @@ type WebWorkflowChoice struct {
 
 // WebWorkspace defines model for WebWorkspace.
 type WebWorkspace struct {
-	Configuration string `json:"configuration"`
-	Cwd           string `json:"cwd"`
-	Revision      string `json:"revision"`
+	Configuration string  `json:"configuration"`
+	Cwd           string  `json:"cwd"`
+	Revision      string  `json:"revision"`
+	WorktreeId    *string `json:"worktree_id,omitempty"`
+}
+
+// WebWorkspaceError defines model for WebWorkspaceError.
+type WebWorkspaceError struct {
+	ActiveSubagents *int32 `json:"active_subagents,omitempty"`
+	Code            string `json:"code"`
+	DirtySubmodules *bool  `json:"dirty_submodules,omitempty"`
+	Error           string `json:"error"`
+
+	// ExistingProject Compact registration and chat counts for a project.
+	ExistingProject       *WebProject         `json:"existing_project,omitempty"`
+	IgnoredPresent        *bool               `json:"ignored_present,omitempty"`
+	ManagedWorktreesCount *int32              `json:"managed_worktrees_count,omitempty"`
+	ModifiedCount         *int32              `json:"modified_count,omitempty"`
+	NestedCheckoutPath    *string             `json:"nested_checkout_path,omitempty"`
+	Occupancy             *WebBranchOccupancy `json:"occupancy,omitempty"`
+	RunningChats          *int32              `json:"running_chats,omitempty"`
+	UntrackedCount        *int32              `json:"untracked_count,omitempty"`
+}
+
+// WebWorktree defines model for WebWorktree.
+type WebWorktree struct {
+	BaseRef           *string `json:"base_ref,omitempty"`
+	Branch            *string `json:"branch,omitempty"`
+	ChatCount         int32   `json:"chat_count"`
+	CleanupDiagnostic *string `json:"cleanup_diagnostic,omitempty"`
+	Id                *string `json:"id,omitempty"`
+	MissingOnDisk     bool    `json:"missing_on_disk"`
+
+	// Ownership Explicit checkout ownership in the project registry.
+	Ownership    *WebWorktreeOwnership `json:"ownership,omitempty"`
+	Path         string                `json:"path"`
+	ProjectKey   string                `json:"project_key"`
+	RunningCount int32                 `json:"running_count"`
+	Status       *WebWorktreeGitStatus `json:"status,omitempty"`
+}
+
+// WebWorktreeChoice defines model for WebWorktreeChoice.
+type WebWorktreeChoice struct {
+	Branch *string `json:"branch,omitempty"`
+	Id     string  `json:"id"`
+
+	// Ownership Explicit checkout ownership in the project registry.
+	Ownership  WebWorktreeOwnership `json:"ownership"`
+	Path       string               `json:"path"`
+	ProjectKey string               `json:"project_key"`
+}
+
+// WebWorktreeForgetResult defines model for WebWorktreeForgetResult.
+type WebWorktreeForgetResult struct {
+	Forgotten  bool   `json:"forgotten"`
+	WorktreeId string `json:"worktree_id"`
+}
+
+// WebWorktreeGitStatus defines model for WebWorktreeGitStatus.
+type WebWorktreeGitStatus struct {
+	CanDeleteBranch             bool    `json:"can_delete_branch"`
+	DetachedUnreferencedCommits bool    `json:"detached_unreferenced_commits"`
+	DirtySubmodules             bool    `json:"dirty_submodules"`
+	HeadOid                     *string `json:"head_oid,omitempty"`
+	IgnoredPresent              bool    `json:"ignored_present"`
+	Locked                      bool    `json:"locked"`
+	Merged                      bool    `json:"merged"`
+	ModifiedCount               int32   `json:"modified_count"`
+	UnpushedCount               *int32  `json:"unpushed_count,omitempty"`
+	UntrackedCount              int32   `json:"untracked_count"`
+}
+
+// WebWorktreeOwnership Explicit checkout ownership in the project registry.
+type WebWorktreeOwnership string
+
+// WebWorktreeProvisionOperation defines model for WebWorktreeProvisionOperation.
+type WebWorktreeProvisionOperation struct {
+	Error         *string                             `json:"error,omitempty"`
+	ErrorCode     *string                             `json:"error_code,omitempty"`
+	HasOutput     bool                                `json:"has_output"`
+	OperationId   string                              `json:"operation_id"`
+	OutputBytes   int64                               `json:"output_bytes"`
+	OutputPreview *string                             `json:"output_preview,omitempty"`
+	Phase         WebWorktreeProvisionOperationPhase  `json:"phase"`
+	Status        WebWorktreeProvisionOperationStatus `json:"status"`
+	Worktree      *WebWorktree                        `json:"worktree,omitempty"`
+}
+
+// WebWorktreeProvisionOperationPhase defines model for WebWorktreeProvisionOperation.Phase.
+type WebWorktreeProvisionOperationPhase string
+
+// WebWorktreeProvisionOperationStatus defines model for WebWorktreeProvisionOperation.Status.
+type WebWorktreeProvisionOperationStatus string
+
+// WebWorktreeRemoveResult defines model for WebWorktreeRemoveResult.
+type WebWorktreeRemoveResult struct {
+	AffectedTaskIds   []string `json:"affected_task_ids"`
+	BranchDeleteError *string  `json:"branch_delete_error,omitempty"`
+	BranchDeleted     bool     `json:"branch_deleted"`
+	Removed           bool     `json:"removed"`
+	WorktreeId        string   `json:"worktree_id"`
 }
 
 // WorkflowCall Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
@@ -2474,8 +2850,9 @@ type GetSessionDetailParams struct {
 // ListDirectoriesParams defines parameters for ListDirectories.
 type ListDirectoriesParams struct {
 	// Path Absolute host directory. Omit or leave blank for the daemon user's home directory.
-	Path       *string `form:"path,omitempty" json:"path,omitempty"`
-	ShowHidden *bool   `form:"show_hidden,omitempty" json:"show_hidden,omitempty"`
+	Path          *string `form:"path,omitempty" json:"path,omitempty"`
+	ShowHidden    *bool   `form:"show_hidden,omitempty" json:"show_hidden,omitempty"`
+	CheckProjects *bool   `form:"check_projects,omitempty" json:"check_projects,omitempty"`
 }
 
 // GetWebFileAvailabilityParams defines parameters for GetWebFileAvailability.
@@ -2493,16 +2870,39 @@ type DeleteProjectParams struct {
 // DeleteProjectParamsScope defines parameters for DeleteProject.
 type DeleteProjectParamsScope string
 
+// DeleteProject409JSONResponseBody defines the 409 response body for DeleteProject for application/json ContentType.
+type DeleteProject409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// GetProjectWorktreesParams defines parameters for GetProjectWorktrees.
+type GetProjectWorktreesParams struct {
+	IncludeStatus *bool `form:"include_status,omitempty" json:"include_status,omitempty"`
+}
+
+// RemoveManagedWorktreeParams defines parameters for RemoveManagedWorktree.
+type RemoveManagedWorktreeParams struct {
+	ForceDiscardUncommitted *bool   `form:"force_discard_uncommitted,omitempty" json:"force_discard_uncommitted,omitempty"`
+	DeleteBranchName        *string `form:"delete_branch_name,omitempty" json:"delete_branch_name,omitempty"`
+	ExpectedBranchOid       *string `form:"expected_branch_oid,omitempty" json:"expected_branch_oid,omitempty"`
+}
+
 // GetTasksParams defines parameters for GetTasks.
 type GetTasksParams struct {
 	Archived       *bool        `form:"archived,omitempty" json:"archived,omitempty"`
 	Grouping       *WebGrouping `form:"grouping,omitempty" json:"grouping,omitempty"`
 	Project        *string      `form:"project,omitempty" json:"project,omitempty"`
+	Checkout       *string      `form:"checkout,omitempty" json:"checkout,omitempty"`
 	Q              *string      `form:"q,omitempty" json:"q,omitempty"`
 	HideExternal   *bool        `form:"hide_external,omitempty" json:"hide_external,omitempty"`
 	ActiveWorkflow *bool        `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
 	Limit          *int         `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset         *int         `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// CreateTask409JSONResponseBody defines the 409 response body for CreateTask for application/json ContentType.
+type CreateTask409JSONResponseBody struct {
+	union json.RawMessage
 }
 
 // DeleteTaskParams defines parameters for DeleteTask.
@@ -2536,10 +2936,45 @@ type GetMentionsParams struct {
 	Q         *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
+// SendMessage409JSONResponseBody defines the 409 response body for SendMessage for application/json ContentType.
+type SendMessage409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// OpenTask409JSONResponseBody defines the 409 response body for OpenTask for application/json ContentType.
+type OpenTask409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// QueueMessage409JSONResponseBody defines the 409 response body for QueueMessage for application/json ContentType.
+type QueueMessage409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// CancelEdit409JSONResponseBody defines the 409 response body for CancelEdit for application/json ContentType.
+type CancelEdit409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// ResumeQueue409JSONResponseBody defines the 409 response body for ResumeQueue for application/json ContentType.
+type ResumeQueue409JSONResponseBody struct {
+	union json.RawMessage
+}
+
 // WithdrawMessageParams defines parameters for WithdrawMessage.
 type WithdrawMessageParams struct {
 	OperationId string `form:"operation_id" json:"operation_id"`
 	Revision    int64  `form:"revision" json:"revision"`
+}
+
+// EditQueuedMessage409JSONResponseBody defines the 409 response body for EditQueuedMessage for application/json ContentType.
+type EditQueuedMessage409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// ChangeSettings409JSONResponseBody defines the 409 response body for ChangeSettings for application/json ContentType.
+type ChangeSettings409JSONResponseBody struct {
+	union json.RawMessage
 }
 
 // GetStopScopeParams defines parameters for GetStopScope.
@@ -2547,11 +2982,42 @@ type GetStopScopeParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
+// SelectWorkflow409JSONResponseBody defines the 409 response body for SelectWorkflow for application/json ContentType.
+type SelectWorkflow409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// ResolveWorkspace409JSONResponseBody defines the 409 response body for ResolveWorkspace for application/json ContentType.
+type ResolveWorkspace409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// FetchGitRefsByPathJSONRequestBody defines body for FetchGitRefsByPath for application/json ContentType.
+type FetchGitRefsByPathJSONRequestBody = WebGitFetchByPath
+
+// InspectGitRefsByPathJSONRequestBody defines body for InspectGitRefsByPath for application/json ContentType.
+type InspectGitRefsByPathJSONRequestBody = WebProjectPath
+
+// AddProjectJSONRequestBody defines body for AddProject for application/json ContentType.
+type AddProjectJSONRequestBody = WebProjectPath
+
+// InspectProjectPathJSONRequestBody defines body for InspectProjectPath for application/json ContentType.
+type InspectProjectPathJSONRequestBody = WebProjectPath
+
 // ArchiveProjectJSONRequestBody defines body for ArchiveProject for application/json ContentType.
 type ArchiveProjectJSONRequestBody = WebArchiveRequest
 
+// FetchProjectGitRefsJSONRequestBody defines body for FetchProjectGitRefs for application/json ContentType.
+type FetchProjectGitRefsJSONRequestBody = WebGitFetch
+
 // RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
 type RestoreProjectJSONRequestBody = WebProjectRestoreRequest
+
+// UpdateProjectSetupScriptJSONRequestBody defines body for UpdateProjectSetupScript for application/json ContentType.
+type UpdateProjectSetupScriptJSONRequestBody = WebProjectSetupScript
+
+// ImportExternalWorktreeJSONRequestBody defines body for ImportExternalWorktree for application/json ContentType.
+type ImportExternalWorktreeJSONRequestBody = WebProjectPath
 
 // StopWorkJSONRequestBody defines body for StopWork for application/json ContentType.
 type StopWorkJSONRequestBody = WebStop
@@ -2595,6 +3061,691 @@ type SelectWorkflowJSONRequestBody = WebWorkflowChoice
 // ResolveWorkspaceJSONRequestBody defines body for ResolveWorkspace for application/json ContentType.
 type ResolveWorkspaceJSONRequestBody = WebWorkspace
 
+// CreateWorktreeJSONRequestBody defines body for CreateWorktree for application/json ContentType.
+type CreateWorktreeJSONRequestBody = WebCreateWorktree
+
+// AsWebActiveWorkConflict returns the union data inside the DeleteProject409JSONResponseBody as a WebActiveWorkConflict
+func (t DeleteProject409JSONResponseBody) AsWebActiveWorkConflict() (WebActiveWorkConflict, error) {
+	var body WebActiveWorkConflict
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebActiveWorkConflict overwrites any union data inside the DeleteProject409JSONResponseBody as the provided WebActiveWorkConflict
+func (t *DeleteProject409JSONResponseBody) FromWebActiveWorkConflict(v WebActiveWorkConflict) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebActiveWorkConflict performs a merge with any union data inside the DeleteProject409JSONResponseBody, using the provided WebActiveWorkConflict
+func (t *DeleteProject409JSONResponseBody) MergeWebActiveWorkConflict(v WebActiveWorkConflict) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the DeleteProject409JSONResponseBody as a WebWorkspaceError
+func (t DeleteProject409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the DeleteProject409JSONResponseBody as the provided WebWorkspaceError
+func (t *DeleteProject409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the DeleteProject409JSONResponseBody, using the provided WebWorkspaceError
+func (t *DeleteProject409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t DeleteProject409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *DeleteProject409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the CreateTask409JSONResponseBody as a WebCommandError
+func (t CreateTask409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the CreateTask409JSONResponseBody as the provided WebCommandError
+func (t *CreateTask409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the CreateTask409JSONResponseBody, using the provided WebCommandError
+func (t *CreateTask409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the CreateTask409JSONResponseBody as a WebWorkspaceError
+func (t CreateTask409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the CreateTask409JSONResponseBody as the provided WebWorkspaceError
+func (t *CreateTask409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the CreateTask409JSONResponseBody, using the provided WebWorkspaceError
+func (t *CreateTask409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateTask409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateTask409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the SendMessage409JSONResponseBody as a WebCommandError
+func (t SendMessage409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the SendMessage409JSONResponseBody as the provided WebCommandError
+func (t *SendMessage409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the SendMessage409JSONResponseBody, using the provided WebCommandError
+func (t *SendMessage409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the SendMessage409JSONResponseBody as a WebWorkspaceError
+func (t SendMessage409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the SendMessage409JSONResponseBody as the provided WebWorkspaceError
+func (t *SendMessage409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the SendMessage409JSONResponseBody, using the provided WebWorkspaceError
+func (t *SendMessage409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SendMessage409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SendMessage409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the OpenTask409JSONResponseBody as a WebCommandError
+func (t OpenTask409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the OpenTask409JSONResponseBody as the provided WebCommandError
+func (t *OpenTask409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the OpenTask409JSONResponseBody, using the provided WebCommandError
+func (t *OpenTask409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the OpenTask409JSONResponseBody as a WebWorkspaceError
+func (t OpenTask409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the OpenTask409JSONResponseBody as the provided WebWorkspaceError
+func (t *OpenTask409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the OpenTask409JSONResponseBody, using the provided WebWorkspaceError
+func (t *OpenTask409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t OpenTask409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *OpenTask409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the QueueMessage409JSONResponseBody as a WebCommandError
+func (t QueueMessage409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the QueueMessage409JSONResponseBody as the provided WebCommandError
+func (t *QueueMessage409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the QueueMessage409JSONResponseBody, using the provided WebCommandError
+func (t *QueueMessage409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the QueueMessage409JSONResponseBody as a WebWorkspaceError
+func (t QueueMessage409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the QueueMessage409JSONResponseBody as the provided WebWorkspaceError
+func (t *QueueMessage409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the QueueMessage409JSONResponseBody, using the provided WebWorkspaceError
+func (t *QueueMessage409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t QueueMessage409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *QueueMessage409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the CancelEdit409JSONResponseBody as a WebCommandError
+func (t CancelEdit409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the CancelEdit409JSONResponseBody as the provided WebCommandError
+func (t *CancelEdit409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the CancelEdit409JSONResponseBody, using the provided WebCommandError
+func (t *CancelEdit409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the CancelEdit409JSONResponseBody as a WebWorkspaceError
+func (t CancelEdit409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the CancelEdit409JSONResponseBody as the provided WebWorkspaceError
+func (t *CancelEdit409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the CancelEdit409JSONResponseBody, using the provided WebWorkspaceError
+func (t *CancelEdit409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CancelEdit409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CancelEdit409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the ResumeQueue409JSONResponseBody as a WebCommandError
+func (t ResumeQueue409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the ResumeQueue409JSONResponseBody as the provided WebCommandError
+func (t *ResumeQueue409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the ResumeQueue409JSONResponseBody, using the provided WebCommandError
+func (t *ResumeQueue409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the ResumeQueue409JSONResponseBody as a WebWorkspaceError
+func (t ResumeQueue409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the ResumeQueue409JSONResponseBody as the provided WebWorkspaceError
+func (t *ResumeQueue409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the ResumeQueue409JSONResponseBody, using the provided WebWorkspaceError
+func (t *ResumeQueue409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ResumeQueue409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ResumeQueue409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the EditQueuedMessage409JSONResponseBody as a WebCommandError
+func (t EditQueuedMessage409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the EditQueuedMessage409JSONResponseBody as the provided WebCommandError
+func (t *EditQueuedMessage409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the EditQueuedMessage409JSONResponseBody, using the provided WebCommandError
+func (t *EditQueuedMessage409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the EditQueuedMessage409JSONResponseBody as a WebWorkspaceError
+func (t EditQueuedMessage409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the EditQueuedMessage409JSONResponseBody as the provided WebWorkspaceError
+func (t *EditQueuedMessage409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the EditQueuedMessage409JSONResponseBody, using the provided WebWorkspaceError
+func (t *EditQueuedMessage409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t EditQueuedMessage409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *EditQueuedMessage409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the ChangeSettings409JSONResponseBody as a WebCommandError
+func (t ChangeSettings409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the ChangeSettings409JSONResponseBody as the provided WebCommandError
+func (t *ChangeSettings409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the ChangeSettings409JSONResponseBody, using the provided WebCommandError
+func (t *ChangeSettings409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the ChangeSettings409JSONResponseBody as a WebWorkspaceError
+func (t ChangeSettings409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the ChangeSettings409JSONResponseBody as the provided WebWorkspaceError
+func (t *ChangeSettings409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the ChangeSettings409JSONResponseBody, using the provided WebWorkspaceError
+func (t *ChangeSettings409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ChangeSettings409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ChangeSettings409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the SelectWorkflow409JSONResponseBody as a WebCommandError
+func (t SelectWorkflow409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the SelectWorkflow409JSONResponseBody as the provided WebCommandError
+func (t *SelectWorkflow409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the SelectWorkflow409JSONResponseBody, using the provided WebCommandError
+func (t *SelectWorkflow409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the SelectWorkflow409JSONResponseBody as a WebWorkspaceError
+func (t SelectWorkflow409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the SelectWorkflow409JSONResponseBody as the provided WebWorkspaceError
+func (t *SelectWorkflow409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the SelectWorkflow409JSONResponseBody, using the provided WebWorkspaceError
+func (t *SelectWorkflow409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SelectWorkflow409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SelectWorkflow409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the ResolveWorkspace409JSONResponseBody as a WebCommandError
+func (t ResolveWorkspace409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the ResolveWorkspace409JSONResponseBody as the provided WebCommandError
+func (t *ResolveWorkspace409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the ResolveWorkspace409JSONResponseBody, using the provided WebCommandError
+func (t *ResolveWorkspace409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the ResolveWorkspace409JSONResponseBody as a WebWorkspaceError
+func (t ResolveWorkspace409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the ResolveWorkspace409JSONResponseBody as the provided WebWorkspaceError
+func (t *ResolveWorkspace409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the ResolveWorkspace409JSONResponseBody, using the provided WebWorkspaceError
+func (t *ResolveWorkspace409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ResolveWorkspace409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ResolveWorkspace409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
@@ -2616,23 +3767,65 @@ type ServerInterface interface {
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(w http.ResponseWriter, r *http.Request, token string)
 
+	// (POST /api/v1/web/git/fetch)
+	FetchGitRefsByPath(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/web/git/refs)
+	InspectGitRefsByPath(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/v1/web/launch-options)
 	GetLaunchOptions(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(w http.ResponseWriter, r *http.Request, operationId string)
 
+	// (GET /api/v1/web/projects)
+	GetProjects(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/web/projects)
+	AddProject(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/web/projects/inspect)
+	InspectProjectPath(w http.ResponseWriter, r *http.Request)
+
 	// (DELETE /api/v1/web/projects/{projectKey})
 	DeleteProject(w http.ResponseWriter, r *http.Request, projectKey string, params DeleteProjectParams)
+
+	// (GET /api/v1/web/projects/{projectKey})
+	GetProject(w http.ResponseWriter, r *http.Request, projectKey string)
 
 	// (POST /api/v1/web/projects/{projectKey}/archive)
 	ArchiveProject(w http.ResponseWriter, r *http.Request, projectKey string)
 
+	// (POST /api/v1/web/projects/{projectKey}/git-fetch)
+	FetchProjectGitRefs(w http.ResponseWriter, r *http.Request, projectKey string)
+
+	// (GET /api/v1/web/projects/{projectKey}/git-refs)
+	GetProjectGitRefs(w http.ResponseWriter, r *http.Request, projectKey string)
+
 	// (POST /api/v1/web/projects/{projectKey}/restore)
 	RestoreProject(w http.ResponseWriter, r *http.Request, projectKey string)
 
+	// (PUT /api/v1/web/projects/{projectKey}/setup-script)
+	UpdateProjectSetupScript(w http.ResponseWriter, r *http.Request, projectKey string)
+
 	// (GET /api/v1/web/projects/{projectKey}/summary)
 	GetProjectSummary(w http.ResponseWriter, r *http.Request, projectKey string)
+
+	// (GET /api/v1/web/projects/{projectKey}/worktrees)
+	GetProjectWorktrees(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectWorktreesParams)
+
+	// (GET /api/v1/web/projects/{projectKey}/worktrees/discover)
+	DiscoverExternalWorktrees(w http.ResponseWriter, r *http.Request, projectKey string)
+
+	// (POST /api/v1/web/projects/{projectKey}/worktrees/import)
+	ImportExternalWorktree(w http.ResponseWriter, r *http.Request, projectKey string)
+
+	// (DELETE /api/v1/web/projects/{projectKey}/worktrees/{worktreeId})
+	RemoveManagedWorktree(w http.ResponseWriter, r *http.Request, projectKey string, worktreeId string, params RemoveManagedWorktreeParams)
+
+	// (POST /api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget)
+	ForgetExternalWorktree(w http.ResponseWriter, r *http.Request, projectKey string, worktreeId string)
 
 	// (POST /api/v1/web/stops)
 	StopWork(w http.ResponseWriter, r *http.Request)
@@ -2708,6 +3901,18 @@ type ServerInterface interface {
 
 	// (POST /api/v1/web/workspace-resolution)
 	ResolveWorkspace(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/v1/web/worktree-operations/{operationId})
+	CancelWorktreeOperation(w http.ResponseWriter, r *http.Request, operationId string)
+
+	// (GET /api/v1/web/worktree-operations/{operationId})
+	GetWorktreeOperation(w http.ResponseWriter, r *http.Request, operationId string)
+
+	// (GET /api/v1/web/worktrees)
+	ListAllWorktrees(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/web/worktrees)
+	CreateWorktree(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -2850,6 +4055,19 @@ func (siw *ServerInterfaceWrapper) ListDirectories(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// ------------- Optional query parameter "check_projects" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "check_projects", r.URL.Query(), &params.CheckProjects, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "check_projects"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "check_projects", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListDirectories(w, r, params)
 	}))
@@ -2920,6 +4138,34 @@ func (siw *ServerInterfaceWrapper) GetWebFile(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// FetchGitRefsByPath operation middleware
+func (siw *ServerInterfaceWrapper) FetchGitRefsByPath(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FetchGitRefsByPath(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// InspectGitRefsByPath operation middleware
+func (siw *ServerInterfaceWrapper) InspectGitRefsByPath(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.InspectGitRefsByPath(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetLaunchOptions operation middleware
 func (siw *ServerInterfaceWrapper) GetLaunchOptions(w http.ResponseWriter, r *http.Request) {
 
@@ -2951,6 +4197,48 @@ func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOperation(w, r, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjects operation middleware
+func (siw *ServerInterfaceWrapper) GetProjects(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjects(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddProject operation middleware
+func (siw *ServerInterfaceWrapper) AddProject(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddProject(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// InspectProjectPath operation middleware
+func (siw *ServerInterfaceWrapper) InspectProjectPath(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.InspectProjectPath(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3015,6 +4303,32 @@ func (siw *ServerInterfaceWrapper) DeleteProject(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetProject operation middleware
+func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProject(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ArchiveProject operation middleware
 func (siw *ServerInterfaceWrapper) ArchiveProject(w http.ResponseWriter, r *http.Request) {
 
@@ -3032,6 +4346,58 @@ func (siw *ServerInterfaceWrapper) ArchiveProject(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ArchiveProject(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FetchProjectGitRefs operation middleware
+func (siw *ServerInterfaceWrapper) FetchProjectGitRefs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FetchProjectGitRefs(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjectGitRefs operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectGitRefs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectGitRefs(w, r, projectKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3067,6 +4433,32 @@ func (siw *ServerInterfaceWrapper) RestoreProject(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// UpdateProjectSetupScript operation middleware
+func (siw *ServerInterfaceWrapper) UpdateProjectSetupScript(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateProjectSetupScript(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetProjectSummary operation middleware
 func (siw *ServerInterfaceWrapper) GetProjectSummary(w http.ResponseWriter, r *http.Request) {
 
@@ -3084,6 +4476,212 @@ func (siw *ServerInterfaceWrapper) GetProjectSummary(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProjectSummary(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjectWorktrees operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectWorktrees(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetProjectWorktreesParams
+
+	// ------------- Optional query parameter "include_status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include_status", r.URL.Query(), &params.IncludeStatus, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectWorktrees(w, r, projectKey, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DiscoverExternalWorktrees operation middleware
+func (siw *ServerInterfaceWrapper) DiscoverExternalWorktrees(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DiscoverExternalWorktrees(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ImportExternalWorktree operation middleware
+func (siw *ServerInterfaceWrapper) ImportExternalWorktree(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportExternalWorktree(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveManagedWorktree operation middleware
+func (siw *ServerInterfaceWrapper) RemoveManagedWorktree(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "worktreeId" -------------
+	var worktreeId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "worktreeId", r.PathValue("worktreeId"), &worktreeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktreeId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RemoveManagedWorktreeParams
+
+	// ------------- Optional query parameter "force_discard_uncommitted" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "force_discard_uncommitted", r.URL.Query(), &params.ForceDiscardUncommitted, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "force_discard_uncommitted"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "force_discard_uncommitted", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "delete_branch_name" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "delete_branch_name", r.URL.Query(), &params.DeleteBranchName, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "delete_branch_name"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "delete_branch_name", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "expected_branch_oid" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "expected_branch_oid", r.URL.Query(), &params.ExpectedBranchOid, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "expected_branch_oid"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "expected_branch_oid", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveManagedWorktree(w, r, projectKey, worktreeId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ForgetExternalWorktree operation middleware
+func (siw *ServerInterfaceWrapper) ForgetExternalWorktree(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "worktreeId" -------------
+	var worktreeId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "worktreeId", r.PathValue("worktreeId"), &worktreeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktreeId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ForgetExternalWorktree(w, r, projectKey, worktreeId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3151,6 +4749,19 @@ func (siw *ServerInterfaceWrapper) GetTasks(w http.ResponseWriter, r *http.Reque
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "checkout" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "checkout", r.URL.Query(), &params.Checkout, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "checkout"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "checkout", Err: err})
 		}
 		return
 	}
@@ -4010,6 +5621,86 @@ func (siw *ServerInterfaceWrapper) ResolveWorkspace(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// CancelWorktreeOperation operation middleware
+func (siw *ServerInterfaceWrapper) CancelWorktreeOperation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", r.PathValue("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelWorktreeOperation(w, r, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorktreeOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetWorktreeOperation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", r.PathValue("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorktreeOperation(w, r, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAllWorktrees operation middleware
+func (siw *ServerInterfaceWrapper) ListAllWorktrees(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAllWorktrees(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWorktree operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorktree(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorktree(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -4136,12 +5827,26 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/directories", wrapper.ListDirectories)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/file-availability", wrapper.GetWebFileAvailability)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/git/fetch", wrapper.FetchGitRefsByPath)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/git/refs", wrapper.InspectGitRefsByPath)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/launch-options", wrapper.GetLaunchOptions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/operations/{operationId}", wrapper.GetOperation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects", wrapper.GetProjects)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects", wrapper.AddProject)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/inspect", wrapper.InspectProjectPath)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}", wrapper.DeleteProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}", wrapper.GetProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/archive", wrapper.ArchiveProject)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git-fetch", wrapper.FetchProjectGitRefs)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git-refs", wrapper.GetProjectGitRefs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/restore", wrapper.RestoreProject)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/setup-script", wrapper.UpdateProjectSetupScript)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/summary", wrapper.GetProjectSummary)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees", wrapper.GetProjectWorktrees)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/discover", wrapper.DiscoverExternalWorktrees)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/import", wrapper.ImportExternalWorktree)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}", wrapper.RemoveManagedWorktree)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget", wrapper.ForgetExternalWorktree)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/stops", wrapper.StopWork)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.GetTasks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.CreateTask)
@@ -4167,6 +5872,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/stop-scope", wrapper.GetStopScope)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/workflow", wrapper.SelectWorkflow)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/workspace-resolution", wrapper.ResolveWorkspace)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/worktree-operations/{operationId}", wrapper.CancelWorktreeOperation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/worktree-operations/{operationId}", wrapper.GetWorktreeOperation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/worktrees", wrapper.ListAllWorktrees)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/worktrees", wrapper.CreateWorktree)
 
 	return m
 }
@@ -4512,6 +6221,176 @@ func (response GetWebFile500JSONResponse) VisitGetWebFileResponse(w http.Respons
 	return err
 }
 
+type FetchGitRefsByPathRequestObject struct {
+	Body *FetchGitRefsByPathJSONRequestBody
+}
+
+type FetchGitRefsByPathResponseObject interface {
+	VisitFetchGitRefsByPathResponse(w http.ResponseWriter) error
+}
+
+type FetchGitRefsByPath200JSONResponse WebProjectGitRefs
+
+func (response FetchGitRefsByPath200JSONResponse) VisitFetchGitRefsByPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchGitRefsByPath400JSONResponse WebWorkspaceError
+
+func (response FetchGitRefsByPath400JSONResponse) VisitFetchGitRefsByPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchGitRefsByPath403JSONResponse WebWorkspaceError
+
+func (response FetchGitRefsByPath403JSONResponse) VisitFetchGitRefsByPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchGitRefsByPath422JSONResponse WebWorkspaceError
+
+func (response FetchGitRefsByPath422JSONResponse) VisitFetchGitRefsByPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchGitRefsByPath500JSONResponse WebWorkspaceError
+
+func (response FetchGitRefsByPath500JSONResponse) VisitFetchGitRefsByPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchGitRefsByPath502JSONResponse WebGitFetchError
+
+func (response FetchGitRefsByPath502JSONResponse) VisitFetchGitRefsByPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectGitRefsByPathRequestObject struct {
+	Body *InspectGitRefsByPathJSONRequestBody
+}
+
+type InspectGitRefsByPathResponseObject interface {
+	VisitInspectGitRefsByPathResponse(w http.ResponseWriter) error
+}
+
+type InspectGitRefsByPath200JSONResponse WebProjectGitRefs
+
+func (response InspectGitRefsByPath200JSONResponse) VisitInspectGitRefsByPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectGitRefsByPath400JSONResponse WebWorkspaceError
+
+func (response InspectGitRefsByPath400JSONResponse) VisitInspectGitRefsByPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectGitRefsByPath403JSONResponse WebWorkspaceError
+
+func (response InspectGitRefsByPath403JSONResponse) VisitInspectGitRefsByPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectGitRefsByPath422JSONResponse WebWorkspaceError
+
+func (response InspectGitRefsByPath422JSONResponse) VisitInspectGitRefsByPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectGitRefsByPath500JSONResponse WebWorkspaceError
+
+func (response InspectGitRefsByPath500JSONResponse) VisitInspectGitRefsByPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetLaunchOptionsRequestObject struct {
 }
 
@@ -4597,6 +6476,211 @@ func (response GetOperation500JSONResponse) VisitGetOperationResponse(w http.Res
 	return err
 }
 
+type GetProjectsRequestObject struct {
+}
+
+type GetProjectsResponseObject interface {
+	VisitGetProjectsResponse(w http.ResponseWriter) error
+}
+
+type GetProjects200JSONResponse []WebProject
+
+func (response GetProjects200JSONResponse) VisitGetProjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjects500JSONResponse WebWorkspaceError
+
+func (response GetProjects500JSONResponse) VisitGetProjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddProjectRequestObject struct {
+	Body *AddProjectJSONRequestBody
+}
+
+type AddProjectResponseObject interface {
+	VisitAddProjectResponse(w http.ResponseWriter) error
+}
+
+type AddProject201JSONResponse WebProject
+
+func (response AddProject201JSONResponse) VisitAddProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddProject400JSONResponse WebWorkspaceError
+
+func (response AddProject400JSONResponse) VisitAddProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddProject403JSONResponse WebWorkspaceError
+
+func (response AddProject403JSONResponse) VisitAddProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddProject409JSONResponse WebWorkspaceError
+
+func (response AddProject409JSONResponse) VisitAddProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddProject422JSONResponse WebWorkspaceError
+
+func (response AddProject422JSONResponse) VisitAddProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddProject500JSONResponse WebWorkspaceError
+
+func (response AddProject500JSONResponse) VisitAddProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectProjectPathRequestObject struct {
+	Body *InspectProjectPathJSONRequestBody
+}
+
+type InspectProjectPathResponseObject interface {
+	VisitInspectProjectPathResponse(w http.ResponseWriter) error
+}
+
+type InspectProjectPath200JSONResponse WebProjectInspection
+
+func (response InspectProjectPath200JSONResponse) VisitInspectProjectPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectProjectPath400JSONResponse WebWorkspaceError
+
+func (response InspectProjectPath400JSONResponse) VisitInspectProjectPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectProjectPath403JSONResponse WebWorkspaceError
+
+func (response InspectProjectPath403JSONResponse) VisitInspectProjectPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectProjectPath422JSONResponse WebWorkspaceError
+
+func (response InspectProjectPath422JSONResponse) VisitInspectProjectPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectProjectPath500JSONResponse WebWorkspaceError
+
+func (response InspectProjectPath500JSONResponse) VisitInspectProjectPathResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteProjectRequestObject struct {
 	ProjectKey string `json:"projectKey"`
 	Params     DeleteProjectParams
@@ -4648,7 +6732,7 @@ func (response DeleteProject404JSONResponse) VisitDeleteProjectResponse(w http.R
 	return err
 }
 
-type DeleteProject409JSONResponse WebActiveWorkConflict
+type DeleteProject409JSONResponse = DeleteProject409JSONResponseBody
 
 func (response DeleteProject409JSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
 
@@ -4665,6 +6749,56 @@ func (response DeleteProject409JSONResponse) VisitDeleteProjectResponse(w http.R
 type DeleteProject500JSONResponse WebCommandError
 
 func (response DeleteProject500JSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+}
+
+type GetProjectResponseObject interface {
+	VisitGetProjectResponse(w http.ResponseWriter) error
+}
+
+type GetProject200JSONResponse WebProjectDetail
+
+func (response GetProject200JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProject404JSONResponse WebWorkspaceError
+
+func (response GetProject404JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProject500JSONResponse WebWorkspaceError
+
+func (response GetProject500JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -4741,6 +6875,163 @@ func (response ArchiveProject500JSONResponse) VisitArchiveProjectResponse(w http
 	return err
 }
 
+type FetchProjectGitRefsRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Body       *FetchProjectGitRefsJSONRequestBody
+}
+
+type FetchProjectGitRefsResponseObject interface {
+	VisitFetchProjectGitRefsResponse(w http.ResponseWriter) error
+}
+
+type FetchProjectGitRefs200JSONResponse WebProjectGitRefs
+
+func (response FetchProjectGitRefs200JSONResponse) VisitFetchProjectGitRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchProjectGitRefs400JSONResponse WebWorkspaceError
+
+func (response FetchProjectGitRefs400JSONResponse) VisitFetchProjectGitRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchProjectGitRefs404JSONResponse WebWorkspaceError
+
+func (response FetchProjectGitRefs404JSONResponse) VisitFetchProjectGitRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchProjectGitRefs422JSONResponse WebWorkspaceError
+
+func (response FetchProjectGitRefs422JSONResponse) VisitFetchProjectGitRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchProjectGitRefs500JSONResponse WebWorkspaceError
+
+func (response FetchProjectGitRefs500JSONResponse) VisitFetchProjectGitRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FetchProjectGitRefs502JSONResponse WebGitFetchError
+
+func (response FetchProjectGitRefs502JSONResponse) VisitFetchProjectGitRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectGitRefsRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+}
+
+type GetProjectGitRefsResponseObject interface {
+	VisitGetProjectGitRefsResponse(w http.ResponseWriter) error
+}
+
+type GetProjectGitRefs200JSONResponse WebProjectGitRefs
+
+func (response GetProjectGitRefs200JSONResponse) VisitGetProjectGitRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectGitRefs404JSONResponse WebWorkspaceError
+
+func (response GetProjectGitRefs404JSONResponse) VisitGetProjectGitRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectGitRefs422JSONResponse WebWorkspaceError
+
+func (response GetProjectGitRefs422JSONResponse) VisitGetProjectGitRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectGitRefs500JSONResponse WebWorkspaceError
+
+func (response GetProjectGitRefs500JSONResponse) VisitGetProjectGitRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RestoreProjectRequestObject struct {
 	ProjectKey string `json:"projectKey"`
 	Body       *RestoreProjectJSONRequestBody
@@ -4806,6 +7097,85 @@ func (response RestoreProject500JSONResponse) VisitRestoreProjectResponse(w http
 	return err
 }
 
+type UpdateProjectSetupScriptRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Body       *UpdateProjectSetupScriptJSONRequestBody
+}
+
+type UpdateProjectSetupScriptResponseObject interface {
+	VisitUpdateProjectSetupScriptResponse(w http.ResponseWriter) error
+}
+
+type UpdateProjectSetupScript200JSONResponse WebProjectDetail
+
+func (response UpdateProjectSetupScript200JSONResponse) VisitUpdateProjectSetupScriptResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectSetupScript404JSONResponse WebWorkspaceError
+
+func (response UpdateProjectSetupScript404JSONResponse) VisitUpdateProjectSetupScriptResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectSetupScript409JSONResponse WebWorkspaceError
+
+func (response UpdateProjectSetupScript409JSONResponse) VisitUpdateProjectSetupScriptResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectSetupScript422JSONResponse WebWorkspaceError
+
+func (response UpdateProjectSetupScript422JSONResponse) VisitUpdateProjectSetupScriptResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectSetupScript500JSONResponse WebWorkspaceError
+
+func (response UpdateProjectSetupScript500JSONResponse) VisitUpdateProjectSetupScriptResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetProjectSummaryRequestObject struct {
 	ProjectKey string `json:"projectKey"`
 }
@@ -4845,6 +7215,415 @@ func (response GetProjectSummary404JSONResponse) VisitGetProjectSummaryResponse(
 type GetProjectSummary500JSONResponse WebCommandError
 
 func (response GetProjectSummary500JSONResponse) VisitGetProjectSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectWorktreesRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Params     GetProjectWorktreesParams
+}
+
+type GetProjectWorktreesResponseObject interface {
+	VisitGetProjectWorktreesResponse(w http.ResponseWriter) error
+}
+
+type GetProjectWorktrees200JSONResponse WebProjectWorktrees
+
+func (response GetProjectWorktrees200JSONResponse) VisitGetProjectWorktreesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectWorktrees404JSONResponse WebWorkspaceError
+
+func (response GetProjectWorktrees404JSONResponse) VisitGetProjectWorktreesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectWorktrees409JSONResponse WebWorkspaceError
+
+func (response GetProjectWorktrees409JSONResponse) VisitGetProjectWorktreesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectWorktrees500JSONResponse WebWorkspaceError
+
+func (response GetProjectWorktrees500JSONResponse) VisitGetProjectWorktreesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscoverExternalWorktreesRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+}
+
+type DiscoverExternalWorktreesResponseObject interface {
+	VisitDiscoverExternalWorktreesResponse(w http.ResponseWriter) error
+}
+
+type DiscoverExternalWorktrees200JSONResponse WebExternalWorktreeCandidates
+
+func (response DiscoverExternalWorktrees200JSONResponse) VisitDiscoverExternalWorktreesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscoverExternalWorktrees404JSONResponse WebWorkspaceError
+
+func (response DiscoverExternalWorktrees404JSONResponse) VisitDiscoverExternalWorktreesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscoverExternalWorktrees422JSONResponse WebWorkspaceError
+
+func (response DiscoverExternalWorktrees422JSONResponse) VisitDiscoverExternalWorktreesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscoverExternalWorktrees500JSONResponse WebWorkspaceError
+
+func (response DiscoverExternalWorktrees500JSONResponse) VisitDiscoverExternalWorktreesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportExternalWorktreeRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Body       *ImportExternalWorktreeJSONRequestBody
+}
+
+type ImportExternalWorktreeResponseObject interface {
+	VisitImportExternalWorktreeResponse(w http.ResponseWriter) error
+}
+
+type ImportExternalWorktree201JSONResponse WebWorktree
+
+func (response ImportExternalWorktree201JSONResponse) VisitImportExternalWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportExternalWorktree400JSONResponse WebWorkspaceError
+
+func (response ImportExternalWorktree400JSONResponse) VisitImportExternalWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportExternalWorktree403JSONResponse WebWorkspaceError
+
+func (response ImportExternalWorktree403JSONResponse) VisitImportExternalWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportExternalWorktree404JSONResponse WebWorkspaceError
+
+func (response ImportExternalWorktree404JSONResponse) VisitImportExternalWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportExternalWorktree409JSONResponse WebWorkspaceError
+
+func (response ImportExternalWorktree409JSONResponse) VisitImportExternalWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportExternalWorktree422JSONResponse WebWorkspaceError
+
+func (response ImportExternalWorktree422JSONResponse) VisitImportExternalWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportExternalWorktree500JSONResponse WebWorkspaceError
+
+func (response ImportExternalWorktree500JSONResponse) VisitImportExternalWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveManagedWorktreeRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	WorktreeId string `json:"worktreeId"`
+	Params     RemoveManagedWorktreeParams
+}
+
+type RemoveManagedWorktreeResponseObject interface {
+	VisitRemoveManagedWorktreeResponse(w http.ResponseWriter) error
+}
+
+type RemoveManagedWorktree200JSONResponse WebWorktreeRemoveResult
+
+func (response RemoveManagedWorktree200JSONResponse) VisitRemoveManagedWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveManagedWorktree400JSONResponse WebWorkspaceError
+
+func (response RemoveManagedWorktree400JSONResponse) VisitRemoveManagedWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveManagedWorktree403JSONResponse WebWorkspaceError
+
+func (response RemoveManagedWorktree403JSONResponse) VisitRemoveManagedWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveManagedWorktree404JSONResponse WebWorkspaceError
+
+func (response RemoveManagedWorktree404JSONResponse) VisitRemoveManagedWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveManagedWorktree409JSONResponse WebWorkspaceError
+
+func (response RemoveManagedWorktree409JSONResponse) VisitRemoveManagedWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveManagedWorktree500JSONResponse WebWorkspaceError
+
+func (response RemoveManagedWorktree500JSONResponse) VisitRemoveManagedWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveManagedWorktree503JSONResponse WebWorkspaceError
+
+func (response RemoveManagedWorktree503JSONResponse) VisitRemoveManagedWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForgetExternalWorktreeRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	WorktreeId string `json:"worktreeId"`
+}
+
+type ForgetExternalWorktreeResponseObject interface {
+	VisitForgetExternalWorktreeResponse(w http.ResponseWriter) error
+}
+
+type ForgetExternalWorktree200JSONResponse WebWorktreeForgetResult
+
+func (response ForgetExternalWorktree200JSONResponse) VisitForgetExternalWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForgetExternalWorktree404JSONResponse WebWorkspaceError
+
+func (response ForgetExternalWorktree404JSONResponse) VisitForgetExternalWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForgetExternalWorktree409JSONResponse WebWorkspaceError
+
+func (response ForgetExternalWorktree409JSONResponse) VisitForgetExternalWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForgetExternalWorktree500JSONResponse WebWorkspaceError
+
+func (response ForgetExternalWorktree500JSONResponse) VisitForgetExternalWorktreeResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -5006,7 +7785,7 @@ func (response CreateTask400JSONResponse) VisitCreateTaskResponse(w http.Respons
 	return err
 }
 
-type CreateTask409JSONResponse WebCommandError
+type CreateTask409JSONResponse = CreateTask409JSONResponseBody
 
 func (response CreateTask409JSONResponse) VisitCreateTaskResponse(w http.ResponseWriter) error {
 
@@ -5778,7 +8557,7 @@ func (response SendMessage400JSONResponse) VisitSendMessageResponse(w http.Respo
 	return err
 }
 
-type SendMessage409JSONResponse WebCommandError
+type SendMessage409JSONResponse = SendMessage409JSONResponseBody
 
 func (response SendMessage409JSONResponse) VisitSendMessageResponse(w http.ResponseWriter) error {
 
@@ -5843,7 +8622,7 @@ func (response OpenTask400JSONResponse) VisitOpenTaskResponse(w http.ResponseWri
 	return err
 }
 
-type OpenTask409JSONResponse WebCommandError
+type OpenTask409JSONResponse = OpenTask409JSONResponseBody
 
 func (response OpenTask409JSONResponse) VisitOpenTaskResponse(w http.ResponseWriter) error {
 
@@ -5908,7 +8687,7 @@ func (response QueueMessage400JSONResponse) VisitQueueMessageResponse(w http.Res
 	return err
 }
 
-type QueueMessage409JSONResponse WebCommandError
+type QueueMessage409JSONResponse = QueueMessage409JSONResponseBody
 
 func (response QueueMessage409JSONResponse) VisitQueueMessageResponse(w http.ResponseWriter) error {
 
@@ -5973,7 +8752,7 @@ func (response CancelEdit400JSONResponse) VisitCancelEditResponse(w http.Respons
 	return err
 }
 
-type CancelEdit409JSONResponse WebCommandError
+type CancelEdit409JSONResponse = CancelEdit409JSONResponseBody
 
 func (response CancelEdit409JSONResponse) VisitCancelEditResponse(w http.ResponseWriter) error {
 
@@ -6103,7 +8882,7 @@ func (response ResumeQueue400JSONResponse) VisitResumeQueueResponse(w http.Respo
 	return err
 }
 
-type ResumeQueue409JSONResponse WebCommandError
+type ResumeQueue409JSONResponse = ResumeQueue409JSONResponseBody
 
 func (response ResumeQueue409JSONResponse) VisitResumeQueueResponse(w http.ResponseWriter) error {
 
@@ -6235,7 +9014,7 @@ func (response EditQueuedMessage400JSONResponse) VisitEditQueuedMessageResponse(
 	return err
 }
 
-type EditQueuedMessage409JSONResponse WebCommandError
+type EditQueuedMessage409JSONResponse = EditQueuedMessage409JSONResponseBody
 
 func (response EditQueuedMessage409JSONResponse) VisitEditQueuedMessageResponse(w http.ResponseWriter) error {
 
@@ -6364,7 +9143,7 @@ func (response ChangeSettings400JSONResponse) VisitChangeSettingsResponse(w http
 	return err
 }
 
-type ChangeSettings409JSONResponse WebCommandError
+type ChangeSettings409JSONResponse = ChangeSettings409JSONResponseBody
 
 func (response ChangeSettings409JSONResponse) VisitChangeSettingsResponse(w http.ResponseWriter) error {
 
@@ -6494,7 +9273,7 @@ func (response SelectWorkflow400JSONResponse) VisitSelectWorkflowResponse(w http
 	return err
 }
 
-type SelectWorkflow409JSONResponse WebCommandError
+type SelectWorkflow409JSONResponse = SelectWorkflow409JSONResponseBody
 
 func (response SelectWorkflow409JSONResponse) VisitSelectWorkflowResponse(w http.ResponseWriter) error {
 
@@ -6558,7 +9337,7 @@ func (response ResolveWorkspace400JSONResponse) VisitResolveWorkspaceResponse(w 
 	return err
 }
 
-type ResolveWorkspace409JSONResponse WebCommandError
+type ResolveWorkspace409JSONResponse = ResolveWorkspace409JSONResponseBody
 
 func (response ResolveWorkspace409JSONResponse) VisitResolveWorkspaceResponse(w http.ResponseWriter) error {
 
@@ -6586,6 +9365,261 @@ func (response ResolveWorkspace500JSONResponse) VisitResolveWorkspaceResponse(w 
 	return err
 }
 
+type CancelWorktreeOperationRequestObject struct {
+	OperationId string `json:"operationId"`
+}
+
+type CancelWorktreeOperationResponseObject interface {
+	VisitCancelWorktreeOperationResponse(w http.ResponseWriter) error
+}
+
+type CancelWorktreeOperation200JSONResponse WebWorktreeProvisionOperation
+
+func (response CancelWorktreeOperation200JSONResponse) VisitCancelWorktreeOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelWorktreeOperation404JSONResponse WebWorkspaceError
+
+func (response CancelWorktreeOperation404JSONResponse) VisitCancelWorktreeOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelWorktreeOperation500JSONResponse WebWorkspaceError
+
+func (response CancelWorktreeOperation500JSONResponse) VisitCancelWorktreeOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorktreeOperationRequestObject struct {
+	OperationId string `json:"operationId"`
+}
+
+type GetWorktreeOperationResponseObject interface {
+	VisitGetWorktreeOperationResponse(w http.ResponseWriter) error
+}
+
+type GetWorktreeOperation200JSONResponse WebWorktreeProvisionOperation
+
+func (response GetWorktreeOperation200JSONResponse) VisitGetWorktreeOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorktreeOperation404JSONResponse WebWorkspaceError
+
+func (response GetWorktreeOperation404JSONResponse) VisitGetWorktreeOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorktreeOperation500JSONResponse WebWorkspaceError
+
+func (response GetWorktreeOperation500JSONResponse) VisitGetWorktreeOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAllWorktreesRequestObject struct {
+}
+
+type ListAllWorktreesResponseObject interface {
+	VisitListAllWorktreesResponse(w http.ResponseWriter) error
+}
+
+type ListAllWorktrees200JSONResponse []WebWorktreeChoice
+
+func (response ListAllWorktrees200JSONResponse) VisitListAllWorktreesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAllWorktrees500JSONResponse WebWorkspaceError
+
+func (response ListAllWorktrees500JSONResponse) VisitListAllWorktreesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorktreeRequestObject struct {
+	Body *CreateWorktreeJSONRequestBody
+}
+
+type CreateWorktreeResponseObject interface {
+	VisitCreateWorktreeResponse(w http.ResponseWriter) error
+}
+
+type CreateWorktree202JSONResponse WebWorktreeProvisionOperation
+
+func (response CreateWorktree202JSONResponse) VisitCreateWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorktree400JSONResponse WebWorkspaceError
+
+func (response CreateWorktree400JSONResponse) VisitCreateWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorktree403JSONResponse WebWorkspaceError
+
+func (response CreateWorktree403JSONResponse) VisitCreateWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorktree404JSONResponse WebWorkspaceError
+
+func (response CreateWorktree404JSONResponse) VisitCreateWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorktree409JSONResponse WebWorkspaceError
+
+func (response CreateWorktree409JSONResponse) VisitCreateWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorktree422JSONResponse WebWorkspaceError
+
+func (response CreateWorktree422JSONResponse) VisitCreateWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorktree500JSONResponse WebWorkspaceError
+
+func (response CreateWorktree500JSONResponse) VisitCreateWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorktree503JSONResponse WebWorkspaceError
+
+func (response CreateWorktree503JSONResponse) VisitCreateWorktreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
@@ -6607,23 +9641,65 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(ctx context.Context, request GetWebFileRequestObject) (GetWebFileResponseObject, error)
 
+	// (POST /api/v1/web/git/fetch)
+	FetchGitRefsByPath(ctx context.Context, request FetchGitRefsByPathRequestObject) (FetchGitRefsByPathResponseObject, error)
+
+	// (POST /api/v1/web/git/refs)
+	InspectGitRefsByPath(ctx context.Context, request InspectGitRefsByPathRequestObject) (InspectGitRefsByPathResponseObject, error)
+
 	// (GET /api/v1/web/launch-options)
 	GetLaunchOptions(ctx context.Context, request GetLaunchOptionsRequestObject) (GetLaunchOptionsResponseObject, error)
 
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(ctx context.Context, request GetOperationRequestObject) (GetOperationResponseObject, error)
 
+	// (GET /api/v1/web/projects)
+	GetProjects(ctx context.Context, request GetProjectsRequestObject) (GetProjectsResponseObject, error)
+
+	// (POST /api/v1/web/projects)
+	AddProject(ctx context.Context, request AddProjectRequestObject) (AddProjectResponseObject, error)
+
+	// (POST /api/v1/web/projects/inspect)
+	InspectProjectPath(ctx context.Context, request InspectProjectPathRequestObject) (InspectProjectPathResponseObject, error)
+
 	// (DELETE /api/v1/web/projects/{projectKey})
 	DeleteProject(ctx context.Context, request DeleteProjectRequestObject) (DeleteProjectResponseObject, error)
+
+	// (GET /api/v1/web/projects/{projectKey})
+	GetProject(ctx context.Context, request GetProjectRequestObject) (GetProjectResponseObject, error)
 
 	// (POST /api/v1/web/projects/{projectKey}/archive)
 	ArchiveProject(ctx context.Context, request ArchiveProjectRequestObject) (ArchiveProjectResponseObject, error)
 
+	// (POST /api/v1/web/projects/{projectKey}/git-fetch)
+	FetchProjectGitRefs(ctx context.Context, request FetchProjectGitRefsRequestObject) (FetchProjectGitRefsResponseObject, error)
+
+	// (GET /api/v1/web/projects/{projectKey}/git-refs)
+	GetProjectGitRefs(ctx context.Context, request GetProjectGitRefsRequestObject) (GetProjectGitRefsResponseObject, error)
+
 	// (POST /api/v1/web/projects/{projectKey}/restore)
 	RestoreProject(ctx context.Context, request RestoreProjectRequestObject) (RestoreProjectResponseObject, error)
 
+	// (PUT /api/v1/web/projects/{projectKey}/setup-script)
+	UpdateProjectSetupScript(ctx context.Context, request UpdateProjectSetupScriptRequestObject) (UpdateProjectSetupScriptResponseObject, error)
+
 	// (GET /api/v1/web/projects/{projectKey}/summary)
 	GetProjectSummary(ctx context.Context, request GetProjectSummaryRequestObject) (GetProjectSummaryResponseObject, error)
+
+	// (GET /api/v1/web/projects/{projectKey}/worktrees)
+	GetProjectWorktrees(ctx context.Context, request GetProjectWorktreesRequestObject) (GetProjectWorktreesResponseObject, error)
+
+	// (GET /api/v1/web/projects/{projectKey}/worktrees/discover)
+	DiscoverExternalWorktrees(ctx context.Context, request DiscoverExternalWorktreesRequestObject) (DiscoverExternalWorktreesResponseObject, error)
+
+	// (POST /api/v1/web/projects/{projectKey}/worktrees/import)
+	ImportExternalWorktree(ctx context.Context, request ImportExternalWorktreeRequestObject) (ImportExternalWorktreeResponseObject, error)
+
+	// (DELETE /api/v1/web/projects/{projectKey}/worktrees/{worktreeId})
+	RemoveManagedWorktree(ctx context.Context, request RemoveManagedWorktreeRequestObject) (RemoveManagedWorktreeResponseObject, error)
+
+	// (POST /api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget)
+	ForgetExternalWorktree(ctx context.Context, request ForgetExternalWorktreeRequestObject) (ForgetExternalWorktreeResponseObject, error)
 
 	// (POST /api/v1/web/stops)
 	StopWork(ctx context.Context, request StopWorkRequestObject) (StopWorkResponseObject, error)
@@ -6699,6 +9775,18 @@ type StrictServerInterface interface {
 
 	// (POST /api/v1/web/workspace-resolution)
 	ResolveWorkspace(ctx context.Context, request ResolveWorkspaceRequestObject) (ResolveWorkspaceResponseObject, error)
+
+	// (DELETE /api/v1/web/worktree-operations/{operationId})
+	CancelWorktreeOperation(ctx context.Context, request CancelWorktreeOperationRequestObject) (CancelWorktreeOperationResponseObject, error)
+
+	// (GET /api/v1/web/worktree-operations/{operationId})
+	GetWorktreeOperation(ctx context.Context, request GetWorktreeOperationRequestObject) (GetWorktreeOperationResponseObject, error)
+
+	// (GET /api/v1/web/worktrees)
+	ListAllWorktrees(ctx context.Context, request ListAllWorktreesRequestObject) (ListAllWorktreesResponseObject, error)
+
+	// (POST /api/v1/web/worktrees)
+	CreateWorktree(ctx context.Context, request CreateWorktreeRequestObject) (CreateWorktreeResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -6896,6 +9984,68 @@ func (sh *strictHandler) GetWebFile(w http.ResponseWriter, r *http.Request, toke
 	}
 }
 
+// FetchGitRefsByPath operation middleware
+func (sh *strictHandler) FetchGitRefsByPath(w http.ResponseWriter, r *http.Request) {
+	var request FetchGitRefsByPathRequestObject
+
+	var body FetchGitRefsByPathJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.FetchGitRefsByPath(ctx, request.(FetchGitRefsByPathRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FetchGitRefsByPath")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FetchGitRefsByPathResponseObject); ok {
+		if err := validResponse.VisitFetchGitRefsByPathResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// InspectGitRefsByPath operation middleware
+func (sh *strictHandler) InspectGitRefsByPath(w http.ResponseWriter, r *http.Request) {
+	var request InspectGitRefsByPathRequestObject
+
+	var body InspectGitRefsByPathJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.InspectGitRefsByPath(ctx, request.(InspectGitRefsByPathRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "InspectGitRefsByPath")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(InspectGitRefsByPathResponseObject); ok {
+		if err := validResponse.VisitInspectGitRefsByPathResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetLaunchOptions operation middleware
 func (sh *strictHandler) GetLaunchOptions(w http.ResponseWriter, r *http.Request) {
 	var request GetLaunchOptionsRequestObject
@@ -6946,6 +10096,92 @@ func (sh *strictHandler) GetOperation(w http.ResponseWriter, r *http.Request, op
 	}
 }
 
+// GetProjects operation middleware
+func (sh *strictHandler) GetProjects(w http.ResponseWriter, r *http.Request) {
+	var request GetProjectsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProjects(ctx, request.(GetProjectsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjects")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectsResponseObject); ok {
+		if err := validResponse.VisitGetProjectsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddProject operation middleware
+func (sh *strictHandler) AddProject(w http.ResponseWriter, r *http.Request) {
+	var request AddProjectRequestObject
+
+	var body AddProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddProject(ctx, request.(AddProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddProjectResponseObject); ok {
+		if err := validResponse.VisitAddProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// InspectProjectPath operation middleware
+func (sh *strictHandler) InspectProjectPath(w http.ResponseWriter, r *http.Request) {
+	var request InspectProjectPathRequestObject
+
+	var body InspectProjectPathJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.InspectProjectPath(ctx, request.(InspectProjectPathRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "InspectProjectPath")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(InspectProjectPathResponseObject); ok {
+		if err := validResponse.VisitInspectProjectPathResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteProject operation middleware
 func (sh *strictHandler) DeleteProject(w http.ResponseWriter, r *http.Request, projectKey string, params DeleteProjectParams) {
 	var request DeleteProjectRequestObject
@@ -6966,6 +10202,32 @@ func (sh *strictHandler) DeleteProject(w http.ResponseWriter, r *http.Request, p
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteProjectResponseObject); ok {
 		if err := validResponse.VisitDeleteProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProject operation middleware
+func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request GetProjectRequestObject
+
+	request.ProjectKey = projectKey
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProject(ctx, request.(GetProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectResponseObject); ok {
+		if err := validResponse.VisitGetProjectResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -7006,6 +10268,65 @@ func (sh *strictHandler) ArchiveProject(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// FetchProjectGitRefs operation middleware
+func (sh *strictHandler) FetchProjectGitRefs(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request FetchProjectGitRefsRequestObject
+
+	request.ProjectKey = projectKey
+
+	var body FetchProjectGitRefsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.FetchProjectGitRefs(ctx, request.(FetchProjectGitRefsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FetchProjectGitRefs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FetchProjectGitRefsResponseObject); ok {
+		if err := validResponse.VisitFetchProjectGitRefsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProjectGitRefs operation middleware
+func (sh *strictHandler) GetProjectGitRefs(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request GetProjectGitRefsRequestObject
+
+	request.ProjectKey = projectKey
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProjectGitRefs(ctx, request.(GetProjectGitRefsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjectGitRefs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectGitRefsResponseObject); ok {
+		if err := validResponse.VisitGetProjectGitRefsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RestoreProject operation middleware
 func (sh *strictHandler) RestoreProject(w http.ResponseWriter, r *http.Request, projectKey string) {
 	var request RestoreProjectRequestObject
@@ -7039,6 +10360,39 @@ func (sh *strictHandler) RestoreProject(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// UpdateProjectSetupScript operation middleware
+func (sh *strictHandler) UpdateProjectSetupScript(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request UpdateProjectSetupScriptRequestObject
+
+	request.ProjectKey = projectKey
+
+	var body UpdateProjectSetupScriptJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateProjectSetupScript(ctx, request.(UpdateProjectSetupScriptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateProjectSetupScript")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateProjectSetupScriptResponseObject); ok {
+		if err := validResponse.VisitUpdateProjectSetupScriptResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetProjectSummary operation middleware
 func (sh *strictHandler) GetProjectSummary(w http.ResponseWriter, r *http.Request, projectKey string) {
 	var request GetProjectSummaryRequestObject
@@ -7058,6 +10412,147 @@ func (sh *strictHandler) GetProjectSummary(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProjectSummaryResponseObject); ok {
 		if err := validResponse.VisitGetProjectSummaryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProjectWorktrees operation middleware
+func (sh *strictHandler) GetProjectWorktrees(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectWorktreesParams) {
+	var request GetProjectWorktreesRequestObject
+
+	request.ProjectKey = projectKey
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProjectWorktrees(ctx, request.(GetProjectWorktreesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjectWorktrees")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectWorktreesResponseObject); ok {
+		if err := validResponse.VisitGetProjectWorktreesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DiscoverExternalWorktrees operation middleware
+func (sh *strictHandler) DiscoverExternalWorktrees(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request DiscoverExternalWorktreesRequestObject
+
+	request.ProjectKey = projectKey
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DiscoverExternalWorktrees(ctx, request.(DiscoverExternalWorktreesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DiscoverExternalWorktrees")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DiscoverExternalWorktreesResponseObject); ok {
+		if err := validResponse.VisitDiscoverExternalWorktreesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ImportExternalWorktree operation middleware
+func (sh *strictHandler) ImportExternalWorktree(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request ImportExternalWorktreeRequestObject
+
+	request.ProjectKey = projectKey
+
+	var body ImportExternalWorktreeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ImportExternalWorktree(ctx, request.(ImportExternalWorktreeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ImportExternalWorktree")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ImportExternalWorktreeResponseObject); ok {
+		if err := validResponse.VisitImportExternalWorktreeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveManagedWorktree operation middleware
+func (sh *strictHandler) RemoveManagedWorktree(w http.ResponseWriter, r *http.Request, projectKey string, worktreeId string, params RemoveManagedWorktreeParams) {
+	var request RemoveManagedWorktreeRequestObject
+
+	request.ProjectKey = projectKey
+	request.WorktreeId = worktreeId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemoveManagedWorktree(ctx, request.(RemoveManagedWorktreeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveManagedWorktree")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveManagedWorktreeResponseObject); ok {
+		if err := validResponse.VisitRemoveManagedWorktreeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ForgetExternalWorktree operation middleware
+func (sh *strictHandler) ForgetExternalWorktree(w http.ResponseWriter, r *http.Request, projectKey string, worktreeId string) {
+	var request ForgetExternalWorktreeRequestObject
+
+	request.ProjectKey = projectKey
+	request.WorktreeId = worktreeId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ForgetExternalWorktree(ctx, request.(ForgetExternalWorktreeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ForgetExternalWorktree")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ForgetExternalWorktreeResponseObject); ok {
+		if err := validResponse.VisitForgetExternalWorktreeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -7808,6 +11303,113 @@ func (sh *strictHandler) ResolveWorkspace(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ResolveWorkspaceResponseObject); ok {
 		if err := validResponse.VisitResolveWorkspaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelWorktreeOperation operation middleware
+func (sh *strictHandler) CancelWorktreeOperation(w http.ResponseWriter, r *http.Request, operationId string) {
+	var request CancelWorktreeOperationRequestObject
+
+	request.OperationId = operationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CancelWorktreeOperation(ctx, request.(CancelWorktreeOperationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelWorktreeOperation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelWorktreeOperationResponseObject); ok {
+		if err := validResponse.VisitCancelWorktreeOperationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorktreeOperation operation middleware
+func (sh *strictHandler) GetWorktreeOperation(w http.ResponseWriter, r *http.Request, operationId string) {
+	var request GetWorktreeOperationRequestObject
+
+	request.OperationId = operationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWorktreeOperation(ctx, request.(GetWorktreeOperationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorktreeOperation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorktreeOperationResponseObject); ok {
+		if err := validResponse.VisitGetWorktreeOperationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAllWorktrees operation middleware
+func (sh *strictHandler) ListAllWorktrees(w http.ResponseWriter, r *http.Request) {
+	var request ListAllWorktreesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAllWorktrees(ctx, request.(ListAllWorktreesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAllWorktrees")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAllWorktreesResponseObject); ok {
+		if err := validResponse.VisitListAllWorktreesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorktree operation middleware
+func (sh *strictHandler) CreateWorktree(w http.ResponseWriter, r *http.Request) {
+	var request CreateWorktreeRequestObject
+
+	var body CreateWorktreeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateWorktree(ctx, request.(CreateWorktreeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorktree")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorktreeResponseObject); ok {
+		if err := validResponse.VisitCreateWorktreeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -26,6 +26,7 @@ func taskSignal(kind web.StreamEventKind) web.StreamEvent {
 		Kind:              kind,
 		DeletedTaskIDs:    nil,
 		FleetRev:          0,
+		WorkspaceRev:      mo.None[int64](),
 		Session:           mo.None[web.SessionDetail](),
 		MissingSessionID:  "",
 		TranscriptPatches: mo.None[web.TranscriptPatchesEvent](),

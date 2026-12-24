@@ -448,6 +448,7 @@ const (
 	StreamEventTasksDeleted      StreamEventKind = "tasks_deleted"
 	StreamEventTaskActivity      StreamEventKind = "task_activity"
 	StreamEventFleetChanged      StreamEventKind = "fleet_changed"
+	StreamEventWorkspaceChanged  StreamEventKind = "workspace_changed"
 	StreamEventSessionUpdated    StreamEventKind = "session_updated"
 	StreamEventSessionMissing    StreamEventKind = "session_missing"
 	StreamEventTranscriptPatches StreamEventKind = "transcript_patches"
@@ -483,6 +484,8 @@ type StreamEvent struct {
 	Kind StreamEventKind
 	// FleetRev carries the revision number for fleet_changed.
 	FleetRev int64
+	// WorkspaceRev carries the independent revision for workspace_changed.
+	WorkspaceRev mo.Option[int64]
 	// Session carries the updated header for session_updated.
 	Session mo.Option[SessionDetail]
 	// MissingSessionID identifies the absent session for session_missing.

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/samber/lo"
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 )
@@ -18,7 +19,7 @@ func (s *Service) ListDirectories(
 		ctx,
 		lo.FromPtr(req.Params.Path),
 		lo.FromPtr(req.Params.ShowHidden),
-		false,
+		lo.FromPtr(req.Params.CheckProjects),
 	)
 	if err != nil {
 		detail, status := commandError(err)
@@ -34,9 +35,10 @@ func (s *Service) ListDirectories(
 		ParentPath: listing.ParentPath.ToPointer(),
 		Entries: lo.Map(listing.Entries, func(entry DirectoryEntry, _ int) webapi.WebDirectoryEntry {
 			return webapi.WebDirectoryEntry{
-				Name:  entry.Name,
-				Path:  entry.Path,
-				IsGit: entry.IsGit,
+				Name:         entry.Name,
+				Path:         entry.Path,
+				IsGit:        entry.IsGit,
+				AlreadyAdded: mo.TupleToOption(entry.AlreadyAdded, lo.FromPtr(req.Params.CheckProjects)).ToPointer(),
 			}
 		}),
 	}, nil

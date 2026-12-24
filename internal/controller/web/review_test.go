@@ -1,0 +1,62 @@
+//go:build !integration
+
+package web
+
+import (
+	"encoding/json/v2"
+	"net/http"
+	"testing"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/review"
+)
+
+// TestReviewCheckoutContext preserves task root and branch labels even when the selected checkout fails.
+func TestReviewCheckoutContext(t *testing.T) {
+	t.Parallel()
+	// Arrange an alternate checkout with a different branch and two represented sessions.
+	r := NewMockReviewUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, nil, r, nil, nil)
+	result := Changes{
+		Status:          review.Status{},
+		RootBranch:      mo.Some("root-topic"),
+		RootPath:        "/root",
+		InitialGitError: mo.None[string](),
+		Workspaces: []ReviewWorkspace{{
+			SessionID: mo.Some("child"), PhysicalCWD: "/alternate", Root: mo.Some("/alternate"), Shared: true,
+			Branch: mo.Some("subtask"), SessionCount: 2, Removed: false, Err: nil,
+		}},
+	}
+	target := ReviewTarget{
+		TaskID:    "task",
+		SessionID: mo.Some("child"),
+	}
+	gomock.InOrder(
+		r.EXPECT().Changes(gomock.Any(), target).Return(result, nil),
+		r.EXPECT().Changes(gomock.Any(), target).Return(result, review.ErrProtected),
+	)
+	const url = "/api/v1/web/tasks/task/changes?session_id=child"
+	// Act and assert the live checkout facts and return location are separate.
+	success := workspaceHTTP(t, svc, http.MethodGet, url, "")
+	require.Equal(t, 200, success.Code)
+	var changes webapi.WebChanges
+	require.NoError(t, json.Unmarshal(success.Body.Bytes(), &changes))
+	require.Equal(t, new("root-topic"), changes.RootBranch)
+	require.Equal(t, new("/root"), changes.RootPath)
+	require.Len(t, changes.Workspaces, 1)
+	require.Equal(t, new("subtask"), changes.Workspaces[0].Branch)
+	require.Equal(t, new(int32(2)), changes.Workspaces[0].SessionCount)
+
+	// Act and assert the same navigation context remains available when the selected checkout is protected.
+	failed := workspaceHTTP(t, svc, http.MethodGet, url, "")
+	require.Equal(t, 403, failed.Code)
+	var problem webapi.WebReviewError
+	require.NoError(t, json.Unmarshal(failed.Body.Bytes(), &problem))
+	require.Equal(t, changes.RootBranch, problem.RootBranch)
+	require.Equal(t, changes.RootPath, problem.RootPath)
+	require.Equal(t, changes.Workspaces, *problem.Workspaces)
+}

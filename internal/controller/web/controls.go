@@ -51,17 +51,17 @@ func mapSelection(value mo.Option[chat.Selection]) *webapi.WebSelection {
 }
 
 // mapControls projects chat capabilities, revisions, and queued messages for the UI.
-func mapControls(s chat.State) *webapi.WebControls {
+func mapControls(s chat.State, removed bool) *webapi.WebControls {
 	c := s.Controls
 	caps := c.Capabilities
 	return &webapi.WebControls{
 		Images:             imageLimits(s.ImageBudget(false)),
 		SteerImages:        imageLimits(s.ImageBudget(true)),
 		ActiveOperation:    mo.EmptyableToOption(s.Active.OrEmpty().ID).ToPointer(),
-		CanQueue:           s.CanQueue(),
-		CanResume:          s.CanResume(),
-		CanSelectWorkflow:  s.CanSelectWorkflow(),
-		CanSteer:           s.CanSteer(),
+		CanQueue:           !removed && s.CanQueue(),
+		CanResume:          !removed && s.CanResume(),
+		CanSelectWorkflow:  !removed && s.CanSelectWorkflow(),
+		CanSteer:           !removed && s.CanSteer(),
 		CapabilityRevision: caps.Revision,
 		Steer:              caps.Steer,
 		Pending:            c.Pending(),
@@ -122,7 +122,7 @@ func (s *Service) QueueMessage(
 	case http.StatusBadRequest:
 		return webapi.QueueMessage400JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.QueueMessage409JSONResponse(detail), nil
+		return commandConflict[webapi.QueueMessage409JSONResponse](err, detail)
 	default:
 		return webapi.QueueMessage500JSONResponse(detail), nil
 	}
@@ -160,7 +160,7 @@ func (s *Service) EditQueuedMessage(
 	case http.StatusBadRequest:
 		return webapi.EditQueuedMessage400JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.EditQueuedMessage409JSONResponse(detail), nil
+		return commandConflict[webapi.EditQueuedMessage409JSONResponse](err, detail)
 	default:
 		return webapi.EditQueuedMessage500JSONResponse(detail), nil
 	}
@@ -229,7 +229,7 @@ func (s *Service) CancelEdit(
 	case http.StatusBadRequest:
 		return webapi.CancelEdit400JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.CancelEdit409JSONResponse(detail), nil
+		return commandConflict[webapi.CancelEdit409JSONResponse](err, detail)
 	default:
 		return webapi.CancelEdit500JSONResponse(detail), nil
 	}
@@ -252,7 +252,7 @@ func (s *Service) ResumeQueue(
 	case http.StatusBadRequest:
 		return webapi.ResumeQueue400JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.ResumeQueue409JSONResponse(detail), nil
+		return commandConflict[webapi.ResumeQueue409JSONResponse](err, detail)
 	default:
 		return webapi.ResumeQueue500JSONResponse(detail), nil
 	}
@@ -281,7 +281,7 @@ func (s *Service) ChangeSettings(
 	case http.StatusBadRequest:
 		return webapi.ChangeSettings400JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.ChangeSettings409JSONResponse(detail), nil
+		return commandConflict[webapi.ChangeSettings409JSONResponse](err, detail)
 	default:
 		return webapi.ChangeSettings500JSONResponse(detail), nil
 	}
@@ -307,7 +307,7 @@ func (s *Service) SelectWorkflow(
 	case http.StatusBadRequest:
 		return webapi.SelectWorkflow400JSONResponse(detail), nil
 	case http.StatusConflict:
-		return webapi.SelectWorkflow409JSONResponse(detail), nil
+		return commandConflict[webapi.SelectWorkflow409JSONResponse](err, detail)
 	default:
 		return webapi.SelectWorkflow500JSONResponse(detail), nil
 	}

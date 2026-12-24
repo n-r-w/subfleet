@@ -383,6 +383,7 @@ orchestrator:
 	require.NoError(t, err)
 	require.NotNil(t, options.JSON200, string(options.Body))
 	created, err := client.CreateTaskWithResponse(ctx, operator.WebCreateTask{
+		WorktreeId:    nil,
 		OperationId:   "launch",
 		Configuration: "coding",
 		Cwd:           dir,
@@ -523,7 +524,9 @@ orchestrator:
 		require.NoError(t, e)
 		// Assert the over-limit request received no durable receipt.
 		require.NotNil(t, over.JSON409, string(over.Body))
-		require.Equal(t, "images", *over.JSON409.Field)
+		problem, e := over.JSON409.AsWebCommandError()
+		require.NoError(t, e)
+		require.Equal(t, new("images"), problem.Field)
 		missing, e := client.GetOperationWithResponse(ctx, message.OperationId)
 		require.NoError(t, e)
 		require.NotNil(t, missing.JSON404)
@@ -558,7 +561,9 @@ orchestrator:
 		require.NoError(t, e)
 		// Assert the same per-message ceiling applies before enqueueing, without consuming the ID.
 		require.NotNil(t, over.JSON409, string(over.Body))
-		require.Equal(t, "images", *over.JSON409.Field)
+		problem, e := over.JSON409.AsWebCommandError()
+		require.NoError(t, e)
+		require.Equal(t, new("images"), problem.Field)
 		queued, e := upload.QueueMessage(ctx, t, client, id, follow, image)
 		require.NoError(t, e)
 		require.NotNil(t, queued.JSON202, string(queued.Body))

@@ -8,33 +8,18 @@ import (
 	"github.com/samber/mo"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // statusWorkers bounds per-project status inspection.
 const statusWorkers = 4
 
-// WorktreeView combines a durable registration with live status and counts.
-type WorktreeView struct {
-	// Worktree is the registry row (or the main checkout path).
-	workspace.Worktree
-	// Checkout contains observed branch and worktree facts.
-	Checkout workspace.CheckoutInfo
-	// GitStatus is set only when full status was requested and available.
-	GitStatus mo.Option[workspace.WorktreeGitStatus]
-	// ChatCount counts active and archived chats associated with the checkout.
-	ChatCount int
-	// RunningCount counts managed chats with active work.
-	RunningCount int
-}
+// WorktreeView is the Workbench contract for this workspace operation.
+type WorktreeView = web.WorktreeView
 
-// ProjectWorktrees returns the pinned main checkout and registered linked checkouts.
-type ProjectWorktrees struct {
-	// Main is the project's canonical main checkout.
-	Main WorktreeView
-	// Worktrees lists live and cleanup-failed registry rows.
-	Worktrees []WorktreeView
-}
+// ProjectWorktrees is the Workbench contract for this workspace operation.
+type ProjectWorktrees = web.ProjectWorktrees
 
 // ListAllWorktrees returns live ready choices without running any Git status commands.
 func (s *Service) ListAllWorktrees(ctx context.Context) ([]WorktreeView, error) {

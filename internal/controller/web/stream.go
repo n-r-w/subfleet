@@ -176,6 +176,9 @@ func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 			Rev: event.FleetRev,
 		})
 
+	case StreamEventWorkspaceChanged:
+		return encodeWorkspaceChange(event.WorkspaceRev)
+
 	case StreamEventSessionMissing:
 		return formatSSEFrame("", string(StreamEventSessionMissing), webapi.WebStreamSessionMissing{
 			SessionId: event.MissingSessionID,
@@ -222,6 +225,15 @@ func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("unsupported web stream event kind %q", event.Kind)
 	}
+}
+
+// encodeWorkspaceChange writes a cursor-free invalidation with the workspace revision.
+func encodeWorkspaceChange(value mo.Option[int64]) ([]byte, error) {
+	rev, ok := value.Get()
+	if !ok {
+		return nil, errors.New("workspace_changed event missing revision")
+	}
+	return formatSSEFrame("", string(StreamEventWorkspaceChanged), webapi.WebStreamWorkspaceChanged{Rev: rev})
 }
 
 // formatSSEFrame serializes body as JSON inside an SSE event frame with optional id.

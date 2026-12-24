@@ -13,14 +13,324 @@ package web
 
 import (
 	context "context"
+	io "io"
 	reflect "reflect"
 
 	branch "github.com/n-r-w/subfleet/internal/domain/branch"
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
 	review "github.com/n-r-w/subfleet/internal/domain/review"
+	workspace "github.com/n-r-w/subfleet/internal/domain/workspace"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
+
+// MockProjectUsecase is a mock of ProjectUsecase interface.
+type MockProjectUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockProjectUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockProjectUsecaseMockRecorder is the mock recorder for MockProjectUsecase.
+type MockProjectUsecaseMockRecorder struct {
+	mock *MockProjectUsecase
+}
+
+// NewMockProjectUsecase creates a new mock instance.
+func NewMockProjectUsecase(ctrl *gomock.Controller) *MockProjectUsecase {
+	mock := &MockProjectUsecase{ctrl: ctrl}
+	mock.recorder = &MockProjectUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockProjectUsecase) EXPECT() *MockProjectUsecaseMockRecorder {
+	return m.recorder
+}
+
+// AddProject mocks base method.
+func (m *MockProjectUsecase) AddProject(arg0 context.Context, arg1 string) (workspace.Project, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AddProject", arg0, arg1)
+	ret0, _ := ret[0].(workspace.Project)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AddProject indicates an expected call of AddProject.
+func (mr *MockProjectUsecaseMockRecorder) AddProject(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddProject", reflect.TypeOf((*MockProjectUsecase)(nil).AddProject), arg0, arg1)
+}
+
+// CancelOperation mocks base method.
+func (m *MockProjectUsecase) CancelOperation(arg0 context.Context, arg1 string) (ProvisionOperation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CancelOperation", arg0, arg1)
+	ret0, _ := ret[0].(ProvisionOperation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CancelOperation indicates an expected call of CancelOperation.
+func (mr *MockProjectUsecaseMockRecorder) CancelOperation(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CancelOperation", reflect.TypeOf((*MockProjectUsecase)(nil).CancelOperation), arg0, arg1)
+}
+
+// DiscoverExternalWorktrees mocks base method.
+func (m *MockProjectUsecase) DiscoverExternalWorktrees(arg0 context.Context, arg1 string) ([]workspace.LinkedWorktreeEntry, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DiscoverExternalWorktrees", arg0, arg1)
+	ret0, _ := ret[0].([]workspace.LinkedWorktreeEntry)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DiscoverExternalWorktrees indicates an expected call of DiscoverExternalWorktrees.
+func (mr *MockProjectUsecaseMockRecorder) DiscoverExternalWorktrees(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DiscoverExternalWorktrees", reflect.TypeOf((*MockProjectUsecase)(nil).DiscoverExternalWorktrees), arg0, arg1)
+}
+
+// FetchPathRefs mocks base method.
+func (m *MockProjectUsecase) FetchPathRefs(arg0 context.Context, arg1 string, arg2 mo.Option[string]) (ProjectRefs, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FetchPathRefs", arg0, arg1, arg2)
+	ret0, _ := ret[0].(ProjectRefs)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FetchPathRefs indicates an expected call of FetchPathRefs.
+func (mr *MockProjectUsecaseMockRecorder) FetchPathRefs(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchPathRefs", reflect.TypeOf((*MockProjectUsecase)(nil).FetchPathRefs), arg0, arg1, arg2)
+}
+
+// FetchProjectRefs mocks base method.
+func (m *MockProjectUsecase) FetchProjectRefs(arg0 context.Context, arg1 string, arg2 mo.Option[string]) (ProjectRefs, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FetchProjectRefs", arg0, arg1, arg2)
+	ret0, _ := ret[0].(ProjectRefs)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FetchProjectRefs indicates an expected call of FetchProjectRefs.
+func (mr *MockProjectUsecaseMockRecorder) FetchProjectRefs(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchProjectRefs", reflect.TypeOf((*MockProjectUsecase)(nil).FetchProjectRefs), arg0, arg1, arg2)
+}
+
+// ForgetExternalWorktree mocks base method.
+func (m *MockProjectUsecase) ForgetExternalWorktree(arg0 context.Context, arg1, arg2 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ForgetExternalWorktree", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ForgetExternalWorktree indicates an expected call of ForgetExternalWorktree.
+func (mr *MockProjectUsecaseMockRecorder) ForgetExternalWorktree(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForgetExternalWorktree", reflect.TypeOf((*MockProjectUsecase)(nil).ForgetExternalWorktree), arg0, arg1, arg2)
+}
+
+// GetOperation mocks base method.
+func (m *MockProjectUsecase) GetOperation(arg0 context.Context, arg1 string) (ProvisionOperation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetOperation", arg0, arg1)
+	ret0, _ := ret[0].(ProvisionOperation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetOperation indicates an expected call of GetOperation.
+func (mr *MockProjectUsecaseMockRecorder) GetOperation(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetOperation", reflect.TypeOf((*MockProjectUsecase)(nil).GetOperation), arg0, arg1)
+}
+
+// GetProject mocks base method.
+func (m *MockProjectUsecase) GetProject(arg0 context.Context, arg1 string) (ProjectSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetProject", arg0, arg1)
+	ret0, _ := ret[0].(ProjectSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetProject indicates an expected call of GetProject.
+func (mr *MockProjectUsecaseMockRecorder) GetProject(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetProject", reflect.TypeOf((*MockProjectUsecase)(nil).GetProject), arg0, arg1)
+}
+
+// ImportExternalWorktree mocks base method.
+func (m *MockProjectUsecase) ImportExternalWorktree(arg0 context.Context, arg1, arg2 string) (workspace.Worktree, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ImportExternalWorktree", arg0, arg1, arg2)
+	ret0, _ := ret[0].(workspace.Worktree)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ImportExternalWorktree indicates an expected call of ImportExternalWorktree.
+func (mr *MockProjectUsecaseMockRecorder) ImportExternalWorktree(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ImportExternalWorktree", reflect.TypeOf((*MockProjectUsecase)(nil).ImportExternalWorktree), arg0, arg1, arg2)
+}
+
+// InspectPath mocks base method.
+func (m *MockProjectUsecase) InspectPath(arg0 context.Context, arg1 string) (ProjectSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InspectPath", arg0, arg1)
+	ret0, _ := ret[0].(ProjectSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InspectPath indicates an expected call of InspectPath.
+func (mr *MockProjectUsecaseMockRecorder) InspectPath(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectPath", reflect.TypeOf((*MockProjectUsecase)(nil).InspectPath), arg0, arg1)
+}
+
+// ListAllWorktrees mocks base method.
+func (m *MockProjectUsecase) ListAllWorktrees(arg0 context.Context) ([]WorktreeView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListAllWorktrees", arg0)
+	ret0, _ := ret[0].([]WorktreeView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListAllWorktrees indicates an expected call of ListAllWorktrees.
+func (mr *MockProjectUsecaseMockRecorder) ListAllWorktrees(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAllWorktrees", reflect.TypeOf((*MockProjectUsecase)(nil).ListAllWorktrees), arg0)
+}
+
+// ListProjectWorktrees mocks base method.
+func (m *MockProjectUsecase) ListProjectWorktrees(arg0 context.Context, arg1 string, arg2 bool) (ProjectWorktrees, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListProjectWorktrees", arg0, arg1, arg2)
+	ret0, _ := ret[0].(ProjectWorktrees)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListProjectWorktrees indicates an expected call of ListProjectWorktrees.
+func (mr *MockProjectUsecaseMockRecorder) ListProjectWorktrees(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjectWorktrees", reflect.TypeOf((*MockProjectUsecase)(nil).ListProjectWorktrees), arg0, arg1, arg2)
+}
+
+// ListProjects mocks base method.
+func (m *MockProjectUsecase) ListProjects(arg0 context.Context) ([]ProjectSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListProjects", arg0)
+	ret0, _ := ret[0].([]ProjectSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListProjects indicates an expected call of ListProjects.
+func (mr *MockProjectUsecaseMockRecorder) ListProjects(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjects", reflect.TypeOf((*MockProjectUsecase)(nil).ListProjects), arg0)
+}
+
+// OpenOperationOutput mocks base method.
+func (m *MockProjectUsecase) OpenOperationOutput(arg0 string) (io.ReadCloser, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OpenOperationOutput", arg0)
+	ret0, _ := ret[0].(io.ReadCloser)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// OpenOperationOutput indicates an expected call of OpenOperationOutput.
+func (mr *MockProjectUsecaseMockRecorder) OpenOperationOutput(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenOperationOutput", reflect.TypeOf((*MockProjectUsecase)(nil).OpenOperationOutput), arg0)
+}
+
+// PathRefs mocks base method.
+func (m *MockProjectUsecase) PathRefs(arg0 context.Context, arg1 string) (ProjectRefs, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PathRefs", arg0, arg1)
+	ret0, _ := ret[0].(ProjectRefs)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PathRefs indicates an expected call of PathRefs.
+func (mr *MockProjectUsecaseMockRecorder) PathRefs(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PathRefs", reflect.TypeOf((*MockProjectUsecase)(nil).PathRefs), arg0, arg1)
+}
+
+// ProjectRefs mocks base method.
+func (m *MockProjectUsecase) ProjectRefs(arg0 context.Context, arg1 string) (ProjectRefs, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ProjectRefs", arg0, arg1)
+	ret0, _ := ret[0].(ProjectRefs)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ProjectRefs indicates an expected call of ProjectRefs.
+func (mr *MockProjectUsecaseMockRecorder) ProjectRefs(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProjectRefs", reflect.TypeOf((*MockProjectUsecase)(nil).ProjectRefs), arg0, arg1)
+}
+
+// RemoveManagedWorktree mocks base method.
+func (m *MockProjectUsecase) RemoveManagedWorktree(arg0 context.Context, arg1 RemoveRequest) (RemoveResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RemoveManagedWorktree", arg0, arg1)
+	ret0, _ := ret[0].(RemoveResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RemoveManagedWorktree indicates an expected call of RemoveManagedWorktree.
+func (mr *MockProjectUsecaseMockRecorder) RemoveManagedWorktree(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RemoveManagedWorktree", reflect.TypeOf((*MockProjectUsecase)(nil).RemoveManagedWorktree), arg0, arg1)
+}
+
+// StartProvision mocks base method.
+func (m *MockProjectUsecase) StartProvision(arg0 context.Context, arg1 ProvisionRequest) (ProvisionOperation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "StartProvision", arg0, arg1)
+	ret0, _ := ret[0].(ProvisionOperation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// StartProvision indicates an expected call of StartProvision.
+func (mr *MockProjectUsecaseMockRecorder) StartProvision(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartProvision", reflect.TypeOf((*MockProjectUsecase)(nil).StartProvision), arg0, arg1)
+}
+
+// UpdateSetupScript mocks base method.
+func (m *MockProjectUsecase) UpdateSetupScript(arg0 context.Context, arg1, arg2 string) (workspace.Project, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateSetupScript", arg0, arg1, arg2)
+	ret0, _ := ret[0].(workspace.Project)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateSetupScript indicates an expected call of UpdateSetupScript.
+func (mr *MockProjectUsecaseMockRecorder) UpdateSetupScript(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateSetupScript", reflect.TypeOf((*MockProjectUsecase)(nil).UpdateSetupScript), arg0, arg1, arg2)
+}
 
 // MockLifecycleUsecase is a mock of LifecycleUsecase interface.
 type MockLifecycleUsecase struct {
@@ -77,10 +387,10 @@ func (mr *MockLifecycleUsecaseMockRecorder) ArchiveTask(arg0, arg1, arg2 any) *g
 }
 
 // DeleteProject mocks base method.
-func (m *MockLifecycleUsecase) DeleteProject(ctx context.Context, projectKey string, archivedOnly, stopActive bool) ([]string, error) {
+func (m *MockLifecycleUsecase) DeleteProject(ctx context.Context, projectKey string, archivedOnly, stopActive bool) (ProjectDeletion, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "DeleteProject", ctx, projectKey, archivedOnly, stopActive)
-	ret0, _ := ret[0].([]string)
+	ret0, _ := ret[0].(ProjectDeletion)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

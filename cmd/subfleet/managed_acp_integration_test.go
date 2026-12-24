@@ -328,6 +328,7 @@ orchestrator:
 	options, err := client.GetLaunchOptionsWithResponse(ctx)
 	require.NoError(t, err)
 	created, err := client.CreateTaskWithResponse(ctx, operator.WebCreateTask{
+		WorktreeId:    nil,
 		OperationId:   "launch",
 		Configuration: "coding",
 		Cwd:           dir,

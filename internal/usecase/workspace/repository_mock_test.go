@@ -75,7 +75,7 @@ func (mr *MockRepositoryMockRecorder) AdmitWorktreeRemoval(arg0, arg1, arg2 any)
 }
 
 // BackfillProjects mocks base method.
-func (m *MockRepository) BackfillProjects(arg0 context.Context, arg1 []workspace.Project) error {
+func (m *MockRepository) BackfillProjects(arg0 context.Context, arg1 []BackfillProject) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "BackfillProjects", arg0, arg1)
 	ret0, _ := ret[0].(error)

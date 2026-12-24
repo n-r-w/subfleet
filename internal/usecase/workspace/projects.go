@@ -5,27 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
+	"path/filepath"
 	"strings"
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
 
-// ProjectSummary carries project metadata and current navigation counts.
-type ProjectSummary struct {
-	// Project is the canonical registration or inspected project.
-	Project workspace.Project
-	// Registered reports whether the project exists in the registry.
-	Registered bool
-	// ActiveChats counts visible non-archived roots.
-	ActiveChats int
-	// ArchivedChats counts archived roots.
-	ArchivedChats int
-	// ReadyWorktrees counts live ready linked checkouts.
-	ReadyWorktrees int
-}
+// ProjectSummary is the Workbench contract for this workspace operation.
+type ProjectSummary = web.ProjectSummary
 
 // ListProjects reads project and live checkout counts without running Git status.
 func (s *Service) ListProjects(ctx context.Context) ([]ProjectSummary, error) {
@@ -60,14 +52,14 @@ func (s *Service) ListProjects(ctx context.Context) ([]ProjectSummary, error) {
 	}
 	for _, chat := range chats {
 		if i, ok := index[chat.ProjectKey]; ok {
-			summaries[i].countChat(chat)
+			countProjectChat(&summaries[i], chat)
 		}
 	}
 	return summaries, nil
 }
 
-// countChat partitions project counts by archive status.
-func (p *ProjectSummary) countChat(chat ProjectChat) {
+// countProjectChat partitions project counts by archive status.
+func countProjectChat(p *ProjectSummary, chat ProjectChat) {
 	if chat.Archived {
 		p.ArchivedChats++
 	} else {
@@ -109,7 +101,7 @@ func (s *Service) projectSummary(ctx context.Context, p workspace.Project, regis
 		return ProjectSummary{}, err
 	}
 	for _, chat := range chats {
-		result.countChat(chat)
+		countProjectChat(&result, chat)
 	}
 	return result, nil
 }
@@ -199,6 +191,9 @@ func (s *Service) ExplicitProjectKeys(ctx context.Context) (map[string]struct{},
 
 // resolvePath canonicalizes project identity and rejects bare repositories.
 func (s *Service) resolvePath(ctx context.Context, path string) (workspace.Project, error) {
+	if !filepath.IsAbs(path) {
+		return workspace.Project{}, fmt.Errorf("%w: project path must be absolute", workspace.ErrInvalidRequest)
+	}
 	dir, err := s.dirs.ResolveWorkingDirectory(path)
 	if err != nil {
 		return workspace.Project{}, err
@@ -232,6 +227,14 @@ func (s *Service) newProject(common, root, name string) workspace.Project {
 	}
 }
 
+// BackfillProject records a project and the provenance of its checkout path.
+type BackfillProject struct {
+	// Project is the reduced historical registry row.
+	Project workspace.Project
+	// ResolvedMain indicates Git verified the canonical main checkout.
+	ResolvedMain bool
+}
+
 // BackfillProjects reduces navigation history by canonical key before writing the registry batch.
 func (s *Service) BackfillProjects(ctx context.Context) error {
 	origins, err := s.repo.ListNavigationOriginsForBackfill(ctx)
@@ -243,19 +246,22 @@ func (s *Service) BackfillProjects(ctx context.Context) error {
 		key := projectid.Key(origin.GitCommonDir, origin.PhysicalCWD)
 		byKey[key] = append(byKey[key], origin)
 	}
-	projects := make([]workspace.Project, 0, len(byKey))
+	projects := make([]BackfillProject, 0, len(byKey))
 	for key, group := range byKey {
-		p, reduceErr := s.reduceOrigins(ctx, group)
+		p, resolvedMain, reduceErr := s.reduceOrigins(ctx, group)
 		if reduceErr != nil {
 			return fmt.Errorf("backfill project %q: %w", key, reduceErr)
 		}
-		projects = append(projects, p)
+		projects = append(projects, BackfillProject{
+			Project:      p,
+			ResolvedMain: resolvedMain,
+		})
 	}
 	return s.repo.BackfillProjects(ctx, projects)
 }
 
 // reduceOrigins combines timestamps and managed evidence, then finds a live main checkout if possible.
-func (s *Service) reduceOrigins(ctx context.Context, group []NavigationOrigin) (workspace.Project, error) {
+func (s *Service) reduceOrigins(ctx context.Context, group []NavigationOrigin) (workspace.Project, bool, error) {
 	first := group[0]
 	identity := projectid.Identity(first.GitCommonDir, first.PhysicalCWD)
 	p := s.newProject(first.GitCommonDir, identity.Path, identity.Name)
@@ -266,22 +272,67 @@ func (s *Service) reduceOrigins(ctx context.Context, group []NavigationOrigin) (
 		p.CreatedAtMs = min(p.CreatedAtMs, origin.InitializedAtMs)
 	}
 	if !p.IsGit() {
-		return p, nil
+		return p, false, nil
 	}
-	for _, origin := range group {
-		dir, err := s.dirs.ResolveWorkingDirectory(origin.PhysicalCWD)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
+	common := first.GitCommonDir
+	if main, ok := s.backfillMainCheckout(ctx, common, group); ok {
+		p.Name, p.RootPath = main.Name, main.RootPath
+		return p, true, nil
+	}
+	if p.RootPath == common {
+		p.RootPath = historicalCheckoutPath(group, common)
+		if p.RootPath != "" {
+			p.Name = filepath.Base(p.RootPath)
 		}
+	}
+	return p, false, ctx.Err()
+}
+
+// backfillMainCheckout searches every usable origin for a verified root of the recorded project.
+func (s *Service) backfillMainCheckout(
+	ctx context.Context,
+	common string,
+	group []NavigationOrigin,
+) (MainCheckoutInfo, bool) {
+	for _, origin := range group {
+		if ctx.Err() != nil {
+			break
+		}
+		dir, err := s.dirs.ResolveWorkingDirectory(origin.PhysicalCWD)
 		if err != nil {
-			return workspace.Project{}, err
+			if !errors.Is(err, fs.ErrNotExist) {
+				slog.WarnContext(
+					ctx,
+					"Could not inspect historical working directory",
+					"path",
+					origin.PhysicalCWD,
+					"error",
+					err,
+				)
+			}
+			continue
 		}
 		main, err := s.git.ResolveMainCheckout(ctx, dir)
 		if err != nil {
-			return workspace.Project{}, err
+			slog.WarnContext(ctx, "Could not resolve historical main checkout", "path", dir, "error", err)
+			continue
 		}
-		p.Name, p.RootPath = main.Name, main.RootPath
-		break
+		// The recorded path may now belong to another repository.
+		if main.GitCommonDir == common && main.RootPath != "" && main.RootPath != common {
+			return main, true
+		}
 	}
-	return p, nil
+	return MainCheckoutInfo{}, false
+}
+
+// historicalCheckoutPath chooses a deterministic non-metadata fallback for separate Git directories.
+func historicalCheckoutPath(group []NavigationOrigin, common string) string {
+	var historical string
+	for _, origin := range group {
+		path := origin.PhysicalCWD
+		if path != common && !workspace.IsStrictlyInside(path, common) && (historical == "" || path < historical) {
+			historical = path
+		}
+	}
+	return historical
 }

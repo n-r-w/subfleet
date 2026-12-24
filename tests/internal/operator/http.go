@@ -35,6 +35,8 @@ type Request struct {
 	Task string `json:"task"`
 	// Project substitutes a project key resolved by the case from a previous response.
 	Project string `json:"project"`
+	// Worktree substitutes the registered checkout ID returned by a previous response.
+	Worktree string `json:"worktree"`
 	// Token substitutes an opaque file grant returned by a previous response.
 	Token string `json:"token"`
 	// Part substitutes an immutable attachment ID.
@@ -173,6 +175,7 @@ func (in Request) openWithClient(ctx context.Context, endpoint string, client *h
 	path := strings.NewReplacer(
 		"{task}", url.PathEscape(in.Task),
 		"{project}", url.PathEscape(in.Project),
+		"{worktree}", url.PathEscape(in.Worktree),
 		"{token}", url.PathEscape(in.Token),
 		"{part}", url.PathEscape(in.Part),
 		"{item}", url.PathEscape(in.Item),

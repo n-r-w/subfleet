@@ -4,13 +4,154 @@ package web
 import (
 	"context"
 	"errors"
+	"io"
 
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
+
+// ProjectUsecase exposes the workspace registry, Git refs, and managed checkout operations.
+type ProjectUsecase interface {
+	ListProjects(context.Context) ([]ProjectSummary, error)
+	InspectPath(context.Context, string) (ProjectSummary, error)
+	AddProject(context.Context, string) (workspace.Project, error)
+	GetProject(context.Context, string) (ProjectSummary, error)
+	UpdateSetupScript(context.Context, string, string) (workspace.Project, error)
+	ProjectRefs(context.Context, string) (ProjectRefs, error)
+	PathRefs(context.Context, string) (ProjectRefs, error)
+	FetchProjectRefs(context.Context, string, mo.Option[string]) (ProjectRefs, error)
+	FetchPathRefs(context.Context, string, mo.Option[string]) (ProjectRefs, error)
+	ListAllWorktrees(context.Context) ([]WorktreeView, error)
+	ListProjectWorktrees(context.Context, string, bool) (ProjectWorktrees, error)
+	StartProvision(context.Context, ProvisionRequest) (ProvisionOperation, error)
+	GetOperation(context.Context, string) (ProvisionOperation, error)
+	OpenOperationOutput(string) (io.ReadCloser, error)
+	CancelOperation(context.Context, string) (ProvisionOperation, error)
+	DiscoverExternalWorktrees(context.Context, string) ([]workspace.LinkedWorktreeEntry, error)
+	ImportExternalWorktree(context.Context, string, string) (workspace.Worktree, error)
+	ForgetExternalWorktree(context.Context, string, string) error
+	RemoveManagedWorktree(context.Context, RemoveRequest) (RemoveResult, error)
+}
+
+// ProjectRefs is the observed branch inventory and checkout occupancy.
+type ProjectRefs struct {
+	// Remote lists remote-tracking branches.
+	Remote []workspace.GitRef
+	// Local lists local branches.
+	Local []workspace.GitRef
+	// Default is the ref selected by default for a new checkout.
+	Default mo.Option[string]
+	// HasRemote reports whether a remote can be refreshed.
+	HasRemote bool
+	// MainBranch is the branch currently checked out at the project root.
+	MainBranch mo.Option[string]
+	// Occupancy matches local branch names to existing checkouts.
+	Occupancy map[string]workspace.BranchOccupancy
+}
+
+// ProjectSummary carries project metadata and current navigation counts.
+type ProjectSummary struct {
+	// Project is the canonical registration or inspected project.
+	Project workspace.Project
+	// Registered reports whether the project exists in the registry.
+	Registered bool
+	// ActiveChats counts visible non-archived roots.
+	ActiveChats int
+	// ArchivedChats counts archived roots.
+	ArchivedChats int
+	// ReadyWorktrees counts live ready linked checkouts.
+	ReadyWorktrees int
+}
+
+// ProvisionRequest describes one idempotent asynchronous worktree creation.
+type ProvisionRequest struct {
+	// OperationID is a client-generated idempotency key.
+	OperationID string
+	// ProjectKey identifies an already known project.
+	ProjectKey string
+	// ProjectPath resolves a new project from a folder instead of a key.
+	ProjectPath string
+	// BaseRef is the fully qualified observed starting ref.
+	BaseRef string
+	// BranchName is an optional explicit branch for new-branch mode.
+	BranchName string
+	// CheckoutDirectly chooses an existing local branch or tracks a remote branch.
+	CheckoutDirectly bool
+	// RunSetupScript enables the project's setup script unless explicitly false.
+	RunSetupScript mo.Option[bool]
+	// FetchBeforeCreate refreshes an explicitly selected remote tracking ref.
+	FetchBeforeCreate bool
+}
+
+// ProvisionOperation is a compact status snapshot; full output is read separately.
+type ProvisionOperation struct {
+	// ID is the original client operation key.
+	ID string
+	// Phase describes current progress or the terminal outcome.
+	Phase workspace.ProvisionPhase
+	// Worktree is set on successful provision.
+	Worktree mo.Option[workspace.Worktree]
+	// Err preserves the original provisioning and rollback failures.
+	Err error
+	// OutputBytes counts complete output written to a retained file.
+	OutputBytes int64
+	// OutputPreview is a short prefix of retained output.
+	OutputPreview string
+}
+
+// RemoveRequest binds optional branch deletion to the exact reviewed branch tip.
+type RemoveRequest struct {
+	// ProjectKey identifies the owning project.
+	ProjectKey string
+	// WorktreeID identifies the checkout to remove.
+	WorktreeID string
+	// ForceDiscardUncommitted authorizes removal of tracked or untracked changes.
+	ForceDiscardUncommitted bool
+	// DeleteBranchName is the opt-in local branch to delete.
+	DeleteBranchName string
+	// ExpectedBranchOID is the tip reviewed by the operator.
+	ExpectedBranchOID string
+}
+
+// RemoveResult distinguishes committed disk/registry removal from optional branch deletion.
+type RemoveResult struct {
+	// WorktreeID identifies the removed registry row.
+	WorktreeID string
+	// Removed means disk and SQLite removal have already completed.
+	Removed bool
+	// BranchDeleted indicates the requested CAS completed.
+	BranchDeleted bool
+	// BranchDeleteError preserves a post-commit branch failure for the operator.
+	BranchDeleteError error
+	// AffectedTaskIDs lists roots whose checkout state changed.
+	AffectedTaskIDs []string
+}
+
+// WorktreeView combines a durable registration with live status and counts.
+type WorktreeView struct {
+	// Worktree is the registry row (or the main checkout path).
+	workspace.Worktree
+	// Checkout contains observed branch and worktree facts.
+	Checkout workspace.CheckoutInfo
+	// GitStatus is set only when full status was requested and available.
+	GitStatus mo.Option[workspace.WorktreeGitStatus]
+	// ChatCount counts active and archived chats associated with the checkout.
+	ChatCount int
+	// RunningCount counts managed chats with active work.
+	RunningCount int
+}
+
+// ProjectWorktrees returns the pinned main checkout and registered linked checkouts.
+type ProjectWorktrees struct {
+	// Main is the project's canonical main checkout.
+	Main WorktreeView
+	// Worktrees lists live and cleanup-failed registry rows.
+	Worktrees []WorktreeView
+}
 
 // LifecycleUsecase manages archived state and deletion at task or canonical project scope.
 type LifecycleUsecase interface {
@@ -20,8 +161,16 @@ type LifecycleUsecase interface {
 	ArchiveProject(context.Context, string, bool) ([]string, error)
 	RestoreProject(context.Context, string, mo.Option[[]string]) ([]string, error)
 	DeleteTask(context.Context, string, bool) ([]string, error)
-	DeleteProject(ctx context.Context, projectKey string, archivedOnly, stopActive bool) ([]string, error)
+	DeleteProject(ctx context.Context, projectKey string, archivedOnly, stopActive bool) (ProjectDeletion, error)
 	EmptyArchive(context.Context) ([]string, error)
+}
+
+// ProjectDeletion distinguishes deleted tasks from the project registry record.
+type ProjectDeletion struct {
+	// TaskIDs identifies the exact deleted roots.
+	TaskIDs []string
+	// Deleted indicates that the registry record itself was removed.
+	Deleted bool
 }
 
 // ActiveWork counts work that requires explicit stop confirmation.

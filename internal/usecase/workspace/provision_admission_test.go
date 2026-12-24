@@ -56,14 +56,14 @@ func TestProvisionRejectsUnsafeAdmission(t *testing.T) {
 	// Act and assert traversal cannot reserve an operation or write a log.
 	_, err := m.svc.StartProvision(ctx, r)
 	require.Error(t, err)
-	_, err = m.svc.GetOperation(r.OperationID)
+	_, err = m.svc.GetOperation(ctx, r.OperationID)
 	require.ErrorIs(t, err, workspace.ErrOperationNotFound)
 
 	// Act on an ambiguous project selector and assert the failed admission can release its idempotency key.
 	r.OperationID, r.ProjectPath = "valid", "/another"
 	_, err = m.svc.StartProvision(ctx, r)
 	require.Error(t, err)
-	_, err = m.svc.GetOperation(r.OperationID)
+	_, err = m.svc.GetOperation(ctx, r.OperationID)
 	require.ErrorIs(t, err, workspace.ErrOperationNotFound)
 
 	// Act after shutdown and assert requests cannot reserve storage.

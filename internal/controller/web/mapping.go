@@ -342,6 +342,29 @@ func mapWorkflowStage(stage mo.Option[workflow.StageRef]) *webapi.WorkflowStage 
 	}
 }
 
+// mapTaskWorktree exposes recovery availability only for a removed checkout.
+func mapTaskWorktree(value mo.Option[TaskWorktree]) *webapi.WebTaskWorktree {
+	w, ok := value.Get()
+	if !ok {
+		return nil
+	}
+	var ownership *webapi.WebWorktreeOwnership
+	if own, present := w.Ownership.Get(); present {
+		ownership = new(webapi.WebWorktreeOwnership(own))
+	}
+	return &webapi.WebTaskWorktree{
+		Id:             w.ID.ToPointer(),
+		Path:           w.Path,
+		Branch:         w.Branch.ToPointer(),
+		IsLinked:       w.IsLinked,
+		Ownership:      ownership,
+		ChatCount:      w.ChatCount,
+		Removed:        w.Removed,
+		BranchExists:   mo.TupleToOption(w.BranchExists, w.Removed).ToPointer(),
+		BranchOccupied: mo.TupleToOption(w.BranchOccupied, w.Removed).ToPointer(),
+	}
+}
+
 // optionalStringPtr returns nil for an empty string and a pointer otherwise.
 func optionalStringPtr(value string) *string {
 	if value == "" {

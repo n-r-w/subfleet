@@ -125,7 +125,7 @@ func TestProvisionFetchFailureOutputExpires(t *testing.T) {
 	require.NoError(t, err)
 	waitWorkspace(t, wake)
 	// Assert the operation reports its original failure and its full output can be opened separately.
-	failed, err := s.GetOperation(started.ID)
+	failed, err := s.GetOperation(t.Context(), started.ID)
 	require.NoError(t, err)
 	require.Equal(t, workspace.ProvisionPhaseFailed, failed.Phase)
 	require.ErrorContains(t, failed.Err, remote)
@@ -141,12 +141,12 @@ func TestProvisionFetchFailureOutputExpires(t *testing.T) {
 
 	// Act by crossing the terminal retention boundary without sleeping.
 	clock.Add(int64(ttl))
-	_, err = s.GetOperation(started.ID)
+	_, err = s.GetOperation(t.Context(), started.ID)
 	// Assert polling and output both expire, and the temp file is gone.
 	require.ErrorIs(t, err, workspace.ErrOperationNotFound)
 	_, err = s.OpenOperationOutput(started.ID)
 	require.ErrorIs(t, err, workspace.ErrOperationNotFound)
-	_, err = s.CancelOperation(started.ID)
+	_, err = s.CancelOperation(t.Context(), started.ID)
 	require.ErrorIs(t, err, workspace.ErrOperationNotFound)
 	require.NoFileExists(t, filepath.Join(output, "fetch-failed.log"))
 }

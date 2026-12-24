@@ -108,7 +108,9 @@ func checkCodexControls(
 		}, screenshot(t, "png"))
 		require.NoError(t, err)
 		require.NotNil(t, blocked.JSON409)
-		require.Equal(t, "images", *blocked.JSON409.Field)
+		problem, err := blocked.JSON409.AsWebCommandError()
+		require.NoError(t, err)
+		require.Equal(t, new("images"), problem.Field)
 	}
 	// Act on an explicit refusal. The user input stays recoverable and A remains steerable.
 	require.NotNil(t, steer("decline").JSON202)

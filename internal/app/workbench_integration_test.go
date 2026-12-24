@@ -109,8 +109,9 @@ func TestWorkbenchDirectories(t *testing.T) {
 	// Act with both visibility settings.
 	for _, show := range []bool{false, true} {
 		result, listErr := client.ListDirectoriesWithResponse(ctx, &operator.ListDirectoriesParams{
-			Path:       &dir,
-			ShowHidden: &show,
+			Path:          &dir,
+			ShowHidden:    &show,
+			CheckProjects: nil,
 		})
 		// Assert both types of Git marker and directory aliases survive transport.
 		require.NoError(t, listErr)
@@ -119,11 +120,13 @@ func TestWorkbenchDirectories(t *testing.T) {
 		require.False(t, result.JSON200.IsRoot)
 		require.Equal(t, filepath.Dir(dir), *result.JSON200.ParentPath)
 		entries := []operator.WebDirectoryEntry{
-			{Name: "alias", Path: alias, IsGit: true},
-			{Name: "repo", Path: repo, IsGit: true},
+			{Name: "alias", Path: alias, IsGit: true, AlreadyAdded: nil},
+			{Name: "repo", Path: repo, IsGit: true, AlreadyAdded: nil},
 		}
 		if show {
-			entries = append([]operator.WebDirectoryEntry{{Name: ".hidden", Path: hidden, IsGit: true}}, entries...)
+			entries = append(
+				[]operator.WebDirectoryEntry{{Name: ".hidden", Path: hidden, IsGit: true, AlreadyAdded: nil}},
+				entries...)
 		}
 		require.Equal(t, entries, result.JSON200.Entries)
 	}
@@ -131,8 +134,9 @@ func TestWorkbenchDirectories(t *testing.T) {
 	// Act at the host root.
 	root := "/"
 	top, err := client.ListDirectoriesWithResponse(ctx, &operator.ListDirectoriesParams{
-		Path:       &root,
-		ShowHidden: nil,
+		Path:          &root,
+		ShowHidden:    nil,
+		CheckProjects: nil,
 	})
 	// Assert there is no parent field, even as null.
 	require.NoError(t, err)
@@ -143,8 +147,9 @@ func TestWorkbenchDirectories(t *testing.T) {
 	// Act with invalid paths.
 	for _, path := range []string{"relative", filepath.Join(dir, "missing"), file} {
 		result, listErr := client.ListDirectoriesWithResponse(ctx, &operator.ListDirectoriesParams{
-			Path:       &path,
-			ShowHidden: nil,
+			Path:          &path,
+			ShowHidden:    nil,
+			CheckProjects: nil,
 		})
 		// Assert actionable validation errors identify the rejected input.
 		require.NoError(t, listErr)
@@ -273,6 +278,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 	require.NotNil(t, options.JSON200)
 	require.Equal(t, []string{"review"}, options.JSON200.Configurations)
 	resolution, err := client.ResolveWorkspaceWithResponse(ctx, operator.WebWorkspace{
+		WorktreeId:    nil,
 		Configuration: "review",
 		Cwd:           dir,
 		Revision:      options.JSON200.Revision,
@@ -281,6 +287,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 	require.NotNil(t, resolution.JSON200)
 	require.Equal(t, []string{"audit", "build"}, resolution.JSON200.Workflows)
 	create := operator.WebCreateTask{
+		WorktreeId:    nil,
 		OperationId:   "launch",
 		Configuration: "review",
 		Cwd:           dir,

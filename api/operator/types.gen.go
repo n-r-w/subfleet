@@ -4,8 +4,10 @@
 package operator
 
 import (
+	"encoding/json"
 	"time"
 
+	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
@@ -170,25 +172,25 @@ func (e SessionOutcome) Valid() bool {
 
 // Defines values for SessionStatus.
 const (
-	Error     SessionStatus = "error"
-	Idle      SessionStatus = "idle"
-	Running   SessionStatus = "running"
-	Starting  SessionStatus = "starting"
-	Suspended SessionStatus = "suspended"
+	SessionStatusError     SessionStatus = "error"
+	SessionStatusIdle      SessionStatus = "idle"
+	SessionStatusRunning   SessionStatus = "running"
+	SessionStatusStarting  SessionStatus = "starting"
+	SessionStatusSuspended SessionStatus = "suspended"
 )
 
 // Valid indicates whether the value is a known member of the SessionStatus enum.
 func (e SessionStatus) Valid() bool {
 	switch e {
-	case Error:
+	case SessionStatusError:
 		return true
-	case Idle:
+	case SessionStatusIdle:
 		return true
-	case Running:
+	case SessionStatusRunning:
 		return true
-	case Starting:
+	case SessionStatusStarting:
 		return true
-	case Suspended:
+	case SessionStatusSuspended:
 		return true
 	default:
 		return false
@@ -414,6 +416,27 @@ func (e WebActionTool) Valid() bool {
 	}
 }
 
+// Defines values for WebBranchOccupancyKind.
+const (
+	ExternalWorktree   WebBranchOccupancyKind = "external_worktree"
+	MainCheckout       WebBranchOccupancyKind = "main_checkout"
+	RegisteredWorktree WebBranchOccupancyKind = "registered_worktree"
+)
+
+// Valid indicates whether the value is a known member of the WebBranchOccupancyKind enum.
+func (e WebBranchOccupancyKind) Valid() bool {
+	switch e {
+	case ExternalWorktree:
+		return true
+	case MainCheckout:
+		return true
+	case RegisteredWorktree:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebChangePreview.
 const (
 	WebChangePreviewBinary       WebChangePreview = "binary"
@@ -516,6 +539,21 @@ func (e WebFilePreviewKind) Valid() bool {
 	case WebFilePreviewPDF:
 		return true
 	case WebFilePreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitFetchErrorCode.
+const (
+	GitFetchFailed WebGitFetchErrorCode = "git_fetch_failed"
+)
+
+// Valid indicates whether the value is a known member of the WebGitFetchErrorCode enum.
+func (e WebGitFetchErrorCode) Valid() bool {
+	switch e {
+	case GitFetchFailed:
 		return true
 	default:
 		return false
@@ -786,6 +824,78 @@ func (e WebTaskWorkflowStatus) Valid() bool {
 	case WebTaskWorkflowStatusFailed:
 		return true
 	case WebTaskWorkflowStatusReplaced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebWorktreeOwnership.
+const (
+	WebWorktreeOwnershipExternal WebWorktreeOwnership = "external"
+	WebWorktreeOwnershipManaged  WebWorktreeOwnership = "managed"
+)
+
+// Valid indicates whether the value is a known member of the WebWorktreeOwnership enum.
+func (e WebWorktreeOwnership) Valid() bool {
+	switch e {
+	case WebWorktreeOwnershipExternal:
+		return true
+	case WebWorktreeOwnershipManaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebWorktreeProvisionOperationPhase.
+const (
+	WebWorktreeProvisionOperationPhaseCanceled WebWorktreeProvisionOperationPhase = "canceled"
+	WebWorktreeProvisionOperationPhaseCreating WebWorktreeProvisionOperationPhase = "creating"
+	WebWorktreeProvisionOperationPhaseFailed   WebWorktreeProvisionOperationPhase = "failed"
+	WebWorktreeProvisionOperationPhaseFetching WebWorktreeProvisionOperationPhase = "fetching"
+	WebWorktreeProvisionOperationPhaseReady    WebWorktreeProvisionOperationPhase = "ready"
+	WebWorktreeProvisionOperationPhaseSetup    WebWorktreeProvisionOperationPhase = "setup"
+)
+
+// Valid indicates whether the value is a known member of the WebWorktreeProvisionOperationPhase enum.
+func (e WebWorktreeProvisionOperationPhase) Valid() bool {
+	switch e {
+	case WebWorktreeProvisionOperationPhaseCanceled:
+		return true
+	case WebWorktreeProvisionOperationPhaseCreating:
+		return true
+	case WebWorktreeProvisionOperationPhaseFailed:
+		return true
+	case WebWorktreeProvisionOperationPhaseFetching:
+		return true
+	case WebWorktreeProvisionOperationPhaseReady:
+		return true
+	case WebWorktreeProvisionOperationPhaseSetup:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebWorktreeProvisionOperationStatus.
+const (
+	WebWorktreeProvisionOperationStatusCanceled  WebWorktreeProvisionOperationStatus = "canceled"
+	WebWorktreeProvisionOperationStatusFailed    WebWorktreeProvisionOperationStatus = "failed"
+	WebWorktreeProvisionOperationStatusRunning   WebWorktreeProvisionOperationStatus = "running"
+	WebWorktreeProvisionOperationStatusSucceeded WebWorktreeProvisionOperationStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the WebWorktreeProvisionOperationStatus enum.
+func (e WebWorktreeProvisionOperationStatus) Valid() bool {
+	switch e {
+	case WebWorktreeProvisionOperationStatusCanceled:
+		return true
+	case WebWorktreeProvisionOperationStatusFailed:
+		return true
+	case WebWorktreeProvisionOperationStatusRunning:
+		return true
+	case WebWorktreeProvisionOperationStatusSucceeded:
 		return true
 	default:
 		return false
@@ -1464,6 +1574,17 @@ type WebArchiveRequest struct {
 	StopActive *bool `json:"stop_active,omitempty"`
 }
 
+// WebBranchOccupancy defines model for WebBranchOccupancy.
+type WebBranchOccupancy struct {
+	Kind       WebBranchOccupancyKind `json:"kind"`
+	Path       string                 `json:"path"`
+	Prunable   bool                   `json:"prunable"`
+	WorktreeId *string                `json:"worktree_id,omitempty"`
+}
+
+// WebBranchOccupancyKind defines model for WebBranchOccupancy.Kind.
+type WebBranchOccupancyKind string
+
 // WebChange defines model for WebChange.
 type WebChange struct {
 	Diagnostic *string          `json:"diagnostic,omitempty"`
@@ -1492,6 +1613,8 @@ type WebChanges struct {
 	// Restricted Some changes were excluded by host policy. Empty files need not mean clean.
 	Restricted bool                 `json:"restricted"`
 	Root       string               `json:"root"`
+	RootBranch *string              `json:"root_branch,omitempty"`
+	RootPath   *string              `json:"root_path,omitempty"`
 	Unborn     bool                 `json:"unborn"`
 	Workspaces []WebReviewWorkspace `json:"workspaces"`
 }
@@ -1603,6 +1726,19 @@ type WebCreateTask struct {
 	PhysicalCwd   string  `json:"physical_cwd"`
 	Revision      string  `json:"revision"`
 	Workflow      *string `json:"workflow,omitempty"`
+	WorktreeId    *string `json:"worktree_id,omitempty"`
+}
+
+// WebCreateWorktree defines model for WebCreateWorktree.
+type WebCreateWorktree struct {
+	BaseRef           string  `json:"base_ref"`
+	BranchName        *string `json:"branch_name,omitempty"`
+	CheckoutDirectly  *bool   `json:"checkout_directly,omitempty"`
+	FetchBeforeCreate *bool   `json:"fetch_before_create,omitempty"`
+	OperationId       string  `json:"operation_id"`
+	ProjectKey        *string `json:"project_key,omitempty"`
+	ProjectPath       *string `json:"project_path,omitempty"`
+	RunSetupScript    *bool   `json:"run_setup_script,omitempty"`
 }
 
 // WebDiff defines model for WebDiff.
@@ -1618,9 +1754,10 @@ type WebDiff struct {
 
 // WebDirectoryEntry defines model for WebDirectoryEntry.
 type WebDirectoryEntry struct {
-	IsGit bool   `json:"is_git"`
-	Name  string `json:"name"`
-	Path  string `json:"path"`
+	AlreadyAdded *bool  `json:"already_added,omitempty"`
+	IsGit        bool   `json:"is_git"`
+	Name         string `json:"name"`
+	Path         string `json:"path"`
 }
 
 // WebDirectoryListing defines model for WebDirectoryListing.
@@ -1643,6 +1780,17 @@ type WebEditMessage struct {
 	OperationId string   `json:"operation_id"`
 	Revision    int64    `json:"revision"`
 	Text        string   `json:"text"`
+}
+
+// WebExternalWorktreeCandidate defines model for WebExternalWorktreeCandidate.
+type WebExternalWorktreeCandidate struct {
+	Branch string `json:"branch"`
+	Path   string `json:"path"`
+}
+
+// WebExternalWorktreeCandidates defines model for WebExternalWorktreeCandidates.
+type WebExternalWorktreeCandidates struct {
+	Candidates []WebExternalWorktreeCandidate `json:"candidates"`
 }
 
 // WebFileErrorCode Machine-readable error code for Web Monitor file viewer failures.
@@ -1698,6 +1846,38 @@ type WebFileResponse struct {
 	// Text UTF-8 file contents when preview_kind is markdown, html, or text (empty string preserved for 0-byte files).
 	Text  *string `json:"text,omitzero"`
 	Token string  `json:"token"`
+}
+
+// WebGitFetch defines model for WebGitFetch.
+type WebGitFetch struct {
+	Remote *string `json:"remote,omitempty"`
+}
+
+// WebGitFetchByPath defines model for WebGitFetchByPath.
+type WebGitFetchByPath struct {
+	Path   string  `json:"path"`
+	Remote *string `json:"remote,omitempty"`
+}
+
+// WebGitFetchError defines model for WebGitFetchError.
+type WebGitFetchError struct {
+	CachedRefs WebProjectGitRefs    `json:"cached_refs"`
+	Code       WebGitFetchErrorCode `json:"code"`
+	Error      string               `json:"error"`
+}
+
+// WebGitFetchErrorCode defines model for WebGitFetchError.Code.
+type WebGitFetchErrorCode string
+
+// WebGitRef defines model for WebGitRef.
+type WebGitRef struct {
+	BehindCount *int32  `json:"behind_count,omitempty"`
+	HasLocal    bool    `json:"has_local"`
+	Name        string  `json:"name"`
+	Oid         string  `json:"oid"`
+	Ref         string  `json:"ref"`
+	Remote      *string `json:"remote,omitempty"`
+	Upstream    *string `json:"upstream,omitempty"`
 }
 
 // WebGrouping defines model for WebGrouping.
@@ -1802,10 +1982,71 @@ type WebPendingMessage struct {
 	Text     string            `json:"text"`
 }
 
+// WebProject Compact registration and chat counts for a project.
+type WebProject struct {
+	ActiveChatsCount    int32  `json:"active_chats_count"`
+	ArchivedChatsCount  int32  `json:"archived_chats_count"`
+	Explicit            bool   `json:"explicit"`
+	HasSetupScript      bool   `json:"has_setup_script"`
+	IsGit               bool   `json:"is_git"`
+	Key                 string `json:"key"`
+	Name                string `json:"name"`
+	ReadyWorktreesCount int32  `json:"ready_worktrees_count"`
+	RootPath            string `json:"root_path"`
+}
+
+// WebProjectDetail defines model for WebProjectDetail.
+type WebProjectDetail struct {
+	ActiveChatsCount    int32   `json:"active_chats_count"`
+	ArchivedChatsCount  int32   `json:"archived_chats_count"`
+	Explicit            bool    `json:"explicit"`
+	HasSetupScript      bool    `json:"has_setup_script"`
+	IsGit               bool    `json:"is_git"`
+	Key                 string  `json:"key"`
+	Name                string  `json:"name"`
+	ReadyWorktreesCount int32   `json:"ready_worktrees_count"`
+	RootPath            string  `json:"root_path"`
+	SetupScript         *string `json:"setup_script,omitempty"`
+}
+
+// WebProjectGitRefs defines model for WebProjectGitRefs.
+type WebProjectGitRefs struct {
+	DefaultRef         *string                       `json:"default_ref,omitempty"`
+	HasRemote          bool                          `json:"has_remote"`
+	LocalBranches      []WebGitRef                   `json:"local_branches"`
+	MainCheckoutBranch *string                       `json:"main_checkout_branch,omitempty"`
+	Occupancy          map[string]WebBranchOccupancy `json:"occupancy"`
+	RemoteBranches     []WebGitRef                   `json:"remote_branches"`
+}
+
+// WebProjectInspection defines model for WebProjectInspection.
+type WebProjectInspection struct {
+	ActiveChatsCount    int32  `json:"active_chats_count"`
+	ArchivedChatsCount  int32  `json:"archived_chats_count"`
+	Explicit            bool   `json:"explicit"`
+	HasSetupScript      bool   `json:"has_setup_script"`
+	IsGit               bool   `json:"is_git"`
+	Key                 string `json:"key"`
+	Name                string `json:"name"`
+	ReadyWorktreesCount int32  `json:"ready_worktrees_count"`
+	Registered          bool   `json:"registered"`
+	RootPath            string `json:"root_path"`
+}
+
+// WebProjectPath defines model for WebProjectPath.
+type WebProjectPath struct {
+	Path string `json:"path"`
+}
+
 // WebProjectRestoreRequest defines model for WebProjectRestoreRequest.
 type WebProjectRestoreRequest struct {
 	// TaskIds When set, restore only these archived tasks in the project. Omit to restore all.
 	TaskIds *[]string `json:"task_ids,omitempty"`
+}
+
+// WebProjectSetupScript defines model for WebProjectSetupScript.
+type WebProjectSetupScript struct {
+	SetupScript string `json:"setup_script"`
 }
 
 // WebProjectSummary defines model for WebProjectSummary.
@@ -1814,8 +2055,17 @@ type WebProjectSummary struct {
 	ActiveSubagents        int            `json:"active_subagents"`
 	ArchivedCount          int            `json:"archived_count"`
 	ExternalActiveSessions int            `json:"external_active_sessions"`
+	ExternalWorktreesCount int32          `json:"external_worktrees_count"`
+	ManagedWorktreesCount  int32          `json:"managed_worktrees_count"`
 	Project                WebTaskProject `json:"project"`
+	Registered             bool           `json:"registered"`
 	RunningChats           int            `json:"running_chats"`
+}
+
+// WebProjectWorktrees defines model for WebProjectWorktrees.
+type WebProjectWorktrees struct {
+	MainCheckout WebWorktree   `json:"main_checkout"`
+	Worktrees    []WebWorktree `json:"worktrees"`
 }
 
 // WebPromptBinding Selection of a prompt-bound entry in one session snapshot.
@@ -1864,6 +2114,7 @@ type WebResolution struct {
 	PhysicalCwd   string   `json:"physical_cwd"`
 	Revision      string   `json:"revision"`
 	Workflows     []string `json:"workflows"`
+	WorktreeId    *string  `json:"worktree_id,omitempty"`
 }
 
 // WebResumeQueue defines model for WebResumeQueue.
@@ -1877,6 +2128,8 @@ type WebReviewError struct {
 	Code            WebReviewErrorCode `json:"code"`
 	Error           string             `json:"error"`
 	InitialGitError *string            `json:"initial_git_error,omitempty"`
+	RootBranch      *string            `json:"root_branch,omitempty"`
+	RootPath        *string            `json:"root_path,omitempty"`
 
 	// Workspaces Keep other checkouts navigable if the selected checkout failed.
 	Workspaces *[]WebReviewWorkspace `json:"workspaces,omitempty"`
@@ -1896,11 +2149,13 @@ type WebReviewProblemCode string
 
 // WebReviewWorkspace defines model for WebReviewWorkspace.
 type WebReviewWorkspace struct {
-	PhysicalCwd string            `json:"physical_cwd"`
-	Problem     *WebReviewProblem `json:"problem,omitempty"`
-	Root        *string           `json:"root,omitempty"`
-	SessionId   *string           `json:"session_id,omitempty"`
-	Shared      bool              `json:"shared"`
+	Branch       *string           `json:"branch,omitempty"`
+	PhysicalCwd  string            `json:"physical_cwd"`
+	Problem      *WebReviewProblem `json:"problem,omitempty"`
+	Root         *string           `json:"root,omitempty"`
+	SessionCount *int32            `json:"session_count,omitempty"`
+	SessionId    *string           `json:"session_id,omitempty"`
+	Shared       bool              `json:"shared"`
 }
 
 // WebSelection defines model for WebSelection.
@@ -2095,6 +2350,11 @@ type WebStreamTranscriptPatches struct {
 	SubagentRoles *map[string]string `json:"subagent_roles,omitempty"`
 }
 
+// WebStreamWorkspaceChanged Cursor-free SSE invalidation for committed workspace changes.
+type WebStreamWorkspaceChanged struct {
+	Rev int64 `json:"rev"`
+}
+
 // WebTask External means observation only, never a claim about the external client's availability or completion.
 type WebTask struct {
 	ActiveCount   int        `json:"active_count"`
@@ -2121,6 +2381,7 @@ type WebTask struct {
 	// Waiting An outstanding wait by this task's current turn, independent of active_count.
 	Waiting  bool             `json:"waiting"`
 	Workflow *WebTaskWorkflow `json:"workflow,omitempty"`
+	Worktree *WebTaskWorktree `json:"worktree,omitempty"`
 }
 
 // WebTaskOrigin defines model for WebTask.Origin.
@@ -2179,7 +2440,8 @@ type WebTaskCard struct {
 
 // WebTaskDeleteResult Exact roots permanently deleted by the completed request.
 type WebTaskDeleteResult struct {
-	DeletedIds []string `json:"deleted_ids"`
+	DeletedIds     []string `json:"deleted_ids"`
+	ProjectDeleted *bool    `json:"project_deleted,omitempty"`
 }
 
 // WebTaskGroup defines model for WebTaskGroup.
@@ -2213,9 +2475,11 @@ type WebTaskOutcomesResponse struct {
 
 // WebTaskProject defines model for WebTaskProject.
 type WebTaskProject struct {
-	Key  string  `json:"key"`
-	Name string  `json:"name"`
-	Path *string `json:"path,omitempty"`
+	IsGit      bool    `json:"is_git"`
+	Key        string  `json:"key"`
+	Name       string  `json:"name"`
+	Path       *string `json:"path,omitempty"`
+	Registered bool    `json:"registered"`
 }
 
 // WebTaskResponse defines model for WebTaskResponse.
@@ -2253,6 +2517,21 @@ type WebTaskWorkflow struct {
 
 // WebTaskWorkflowStatus defines model for WebTaskWorkflow.Status.
 type WebTaskWorkflowStatus string
+
+// WebTaskWorktree defines model for WebTaskWorktree.
+type WebTaskWorktree struct {
+	Branch         *string `json:"branch,omitempty"`
+	BranchExists   *bool   `json:"branch_exists,omitempty"`
+	BranchOccupied *bool   `json:"branch_occupied,omitempty"`
+	ChatCount      int     `json:"chat_count"`
+	Id             *string `json:"id,omitempty"`
+	IsLinked       bool    `json:"is_linked"`
+
+	// Ownership Explicit checkout ownership in the project registry.
+	Ownership *WebWorktreeOwnership `json:"ownership,omitempty"`
+	Path      string                `json:"path"`
+	Removed   bool                  `json:"removed"`
+}
 
 // WebTasksResponse defines model for WebTasksResponse.
 type WebTasksResponse struct {
@@ -2308,9 +2587,107 @@ type WebWorkflowChoice struct {
 
 // WebWorkspace defines model for WebWorkspace.
 type WebWorkspace struct {
-	Configuration string `json:"configuration"`
-	Cwd           string `json:"cwd"`
-	Revision      string `json:"revision"`
+	Configuration string  `json:"configuration"`
+	Cwd           string  `json:"cwd"`
+	Revision      string  `json:"revision"`
+	WorktreeId    *string `json:"worktree_id,omitempty"`
+}
+
+// WebWorkspaceError defines model for WebWorkspaceError.
+type WebWorkspaceError struct {
+	ActiveSubagents *int32 `json:"active_subagents,omitempty"`
+	Code            string `json:"code"`
+	DirtySubmodules *bool  `json:"dirty_submodules,omitempty"`
+	Error           string `json:"error"`
+
+	// ExistingProject Compact registration and chat counts for a project.
+	ExistingProject       *WebProject         `json:"existing_project,omitempty"`
+	IgnoredPresent        *bool               `json:"ignored_present,omitempty"`
+	ManagedWorktreesCount *int32              `json:"managed_worktrees_count,omitempty"`
+	ModifiedCount         *int32              `json:"modified_count,omitempty"`
+	NestedCheckoutPath    *string             `json:"nested_checkout_path,omitempty"`
+	Occupancy             *WebBranchOccupancy `json:"occupancy,omitempty"`
+	RunningChats          *int32              `json:"running_chats,omitempty"`
+	UntrackedCount        *int32              `json:"untracked_count,omitempty"`
+}
+
+// WebWorktree defines model for WebWorktree.
+type WebWorktree struct {
+	BaseRef           *string `json:"base_ref,omitempty"`
+	Branch            *string `json:"branch,omitempty"`
+	ChatCount         int32   `json:"chat_count"`
+	CleanupDiagnostic *string `json:"cleanup_diagnostic,omitempty"`
+	Id                *string `json:"id,omitempty"`
+	MissingOnDisk     bool    `json:"missing_on_disk"`
+
+	// Ownership Explicit checkout ownership in the project registry.
+	Ownership    *WebWorktreeOwnership `json:"ownership,omitempty"`
+	Path         string                `json:"path"`
+	ProjectKey   string                `json:"project_key"`
+	RunningCount int32                 `json:"running_count"`
+	Status       *WebWorktreeGitStatus `json:"status,omitempty"`
+}
+
+// WebWorktreeChoice defines model for WebWorktreeChoice.
+type WebWorktreeChoice struct {
+	Branch *string `json:"branch,omitempty"`
+	Id     string  `json:"id"`
+
+	// Ownership Explicit checkout ownership in the project registry.
+	Ownership  WebWorktreeOwnership `json:"ownership"`
+	Path       string               `json:"path"`
+	ProjectKey string               `json:"project_key"`
+}
+
+// WebWorktreeForgetResult defines model for WebWorktreeForgetResult.
+type WebWorktreeForgetResult struct {
+	Forgotten  bool   `json:"forgotten"`
+	WorktreeId string `json:"worktree_id"`
+}
+
+// WebWorktreeGitStatus defines model for WebWorktreeGitStatus.
+type WebWorktreeGitStatus struct {
+	CanDeleteBranch             bool    `json:"can_delete_branch"`
+	DetachedUnreferencedCommits bool    `json:"detached_unreferenced_commits"`
+	DirtySubmodules             bool    `json:"dirty_submodules"`
+	HeadOid                     *string `json:"head_oid,omitempty"`
+	IgnoredPresent              bool    `json:"ignored_present"`
+	Locked                      bool    `json:"locked"`
+	Merged                      bool    `json:"merged"`
+	ModifiedCount               int32   `json:"modified_count"`
+	UnpushedCount               *int32  `json:"unpushed_count,omitempty"`
+	UntrackedCount              int32   `json:"untracked_count"`
+}
+
+// WebWorktreeOwnership Explicit checkout ownership in the project registry.
+type WebWorktreeOwnership string
+
+// WebWorktreeProvisionOperation defines model for WebWorktreeProvisionOperation.
+type WebWorktreeProvisionOperation struct {
+	Error         *string                             `json:"error,omitempty"`
+	ErrorCode     *string                             `json:"error_code,omitempty"`
+	HasOutput     bool                                `json:"has_output"`
+	OperationId   string                              `json:"operation_id"`
+	OutputBytes   int64                               `json:"output_bytes"`
+	OutputPreview *string                             `json:"output_preview,omitempty"`
+	Phase         WebWorktreeProvisionOperationPhase  `json:"phase"`
+	Status        WebWorktreeProvisionOperationStatus `json:"status"`
+	Worktree      *WebWorktree                        `json:"worktree,omitempty"`
+}
+
+// WebWorktreeProvisionOperationPhase defines model for WebWorktreeProvisionOperation.Phase.
+type WebWorktreeProvisionOperationPhase string
+
+// WebWorktreeProvisionOperationStatus defines model for WebWorktreeProvisionOperation.Status.
+type WebWorktreeProvisionOperationStatus string
+
+// WebWorktreeRemoveResult defines model for WebWorktreeRemoveResult.
+type WebWorktreeRemoveResult struct {
+	AffectedTaskIds   []string `json:"affected_task_ids"`
+	BranchDeleteError *string  `json:"branch_delete_error,omitempty"`
+	BranchDeleted     bool     `json:"branch_deleted"`
+	Removed           bool     `json:"removed"`
+	WorktreeId        string   `json:"worktree_id"`
 }
 
 // WorkflowCall Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
@@ -2486,8 +2863,9 @@ type GetSessionEventsParams struct {
 // ListDirectoriesParams defines parameters for ListDirectories.
 type ListDirectoriesParams struct {
 	// Path Absolute host directory. Omit or leave blank for the daemon user's home directory.
-	Path       *string `form:"path,omitempty" json:"path,omitempty"`
-	ShowHidden *bool   `form:"show_hidden,omitempty" json:"show_hidden,omitempty"`
+	Path          *string `form:"path,omitempty" json:"path,omitempty"`
+	ShowHidden    *bool   `form:"show_hidden,omitempty" json:"show_hidden,omitempty"`
+	CheckProjects *bool   `form:"check_projects,omitempty" json:"check_projects,omitempty"`
 }
 
 // GetWebFileAvailabilityParams defines parameters for GetWebFileAvailability.
@@ -2510,6 +2888,23 @@ type DeleteProjectParams struct {
 // DeleteProjectParamsScope defines parameters for DeleteProject.
 type DeleteProjectParamsScope string
 
+// DeleteProject409JSONResponseBody defines the 409 response body for DeleteProject for application/json ContentType.
+type DeleteProject409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// GetProjectWorktreesParams defines parameters for GetProjectWorktrees.
+type GetProjectWorktreesParams struct {
+	IncludeStatus *bool `form:"include_status,omitempty" json:"include_status,omitempty"`
+}
+
+// RemoveManagedWorktreeParams defines parameters for RemoveManagedWorktree.
+type RemoveManagedWorktreeParams struct {
+	ForceDiscardUncommitted *bool   `form:"force_discard_uncommitted,omitempty" json:"force_discard_uncommitted,omitempty"`
+	DeleteBranchName        *string `form:"delete_branch_name,omitempty" json:"delete_branch_name,omitempty"`
+	ExpectedBranchOid       *string `form:"expected_branch_oid,omitempty" json:"expected_branch_oid,omitempty"`
+}
+
 // GetWebStreamParams defines parameters for GetWebStream.
 type GetWebStreamParams struct {
 	Task        *string `form:"task,omitempty" json:"task,omitempty"`
@@ -2523,11 +2918,17 @@ type GetTasksParams struct {
 	Archived       *bool        `form:"archived,omitempty" json:"archived,omitempty"`
 	Grouping       *WebGrouping `form:"grouping,omitempty" json:"grouping,omitempty"`
 	Project        *string      `form:"project,omitempty" json:"project,omitempty"`
+	Checkout       *string      `form:"checkout,omitempty" json:"checkout,omitempty"`
 	Q              *string      `form:"q,omitempty" json:"q,omitempty"`
 	HideExternal   *bool        `form:"hide_external,omitempty" json:"hide_external,omitempty"`
 	ActiveWorkflow *bool        `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
 	Limit          *int         `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset         *int         `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// CreateTask409JSONResponseBody defines the 409 response body for CreateTask for application/json ContentType.
+type CreateTask409JSONResponseBody struct {
+	union json.RawMessage
 }
 
 // DeleteTaskParams defines parameters for DeleteTask.
@@ -2561,15 +2962,60 @@ type GetMentionsParams struct {
 	Q         *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
+// SendMessage409JSONResponseBody defines the 409 response body for SendMessage for application/json ContentType.
+type SendMessage409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// OpenTask409JSONResponseBody defines the 409 response body for OpenTask for application/json ContentType.
+type OpenTask409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// QueueMessage409JSONResponseBody defines the 409 response body for QueueMessage for application/json ContentType.
+type QueueMessage409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// CancelEdit409JSONResponseBody defines the 409 response body for CancelEdit for application/json ContentType.
+type CancelEdit409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// ResumeQueue409JSONResponseBody defines the 409 response body for ResumeQueue for application/json ContentType.
+type ResumeQueue409JSONResponseBody struct {
+	union json.RawMessage
+}
+
 // WithdrawMessageParams defines parameters for WithdrawMessage.
 type WithdrawMessageParams struct {
 	OperationId string `form:"operation_id" json:"operation_id"`
 	Revision    int64  `form:"revision" json:"revision"`
 }
 
+// EditQueuedMessage409JSONResponseBody defines the 409 response body for EditQueuedMessage for application/json ContentType.
+type EditQueuedMessage409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// ChangeSettings409JSONResponseBody defines the 409 response body for ChangeSettings for application/json ContentType.
+type ChangeSettings409JSONResponseBody struct {
+	union json.RawMessage
+}
+
 // GetStopScopeParams defines parameters for GetStopScope.
 type GetStopScopeParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+}
+
+// SelectWorkflow409JSONResponseBody defines the 409 response body for SelectWorkflow for application/json ContentType.
+type SelectWorkflow409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// ResolveWorkspace409JSONResponseBody defines the 409 response body for ResolveWorkspace for application/json ContentType.
+type ResolveWorkspace409JSONResponseBody struct {
+	union json.RawMessage
 }
 
 // GetWorkflowErrorsParams defines parameters for GetWorkflowErrors.
@@ -2594,11 +3040,32 @@ type PostHookRestoreJSONRequestBody = HookRestoreRequest
 // PostHookSessionStartJSONRequestBody defines body for PostHookSessionStart for application/json ContentType.
 type PostHookSessionStartJSONRequestBody = HookSessionStartRequest
 
+// FetchGitRefsByPathJSONRequestBody defines body for FetchGitRefsByPath for application/json ContentType.
+type FetchGitRefsByPathJSONRequestBody = WebGitFetchByPath
+
+// InspectGitRefsByPathJSONRequestBody defines body for InspectGitRefsByPath for application/json ContentType.
+type InspectGitRefsByPathJSONRequestBody = WebProjectPath
+
+// AddProjectJSONRequestBody defines body for AddProject for application/json ContentType.
+type AddProjectJSONRequestBody = WebProjectPath
+
+// InspectProjectPathJSONRequestBody defines body for InspectProjectPath for application/json ContentType.
+type InspectProjectPathJSONRequestBody = WebProjectPath
+
 // ArchiveProjectJSONRequestBody defines body for ArchiveProject for application/json ContentType.
 type ArchiveProjectJSONRequestBody = WebArchiveRequest
 
+// FetchProjectGitRefsJSONRequestBody defines body for FetchProjectGitRefs for application/json ContentType.
+type FetchProjectGitRefsJSONRequestBody = WebGitFetch
+
 // RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
 type RestoreProjectJSONRequestBody = WebProjectRestoreRequest
+
+// UpdateProjectSetupScriptJSONRequestBody defines body for UpdateProjectSetupScript for application/json ContentType.
+type UpdateProjectSetupScriptJSONRequestBody = WebProjectSetupScript
+
+// ImportExternalWorktreeJSONRequestBody defines body for ImportExternalWorktree for application/json ContentType.
+type ImportExternalWorktreeJSONRequestBody = WebProjectPath
 
 // StopWorkJSONRequestBody defines body for StopWork for application/json ContentType.
 type StopWorkJSONRequestBody = WebStop
@@ -2641,3 +3108,688 @@ type SelectWorkflowJSONRequestBody = WebWorkflowChoice
 
 // ResolveWorkspaceJSONRequestBody defines body for ResolveWorkspace for application/json ContentType.
 type ResolveWorkspaceJSONRequestBody = WebWorkspace
+
+// CreateWorktreeJSONRequestBody defines body for CreateWorktree for application/json ContentType.
+type CreateWorktreeJSONRequestBody = WebCreateWorktree
+
+// AsWebActiveWorkConflict returns the union data inside the DeleteProject409JSONResponseBody as a WebActiveWorkConflict
+func (t DeleteProject409JSONResponseBody) AsWebActiveWorkConflict() (WebActiveWorkConflict, error) {
+	var body WebActiveWorkConflict
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebActiveWorkConflict overwrites any union data inside the DeleteProject409JSONResponseBody as the provided WebActiveWorkConflict
+func (t *DeleteProject409JSONResponseBody) FromWebActiveWorkConflict(v WebActiveWorkConflict) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebActiveWorkConflict performs a merge with any union data inside the DeleteProject409JSONResponseBody, using the provided WebActiveWorkConflict
+func (t *DeleteProject409JSONResponseBody) MergeWebActiveWorkConflict(v WebActiveWorkConflict) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the DeleteProject409JSONResponseBody as a WebWorkspaceError
+func (t DeleteProject409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the DeleteProject409JSONResponseBody as the provided WebWorkspaceError
+func (t *DeleteProject409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the DeleteProject409JSONResponseBody, using the provided WebWorkspaceError
+func (t *DeleteProject409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t DeleteProject409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *DeleteProject409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the CreateTask409JSONResponseBody as a WebCommandError
+func (t CreateTask409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the CreateTask409JSONResponseBody as the provided WebCommandError
+func (t *CreateTask409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the CreateTask409JSONResponseBody, using the provided WebCommandError
+func (t *CreateTask409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the CreateTask409JSONResponseBody as a WebWorkspaceError
+func (t CreateTask409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the CreateTask409JSONResponseBody as the provided WebWorkspaceError
+func (t *CreateTask409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the CreateTask409JSONResponseBody, using the provided WebWorkspaceError
+func (t *CreateTask409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateTask409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateTask409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the SendMessage409JSONResponseBody as a WebCommandError
+func (t SendMessage409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the SendMessage409JSONResponseBody as the provided WebCommandError
+func (t *SendMessage409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the SendMessage409JSONResponseBody, using the provided WebCommandError
+func (t *SendMessage409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the SendMessage409JSONResponseBody as a WebWorkspaceError
+func (t SendMessage409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the SendMessage409JSONResponseBody as the provided WebWorkspaceError
+func (t *SendMessage409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the SendMessage409JSONResponseBody, using the provided WebWorkspaceError
+func (t *SendMessage409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SendMessage409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SendMessage409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the OpenTask409JSONResponseBody as a WebCommandError
+func (t OpenTask409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the OpenTask409JSONResponseBody as the provided WebCommandError
+func (t *OpenTask409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the OpenTask409JSONResponseBody, using the provided WebCommandError
+func (t *OpenTask409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the OpenTask409JSONResponseBody as a WebWorkspaceError
+func (t OpenTask409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the OpenTask409JSONResponseBody as the provided WebWorkspaceError
+func (t *OpenTask409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the OpenTask409JSONResponseBody, using the provided WebWorkspaceError
+func (t *OpenTask409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t OpenTask409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *OpenTask409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the QueueMessage409JSONResponseBody as a WebCommandError
+func (t QueueMessage409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the QueueMessage409JSONResponseBody as the provided WebCommandError
+func (t *QueueMessage409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the QueueMessage409JSONResponseBody, using the provided WebCommandError
+func (t *QueueMessage409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the QueueMessage409JSONResponseBody as a WebWorkspaceError
+func (t QueueMessage409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the QueueMessage409JSONResponseBody as the provided WebWorkspaceError
+func (t *QueueMessage409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the QueueMessage409JSONResponseBody, using the provided WebWorkspaceError
+func (t *QueueMessage409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t QueueMessage409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *QueueMessage409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the CancelEdit409JSONResponseBody as a WebCommandError
+func (t CancelEdit409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the CancelEdit409JSONResponseBody as the provided WebCommandError
+func (t *CancelEdit409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the CancelEdit409JSONResponseBody, using the provided WebCommandError
+func (t *CancelEdit409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the CancelEdit409JSONResponseBody as a WebWorkspaceError
+func (t CancelEdit409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the CancelEdit409JSONResponseBody as the provided WebWorkspaceError
+func (t *CancelEdit409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the CancelEdit409JSONResponseBody, using the provided WebWorkspaceError
+func (t *CancelEdit409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CancelEdit409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CancelEdit409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the ResumeQueue409JSONResponseBody as a WebCommandError
+func (t ResumeQueue409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the ResumeQueue409JSONResponseBody as the provided WebCommandError
+func (t *ResumeQueue409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the ResumeQueue409JSONResponseBody, using the provided WebCommandError
+func (t *ResumeQueue409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the ResumeQueue409JSONResponseBody as a WebWorkspaceError
+func (t ResumeQueue409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the ResumeQueue409JSONResponseBody as the provided WebWorkspaceError
+func (t *ResumeQueue409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the ResumeQueue409JSONResponseBody, using the provided WebWorkspaceError
+func (t *ResumeQueue409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ResumeQueue409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ResumeQueue409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the EditQueuedMessage409JSONResponseBody as a WebCommandError
+func (t EditQueuedMessage409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the EditQueuedMessage409JSONResponseBody as the provided WebCommandError
+func (t *EditQueuedMessage409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the EditQueuedMessage409JSONResponseBody, using the provided WebCommandError
+func (t *EditQueuedMessage409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the EditQueuedMessage409JSONResponseBody as a WebWorkspaceError
+func (t EditQueuedMessage409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the EditQueuedMessage409JSONResponseBody as the provided WebWorkspaceError
+func (t *EditQueuedMessage409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the EditQueuedMessage409JSONResponseBody, using the provided WebWorkspaceError
+func (t *EditQueuedMessage409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t EditQueuedMessage409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *EditQueuedMessage409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the ChangeSettings409JSONResponseBody as a WebCommandError
+func (t ChangeSettings409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the ChangeSettings409JSONResponseBody as the provided WebCommandError
+func (t *ChangeSettings409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the ChangeSettings409JSONResponseBody, using the provided WebCommandError
+func (t *ChangeSettings409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the ChangeSettings409JSONResponseBody as a WebWorkspaceError
+func (t ChangeSettings409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the ChangeSettings409JSONResponseBody as the provided WebWorkspaceError
+func (t *ChangeSettings409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the ChangeSettings409JSONResponseBody, using the provided WebWorkspaceError
+func (t *ChangeSettings409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ChangeSettings409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ChangeSettings409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the SelectWorkflow409JSONResponseBody as a WebCommandError
+func (t SelectWorkflow409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the SelectWorkflow409JSONResponseBody as the provided WebCommandError
+func (t *SelectWorkflow409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the SelectWorkflow409JSONResponseBody, using the provided WebCommandError
+func (t *SelectWorkflow409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the SelectWorkflow409JSONResponseBody as a WebWorkspaceError
+func (t SelectWorkflow409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the SelectWorkflow409JSONResponseBody as the provided WebWorkspaceError
+func (t *SelectWorkflow409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the SelectWorkflow409JSONResponseBody, using the provided WebWorkspaceError
+func (t *SelectWorkflow409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SelectWorkflow409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SelectWorkflow409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the ResolveWorkspace409JSONResponseBody as a WebCommandError
+func (t ResolveWorkspace409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the ResolveWorkspace409JSONResponseBody as the provided WebCommandError
+func (t *ResolveWorkspace409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the ResolveWorkspace409JSONResponseBody, using the provided WebCommandError
+func (t *ResolveWorkspace409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the ResolveWorkspace409JSONResponseBody as a WebWorkspaceError
+func (t ResolveWorkspace409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the ResolveWorkspace409JSONResponseBody as the provided WebWorkspaceError
+func (t *ResolveWorkspace409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the ResolveWorkspace409JSONResponseBody, using the provided WebWorkspaceError
+func (t *ResolveWorkspace409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ResolveWorkspace409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ResolveWorkspace409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}

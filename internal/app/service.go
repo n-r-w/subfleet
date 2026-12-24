@@ -100,6 +100,7 @@ type Service struct {
 	mcp        *mcpcontroller.Service
 	db         *sqlite.Service
 	daemon     *daemon.Service
+	workspaces *workspaceuc.Service
 }
 
 // New initializes state and starts listening, ready for one call to Serve.
@@ -114,6 +115,11 @@ func New(
 		terminalLogDir = "tmux-logs"
 		acpLogDir      = "acp-logs"
 	)
+	storageRoot, err := prepareWorktreeStorage(cfg.WorktreesDir, cfg.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	cfg.WorktreesDir = storageRoot
 	webListenerCfg, err := cfg.Web.ResolveListener(cfg.Port, env.DefaultWebPort)
 	if err != nil {
 		return nil, fmt.Errorf("resolve web monitor listener: %w", err)
@@ -181,7 +187,18 @@ func New(
 	hostFiles := hostfile.New(agDenier)
 	git := gitworktree.New(hostFiles, 0)
 	workspaceStore := workspacerepo.New(db, executionStore)
-	workspaces := workspaceuc.New(workspaceuc.Options{}, workspaceStore, git, dirs, agents, executor, observations)
+	workspaces := workspaceuc.New(
+		workspaceOptions(storageRoot, cfg.StateDir),
+		workspaceStore,
+		git,
+		dirs,
+		agents,
+		executor,
+		observations,
+	)
+	if recoveryErr := recoverWorkspaces(ctx, workspaces); recoveryErr != nil {
+		return nil, errors.Join(recoveryErr, closeStartup())
+	}
 	homeDir := projectdir.HomePath().OrEmpty()
 	webFiles := webfile.New(hostFiles, time.Now, homeDir)
 	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
@@ -228,6 +245,7 @@ func New(
 		workbench.New(agents, dirs, queries, executor, branches, workspaces),
 		workbench.NewReviewer(queries, projectdir.NewReview(hostFiles), git),
 		lifecycleuc.New(lifecyclerepo.New(db, executionStore), executor, observations, webFiles, workflows),
+		workspaces,
 	)
 	var webHandler http.Handler
 	if webListener != nil {
@@ -252,9 +270,10 @@ func New(
 			hooks,
 			webCtrl,
 		),
-		mcp:    controller,
-		db:     db,
-		daemon: lifecycle,
+		mcp:        controller,
+		db:         db,
+		daemon:     lifecycle,
+		workspaces: workspaces,
 	}, nil
 }
 
@@ -342,7 +361,8 @@ func (s *Service) Serve(ctx context.Context) error {
 	} else {
 		slog.InfoContext(shutdownCtx, daemonShuttingDown)
 	}
-	s.daemon.BeginShutdown()
+	s.daemon.CloseReloadAdmission()
+	s.workspaces.BeginShutdown()
 	s.mcp.BeginShutdown()
 	cancelAdmission()
 	closingSessions := make(chan error, 1)
@@ -359,7 +379,10 @@ func (s *Service) Serve(ctx context.Context) error {
 
 	sessionErr := errors.Join(<-closingSessions, s.mcp.CloseSessions())
 	s.mcp.Drain()
-	finalErr := errors.Join(serveErr, shutdownErr, sessionErr, s.daemon.Close(ctx), s.db.Close())
+	// Admitted checkout drains still need the execution service and SQLite after HTTP admission closes.
+	workspaceErr := s.workspaces.Close(shutdownCtx)
+	s.daemon.BeginShutdown()
+	finalErr := errors.Join(serveErr, shutdownErr, sessionErr, workspaceErr, s.daemon.Close(ctx), s.db.Close())
 	if finalErr != nil {
 		slog.WarnContext(shutdownCtx, daemonStopped, "error", finalErr)
 	} else {

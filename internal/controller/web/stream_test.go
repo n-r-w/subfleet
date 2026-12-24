@@ -23,6 +23,32 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
+// TestWorkspaceChangedEventFrame encodes a revision without setting a replay cursor.
+func TestWorkspaceChangedEventFrame(t *testing.T) {
+	t.Parallel()
+	// Arrange a workspace revision unrelated to the fleet revision.
+	ev := taskWorkspaceEventFixture()
+	// Act by encoding the invalidation.
+	frame, err := encodeStreamEvent(&ev)
+	// Assert the SSE frame contains the workspace revision and no cursor.
+	require.NoError(t, err)
+	require.Equal(t, "event: workspace_changed\ndata: {\"rev\":12}\n\n", string(frame))
+}
+
+// taskWorkspaceEventFixture returns an invalidation carrying only workspace state.
+func taskWorkspaceEventFixture() StreamEvent {
+	return StreamEvent{
+		Kind:              StreamEventWorkspaceChanged,
+		WorkspaceRev:      mo.Some(int64(12)),
+		FleetRev:          0,
+		Activity:          mo.None[TaskActivity](),
+		DeletedTaskIDs:    nil,
+		Session:           mo.None[SessionDetail](),
+		MissingSessionID:  "",
+		TranscriptPatches: mo.None[TranscriptPatchesEvent](),
+	}
+}
+
 // TestTasksDeletedEventFrame carries committed task IDs without advancing the replay cursor.
 func TestTasksDeletedEventFrame(t *testing.T) {
 	t.Parallel()
@@ -32,6 +58,7 @@ func TestTasksDeletedEventFrame(t *testing.T) {
 		DeletedTaskIDs:    []string{"orch-1", "orch-2"},
 		Activity:          mo.None[TaskActivity](),
 		FleetRev:          0,
+		WorkspaceRev:      mo.None[int64](),
 		Session:           mo.None[SessionDetail](),
 		MissingSessionID:  "",
 		TranscriptPatches: mo.None[TranscriptPatchesEvent](),
@@ -78,6 +105,7 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 		Kind:              StreamEventTaskActivity,
 		DeletedTaskIDs:    nil,
 		FleetRev:          0,
+		WorkspaceRev:      mo.None[int64](),
 		Session:           mo.None[SessionDetail](),
 		MissingSessionID:  "",
 		TranscriptPatches: mo.None[TranscriptPatchesEvent](),
@@ -110,7 +138,7 @@ func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 		AfterSeq:  0,
 	}).Return(nil, errors.New("stream open failed"))
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil)
 
 	// Act & Assert 406 on unsupported or q=0 Accept headers.
 	for _, accept := range []string{
@@ -211,6 +239,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
 			FleetRev:         0,
+			WorkspaceRev:     mo.None[int64](),
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
@@ -232,6 +261,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Activity:       mo.None[TaskActivity](),
 			Kind:           StreamEventSessionUpdated,
 			FleetRev:       0,
+			WorkspaceRev:   mo.None[int64](),
 			Session: mo.Some(SessionDetail{
 				Summary:       makeSessionSummary("sf-1", now),
 				Backend:       "local",
@@ -252,6 +282,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Activity:          mo.None[TaskActivity](),
 			Kind:              StreamEventFleetChanged,
 			FleetRev:          7,
+			WorkspaceRev:      mo.None[int64](),
 			Session:           mo.None[SessionDetail](),
 			MissingSessionID:  "",
 			TranscriptPatches: mo.None[TranscriptPatchesEvent](),
@@ -262,6 +293,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Activity:          mo.None[TaskActivity](),
 			Kind:              StreamEventSessionMissing,
 			FleetRev:          0,
+			WorkspaceRev:      mo.None[int64](),
 			Session:           mo.None[SessionDetail](),
 			MissingSessionID:  "sf-1",
 			TranscriptPatches: mo.None[TranscriptPatchesEvent](),
@@ -272,6 +304,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
 			FleetRev:         0,
+			WorkspaceRev:     mo.None[int64](),
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
@@ -286,6 +319,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
 			FleetRev:         0,
+			WorkspaceRev:     mo.None[int64](),
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
@@ -303,7 +337,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	)
 	stream.EXPECT().Close()
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil)
 	svc.keepAliveInterval = 20 * time.Millisecond
 
 	req := httptest.NewRequestWithContext(

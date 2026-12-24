@@ -652,10 +652,372 @@ enum WebGrouping {
   project,
 }
 
+/** Explicit checkout ownership in the project registry. */
+enum WebWorktreeOwnership { managed, external }
+
+/** Compact registration and chat counts for a project. */
+model WebProject {
+  key: string;
+  name: string;
+  root_path: string;
+  is_git: boolean;
+  explicit: boolean;
+  has_setup_script: boolean;
+  ready_worktrees_count: int32;
+  active_chats_count: int32;
+  archived_chats_count: int32;
+}
+
+model WebProjectInspection extends WebProject {
+  registered: boolean;
+}
+
+model WebProjectDetail extends WebProject {
+  setup_script?: string;
+}
+
+model WebBranchOccupancy {
+  kind: "main_checkout" | "registered_worktree" | "external_worktree";
+  path: string;
+  worktree_id?: string;
+  prunable: boolean;
+}
+
+model WebGitRef {
+  ref: string;
+  name: string;
+  oid: string;
+  remote?: string;
+  upstream?: string;
+  behind_count?: int32;
+  has_local: boolean;
+}
+
+model WebProjectGitRefs {
+  remote_branches: WebGitRef[];
+  local_branches: WebGitRef[];
+  default_ref?: string;
+  has_remote: boolean;
+  main_checkout_branch?: string;
+  occupancy: Record<WebBranchOccupancy>;
+}
+
+model WebWorktreeGitStatus {
+  modified_count: int32;
+  untracked_count: int32;
+  dirty_submodules: boolean;
+  ignored_present: boolean;
+  unpushed_count?: int32;
+  detached_unreferenced_commits: boolean;
+  locked: boolean;
+  head_oid?: string;
+  merged: boolean;
+  can_delete_branch: boolean;
+}
+
+model WebWorktree {
+  id?: string;
+  project_key: string;
+  branch?: string;
+  path: string;
+  ownership?: WebWorktreeOwnership;
+  base_ref?: string;
+  missing_on_disk: boolean;
+  cleanup_diagnostic?: string;
+  chat_count: int32;
+  running_count: int32;
+  status?: WebWorktreeGitStatus;
+}
+
+model WebWorktreeChoice {
+  id: string;
+  project_key: string;
+  branch?: string;
+  path: string;
+  ownership: WebWorktreeOwnership;
+}
+
+model WebProjectWorktrees {
+  main_checkout: WebWorktree;
+  worktrees: WebWorktree[];
+}
+
+model WebCreateWorktree {
+  operation_id: string;
+  project_key?: string;
+  project_path?: string;
+  base_ref: string;
+  branch_name?: string;
+  checkout_directly?: boolean;
+  run_setup_script?: boolean;
+  fetch_before_create?: boolean;
+}
+
+model WebWorktreeProvisionOperation {
+  operation_id: string;
+  phase: "fetching" | "creating" | "setup" | "ready" | "failed" | "canceled";
+  status: "running" | "succeeded" | "failed" | "canceled";
+  worktree?: WebWorktree;
+  error?: string;
+  error_code?: string;
+  has_output: boolean;
+  output_bytes: int64;
+  output_preview?: string;
+}
+
+model WebExternalWorktreeCandidate {
+  path: string;
+  branch: string;
+}
+
+model WebWorktreeForgetResult {
+  worktree_id: string;
+  forgotten: boolean;
+}
+
+model WebWorktreeRemoveResult {
+  worktree_id: string;
+  removed: boolean;
+  branch_deleted: boolean;
+  branch_delete_error?: string;
+  affected_task_ids: string[];
+}
+
+model WebWorkspaceError {
+  code: string;
+  error: string;
+  managed_worktrees_count?: int32;
+  running_chats?: int32;
+  active_subagents?: int32;
+  modified_count?: int32;
+  untracked_count?: int32;
+  dirty_submodules?: boolean;
+  ignored_present?: boolean;
+  nested_checkout_path?: string;
+  occupancy?: WebBranchOccupancy;
+  existing_project?: WebProject;
+}
+
+model WebGitFetchError {
+  code: "git_fetch_failed";
+  error: string;
+  cached_refs: WebProjectGitRefs;
+}
+
+model WebProjectPath { path: string; }
+model WebProjectSetupScript { setup_script: string; }
+model WebGitFetch { remote?: string; }
+model WebGitFetchByPath extends WebProjectPath { remote?: string; }
+model WebExternalWorktreeCandidates { candidates: WebExternalWorktreeCandidate[]; }
+
+alias WebWorkspaceBadRequest = { @statusCode status: 400; @body detail: WebWorkspaceError; };
+alias WebWorkspaceForbidden = { @statusCode status: 403; @body detail: WebWorkspaceError; };
+alias WebWorkspaceNotFound = { @statusCode status: 404; @body detail: WebWorkspaceError; };
+alias WebWorkspaceConflict = { @statusCode status: 409; @body detail: WebWorkspaceError; };
+alias WebWorkspaceUnprocessable = { @statusCode status: 422; @body detail: WebWorkspaceError; };
+alias WebWorkspaceInternal = { @statusCode status: 500; @body detail: WebWorkspaceError; };
+alias WebWorkspaceFetchFailure = { @statusCode status: 502; @body detail: WebGitFetchError; };
+alias WebWorkspaceUnavailable = { @statusCode status: 503; @body detail: WebWorkspaceError; };
+
+@get
+@route("/api/v1/web/projects")
+@operationId("GetProjects")
+@tag("web")
+op getProjects(): WebProject[]
+  | WebWorkspaceInternal;
+
+@post
+@route("/api/v1/web/projects/inspect")
+@operationId("InspectProjectPath")
+@tag("web")
+op inspectProjectPath(@body input: WebProjectPath): WebProjectInspection
+  | WebWorkspaceBadRequest
+  | WebWorkspaceForbidden
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceInternal;
+
+@post
+@route("/api/v1/web/projects")
+@operationId("AddProject")
+@tag("web")
+op addProject(@body input: WebProjectPath): { @statusCode status: 201; @body project: WebProject; }
+  | WebWorkspaceBadRequest
+  | WebWorkspaceForbidden
+  | WebWorkspaceConflict
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceInternal;
+
+@get
+@route("/api/v1/web/projects/{projectKey}")
+@operationId("GetProject")
+@tag("web")
+op getProject(@path projectKey: string): WebProjectDetail
+  | WebWorkspaceNotFound
+  | WebWorkspaceInternal;
+
+@put
+@route("/api/v1/web/projects/{projectKey}/setup-script")
+@operationId("UpdateProjectSetupScript")
+@tag("web")
+op updateProjectSetupScript(@path projectKey: string, @body input: WebProjectSetupScript): WebProjectDetail
+  | WebWorkspaceNotFound
+  | WebWorkspaceConflict
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceInternal;
+
+@get
+@route("/api/v1/web/projects/{projectKey}/git-refs")
+@operationId("GetProjectGitRefs")
+@tag("web")
+op getProjectGitRefs(@path projectKey: string): WebProjectGitRefs
+  | WebWorkspaceNotFound
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceInternal;
+
+@post
+@route("/api/v1/web/projects/{projectKey}/git-fetch")
+@operationId("FetchProjectGitRefs")
+@tag("web")
+op fetchProjectGitRefs(@path projectKey: string, @body input: WebGitFetch): WebProjectGitRefs
+  | WebWorkspaceBadRequest
+  | WebWorkspaceNotFound
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceFetchFailure
+  | WebWorkspaceInternal;
+
+@post
+@route("/api/v1/web/git/refs")
+@operationId("InspectGitRefsByPath")
+@tag("web")
+op inspectGitRefsByPath(@body input: WebProjectPath): WebProjectGitRefs
+  | WebWorkspaceBadRequest
+  | WebWorkspaceForbidden
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceInternal;
+
+@post
+@route("/api/v1/web/git/fetch")
+@operationId("FetchGitRefsByPath")
+@tag("web")
+op fetchGitRefsByPath(@body input: WebGitFetchByPath): WebProjectGitRefs
+  | WebWorkspaceBadRequest
+  | WebWorkspaceForbidden
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceFetchFailure
+  | WebWorkspaceInternal;
+
+@get
+@route("/api/v1/web/worktrees")
+@operationId("ListAllWorktrees")
+@tag("web")
+op listAllWorktrees(): WebWorktreeChoice[]
+  | WebWorkspaceInternal;
+
+@get
+@route("/api/v1/web/projects/{projectKey}/worktrees")
+@operationId("GetProjectWorktrees")
+@tag("web")
+op getProjectWorktrees(@path projectKey: string, @query include_status?: boolean): WebProjectWorktrees
+  | WebWorkspaceNotFound
+  | WebWorkspaceConflict
+  | WebWorkspaceInternal;
+
+@post
+@route("/api/v1/web/worktrees")
+@operationId("CreateWorktree")
+@tag("web")
+op createWorktree(@body input: WebCreateWorktree): { @statusCode status: 202; @body operation: WebWorktreeProvisionOperation; }
+  | WebWorkspaceBadRequest
+  | WebWorkspaceForbidden
+  | WebWorkspaceNotFound
+  | WebWorkspaceConflict
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceUnavailable
+  | WebWorkspaceInternal;
+
+@get
+@route("/api/v1/web/worktree-operations/{operationId}")
+@operationId("GetWorktreeOperation")
+@tag("web")
+op getWorktreeOperation(@path operationId: string): WebWorktreeProvisionOperation
+  | WebWorkspaceNotFound
+  | WebWorkspaceInternal;
+
+@get
+@route("/api/v1/web/worktree-operations/{operationId}/output")
+@operationId("GetWorktreeOperationOutput")
+@tag("web")
+@tag("streaming")
+op getWorktreeOperationOutput(@path operationId: string): {
+  @header contentType: "text/plain; charset=utf-8";
+  @header("Cache-Control") cacheControl: "no-store";
+  @body content: bytes;
+}
+  | WebWorkspaceNotFound
+  | WebWorkspaceInternal;
+
+@delete
+@route("/api/v1/web/worktree-operations/{operationId}")
+@operationId("CancelWorktreeOperation")
+@tag("web")
+op cancelWorktreeOperation(@path operationId: string): WebWorktreeProvisionOperation
+  | WebWorkspaceNotFound
+  | WebWorkspaceInternal;
+
+@get
+@route("/api/v1/web/projects/{projectKey}/worktrees/discover")
+@operationId("DiscoverExternalWorktrees")
+@tag("web")
+op discoverExternalWorktrees(@path projectKey: string): WebExternalWorktreeCandidates
+  | WebWorkspaceNotFound
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceInternal;
+
+@post
+@route("/api/v1/web/projects/{projectKey}/worktrees/import")
+@operationId("ImportExternalWorktree")
+@tag("web")
+op importExternalWorktree(@path projectKey: string, @body input: WebProjectPath): { @statusCode status: 201; @body worktree: WebWorktree; }
+  | WebWorkspaceBadRequest
+  | WebWorkspaceForbidden
+  | WebWorkspaceNotFound
+  | WebWorkspaceConflict
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceInternal;
+
+@post
+@route("/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget")
+@operationId("ForgetExternalWorktree")
+@tag("web")
+op forgetExternalWorktree(@path projectKey: string, @path worktreeId: string): WebWorktreeForgetResult
+  | WebWorkspaceNotFound
+  | WebWorkspaceConflict
+  | WebWorkspaceInternal;
+
+@delete
+@route("/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}")
+@operationId("RemoveManagedWorktree")
+@tag("web")
+op removeManagedWorktree(
+  @path projectKey: string,
+  @path worktreeId: string,
+  @query force_discard_uncommitted?: boolean,
+  @query delete_branch_name?: string,
+  @query expected_branch_oid?: string,
+): WebWorktreeRemoveResult
+  | WebWorkspaceBadRequest
+  | WebWorkspaceForbidden
+  | WebWorkspaceNotFound
+  | WebWorkspaceConflict
+  | WebWorkspaceUnavailable
+  | WebWorkspaceInternal;
+
 model WebTaskProject {
   key: string;
   name: string;
   path?: string;
+  is_git: boolean;
+  registered: boolean;
 }
 
 model WebTaskWorkflow {
@@ -695,6 +1057,19 @@ model WebTask {
   created_at: utcDateTime;
   latest_activity_at: utcDateTime;
   workflow?: WebTaskWorkflow;
+  worktree?: WebTaskWorktree;
+}
+
+model WebTaskWorktree {
+  id?: string;
+  path: string;
+  branch?: string;
+  is_linked: boolean;
+  ownership?: WebWorktreeOwnership;
+  chat_count: integer;
+  removed: boolean;
+  branch_exists?: boolean;
+  branch_occupied?: boolean;
 }
 
 model WebTaskGroup {
@@ -731,6 +1106,7 @@ model WebTaskLifecycleResult {
 /** Exact roots permanently deleted by the completed request. */
 model WebTaskDeleteResult {
   deleted_ids: string[];
+  project_deleted?: boolean;
 }
 
 model WebActiveWorkConflict {
@@ -742,6 +1118,9 @@ model WebActiveWorkConflict {
 
 model WebProjectSummary {
   project: WebTaskProject;
+  registered: boolean;
+  managed_worktrees_count: int32;
+  external_worktrees_count: int32;
   active_count: integer;
   archived_count: integer;
   running_chats: integer;
@@ -828,7 +1207,8 @@ op deleteProject(
   @doc("Delete all project tasks by default, or select only archived tasks.")
   @query scope?: "all" | "archived",
   @query stop_active?: boolean,
-): WebTaskDeleteResult | WebLifecycleNotFound | WebArchiveConflict | WebLifecycleFailure
+): WebTaskDeleteResult | WebLifecycleNotFound | WebLifecycleFailure
+  | { @statusCode status: 409; @body detail: WebActiveWorkConflict | WebWorkspaceError; }
   | { @statusCode status: 400; @body detail: WebCommandError; };
 
 @delete
@@ -852,6 +1232,7 @@ model WebDirectoryEntry {
   name: string;
   path: string;
   is_git: boolean;
+  already_added?: boolean;
 }
 
 model WebDirectoryListing {
@@ -871,6 +1252,7 @@ model WebLaunchOptions {
 
 model WebWorkspace {
   cwd: string;
+  worktree_id?: string;
   configuration: string;
   revision: string;
 }
@@ -1141,6 +1523,7 @@ op listDirectories(
   @doc("Absolute host directory. Omit or leave blank for the daemon user's home directory.")
   @query path?: string,
   @query show_hidden?: boolean = false,
+  @query check_projects?: boolean,
 ): WebDirectoryListing
   | { @statusCode status: 400; @body detail: WebCommandError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
@@ -1158,7 +1541,7 @@ op getLaunchOptions(): WebLaunchOptions
 @tag("web")
 op resolveWorkspace(@body input: WebWorkspace): WebResolution
   | { @statusCode status: 400; @body detail: WebCommandError; }
-  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @post
@@ -1167,7 +1550,7 @@ op resolveWorkspace(@body input: WebWorkspace): WebResolution
 @tag("web")
 op createTask(@body input: WebCreateTask): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
-  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @patch
@@ -1185,7 +1568,7 @@ op renameTask(@path id: string, @body input: WebTitle): { @statusCode status: 20
 @tag("web")
 op openTask(@path id: string, @body input: WebIntent): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
-  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 /** Send JSON metadata first, then one images field per PNG or JPEG in display order. */
@@ -1209,7 +1592,7 @@ op getMessageImage(@path id: string, @path part: string):
 @tag("web")
 op sendMessage(@path id: string, @multipartBody input: WebUpload<WebMessage>): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
-  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @post
@@ -1218,7 +1601,7 @@ op sendMessage(@path id: string, @multipartBody input: WebUpload<WebMessage>): {
 @tag("web")
 op queueMessage(@path id: string, @multipartBody input: WebUpload<WebQueuedMessage>): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
-  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @patch
@@ -1227,7 +1610,7 @@ op queueMessage(@path id: string, @multipartBody input: WebUpload<WebQueuedMessa
 @tag("web")
 op editQueuedMessage(@path id: string, @path item: int64, @multipartBody input: WebUpload<WebEditMessage>): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
-  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @delete
@@ -1254,7 +1637,7 @@ op pauseQueue(@path id: string, @body input: WebPauseQueue): { @statusCode statu
 @tag("web")
 op cancelEdit(@path id: string, @body input: WebPauseQueue): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
-  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @post
@@ -1263,7 +1646,7 @@ op cancelEdit(@path id: string, @body input: WebPauseQueue): { @statusCode statu
 @tag("web")
 op resumeQueue(@path id: string, @body input: WebResumeQueue): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
-  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @patch
@@ -1272,7 +1655,7 @@ op resumeQueue(@path id: string, @body input: WebResumeQueue): { @statusCode sta
 @tag("web")
 op changeSettings(@path id: string, @body input: WebSettings): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
-  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @post
@@ -1281,7 +1664,7 @@ op changeSettings(@path id: string, @body input: WebSettings): { @statusCode sta
 @tag("web")
 op selectWorkflow(@path id: string, @body input: WebWorkflowChoice): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
-  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @get
@@ -1394,6 +1777,7 @@ op getTasks(
   @query archived?: boolean,
   @query grouping?: WebGrouping,
   @query project?: string,
+  @query checkout?: string,
   @query q?: string,
   @query hide_external?: boolean,
   @query active_workflow?: boolean,
@@ -1440,11 +1824,15 @@ model WebReviewWorkspace {
   session_id?: string;
   physical_cwd: string;
   root?: string;
+  branch?: string;
+  session_count?: int32;
   shared: boolean;
   problem?: WebReviewProblem;
 }
 
 model WebReviewError extends WebReviewProblem {
+  root_branch?: string;
+  root_path?: string;
   /** Keep other checkouts navigable if the selected checkout failed. */
   workspaces?: WebReviewWorkspace[];
   initial_git_error?: string;
@@ -1471,6 +1859,8 @@ model WebChange {
 
 model WebChanges {
   root: string;
+  root_branch?: string;
+  root_path?: string;
   branch?: string;
   unborn: boolean;
   /** Some changes were excluded by host policy. Empty files need not mean clean. */
@@ -1773,6 +2163,11 @@ model WebStreamFleetChanged {
   rev: int64;
 }
 
+/** Cursor-free SSE invalidation for committed workspace changes. */
+model WebStreamWorkspaceChanged {
+  rev: int64;
+}
+
 /** SSE payload for tasks_deleted events, carrying committed deletions to all connected tabs. */
 model WebStreamTasksDeleted {
   task_ids: string[];
@@ -1812,7 +2207,7 @@ op getSessionDetail(
 @operationId("GetWebStream")
 @tag("web")
 @tag("streaming")
-@doc("Fleet invalidations, cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).")
+@doc("Fleet invalidations, cursor-free workspace_changed (WebStreamWorkspaceChanged), cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).")
 op getWebStream(
   @query task?: string,
   @query session?: string,

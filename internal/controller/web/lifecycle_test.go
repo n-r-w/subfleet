@@ -13,6 +13,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // TestDeleteTaskRoute passes stop confirmation through the query and returns committed IDs.
@@ -20,7 +21,7 @@ func TestDeleteTaskRoute(t *testing.T) {
 	t.Parallel()
 	// Arrange a task deletion confirmed by the operator.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil)
 	lifecycle.EXPECT().DeleteTask(gomock.Any(), "orch-1", true).Return([]string{"orch-1"}, nil)
 	req := httptest.NewRequestWithContext(
 		t.Context(),
@@ -45,18 +46,25 @@ func TestDeleteBatchRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange both project scopes and an archive which has already been emptied.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle)
-	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", false, false).Return([]string{"active", "archived"}, nil)
-	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", true, true).Return([]string{"archived"}, nil)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil)
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", false, false).Return(ProjectDeletion{
+		TaskIDs: []string{"active", "archived"},
+		Deleted: true,
+	}, nil)
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", true, true).Return(ProjectDeletion{
+		TaskIDs: []string{"archived"},
+		Deleted: false,
+	}, nil)
 	lifecycle.EXPECT().EmptyArchive(gomock.Any()).Return(nil, nil)
 
 	for _, tc := range []struct {
-		path string
-		ids  []string
+		path    string
+		ids     []string
+		deleted *bool
 	}{
-		{path: "/api/v1/web/projects/demo", ids: []string{"active", "archived"}},
-		{path: "/api/v1/web/projects/demo?scope=archived&stop_active=true", ids: []string{"archived"}},
-		{path: "/api/v1/web/archive", ids: []string{}},
+		{path: "/api/v1/web/projects/demo", ids: []string{"active", "archived"}, deleted: new(true)},
+		{path: "/api/v1/web/projects/demo?scope=archived&stop_active=true", ids: []string{"archived"}, deleted: nil},
+		{path: "/api/v1/web/archive", ids: []string{}, deleted: nil},
 	} {
 		// Act through the generated DELETE routes.
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, tc.path, nil)
@@ -68,7 +76,33 @@ func TestDeleteBatchRoutes(t *testing.T) {
 		var response webapi.WebTaskDeleteResult
 		require.NoError(t, json.Unmarshal(result.Body.Bytes(), &response))
 		require.Equal(t, tc.ids, response.DeletedIds)
+		require.Equal(t, tc.deleted, response.ProjectDeleted)
 	}
+}
+
+// TestDeleteProjectWorkspaceConflict preserves registry guards and checkout counts on the delete route.
+func TestDeleteProjectWorkspaceConflict(t *testing.T) {
+	t.Parallel()
+	// Arrange distinct checkout-count and ongoing-deletion conflicts.
+	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil)
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "worktrees", false, false).
+		Return(ProjectDeletion{}, workspace.ProjectHasManagedWorktreesError{ManagedWorktreesCount: 2})
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "deleting", false, false).
+		Return(ProjectDeletion{}, workspace.ErrProjectDeleting)
+
+	// Act and assert the blocking worktree count is exposed separately from ordinary active work.
+	got := workspaceHTTP(t, svc, http.MethodDelete, "/api/v1/web/projects/worktrees", "")
+	require.Equal(t, 409, got.Code)
+	var payload webapi.WebWorkspaceError
+	require.NoError(t, json.Unmarshal(got.Body.Bytes(), &payload))
+	require.Equal(t, "managed_worktrees_remaining", payload.Code)
+	require.Equal(t, new(int32(2)), payload.ManagedWorktreesCount)
+
+	// Act and assert an ongoing deletion uses its own error code.
+	got = workspaceHTTP(t, svc, http.MethodDelete, "/api/v1/web/projects/deleting", "")
+	require.Equal(t, 409, got.Code)
+	require.Contains(t, got.Body.String(), `"code":"project_deleting"`)
 }
 
 // TestDeleteTaskActiveConflict exposes live counts instead of silently stopping work.
@@ -76,7 +110,7 @@ func TestDeleteTaskActiveConflict(t *testing.T) {
 	t.Parallel()
 	// Arrange a task that became active before the unconfirmed request.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil)
 	lifecycle.EXPECT().DeleteTask(gomock.Any(), "orch-1", false).Return(nil, ActiveWorkConflictError{
 		RunningChats:           0,
 		ActiveSubagents:        2,
@@ -101,7 +135,7 @@ func TestArchiveTaskActiveConflict(t *testing.T) {
 	t.Parallel()
 	// Arrange an idle-looking task that started work before the request arrived.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, lifecycle)
+	svc := New(nil, nil, nil, nil, nil, lifecycle, nil)
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodPost,

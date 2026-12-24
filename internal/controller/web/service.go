@@ -46,6 +46,7 @@ type Service struct {
 	monitor   MonitorUsecase
 	workbench WorkbenchUsecase
 	lifecycle LifecycleUsecase
+	projects  ProjectUsecase
 	reviewer  ReviewUsecase
 	files     FileUsecase
 	reloader  ReloadUsecase
@@ -70,13 +71,14 @@ func New(
 	workbench WorkbenchUsecase,
 	reviewer ReviewUsecase,
 	lifecycle LifecycleUsecase,
+	projects ProjectUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
 		// Embedded dist/ directory is verified at compile time via //go:embed dist.
 		panic(err)
 	}
-	return newWithAssets(monitor, files, reloader, workbench, reviewer, lifecycle, sub)
+	return newWithAssets(monitor, files, reloader, workbench, reviewer, lifecycle, projects, sub)
 }
 
 // newWithAssets constructs a Service backed by the supplied SPA filesystem.
@@ -87,6 +89,7 @@ func newWithAssets(
 	workbench WorkbenchUsecase,
 	reviewer ReviewUsecase,
 	lifecycle LifecycleUsecase,
+	projects ProjectUsecase,
 	assets fs.FS,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
@@ -102,6 +105,7 @@ func newWithAssets(
 		monitor:           monitor,
 		workbench:         workbench,
 		lifecycle:         lifecycle,
+		projects:          projects,
 		reviewer:          reviewer,
 		files:             files,
 		reloader:          reloader,
@@ -112,6 +116,7 @@ func newWithAssets(
 	apiMux.HandleFunc(fileContentPattern, s.serveWebFileContent)
 	apiMux.HandleFunc(filePreviewPattern, s.serveWebFilePreview)
 	apiMux.HandleFunc(streamPattern, s.serveStream)
+	apiMux.HandleFunc(worktreeOperationOutputPattern, s.serveWorktreeOperationOutput)
 	webapi.HandlerWithOptions(webapi.NewStrictHandler(s, nil), webapi.StdHTTPServerOptions{
 		BaseURL:          "",
 		BaseRouter:       apiMux,

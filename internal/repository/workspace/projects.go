@@ -151,18 +151,27 @@ func (s *Service) ListNavigationOriginsForBackfill(ctx context.Context) ([]wsuc.
 	return selectMany(ctx, s.db.Reader, navigationOrigins, scanNavigationOrigin)
 }
 
-// BackfillProjects publishes a reduced batch without overriding operator settings or creation time.
-func (s *Service) BackfillProjects(ctx context.Context, projects []workspace.Project) error {
+// BackfillProjects refreshes verified main roots without overriding operator settings or creation time.
+func (s *Service) BackfillProjects(ctx context.Context, projects []wsuc.BackfillProject) error {
 	const upsert = `INSERT INTO projects(key,name,root_path,git_common_dir,explicit,created_at_ms,updated_at_ms)
  VALUES(?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET explicit=MAX(projects.explicit,excluded.explicit)`
+	const verifiedMain = `, root_path=excluded.root_path, name=excluded.name, git_common_dir=excluded.git_common_dir,
+ updated_at_ms=CASE WHEN (projects.root_path,projects.name,projects.git_common_dir) IS NOT
+ (excluded.root_path,excluded.name,excluded.git_common_dir) THEN excluded.updated_at_ms ELSE projects.updated_at_ms END`
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
-		for _, p := range projects {
+		for i := range projects {
+			row := &projects[i]
+			p := &row.Project
 			if err := checkProjectWrite(ctx, tx, p.Key); err != nil {
 				return err
 			}
+			query := upsert
+			if row.ResolvedMain {
+				query += verifiedMain
+			}
 			if _, err := tx.ExecContext(
 				ctx,
-				upsert,
+				query,
 				p.Key,
 				p.Name,
 				p.RootPath,

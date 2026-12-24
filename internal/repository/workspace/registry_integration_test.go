@@ -153,18 +153,26 @@ func TestRegistryBackfillAndForget(t *testing.T) {
 	// Arrange an implicitly backfilled project promoted by a setup mutation.
 	ctx := t.Context()
 	repo, db, p := registry(t)
-	require.NoError(t, repo.BackfillProjects(ctx, []workspace.Project{p}))
+	require.NoError(t, repo.BackfillProjects(ctx, []wsuc.BackfillProject{{Project: p, ResolvedMain: false}}))
 	saved, err := repo.UpdateSetupScript(ctx, p, mo.Some("echo setup"))
 	require.NoError(t, err)
 
-	// Act by replaying the backfill and attempting duplicate explicit registration.
-	require.NoError(t, repo.BackfillProjects(ctx, []workspace.Project{p}))
+	// Act by replaying a fallback, then recovering a verified main checkout.
+	main := p
+	main.RootPath, main.Name = "/verified", "verified"
+	main.UpdatedAtMs = saved.UpdatedAtMs + 1
+	require.NoError(t, repo.BackfillProjects(ctx, []wsuc.BackfillProject{
+		{Project: main, ResolvedMain: false},
+		{Project: main, ResolvedMain: true},
+		{Project: p, ResolvedMain: false},
+	}))
 	_, err = repo.UpsertExplicitProject(ctx, p)
-	// Assert backfill is idempotent and a duplicate returns the original settings.
+	// Assert the verified identity replaces the fallback without clobbering settings or creation time.
 	require.ErrorIs(t, err, workspace.ErrProjectAlreadyExists)
 	var duplicate *wsuc.ProjectAlreadyExistsError
 	require.ErrorAs(t, err, &duplicate)
 	require.ErrorContains(t, err, p.Key)
+	saved.RootPath, saved.Name, saved.UpdatedAtMs = main.RootPath, main.Name, main.UpdatedAtMs
 	require.Equal(t, saved, duplicate.Project)
 
 	// Arrange a project deletion guard on the primary writer.
@@ -180,7 +188,11 @@ func TestRegistryBackfillAndForget(t *testing.T) {
 	require.ErrorIs(t, err, workspace.ErrProjectDeleting)
 	_, err = repo.UpdateSetupScript(ctx, p, mo.None[string]())
 	require.ErrorIs(t, err, workspace.ErrProjectDeleting)
-	require.ErrorIs(t, repo.BackfillProjects(ctx, []workspace.Project{p}), workspace.ErrProjectDeleting)
+	require.ErrorIs(
+		t,
+		repo.BackfillProjects(ctx, []wsuc.BackfillProject{{Project: p, ResolvedMain: false}}),
+		workspace.ErrProjectDeleting,
+	)
 
 	// Arrange an imported worktree with an associated root after releasing the guard.
 	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
@@ -277,7 +289,7 @@ func TestRegistryNavigationQueries(t *testing.T) {
 	require.Equal(t, "/repo/archived", bound.PhysicalCWD)
 
 	// Arrange a backfilled project and promote it explicitly.
-	require.NoError(t, repo.BackfillProjects(ctx, []workspace.Project{p}))
+	require.NoError(t, repo.BackfillProjects(ctx, []wsuc.BackfillProject{{Project: p, ResolvedMain: false}}))
 	result, err := repo.UpsertExplicitProject(ctx, p)
 	require.NoError(t, err)
 	require.True(t, result.Explicit)
@@ -380,7 +392,13 @@ func TestBackfillBatchRollsBack(t *testing.T) {
 	duplicate.Key = "duplicate-key"
 
 	// Act on the bulk writer and assert it cannot partially commit one of the projects.
-	require.Error(t, repo.BackfillProjects(ctx, []workspace.Project{p, duplicate}))
+	require.Error(
+		t,
+		repo.BackfillProjects(
+			ctx,
+			[]wsuc.BackfillProject{{Project: p, ResolvedMain: false}, {Project: duplicate, ResolvedMain: false}},
+		),
+	)
 	rows, err := repo.ListProjects(ctx)
 	require.NoError(t, err)
 	require.Empty(t, rows)

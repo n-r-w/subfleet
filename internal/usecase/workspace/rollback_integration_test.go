@@ -38,7 +38,7 @@ func waitProvision(t *testing.T, signals *live.Service, s *ws.Service, key, bran
 	_, wake := signals.WorkspaceState()
 	started := startFixture(t, s, key, branch)
 	waitWorkspace(t, wake)
-	finished, err := s.GetOperation(started.ID)
+	finished, err := s.GetOperation(t.Context(), started.ID)
 	require.NoError(t, err)
 	return finished
 }
@@ -126,11 +126,11 @@ func TestCancelProvisionAndShutdown(t *testing.T) {
 	started := startFixture(t, s, p.Key, "cancel-test")
 
 	// Act by canceling and draining all admitted provisions at shutdown.
-	_, err = s.CancelOperation(started.ID)
+	_, err = s.CancelOperation(t.Context(), started.ID)
 	require.NoError(t, err)
 	require.NoError(t, s.Close(ctx))
 	// Assert cancellation completed reconciliation before shutdown returned.
-	terminal, err := s.GetOperation(started.ID)
+	terminal, err := s.GetOperation(t.Context(), started.ID)
 	require.NoError(t, err)
 	require.Equal(t, workspace.ProvisionPhaseCanceled, terminal.Phase)
 	creating, err := repo.ListCreatingWorktrees(ctx)

@@ -139,7 +139,7 @@ func TestProvisionAndRemove(t *testing.T) {
 	require.ErrorIs(t, err, ws.ErrOperationConflict)
 	waitWorkspace(t, wake)
 	// Assert readiness is committed and setup output is complete.
-	completed, err := s.GetOperation(started.ID)
+	completed, err := s.GetOperation(t.Context(), started.ID)
 	require.NoError(t, err)
 	require.NoError(t, completed.Err)
 	require.Equal(t, workspace.ProvisionPhaseReady, completed.Phase)

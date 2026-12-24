@@ -367,6 +367,12 @@ paths:
             type: boolean
             default: false
           explode: false
+        - name: check_projects
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -586,6 +592,98 @@ paths:
       tags:
         - web
         - streaming
+  /api/v1/web/git/fetch:
+    post:
+      operationId: FetchGitRefsByPath
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGitRefs'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitFetchError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitFetchByPath'
+  /api/v1/web/git/refs:
+    post:
+      operationId: InspectGitRefsByPath
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGitRefs'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectPath'
   /api/v1/web/launch-options:
     get:
       operationId: GetLaunchOptions
@@ -635,7 +733,148 @@ paths:
                 $ref: '#/components/schemas/WebCommandError'
       tags:
         - web
+  /api/v1/web/projects:
+    get:
+      operationId: GetProjects
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WebProject'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+    post:
+      operationId: AddProject
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProject'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectPath'
+  /api/v1/web/projects/inspect:
+    post:
+      operationId: InspectProjectPath
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectInspection'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectPath'
   /api/v1/web/projects/{projectKey}:
+    get:
+      operationId: GetProject
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
     delete:
       operationId: DeleteProject
       parameters:
@@ -684,7 +923,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebActiveWorkConflict'
+                anyOf:
+                  - $ref: '#/components/schemas/WebActiveWorkConflict'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
         '500':
           description: Server error
           content:
@@ -735,6 +976,96 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebArchiveRequest'
+  /api/v1/web/projects/{projectKey}/git-fetch:
+    post:
+      operationId: FetchProjectGitRefs
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGitRefs'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitFetchError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitFetch'
+  /api/v1/web/projects/{projectKey}/git-refs:
+    get:
+      operationId: GetProjectGitRefs
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectGitRefs'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
   /api/v1/web/projects/{projectKey}/restore:
     post:
       operationId: RestoreProject
@@ -777,6 +1108,54 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebProjectRestoreRequest'
+  /api/v1/web/projects/{projectKey}/setup-script:
+    put:
+      operationId: UpdateProjectSetupScript
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectSetupScript'
   /api/v1/web/projects/{projectKey}/summary:
     get:
       operationId: GetProjectSummary
@@ -805,6 +1184,262 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+  /api/v1/web/projects/{projectKey}/worktrees:
+    get:
+      operationId: GetProjectWorktrees
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: include_status
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectWorktrees'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+  /api/v1/web/projects/{projectKey}/worktrees/discover:
+    get:
+      operationId: DiscoverExternalWorktrees
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebExternalWorktreeCandidates'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+  /api/v1/web/projects/{projectKey}/worktrees/import:
+    post:
+      operationId: ImportExternalWorktree
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorktree'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectPath'
+  /api/v1/web/projects/{projectKey}/worktrees/{worktreeId}:
+    delete:
+      operationId: RemoveManagedWorktree
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: worktreeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: force_discard_uncommitted
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+        - name: delete_branch_name
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: expected_branch_oid
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorktreeRemoveResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+  /api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget:
+    post:
+      operationId: ForgetExternalWorktree
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: worktreeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorktreeForgetResult'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
       tags:
         - web
   /api/v1/web/stops:
@@ -847,7 +1482,7 @@ paths:
   /api/v1/web/stream:
     get:
       operationId: GetWebStream
-      description: Fleet invalidations, cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
+      description: Fleet invalidations, cursor-free workspace_changed (WebStreamWorkspaceChanged), cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
       parameters:
         - name: task
           in: query
@@ -925,7 +1560,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebCommandError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebCommandError'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
         '500':
           description: Server error
           content:
@@ -956,6 +1593,12 @@ paths:
             $ref: '#/components/schemas/WebGrouping'
           explode: false
         - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: checkout
           in: query
           required: false
           schema:
@@ -1491,7 +2134,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebCommandError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebCommandError'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
         '500':
           description: Server error
           content:
@@ -1536,7 +2181,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebCommandError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebCommandError'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
         '500':
           description: Server error
           content:
@@ -1578,7 +2225,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebCommandError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebCommandError'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
         '500':
           description: Server error
           content:
@@ -1623,7 +2272,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebCommandError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebCommandError'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
         '500':
           description: Server error
           content:
@@ -1707,7 +2358,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebCommandError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebCommandError'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
         '500':
           description: Server error
           content:
@@ -1755,7 +2408,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebCommandError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebCommandError'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
         '500':
           description: Server error
           content:
@@ -1890,7 +2545,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebCommandError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebCommandError'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
         '500':
           description: Server error
           content:
@@ -1974,7 +2631,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebCommandError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebCommandError'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
         '500':
           description: Server error
           content:
@@ -2011,7 +2670,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebCommandError'
+                anyOf:
+                  - $ref: '#/components/schemas/WebCommandError'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
         '500':
           description: Server error
           content:
@@ -2026,6 +2687,185 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebWorkspace'
+  /api/v1/web/worktree-operations/{operationId}:
+    get:
+      operationId: GetWorktreeOperation
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorktreeProvisionOperation'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+    delete:
+      operationId: CancelWorktreeOperation
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorktreeProvisionOperation'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+  /api/v1/web/worktree-operations/{operationId}/output:
+    get:
+      operationId: GetWorktreeOperationOutput
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            text/plain; charset=utf-8:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+        - streaming
+  /api/v1/web/worktrees:
+    get:
+      operationId: ListAllWorktrees
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WebWorktreeChoice'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+    post:
+      operationId: CreateWorktree
+      parameters: []
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorktreeProvisionOperation'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebCreateWorktree'
   /api/v1/workflow-errors:
     get:
       operationId: GetWorkflowErrors
@@ -3262,6 +4102,25 @@ components:
       properties:
         stop_active:
           type: boolean
+    WebBranchOccupancy:
+      type: object
+      required:
+        - kind
+        - path
+        - prunable
+      properties:
+        kind:
+          type: string
+          enum:
+            - main_checkout
+            - registered_worktree
+            - external_worktree
+        path:
+          type: string
+        worktree_id:
+          type: string
+        prunable:
+          type: boolean
     WebChange:
       type: object
       required:
@@ -3308,6 +4167,10 @@ components:
         - workspaces
       properties:
         root:
+          type: string
+        root_branch:
+          type: string
+        root_path:
           type: string
         branch:
           type: string
@@ -3552,6 +4415,28 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebWorkspace'
+    WebCreateWorktree:
+      type: object
+      required:
+        - operation_id
+        - base_ref
+      properties:
+        operation_id:
+          type: string
+        project_key:
+          type: string
+        project_path:
+          type: string
+        base_ref:
+          type: string
+        branch_name:
+          type: string
+        checkout_directly:
+          type: boolean
+        run_setup_script:
+          type: boolean
+        fetch_before_create:
+          type: boolean
     WebDiff:
       type: object
       required:
@@ -3579,6 +4464,8 @@ components:
         path:
           type: string
         is_git:
+          type: boolean
+        already_added:
           type: boolean
     WebDirectoryListing:
       type: object
@@ -3619,6 +4506,25 @@ components:
           format: int64
       allOf:
         - $ref: '#/components/schemas/WebQueuedMessage'
+    WebExternalWorktreeCandidate:
+      type: object
+      required:
+        - path
+        - branch
+      properties:
+        path:
+          type: string
+        branch:
+          type: string
+    WebExternalWorktreeCandidates:
+      type: object
+      required:
+        - candidates
+      properties:
+        candidates:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebExternalWorktreeCandidate'
     WebFileErrorCode:
       type: string
       enum:
@@ -3738,6 +4644,56 @@ components:
           minimum: 1
           description: Preview byte cap reported when preview_kind is oversized.
       description: Metadata and optional inline text payload for one transcript-authorized file.
+    WebGitFetch:
+      type: object
+      properties:
+        remote:
+          type: string
+    WebGitFetchByPath:
+      type: object
+      properties:
+        remote:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebProjectPath'
+    WebGitFetchError:
+      type: object
+      required:
+        - code
+        - error
+        - cached_refs
+      properties:
+        code:
+          type: string
+          enum:
+            - git_fetch_failed
+        error:
+          type: string
+        cached_refs:
+          $ref: '#/components/schemas/WebProjectGitRefs'
+    WebGitRef:
+      type: object
+      required:
+        - ref
+        - name
+        - oid
+        - has_local
+      properties:
+        ref:
+          type: string
+        name:
+          type: string
+        oid:
+          type: string
+        remote:
+          type: string
+        upstream:
+          type: string
+        behind_count:
+          type: integer
+          format: int32
+        has_local:
+          type: boolean
     WebGrouping:
       type: string
       enum:
@@ -3939,6 +4895,90 @@ components:
           format: int64
         text:
           type: string
+    WebProject:
+      type: object
+      required:
+        - key
+        - name
+        - root_path
+        - is_git
+        - explicit
+        - has_setup_script
+        - ready_worktrees_count
+        - active_chats_count
+        - archived_chats_count
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        root_path:
+          type: string
+        is_git:
+          type: boolean
+        explicit:
+          type: boolean
+        has_setup_script:
+          type: boolean
+        ready_worktrees_count:
+          type: integer
+          format: int32
+        active_chats_count:
+          type: integer
+          format: int32
+        archived_chats_count:
+          type: integer
+          format: int32
+      description: Compact registration and chat counts for a project.
+    WebProjectDetail:
+      type: object
+      properties:
+        setup_script:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebProject'
+    WebProjectGitRefs:
+      type: object
+      required:
+        - remote_branches
+        - local_branches
+        - has_remote
+        - occupancy
+      properties:
+        remote_branches:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebGitRef'
+        local_branches:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebGitRef'
+        default_ref:
+          type: string
+        has_remote:
+          type: boolean
+        main_checkout_branch:
+          type: string
+        occupancy:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/WebBranchOccupancy'
+    WebProjectInspection:
+      type: object
+      required:
+        - registered
+      properties:
+        registered:
+          type: boolean
+      allOf:
+        - $ref: '#/components/schemas/WebProject'
+    WebProjectPath:
+      type: object
+      required:
+        - path
+      properties:
+        path:
+          type: string
     WebProjectRestoreRequest:
       type: object
       properties:
@@ -3947,10 +4987,20 @@ components:
           items:
             type: string
           description: When set, restore only these archived tasks in the project. Omit to restore all.
+    WebProjectSetupScript:
+      type: object
+      required:
+        - setup_script
+      properties:
+        setup_script:
+          type: string
     WebProjectSummary:
       type: object
       required:
         - project
+        - registered
+        - managed_worktrees_count
+        - external_worktrees_count
         - active_count
         - archived_count
         - running_chats
@@ -3959,6 +5009,14 @@ components:
       properties:
         project:
           $ref: '#/components/schemas/WebTaskProject'
+        registered:
+          type: boolean
+        managed_worktrees_count:
+          type: integer
+          format: int32
+        external_worktrees_count:
+          type: integer
+          format: int32
         active_count:
           type: integer
         archived_count:
@@ -3969,6 +5027,18 @@ components:
           type: integer
         external_active_sessions:
           type: integer
+    WebProjectWorktrees:
+      type: object
+      required:
+        - main_checkout
+        - worktrees
+      properties:
+        main_checkout:
+          $ref: '#/components/schemas/WebWorktree'
+        worktrees:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebWorktree'
     WebPromptBinding:
       type: object
       required:
@@ -4074,6 +5144,10 @@ components:
     WebReviewError:
       type: object
       properties:
+        root_branch:
+          type: string
+        root_path:
+          type: string
         workspaces:
           type: array
           items:
@@ -4115,6 +5189,11 @@ components:
           type: string
         root:
           type: string
+        branch:
+          type: string
+        session_count:
+          type: integer
+          format: int32
         shared:
           type: boolean
         problem:
@@ -4511,6 +5590,15 @@ components:
             $ref: '#/components/schemas/WebAction'
           description: Verified delegation actions to insert or replace by call ID.
       description: SSE payload for transcript updates, including independently committed delegation actions.
+    WebStreamWorkspaceChanged:
+      type: object
+      required:
+        - rev
+      properties:
+        rev:
+          type: integer
+          format: int64
+      description: Cursor-free SSE invalidation for committed workspace changes.
     WebTask:
       type: object
       required:
@@ -4579,6 +5667,8 @@ components:
           format: date-time
         workflow:
           $ref: '#/components/schemas/WebTaskWorkflow'
+        worktree:
+          $ref: '#/components/schemas/WebTaskWorktree'
       description: External means observation only, never a claim about the external client's availability or completion.
     WebTaskActivity:
       type: object
@@ -4647,6 +5737,8 @@ components:
           type: array
           items:
             type: string
+        project_deleted:
+          type: boolean
       description: Exact roots permanently deleted by the completed request.
     WebTaskGroup:
       type: object
@@ -4708,6 +5800,8 @@ components:
       required:
         - key
         - name
+        - is_git
+        - registered
       properties:
         key:
           type: string
@@ -4715,6 +5809,10 @@ components:
           type: string
         path:
           type: string
+        is_git:
+          type: boolean
+        registered:
+          type: boolean
     WebTaskResponse:
       type: object
       required:
@@ -4790,6 +5888,32 @@ components:
           type: string
         reason:
           type: string
+    WebTaskWorktree:
+      type: object
+      required:
+        - path
+        - is_linked
+        - chat_count
+        - removed
+      properties:
+        id:
+          type: string
+        path:
+          type: string
+        branch:
+          type: string
+        is_linked:
+          type: boolean
+        ownership:
+          $ref: '#/components/schemas/WebWorktreeOwnership'
+        chat_count:
+          type: integer
+        removed:
+          type: boolean
+        branch_exists:
+          type: boolean
+        branch_occupied:
+          type: boolean
     WebTasksResponse:
       type: object
       required:
@@ -4901,10 +6025,209 @@ components:
       properties:
         cwd:
           type: string
+        worktree_id:
+          type: string
         configuration:
           type: string
         revision:
           type: string
+    WebWorkspaceError:
+      type: object
+      required:
+        - code
+        - error
+      properties:
+        code:
+          type: string
+        error:
+          type: string
+        managed_worktrees_count:
+          type: integer
+          format: int32
+        running_chats:
+          type: integer
+          format: int32
+        active_subagents:
+          type: integer
+          format: int32
+        modified_count:
+          type: integer
+          format: int32
+        untracked_count:
+          type: integer
+          format: int32
+        dirty_submodules:
+          type: boolean
+        ignored_present:
+          type: boolean
+        nested_checkout_path:
+          type: string
+        occupancy:
+          $ref: '#/components/schemas/WebBranchOccupancy'
+        existing_project:
+          $ref: '#/components/schemas/WebProject'
+    WebWorktree:
+      type: object
+      required:
+        - project_key
+        - path
+        - missing_on_disk
+        - chat_count
+        - running_count
+      properties:
+        id:
+          type: string
+        project_key:
+          type: string
+        branch:
+          type: string
+        path:
+          type: string
+        ownership:
+          $ref: '#/components/schemas/WebWorktreeOwnership'
+        base_ref:
+          type: string
+        missing_on_disk:
+          type: boolean
+        cleanup_diagnostic:
+          type: string
+        chat_count:
+          type: integer
+          format: int32
+        running_count:
+          type: integer
+          format: int32
+        status:
+          $ref: '#/components/schemas/WebWorktreeGitStatus'
+    WebWorktreeChoice:
+      type: object
+      required:
+        - id
+        - project_key
+        - path
+        - ownership
+      properties:
+        id:
+          type: string
+        project_key:
+          type: string
+        branch:
+          type: string
+        path:
+          type: string
+        ownership:
+          $ref: '#/components/schemas/WebWorktreeOwnership'
+    WebWorktreeForgetResult:
+      type: object
+      required:
+        - worktree_id
+        - forgotten
+      properties:
+        worktree_id:
+          type: string
+        forgotten:
+          type: boolean
+    WebWorktreeGitStatus:
+      type: object
+      required:
+        - modified_count
+        - untracked_count
+        - dirty_submodules
+        - ignored_present
+        - detached_unreferenced_commits
+        - locked
+        - merged
+        - can_delete_branch
+      properties:
+        modified_count:
+          type: integer
+          format: int32
+        untracked_count:
+          type: integer
+          format: int32
+        dirty_submodules:
+          type: boolean
+        ignored_present:
+          type: boolean
+        unpushed_count:
+          type: integer
+          format: int32
+        detached_unreferenced_commits:
+          type: boolean
+        locked:
+          type: boolean
+        head_oid:
+          type: string
+        merged:
+          type: boolean
+        can_delete_branch:
+          type: boolean
+    WebWorktreeOwnership:
+      type: string
+      enum:
+        - managed
+        - external
+      description: Explicit checkout ownership in the project registry.
+    WebWorktreeProvisionOperation:
+      type: object
+      required:
+        - operation_id
+        - phase
+        - status
+        - has_output
+        - output_bytes
+      properties:
+        operation_id:
+          type: string
+        phase:
+          type: string
+          enum:
+            - fetching
+            - creating
+            - setup
+            - ready
+            - failed
+            - canceled
+        status:
+          type: string
+          enum:
+            - running
+            - succeeded
+            - failed
+            - canceled
+        worktree:
+          $ref: '#/components/schemas/WebWorktree'
+        error:
+          type: string
+        error_code:
+          type: string
+        has_output:
+          type: boolean
+        output_bytes:
+          type: integer
+          format: int64
+        output_preview:
+          type: string
+    WebWorktreeRemoveResult:
+      type: object
+      required:
+        - worktree_id
+        - removed
+        - branch_deleted
+        - affected_task_ids
+      properties:
+        worktree_id:
+          type: string
+        removed:
+          type: boolean
+        branch_deleted:
+          type: boolean
+        branch_delete_error:
+          type: string
+        affected_task_ids:
+          type: array
+          items:
+            type: string
     WorkflowCall:
       type: object
       required:

@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -36,27 +38,10 @@ var safeOperationID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 var slugBoundary = regexp.MustCompile(`[^a-z0-9]+`)
 
 // ErrOperationConflict indicates mismatched reuse of a client operation ID.
-var ErrOperationConflict = errors.New("operation identifier already used for a different request")
+var ErrOperationConflict = workspace.ErrOperationConflict
 
-// ProvisionRequest describes one idempotent asynchronous worktree creation.
-type ProvisionRequest struct {
-	// OperationID is a client-generated idempotency key.
-	OperationID string
-	// ProjectKey identifies an already known project.
-	ProjectKey string
-	// ProjectPath resolves a new project from a folder instead of a key.
-	ProjectPath string
-	// BaseRef is the fully qualified observed starting ref.
-	BaseRef string
-	// BranchName is an optional explicit branch for new-branch mode.
-	BranchName string
-	// CheckoutDirectly chooses an existing local branch or tracks a remote branch.
-	CheckoutDirectly bool
-	// RunSetupScript enables the project's setup script unless explicitly false.
-	RunSetupScript mo.Option[bool]
-	// FetchBeforeCreate refreshes an explicitly selected remote tracking ref.
-	FetchBeforeCreate bool
-}
+// ProvisionRequest is the Workbench contract for this workspace operation.
+type ProvisionRequest = web.ProvisionRequest
 
 // provisionPlan freezes the registry row and branch decisions before Git mutation.
 type provisionPlan struct {
@@ -73,7 +58,7 @@ type provisionPlan struct {
 // StartProvision admits an idempotent operation and schedules its background worker.
 func (s *Service) StartProvision(ctx context.Context, request ProvisionRequest) (ProvisionOperation, error) {
 	if !safeOperationID.MatchString(request.OperationID) {
-		return ProvisionOperation{}, errors.New("invalid operation identifier")
+		return ProvisionOperation{}, fmt.Errorf("%w: invalid operation identifier", workspace.ErrInvalidRequest)
 	}
 	s.mu.Lock()
 	if s.closing {
@@ -215,7 +200,10 @@ func (s *Service) prepareProvision(ctx context.Context, r ProvisionRequest) (pro
 // provisionProject resolves exactly one user-selected project key or folder.
 func (s *Service) provisionProject(ctx context.Context, r ProvisionRequest) (workspace.Project, error) {
 	if (r.ProjectKey == "") == (r.ProjectPath == "") {
-		return workspace.Project{}, errors.New("select exactly one project key or path")
+		return workspace.Project{}, fmt.Errorf(
+			"%w: select exactly one project key or path",
+			workspace.ErrInvalidRequest,
+		)
 	}
 	if r.ProjectKey != "" {
 		p, _, err := s.resolveProject(ctx, r.ProjectKey)

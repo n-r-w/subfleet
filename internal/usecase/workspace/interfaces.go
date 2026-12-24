@@ -20,7 +20,7 @@ type Repository interface {
 	FindProjectOrigin(context.Context, string) (NavigationOrigin, error)
 	UpdateSetupScript(context.Context, workspace.Project, mo.Option[string]) (workspace.Project, error)
 	ListNavigationOriginsForBackfill(context.Context) ([]NavigationOrigin, error)
-	BackfillProjects(context.Context, []workspace.Project) error
+	BackfillProjects(context.Context, []BackfillProject) error
 	ListProjectWorktrees(context.Context, string) ([]workspace.Worktree, error)
 	ListAllReadyWorktrees(context.Context) ([]workspace.Worktree, error)
 	GetWorktree(context.Context, string) (workspace.Worktree, error)

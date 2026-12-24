@@ -178,11 +178,16 @@ func (s *Service) apply(ctx context.Context, cfg *config.Config) error {
 	return nil
 }
 
-// BeginShutdown closes reload admission before asking the session manager to stop accepting work.
-func (s *Service) BeginShutdown() {
+// CloseReloadAdmission rejects new reloads without stopping execution needed by admitted drains.
+func (s *Service) CloseReloadAdmission() {
 	s.admit.Lock()
 	s.closing = true
 	s.admit.Unlock()
+}
+
+// BeginShutdown closes reload admission before asking the session manager to stop accepting work.
+func (s *Service) BeginShutdown() {
+	s.CloseReloadAdmission()
 	s.session.BeginShutdown()
 }
 

@@ -6,6 +6,8 @@ export const ALPHA_PROJECT = {
   key: 'p_alpha',
   name: 'alpha-repo',
   path: '/work/alpha-repo',
+  is_git: true,
+  registered: false,
 };
 
 // Default observed task used in list and detail responses.

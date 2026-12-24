@@ -228,6 +228,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/git/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["FetchGitRefsByPath"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/git/refs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["InspectGitRefsByPath"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/launch-options": {
         parameters: {
             query?: never;
@@ -260,7 +292,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/web/projects/{projectKey}": {
+    "/api/v1/web/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetProjects"];
+        put?: never;
+        post: operations["AddProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/inspect": {
         parameters: {
             query?: never;
             header?: never;
@@ -268,6 +316,22 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        put?: never;
+        post: operations["InspectProjectPath"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetProject"];
         put?: never;
         post?: never;
         delete: operations["DeleteProject"];
@@ -292,6 +356,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/projects/{projectKey}/git-fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["FetchProjectGitRefs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/git-refs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetProjectGitRefs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/projects/{projectKey}/restore": {
         parameters: {
             query?: never;
@@ -308,6 +404,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/projects/{projectKey}/setup-script": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["UpdateProjectSetupScript"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/projects/{projectKey}/summary": {
         parameters: {
             query?: never;
@@ -318,6 +430,86 @@ export interface paths {
         get: operations["GetProjectSummary"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/worktrees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetProjectWorktrees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/worktrees/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DiscoverExternalWorktrees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/worktrees/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ImportExternalWorktree"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["RemoveManagedWorktree"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ForgetExternalWorktree"];
         delete?: never;
         options?: never;
         head?: never;
@@ -347,7 +539,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Fleet invalidations, cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state). */
+        /** @description Fleet invalidations, cursor-free workspace_changed (WebStreamWorkspaceChanged), cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state). */
         get: operations["GetWebStream"];
         put?: never;
         post?: never;
@@ -672,6 +864,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["ResolveWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/worktree-operations/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetWorktreeOperation"];
+        put?: never;
+        post?: never;
+        delete: operations["CancelWorktreeOperation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/worktree-operations/{operationId}/output": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetWorktreeOperationOutput"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/worktrees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListAllWorktrees"];
+        put?: never;
+        post: operations["CreateWorktree"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1230,6 +1470,13 @@ export interface components {
         WebArchiveRequest: {
             stop_active?: boolean;
         };
+        WebBranchOccupancy: {
+            /** @enum {string} */
+            kind: "main_checkout" | "registered_worktree" | "external_worktree";
+            path: string;
+            worktree_id?: string;
+            prunable: boolean;
+        };
         WebChange: {
             path: string;
             original?: string;
@@ -1245,6 +1492,8 @@ export interface components {
         };
         WebChanges: {
             root: string;
+            root_branch?: string;
+            root_path?: string;
             branch?: string;
             unborn: boolean;
             /** @description Some changes were excluded by host policy. Empty files need not mean clean. */
@@ -1354,6 +1603,16 @@ export interface components {
             physical_cwd: string;
             workflow?: string;
         } & components["schemas"]["WebWorkspace"];
+        WebCreateWorktree: {
+            operation_id: string;
+            project_key?: string;
+            project_path?: string;
+            base_ref: string;
+            branch_name?: string;
+            checkout_directly?: boolean;
+            run_setup_script?: boolean;
+            fetch_before_create?: boolean;
+        };
         WebDiff: {
             file: components["schemas"]["WebChange"];
             /** @description HEAD to index. */
@@ -1365,6 +1624,7 @@ export interface components {
             name: string;
             path: string;
             is_git: boolean;
+            already_added?: boolean;
         };
         WebDirectoryListing: {
             path: string;
@@ -1380,6 +1640,13 @@ export interface components {
             /** Format: int64 */
             revision: number;
         } & components["schemas"]["WebQueuedMessage"];
+        WebExternalWorktreeCandidate: {
+            path: string;
+            branch: string;
+        };
+        WebExternalWorktreeCandidates: {
+            candidates: components["schemas"]["WebExternalWorktreeCandidate"][];
+        };
         /**
          * @description Machine-readable error code for Web Monitor file viewer failures.
          * @enum {string}
@@ -1428,6 +1695,28 @@ export interface components {
              * @description Preview byte cap reported when preview_kind is oversized.
              */
             preview_limit_bytes?: number;
+        };
+        WebGitFetch: {
+            remote?: string;
+        };
+        WebGitFetchByPath: {
+            remote?: string;
+        } & components["schemas"]["WebProjectPath"];
+        WebGitFetchError: {
+            /** @enum {string} */
+            code: "git_fetch_failed";
+            error: string;
+            cached_refs: components["schemas"]["WebProjectGitRefs"];
+        };
+        WebGitRef: {
+            ref: string;
+            name: string;
+            oid: string;
+            remote?: string;
+            upstream?: string;
+            /** Format: int32 */
+            behind_count?: number;
+            has_local: boolean;
         };
         /** @enum {string} */
         WebGrouping: "feed" | "activity" | "project";
@@ -1516,17 +1805,63 @@ export interface components {
             revision: number;
             text: string;
         };
+        /** @description Compact registration and chat counts for a project. */
+        WebProject: {
+            key: string;
+            name: string;
+            root_path: string;
+            is_git: boolean;
+            explicit: boolean;
+            has_setup_script: boolean;
+            /** Format: int32 */
+            ready_worktrees_count: number;
+            /** Format: int32 */
+            active_chats_count: number;
+            /** Format: int32 */
+            archived_chats_count: number;
+        };
+        WebProjectDetail: {
+            setup_script?: string;
+        } & components["schemas"]["WebProject"];
+        WebProjectGitRefs: {
+            remote_branches: components["schemas"]["WebGitRef"][];
+            local_branches: components["schemas"]["WebGitRef"][];
+            default_ref?: string;
+            has_remote: boolean;
+            main_checkout_branch?: string;
+            occupancy: {
+                [key: string]: components["schemas"]["WebBranchOccupancy"];
+            };
+        };
+        WebProjectInspection: {
+            registered: boolean;
+        } & components["schemas"]["WebProject"];
+        WebProjectPath: {
+            path: string;
+        };
         WebProjectRestoreRequest: {
             /** @description When set, restore only these archived tasks in the project. Omit to restore all. */
             task_ids?: string[];
         };
+        WebProjectSetupScript: {
+            setup_script: string;
+        };
         WebProjectSummary: {
             project: components["schemas"]["WebTaskProject"];
+            registered: boolean;
+            /** Format: int32 */
+            managed_worktrees_count: number;
+            /** Format: int32 */
+            external_worktrees_count: number;
             active_count: number;
             archived_count: number;
             running_chats: number;
             active_subagents: number;
             external_active_sessions: number;
+        };
+        WebProjectWorktrees: {
+            main_checkout: components["schemas"]["WebWorktree"];
+            worktrees: components["schemas"]["WebWorktree"][];
         };
         /** @description Selection of a prompt-bound entry in one session snapshot. */
         WebPromptBinding: {
@@ -1572,6 +1907,8 @@ export interface components {
             revision: number;
         } & components["schemas"]["WebIntent"];
         WebReviewError: {
+            root_branch?: string;
+            root_path?: string;
             /** @description Keep other checkouts navigable if the selected checkout failed. */
             workspaces?: components["schemas"]["WebReviewWorkspace"][];
             initial_git_error?: string;
@@ -1585,6 +1922,9 @@ export interface components {
             session_id?: string;
             physical_cwd: string;
             root?: string;
+            branch?: string;
+            /** Format: int32 */
+            session_count?: number;
             shared: boolean;
             problem?: components["schemas"]["WebReviewProblem"];
         };
@@ -1765,6 +2105,11 @@ export interface components {
             /** @description Verified delegation actions to insert or replace by call ID. */
             actions?: components["schemas"]["WebAction"][];
         };
+        /** @description Cursor-free SSE invalidation for committed workspace changes. */
+        WebStreamWorkspaceChanged: {
+            /** Format: int64 */
+            rev: number;
+        };
         /** @description External means observation only, never a claim about the external client's availability or completion. */
         WebTask: {
             archived: boolean;
@@ -1795,6 +2140,7 @@ export interface components {
             /** Format: date-time */
             latest_activity_at: string;
             workflow?: components["schemas"]["WebTaskWorkflow"];
+            worktree?: components["schemas"]["WebTaskWorktree"];
         };
         WebTaskActivity: {
             action?: components["schemas"]["WebAction"];
@@ -1834,6 +2180,7 @@ export interface components {
         /** @description Exact roots permanently deleted by the completed request. */
         WebTaskDeleteResult: {
             deleted_ids: string[];
+            project_deleted?: boolean;
         };
         WebTaskGroup: {
             /** @description Project key, activity status or feed, according to grouping. */
@@ -1861,6 +2208,8 @@ export interface components {
             key: string;
             name: string;
             path?: string;
+            is_git: boolean;
+            registered: boolean;
         };
         WebTaskResponse: {
             chat?: components["schemas"]["WebChat"];
@@ -1891,6 +2240,17 @@ export interface components {
             cwd: string;
             physical_cwd: string;
             reason?: string;
+        };
+        WebTaskWorktree: {
+            id?: string;
+            path: string;
+            branch?: string;
+            is_linked: boolean;
+            ownership?: components["schemas"]["WebWorktreeOwnership"];
+            chat_count: number;
+            removed: boolean;
+            branch_exists?: boolean;
+            branch_occupied?: boolean;
         };
         WebTasksResponse: {
             /** Format: int32 */
@@ -1932,8 +2292,95 @@ export interface components {
         } & components["schemas"]["WebIntent"];
         WebWorkspace: {
             cwd: string;
+            worktree_id?: string;
             configuration: string;
             revision: string;
+        };
+        WebWorkspaceError: {
+            code: string;
+            error: string;
+            /** Format: int32 */
+            managed_worktrees_count?: number;
+            /** Format: int32 */
+            running_chats?: number;
+            /** Format: int32 */
+            active_subagents?: number;
+            /** Format: int32 */
+            modified_count?: number;
+            /** Format: int32 */
+            untracked_count?: number;
+            dirty_submodules?: boolean;
+            ignored_present?: boolean;
+            nested_checkout_path?: string;
+            occupancy?: components["schemas"]["WebBranchOccupancy"];
+            existing_project?: components["schemas"]["WebProject"];
+        };
+        WebWorktree: {
+            id?: string;
+            project_key: string;
+            branch?: string;
+            path: string;
+            ownership?: components["schemas"]["WebWorktreeOwnership"];
+            base_ref?: string;
+            missing_on_disk: boolean;
+            cleanup_diagnostic?: string;
+            /** Format: int32 */
+            chat_count: number;
+            /** Format: int32 */
+            running_count: number;
+            status?: components["schemas"]["WebWorktreeGitStatus"];
+        };
+        WebWorktreeChoice: {
+            id: string;
+            project_key: string;
+            branch?: string;
+            path: string;
+            ownership: components["schemas"]["WebWorktreeOwnership"];
+        };
+        WebWorktreeForgetResult: {
+            worktree_id: string;
+            forgotten: boolean;
+        };
+        WebWorktreeGitStatus: {
+            /** Format: int32 */
+            modified_count: number;
+            /** Format: int32 */
+            untracked_count: number;
+            dirty_submodules: boolean;
+            ignored_present: boolean;
+            /** Format: int32 */
+            unpushed_count?: number;
+            detached_unreferenced_commits: boolean;
+            locked: boolean;
+            head_oid?: string;
+            merged: boolean;
+            can_delete_branch: boolean;
+        };
+        /**
+         * @description Explicit checkout ownership in the project registry.
+         * @enum {string}
+         */
+        WebWorktreeOwnership: "managed" | "external";
+        WebWorktreeProvisionOperation: {
+            operation_id: string;
+            /** @enum {string} */
+            phase: "fetching" | "creating" | "setup" | "ready" | "failed" | "canceled";
+            /** @enum {string} */
+            status: "running" | "succeeded" | "failed" | "canceled";
+            worktree?: components["schemas"]["WebWorktree"];
+            error?: string;
+            error_code?: string;
+            has_output: boolean;
+            /** Format: int64 */
+            output_bytes: number;
+            output_preview?: string;
+        };
+        WebWorktreeRemoveResult: {
+            worktree_id: string;
+            removed: boolean;
+            branch_deleted: boolean;
+            branch_delete_error?: string;
+            affected_task_ids: string[];
         };
         /** @description Projection of a read-only Subfleet workflow invocation, not a lifecycle event. */
         WorkflowCall: {
@@ -2454,6 +2901,7 @@ export interface operations {
                 /** @description Absolute host directory. Omit or leave blank for the daemon user's home directory. */
                 path?: string;
                 show_hidden?: boolean;
+                check_projects?: boolean;
             };
             header?: never;
             path?: never;
@@ -2742,6 +3190,135 @@ export interface operations {
             };
         };
     };
+    FetchGitRefsByPath: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebGitFetchByPath"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectGitRefs"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebGitFetchError"];
+                };
+            };
+        };
+    };
+    InspectGitRefsByPath: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebProjectPath"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectGitRefs"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
     GetLaunchOptions: {
         parameters: {
             query?: never;
@@ -2811,6 +3388,204 @@ export interface operations {
             };
         };
     };
+    GetProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProject"][];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    AddProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebProjectPath"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded and a new resource has been created as a result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProject"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    InspectProjectPath: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebProjectPath"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectInspection"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    GetProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
     DeleteProject: {
         parameters: {
             query?: {
@@ -2859,7 +3634,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebActiveWorkConflict"];
+                    "application/json": components["schemas"]["WebActiveWorkConflict"] | components["schemas"]["WebWorkspaceError"];
                 };
             };
             /** @description Server error */
@@ -2926,6 +3701,126 @@ export interface operations {
             };
         };
     };
+    FetchProjectGitRefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebGitFetch"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectGitRefs"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebGitFetchError"];
+                };
+            };
+        };
+    };
+    GetProjectGitRefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectGitRefs"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
     RestoreProject: {
         parameters: {
             query?: never;
@@ -2979,6 +3874,68 @@ export interface operations {
             };
         };
     };
+    UpdateProjectSetupScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebProjectSetupScript"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
     GetProjectSummary: {
         parameters: {
             query?: never;
@@ -3015,6 +3972,317 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    GetProjectWorktrees: {
+        parameters: {
+            query?: {
+                include_status?: boolean;
+            };
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectWorktrees"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    DiscoverExternalWorktrees: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebExternalWorktreeCandidates"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    ImportExternalWorktree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebProjectPath"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded and a new resource has been created as a result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorktree"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    RemoveManagedWorktree: {
+        parameters: {
+            query?: {
+                force_discard_uncommitted?: boolean;
+                delete_branch_name?: string;
+                expected_branch_oid?: string;
+            };
+            header?: never;
+            path: {
+                projectKey: string;
+                worktreeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorktreeRemoveResult"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    ForgetExternalWorktree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+                worktreeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorktreeForgetResult"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
                 };
             };
         };
@@ -3129,6 +4397,7 @@ export interface operations {
                 archived?: boolean;
                 grouping?: components["schemas"]["WebGrouping"];
                 project?: string;
+                checkout?: string;
                 q?: string;
                 hide_external?: boolean;
                 active_workflow?: boolean;
@@ -3207,7 +4476,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebCommandError"];
+                    "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
                 };
             };
             /** @description Server error */
@@ -3788,7 +5057,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebCommandError"];
+                    "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
                 };
             };
             /** @description Server error */
@@ -3841,7 +5110,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebCommandError"];
+                    "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
                 };
             };
             /** @description Server error */
@@ -3894,7 +5163,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebCommandError"];
+                    "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
                 };
             };
             /** @description Server error */
@@ -3947,7 +5216,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebCommandError"];
+                    "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
                 };
             };
             /** @description Server error */
@@ -4053,7 +5322,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebCommandError"];
+                    "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
                 };
             };
             /** @description Server error */
@@ -4160,7 +5429,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebCommandError"];
+                    "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
                 };
             };
             /** @description Server error */
@@ -4262,7 +5531,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebCommandError"];
+                    "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
                 };
             };
             /** @description Server error */
@@ -4366,7 +5635,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebCommandError"];
+                    "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
                 };
             };
             /** @description Server error */
@@ -4417,7 +5686,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebCommandError"];
+                    "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
                 };
             };
             /** @description Server error */
@@ -4427,6 +5696,243 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    GetWorktreeOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorktreeProvisionOperation"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    CancelWorktreeOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorktreeProvisionOperation"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    GetWorktreeOperationOutput: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain; charset=utf-8": string;
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    ListAllWorktrees: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorktreeChoice"][];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    CreateWorktree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebCreateWorktree"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorktreeProvisionOperation"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
                 };
             };
         };

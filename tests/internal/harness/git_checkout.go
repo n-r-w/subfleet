@@ -66,14 +66,21 @@ func RemoveWorktree(ctx context.Context, root, cwd string) error {
 
 // runGit executes Git in the private fixture without reading the operator's Git settings.
 func runGit(ctx context.Context, root string, args ...string) error {
+	_, err := GitOutput(ctx, root, args...)
+	return err
+}
+
+// GitOutput runs a Git fixture command and returns its combined diagnostic or output.
+func GitOutput(ctx context.Context, root string, args ...string) (string, error) {
 	const git = "git"
 	cmd := exec.CommandContext(ctx, git, args...)
 	cmd.Dir = root
 	cmd.Env = fixtureGitEnvironment(cmd.Environ())
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("run Git in private fixture checkout: %w: %s", err, out)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return strings.TrimSpace(string(out)), fmt.Errorf("run Git in private fixture checkout: %w: %s", err, out)
 	}
-	return nil
+	return strings.TrimSpace(string(out)), nil
 }
 
 // fixtureGitEnvironment keeps inherited Git overrides from redirecting reads or writes outside fixture projects.

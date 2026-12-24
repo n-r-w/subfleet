@@ -68,16 +68,20 @@ func (s *Service) GetChanges(
 			}
 		}
 		workspaces[i] = webapi.WebReviewWorkspace{
-			SessionId:   w.SessionID.ToPointer(),
-			PhysicalCwd: w.PhysicalCWD,
-			Root:        w.Root.ToPointer(),
-			Shared:      w.Shared,
-			Problem:     problem,
+			SessionId:    w.SessionID.ToPointer(),
+			PhysicalCwd:  w.PhysicalCWD,
+			Root:         w.Root.ToPointer(),
+			Branch:       w.Branch.ToPointer(),
+			SessionCount: mo.TupleToOption(apiCount(w.SessionCount), w.SessionCount > 0).ToPointer(),
+			Shared:       w.Shared,
+			Problem:      problem,
 		}
 	}
 	if err == nil {
 		return webapi.GetChanges200JSONResponse{
 			Root:            v.Root,
+			RootBranch:      v.RootBranch.ToPointer(),
+			RootPath:        optionalStringPtr(v.RootPath),
 			Branch:          v.Branch.ToPointer(),
 			Unborn:          v.Unborn,
 			Restricted:      v.Restricted,
@@ -91,6 +95,7 @@ func (s *Service) GetChanges(
 		detail.Workspaces = &workspaces
 	}
 	detail.InitialGitError = v.InitialGitError.ToPointer()
+	detail.RootBranch, detail.RootPath = v.RootBranch.ToPointer(), optionalStringPtr(v.RootPath)
 	switch status {
 	case http.StatusNotFound:
 		return webapi.GetChanges404JSONResponse(detail), nil
@@ -167,6 +172,8 @@ func reviewError(err error) (detail webapi.WebReviewError, status int) {
 		Error:           err.Error(),
 		Workspaces:      nil,
 		InitialGitError: nil,
+		RootBranch:      nil,
+		RootPath:        nil,
 	}, status
 }
 

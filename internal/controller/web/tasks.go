@@ -27,7 +27,7 @@ func (s *Service) GetTasks(
 		return webapi.GetTasks400JSONResponse{Error: "expected limit between 1 and 200 and non-negative offset"}, nil
 	}
 	page, err := s.monitor.ListTasks(ctx, TasksQuery{
-		Checkout:       mo.None[string](),
+		Checkout:       mo.EmptyableToOption(lo.FromPtr(p.Checkout)),
 		Archived:       lo.FromPtr(p.Archived),
 		Grouping:       Grouping(grouping),
 		Project:        mo.EmptyableToOption(lo.FromPtr(p.Project)),
@@ -106,7 +106,7 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 	}
 	return webapi.GetTask200JSONResponse{
 		Task:      mapTask(&view.Task),
-		Chat:      mapChat(view.Chat),
+		Chat:      mapChat(view.Chat, view.Task.Worktree.OrEmpty().Removed),
 		Cursor:    view.Cursor,
 		HasBefore: view.HasBefore,
 		HasAfter:  view.HasAfter,
@@ -128,9 +128,11 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 // mapTaskProject converts a domain TaskProject into its Web API model.
 func mapTaskProject(project TaskProject) webapi.WebTaskProject {
 	return webapi.WebTaskProject{
-		Key:  project.Key,
-		Name: project.Name,
-		Path: project.Path.ToPointer(),
+		Key:        project.Key,
+		Name:       project.Name,
+		Path:       project.Path.ToPointer(),
+		IsGit:      project.IsGit,
+		Registered: project.Registered,
 	}
 }
 
@@ -159,6 +161,7 @@ func mapTask(task *Task) webapi.WebTask {
 		CreatedAt:        task.CreatedAt,
 		LatestActivityAt: task.LatestActivityAt,
 		Workflow:         run,
+		Worktree:         mapTaskWorktree(task.Worktree),
 	}
 }
 

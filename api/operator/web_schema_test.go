@@ -75,9 +75,11 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	// Arrange the emitted OpenAPI contract parsed from openapi.yaml.
 	var contract struct {
 		Paths map[string]struct {
-			Get   *webOperation `yaml:"get"`
-			Post  *webOperation `yaml:"post"`
-			Patch *webOperation `yaml:"patch"`
+			Get    *webOperation `yaml:"get"`
+			Post   *webOperation `yaml:"post"`
+			Patch  *webOperation `yaml:"patch"`
+			Put    *webOperation `yaml:"put"`
+			Delete *webOperation `yaml:"delete"`
 		} `yaml:"paths"`
 		Components struct {
 			Schemas map[string]webSchema `yaml:"schemas"`
@@ -86,6 +88,64 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 
 	// Act by decoding the embedded OpenAPI specification.
 	require.NoError(t, yaml.Unmarshal(historySpec, &contract))
+
+	// Assert each project and worktree operation is part of the Web Workbench contract.
+	for _, route := range []struct {
+		method, path, operation string
+	}{
+		{"get", "/api/v1/web/projects", "GetProjects"},
+		{"post", "/api/v1/web/projects/inspect", "InspectProjectPath"},
+		{"post", "/api/v1/web/projects", "AddProject"},
+		{"get", "/api/v1/web/projects/{projectKey}", "GetProject"},
+		{"put", "/api/v1/web/projects/{projectKey}/setup-script", "UpdateProjectSetupScript"},
+		{"get", "/api/v1/web/projects/{projectKey}/git-refs", "GetProjectGitRefs"},
+		{"post", "/api/v1/web/projects/{projectKey}/git-fetch", "FetchProjectGitRefs"},
+		{"post", "/api/v1/web/git/refs", "InspectGitRefsByPath"},
+		{"post", "/api/v1/web/git/fetch", "FetchGitRefsByPath"},
+		{"get", "/api/v1/web/worktrees", "ListAllWorktrees"},
+		{"get", "/api/v1/web/projects/{projectKey}/worktrees", "GetProjectWorktrees"},
+		{"post", "/api/v1/web/worktrees", "CreateWorktree"},
+		{"get", "/api/v1/web/worktree-operations/{operationId}", "GetWorktreeOperation"},
+		{"get", "/api/v1/web/worktree-operations/{operationId}/output", "GetWorktreeOperationOutput"},
+		{"delete", "/api/v1/web/worktree-operations/{operationId}", "CancelWorktreeOperation"},
+		{"get", "/api/v1/web/projects/{projectKey}/worktrees/discover", "DiscoverExternalWorktrees"},
+		{"post", "/api/v1/web/projects/{projectKey}/worktrees/import", "ImportExternalWorktree"},
+		{"post", "/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget", "ForgetExternalWorktree"},
+		{"delete", "/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}", "RemoveManagedWorktree"},
+	} {
+		item := contract.Paths[route.path]
+		op := map[string]*webOperation{
+			"get": item.Get, "post": item.Post, "put": item.Put, "delete": item.Delete,
+		}[route.method]
+		require.NotNil(t, op, route.operation)
+		require.Equal(t, route.operation, op.OperationID)
+		require.Contains(t, op.Tags, "web")
+		status := "200"
+		if route.operation == "AddProject" || route.operation == "ImportExternalWorktree" {
+			status = "201"
+		}
+		if route.operation == "CreateWorktree" {
+			status = "202"
+		}
+		require.Contains(t, op.Responses, status)
+	}
+	output := contract.Paths["/api/v1/web/worktree-operations/{operationId}/output"].Get
+	require.Contains(t, output.Responses["200"].Content, "text/plain; charset=utf-8")
+	for model, fields := range map[string][]string{
+		"WebWorkspaceError": {
+			"code", "error", "managed_worktrees_count", "running_chats", "active_subagents", "modified_count",
+			"untracked_count", "dirty_submodules", "ignored_present", "nested_checkout_path", "occupancy", "existing_project",
+		},
+		"WebGitFetchError": {"code", "error", "cached_refs"},
+		"WebTaskWorktree": {
+			"id", "path", "branch", "is_linked", "ownership", "chat_count", "removed", "branch_exists", "branch_occupied",
+		},
+		"WebStreamWorkspaceChanged": {"rev"},
+	} {
+		for _, field := range fields {
+			require.Contains(t, contract.Components.Schemas[model].Properties, field, model)
+		}
+	}
 
 	// Assert a task's optional outcome does not change its required grouping status.
 	task := contract.Components.Schemas["WebTask"]
@@ -124,14 +184,14 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.NotNil(t, browse)
 	require.Contains(t, browse.Tags, "web")
 	require.Equal(t, "ListDirectories", browse.OperationID)
-	require.Len(t, browse.Parameters, 2)
+	require.Len(t, browse.Parameters, 3)
 	var names []string
 	for _, param := range browse.Parameters {
 		require.Equal(t, "query", param.In)
 		require.False(t, param.Required)
 		names = append(names, param.Name)
 	}
-	require.ElementsMatch(t, []string{"path", "show_hidden"}, names)
+	require.ElementsMatch(t, []string{"path", "show_hidden", "check_projects"}, names)
 	require.Contains(t, browse.Responses, "400")
 	require.Contains(t, browse.Responses, "500")
 	require.Equal(

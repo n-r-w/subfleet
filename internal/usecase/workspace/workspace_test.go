@@ -5,7 +5,6 @@ package workspace
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -107,7 +106,7 @@ func TestInspectAndAddProject(t *testing.T) {
 // TestBackfillReducesProjects combines archived or managed evidence by Git common directory before writing.
 func TestBackfillReducesProjects(t *testing.T) {
 	t.Parallel()
-	// Arrange two checkout origins for a single project, the earlier one missing on disk.
+	// Arrange two checkout origins for a single project, with linked history first.
 	ctx := t.Context()
 	m := mockWorkspace(t)
 	p := projectFixture()
@@ -115,21 +114,10 @@ func TestBackfillReducesProjects(t *testing.T) {
 		{GitCommonDir: p.GitCommonDir.OrEmpty(), PhysicalCWD: "/old", Managed: true, InitializedAtMs: 10},
 		{GitCommonDir: p.GitCommonDir.OrEmpty(), PhysicalCWD: "/live", Managed: false, InitializedAtMs: 20},
 	}
+	// Arrange a live linked origin that cannot recover the main root and a later main origin that can.
 	m.repo.EXPECT().ListNavigationOriginsForBackfill(ctx).Return(origins, nil)
-	m.dirs.EXPECT().ResolveWorkingDirectory("/old").Return("", &fs.PathError{
-		Op:   "open",
-		Path: "/old",
-		Err:  errors.ErrUnsupported,
-	})
-
-	// Act on a failure resolving the origin.
-	err := m.svc.BackfillProjects(ctx)
-	// Assert the original error is retained instead of creating a misleading fallback row.
-	require.ErrorIs(t, err, errors.ErrUnsupported)
-
-	// Arrange a truly missing historical origin and a live linked checkout.
-	m.repo.EXPECT().ListNavigationOriginsForBackfill(ctx).Return(origins, nil)
-	m.dirs.EXPECT().ResolveWorkingDirectory("/old").Return("", fs.ErrNotExist)
+	m.dirs.EXPECT().ResolveWorkingDirectory("/old").Return("/old", nil)
+	m.git.EXPECT().ResolveMainCheckout(ctx, "/old").Return(MainCheckoutInfo{}, errors.ErrUnsupported)
 	m.dirs.EXPECT().ResolveWorkingDirectory("/live").Return("/live", nil)
 	m.git.EXPECT().ResolveMainCheckout(ctx, "/live").Return(MainCheckoutInfo{
 		RootPath:     p.RootPath,
@@ -138,8 +126,20 @@ func TestBackfillReducesProjects(t *testing.T) {
 	}, nil)
 	p.Explicit = true
 	p.CreatedAtMs = 10
-	m.repo.EXPECT().BackfillProjects(ctx, []workspace.Project{p}).Return(nil)
+	m.repo.EXPECT().BackfillProjects(ctx, []BackfillProject{{Project: p, ResolvedMain: true}}).Return(nil)
 	// Act and assert one row preserves the earliest timestamp and the managed evidence.
+	require.NoError(t, m.svc.BackfillProjects(ctx))
+
+	// Arrange the same history with the resolvable main origin first.
+	m.repo.EXPECT().ListNavigationOriginsForBackfill(ctx).Return([]NavigationOrigin{origins[1], origins[0]}, nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory("/live").Return("/live", nil)
+	m.git.EXPECT().ResolveMainCheckout(ctx, "/live").Return(MainCheckoutInfo{
+		RootPath:     p.RootPath,
+		GitCommonDir: p.GitCommonDir.OrEmpty(),
+		Name:         p.Name,
+	}, nil)
+	m.repo.EXPECT().BackfillProjects(ctx, []BackfillProject{{Project: p, ResolvedMain: true}}).Return(nil)
+	// Act and assert reversing the rows produces the same result.
 	require.NoError(t, m.svc.BackfillProjects(ctx))
 }
 
