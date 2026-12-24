@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // Setup execution limits and environment names.
@@ -24,43 +26,22 @@ const (
 	setupProjectEnv     = "SUBFLEET_PROJECT_NAME="
 )
 
-// SetupScriptParams describes a shell setup script and its output file.
-type SetupScriptParams struct {
-	// Script is the multiline shell body.
-	Script string
-	// RootPath is the main checkout directory.
-	RootPath string
-	// WorktreePath is the new checkout and script working directory.
-	WorktreePath string
-	// Branch is the checked-out branch.
-	Branch string
-	// ProjectName is the registered project name.
-	ProjectName string
-	// OutputPath is the private new output file for the operation.
-	OutputPath string
-}
-
-// SetupScriptResult summarizes the full output stored on disk.
-type SetupScriptResult struct {
-	// OutputBytes counts bytes written to the output file.
-	OutputBytes int64
-	// OutputPreview contains a bounded prefix of the output.
-	OutputPreview string
-}
-
 // RunSetupScript runs the operator's shell script in its own process group and retains complete output.
-func (s *Service) RunSetupScript(ctx context.Context, params SetupScriptParams) (_ SetupScriptResult, err error) {
+func (s *Service) RunSetupScript(
+	ctx context.Context,
+	params wsuc.SetupScriptParams,
+) (_ wsuc.SetupScriptResult, err error) {
 	ctx, cancel := context.WithTimeout(ctx, s.setupTimeout)
 	defer cancel()
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return SetupScriptResult{}, ctxErr
+		return wsuc.SetupScriptResult{}, ctxErr
 	}
 	if mkdirErr := os.MkdirAll(filepath.Dir(params.OutputPath), setupDirectoryMode); mkdirErr != nil {
-		return SetupScriptResult{}, fmt.Errorf("create setup output directory: %w", mkdirErr)
+		return wsuc.SetupScriptResult{}, fmt.Errorf("create setup output directory: %w", mkdirErr)
 	}
 	file, err := os.OpenFile(params.OutputPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, setupOutputMode)
 	if err != nil {
-		return SetupScriptResult{}, fmt.Errorf("open setup output: %w", err)
+		return wsuc.SetupScriptResult{}, fmt.Errorf("open setup output: %w", err)
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	writer := &setupOutput{
@@ -82,7 +63,7 @@ func (s *Service) RunSetupScript(ctx context.Context, params SetupScriptParams) 
 	if err = errors.Join(err, ctx.Err()); err != nil {
 		err = fmt.Errorf("run setup script: %w", err)
 	}
-	return SetupScriptResult{
+	return wsuc.SetupScriptResult{
 		OutputBytes:   writer.bytes,
 		OutputPreview: string(writer.preview),
 	}, err

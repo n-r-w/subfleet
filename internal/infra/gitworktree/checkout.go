@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // Git checkout markers, metadata files, and discovery flags.
@@ -33,37 +34,27 @@ const (
 	coreWorktree           = "core.worktree"
 )
 
-// MainCheckoutInfo identifies a repository and its canonical main checkout.
-type MainCheckoutInfo struct {
-	// RootPath is the canonical main checkout directory.
-	RootPath string
-	// GitCommonDir is the canonical shared Git metadata directory.
-	GitCommonDir string
-	// Name is the repository name derived from its main checkout directory.
-	Name string
-}
-
 // ResolveMainCheckout finds the canonical main checkout even when called from a linked worktree.
-func (s *Service) ResolveMainCheckout(ctx context.Context, path string) (MainCheckoutInfo, error) {
+func (s *Service) ResolveMainCheckout(ctx context.Context, path string) (wsuc.MainCheckoutInfo, error) {
 	out, err := gitAt(ctx, localTimeout, path, revParse, gitIsBareFlag)
 	if err != nil {
 		if outsideGit(err) {
 			err = errors.Join(workspace.ErrNotGitProject, err)
 		}
-		return MainCheckoutInfo{}, err
+		return wsuc.MainCheckoutInfo{}, err
 	}
 	if stripLineEnding(out) == gitTrue {
-		return MainCheckoutInfo{}, workspace.ErrBareRepositoryUnsupported
+		return wsuc.MainCheckoutInfo{}, workspace.ErrBareRepositoryUnsupported
 	}
 	gitDir, common, err := checkoutGitDirs(ctx, path)
 	if err != nil {
-		return MainCheckoutInfo{}, err
+		return wsuc.MainCheckoutInfo{}, err
 	}
 	root, err := s.mainRoot(ctx, path, gitDir, common)
 	if err != nil {
-		return MainCheckoutInfo{}, err
+		return wsuc.MainCheckoutInfo{}, err
 	}
-	return MainCheckoutInfo{
+	return wsuc.MainCheckoutInfo{
 		RootPath:     root,
 		GitCommonDir: common,
 		Name:         filepath.Base(root),

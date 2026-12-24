@@ -255,6 +255,11 @@ type SessionQueryRepository interface {
 	ReadWebEventPage(ctx context.Context, query WebEventQuery) ([]execution.HistoryEvent, error)
 }
 
+// BranchObservationStore persists a changed live branch after the read snapshot closes.
+type BranchObservationStore interface {
+	UpdateLastKnownBranch(context.Context, string, string) error
+}
+
 // SessionSource exposes live write faults and fleet/session notification subscriptions.
 type SessionSource interface {
 	ChatFaults() map[string]chat.State

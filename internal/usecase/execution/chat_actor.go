@@ -16,6 +16,8 @@ import (
 type stopRequest struct {
 	// forceClose requires a successful close before final lifecycle settlement.
 	forceClose bool
+	// idleReply requires an idle checkout release rather than an operator stop.
+	idleReply chan error
 }
 
 // chatActor owns the live handle, event pump, and command serialization for one managed conversation.
@@ -170,6 +172,13 @@ func (a *chatActor) pumpStep(
 ) (<-chan struct{}, bool) {
 	select {
 	case request := <-a.stop:
+		if request.idleReply != nil {
+			err := a.checkCheckoutIdle(ctx)
+			request.idleReply <- err
+			if err != nil {
+				return listing, true
+			}
+		}
 		a.handleStop(ctx, request)
 		return listing, false
 	case <-a.manager.shutdown:

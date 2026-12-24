@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // TestSetupScript verifies shell input, exact byte counts, and untruncated private output.
@@ -36,7 +37,7 @@ printf '\nend\n' >&2`
 	s := New(hostfile.New(), 0)
 
 	// Act on the multiline script and read the complete output from disk.
-	result, err := s.RunSetupScript(t.Context(), SetupScriptParams{
+	result, err := s.RunSetupScript(t.Context(), wsuc.SetupScriptParams{
 		Script:       script,
 		RootPath:     root,
 		WorktreePath: path,
@@ -95,7 +96,7 @@ wait`
 		signals <- err
 	}()
 	go func() {
-		_, err := s.RunSetupScript(ctx, SetupScriptParams{
+		_, err := s.RunSetupScript(ctx, wsuc.SetupScriptParams{
 			Script:       script,
 			RootPath:     dir,
 			WorktreePath: dir,

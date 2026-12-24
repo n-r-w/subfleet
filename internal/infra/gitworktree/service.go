@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	workspace "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // Service provides Git and setup-script operations for local workspaces.
@@ -13,6 +14,9 @@ type Service struct {
 	// setupTimeout bounds the lifetime of a setup script.
 	setupTimeout time.Duration
 }
+
+// Service implements the workspace Git operation port.
+var _ workspace.GitAdapter = (*Service)(nil)
 
 // New creates the adapter with the shared host-file policy and a setup timeout override.
 // A non-positive timeout selects the production default.

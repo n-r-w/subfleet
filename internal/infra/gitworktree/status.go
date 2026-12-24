@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // Status arguments and porcelain v2 record types.
@@ -35,18 +36,11 @@ const (
 	ignoredStatus        = "!"
 )
 
-// StatusParams identifies the checkout and its recorded starting ref.
-type StatusParams struct {
-	// RepoRoot is the main checkout used for repository-wide facts.
-	RepoRoot string
-	// WorktreePath is the checkout being inspected.
-	WorktreePath string
-	// BaseRef is the optional recorded starting ref.
-	BaseRef mo.Option[string]
-}
-
 // InspectWorktreeStatus proves cleanliness and describes the live branch and commit risks.
-func (s *Service) InspectWorktreeStatus(ctx context.Context, params StatusParams) (workspace.WorktreeGitStatus, error) {
+func (s *Service) InspectWorktreeStatus(
+	ctx context.Context,
+	params wsuc.StatusParams,
+) (workspace.WorktreeGitStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, localTimeout)
 	defer cancel()
 	root, err := physicalDirectory(params.WorktreePath)
@@ -208,7 +202,7 @@ func lockedCheckout(
 }
 
 // readCommitStatus evaluates reachability and delegates attached-branch policy to one decision path.
-func readCommitStatus(ctx context.Context, params StatusParams, status *workspace.WorktreeGitStatus,
+func readCommitStatus(ctx context.Context, params wsuc.StatusParams, status *workspace.WorktreeGitStatus,
 	entries []workspace.LinkedWorktreeEntry, listedPath string, hasUpstream bool,
 ) error {
 	oid, ok := status.HeadOID.Get()

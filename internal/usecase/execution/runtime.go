@@ -159,6 +159,8 @@ func (a *actor) waitForActivity(
 // dispatch starts an owned command or reports why no backend can service it.
 func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, cmd command) {
 	switch cmd.kind {
+	case checkoutReleaseCommand:
+		a.dispatchCheckoutRelease(ctx, cmd)
 	case stopCommand, lifecycleStopCommand:
 		a.dispatchStop(ctx, cmd)
 	case startCommand, sendCommand:
@@ -179,7 +181,7 @@ func (a *actor) dispatchStop(ctx context.Context, cmd command) {
 	if a.handle == nil && a.runtime == "" && !a.busy &&
 		(a.view.Status == execution.Suspended || a.view.Status == execution.Error) {
 		fault := a.storageFault()
-		if cmd.kind == lifecycleStopCommand {
+		if cmd.kind == lifecycleStopCommand || cmd.kind == checkoutReleaseCommand {
 			// With no handle left, an old storage fault is not a release failure.
 			fault = nil
 		}

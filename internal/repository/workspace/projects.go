@@ -1,0 +1,229 @@
+package workspace
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
+	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
+)
+
+// projectProjection is the shared durable project representation.
+const projectProjection = `SELECT key,name,root_path,git_common_dir,explicit,setup_script,created_at_ms,updated_at_ms
+ FROM projects`
+
+// scanProject decodes a project projection with nullable settings.
+func scanProject(row workspacetx.Scanner) (workspace.Project, error) {
+	var p workspace.Project
+	err := row.Scan(
+		&p.Key,
+		&p.Name,
+		&p.RootPath,
+		&p.GitCommonDir,
+		&p.Explicit,
+		&p.SetupScript,
+		&p.CreatedAtMs,
+		&p.UpdatedAtMs,
+	)
+	return p, err
+}
+
+// ListProjects reads the persisted registry in canonical display order.
+func (s *Service) ListProjects(ctx context.Context) ([]workspace.Project, error) {
+	return selectMany(ctx, s.db.Reader, projectProjection+` ORDER BY lower(name),key`, scanProject)
+}
+
+// GetProject reads a single registered project.
+func (s *Service) GetProject(ctx context.Context, key string) (workspace.Project, error) {
+	return getProject(ctx, s.db.Reader, key)
+}
+
+// getProject shares the key lookup between reader and writer decisions.
+func getProject(ctx context.Context, db queryer, key string) (workspace.Project, error) {
+	p, err := scanProject(db.QueryRowContext(ctx, projectProjection+` WHERE key=?`, key))
+	return p, replaceNoRows(err, workspace.ErrProjectNotFound)
+}
+
+// UpsertExplicitProject registers a project, rejecting an existing explicit registration.
+func (s *Service) UpsertExplicitProject(ctx context.Context, p workspace.Project) (workspace.Project, error) {
+	var result workspace.Project
+	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
+		if err := checkProjectWrite(ctx, tx, p.Key); err != nil {
+			return err
+		}
+		existing, err := getProject(ctx, tx, p.Key)
+		switch {
+		case err == nil && existing.Explicit:
+			return &wsuc.ProjectAlreadyExistsError{Project: existing}
+		case err != nil && !errors.Is(err, workspace.ErrProjectNotFound):
+			return err
+		}
+		if ensureErr := ensureProject(ctx, tx, p); ensureErr != nil {
+			return ensureErr
+		}
+		result, err = getProject(ctx, tx, p.Key)
+		return err
+	})
+	return result, err
+}
+
+// checkProjectWrite rejects registry updates while project deletion holds admission.
+func checkProjectWrite(ctx context.Context, tx *sql.Tx, key string) error {
+	deleting, err := taskroot.CheckProjectDeleting(ctx, tx, key)
+	if err == nil && deleting {
+		return workspace.ErrProjectDeleting
+	}
+	return err
+}
+
+// ensureProject pins the supplied canonical project within the same transaction as the mutation.
+func ensureProject(ctx context.Context, tx *sql.Tx, p workspace.Project) error {
+	return workspacetx.UpsertManagedProjectTx(ctx, tx, workspacetx.UpsertProjectParams{
+		Key:          p.Key,
+		Name:         p.Name,
+		RootPath:     p.RootPath,
+		GitCommonDir: p.GitCommonDir.OrEmpty(),
+		NowMs:        currentMs(),
+	})
+}
+
+// UpdateSetupScript registers the project and saves or clears its script atomically.
+func (s *Service) UpdateSetupScript(
+	ctx context.Context,
+	p workspace.Project,
+	script mo.Option[string],
+) (workspace.Project, error) {
+	var result workspace.Project
+	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
+		if err := ensureProject(ctx, tx, p); err != nil {
+			return err
+		}
+		const update = `UPDATE projects SET setup_script=?,updated_at_ms=? WHERE key=?`
+		if _, err := tx.ExecContext(ctx, update, script, currentMs(), p.Key); err != nil {
+			return err
+		}
+		var err error
+		result, err = getProject(ctx, tx, p.Key)
+		return err
+	})
+	return result, err
+}
+
+// navigationOrigins is the shared projection of canonical root origins, not delegated session directories.
+const navigationOrigins = `WITH ` + taskroot.NavigationCTE + `
+ SELECT origin_git_common_dir,origin_physical_cwd,configuration IS NOT NULL,initialized_at_ms
+ FROM navigation_roots WHERE origin_physical_cwd<>''`
+
+// scanNavigationOrigin reads canonical evidence gathered during registration.
+func scanNavigationOrigin(row workspacetx.Scanner) (wsuc.NavigationOrigin, error) {
+	var origin wsuc.NavigationOrigin
+	err := row.Scan(&origin.GitCommonDir, &origin.PhysicalCWD, &origin.Managed, &origin.InitializedAtMs)
+	return origin, err
+}
+
+// FindProjectOrigin resolves a currently visible project that has not been explicitly registered.
+func (s *Service) FindProjectOrigin(ctx context.Context, key string) (wsuc.NavigationOrigin, error) {
+	origins, err := selectMany(
+		ctx,
+		s.db.Reader,
+		navigationOrigins+` AND archived_at_ms IS NULL ORDER BY initialized_at_ms DESC,id`,
+		scanNavigationOrigin,
+	)
+	if err != nil {
+		return wsuc.NavigationOrigin{}, err
+	}
+	for _, origin := range origins {
+		if projectid.Key(origin.GitCommonDir, origin.PhysicalCWD) == key {
+			return origin, nil
+		}
+	}
+	return wsuc.NavigationOrigin{}, workspace.ErrProjectNotFound
+}
+
+// ListNavigationOriginsForBackfill includes archived roots, unlike active project resolution.
+func (s *Service) ListNavigationOriginsForBackfill(ctx context.Context) ([]wsuc.NavigationOrigin, error) {
+	return selectMany(ctx, s.db.Reader, navigationOrigins, scanNavigationOrigin)
+}
+
+// BackfillProjects publishes a reduced batch without overriding operator settings or creation time.
+func (s *Service) BackfillProjects(ctx context.Context, projects []workspace.Project) error {
+	const upsert = `INSERT INTO projects(key,name,root_path,git_common_dir,explicit,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET explicit=MAX(projects.explicit,excluded.explicit)`
+	return s.db.Transact(ctx, func(tx *sql.Tx) error {
+		for _, p := range projects {
+			if err := checkProjectWrite(ctx, tx, p.Key); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(
+				ctx,
+				upsert,
+				p.Key,
+				p.Name,
+				p.RootPath,
+				p.GitCommonDir,
+				p.Explicit,
+				p.CreatedAtMs,
+				p.UpdatedAtMs,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// projectChatRow keeps identity evidence alongside the use case's count inputs.
+type projectChatRow struct {
+	// chat is the decoded navigation root.
+	chat wsuc.ProjectChat
+	// gitDir is the originating common directory.
+	gitDir string
+	// managed records the presence of a managed conversation.
+	managed bool
+}
+
+// scanProjectChat reads task association inputs before checkout inspection.
+func scanProjectChat(row workspacetx.Scanner) (projectChatRow, error) {
+	var r projectChatRow
+	err := row.Scan(&r.chat.ID, &r.chat.PhysicalCWD, &r.chat.WorktreeID, &r.chat.Archived, &r.gitDir, &r.managed)
+	return r, err
+}
+
+// ListProjectChats loads roots and managed activity in one read snapshot; blank key selects every project.
+func (s *Service) ListProjectChats(ctx context.Context, key string) ([]wsuc.ProjectChat, error) {
+	tx, err := s.db.Reader.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	const query = `WITH ` + taskroot.NavigationCTE + `
+ SELECT n.id,n.origin_physical_cwd,o.worktree_id,n.archived_at_ms IS NOT NULL,
+ n.origin_git_common_dir,c.owner IS NOT NULL
+ FROM navigation_roots n LEFT JOIN orchestrators o ON o.id=n.id AND n.standalone=0
+ LEFT JOIN managed_conversations c ON c.owner=o.id WHERE n.origin_physical_cwd<>''`
+	rows, err := selectMany(ctx, tx, query, scanProjectChat)
+	if err != nil {
+		return nil, err
+	}
+	var result []wsuc.ProjectChat
+	for _, r := range rows {
+		r.chat.ProjectKey = projectid.Key(r.gitDir, r.chat.PhysicalCWD)
+		if key != "" && r.chat.ProjectKey != key {
+			continue
+		}
+		if r.managed && !r.chat.Archived {
+			r.chat.Running, err = s.work.ManagedChatRunning(ctx, tx, r.chat.ID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		result = append(result, r.chat)
+	}
+	return result, nil
+}

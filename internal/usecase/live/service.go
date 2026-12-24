@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // Service owns observation snapshots, never execution eligibility.
@@ -47,6 +48,7 @@ var (
 	_ mcp.CallSignals           = (*Service)(nil)
 	_ executionuc.ChatSignals   = (*Service)(nil)
 	_ workflow.LivePublisher    = (*Service)(nil)
+	_ workspace.LiveNotifier    = (*Service)(nil)
 	_ executionuc.LivePublisher = (*Service)(nil)
 	_ operator.SessionSource    = (*Service)(nil)
 	_ orchestrator.Observations = (*Service)(nil)

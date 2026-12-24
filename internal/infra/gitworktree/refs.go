@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // Ref discovery subcommands, formats, and conventional defaults.
@@ -30,37 +31,17 @@ const (
 	quietRef       = "--quiet"
 )
 
-// RawGitRefs contains Git-only ref choices and worktree occupancy.
-type RawGitRefs struct {
-	// Remotes lists the configured Git remotes.
-	Remotes []string
-	// DefaultRemote is the preferred remote, if one is configured.
-	DefaultRemote mo.Option[string]
-	// DefaultBranch is the branch name corresponding to the authoritative default ref.
-	DefaultBranch mo.Option[string]
-	// DefaultRef is the fully qualified authoritative default ref.
-	DefaultRef mo.Option[string]
-	// PickerDefault is the suggested fully qualified ref for a new checkout.
-	PickerDefault mo.Option[string]
-	// Local lists local branches.
-	Local []workspace.GitRef
-	// Remote lists remote-tracking branches.
-	Remote []workspace.GitRef
-	// Worktrees lists raw occupancy, including stale entries.
-	Worktrees []workspace.LinkedWorktreeEntry
-}
-
 // ListRefs returns branch tips, tracking facts, the default ref, and Git's worktree inventory.
-func (s *Service) ListRefs(ctx context.Context, repoRoot string) (RawGitRefs, error) {
+func (s *Service) ListRefs(ctx context.Context, repoRoot string) (wsuc.RawGitRefs, error) {
 	remotes, err := listRemotes(ctx, repoRoot)
 	if err != nil {
-		return RawGitRefs{}, err
+		return wsuc.RawGitRefs{}, err
 	}
 	out, err := gitAt(ctx, localTimeout, repoRoot, forEachRef, refDetailsFormat, localRefPrefix, remoteRefPrefix)
 	if err != nil {
-		return RawGitRefs{}, err
+		return wsuc.RawGitRefs{}, err
 	}
-	refs := RawGitRefs{
+	refs := wsuc.RawGitRefs{
 		Remotes:       remotes,
 		DefaultRemote: mo.EmptyableToOption(preferredRemote(remotes)),
 		DefaultBranch: mo.None[string](),
@@ -70,20 +51,20 @@ func (s *Service) ListRefs(ctx context.Context, repoRoot string) (RawGitRefs, er
 		Remote:        nil,
 		Worktrees:     nil,
 	}
-	names, err := refs.readDetails(out)
+	names, err := readDetails(&refs, out)
 	if err != nil {
-		return RawGitRefs{}, err
+		return wsuc.RawGitRefs{}, err
 	}
 	preferred, err := authoritativeDefault(ctx, repoRoot, refs.DefaultRemote.OrEmpty(), names)
 	if err != nil {
-		return RawGitRefs{}, err
+		return wsuc.RawGitRefs{}, err
 	}
 	refs.DefaultRef = mo.EmptyableToOption(preferred)
 	refs.DefaultBranch = mo.EmptyableToOption(defaultBranchName(preferred, refs.DefaultRemote.OrEmpty()))
 	refs.PickerDefault = refs.DefaultRef
 	refs.Worktrees, err = s.ListLinkedWorktrees(ctx, repoRoot)
 	if err != nil {
-		return RawGitRefs{}, err
+		return wsuc.RawGitRefs{}, err
 	}
 	if refs.PickerDefault.IsNone() && refs.DefaultRemote.IsNone() && len(refs.Worktrees) > 0 {
 		if branch, ok := refs.Worktrees[0].Branch.Get(); ok {
@@ -96,7 +77,7 @@ func (s *Service) ListRefs(ctx context.Context, repoRoot string) (RawGitRefs, er
 }
 
 // readDetails fills the lists of branch choices and records all known full ref names.
-func (r *RawGitRefs) readDetails(out string) (map[string]struct{}, error) {
+func readDetails(r *wsuc.RawGitRefs, out string) (map[string]struct{}, error) {
 	names := make(map[string]struct{})
 	for line := range strings.SplitSeq(stripLineEnding(out), "\n") {
 		if line == "" {

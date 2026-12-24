@@ -1,0 +1,130 @@
+package workspace
+
+import (
+	"context"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+)
+
+//go:generate go tool mockgen -source=interfaces.go -exclude_interfaces=Repository -destination=interfaces_mock_test.go -package=workspace -build_constraint=!integration
+//go:generate go tool mockgen -destination=repository_mock_test.go -package=workspace -build_constraint=!integration . Repository
+//go:generate go tool mockgen -source=git.go -destination=git_mock_test.go -package=workspace -build_constraint=!integration
+
+// Repository persists project and worktree changes and serializes removal admission.
+type Repository interface {
+	ListProjects(context.Context) ([]workspace.Project, error)
+	GetProject(context.Context, string) (workspace.Project, error)
+	UpsertExplicitProject(context.Context, workspace.Project) (workspace.Project, error)
+	FindProjectOrigin(context.Context, string) (NavigationOrigin, error)
+	UpdateSetupScript(context.Context, workspace.Project, mo.Option[string]) (workspace.Project, error)
+	ListNavigationOriginsForBackfill(context.Context) ([]NavigationOrigin, error)
+	BackfillProjects(context.Context, []workspace.Project) error
+	ListProjectWorktrees(context.Context, string) ([]workspace.Worktree, error)
+	ListAllReadyWorktrees(context.Context) ([]workspace.Worktree, error)
+	GetWorktree(context.Context, string) (workspace.Worktree, error)
+	ListCreatingWorktrees(context.Context) ([]workspace.Worktree, error)
+	ListActiveWorktreePaths(context.Context) ([]string, error)
+	InsertCreatingWorktree(context.Context, workspace.Project, workspace.Worktree) error
+	UpdateCreatingBranchIntent(context.Context, string, string, string) error
+	MarkWorktreeReady(context.Context, string, string) (workspace.Worktree, error)
+	SetWorktreeCleanupDiagnostic(context.Context, string, string) error
+	DeleteCreatingWorktree(context.Context, string) error
+	InsertExternalWorktree(context.Context, workspace.Project, workspace.Worktree) error
+	DeleteExternalWorktree(context.Context, string, string) ([]string, error)
+	ListProjectChats(context.Context, string) ([]ProjectChat, error)
+	AdmitWorktreeRemoval(context.Context, string, string) (RemovalAdmission, error)
+	ReleaseWorktreeRemovalGuard(context.Context, string) error
+	AdmitCheckoutDrain(context.Context, string, string) (CheckoutDrain, error)
+	VerifyCheckoutIdle(context.Context, string, string) error
+	FinalizeWorktreeRemoval(context.Context, string, string) ([]string, error)
+	TaskCheckout(context.Context, string) (TaskCheckout, error)
+}
+
+// DirResolver identifies canonical existing host directories.
+type DirResolver interface {
+	ResolveWorkingDirectory(string) (string, error)
+	ResolveGitCommonDir(context.Context, string) (mo.Option[string], error)
+	FilterExistingDirectories(context.Context, []string) []string
+}
+
+// CatalogConfig supplies the active default prefix for new branches.
+type CatalogConfig interface {
+	WorktreeBranchPrefix() string
+}
+
+// ExecutionReleaser closes idle handles already admitted for checkout teardown.
+type ExecutionReleaser interface {
+	ReleaseCheckout(context.Context, CheckoutDrain) error
+}
+
+// LiveNotifier invalidates views after committed workspace mutations.
+type LiveNotifier interface {
+	NotifyWorkspaceChanged()
+	NotifyTasksChanged([]string)
+}
+
+// NavigationOrigin describes a persisted navigation root's project evidence.
+type NavigationOrigin struct {
+	// GitCommonDir is the shared Git metadata path, blank for plain directories.
+	GitCommonDir string
+	// PhysicalCWD is the observed physical directory.
+	PhysicalCWD string
+	// Managed reports whether the origin was explicitly managed by Subfleet.
+	Managed bool
+	// InitializedAtMs is the root's creation timestamp.
+	InitializedAtMs int64
+}
+
+// ProjectChat supplies the inputs to checkout association and project counts.
+type ProjectChat struct {
+	// ID is the navigation root identifier.
+	ID string
+	// ProjectKey identifies the navigation origin's project.
+	ProjectKey string
+	// PhysicalCWD is the root's canonical working directory.
+	PhysicalCWD string
+	// WorktreeID is the durable association when one was recorded.
+	WorktreeID mo.Option[string]
+	// Archived reports whether the chat is archived.
+	Archived bool
+	// Running reports active managed work.
+	Running bool
+}
+
+// CheckoutDrain names the idle handles associated with a guarded checkout.
+type CheckoutDrain struct {
+	// TaskIDs identifies idle managed roots that may have an open handle.
+	TaskIDs []string
+	// Sessions identifies delegated sessions retaining inactive resources.
+	Sessions []CheckoutSession
+}
+
+// CheckoutSession identifies a delegated handle using its stable and owner-local identities.
+type CheckoutSession struct {
+	// ID is the global session identifier.
+	ID string
+	// Owner is the orchestrator owning the session.
+	Owner string
+	// LocalID is the session's ID within its owner.
+	LocalID string
+}
+
+// RemovalAdmission is the reversible, writer-guarded removal snapshot.
+type RemovalAdmission struct {
+	// Project is the owning project.
+	Project workspace.Project
+	// Worktree is the guarded checkout.
+	Worktree workspace.Worktree
+	// NeedsDrain reports whether any idle handles may still need closing.
+	NeedsDrain bool
+}
+
+// TaskCheckout identifies a task's original checkout and durable removal state.
+type TaskCheckout struct {
+	// PhysicalCWD is the original working directory.
+	PhysicalCWD string
+	// Removed is the durable removal marker, independent of path reuse.
+	Removed bool
+}

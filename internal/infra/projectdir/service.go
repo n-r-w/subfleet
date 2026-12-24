@@ -21,6 +21,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 const (
@@ -40,6 +41,7 @@ type Service struct{}
 
 var (
 	_ workbench.Directories           = (*Service)(nil)
+	_ workspace.DirResolver           = (*Service)(nil)
 	_ workflow.ProjectDirResolver     = (*Service)(nil)
 	_ orchestrator.ProjectDirResolver = (*Service)(nil)
 	_ executionuc.ProjectDirResolver  = (*Service)(nil)

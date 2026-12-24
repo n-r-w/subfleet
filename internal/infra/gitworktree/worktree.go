@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // Worktree Git subcommands and porcelain attributes.
@@ -126,46 +127,19 @@ func branchOccupied(entries []workspace.LinkedWorktreeEntry, branch, except stri
 	return false
 }
 
-// AddWorktreeMode selects how a worktree attaches to a branch.
-type AddWorktreeMode uint8
-
-// Worktree add modes distinguish new, tracking, and existing branches.
-const (
-	// AddNewBranch creates a branch without upstream tracking.
-	AddNewBranch AddWorktreeMode = iota
-	// AddRemoteBranch creates a local branch tracking a remote-only branch.
-	AddRemoteBranch
-	// AddLocalBranch checks out an existing local branch.
-	AddLocalBranch
-)
-
-// AddWorktreeParams describes one Git worktree creation.
-type AddWorktreeParams struct {
-	// RepoRoot is the main checkout.
-	RepoRoot string
-	// TargetPath is the new checkout path.
-	TargetPath string
-	// Branch is the short local branch name.
-	Branch string
-	// BaseRef is the resolved starting commit or fully qualified remote-tracking ref.
-	BaseRef string
-	// Mode selects the branch creation or checkout operation.
-	Mode AddWorktreeMode
-}
-
 // AddWorktree attaches the new checkout to a new, tracking, or existing local branch.
-func (*Service) AddWorktree(ctx context.Context, params AddWorktreeParams) error {
+func (*Service) AddWorktree(ctx context.Context, params wsuc.AddWorktreeParams) error {
 	const noTrack, track, newBranch = "--no-track", "--track", "-b"
 	args := []string{worktreeCommand, worktreeAdd}
 	switch params.Mode {
-	case AddNewBranch:
+	case wsuc.AddNewBranch:
 		args = append(args, noTrack, newBranch, params.Branch, endOptions, params.TargetPath, params.BaseRef)
-	case AddRemoteBranch:
+	case wsuc.AddRemoteBranch:
 		if !strings.HasPrefix(params.BaseRef, remoteRefPrefix) {
 			return errors.New("tracking checkout requires a fully qualified remote-tracking ref")
 		}
 		args = append(args, track, newBranch, params.Branch, endOptions, params.TargetPath, params.BaseRef)
-	case AddLocalBranch:
+	case wsuc.AddLocalBranch:
 		if params.Branch == "" || strings.HasPrefix(params.Branch, localRefPrefix) {
 			return errors.New("local checkout requires a short branch name")
 		}

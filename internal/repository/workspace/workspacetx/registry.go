@@ -57,21 +57,32 @@ func UpsertManagedProjectTx(ctx context.Context, tx *sql.Tx, params UpsertProjec
 	return nil
 }
 
+// WorktreeProjection selects the durable checkout fields in ScanWorktree order.
+const WorktreeProjection = `SELECT id, project_key, path, ownership, base_ref, last_known_branch, status,
+ created_branch, created_branch_oid, cleanup_diagnostic, created_at_ms, updated_at_ms, removed_at_ms FROM worktrees`
+
+// Scanner is implemented by SQL rows and row iterators.
+type Scanner interface{ Scan(...any) error }
+
+// ScanWorktree decodes a row of WorktreeProjection.
+func ScanWorktree(row Scanner) (workspace.Worktree, error) {
+	var tree workspace.Worktree
+	err := row.Scan(
+		&tree.ID, &tree.ProjectKey, &tree.Path, &tree.Ownership, &tree.BaseRef, &tree.LastKnownBranch, &tree.Status,
+		&tree.CreatedBranch, &tree.CreatedBranchOID, &tree.CleanupDiagnostic,
+		&tree.CreatedAtMs, &tree.UpdatedAtMs, &tree.RemovedAtMs,
+	)
+	return tree, err
+}
+
 // ValidateReadyWorktreeTx loads a worktree eligible for execution in the given project.
 func ValidateReadyWorktreeTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	projectKey, worktreeID string,
 ) (workspace.Worktree, error) {
-	const query = `SELECT id, project_key, path, ownership, base_ref, last_known_branch, status,
-  created_branch, created_branch_oid, cleanup_diagnostic, created_at_ms, updated_at_ms, removed_at_ms
- FROM worktrees WHERE id = ? AND project_key = ?`
-	var tree workspace.Worktree
-	err := tx.QueryRowContext(ctx, query, worktreeID, projectKey).Scan(
-		&tree.ID, &tree.ProjectKey, &tree.Path, &tree.Ownership, &tree.BaseRef, &tree.LastKnownBranch, &tree.Status,
-		&tree.CreatedBranch, &tree.CreatedBranchOID, &tree.CleanupDiagnostic,
-		&tree.CreatedAtMs, &tree.UpdatedAtMs, &tree.RemovedAtMs,
-	)
+	const query = WorktreeProjection + ` WHERE id = ? AND project_key = ?`
+	tree, err := ScanWorktree(tx.QueryRowContext(ctx, query, worktreeID, projectKey))
 	if errors.Is(err, sql.ErrNoRows) {
 		return workspace.Worktree{}, workspace.ErrWorktreeNotFound
 	}

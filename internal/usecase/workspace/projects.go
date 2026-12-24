@@ -1,0 +1,266 @@
+package workspace
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strings"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
+)
+
+// ProjectSummary carries project metadata and current navigation counts.
+type ProjectSummary struct {
+	// Project is the canonical registration or inspected project.
+	Project workspace.Project
+	// Registered reports whether the project exists in the registry.
+	Registered bool
+	// ActiveChats counts visible non-archived roots.
+	ActiveChats int
+	// ArchivedChats counts archived roots.
+	ArchivedChats int
+	// ReadyWorktrees counts live ready linked checkouts.
+	ReadyWorktrees int
+}
+
+// ListProjects reads project and live checkout counts without running Git status.
+func (s *Service) ListProjects(ctx context.Context) ([]ProjectSummary, error) {
+	projects, err := s.repo.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	worktrees, err := s.ListAllWorktrees(ctx)
+	if err != nil {
+		return nil, err
+	}
+	chats, err := s.repo.ListProjectChats(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	summaries := make([]ProjectSummary, len(projects))
+	index := make(map[string]int, len(projects))
+	for i, p := range projects {
+		summaries[i] = ProjectSummary{
+			Project:        p,
+			Registered:     true,
+			ActiveChats:    0,
+			ArchivedChats:  0,
+			ReadyWorktrees: 0,
+		}
+		index[p.Key] = i
+	}
+	for j := range worktrees {
+		if i, ok := index[worktrees[j].ProjectKey]; ok {
+			summaries[i].ReadyWorktrees++
+		}
+	}
+	for _, chat := range chats {
+		if i, ok := index[chat.ProjectKey]; ok {
+			summaries[i].countChat(chat)
+		}
+	}
+	return summaries, nil
+}
+
+// countChat partitions project counts by archive status.
+func (p *ProjectSummary) countChat(chat ProjectChat) {
+	if chat.Archived {
+		p.ArchivedChats++
+	} else {
+		p.ActiveChats++
+	}
+}
+
+// GetProject reads detail and counts for the selected registered or active project.
+func (s *Service) GetProject(ctx context.Context, key string) (ProjectSummary, error) {
+	p, registered, err := s.resolveProject(ctx, key)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	return s.projectSummary(ctx, p, registered)
+}
+
+// projectSummary gathers counts for one workspace without unnecessary checkout probes.
+func (s *Service) projectSummary(ctx context.Context, p workspace.Project, registered bool) (ProjectSummary, error) {
+	result := ProjectSummary{
+		Project:        p,
+		Registered:     registered,
+		ActiveChats:    0,
+		ArchivedChats:  0,
+		ReadyWorktrees: 0,
+	}
+	trees, err := s.repo.ListProjectWorktrees(ctx, p.Key)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	var paths []string
+	for i := range trees {
+		if trees[i].Status == workspace.WorktreeStatusReady {
+			paths = append(paths, trees[i].Path)
+		}
+	}
+	result.ReadyWorktrees = len(s.dirs.FilterExistingDirectories(ctx, paths))
+	chats, err := s.repo.ListProjectChats(ctx, p.Key)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	for _, chat := range chats {
+		result.countChat(chat)
+	}
+	return result, nil
+}
+
+// InspectPath resolves a folder and reads registry data without ever writing it.
+func (s *Service) InspectPath(ctx context.Context, path string) (ProjectSummary, error) {
+	p, err := s.resolvePath(ctx, path)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	saved, err := s.repo.GetProject(ctx, p.Key)
+	if err == nil {
+		return s.projectSummary(ctx, saved, true)
+	}
+	if !errors.Is(err, workspace.ErrProjectNotFound) {
+		return ProjectSummary{}, err
+	}
+	return s.projectSummary(ctx, p, false)
+}
+
+// AddProject explicitly registers the canonical main checkout or plain directory.
+func (s *Service) AddProject(ctx context.Context, path string) (workspace.Project, error) {
+	p, err := s.resolvePath(ctx, path)
+	if err != nil {
+		return workspace.Project{}, err
+	}
+	p, err = s.repo.UpsertExplicitProject(ctx, p)
+	if err == nil {
+		s.live.NotifyWorkspaceChanged()
+	}
+	return p, err
+}
+
+// UpdateSetupScript registers an active Git project and changes its optional multiline script.
+func (s *Service) UpdateSetupScript(ctx context.Context, key, script string) (workspace.Project, error) {
+	p, _, err := s.resolveProject(ctx, key)
+	if err != nil {
+		return workspace.Project{}, err
+	}
+	if !p.IsGit() {
+		return workspace.Project{}, workspace.ErrNotGitProject
+	}
+	p, err = s.repo.UpdateSetupScript(ctx, p, mo.TupleToOption(script, strings.TrimSpace(script) != ""))
+	if err == nil {
+		s.live.NotifyWorkspaceChanged()
+	}
+	return p, err
+}
+
+// resolveProject reads a saved registration or canonicalizes a currently visible navigation origin.
+func (s *Service) resolveProject(ctx context.Context, key string) (workspace.Project, bool, error) {
+	p, err := s.repo.GetProject(ctx, key)
+	if !errors.Is(err, workspace.ErrProjectNotFound) {
+		return p, err == nil, err
+	}
+	origin, err := s.repo.FindProjectOrigin(ctx, key)
+	if err != nil {
+		return workspace.Project{}, false, err
+	}
+	p, err = s.resolvePath(ctx, origin.PhysicalCWD)
+	if err == nil && p.Key != key {
+		return workspace.Project{}, false, workspace.ErrProjectNotFound
+	}
+	return p, false, err
+}
+
+// resolvePath canonicalizes project identity and rejects bare repositories.
+func (s *Service) resolvePath(ctx context.Context, path string) (workspace.Project, error) {
+	dir, err := s.dirs.ResolveWorkingDirectory(path)
+	if err != nil {
+		return workspace.Project{}, err
+	}
+	gitDir, err := s.dirs.ResolveGitCommonDir(ctx, dir)
+	if err != nil {
+		return workspace.Project{}, err
+	}
+	if gitDir.IsSome() {
+		main, resolveErr := s.git.ResolveMainCheckout(ctx, dir)
+		if resolveErr != nil {
+			return workspace.Project{}, resolveErr
+		}
+		return s.newProject(main.GitCommonDir, main.RootPath, main.Name), nil
+	}
+	return s.newProject("", dir, projectid.Identity("", dir).Name), nil
+}
+
+// newProject assigns a stable identity from canonical paths.
+func (s *Service) newProject(common, root, name string) workspace.Project {
+	now := s.options.Now().UnixMilli()
+	return workspace.Project{
+		Key:          projectid.Key(common, root),
+		Name:         name,
+		RootPath:     root,
+		GitCommonDir: mo.EmptyableToOption(common),
+		Explicit:     false,
+		SetupScript:  mo.None[string](),
+		CreatedAtMs:  now,
+		UpdatedAtMs:  now,
+	}
+}
+
+// BackfillProjects reduces navigation history by canonical key before writing the registry batch.
+func (s *Service) BackfillProjects(ctx context.Context) error {
+	origins, err := s.repo.ListNavigationOriginsForBackfill(ctx)
+	if err != nil {
+		return err
+	}
+	byKey := make(map[string][]NavigationOrigin)
+	for _, origin := range origins {
+		key := projectid.Key(origin.GitCommonDir, origin.PhysicalCWD)
+		byKey[key] = append(byKey[key], origin)
+	}
+	projects := make([]workspace.Project, 0, len(byKey))
+	for key, group := range byKey {
+		p, reduceErr := s.reduceOrigins(ctx, group)
+		if reduceErr != nil {
+			return fmt.Errorf("backfill project %q: %w", key, reduceErr)
+		}
+		projects = append(projects, p)
+	}
+	return s.repo.BackfillProjects(ctx, projects)
+}
+
+// reduceOrigins combines timestamps and managed evidence, then finds a live main checkout if possible.
+func (s *Service) reduceOrigins(ctx context.Context, group []NavigationOrigin) (workspace.Project, error) {
+	first := group[0]
+	identity := projectid.Identity(first.GitCommonDir, first.PhysicalCWD)
+	p := s.newProject(first.GitCommonDir, identity.Path, identity.Name)
+	p.Key = projectid.Key(first.GitCommonDir, first.PhysicalCWD)
+	p.CreatedAtMs = first.InitializedAtMs
+	for _, origin := range group {
+		p.Explicit = p.Explicit || origin.Managed
+		p.CreatedAtMs = min(p.CreatedAtMs, origin.InitializedAtMs)
+	}
+	if !p.IsGit() {
+		return p, nil
+	}
+	for _, origin := range group {
+		dir, err := s.dirs.ResolveWorkingDirectory(origin.PhysicalCWD)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return workspace.Project{}, err
+		}
+		main, err := s.git.ResolveMainCheckout(ctx, dir)
+		if err != nil {
+			return workspace.Project{}, err
+		}
+		p.Name, p.RootPath = main.Name, main.RootPath
+		break
+	}
+	return p, nil
+}

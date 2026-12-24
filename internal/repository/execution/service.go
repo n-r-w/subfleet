@@ -4,6 +4,7 @@ package execution
 import (
 	"github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/repository/workspace"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
@@ -15,9 +16,10 @@ type Service struct {
 	assignments AssignmentWriter
 }
 
-// Service implements execution persistence and transactional lifecycle stop admission.
+// Service implements execution persistence and transactional lifecycle and checkout admissions.
 var (
 	_ lifecycle.StopStore           = (*Service)(nil)
+	_ workspace.CheckoutWorkStore   = (*Service)(nil)
 	_ executionuc.StopRepository    = (*Service)(nil)
 	_ status.DeliveryClaimer        = (*Service)(nil)
 	_ mcp.CallJournal               = (*Service)(nil)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // fixtureGit runs Git with isolated configuration and fixed commit identity.
@@ -77,7 +78,7 @@ func TestCheckouts(t *testing.T) {
 	local, err := s.InspectCheckout(ctx, root, mo.Some(common))
 	require.NoError(t, err)
 	// Assert the linked child resolves to its checkout, and registration to the main checkout.
-	require.Equal(t, MainCheckoutInfo{
+	require.Equal(t, wsuc.MainCheckoutInfo{
 		RootPath:     root,
 		GitCommonDir: common,
 		Name:         filepath.Base(root),

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // remoteFixture creates a local bare remote seeded from source.
@@ -136,26 +137,26 @@ func TestAddWorktreeModes(t *testing.T) {
 	require.Error(t, s.CheckRefFormat(ctx, "bad..branch"))
 	_, emptyErr := s.ResolveCommitOID(ctx, root, "")
 	require.Error(t, emptyErr)
-	require.NoError(t, s.AddWorktree(ctx, AddWorktreeParams{
+	require.NoError(t, s.AddWorktree(ctx, wsuc.AddWorktreeParams{
 		RepoRoot:   root,
 		TargetPath: first,
 		Branch:     "new-branch",
 		BaseRef:    oid,
-		Mode:       AddNewBranch,
+		Mode:       wsuc.AddNewBranch,
 	}))
-	require.NoError(t, s.AddWorktree(ctx, AddWorktreeParams{
+	require.NoError(t, s.AddWorktree(ctx, wsuc.AddWorktreeParams{
 		RepoRoot:   root,
 		TargetPath: second,
 		Branch:     "remote-only",
 		BaseRef:    "refs/remotes/origin/remote-only",
-		Mode:       AddRemoteBranch,
+		Mode:       wsuc.AddRemoteBranch,
 	}))
-	require.NoError(t, s.AddWorktree(ctx, AddWorktreeParams{
+	require.NoError(t, s.AddWorktree(ctx, wsuc.AddWorktreeParams{
 		RepoRoot:   root,
 		TargetPath: third,
 		Branch:     "local-only",
 		BaseRef:    "",
-		Mode:       AddLocalBranch,
+		Mode:       wsuc.AddLocalBranch,
 	}))
 	// Assert the exact new tip, tracking configuration and all three attached HEADs.
 	require.Equal(t, fixtureGit(t, root, "rev-parse", "origin/master"), fixtureGit(t, first, "rev-parse", "HEAD"))
@@ -170,33 +171,33 @@ func TestAddWorktreeModes(t *testing.T) {
 
 	// Act on a revision that is not a local branch and on an unrecognized creation mode.
 	invalid := filepath.Join(paths, "invalid")
-	notLocal := s.AddWorktree(ctx, AddWorktreeParams{
+	notLocal := s.AddWorktree(ctx, wsuc.AddWorktreeParams{
 		RepoRoot:   root,
 		TargetPath: invalid,
 		Branch:     "HEAD",
 		BaseRef:    "",
-		Mode:       AddLocalBranch,
+		Mode:       wsuc.AddLocalBranch,
 	})
-	badMode := s.AddWorktree(ctx, AddWorktreeParams{
+	badMode := s.AddWorktree(ctx, wsuc.AddWorktreeParams{
 		RepoRoot:   root,
 		TargetPath: invalid,
 		Branch:     "local-only",
 		BaseRef:    "",
 		Mode:       255,
 	})
-	fullLocalRef := s.AddWorktree(ctx, AddWorktreeParams{
+	fullLocalRef := s.AddWorktree(ctx, wsuc.AddWorktreeParams{
 		RepoRoot:   root,
 		TargetPath: invalid,
 		Branch:     "refs/heads/local-only",
 		BaseRef:    "",
-		Mode:       AddLocalBranch,
+		Mode:       wsuc.AddLocalBranch,
 	})
-	badTrackingRef := s.AddWorktree(ctx, AddWorktreeParams{
+	badTrackingRef := s.AddWorktree(ctx, wsuc.AddWorktreeParams{
 		RepoRoot:   root,
 		TargetPath: invalid,
 		Branch:     "remote",
 		BaseRef:    "refs/heads/local-only",
-		Mode:       AddRemoteBranch,
+		Mode:       wsuc.AddRemoteBranch,
 	})
 	// Assert none of the requests registers a worktree or creates a detached checkout.
 	require.Error(t, notLocal)
@@ -209,12 +210,12 @@ func TestAddWorktreeModes(t *testing.T) {
 	hook := filepath.Join(root, ".git", "hooks", "post-checkout")
 	require.NoError(t, os.WriteFile(hook, []byte("#!/bin/sh\necho checkout-hook-failed >&2\nexit 1\n"), 0o700))
 	broken := filepath.Join(paths, "failed")
-	err = s.AddWorktree(ctx, AddWorktreeParams{
+	err = s.AddWorktree(ctx, wsuc.AddWorktreeParams{
 		RepoRoot:   root,
 		TargetPath: broken,
 		Branch:     "failed-hook",
 		BaseRef:    oid,
-		Mode:       AddNewBranch,
+		Mode:       wsuc.AddNewBranch,
 	})
 	// Assert the error is preserved and live Git still reports the checkout for later rollback.
 	require.ErrorContains(t, err, "checkout-hook-failed")

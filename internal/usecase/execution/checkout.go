@@ -1,0 +1,133 @@
+package execution
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/branch"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
+)
+
+// ReleaseCheckout closes only the supplied, writer-admitted checkout members without stopping a live turn.
+func (s *Service) ReleaseCheckout(ctx context.Context, drain wsuc.CheckoutDrain) error {
+	if err := s.enterChat(); err != nil {
+		return err
+	}
+	defer s.actors.Done()
+	var failures error
+	for _, id := range drain.TaskIDs {
+		if err := s.releaseCheckoutChat(ctx, id); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("release checkout chat %q: %w", id, err))
+		}
+	}
+	for _, session := range drain.Sessions {
+		if err := s.releaseCheckoutSession(ctx, session); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("release checkout session %q: %w", session.ID, err))
+		}
+	}
+	return failures
+}
+
+// releaseCheckoutChat reconciles an idle managed actor or its durable state, without traversing descendants.
+func (s *Service) releaseCheckoutChat(ctx context.Context, id string) error {
+	m := &s.managed
+	m.mu.Lock()
+	a, failed := m.handles[id], m.closeFailure[id]
+	m.mu.Unlock()
+	if failed != nil {
+		return failed
+	}
+	if a != nil {
+		reply := make(chan error, 1)
+		select {
+		case a.stop <- (stopRequest{
+			forceClose: true,
+			idleReply:  reply,
+		}):
+			if err := <-reply; err != nil {
+				return err
+			}
+		case <-a.done:
+		}
+		<-a.done
+		if err := errors.Join(a.stopErr, a.fault); err != nil {
+			return err
+		}
+	}
+	_, _, err := m.services.Store.ChangeChat(
+		ctx,
+		id,
+		mo.None[chat.Intent](),
+		func(r ManagedRecord) (ManagedChange, error) {
+			if r.State.HasWork() || r.State.Stopping {
+				return ManagedChange{}, workspace.ErrWorktreeBusy
+			}
+			if r.State.Status == chat.Ready {
+				return releaseChat(r), nil
+			}
+			return ManagedChange{}, nil
+		},
+	)
+	if err == nil {
+		s.managedNotify(id)
+	}
+	return err
+}
+
+// checkCheckoutIdle rechecks durable activity in the actor loop before retiring the bound handle.
+func (a *chatActor) checkCheckoutIdle(ctx context.Context) error {
+	if a.busy || !a.record.State.ReadyIdle() {
+		return workspace.ErrWorktreeBusy
+	}
+	if err := a.apply(ctx, observeChat); err != nil {
+		return err
+	}
+	if !a.record.State.ReadyIdle() {
+		return workspace.ErrWorktreeBusy
+	}
+	return nil
+}
+
+// releaseCheckoutSession routes an idle-only release to the exact admitted session.
+func (s *Service) releaseCheckoutSession(ctx context.Context, target wsuc.CheckoutSession) error {
+	views, err := s.views.ReadSessions(ctx, target.Owner, target.LocalID)
+	if err != nil {
+		return err
+	}
+	if len(views) != 1 || views[0].ID != target.ID {
+		return ErrStaleHandle
+	}
+	view := views[0]
+	if view.Status == execution.Starting || view.Status == execution.Running || view.Attempt.Pending() {
+		return workspace.ErrWorktreeBusy
+	}
+	var node branch.Node
+	node.ID, node.Owner, node.Local, node.Attempt = target.ID, target.Owner, target.LocalID, view.Version.AttemptID
+	var result branch.Result
+	if releaseErr := s.stopDelegated(ctx, node, &result, checkoutReleaseCommand); releaseErr != nil {
+		return releaseErr
+	}
+	if result.Retained {
+		return workspace.ErrWorktreeBusy
+	}
+	return s.managed.services.Stops.FinishMember(ctx, node, result)
+}
+
+// dispatchCheckoutRelease refuses to interrupt a delegated actor if its state no longer permits idle release.
+func (a *actor) dispatchCheckoutRelease(ctx context.Context, cmd command) {
+	if a.busy || a.release != nil || a.view.Status == execution.Starting || a.view.Status == execution.Running ||
+		a.view.Attempt.Pending() {
+		cmd.reply <- commandResult{
+			outcome: "",
+			err:     workspace.ErrWorktreeBusy,
+		}
+		return
+	}
+	a.dispatchStop(ctx, cmd)
+}

@@ -1,0 +1,309 @@
+package workspace
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+
+	"github.com/samber/mo"
+	"golang.org/x/sync/errgroup"
+
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+)
+
+// statusWorkers bounds per-project status inspection.
+const statusWorkers = 4
+
+// WorktreeView combines a durable registration with live status and counts.
+type WorktreeView struct {
+	// Worktree is the registry row (or the main checkout path).
+	workspace.Worktree
+	// Checkout contains observed branch and worktree facts.
+	Checkout workspace.CheckoutInfo
+	// GitStatus is set only when full status was requested and available.
+	GitStatus mo.Option[workspace.WorktreeGitStatus]
+	// ChatCount counts active and archived chats associated with the checkout.
+	ChatCount int
+	// RunningCount counts managed chats with active work.
+	RunningCount int
+}
+
+// ProjectWorktrees returns the pinned main checkout and registered linked checkouts.
+type ProjectWorktrees struct {
+	// Main is the project's canonical main checkout.
+	Main WorktreeView
+	// Worktrees lists live and cleanup-failed registry rows.
+	Worktrees []WorktreeView
+}
+
+// ListAllWorktrees returns live ready choices without running any Git status commands.
+func (s *Service) ListAllWorktrees(ctx context.Context) ([]WorktreeView, error) {
+	trees, err := s.repo.ListAllReadyWorktrees(ctx)
+	if err != nil {
+		return nil, err
+	}
+	projects, err := s.repo.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[string]workspace.Project, len(projects))
+	for _, p := range projects {
+		byKey[p.Key] = p
+	}
+	var result []WorktreeView
+	for i := range trees {
+		w := &trees[i]
+		p, ok := byKey[w.ProjectKey]
+		if !ok {
+			continue
+		}
+		view, inspectErr := s.worktreeView(ctx, p, *w, false)
+		if inspectErr != nil {
+			return nil, inspectErr
+		}
+		if !view.Checkout.MissingOnDisk && view.Checkout.IsLinked && view.Checkout.Root == w.Path {
+			result = append(result, view)
+		}
+	}
+	return result, nil
+}
+
+// ListProjectWorktrees reads live checkout facts and optionally computes bounded Git previews.
+func (s *Service) ListProjectWorktrees(ctx context.Context, key string, includeStatus bool) (ProjectWorktrees, error) {
+	p, _, err := s.resolveProject(ctx, key)
+	if err != nil {
+		return ProjectWorktrees{}, err
+	}
+	main, err := s.git.InspectCheckout(ctx, p.RootPath, p.GitCommonDir)
+	if err != nil {
+		return ProjectWorktrees{}, err
+	}
+	result := ProjectWorktrees{
+		Main: WorktreeView{
+			Worktree:     mainCheckout(p),
+			Checkout:     main,
+			GitStatus:    mo.None[workspace.WorktreeGitStatus](),
+			ChatCount:    0,
+			RunningCount: 0,
+		},
+		Worktrees: nil,
+	}
+	trees, err := s.repo.ListProjectWorktrees(ctx, key)
+	if err != nil {
+		return ProjectWorktrees{}, err
+	}
+	result.Worktrees, err = s.linkedViews(ctx, p, trees, includeStatus)
+	if err != nil {
+		return ProjectWorktrees{}, err
+	}
+	if countErr := s.countProjectCheckouts(ctx, p, &result); countErr != nil {
+		return ProjectWorktrees{}, countErr
+	}
+	return result, nil
+}
+
+// mainCheckout supplies the canonical path without inventing a registered checkout identity.
+func mainCheckout(p workspace.Project) workspace.Worktree {
+	return workspace.Worktree{
+		ID:                "",
+		ProjectKey:        p.Key,
+		Path:              p.RootPath,
+		Ownership:         "",
+		BaseRef:           mo.None[string](),
+		LastKnownBranch:   mo.None[string](),
+		Status:            workspace.WorktreeStatusReady,
+		CreatedBranch:     mo.None[string](),
+		CreatedBranchOID:  mo.None[string](),
+		CleanupDiagnostic: mo.None[string](),
+		CreatedAtMs:       p.CreatedAtMs,
+		UpdatedAtMs:       p.UpdatedAtMs,
+		RemovedAtMs:       mo.None[int64](),
+	}
+}
+
+// linkedViews fills views in registry order while limiting expensive status calls.
+func (s *Service) linkedViews(
+	ctx context.Context,
+	p workspace.Project,
+	trees []workspace.Worktree,
+	withStatus bool,
+) ([]WorktreeView, error) {
+	var active []workspace.Worktree
+	for i := range trees {
+		w := &trees[i]
+		if w.Status == workspace.WorktreeStatusReady || w.CleanupDiagnostic.IsSome() {
+			active = append(active, *w)
+		}
+	}
+	output := make([]WorktreeView, len(active))
+	if !withStatus {
+		for i := range active {
+			view, err := s.worktreeView(ctx, p, active[i], false)
+			if err != nil {
+				return nil, err
+			}
+			output[i] = view
+		}
+		return output, nil
+	}
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(statusWorkers)
+	for i := range active {
+		group.Go(func() error {
+			var err error
+			output[i], err = s.worktreeView(ctx, p, active[i], true)
+			return err
+		})
+	}
+	return output, group.Wait()
+}
+
+// worktreeView reads HEAD and optionally the current removal preview.
+func (s *Service) worktreeView(
+	ctx context.Context,
+	p workspace.Project,
+	w workspace.Worktree,
+	withStatus bool,
+) (WorktreeView, error) {
+	checkout, err := s.git.InspectCheckout(ctx, w.Path, p.GitCommonDir)
+	if err != nil {
+		return WorktreeView{}, err
+	}
+	view := WorktreeView{
+		Worktree:     w,
+		Checkout:     checkout,
+		GitStatus:    mo.None[workspace.WorktreeGitStatus](),
+		ChatCount:    0,
+		RunningCount: 0,
+	}
+	if withStatus && checkout.Root == w.Path && checkout.IsLinked && !checkout.MissingOnDisk {
+		status, statusErr := s.git.InspectWorktreeStatus(ctx, StatusParams{
+			RepoRoot:     p.RootPath,
+			WorktreePath: w.Path,
+			BaseRef:      w.BaseRef,
+		})
+		if statusErr != nil {
+			return WorktreeView{}, statusErr
+		}
+		view.GitStatus = mo.Some(status)
+	}
+	return view, nil
+}
+
+// countProjectCheckouts preserves durable bindings, using observed canonical roots only for unbound chats.
+func (s *Service) countProjectCheckouts(ctx context.Context, p workspace.Project, result *ProjectWorktrees) error {
+	chats, err := s.repo.ListProjectChats(ctx, p.Key)
+	if err != nil {
+		return err
+	}
+	byID, byPath := make(map[string]*WorktreeView), make(map[string]*WorktreeView)
+	byPath[p.RootPath] = &result.Main
+	for i := range result.Worktrees {
+		view := &result.Worktrees[i]
+		byID[view.ID] = view
+		if view.Status == workspace.WorktreeStatusReady && !view.Checkout.MissingOnDisk {
+			byPath[view.Path] = view
+		}
+	}
+	checked := make(map[string]string)
+	for _, chat := range chats {
+		var view *WorktreeView
+		if id, ok := chat.WorktreeID.Get(); ok {
+			view = byID[id]
+		} else {
+			root, inspectErr := s.chatCheckout(ctx, p, chat.PhysicalCWD, checked)
+			if inspectErr != nil {
+				return inspectErr
+			}
+			view = byPath[root]
+		}
+		if view == nil {
+			continue
+		}
+		view.ChatCount++
+		if chat.Running {
+			view.RunningCount++
+		}
+	}
+	return nil
+}
+
+// chatCheckout deduplicates checkout observations for legacy and externally registered roots.
+func (s *Service) chatCheckout(
+	ctx context.Context,
+	p workspace.Project,
+	path string,
+	checked map[string]string,
+) (string, error) {
+	if !p.IsGit() {
+		return path, nil
+	}
+	if root, ok := checked[path]; ok {
+		return root, nil
+	}
+	info, err := s.git.InspectCheckout(ctx, path, p.GitCommonDir)
+	if err != nil {
+		return "", err
+	}
+	root := info.Root
+	if info.MissingOnDisk && workspace.IsStrictlyInside(path, p.RootPath) {
+		root = p.RootPath
+	}
+	checked[path] = root
+	return root, nil
+}
+
+// ValidateWorktreeForLaunch verifies project association, ready status, and a live physical working directory.
+func (s *Service) ValidateWorktreeForLaunch(ctx context.Context, key, id, cwd string) (workspace.Worktree, error) {
+	w, err := s.repo.GetWorktree(ctx, id)
+	if err != nil {
+		return workspace.Worktree{}, err
+	}
+	if w.ProjectKey != key {
+		return workspace.Worktree{}, workspace.ErrWorktreeNotFound
+	}
+	if w.Status == workspace.WorktreeStatusRemoved {
+		return workspace.Worktree{}, workspace.ErrWorktreeRemoved
+	}
+	if w.Status != workspace.WorktreeStatusReady {
+		return workspace.Worktree{}, workspace.ErrWorktreeBusy
+	}
+	if cwd == "" {
+		cwd = w.Path
+	}
+	physical, err := s.dirs.ResolveWorkingDirectory(cwd)
+	if errors.Is(err, fs.ErrNotExist) {
+		return workspace.Worktree{}, workspace.ErrWorktreeRemoved
+	}
+	if err != nil {
+		return workspace.Worktree{}, err
+	}
+	if physical != w.Path && !workspace.IsStrictlyInside(physical, w.Path) {
+		return workspace.Worktree{}, workspace.ErrWorktreeNotFound
+	}
+	p, err := s.repo.GetProject(ctx, key)
+	if err != nil {
+		return workspace.Worktree{}, err
+	}
+	checkout, err := s.git.InspectCheckout(ctx, w.Path, p.GitCommonDir)
+	if err != nil {
+		return workspace.Worktree{}, err
+	}
+	if checkout.MissingOnDisk || checkout.Root != w.Path || !checkout.IsLinked {
+		return workspace.Worktree{}, workspace.ErrWorktreeRemoved
+	}
+	return w, nil
+}
+
+// WorktreeRemovedForTask applies durable removal before checking the task's original physical directory.
+func (s *Service) WorktreeRemovedForTask(ctx context.Context, id string) (bool, error) {
+	checkout, err := s.repo.TaskCheckout(ctx, id)
+	if err != nil || checkout.Removed || checkout.PhysicalCWD == "" {
+		return checkout.Removed, err
+	}
+	_, err = s.dirs.ResolveWorkingDirectory(checkout.PhysicalCWD)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	return false, err
+}

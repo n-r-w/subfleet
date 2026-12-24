@@ -12,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // TestWorktreeStatus verifies dirt, ignored files, lock state and distinct merge targets.
@@ -29,7 +30,7 @@ func TestWorktreeStatus(t *testing.T) {
 	put(t, path, ".env", "ignored fixture")
 	s := New(hostfile.New(), 0)
 	ctx := t.Context()
-	params := StatusParams{
+	params := wsuc.StatusParams{
 		RepoRoot:     root,
 		WorktreePath: path,
 		BaseRef:      mo.Some("refs/heads/topic"),
@@ -77,11 +78,14 @@ func TestSubmoduleAndDetachedStatus(t *testing.T) {
 	sub := filepath.Join(root, "sub")
 	s := New(hostfile.New(), 0)
 	ctx := t.Context()
-	params := StatusParams{
+	params := wsuc.StatusParams{
 		RepoRoot:     root,
 		WorktreePath: root,
 		BaseRef:      mo.None[string](),
 	}
+
+	// Act on a tracked submodule, then assert its own Git metadata is not a nested checkout conflict.
+	require.NoError(t, s.FindNestedCheckout(ctx, root))
 
 	// Act with dirty submodule contents, then commit the same contents in the submodule.
 	put(t, sub, "tracked", "edited")
@@ -117,7 +121,7 @@ func TestUnbornStatus(t *testing.T) {
 	s := New(hostfile.New(), 0)
 
 	// Act on the checkout before the first commit.
-	status, err := s.InspectWorktreeStatus(t.Context(), StatusParams{
+	status, err := s.InspectWorktreeStatus(t.Context(), wsuc.StatusParams{
 		RepoRoot:     root,
 		WorktreePath: root,
 		BaseRef:      mo.None[string](),
@@ -147,7 +151,7 @@ func TestUnpushedStatus(t *testing.T) {
 	fixtureGit(t, root, "checkout", "-qb", "topic")
 	fixtureGit(t, root, "commit", "-qm", "ahead", "--allow-empty")
 	s := New(hostfile.New(), 0)
-	params := StatusParams{
+	params := wsuc.StatusParams{
 		RepoRoot:     root,
 		WorktreePath: root,
 		BaseRef:      mo.None[string](),

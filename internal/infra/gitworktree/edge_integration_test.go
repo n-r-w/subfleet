@@ -15,6 +15,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // TestGitCommandIsolation verifies inherited Git variables are ignored and complete stderr is retained.
@@ -41,12 +42,12 @@ exit 1`
 	// Act from the selected checkout despite the conflicting inherited Git variables.
 	main, err := s.ResolveMainCheckout(t.Context(), root)
 	require.NoError(t, err)
-	addErr := s.AddWorktree(t.Context(), AddWorktreeParams{
+	addErr := s.AddWorktree(t.Context(), wsuc.AddWorktreeParams{
 		RepoRoot:   root,
 		TargetPath: filepath.Join(t.TempDir(), "linked"),
 		Branch:     "topic",
 		BaseRef:    fixtureGit(t, root, "rev-parse", "HEAD"),
-		Mode:       AddNewBranch,
+		Mode:       wsuc.AddNewBranch,
 	})
 	// Assert the selected repo wins and the exact middle of a long diagnostic is still present.
 	require.Equal(t, root, main.RootPath)
@@ -55,7 +56,7 @@ exit 1`
 	// Act on a setup script with the same stale Git and Subfleet environment.
 	const script = `test -z "${GIT_DIR+x}${GIT_WORK_TREE+x}${GIT_OPTIONAL_LOCKS+x}" &&
  test "$SUBFLEET_BRANCH" = topic`
-	_, err = s.RunSetupScript(t.Context(), SetupScriptParams{
+	_, err = s.RunSetupScript(t.Context(), wsuc.SetupScriptParams{
 		Script:       script,
 		RootPath:     root,
 		WorktreePath: root,
@@ -148,7 +149,7 @@ func TestSetupFailure(t *testing.T) {
 	// Arrange a setup operation that fails after producing output.
 	dir := t.TempDir()
 	s := New(hostfile.New(), 0)
-	params := SetupScriptParams{
+	params := wsuc.SetupScriptParams{
 		Script:       "printf 'failure detail' >&2; exit 2",
 		RootPath:     dir,
 		WorktreePath: dir,
@@ -195,7 +196,7 @@ func TestStatusRequiresKnownCheckout(t *testing.T) {
 	require.NoError(t, os.Symlink(root, alias))
 	s := New(hostfile.New(), 0)
 	inspect := func(path string) error {
-		_, err := s.InspectWorktreeStatus(t.Context(), StatusParams{
+		_, err := s.InspectWorktreeStatus(t.Context(), wsuc.StatusParams{
 			RepoRoot:     root,
 			WorktreePath: path,
 			BaseRef:      mo.None[string](),
@@ -208,7 +209,7 @@ func TestStatusRequiresKnownCheckout(t *testing.T) {
 	aliased := inspect(alias)
 	missing := inspect(filepath.Join(dir, "missing"))
 	plain := inspect(dir)
-	_, missingInventory := s.InspectWorktreeStatus(t.Context(), StatusParams{
+	_, missingInventory := s.InspectWorktreeStatus(t.Context(), wsuc.StatusParams{
 		RepoRoot:     filepath.Join(dir, "missing-repo"),
 		WorktreePath: root,
 		BaseRef:      mo.None[string](),
@@ -269,7 +270,7 @@ func TestRecordedMergeTarget(t *testing.T) {
 	}
 	for _, tc := range cases {
 		// Act with a distinct ref, a symbolic self-reference, a missing ref, or a raw OID.
-		status, err := s.InspectWorktreeStatus(ctx, StatusParams{
+		status, err := s.InspectWorktreeStatus(ctx, wsuc.StatusParams{
 			RepoRoot:     root,
 			WorktreePath: root,
 			BaseRef:      mo.Some(tc.base),

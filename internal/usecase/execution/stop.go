@@ -217,7 +217,10 @@ func (s *Service) actionDisposition(ctx context.Context, id string, r *branch.Re
 // signalStop waits for the actor to retire its binding and close the handle before returning.
 func signalStop(a *chatActor, forceClose bool) error {
 	select {
-	case a.stop <- (stopRequest{forceClose: forceClose}):
+	case a.stop <- (stopRequest{
+		forceClose: forceClose,
+		idleReply:  nil,
+	}):
 		<-a.done
 	case <-a.done:
 	}

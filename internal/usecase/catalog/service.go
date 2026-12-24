@@ -20,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // publication pairs an immutable configuration snapshot with a unique revision token.
@@ -42,6 +43,7 @@ var (
 	_ executionuc.ManagedCatalog    = (*Service)(nil)
 	_ workbench.Catalog             = (*Service)(nil)
 	_ workflow.Catalog              = (*Service)(nil)
+	_ workspace.CatalogConfig       = (*Service)(nil)
 	_ mcpuc.Catalog                 = (*Service)(nil)
 	_ httpcontroller.CatalogUsecase = (*Service)(nil)
 	_ executionuc.CatalogPolicy     = (*Service)(nil)

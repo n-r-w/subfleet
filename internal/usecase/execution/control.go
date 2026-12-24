@@ -21,10 +21,11 @@ import (
 type commandKind uint8
 
 const (
-	startCommand         commandKind = iota // startCommand submits the first prompt of a new conversation.
-	sendCommand                             // sendCommand submits a follow-up.
-	stopCommand                             // stopCommand releases a conversation.
-	lifecycleStopCommand                    // lifecycleStopCommand releases resources even for faulted idle actors.
+	startCommand           commandKind = iota // startCommand submits the first prompt of a new conversation.
+	sendCommand                               // sendCommand submits a follow-up.
+	stopCommand                               // stopCommand releases a conversation.
+	lifecycleStopCommand                      // lifecycleStopCommand releases resources even for faulted idle actors.
+	checkoutReleaseCommand                    // checkoutReleaseCommand releases an inactive delegated resource only.
 )
 
 // command holds one invocation and a reply that never blocks the actor.
@@ -65,7 +66,7 @@ func (c command) wait(ctx context.Context) (execution.Outcome, error) {
 		switch c.kind {
 		case startCommand:
 			return "", delegation.StartOutcomeUnknown.WithCause(ctx.Err())
-		case stopCommand, lifecycleStopCommand:
+		case stopCommand, lifecycleStopCommand, checkoutReleaseCommand:
 			return "", delegation.StopOutcomeUnknown.WithCause(ctx.Err())
 		case sendCommand:
 			return "", delegation.SendDeliveryUnknown.WithCause(ctx.Err())
@@ -78,6 +79,9 @@ func (c command) wait(ctx context.Context) (execution.Outcome, error) {
 func (c command) isStop() bool {
 	return c.kind == stopCommand || c.kind == lifecycleStopCommand
 }
+
+// isRelease reports whether the command may be resolved without acquiring a new actor.
+func (c command) isRelease() bool { return c.isStop() || c.kind == checkoutReleaseCommand }
 
 // shouldConsumeStopOutcome restricts stop-time delivery to outcomes reported to the parent.
 func shouldConsumeStopOutcome(stoppedBy string, outcome execution.Outcome) bool {
@@ -100,7 +104,7 @@ func (s *Service) consumeStopOutcome(ctx context.Context, current delegation.Vie
 func (s *Service) finishColdStop(ctx context.Context, cmd command, view delegation.View) (execution.Outcome, error) {
 	current := view.Current()
 	outcome, ok := current.Outcome.Get()
-	if !ok {
+	if !ok && cmd.kind != checkoutReleaseCommand {
 		return "", fmt.Errorf("session %q has no owned handle", view.LocalID)
 	}
 	if cmd.kind == stopCommand && shouldConsumeStopOutcome(cmd.stoppedBy, outcome) {
@@ -194,7 +198,7 @@ func (s *Service) enqueue(
 			// The reservation can become readable just before Start installs its actor.
 			return mo.Some[<-chan struct{}](s.registryChanged), mo.None[delegation.View](), nil
 		}
-		if cmd.isStop() && !view.HasRuntime {
+		if cmd.isRelease() && !view.HasRuntime {
 			return mo.None[<-chan struct{}](), mo.Some(view), nil
 		}
 		a = newActor(s, view)
