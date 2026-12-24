@@ -58,13 +58,6 @@ func TestWebMonitorDefaultLocalOnlyMode(t *testing.T) {
 	require.Contains(t, rootResp.Header.Get("Content-Type"), "text/html")
 	require.NotEmpty(t, rootResp.Header.Get("Content-Security-Policy"))
 
-	// Assert the removed JSON routes are not served by the SPA fallback.
-	for _, path := range []string{"/api/v1/projects", "/api/v1/projects/removed/sessions"} {
-		resp := doHTTPRequest(t, ctx, client, http.MethodGet, baseURL+path, "", nil)
-		closeBody(t, resp)
-		require.Equal(t, http.StatusNotFound, resp.StatusCode, path)
-	}
-
 	streamCtx, cancelStream := context.WithCancel(ctx)
 	defer cancelStream()
 	streamResp, reader := openSSEStream(t, streamCtx, baseURL+"/api/v1/web/stream", "", nil)

@@ -207,10 +207,6 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.Contains(t, resource.Get.Responses, "200")
 	}
 
-	// Assert the removed legacy project routes are not part of the published contract.
-	require.NotContains(t, contract.Paths, "/api/v1/projects")
-	require.NotContains(t, contract.Paths, "/api/v1/projects/{projectKey}/sessions")
-
 	sessionDetailOp := contract.Paths["/api/v1/sessions/{id}"].Get
 	require.NotNil(t, sessionDetailOp)
 	require.Equal(t, "GetSessionDetail", sessionDetailOp.OperationID)

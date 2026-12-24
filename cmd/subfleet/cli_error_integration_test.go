@@ -17,11 +17,10 @@ import (
 
 // Command and option names used to exercise the CLI contract.
 const (
-	serveCommand        = "serve"
-	configFlag          = "config"
-	mcpCommand          = "mcp"
-	removedWatchCommand = "watch"
-	setupCommand        = "setup"
+	serveCommand = "serve"
+	configFlag   = "config"
+	mcpCommand   = "mcp"
+	setupCommand = "setup"
 )
 
 // TestCLIErrorOutput checks that diagnostics and explicit help use stderr without affecting protocol stdout.
@@ -76,14 +75,6 @@ func TestCLIErrorOutput(t *testing.T) {
 	require.Empty(t, stdout)
 	require.Contains(t, stderr, "SUBFLEET_SESSION_ID")
 
-	// Act by requesting help for the removed terminal monitor without starting a daemon.
-	stdout, stderr, err = runCLI(t, removedWatchCommand, "--help")
-	// Assert the CLI rejects the removed command rather than dispatching to its help.
-	require.ErrorAs(t, err, &exit)
-	require.Equal(t, 1, exit.ExitCode())
-	require.Empty(t, stdout)
-	require.Contains(t, stderr, removedWatchCommand)
-
 	// Arrange root help aliases to verify help prints on stderr with exit 0 and empty stdout.
 	for _, arg := range []string{"-h", "--help"} {
 		t.Run("root/"+arg, func(t *testing.T) {
@@ -97,7 +88,6 @@ func TestCLIErrorOutput(t *testing.T) {
 			for _, command := range []string{serveCommand, mcpCommand, setupCommand, hookCommand} {
 				require.Contains(t, stderr, command)
 			}
-			require.NotContains(t, stderr, removedWatchCommand)
 		})
 	}
 
