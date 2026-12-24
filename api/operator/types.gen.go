@@ -1939,7 +1939,6 @@ type WebSessionActivity struct {
 type WebSessionDetail struct {
 	Agent       string    `json:"agent"`
 	Backend     string    `json:"backend"`
-	ContextOnly *bool     `json:"context_only,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	Cwd         string    `json:"cwd"`
 	Description string    `json:"description"`
@@ -1990,7 +1989,6 @@ type WebSessionStatus string
 // WebSessionSummary Session summary row displayed in the selected project's session list.
 type WebSessionSummary struct {
 	Agent       string    `json:"agent"`
-	ContextOnly *bool     `json:"context_only,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	Cwd         string    `json:"cwd"`
 	Description string    `json:"description"`

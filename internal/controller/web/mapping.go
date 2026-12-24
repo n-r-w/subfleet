@@ -39,7 +39,6 @@ func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
 		LastTurnAt:         s.LastTurnAt.ToPointer(),
 		LastActivityAt:     s.LastActivityAt.ToPointer(),
 		LatestActivityAt:   s.LatestActivityAt,
-		ContextOnly:        nil,
 	}
 }
 
@@ -70,7 +69,6 @@ func mapWebSessionDetail(d *SessionDetail) webapi.WebSessionDetail {
 		LastTurnAt:         s.LastTurnAt.ToPointer(),
 		LastActivityAt:     s.LastActivityAt.ToPointer(),
 		LatestActivityAt:   s.LatestActivityAt,
-		ContextOnly:        nil,
 		Backend:            d.Backend,
 		Driver:             d.Driver,
 		Model:              d.Model.ToPointer(),

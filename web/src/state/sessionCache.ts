@@ -63,7 +63,6 @@ export function overlaySession(
     last_turn_at: summary.last_turn_at,
     last_activity_at: summary.last_activity_at,
     latest_activity_at: summary.latest_activity_at,
-    context_only: summary.context_only,
     has_write_fault: summary.has_write_fault,
     write_fault: summary.write_fault,
     failure: summary.failure,

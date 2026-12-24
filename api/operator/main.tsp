@@ -1546,7 +1546,6 @@ model WebSessionSummary {
   last_turn_at?: utcDateTime;
   last_activity_at?: utcDateTime;
   latest_activity_at: utcDateTime;
-  context_only?: boolean;
 }
 
 /** Full metadata for a selected session, including live storage fault overlay. */

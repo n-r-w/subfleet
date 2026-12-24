@@ -1648,7 +1648,6 @@ export interface components {
             last_activity_at?: string;
             /** Format: date-time */
             latest_activity_at: string;
-            context_only?: boolean;
             backend: string;
             driver: string;
             model?: string;
@@ -1704,7 +1703,6 @@ export interface components {
             last_activity_at?: string;
             /** Format: date-time */
             latest_activity_at: string;
-            context_only?: boolean;
         };
         WebSettings: {
             /** Format: int64 */

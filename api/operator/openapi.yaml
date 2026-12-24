@@ -4246,8 +4246,6 @@ components:
         latest_activity_at:
           type: string
           format: date-time
-        context_only:
-          type: boolean
         backend:
           type: string
         driver:
@@ -4368,8 +4366,6 @@ components:
         latest_activity_at:
           type: string
           format: date-time
-        context_only:
-          type: boolean
       description: Session summary row displayed in the selected project's session list.
     WebSettings:
       type: object
