@@ -32,6 +32,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+	"github.com/n-r-w/subfleet/internal/infra/operationoutput"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	lifecyclerepo "github.com/n-r-w/subfleet/internal/repository/lifecycle"
@@ -188,10 +189,11 @@ func New(
 	git := gitworktree.New(hostFiles, 0)
 	workspaceStore := workspacerepo.New(db, executionStore)
 	workspaces := workspaceuc.New(
-		workspaceOptions(storageRoot, cfg.StateDir),
+		workspaceOptions(storageRoot),
 		workspaceStore,
 		git,
 		dirs,
+		operationoutput.New(workspaceOutputDir(cfg.StateDir)),
 		agents,
 		executor,
 		observations,

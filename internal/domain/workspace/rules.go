@@ -3,9 +3,16 @@ package workspace
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode"
 )
+
+// operationIDPattern limits client keys to single portable filename components.
+var operationIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// ValidOperationID checks the syntax used for provision identity and temporary artifact naming.
+func ValidOperationID(id string) bool { return operationIDPattern.MatchString(id) }
 
 // ValidateBranchPrefix checks a prefix for a generated Git branch name.
 func ValidateBranchPrefix(prefix string) error {

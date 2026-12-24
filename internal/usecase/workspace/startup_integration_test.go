@@ -26,17 +26,16 @@ func TestStartupSweepProtectsNestedCheckout(t *testing.T) {
 	storage, output := canonicalTemp(t), canonicalTemp(t)
 	s, repo, _ := newWorkspaceWithOptions(t, ws.Options{
 		StorageRoot:          storage,
-		TempOpsDir:           output,
 		AgentScratchPatterns: nil,
 		Now:                  nil,
 		OperationTTL:         0,
-	})
+	}, output)
 	root, other := fixtureRepository(t), fixtureRepository(t)
 	p, err := s.AddProject(ctx, root)
 	require.NoError(t, err)
 	w := workspace.Worktree{
 		ID:                "wt_interrupted",
-		ProjectKey:        p.Key,
+		ProjectKey:        p.Project.Key,
 		Path:              filepath.Join(storage, "interrupted"),
 		Ownership:         workspace.OwnershipManaged,
 		BaseRef:           mo.Some("refs/heads/main"),
@@ -49,7 +48,7 @@ func TestStartupSweepProtectsNestedCheckout(t *testing.T) {
 		UpdatedAtMs:       1,
 		RemovedAtMs:       mo.None[int64](),
 	}
-	require.NoError(t, repo.InsertCreatingWorktree(ctx, p, w))
+	require.NoError(t, repo.InsertCreatingWorktree(ctx, p.Project, w))
 	require.NoError(t, repo.UpdateCreatingBranchIntent(ctx, w.ID, "interrupted", runGit(t, root, "rev-parse", "HEAD")))
 	runGit(t, root, "worktree", "add", "-qb", "interrupted", w.Path)
 	nested := filepath.Join(w.Path, "nested")
@@ -94,17 +93,16 @@ func TestProvisionFetchFailureOutputExpires(t *testing.T) {
 	storage, output := canonicalTemp(t), canonicalTemp(t)
 	s, repo, signals := newWorkspaceWithOptions(t, ws.Options{
 		StorageRoot:          storage,
-		TempOpsDir:           output,
 		AgentScratchPatterns: nil,
 		Now:                  func() time.Time { return time.Unix(0, clock.Load()) },
 		OperationTTL:         ttl,
-	})
+	}, output)
 	root, remote := fixtureRepository(t), filepath.Join(canonicalTemp(t), "remote.git")
 	runGit(t, root, "clone", "--bare", root, remote)
 	runGit(t, root, "remote", "add", "origin", remote)
-	refs, err := s.FetchGitRefsByPath(ctx, root, mo.None[string]())
+	refs, err := s.FetchPathRefs(ctx, root, mo.None[string]())
 	require.NoError(t, err)
-	require.Len(t, refs.Refs.Remote, 1)
+	require.Len(t, refs.Remote, 1)
 	inspection, err := s.InspectPath(ctx, root)
 	require.NoError(t, err)
 	require.False(t, inspection.Registered)
@@ -141,6 +139,8 @@ func TestProvisionFetchFailureOutputExpires(t *testing.T) {
 	full, err := io.ReadAll(file)
 	require.NoError(t, err)
 	require.NoError(t, file.Close())
+	require.EqualValues(t, len(full), failed.OutputBytes)
+	require.Equal(t, string(full[:4096]), failed.OutputPreview)
 	text := string(full)
 	first, last := strings.Index(text, head), strings.LastIndex(text, tail)
 	require.GreaterOrEqual(t, first, 0, "missing first stderr marker")
@@ -167,27 +167,26 @@ func TestProvisionRejectsEscapingProjectParent(t *testing.T) {
 	t.Parallel()
 	// Arrange a repository and a managed parent directory that resolves outside the storage root.
 	ctx := t.Context()
-	storage, outside := canonicalTemp(t), canonicalTemp(t)
+	storage, outside, output := canonicalTemp(t), canonicalTemp(t), canonicalTemp(t)
 	s, repo, _ := newWorkspaceWithOptions(t, ws.Options{
 		StorageRoot:          storage,
-		TempOpsDir:           canonicalTemp(t),
 		AgentScratchPatterns: nil,
 		Now:                  nil,
 		OperationTTL:         0,
-	})
+	}, output)
 	root := filepath.Join(canonicalTemp(t), "repo")
 	require.NoError(t, os.Mkdir(root, 0o700))
 	runGit(t, root, "init", "-qb", "main")
 	runGit(t, root, "commit", "-qm", "initial", "--allow-empty")
 	p, err := s.AddProject(ctx, root)
 	require.NoError(t, err)
-	parent := filepath.Join(storage, "repo-"+strings.TrimPrefix(p.Key, "p_"))
+	parent := filepath.Join(storage, "repo-"+strings.TrimPrefix(p.Project.Key, "p_"))
 	require.NoError(t, os.Symlink(outside, parent))
 
 	// Act and assert neither the database nor the foreign target is changed.
 	_, err = s.StartProvision(ctx, ws.ProvisionRequest{
 		OperationID:       "escape",
-		ProjectKey:        p.Key,
+		ProjectKey:        p.Project.Key,
 		ProjectPath:       "",
 		BaseRef:           "refs/heads/main",
 		BranchName:        "topic",

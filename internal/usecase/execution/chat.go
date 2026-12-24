@@ -86,7 +86,6 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 		WorktreeID:    in.WorktreeID,
 		Settings:      settings,
 		Run:           run,
-		GitError:      in.GitError,
 	}, proof.Verifier)
 	if err != nil || replayed {
 		proof.Retire()

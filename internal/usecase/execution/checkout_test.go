@@ -45,7 +45,7 @@ func TestOpenRemovedCheckout(t *testing.T) {
 	record.CWD, record.WorktreePath = "/reused", "/reused"
 	record.WorktreeID, record.GitCommonDir = mo.Some("wt"), mo.Some("/root/.git")
 	dirs.EXPECT().ResolveWorkingDirectory(record.CWD).Return(record.CWD, nil)
-	inspector.EXPECT().InspectCheckout(ctx, record.CWD, record.GitCommonDir).Return(workspace.CheckoutInfo{}, nil)
+	inspector.EXPECT().InspectCheckout(ctx, record.CWD).Return(workspace.CheckoutInfo{}, nil)
 
 	// Act and assert the unchanged path is not sufficient to reopen a bound task.
 	handle, err = actor.open(ctx, record)
@@ -134,8 +134,7 @@ func TestDelegatedCheckoutRejectionDoesNotFault(t *testing.T) {
 			Stopped:      false,
 			NonResumable: false,
 		})
-		var view delegation.View
-		view.State = state
+		view := checkoutDelegatedView(state, "")
 		a, repo, _ := newFaultActor(t, view)
 		a.handle = NewMockAgentHandle(gomock.NewController(t))
 		repo.EXPECT().AdmitAttempt(t.Context(), state.Admit(), int64(2), mo.None[string]()).Return(rejection)
@@ -168,8 +167,7 @@ func TestDelegatedSendAfterCheckoutLoss(t *testing.T) {
 		Stopped:      false,
 		NonResumable: false,
 	})
-	var view delegation.View
-	view.State = state
+	view := checkoutDelegatedView(state, "")
 	a, _, _ := newFaultActor(t, view)
 	dirs := NewMockProjectDirResolver(gomock.NewController(t))
 	a.manager.dirs = dirs
@@ -205,8 +203,7 @@ func TestDelegatedFollowUpGitIdentity(t *testing.T) {
 			t.Parallel()
 			// Arrange a follow-up at the original physical directory but with live Git facts.
 			state := execution.Reserve("session").BeginTurn().Settle(execution.Settlement{})
-			var view delegation.View
-			view.State = state
+			view := checkoutDelegatedView(state, "")
 			a, repo, _ := newFaultActor(t, view)
 			dirs := NewMockProjectDirResolver(gomock.NewController(t))
 			a.manager.dirs = dirs
@@ -244,8 +241,7 @@ func TestDelegatedSteerAfterCheckoutLoss(t *testing.T) {
 	t.Parallel()
 	// Arrange a running, acknowledged turn whose working directory has been removed.
 	ctx := t.Context()
-	var view delegation.View
-	view.State = execution.Reserve("session").BeginTurn()
+	view := checkoutDelegatedView(execution.Reserve("session").BeginTurn(), "")
 	a, repo, _ := newFaultActor(t, view)
 	dirs := NewMockProjectDirResolver(gomock.NewController(t))
 	a.manager.dirs = dirs
@@ -484,8 +480,19 @@ func TestReleaseCheckoutClearsColdRetention(t *testing.T) {
 	svc := New(nil, views, nil, nil, nil, nil, nil)
 	svc.managed.services.Stops = stops
 	const owner, local, id = "target-owner", "local-id", "global-id"
-	var view delegation.View
-	view.ID, view.LocalID, view.Status, view.Outcome = id, local, execution.Suspended, mo.Some(execution.Stopped)
+	view := checkoutDelegatedView(execution.State{
+		ID:            id,
+		Status:        execution.Suspended,
+		Outcome:       mo.Some(execution.Stopped),
+		StoppedBy:     mo.None[string](),
+		CandidateStop: mo.None[string](),
+		Version:       execution.Version{},
+		Attempt:       "",
+		LastSeq:       0,
+		HasRuntime:    false,
+		Response:      mo.None[string](),
+		Failure:       mo.None[execution.FailureError](),
+	}, local)
 	views.EXPECT().ReadSessions(ctx, owner, local).Return([]delegation.View{view}, nil).Times(3)
 	stops.EXPECT().FinishMember(ctx, gomock.Cond(func(n branch.Node) bool { return n.ID == id }),
 		gomock.Cond(func(r branch.Result) bool { return !r.Retained })).Return(nil)
@@ -495,4 +502,17 @@ func TestReleaseCheckoutClearsColdRetention(t *testing.T) {
 		TaskIDs:  nil,
 		Sessions: []ws.CheckoutSession{{ID: id, Owner: owner, LocalID: local}},
 	}))
+}
+
+// checkoutDelegatedView supplies the session state and address used by checkout scenarios.
+func checkoutDelegatedView(state execution.State, local string) delegation.View {
+	return delegation.View{
+		State:              state,
+		ResultAttempt:      mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		LocalID:            local,
+		Agent:              "",
+		Description:        "",
+	}
 }

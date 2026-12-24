@@ -94,7 +94,7 @@ func (s *Reviewer) reviewWorkspace(
 			Err:          err,
 		}
 		if err == nil {
-			if info, inspectErr := s.checkout.InspectCheckout(ctx, root, mo.None[string]()); inspectErr == nil {
+			if info, inspectErr := s.checkout.InspectCheckout(ctx, root); inspectErr == nil {
 				w.Branch = info.Branch
 			}
 		}

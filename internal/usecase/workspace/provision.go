@@ -4,8 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
+	"io"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,26 +18,12 @@ import (
 )
 
 const (
-	// operationDirectoryMode protects provision output and managed checkout parents.
-	operationDirectoryMode = 0o700
-	// operationOutputMode limits access to potentially private script output.
-	operationOutputMode = 0o600
-	// operationLogSuffix distinguishes provision output files in the temp directory.
-	operationLogSuffix = ".log"
-	// outputPreviewBytes bounds operation snapshot output.
-	outputPreviewBytes = 4096
 	// maxSlugBytes bounds generated directory name components.
 	maxSlugBytes = 64
 )
 
-// safeOperationID admits simple client keys without permitting path traversal.
-var safeOperationID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-
 // slugBoundary matches characters inappropriate in generated directory names.
 var slugBoundary = regexp.MustCompile(`[^a-z0-9]+`)
-
-// ErrOperationConflict indicates mismatched reuse of a client operation ID.
-var ErrOperationConflict = workspace.ErrOperationConflict
 
 // ProvisionRequest is the Workbench contract for this workspace operation.
 type ProvisionRequest = web.ProvisionRequest
@@ -57,25 +42,41 @@ type provisionPlan struct {
 
 // StartProvision admits an idempotent operation and schedules its background worker.
 func (s *Service) StartProvision(ctx context.Context, request ProvisionRequest) (ProvisionOperation, error) {
-	if !safeOperationID.MatchString(request.OperationID) {
+	if !workspace.ValidOperationID(request.OperationID) {
 		return ProvisionOperation{}, fmt.Errorf("%w: invalid operation identifier", workspace.ErrInvalidRequest)
 	}
-	s.mu.Lock()
-	if s.closing {
-		s.mu.Unlock()
-		return ProvisionOperation{}, workspace.ErrDaemonShuttingDown
-	}
-	if op := s.operations[request.OperationID]; op != nil {
-		if s.expired(op) {
-			s.evictLocked(op)
-		} else {
+	for {
+		s.mu.Lock()
+		if s.closing {
+			s.mu.Unlock()
+			return ProvisionOperation{}, workspace.ErrDaemonShuttingDown
+		}
+		op := s.operations[request.OperationID]
+		if op == nil {
+			return s.admitProvisionLocked(ctx, request)
+		}
+		if !s.expired(op) {
 			s.mu.Unlock()
 			if op.request != request {
-				return ProvisionOperation{}, ErrOperationConflict
+				return ProvisionOperation{}, workspace.ErrOperationConflict
 			}
 			return s.waitAdmission(ctx, op)
 		}
+		done, owner := s.claimEvictionLocked(op)
+		s.mu.Unlock()
+		if owner {
+			s.evictOperation(op)
+		}
+		select {
+		case <-ctx.Done():
+			return ProvisionOperation{}, ctx.Err()
+		case <-done:
+		}
 	}
+}
+
+// admitProvisionLocked claims the ID before releasing the mutex and validating the request.
+func (s *Service) admitProvisionLocked(ctx context.Context, request ProvisionRequest) (ProvisionOperation, error) {
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	op := &provision{
 		request: request,
@@ -91,6 +92,7 @@ func (s *Service) StartProvision(ctx context.Context, request ProvisionRequest) 
 		admitted: make(chan struct{}),
 		admitErr: nil,
 		ended:    time.Time{},
+		eviction: nil,
 	}
 	s.operations[request.OperationID] = op
 	s.wg.Add(1)
@@ -227,7 +229,7 @@ func (s *Service) provisionProject(ctx context.Context, r ProvisionRequest) (wor
 func (s *Service) chooseBranch(
 	ctx context.Context,
 	r ProvisionRequest,
-	refs ProjectGitRefs,
+	refs projectGitRefs,
 	ref workspace.GitRef,
 	id string,
 ) (string, AddWorktreeMode, error) {
@@ -253,13 +255,13 @@ func (s *Service) chooseBranch(
 }
 
 // directBranch resolves the approved direct checkout mode and checks occupancy first.
-func directBranch(refs ProjectGitRefs, ref workspace.GitRef) (string, AddWorktreeMode, error) {
-	branch, err := shortBranch(ref)
-	if err != nil {
-		return "", AddLocalBranch, err
+func directBranch(refs projectGitRefs, ref workspace.GitRef) (string, AddWorktreeMode, error) {
+	branch := ref.LocalBranch
+	if branch == "" {
+		return "", AddLocalBranch, fmt.Errorf("%w: no local counterpart for %q", workspace.ErrInvalidRequest, ref.Ref)
 	}
 	if occupied, ok := refs.Occupancy[branch]; ok {
-		return "", AddLocalBranch, &BranchOccupiedError{Occupancy: occupied}
+		return "", AddLocalBranch, &workspace.BranchOccupiedError{Occupancy: occupied}
 	}
 	if refs.Refs.DefaultBranch.OrEmpty() == branch {
 		return "", AddLocalBranch, workspace.ErrWorktreeBranchProtected
@@ -281,7 +283,7 @@ func hasLocalBranch(local []workspace.GitRef, branch string) bool {
 // newWorktreePath builds a unique absent path inside the canonical managed storage root.
 func (s *Service) newWorktreePath(p workspace.Project, branch, id string) (string, error) {
 	parent := filepath.Join(s.options.StorageRoot, slug(p.Name)+"-"+strings.TrimPrefix(p.Key, "p_"))
-	if err := os.MkdirAll(parent, operationDirectoryMode); err != nil {
+	if err := s.dirs.EnsurePrivateDirectory(parent); err != nil {
 		return "", err
 	}
 	physical, err := s.dirs.ResolveWorkingDirectory(parent)
@@ -296,11 +298,12 @@ func (s *Service) newWorktreePath(p workspace.Project, branch, id string) (strin
 		return "", workspace.ErrWorktreeOutsideStorageRoot
 	}
 	path := filepath.Join(physical, slug(branch)+"-"+id)
-	if _, statErr := os.Lstat(path); !errors.Is(statErr, fs.ErrNotExist) {
-		if statErr == nil {
-			return "", workspace.ErrWorktreeBusy
-		}
+	exists, statErr := s.dirs.PathExistsNoFollow(path)
+	if statErr != nil {
 		return "", statErr
+	}
+	if exists {
+		return "", workspace.ErrWorktreeBusy
 	}
 	return path, nil
 }
@@ -336,7 +339,7 @@ func (s *Service) executeProvision(
 	ctx context.Context,
 	op *provision,
 	plan *provisionPlan,
-) (mo.Option[workspace.Worktree], SetupScriptResult, error) {
+) (mo.Option[workspace.Worktree], OperationOutput, error) {
 	output, err := s.fetchForProvision(ctx, op, plan)
 	if err != nil {
 		return mo.None[workspace.Worktree](), output, err
@@ -369,13 +372,15 @@ func (s *Service) executeProvision(
 	if script, ok := plan.Project.SetupScript.Get(); ok && op.request.RunSetupScript.OrElse(true) {
 		s.setPhase(op, workspace.ProvisionPhaseSetup)
 		var scriptErr error
-		output, scriptErr = s.git.RunSetupScript(ctx, SetupScriptParams{
-			Script:       script,
-			RootPath:     plan.Project.RootPath,
-			WorktreePath: plan.Worktree.Path,
-			Branch:       plan.Add.Branch,
-			ProjectName:  plan.Project.Name,
-			OutputPath:   s.operationPath(op.request.OperationID),
+		output, scriptErr = s.captureOperationOutput(op.request.OperationID, func(writer io.Writer) error {
+			return s.git.RunSetupScript(ctx, SetupScriptParams{
+				Script:       script,
+				RootPath:     plan.Project.RootPath,
+				WorktreePath: plan.Worktree.Path,
+				Branch:       plan.Add.Branch,
+				ProjectName:  plan.Project.Name,
+				Output:       writer,
+			})
 		})
 		if scriptErr != nil {
 			return mo.None[workspace.Worktree](), output, scriptErr
@@ -396,22 +401,25 @@ func (s *Service) fetchForProvision(
 	ctx context.Context,
 	op *provision,
 	plan *provisionPlan,
-) (SetupScriptResult, error) {
+) (OperationOutput, error) {
 	if err := s.verifyProjectMain(ctx, plan.Project); err != nil {
-		return SetupScriptResult{}, err
+		return OperationOutput{}, err
 	}
 	remote, requested := plan.Remote.Get()
 	if !requested {
-		return SetupScriptResult{}, nil
+		return OperationOutput{}, nil
 	}
 	fetchErr := s.fetchRemote(ctx, plan.Project.RootPath, remote)
 	if fetchErr == nil {
-		return SetupScriptResult{}, s.verifyProjectMain(ctx, plan.Project)
+		return OperationOutput{}, s.verifyProjectMain(ctx, plan.Project)
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return SetupScriptResult{}, ctxErr
+		return OperationOutput{}, ctxErr
 	}
-	output, writeErr := s.saveOperationOutput(op.request.OperationID, fetchErr.Error())
+	output, writeErr := s.captureOperationOutput(op.request.OperationID, func(writer io.Writer) error {
+		_, err := io.WriteString(writer, fetchErr.Error())
+		return err
+	})
 	if writeErr != nil {
 		return output, errors.Join(fetchErr, writeErr)
 	}

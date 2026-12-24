@@ -20,8 +20,6 @@ const defaultOperationTTL = 15 * time.Minute
 type Options struct {
 	// StorageRoot is the already canonical managed-worktree storage directory.
 	StorageRoot string
-	// TempOpsDir holds private, short-lived operation output files.
-	TempOpsDir string
 	// AgentScratchPatterns excludes known temporary agent checkout locations from import.
 	AgentScratchPatterns []string
 	// Now optionally supplies provision timestamps.
@@ -35,6 +33,7 @@ type Service struct {
 	repo      Repository
 	git       GitAdapter
 	dirs      DirResolver
+	outputs   OperationOutputs
 	config    CatalogConfig
 	execution ExecutionReleaser
 	live      LiveNotifier
@@ -68,6 +67,7 @@ func New(
 	repo Repository,
 	git GitAdapter,
 	dirs DirResolver,
+	outputs OperationOutputs,
 	config CatalogConfig,
 	execution ExecutionReleaser,
 	live LiveNotifier,
@@ -83,6 +83,7 @@ func New(
 		repo:       repo,
 		git:        git,
 		dirs:       dirs,
+		outputs:    outputs,
 		config:     config,
 		execution:  execution,
 		live:       live,

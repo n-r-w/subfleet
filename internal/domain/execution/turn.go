@@ -26,6 +26,11 @@ func (a Attempt) Pending() bool {
 	return a == Preparing || a == Dispatching || a == Queued
 }
 
+// HasActiveWork reports whether a delegated session is starting, running, or admitting input.
+func (a Attempt) HasActiveWork(status Status) bool {
+	return status == Starting || status == Running || a.Pending()
+}
+
 // Admit advances candidate identity without transferring ownership of the accepted result.
 func (s State) Admit() State {
 	s.CandidateStop = mo.None[string]()

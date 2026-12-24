@@ -116,7 +116,7 @@ func TestReadModelsPropagateObservationFailures(t *testing.T) {
 			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
 			m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{w}, nil)
 			m.git.EXPECT().
-				InspectCheckout(ctx, w.Path, p.GitCommonDir).
+				InspectCheckout(ctx, w.Path).
 				Return(checkoutFixture(p, w.Path, true, false), nil)
 			m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, cause)
 		}, read: func(s *Service) error { _, err := s.GetProject(ctx, p.Key); return err }},

@@ -58,7 +58,7 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 			http.MethodPost, prefix + "projects", `{"path":"/x"}`,
 			[]failure{badRequest, conflict, unprocessable, forbidden, internal},
 			func(m *MockProjectUsecase, err error) {
-				m.EXPECT().AddProject(gomock.Any(), "/x").Return(workspace.Project{}, err)
+				m.EXPECT().AddProject(gomock.Any(), "/x").Return(ProjectSummary{}, err)
 			},
 		},
 		{
@@ -72,7 +72,7 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 			http.MethodPut, prefix + "projects/p/setup-script", `{"setup_script":""}`,
 			[]failure{notFound, conflict, unprocessable, internal},
 			func(m *MockProjectUsecase, err error) {
-				m.EXPECT().UpdateSetupScript(gomock.Any(), "p", "").Return(workspace.Project{}, err)
+				m.EXPECT().UpdateSetupScript(gomock.Any(), "p", "").Return(ProjectSummary{}, err)
 			},
 		},
 		{
@@ -149,7 +149,7 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 			http.MethodPost, prefix + "projects/p/worktrees/import", `{"path":"/x"}`,
 			[]failure{badRequest, notFound, conflict, unprocessable, forbidden, internal},
 			func(m *MockProjectUsecase, err error) {
-				m.EXPECT().ImportExternalWorktree(gomock.Any(), "p", "/x").Return(workspace.Worktree{}, err)
+				m.EXPECT().ImportExternalWorktree(gomock.Any(), "p", "/x").Return(WorktreeView{}, err)
 			},
 		},
 		{

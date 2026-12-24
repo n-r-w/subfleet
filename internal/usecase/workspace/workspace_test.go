@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
@@ -36,13 +37,12 @@ func mockWorkspace(t *testing.T) workspaceMocks {
 	live, cfg, execution := NewMockLiveNotifier(ctrl), NewMockCatalogConfig(ctrl), NewMockExecutionReleaser(ctrl)
 	options := Options{
 		StorageRoot:          "/storage",
-		TempOpsDir:           "/ops",
 		AgentScratchPatterns: []string{"/agent-scratch/"},
 		Now:                  func() time.Time { return time.UnixMilli(90) },
 		OperationTTL:         0,
 	}
 	return workspaceMocks{
-		svc:       New(options, repo, git, dirs, cfg, execution, live),
+		svc:       New(options, repo, git, dirs, NewMockOperationOutputs(ctrl), cfg, execution, live),
 		repo:      repo,
 		git:       git,
 		dirs:      dirs,
@@ -81,8 +81,8 @@ func TestInspectAndAddProject(t *testing.T) {
 		Name:         p.Name,
 	}, nil).Times(2)
 	m.repo.EXPECT().GetProject(ctx, p.Key).Return(workspace.Project{}, workspace.ErrProjectNotFound)
-	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return(nil, nil)
-	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
+	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return(nil, nil).Times(2)
+	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil).Times(2)
 
 	// Act on read-only inspection; no write or notification is expected.
 	inspection, err := m.svc.InspectPath(ctx, "/linked/sub")
@@ -99,7 +99,7 @@ func TestInspectAndAddProject(t *testing.T) {
 	// Act and assert explicit registration uses the same canonical project identity.
 	got, err := m.svc.AddProject(ctx, "/linked/sub")
 	require.NoError(t, err)
-	require.Equal(t, saved, got)
+	require.Equal(t, saved, got.Project)
 }
 
 // TestBackfillReducesProjects combines archived or managed evidence by Git common directory before writing.
@@ -169,19 +169,18 @@ func TestRefFetchPreservesCachedChoices(t *testing.T) {
 	m.git.EXPECT().ListRefs(ctx, p.RootPath).Return(refs, nil)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return(nil, nil)
 	m.git.EXPECT().
-		InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+		InspectCheckout(ctx, p.RootPath).
 		Return(checkoutFixture(p, p.RootPath, false, false), nil)
 	m.git.EXPECT().FetchRemote(gomock.Any(), p.RootPath, "origin").Return(cause)
 
 	// Act by refreshing the default remote.
-	cached, err := m.svc.FetchProjectGitRefs(ctx, p.Key, mo.None[string]())
+	_, err := m.svc.FetchProjectRefs(ctx, p.Key, mo.None[string]())
 	// Assert the advertised occupancy remains selectable for recovery and the cause is untruncated.
-	var fetchErr *GitFetchError
+	var fetchErr *web.GitFetchError
 	require.ErrorAs(t, err, &fetchErr)
 	require.ErrorIs(t, err, cause)
 	require.Equal(t, cause.Error(), fetchErr.Error())
-	require.True(t, cached.Occupancy["topic"].Prunable)
-	require.Equal(t, cached, fetchErr.CachedRefs)
+	require.True(t, fetchErr.Cached.Occupancy["topic"].Prunable)
 }
 
 // TestFetchCoalescesSameRemote executes only one fetch for simultaneous requests to one remote.

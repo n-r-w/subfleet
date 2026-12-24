@@ -60,7 +60,7 @@ func (s *Service) UpsertExplicitProject(ctx context.Context, p workspace.Project
 		existing, err := getProject(ctx, tx, p.Key)
 		switch {
 		case err == nil && existing.Explicit:
-			return &wsuc.ProjectAlreadyExistsError{Project: existing}
+			return &workspace.ProjectAlreadyExistsError{Project: existing}
 		case err != nil && !errors.Is(err, workspace.ErrProjectNotFound):
 			return err
 		}

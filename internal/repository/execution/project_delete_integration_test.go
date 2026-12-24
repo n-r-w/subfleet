@@ -62,7 +62,6 @@ func TestDeleteRegisteredProjectWithoutTasks(t *testing.T) {
 	launch := store.New(db, nil)
 	reservation := execuc.Reservation{
 		Configuration: "Review",
-		GitError:      "",
 		Settings:      execuc.ManagedSettings{},
 		Run:           mo.None[workflow.Run](),
 		Origin: delegation.Origin{

@@ -56,7 +56,7 @@ func TestImportDoesNotMutateAnUnverifiedCheckout(t *testing.T) {
 	m.repo.EXPECT().ListActiveWorktreePaths(ctx).Return(nil, registryErr)
 	m.repo.EXPECT().ListActiveWorktreePaths(ctx).Return(nil, nil)
 	m.repo.EXPECT().ListActiveWorktreePaths(ctx).Return([]string{e.Path}, nil)
-	m.git.EXPECT().InspectCheckout(ctx, e.Path, p.GitCommonDir).Return(workspace.CheckoutInfo{}, pathErr)
+	m.git.EXPECT().InspectCheckout(ctx, e.Path).Return(workspace.CheckoutInfo{}, pathErr)
 	m.dirs.EXPECT().ResolveWorkingDirectory(e.Path).Return(e.Path, nil).Times(2)
 
 	// Act and assert each failure is surfaced, and a now-registered candidate cannot be imported from stale results.
@@ -92,7 +92,8 @@ func TestForgetAndImportDoNotNotifyOnWriteFailure(t *testing.T) {
 	m.dirs.EXPECT().ResolveWorkingDirectory(path).Return(path, nil)
 	m.git.EXPECT().ListLinkedWorktrees(ctx, p.RootPath).Return([]workspace.LinkedWorktreeEntry{e}, nil)
 	m.repo.EXPECT().ListActiveWorktreePaths(ctx).Return(nil, nil)
-	m.git.EXPECT().InspectCheckout(ctx, path, p.GitCommonDir).Return(checkoutFixture(p, path, true, false), nil)
+	m.git.EXPECT().InspectCheckout(ctx, path).Return(checkoutFixture(p, path, true, false), nil)
+	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
 	m.repo.EXPECT().InsertExternalWorktree(ctx, p, gomock.Any()).Return(workspace.ErrProjectDeleting)
 	m.repo.EXPECT().DeleteExternalWorktree(ctx, p.Key, "missing").Return(nil, workspace.ErrWorktreeNotFound)
 

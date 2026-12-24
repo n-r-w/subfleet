@@ -1,16 +1,15 @@
-//go:build integration
+//go:build !integration
 
 package workspace
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
@@ -18,21 +17,23 @@ import (
 // TestOperationOutputTimerEvictsWithoutPolling checks active eviction independent of a later API call.
 func TestOperationOutputTimerEvictsWithoutPolling(t *testing.T) {
 	t.Parallel()
-	// Arrange a real temporary log directory and exercise the operation timer with synthetic time.
-	output := t.TempDir()
+	// Arrange a terminal operation and observe its output eviction with synthetic time.
 	synctest.Test(t, func(t *testing.T) {
 		const ttl = time.Minute
+		output := NewMockOperationOutputs(gomock.NewController(t))
 		s := New(Options{
 			StorageRoot:          "",
-			TempOpsDir:           output,
 			AgentScratchPatterns: nil,
 			Now:                  time.Now,
 			OperationTTL:         ttl,
 		},
-			nil, nil, nil, nil, nil, nil)
+			nil, nil, nil, output, nil, nil, nil)
 		const id = "terminal"
-		logPath := filepath.Join(output, id+operationLogSuffix)
-		require.NoError(t, os.WriteFile(logPath, []byte("output"), 0o600))
+		removed := make(chan struct{})
+		output.EXPECT().Remove(id).DoAndReturn(func(string) error {
+			close(removed)
+			return nil
+		})
 		op := &provision{
 			request: ProvisionRequest{
 				OperationID:       id,
@@ -56,12 +57,13 @@ func TestOperationOutputTimerEvictsWithoutPolling(t *testing.T) {
 			admitted: nil,
 			admitErr: nil,
 			ended:    time.Time{},
+			eviction: nil,
 		}
 		s.operations[id] = op
 
 		// Act by completing the operation and advance the synthetic clock past its retention period.
 		s.completeOperation(op, workspace.ProvisionPhaseReady, mo.None[workspace.Worktree](),
-			SetupScriptResult{
+			OperationOutput{
 				OutputBytes:   6,
 				OutputPreview: "output",
 			}, nil)
@@ -69,7 +71,11 @@ func TestOperationOutputTimerEvictsWithoutPolling(t *testing.T) {
 		synctest.Wait()
 
 		// Assert the timer removed the file before any lookup can trigger lazy eviction.
-		require.NoFileExists(t, logPath)
+		select {
+		case <-removed:
+		default:
+			t.Fatal("terminal output was not evicted")
+		}
 		_, err := s.GetOperation(t.Context(), id)
 		require.ErrorIs(t, err, workspace.ErrOperationNotFound)
 	})

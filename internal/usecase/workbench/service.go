@@ -317,7 +317,6 @@ func (s *Service) create(ctx context.Context, i chat.Intent, c web.Command) (cha
 		Configuration: w.Configuration,
 		Revision:      w.Revision,
 		Workflow:      c.Workflow,
-		GitError:      "",
 	})
 }
 

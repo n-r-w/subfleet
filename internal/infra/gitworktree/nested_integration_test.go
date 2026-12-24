@@ -45,7 +45,7 @@ func TestFindNestedCheckout(t *testing.T) {
 	// Act with the independent filesystem check.
 	err = s.FindNestedCheckout(t.Context(), parent)
 	// Assert it identifies the nested checkout without touching it.
-	var conflict *wsuc.NestedCheckoutError
+	var conflict *workspace.NestedCheckoutError
 	require.ErrorIs(t, err, workspace.ErrWorktreeContainsNestedCheckout)
 	require.ErrorAs(t, err, &conflict)
 	require.Equal(t, nested, conflict.Path)
@@ -85,7 +85,7 @@ func TestNestedCheckoutAtSubmodulePath(t *testing.T) {
 	// Act and assert the actual old-form submodule is accepted, but a repo without the gitlink commit is not.
 	require.NoError(t, s.FindNestedCheckout(ctx, oldForm))
 	err = s.FindNestedCheckout(ctx, foreign)
-	var conflict *wsuc.NestedCheckoutError
+	var conflict *workspace.NestedCheckoutError
 	require.ErrorAs(t, err, &conflict)
 	require.Equal(t, foreignSub, conflict.Path)
 

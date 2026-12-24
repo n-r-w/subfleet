@@ -13,6 +13,7 @@ package workspace
 
 import (
 	context "context"
+	io "io"
 	reflect "reflect"
 
 	mo "github.com/samber/mo"
@@ -43,6 +44,35 @@ func (m *MockDirResolver) EXPECT() *MockDirResolverMockRecorder {
 	return m.recorder
 }
 
+// EnsurePrivateDirectory mocks base method.
+func (m *MockDirResolver) EnsurePrivateDirectory(arg0 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "EnsurePrivateDirectory", arg0)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// EnsurePrivateDirectory indicates an expected call of EnsurePrivateDirectory.
+func (mr *MockDirResolverMockRecorder) EnsurePrivateDirectory(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EnsurePrivateDirectory", reflect.TypeOf((*MockDirResolver)(nil).EnsurePrivateDirectory), arg0)
+}
+
+// PathExistsNoFollow mocks base method.
+func (m *MockDirResolver) PathExistsNoFollow(arg0 string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PathExistsNoFollow", arg0)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PathExistsNoFollow indicates an expected call of PathExistsNoFollow.
+func (mr *MockDirResolverMockRecorder) PathExistsNoFollow(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PathExistsNoFollow", reflect.TypeOf((*MockDirResolver)(nil).PathExistsNoFollow), arg0)
+}
+
 // ResolveGitCommonDir mocks base method.
 func (m *MockDirResolver) ResolveGitCommonDir(arg0 context.Context, arg1 string) (mo.Option[string], error) {
 	m.ctrl.T.Helper()
@@ -71,6 +101,155 @@ func (m *MockDirResolver) ResolveWorkingDirectory(arg0 string) (string, error) {
 func (mr *MockDirResolverMockRecorder) ResolveWorkingDirectory(arg0 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveWorkingDirectory", reflect.TypeOf((*MockDirResolver)(nil).ResolveWorkingDirectory), arg0)
+}
+
+// MockOperationOutputs is a mock of OperationOutputs interface.
+type MockOperationOutputs struct {
+	ctrl     *gomock.Controller
+	recorder *MockOperationOutputsMockRecorder
+	isgomock struct{}
+}
+
+// MockOperationOutputsMockRecorder is the mock recorder for MockOperationOutputs.
+type MockOperationOutputsMockRecorder struct {
+	mock *MockOperationOutputs
+}
+
+// NewMockOperationOutputs creates a new mock instance.
+func NewMockOperationOutputs(ctrl *gomock.Controller) *MockOperationOutputs {
+	mock := &MockOperationOutputs{ctrl: ctrl}
+	mock.recorder = &MockOperationOutputsMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockOperationOutputs) EXPECT() *MockOperationOutputsMockRecorder {
+	return m.recorder
+}
+
+// Create mocks base method.
+func (m *MockOperationOutputs) Create(arg0 string) (OperationOutputWriter, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Create", arg0)
+	ret0, _ := ret[0].(OperationOutputWriter)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Create indicates an expected call of Create.
+func (mr *MockOperationOutputsMockRecorder) Create(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockOperationOutputs)(nil).Create), arg0)
+}
+
+// Open mocks base method.
+func (m *MockOperationOutputs) Open(arg0 string) (io.ReadCloser, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Open", arg0)
+	ret0, _ := ret[0].(io.ReadCloser)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Open indicates an expected call of Open.
+func (mr *MockOperationOutputsMockRecorder) Open(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Open", reflect.TypeOf((*MockOperationOutputs)(nil).Open), arg0)
+}
+
+// Remove mocks base method.
+func (m *MockOperationOutputs) Remove(arg0 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Remove", arg0)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Remove indicates an expected call of Remove.
+func (mr *MockOperationOutputsMockRecorder) Remove(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Remove", reflect.TypeOf((*MockOperationOutputs)(nil).Remove), arg0)
+}
+
+// Sweep mocks base method.
+func (m *MockOperationOutputs) Sweep() error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Sweep")
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Sweep indicates an expected call of Sweep.
+func (mr *MockOperationOutputsMockRecorder) Sweep() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Sweep", reflect.TypeOf((*MockOperationOutputs)(nil).Sweep))
+}
+
+// MockOperationOutputWriter is a mock of OperationOutputWriter interface.
+type MockOperationOutputWriter struct {
+	ctrl     *gomock.Controller
+	recorder *MockOperationOutputWriterMockRecorder
+	isgomock struct{}
+}
+
+// MockOperationOutputWriterMockRecorder is the mock recorder for MockOperationOutputWriter.
+type MockOperationOutputWriterMockRecorder struct {
+	mock *MockOperationOutputWriter
+}
+
+// NewMockOperationOutputWriter creates a new mock instance.
+func NewMockOperationOutputWriter(ctrl *gomock.Controller) *MockOperationOutputWriter {
+	mock := &MockOperationOutputWriter{ctrl: ctrl}
+	mock.recorder = &MockOperationOutputWriterMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockOperationOutputWriter) EXPECT() *MockOperationOutputWriterMockRecorder {
+	return m.recorder
+}
+
+// Close mocks base method.
+func (m *MockOperationOutputWriter) Close() error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Close")
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Close indicates an expected call of Close.
+func (mr *MockOperationOutputWriterMockRecorder) Close() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Close", reflect.TypeOf((*MockOperationOutputWriter)(nil).Close))
+}
+
+// Summary mocks base method.
+func (m *MockOperationOutputWriter) Summary() OperationOutput {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Summary")
+	ret0, _ := ret[0].(OperationOutput)
+	return ret0
+}
+
+// Summary indicates an expected call of Summary.
+func (mr *MockOperationOutputWriterMockRecorder) Summary() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Summary", reflect.TypeOf((*MockOperationOutputWriter)(nil).Summary))
+}
+
+// Write mocks base method.
+func (m *MockOperationOutputWriter) Write(p []byte) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Write", p)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Write indicates an expected call of Write.
+func (mr *MockOperationOutputWriterMockRecorder) Write(p any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Write", reflect.TypeOf((*MockOperationOutputWriter)(nil).Write), p)
 }
 
 // MockCatalogConfig is a mock of CatalogConfig interface.

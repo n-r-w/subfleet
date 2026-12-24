@@ -43,15 +43,15 @@ func TestRefQueriesClassifyRegisteredOccupancy(t *testing.T) {
 		GitCommonDir: p.GitCommonDir.OrEmpty(),
 		Name:         p.Name,
 	}, nil).Times(3)
-	m.git.EXPECT().InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath).
 		Return(checkoutFixture(p, p.RootPath, false, false), nil).Times(3)
 	m.git.EXPECT().ListRefs(ctx, p.RootPath).Return(refs, nil).Times(4)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{w}, nil).Times(4)
 
 	// Act from both selectors without changing Git or persistence.
-	byKey, err := m.svc.GetProjectGitRefs(ctx, p.Key)
+	byKey, err := m.svc.ProjectRefs(ctx, p.Key)
 	require.NoError(t, err)
-	byPath, err := m.svc.InspectGitRefsByPath(ctx, w.Path)
+	byPath, err := m.svc.PathRefs(ctx, w.Path)
 	// Assert the linked occupant exposes the registered identity even while prunable.
 	require.NoError(t, err)
 	require.Equal(t, byPath, byKey)
@@ -61,11 +61,11 @@ func TestRefQueriesClassifyRegisteredOccupancy(t *testing.T) {
 	require.Len(t, byPath.Occupancy, 2)
 
 	// Act by refreshing a repository without a remote and assert it returns the same cached choices.
-	updated, err := m.svc.FetchGitRefsByPath(ctx, w.Path, mo.None[string]())
+	updated, err := m.svc.FetchPathRefs(ctx, w.Path, mo.None[string]())
 	require.NoError(t, err)
 	require.Equal(t, byPath, updated)
 	// Act and assert an explicitly requested unknown remote does not start a Git fetch.
-	_, err = m.svc.FetchGitRefsByPath(ctx, w.Path, mo.Some("unknown"))
+	_, err = m.svc.FetchPathRefs(ctx, w.Path, mo.Some("unknown"))
 	require.Error(t, err)
 }
 
@@ -82,7 +82,7 @@ func TestRefQueriesPropagatePortFailures(t *testing.T) {
 	m.dirs.EXPECT().ResolveWorkingDirectory("/denied").Return("", cause).Times(2)
 	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(2)
 	m.git.EXPECT().ListRefs(ctx, p.RootPath).Return(RawGitRefs{}, cause)
-	m.git.EXPECT().InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath).
 		Return(checkoutFixture(p, p.RootPath, false, false), nil).Times(2)
 	m.git.EXPECT().ListRefs(ctx, p.RootPath).Return(branchChoices(), nil)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return(nil, cause)
@@ -90,16 +90,16 @@ func TestRefQueriesPropagatePortFailures(t *testing.T) {
 	// Act on project-key and path queries and assert the cause is visible before any attempted mutation.
 	_, err := m.svc.GetProject(ctx, "missing")
 	require.ErrorIs(t, err, cause)
-	_, err = m.svc.GetProjectGitRefs(ctx, "missing")
+	_, err = m.svc.ProjectRefs(ctx, "missing")
 	require.ErrorIs(t, err, cause)
-	_, err = m.svc.FetchProjectGitRefs(ctx, "missing", mo.None[string]())
+	_, err = m.svc.FetchProjectRefs(ctx, "missing", mo.None[string]())
 	require.ErrorIs(t, err, cause)
-	_, err = m.svc.InspectGitRefsByPath(ctx, "/denied")
+	_, err = m.svc.PathRefs(ctx, "/denied")
 	require.ErrorIs(t, err, cause)
-	_, err = m.svc.FetchGitRefsByPath(ctx, "/denied", mo.None[string]())
+	_, err = m.svc.FetchPathRefs(ctx, "/denied", mo.None[string]())
 	require.ErrorIs(t, err, cause)
-	_, err = m.svc.GetProjectGitRefs(ctx, p.Key)
+	_, err = m.svc.ProjectRefs(ctx, p.Key)
 	require.ErrorIs(t, err, cause)
-	_, err = m.svc.FetchProjectGitRefs(ctx, p.Key, mo.None[string]())
+	_, err = m.svc.FetchProjectRefs(ctx, p.Key, mo.None[string]())
 	require.ErrorIs(t, err, cause)
 }

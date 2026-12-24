@@ -132,7 +132,7 @@ func lineageFacts(ctx context.Context, tx *sql.Tx, root branch.Node) ([]stopNode
 		); readErr != nil {
 			return nil, readErr
 		}
-		n.work = status == execution.Starting || status == execution.Running || phase.Pending()
+		n.work = phase.HasActiveWork(status)
 		n.Active = n.work || retained
 		nodes = append(nodes, n)
 	}

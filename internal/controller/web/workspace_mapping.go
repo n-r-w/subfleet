@@ -2,7 +2,6 @@ package web
 
 import (
 	"math"
-	"strings"
 
 	"github.com/samber/lo"
 	"github.com/samber/mo"
@@ -90,13 +89,13 @@ func mapProjectRefs(refs ProjectRefs) webapi.WebProjectGitRefs {
 	names := make(map[string]struct{}, len(refs.Local))
 	for i := range refs.Local {
 		r := &refs.Local[i]
-		names[r.Name] = struct{}{}
+		names[r.LocalBranch] = struct{}{}
 		local = append(local, mapGitRef(r, true))
 	}
 	remote := make([]webapi.WebGitRef, 0, len(refs.Remote))
 	for i := range refs.Remote {
 		r := &refs.Remote[i]
-		_, hasLocal := names[strings.TrimPrefix(r.Name, r.Remote.OrEmpty()+"/")]
+		_, hasLocal := names[r.LocalBranch]
 		remote = append(remote, mapGitRef(r, hasLocal))
 	}
 	return webapi.WebProjectGitRefs{
@@ -115,13 +114,8 @@ func mapProjectRefs(refs ProjectRefs) webapi.WebProjectGitRefs {
 
 // mapGitRef separates a display name from the full ref consumed by worktree creation.
 func mapGitRef(r *workspace.GitRef, hasLocal bool) webapi.WebGitRef {
-	const heads, remotes = "refs/heads/", "refs/remotes/"
-	prefix := heads
-	if r.Remote.IsSome() {
-		prefix = remotes
-	}
 	return webapi.WebGitRef{
-		Ref:         prefix + r.Name,
+		Ref:         r.Ref,
 		Name:        r.Name,
 		Oid:         r.OID,
 		Remote:      r.Remote.ToPointer(),

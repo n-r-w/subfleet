@@ -20,7 +20,6 @@ import (
 	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	workspace "github.com/n-r-w/subfleet/internal/domain/workspace"
-	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -368,21 +367,6 @@ func (m *MockCheckoutInspector) BranchAvailability(arg0 context.Context, arg1, a
 func (mr *MockCheckoutInspectorMockRecorder) BranchAvailability(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BranchAvailability", reflect.TypeOf((*MockCheckoutInspector)(nil).BranchAvailability), arg0, arg1, arg2)
-}
-
-// InspectCheckout mocks base method.
-func (m *MockCheckoutInspector) InspectCheckout(arg0 context.Context, arg1 string, arg2 mo.Option[string]) (workspace.CheckoutInfo, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InspectCheckout", arg0, arg1, arg2)
-	ret0, _ := ret[0].(workspace.CheckoutInfo)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// InspectCheckout indicates an expected call of InspectCheckout.
-func (mr *MockCheckoutInspectorMockRecorder) InspectCheckout(arg0, arg1, arg2 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectCheckout", reflect.TypeOf((*MockCheckoutInspector)(nil).InspectCheckout), arg0, arg1, arg2)
 }
 
 // InspectCheckouts mocks base method.

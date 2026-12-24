@@ -169,7 +169,7 @@ func TestRegistryBackfillAndForget(t *testing.T) {
 	_, err = repo.UpsertExplicitProject(ctx, p)
 	// Assert the verified identity replaces the fallback without clobbering settings or creation time.
 	require.ErrorIs(t, err, workspace.ErrProjectAlreadyExists)
-	var duplicate *wsuc.ProjectAlreadyExistsError
+	var duplicate *workspace.ProjectAlreadyExistsError
 	require.ErrorAs(t, err, &duplicate)
 	require.ErrorContains(t, err, p.Key)
 	saved.RootPath, saved.Name, saved.UpdatedAtMs = main.RootPath, main.Name, main.UpdatedAtMs
@@ -373,7 +373,7 @@ func TestRegistryRejectsInvalidRemoval(t *testing.T) {
 
 	// Act and assert a real running chat cannot acquire a guard or proceed to drain/finalization.
 	_, err = repo.AdmitWorktreeRemoval(ctx, p.Key, managed.ID)
-	var active *wsuc.ActiveWorkError
+	var active *workspace.ActiveWorkError
 	require.ErrorAs(t, err, &active)
 	require.Equal(t, 1, active.RunningChats)
 	_, err = repo.AdmitCheckoutDrain(ctx, managed.ID, managed.Path)

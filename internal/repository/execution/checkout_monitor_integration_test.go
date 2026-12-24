@@ -85,7 +85,7 @@ func TestCheckoutNavigation(t *testing.T) {
 	require.NoError(t, err)
 	branches := workspacerepo.New(db, nil)
 	gitAdapter := gitworktree.New(hostfile.New(), 0)
-	workspaces := ws.New(ws.Options{}, branches, gitAdapter, projectdir.New(), nil, nil, nil)
+	workspaces := ws.New(ws.Options{}, branches, gitAdapter, projectdir.New(), nil, nil, nil, nil)
 	svc := webmonitor.New(
 		inspection.New(db.Reader),
 		live.New(),

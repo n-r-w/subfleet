@@ -106,7 +106,7 @@ func TestCheckoutPathGuardRejectsNestedInventories(t *testing.T) {
 	// Act and assert a sibling prefix never triggers the actual nested condition.
 	require.NoError(t, checkNestedPaths(target, nil, []string{sibling}))
 	err := checkNestedPaths(target, nil, []string{sibling, nested})
-	var conflict *NestedCheckoutError
+	var conflict *workspace.NestedCheckoutError
 	require.ErrorAs(t, err, &conflict)
 	require.Equal(t, nested, conflict.Path)
 
@@ -142,7 +142,7 @@ func TestPostCommitBranchPolicyDoesNotCASWhenUnavailable(t *testing.T) {
 		DeleteBranchName:        "topic",
 		ExpectedBranchOID:       "validated",
 	}
-	m.git.EXPECT().InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath).
 		Return(checkoutFixture(p, p.RootPath, false, false), nil).Times(2)
 	lookupErr := errors.New("fixture Git inventory not readable")
 	m.git.EXPECT().BranchAvailability(ctx, p.GitCommonDir.OrEmpty(), r.DeleteBranchName).

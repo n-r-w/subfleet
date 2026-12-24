@@ -122,11 +122,8 @@ func checkoutGitDirs(ctx context.Context, path string) (gitDir, common string, e
 func (*Service) InspectCheckout(
 	ctx context.Context,
 	physicalCWD string,
-	projectGitCommonDir mo.Option[string],
 ) (workspace.CheckoutInfo, error) {
-	info, err := inspectCheckout(ctx, physicalCWD, nil)
-	info.IsLinked = info.IsLinked && projectGitCommonDir == info.GitCommonDir
-	return info, err
+	return inspectCheckout(ctx, physicalCWD, nil)
 }
 
 // InspectCheckouts returns observations aligned with paths, sharing checkout metadata reads within the call.

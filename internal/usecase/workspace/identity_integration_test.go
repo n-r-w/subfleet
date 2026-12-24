@@ -20,8 +20,9 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 	// Arrange a registered main checkout whose saved path was replaced with a link to another repository.
 	svc, repo, _ := newWorkspace(t)
 	root, other := fixtureRepository(t), fixtureRepository(t)
-	p, err := svc.AddProject(t.Context(), root)
+	project, err := svc.AddProject(t.Context(), root)
 	require.NoError(t, err)
+	p := project.Project
 	marker := filepath.Join(other, "should-not-run")
 	_, err = svc.UpdateSetupScript(t.Context(), p.Key, "touch '"+marker+"'")
 	require.NoError(t, err)
@@ -50,11 +51,11 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 	require.Empty(t, trees)
 
 	// Act by refreshing the replaced project by key and assert it cannot fetch through the stale main path.
-	_, err = svc.FetchProjectGitRefs(t.Context(), p.Key, mo.None[string]())
+	_, err = svc.FetchProjectRefs(t.Context(), p.Key, mo.None[string]())
 	require.ErrorIs(t, err, workspace.ErrProjectNotFound)
 
 	// Act on both keyed read surfaces.
-	refs, refsErr := svc.GetProjectGitRefs(t.Context(), p.Key)
+	refs, refsErr := svc.ProjectRefs(t.Context(), p.Key)
 	views, viewsErr := svc.ListProjectWorktrees(t.Context(), p.Key, false)
 
 	// Assert neither read represents the replacement repository as the registered main checkout.
@@ -73,8 +74,9 @@ func TestRegisteredSeparateGitDirLaunch(t *testing.T) {
 	root, metadata := canonicalTemp(t), filepath.Join(canonicalTemp(t), "metadata")
 	runGit(t, root, "init", "-qb", "main", "--separate-git-dir", metadata)
 	runGit(t, root, "commit", "-qm", "initial", "--allow-empty")
-	p, err := svc.AddProject(t.Context(), root)
+	project, err := svc.AddProject(t.Context(), root)
 	require.NoError(t, err)
+	p := project.Project
 	_, wake := signals.WorkspaceState()
 
 	// Act by provisioning a worktree and resolving the project for a new task using that worktree.

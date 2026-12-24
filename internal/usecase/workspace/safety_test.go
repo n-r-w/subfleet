@@ -105,19 +105,19 @@ func TestImportEligibilityRechecksLiveCheckout(t *testing.T) {
 	}
 
 	// Act and assert app-configured scratch directories are rejected even if Git lists them.
-	eligible, err := m.svc.isImportEligible(ctx, p, e, nil)
+	eligible, err := m.svc.inspectImportCandidate(ctx, p, e, nil)
 	require.NoError(t, err)
-	require.False(t, eligible)
+	require.True(t, eligible.IsNone())
 
 	// Act and assert registered paths are not eligible for duplicate import.
 	e.Path = "/already-registered"
-	eligible, err = m.svc.isImportEligible(ctx, p, e, map[string]struct{}{e.Path: {}})
+	eligible, err = m.svc.inspectImportCandidate(ctx, p, e, map[string]struct{}{e.Path: {}})
 	require.NoError(t, err)
-	require.False(t, eligible)
+	require.True(t, eligible.IsNone())
 
 	// Arrange a live candidate whose branch switches between the listing and the import check.
 	e.Path = "/external"
-	m.git.EXPECT().InspectCheckout(ctx, e.Path, p.GitCommonDir).Return(workspace.CheckoutInfo{
+	m.git.EXPECT().InspectCheckout(ctx, e.Path).Return(workspace.CheckoutInfo{
 		Root:          e.Path,
 		GitCommonDir:  p.GitCommonDir,
 		Branch:        mo.Some("switched"),
@@ -128,9 +128,9 @@ func TestImportEligibilityRechecksLiveCheckout(t *testing.T) {
 		MissingOnDisk: false,
 	}, nil)
 	// Act and assert stale listing evidence cannot authorize import.
-	eligible, err = m.svc.isImportEligible(ctx, p, e, nil)
+	eligible, err = m.svc.inspectImportCandidate(ctx, p, e, nil)
 	require.NoError(t, err)
-	require.False(t, eligible)
+	require.True(t, eligible.IsNone())
 }
 
 // TestWorktreeRemovedForTask checks durable state before liveness and keeps filesystem errors visible.
@@ -197,7 +197,7 @@ func TestProvisionIntentMustCommitBeforeGit(t *testing.T) {
 	var op provision
 	writerErr := errors.New("writer unavailable")
 	m.git.EXPECT().
-		InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+		InspectCheckout(ctx, p.RootPath).
 		Return(checkoutFixture(p, p.RootPath, false, false), nil)
 	m.git.EXPECT().ResolveCommitOID(ctx, p.RootPath, "refs/heads/main").Return("oid", nil)
 	m.repo.EXPECT().UpdateCreatingBranchIntent(ctx, w.ID, "topic", "oid").Return(writerErr)

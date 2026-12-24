@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/infra/operationoutput"
 	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
@@ -25,7 +26,10 @@ func TestSetupScript(t *testing.T) {
 	// Arrange a multiline script and an isolated checkout with a source .env.
 	root, path := t.TempDir(), t.TempDir()
 	put(t, root, ".env", "fixture contents")
-	output := filepath.Join(t.TempDir(), "logs", "setup.log")
+	output := filepath.Join(t.TempDir(), "logs")
+	store := operationoutput.New(output)
+	writer, err := store.Create("setup")
+	require.NoError(t, err)
 	const script = `set -eu
 [ "$PWD" = "$SUBFLEET_WORKTREE_PATH" ]
 [ "$SUBFLEET_BRANCH" = test-branch ]
@@ -37,18 +41,20 @@ printf '\nend\n' >&2`
 	s := New(hostfile.New(), 0)
 
 	// Act on the multiline script and read the complete output from disk.
-	result, err := s.RunSetupScript(t.Context(), wsuc.SetupScriptParams{
+	err = s.RunSetupScript(t.Context(), wsuc.SetupScriptParams{
 		Script:       script,
 		RootPath:     root,
 		WorktreePath: path,
 		Branch:       "test-branch",
 		ProjectName:  "Project Name",
-		OutputPath:   output,
+		Output:       writer,
 	})
 	require.NoError(t, err)
-	out, err := os.ReadFile(output)
+	require.NoError(t, writer.Close())
+	result := writer.Summary()
+	out, err := os.ReadFile(filepath.Join(output, "setup.log"))
 	require.NoError(t, err)
-	info, err := os.Stat(output)
+	info, err := os.Stat(filepath.Join(output, "setup.log"))
 	require.NoError(t, err)
 	copied, err := os.ReadFile(filepath.Join(path, ".env"))
 	// Assert the copied file, both output markers and the private output contract.
@@ -60,7 +66,7 @@ printf '\nend\n' >&2`
 	require.Contains(t, string(out), "start\n")
 	require.Contains(t, string(out), "\nend\n")
 	require.Contains(t, result.OutputPreview, "start\n")
-	require.Less(t, len(result.OutputPreview), len(out))
+	require.Equal(t, string(out[:4096]), result.OutputPreview)
 }
 
 // TestSetupCancellation waits for a shell and child to hold a FIFO, then verifies group teardown.
@@ -96,13 +102,13 @@ wait`
 		signals <- err
 	}()
 	go func() {
-		_, err := s.RunSetupScript(ctx, wsuc.SetupScriptParams{
+		err := s.RunSetupScript(ctx, wsuc.SetupScriptParams{
 			Script:       script,
 			RootPath:     dir,
 			WorktreePath: dir,
 			Branch:       "",
 			ProjectName:  "",
-			OutputPath:   filepath.Join(dir, "output"),
+			Output:       io.Discard,
 		})
 		done <- err
 	}()

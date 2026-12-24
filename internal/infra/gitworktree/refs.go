@@ -51,7 +51,11 @@ func (s *Service) ListRefs(ctx context.Context, repoRoot string) (wsuc.RawGitRef
 		Remote:        nil,
 		Worktrees:     nil,
 	}
-	names, err := readDetails(&refs, out)
+	specs, err := readFetchSpecs(ctx, repoRoot, remotes)
+	if err != nil {
+		return wsuc.RawGitRefs{}, err
+	}
+	names, err := readDetails(&refs, out, specs)
 	if err != nil {
 		return wsuc.RawGitRefs{}, err
 	}
@@ -77,20 +81,22 @@ func (s *Service) ListRefs(ctx context.Context, repoRoot string) (wsuc.RawGitRef
 }
 
 // readDetails fills the lists of branch choices and records all known full ref names.
-func readDetails(r *wsuc.RawGitRefs, out string) (map[string]struct{}, error) {
+func readDetails(r *wsuc.RawGitRefs, out string, specs map[string][]string) (map[string]struct{}, error) {
 	names := make(map[string]struct{})
 	for line := range strings.SplitSeq(stripLineEnding(out), "\n") {
 		if line == "" {
 			continue
 		}
-		fullName, ref, symbolic, err := parseRef(line, r.Remotes)
+		ref, symbolic, err := parseRef(line)
 		if err != nil {
 			return nil, err
 		}
-		names[fullName] = struct{}{}
-		if strings.HasPrefix(fullName, localRefPrefix) {
+		names[ref.Ref] = struct{}{}
+		if strings.HasPrefix(ref.Ref, localRefPrefix) {
 			r.Local = append(r.Local, ref)
-		} else if !symbolic || !strings.HasSuffix(fullName, "/"+headName) {
+		} else if !symbolic || !strings.HasSuffix(ref.Ref, "/"+headName) {
+			remote, branch := matchFetchSource(ref.Ref, specs)
+			ref.Remote, ref.LocalBranch = mo.EmptyableToOption(remote), branch
 			r.Remote = append(r.Remote, ref)
 		}
 	}
@@ -98,41 +104,39 @@ func readDetails(r *wsuc.RawGitRefs, out string) (map[string]struct{}, error) {
 }
 
 // parseRef decodes one for-each-ref record and preserves missing tracking counts.
-func parseRef(line string, remotes []string) (fullName string, ref workspace.GitRef, symbolic bool, err error) {
+func parseRef(line string) (workspace.GitRef, bool, error) {
 	const fieldCount = 6
 	fields := strings.Split(line, "\x00")
 	if len(fields) != fieldCount {
-		return "", workspace.GitRef{}, false, errors.New("malformed Git ref record")
+		return workspace.GitRef{}, false, errors.New("malformed Git ref record")
 	}
-	fullName = fields[0]
+	fullName := fields[0]
 	oid, upstream, tracking := fields[1], fields[2], fields[3]
 	timestamp, symref := fields[4], fields[5]
 	var committedAt time.Time
 	if timestamp != "" {
 		seconds, parseErr := strconv.ParseInt(timestamp, 10, 64)
 		if parseErr != nil {
-			return "", workspace.GitRef{}, false, fmt.Errorf("invalid Git committer timestamp: %w", parseErr)
+			return workspace.GitRef{}, false, fmt.Errorf("invalid Git committer timestamp: %w", parseErr)
 		}
 		committedAt = time.Unix(seconds, 0).UTC()
 	}
-	name, local := strings.CutPrefix(fullName, localRefPrefix)
-	var remote string
+	localBranch, local := strings.CutPrefix(fullName, localRefPrefix)
+	name := localBranch
 	if !local {
+		localBranch = ""
 		name = strings.TrimPrefix(fullName, remoteRefPrefix)
-		for _, candidate := range remotes {
-			if strings.HasPrefix(name, candidate+"/") && len(candidate) > len(remote) {
-				remote = candidate
-			}
-		}
 	}
 	ahead, behind, err := parseTracking(tracking, upstream != "")
 	if err != nil {
-		return "", workspace.GitRef{}, false, err
+		return workspace.GitRef{}, false, err
 	}
-	return fullName, workspace.GitRef{
+	return workspace.GitRef{
+		Ref:         fullName,
 		Name:        name,
+		LocalBranch: localBranch,
 		OID:         oid,
-		Remote:      mo.EmptyableToOption(remote),
+		Remote:      mo.None[string](),
 		Upstream:    mo.EmptyableToOption(upstream),
 		Behind:      behind,
 		Ahead:       ahead,

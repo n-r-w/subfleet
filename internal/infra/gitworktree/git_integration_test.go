@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
@@ -73,9 +72,9 @@ func TestCheckouts(t *testing.T) {
 	// Act from the linked child and the main checkout.
 	main, err := s.ResolveMainCheckout(ctx, child)
 	require.NoError(t, err)
-	info, err := s.InspectCheckout(ctx, child, mo.Some(common))
+	info, err := s.InspectCheckout(ctx, child)
 	require.NoError(t, err)
-	local, err := s.InspectCheckout(ctx, root, mo.Some(common))
+	local, err := s.InspectCheckout(ctx, root)
 	require.NoError(t, err)
 	// Assert the linked child resolves to its checkout, and registration to the main checkout.
 	require.Equal(t, wsuc.MainCheckoutInfo{
@@ -91,12 +90,12 @@ func TestCheckouts(t *testing.T) {
 
 	// Act after an external rename, then detach the same checkout.
 	fixtureGit(t, linked, "branch", "-m", "renamed")
-	info, err = s.InspectCheckout(ctx, child, mo.Some(common))
+	info, err = s.InspectCheckout(ctx, child)
 	// Assert fresh branch state without rebuilding the adapter.
 	require.NoError(t, err)
 	require.Equal(t, "renamed", info.Branch.OrEmpty())
 	fixtureGit(t, linked, "checkout", "-q", "--detach")
-	info, err = s.InspectCheckout(ctx, child, mo.Some(common))
+	info, err = s.InspectCheckout(ctx, child)
 	// Assert the detached object is reported without a branch.
 	require.NoError(t, err)
 	require.True(t, info.Detached)
@@ -104,7 +103,7 @@ func TestCheckouts(t *testing.T) {
 	require.Equal(t, fixtureGit(t, linked, "rev-parse", "HEAD"), info.HeadOID.OrEmpty())
 
 	// Act on a missing working directory.
-	missing, err := s.InspectCheckout(ctx, filepath.Join(child, "missing"), mo.Some(common))
+	missing, err := s.InspectCheckout(ctx, filepath.Join(child, "missing"))
 	// Assert the distinct missing-on-disk result.
 	require.NoError(t, err)
 	require.True(t, missing.MissingOnDisk)
@@ -137,6 +136,20 @@ func TestInspectCheckouts(t *testing.T) {
 	require.Equal(t, nested, observed[2].Root)
 	require.Equal(t, "nested", observed[2].Branch.OrEmpty())
 	require.True(t, observed[3].MissingOnDisk)
+
+	// Arrange a linked checkout without providing the inspector a project identity.
+	linked := filepath.Join(t.TempDir(), "linked")
+	fixtureGit(t, root, "worktree", "add", "--detach", linked)
+	// Act on the same linked path via single and batch inspection.
+	single, err := s.InspectCheckout(t.Context(), linked)
+	require.NoError(t, err)
+	batch, err := s.InspectCheckouts(t.Context(), []string{linked})
+	require.NoError(t, err)
+	// Assert both report physical linkage, but association still rejects a foreign project.
+	require.Equal(t, []workspace.CheckoutInfo{single}, batch)
+	require.True(t, single.IsLinked)
+	require.True(t, single.MatchesLinked(linked, observed[0].GitCommonDir))
+	require.False(t, single.MatchesLinked(linked, observed[2].GitCommonDir))
 }
 
 // TestSpecialCheckoutLayouts verifies separate metadata, submodules, bare Git, and reftable.
@@ -157,7 +170,7 @@ func TestSpecialCheckoutLayouts(t *testing.T) {
 	// Act on both separate-git-dir checkouts and the bare repository.
 	main, err := s.ResolveMainCheckout(ctx, root)
 	require.NoError(t, err)
-	info, err := s.InspectCheckout(ctx, root, mo.Some(metadata))
+	info, err := s.InspectCheckout(ctx, root)
 	require.NoError(t, err)
 	_, linkedErr := s.ResolveMainCheckout(ctx, linked)
 	_, bareErr := s.ResolveMainCheckout(ctx, bare)
@@ -188,7 +201,7 @@ func TestSpecialCheckoutLayouts(t *testing.T) {
 	parent, source := repo(t), repo(t)
 	fixtureGit(t, parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "sub")
 	// Act inside the submodule, giving the parent project's common directory.
-	sub, err := s.InspectCheckout(ctx, filepath.Join(parent, "sub"), mo.Some(filepath.Join(parent, ".git")))
+	sub, err := s.InspectCheckout(ctx, filepath.Join(parent, "sub"))
 	// Assert that a submodule is a different repo, not a linked checkout of the parent.
 	require.NoError(t, err)
 	require.False(t, sub.IsLinked)
@@ -197,7 +210,7 @@ func TestSpecialCheckoutLayouts(t *testing.T) {
 
 	// Arrange then inspect a reftable repo whose on-disk HEAD is a compatibility stub.
 	reftable := repo(t, "--ref-format=reftable")
-	reftableInfo, err := s.InspectCheckout(ctx, reftable, mo.None[string]())
+	reftableInfo, err := s.InspectCheckout(ctx, reftable)
 	// Assert Git resolves the branch despite the stub.
 	require.NoError(t, err)
 	require.Equal(t, "main", reftableInfo.Branch.OrEmpty())

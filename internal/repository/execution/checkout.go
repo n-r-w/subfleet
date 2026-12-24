@@ -58,14 +58,9 @@ func (*Service) InspectCheckoutWork(ctx context.Context, tx *sql.Tx, path, id st
 // inspectCheckoutMembers classifies matching records by the existing execution activity rules.
 func inspectCheckoutMembers(ctx context.Context, tx *sql.Tx, members []checkoutMember) (workspace.CheckoutWork, error) {
 	var work workspace.CheckoutWork
-	tasks := make(map[string]struct{})
 	for _, member := range members {
 		if member.guarded {
 			return workspace.CheckoutWork{}, domain.ErrWorktreeBusy
-		}
-		if _, present := tasks[member.taskID]; !present && member.taskID != "" {
-			tasks[member.taskID] = struct{}{}
-			work.AffectedTaskIDs = append(work.AffectedTaskIDs, member.taskID)
 		}
 		switch member.kind {
 		case checkoutRoot:
@@ -73,7 +68,7 @@ func inspectCheckoutMembers(ctx context.Context, tx *sql.Tx, members []checkoutM
 				return workspace.CheckoutWork{}, err
 			}
 		case checkoutSession:
-			if member.status == execution.Starting || member.status == execution.Running || member.phase.Pending() {
+			if member.phase.HasActiveWork(member.status) {
 				work.ActiveSubagents++
 			} else if member.retained {
 				work.IdleSessionIDs = append(work.IdleSessionIDs, member.id)
@@ -82,7 +77,6 @@ func inspectCheckoutMembers(ctx context.Context, tx *sql.Tx, members []checkoutM
 			work.ActiveSubagents++
 		}
 	}
-	slices.Sort(work.AffectedTaskIDs)
 	return work, nil
 }
 

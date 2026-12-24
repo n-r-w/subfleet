@@ -18,9 +18,9 @@ import (
 type ProjectUsecase interface {
 	ListProjects(context.Context) ([]ProjectSummary, error)
 	InspectPath(context.Context, string) (ProjectSummary, error)
-	AddProject(context.Context, string) (workspace.Project, error)
+	AddProject(context.Context, string) (ProjectSummary, error)
 	GetProject(context.Context, string) (ProjectSummary, error)
-	UpdateSetupScript(context.Context, string, string) (workspace.Project, error)
+	UpdateSetupScript(context.Context, string, string) (ProjectSummary, error)
 	ProjectRefs(context.Context, string) (ProjectRefs, error)
 	PathRefs(context.Context, string) (ProjectRefs, error)
 	FetchProjectRefs(context.Context, string, mo.Option[string]) (ProjectRefs, error)
@@ -32,7 +32,7 @@ type ProjectUsecase interface {
 	OpenOperationOutput(string) (io.ReadCloser, error)
 	CancelOperation(context.Context, string) (ProvisionOperation, error)
 	DiscoverExternalWorktrees(context.Context, string) ([]workspace.LinkedWorktreeEntry, error)
-	ImportExternalWorktree(context.Context, string, string) (workspace.Worktree, error)
+	ImportExternalWorktree(context.Context, string, string) (WorktreeView, error)
 	ForgetExternalWorktree(context.Context, string, string) error
 	RemoveManagedWorktree(context.Context, RemoveRequest) (RemoveResult, error)
 }

@@ -3,7 +3,9 @@
 package gitworktree
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,13 +58,13 @@ exit 1`
 	// Act on a setup script with the same stale Git and Subfleet environment.
 	const script = `test -z "${GIT_DIR+x}${GIT_WORK_TREE+x}${GIT_OPTIONAL_LOCKS+x}" &&
  test "$SUBFLEET_BRANCH" = topic`
-	_, err = s.RunSetupScript(t.Context(), wsuc.SetupScriptParams{
+	err = s.RunSetupScript(t.Context(), wsuc.SetupScriptParams{
 		Script:       script,
 		RootPath:     root,
 		WorktreePath: root,
 		Branch:       "topic",
 		ProjectName:  "fixture",
-		OutputPath:   filepath.Join(t.TempDir(), "setup.log"),
+		Output:       io.Discard,
 	})
 	// Assert the child received only freshly supplied worktree context.
 	require.NoError(t, err)
@@ -74,9 +76,9 @@ exit 1`
 	t.Setenv("FIXTURE_INVOKED", marker)
 	const recordingGit = "#!/bin/sh\n: > \"$FIXTURE_INVOKED\"\nexit 1\n"
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "git"), []byte(recordingGit), 0o700))
-	miss, err := s.InspectCheckout(t.Context(), filepath.Join(root, "gone"), mo.None[string]())
+	miss, err := s.InspectCheckout(t.Context(), filepath.Join(root, "gone"))
 	require.NoError(t, err)
-	mainInfo, err := s.InspectCheckout(t.Context(), root, mo.None[string]())
+	mainInfo, err := s.InspectCheckout(t.Context(), root)
 	// Assert missing paths and ordinary HEAD inspection do not spawn Git.
 	require.NoError(t, err)
 	require.True(t, miss.MissingOnDisk)
@@ -101,15 +103,15 @@ func TestCheckoutErrors(t *testing.T) {
 	s := New(hostfile.New(), 0)
 
 	// Act on each path.
-	plainInfo, err := s.InspectCheckout(t.Context(), plain, mo.None[string]())
+	plainInfo, err := s.InspectCheckout(t.Context(), plain)
 	require.NoError(t, err)
 	_, notGit := s.ResolveMainCheckout(t.Context(), plain)
-	_, badMarker := s.InspectCheckout(t.Context(), broken, mo.None[string]())
-	_, badDirectory := s.InspectCheckout(t.Context(), filepath.Join(broken, ".git"), mo.None[string]())
+	_, badMarker := s.InspectCheckout(t.Context(), broken)
+	_, badDirectory := s.InspectCheckout(t.Context(), filepath.Join(broken, ".git"))
 	_, bareLinked := s.ResolveMainCheckout(t.Context(), linked)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, canceled := s.InspectCheckout(ctx, plain, mo.None[string]())
+	_, canceled := s.InspectCheckout(ctx, plain)
 	// Assert no broken or bare layout impersonates a registered main checkout.
 	require.Empty(t, plainInfo.Root)
 	require.ErrorIs(t, notGit, workspace.ErrNotGitProject)
@@ -132,9 +134,9 @@ func TestCheckoutFallbacks(t *testing.T) {
 	s := New(hostfile.New(), 0)
 
 	// Act through layouts requiring CLI fallback for metadata or HEAD.
-	alias, err := s.InspectCheckout(t.Context(), root, mo.Some(metadata))
+	alias, err := s.InspectCheckout(t.Context(), root)
 	require.NoError(t, err)
-	detached, err := s.InspectCheckout(t.Context(), reftable, mo.None[string]())
+	detached, err := s.InspectCheckout(t.Context(), reftable)
 	// Assert canonical metadata and correct HEAD facts.
 	require.NoError(t, err)
 	require.Equal(t, metadata, alias.GitCommonDir.OrEmpty())
@@ -143,44 +145,35 @@ func TestCheckoutFallbacks(t *testing.T) {
 	require.Equal(t, fixtureGit(t, reftable, "rev-parse", "HEAD"), detached.HeadOID.OrEmpty())
 }
 
-// TestSetupFailure verifies setup failure and timeouts preserve output without overwriting an operation log.
+// TestSetupFailure distinguishes setup failure, timeout, and cancellation while preserving diagnostics.
 func TestSetupFailure(t *testing.T) {
 	t.Parallel()
 	// Arrange a setup operation that fails after producing output.
 	dir := t.TempDir()
 	s := New(hostfile.New(), 0)
+	var output bytes.Buffer
 	params := wsuc.SetupScriptParams{
 		Script:       "printf 'failure detail' >&2; exit 2",
 		RootPath:     dir,
 		WorktreePath: dir,
 		Branch:       "topic",
 		ProjectName:  "example",
-		OutputPath:   filepath.Join(dir, "failure.log"),
+		Output:       &output,
 	}
-	// Act on the failing script and try to replace its output file through another invocation.
-	result, err := s.RunSetupScript(t.Context(), params)
-	_, overwrite := s.RunSetupScript(t.Context(), params)
-	// Assert the first operation's error output and byte count stay available.
+	// Act on the failing script.
+	err := s.RunSetupScript(t.Context(), params)
+	// Assert the combined output preserves the shell diagnostic.
 	require.Error(t, err)
-	require.ErrorIs(t, overwrite, os.ErrExist)
-	require.Equal(t, "failure detail", result.OutputPreview)
-	require.EqualValues(t, len("failure detail"), result.OutputBytes)
-
-	// Act with a parent path blocked by the first operation's output file.
-	blocked := params
-	blocked.OutputPath = filepath.Join(params.OutputPath, "cannot-create")
-	_, blockedErr := s.RunSetupScript(t.Context(), blocked)
-	// Assert the script cannot proceed without a writable output destination.
-	require.Error(t, blockedErr)
+	require.Equal(t, "failure detail", output.String())
 
 	// Act on a waiting process with a short timeout and a canceled caller before startup.
 	short := New(hostfile.New(), 100*time.Millisecond)
 	params.Script = "sleep 300"
-	params.OutputPath = filepath.Join(dir, "timeout.log")
-	_, timedOut := short.RunSetupScript(t.Context(), params)
+	params.Output = io.Discard
+	timedOut := short.RunSetupScript(t.Context(), params)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, preCanceled := s.RunSetupScript(ctx, params)
+	preCanceled := s.RunSetupScript(ctx, params)
 	// Assert both termination reasons are distinguishable.
 	require.ErrorIs(t, timedOut, context.DeadlineExceeded)
 	require.ErrorIs(t, preCanceled, context.Canceled)

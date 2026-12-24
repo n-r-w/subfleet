@@ -41,9 +41,14 @@ func recoverWorkspaces(ctx context.Context, s *workspaceuc.Service) error {
 	return ctx.Err()
 }
 
-// workspaceOptions binds managed checkout storage and the known external-agent scratch exclusions.
-func workspaceOptions(storageRoot, stateDir string) workspaceuc.Options {
+// workspaceOutputDir locates private output under daemon-owned temporary storage.
+func workspaceOutputDir(stateDir string) string {
 	const tempDirectory, operationDirectory = "tmp", "worktree-ops"
+	return filepath.Join(stateDir, tempDirectory, operationDirectory)
+}
+
+// workspaceOptions binds managed checkout storage and the known external-agent scratch exclusions.
+func workspaceOptions(storageRoot string) workspaceuc.Options {
 	const (
 		claudeScratch   = "/.claude/worktrees/"
 		codexScratch    = "/.codex/worktrees/"
@@ -53,7 +58,6 @@ func workspaceOptions(storageRoot, stateDir string) workspaceuc.Options {
 	)
 	return workspaceuc.Options{
 		StorageRoot:          storageRoot,
-		TempOpsDir:           filepath.Join(stateDir, tempDirectory, operationDirectory),
 		AgentScratchPatterns: []string{claudeScratch, codexScratch, cursorScratch, opencodeScratch, geminiScratch},
 		Now:                  nil,
 		OperationTTL:         0,

@@ -57,7 +57,6 @@ func TestStopBufferedCommand(t *testing.T) {
 			cwd := t.TempDir()
 			opened, _, _, err := repo.ReserveChat(ctx, create, uc.Reservation{
 				Configuration: "Review",
-				GitError:      "",
 				Settings:      uc.ManagedSettings{},
 				Run:           mo.None[workflow.Run](),
 				Origin: delegation.Origin{

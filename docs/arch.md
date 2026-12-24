@@ -58,7 +58,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/domain`:
   - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`client`, `config`, `execution`, `delegation`, `catalog`, `driver`, `workflow`, `workspace`); `domain/client` defines shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/execution`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
 - `internal/usecase/daemon`:
-  - Purpose: orchestrates serialized configuration reload (preserving startup `port`, `web`, `state_dir`, and log rotation limits), atomic managed-agent materialization and guarded pruning across registered `ManagedAgentManager` drivers, dynamic log-level updates via `*slog.LevelVar`, and daemon-side shutdown phases (`BeginShutdown`, `Close`).
+  - Purpose: orchestrates serialized configuration reload (preserving startup `port`, `web`, `state_dir`, `worktrees_dir`, and log rotation limits), atomic managed-agent materialization and guarded pruning across registered `ManagedAgentManager` drivers, dynamic log-level updates via `*slog.LevelVar`, and daemon-side shutdown phases (`BeginShutdown`, `Close`).
   - Consumes: `SessionLifecycle`, `CatalogLifecycle`, `ManagedAgentManager`, `ConfigLoader`, plus concrete `*slog.LevelVar` from `log/slog`.
   - Provides: `controller/http.ReloadUsecase`, `controller/web.ReloadUsecase`.
 - `internal/usecase/mcp`:
@@ -68,7 +68,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/usecase/catalog`:
   - Purpose: single atomic owner of the active `domain/config.Config` snapshot (updated by `CatalogLifecycle.Publish`); computes caller tool-family access (including `Init`) from one `toolAccessFrom` helper, serves atomic `StartupCatalog` and `InitCatalog` snapshots, and checks current grants, depth, and backend availability for discovery and launch.
   - Consumes: `AvailabilityChecker` (wired as `map[driver.Kind]AvailabilityChecker` from `internal/app`).
-  - Provides: `usecase/mcp.Catalog`, `controller/http.CatalogUsecase`, `usecase/daemon.CatalogLifecycle`, `usecase/hook.Catalog`, `usecase/execution.CatalogPolicy`, `usecase/workflow.Catalog`.
+  - Provides: `usecase/mcp.Catalog`, `controller/http.CatalogUsecase`, `usecase/daemon.CatalogLifecycle`, `usecase/hook.Catalog`, `usecase/execution.CatalogPolicy`, `usecase/workflow.Catalog`, `usecase/workspace.CatalogConfig`.
 - `internal/usecase/orchestrator`:
   - Purpose: owns agent authentication (`Identify`, `IdentifyForDiscovery`, `VerifyOrchestrator` via `domain/delegation.Credentials`) and orchestrator credential issuance (`Initialize`, `InitializeForStartup`).
   - Consumes: `repository/registration`, `infra/projectdir`, and `usecase/live` (`WriteFaultReader`).
@@ -83,7 +83,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Provides: `usecase/mcp.Sessions`, `usecase/daemon.SessionLifecycle`.
 - `internal/usecase/live`:
   - Purpose: transient write faults, attachment hints, wait broadcasts and coalesced history notifications.
-  - Provides: `usecase/execution.LivePublisher`, `usecase/workflow.LivePublisher`, `usecase/operator.SessionSource`, `usecase/webmonitor.SessionSource` (faults and subscriptions only), `usecase/orchestrator.WriteFaultReader`, `usecase/status.LiveObserver`.
+  - Provides: `usecase/execution.LivePublisher`, `usecase/workflow.LivePublisher`, `usecase/operator.SessionSource`, `usecase/webmonitor.SessionSource` (faults and subscriptions only), `usecase/orchestrator.WriteFaultReader`, `usecase/status.LiveObserver`, `usecase/workspace.LiveNotifier`.
 - `internal/usecase/workflow`:
   - Purpose: applies grants to new work, checks ownership and revision on saved runs, and records recent operational failures independently of SQLite.
   - Consumes: `Repository`, `LivePublisher`, `ProjectDirResolver`, `Catalog`, `ActivationText`.
@@ -112,12 +112,14 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/usecase/workbench`:
   - Coordinates launch choices, physical workspace resolution and managed commands through Catalog and Execution. Its reviewer resolves task and session origins before requesting read-only file and Git data for one checkout.
 - `internal/usecase/workspace`:
-  - Owns project registration, checkout inventory, worktree provisioning and guarded removal.
+  - Purpose: owns project registration, checkout inventory, worktree provisioning and guarded removal.
+  - Consumes: `Repository` (`repository/workspace`), `DirResolver` (`infra/projectdir`), `GitAdapter` (`infra/gitworktree`), `OperationOutputs` (`infra/operationoutput`), `CatalogConfig` (`usecase/catalog`), `ExecutionReleaser` (`usecase/execution`), and `LiveNotifier` (`usecase/live`).
+  - Provides: `controller/web.ProjectUsecase`, `usecase/workbench.Workspaces`.
 - `internal/usecase/fleet`:
   - Coordinates Stop across an admitted set of active attempts under a managed root or delegated branch. Execution owns per-target cancellation, settlement and recovery. Stop progress survives restart.
 - `internal/usecase/webmonitor`:
   - Purpose: task navigation, outcomes, activity and session history for managed and external registrations, with live fault overlays and per-tab SSE updates. Visibility does not authorize control.
-  - Consumes: `SessionQueryRepository` (`repository/inspection`), `SessionSource` (`usecase/live`), `LaunchReader`.
+  - Consumes: `SessionQueryRepository` (`repository/inspection`), `SessionSource` (`usecase/live`), `LaunchReader`, `CheckoutInspector` (`infra/gitworktree`), and `BranchObservationStore` (`repository/workspace`).
   - Provides: `controller/web.MonitorUsecase`, `controller/web.TranscriptStream`.
 - `internal/controller/http`:
   - Purpose: enforces distinct primary and dedicated loopback `Host`/`Origin` rules and protects the dedicated LAN listener against cross-origin requests, implements `api/operator.StrictServerInterface` for JSON REST routes (`/health`, `/api/v1/agents`, `/api/v1/sessions`, `/api/v1/workflow-runs`, `/api/v1/workflow-errors`, `/api/v1/reload`, `/api/v1/hooks/session-start`, and `/api/v1/hooks/restore`), reads `domain/workflow.Run` active-stage projection, serves on the HTTP context supplied and canceled by `internal/app`, while the daemon use case detaches a reload from request cancellation only after admitting it, mounts a dedicated `http.Handler` on the same `http.ServeMux` for streaming `GET /api/v1/sessions/{id}/events` (chunked JSONL snapshot by default or live SSE with keepalives, backpressure, pre-header auth errors, and disconnect handling), mounts `/mcp` as a standard-library `http.Handler` supplied by `internal/app`, and delegates unmatched non-legacy routes to `controller/web`.
@@ -154,9 +156,11 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/infra/mcpwire`:
   - Purpose: shared bridge-daemon wire constants (`Path`, `AuthorizationHeader`, `BridgeMarker`, `DelegatedSessionHeader`, `ManagedByHooksHeader`, `ManagedByHooksValue`, `ProtocolAdvice`) consumed by `controller/{mcp,bridge}`, `infra/mcpbridge`, and `internal/app`.
 - `internal/infra/projectdir`:
-  - Purpose: OS infrastructure adapter validating working directories, resolving physical paths, and discovering the Git common directory for daemon use cases (`execution`, `workflow`, `orchestrator`, `operator`).
+  - Purpose: validates and resolves physical directories, discovers Git common directories, and prepares and probes managed workspace paths on behalf of workspace orchestration.
 - `internal/infra/gitworktree`:
-  - Observes Git refs and checkouts, performs worktree operations, and runs project setup scripts.
+  - Purpose: observes full Git refs and physical checkout identity, performs worktree operations, and runs project setup scripts with a supplied output stream.
+- `internal/infra/operationoutput`:
+  - Purpose: stores private temporary setup and fetch output, supplies bounded previews, and opens and cleans up retained logs on request.
 - `internal/infra/antigravity`:
   - Purpose: stateless Antigravity `.md` agent YAML frontmatter codec (`DefinitionExtension`, `AgentDefinition`, `RenderAgentDefinition`, `EffectiveTools`), with `antigravity/config` (`orchestrator.clients.antigravity` YAML decoder) and `antigravity/checkpoint` (JSONL checkpoint reader for `usecase/clienthook`).
 - `internal/infra/claude`:
@@ -605,7 +609,7 @@ Internal failures retain their causes until serialization. Operator responses an
   - `agents`: launchable roles with their own grants, each defaulting to none. Roles bind a backend with description, model, thinking/effort, instructions, YAML-relative `instructions_file`, tool filters, tags, optional `idle_ttl_seconds`, and driver-specific per-agent options validated against the selected backend and carried as opaque JSON bytes.
   - `workflows_dir`: optional directory of workflow definitions. Validation and literal prompt expansion precede publication; omission disables workflow requests without changing saved runs.
 - **Restore validation**: for records selected for recovery, `repository/execution` decodes `launch_settings_json`. `Driver.ValidateSaved` checks the prepared launch, including `driver_launch_json`, without applying YAML-only defaults or path normalization. When a retained resource exists, `RetainedDriver.Recover` decodes `runtime_json` and verifies ownership. Start with an empty state directory for a new installation; recovery applies to the same version.
-- **Reload behavior**: listener address, `state_dir`, and log rotation limits remain fixed after startup; `POST /api/v1/reload` reads the startup YAML path and updates discovery, agent permissions, managed agents, the log level and settings for new launches, including the tmux socket. Existing conversations keep their saved launch settings. A request accepted before shutdown finishes independently of the connection. The `200` response with `{"applied":true}` confirms that the candidate was published, even if a later reload has already superseded it; if the sweep fails, the same response also includes `warning` with the original error, independently of log level. The daemon logs that error at warning severity under the active threshold. Validation and materialization failures log at error level and return `400` with the original error and leave the active snapshot unchanged. A valid local reload request dispatched after admission closes returns `503` with a JSON error.
+- **Reload behavior**: listener address, `state_dir`, `worktrees_dir`, and log rotation limits remain fixed after startup; `POST /api/v1/reload` reads the startup YAML path and updates discovery, agent permissions, managed agents, the log level and settings for new launches, including the tmux socket. Existing conversations keep their saved launch settings. A request accepted before shutdown finishes independently of the connection. The `200` response with `{"applied":true}` confirms that the candidate was published, even if a later reload has already superseded it; if the sweep fails, the same response also includes `warning` with the original error, independently of log level. The daemon logs that error at warning severity under the active threshold. Validation and materialization failures log at error level and return `400` with the original error and leave the active snapshot unchanged. A valid local reload request dispatched after admission closes returns `503` with a JSON error.
   - **Access**: discovery and launch use the acting agent's current grants. Operator reads use the stored initiator and workspace, never current grants. Reload cannot invalidate an open stream. Reconnecting to Operator history after reload uses the same stored scope and honors the requested cursor.
 
 ## Non-Functional Considerations

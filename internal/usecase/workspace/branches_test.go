@@ -3,6 +3,7 @@
 package workspace
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +15,13 @@ import (
 
 // branchFixture supplies a local or remote-tracking ref as discovered by Git.
 func branchFixture(branch string, remote mo.Option[string]) workspace.GitRef {
+	full, local := "refs/heads/"+branch, branch
+	if name, ok := remote.Get(); ok {
+		full, local = "refs/remotes/"+branch, strings.TrimPrefix(branch, name+"/")
+	}
 	return workspace.GitRef{
+		Ref:         full,
+		LocalBranch: local,
 		OID:         "oid",
 		Name:        branch,
 		Remote:      remote,
@@ -54,7 +61,7 @@ func TestDirectBranchChecksOccupancyBeforeLocalConflict(t *testing.T) {
 	classified := classifyRefs(refs, nil)
 	for _, choice := range []workspace.GitRef{local, remote} {
 		_, _, err := directBranch(classified, choice)
-		var occupied *BranchOccupiedError
+		var occupied *workspace.BranchOccupiedError
 		require.ErrorAs(t, err, &occupied)
 		require.ErrorIs(t, err, workspace.ErrBranchAlreadyCheckedOut)
 		require.ErrorContains(t, err, "/linked")

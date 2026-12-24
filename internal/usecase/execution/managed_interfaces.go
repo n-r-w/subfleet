@@ -97,12 +97,12 @@ type NextSettings struct {
 
 // Reservation combines everything required by the creation commit.
 type Reservation struct {
-	Configuration, GitError string                  // Selected configuration name and optional Git resolution error.
-	Origin                  delegation.Origin       // Initiator and workspace recorded for the conversation.
-	Project                 workspace.Project       // Canonical project registry metadata.
-	WorktreeID              mo.Option[string]       // Optional durable checkout binding.
-	Settings                ManagedSettings         // Frozen managed launch settings.
-	Run                     mo.Option[workflow.Run] // Initial workflow run assigned at creation.
+	Configuration string                  // Selected configuration name.
+	Origin        delegation.Origin       // Initiator and workspace recorded for the conversation.
+	Project       workspace.Project       // Canonical project registry metadata.
+	WorktreeID    mo.Option[string]       // Optional durable checkout binding.
+	Settings      ManagedSettings         // Frozen managed launch settings.
+	Run           mo.Option[workflow.Run] // Initial workflow run assigned at creation.
 }
 
 // ManagedChange describes one ordered execution commit. Mutating a borrowed

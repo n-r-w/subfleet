@@ -42,16 +42,16 @@ func TestProjectCheckoutCountsRespectDurableBinding(t *testing.T) {
 	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{removed, ready}, nil)
 	m.git.EXPECT().
-		InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+		InspectCheckout(ctx, p.RootPath).
 		Return(checkoutFixture(p, p.RootPath, false, false), nil)
 	m.git.EXPECT().
-		InspectCheckout(ctx, ready.Path, p.GitCommonDir).
+		InspectCheckout(ctx, ready.Path).
 		Return(checkoutFixture(p, ready.Path, true, false), nil)
 	m.git.EXPECT().
-		InspectCheckout(ctx, ready.Path+"/sub", p.GitCommonDir).
+		InspectCheckout(ctx, ready.Path+"/sub").
 		Return(checkoutFixture(p, ready.Path, true, false), nil)
 	m.git.EXPECT().
-		InspectCheckout(ctx, p.RootPath+"/missing", p.GitCommonDir).
+		InspectCheckout(ctx, p.RootPath+"/missing").
 		Return(checkoutFixture(p, "", false, true), nil)
 	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return([]ProjectChat{
 		{
@@ -118,13 +118,13 @@ func TestProjectWorktreeStatusIsolatesBrokenCheckouts(t *testing.T) {
 	healthy.ID, healthy.Path = "healthy", "/storage/healthy"
 	failure := errors.New("fixture checkout failure")
 	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
-	m.git.EXPECT().InspectCheckout(ctx, p.RootPath, p.GitCommonDir).
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath).
 		Return(checkoutFixture(p, p.RootPath, false, false), nil)
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{broken, unreadable, healthy}, nil)
 	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
-	m.git.EXPECT().InspectCheckout(gomock.Any(), broken.Path, p.GitCommonDir).Return(workspace.CheckoutInfo{}, failure)
+	m.git.EXPECT().InspectCheckout(gomock.Any(), broken.Path).Return(workspace.CheckoutInfo{}, failure)
 	for _, tree := range []workspace.Worktree{unreadable, healthy} {
-		m.git.EXPECT().InspectCheckout(gomock.Any(), tree.Path, p.GitCommonDir).
+		m.git.EXPECT().InspectCheckout(gomock.Any(), tree.Path).
 			Return(checkoutFixture(p, tree.Path, true, false), nil)
 		statusErr := error(nil)
 		if tree.ID == unreadable.ID {
@@ -172,7 +172,7 @@ func TestValidateLaunchRechecksLiveCheckout(t *testing.T) {
 	m.dirs.EXPECT().ResolveWorkingDirectory(tree.Path).Return(tree.Path, nil)
 	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
 	m.git.EXPECT().
-		InspectCheckout(ctx, tree.Path, p.GitCommonDir).
+		InspectCheckout(ctx, tree.Path).
 		Return(checkoutFixture(p, tree.Path, false, false), nil)
 
 	// Act and assert each failure retains the corresponding launch contract.
@@ -241,7 +241,7 @@ func TestActivePlainProjectCanBeReadButNotSetUp(t *testing.T) {
 	// Act and assert Git-only discovery, refs, and provisioning cannot treat a plain folder as a checkout.
 	_, err = m.svc.DiscoverExternalWorktrees(ctx, key)
 	require.ErrorIs(t, err, workspace.ErrNotGitProject)
-	_, err = m.svc.GetProjectGitRefs(ctx, key)
+	_, err = m.svc.ProjectRefs(ctx, key)
 	require.ErrorIs(t, err, workspace.ErrNotGitProject)
 	_, err = m.svc.StartProvision(ctx, provisionRequestFixture(key))
 	require.ErrorIs(t, err, workspace.ErrNotGitProject)

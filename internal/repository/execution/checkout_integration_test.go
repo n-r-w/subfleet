@@ -40,7 +40,6 @@ func TestCheckoutWork(t *testing.T) {
 		require.Equal(t, wsrepo.CheckoutWork{
 			RunningChats:    0,
 			ActiveSubagents: 1,
-			AffectedTaskIDs: []string{"orch-1"},
 			IdleTaskIDs:     nil,
 			FailedTaskIDs:   nil,
 			IdleSessionIDs:  nil,
@@ -135,7 +134,6 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 	}
 	reservation := execuc.Reservation{
 		Configuration: "Review",
-		GitError:      "",
 		Settings:      execuc.ManagedSettings{},
 		Run:           mo.None[workflow.Run](),
 		Origin: delegation.Origin{

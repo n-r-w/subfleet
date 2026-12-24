@@ -151,20 +151,14 @@ func (s *Service) worktreeView(
 	w workspace.Worktree,
 	withStatus bool,
 ) (WorktreeView, error) {
-	checkout, err := s.observeCheckout(ctx, p, w.Path)
+	checkout, err := s.observeCheckout(ctx, w.Path)
 	if err != nil {
 		return WorktreeView{}, err
 	}
 	if !checkout.MatchesLinked(w.Path, p.GitCommonDir) {
 		checkout = workspace.UnavailableCheckout()
 	}
-	view := WorktreeView{
-		Worktree:     w,
-		Checkout:     checkout,
-		GitStatus:    mo.None[workspace.WorktreeGitStatus](),
-		ChatCount:    0,
-		RunningCount: 0,
-	}
+	view := checkoutView(w, checkout)
 	if withStatus && !checkout.MissingOnDisk {
 		status, statusErr := s.git.InspectWorktreeStatus(ctx, StatusParams{
 			RepoRoot:     p.RootPath,
@@ -180,6 +174,17 @@ func (s *Service) worktreeView(
 		}
 	}
 	return view, nil
+}
+
+// checkoutView builds the light view without status or navigation counts.
+func checkoutView(w workspace.Worktree, checkout workspace.CheckoutInfo) WorktreeView {
+	return WorktreeView{
+		Worktree:     w,
+		Checkout:     checkout,
+		GitStatus:    mo.None[workspace.WorktreeGitStatus](),
+		ChatCount:    0,
+		RunningCount: 0,
+	}
 }
 
 // countProjectCheckouts preserves durable bindings, using observed canonical roots only for unbound chats.
@@ -201,7 +206,7 @@ func (s *Service) countProjectCheckouts(ctx context.Context, p workspace.Project
 		var info workspace.CheckoutInfo
 		if chat.WorktreeID.IsNone() && p.IsGit() {
 			var inspectErr error
-			info, inspectErr = s.chatCheckout(ctx, p, chat.PhysicalCWD, checked)
+			info, inspectErr = s.chatCheckout(ctx, chat.PhysicalCWD, checked)
 			if inspectErr != nil {
 				return inspectErr
 			}
@@ -225,14 +230,13 @@ func (s *Service) countProjectCheckouts(ctx context.Context, p workspace.Project
 // chatCheckout deduplicates checkout observations for legacy and externally registered roots.
 func (s *Service) chatCheckout(
 	ctx context.Context,
-	p workspace.Project,
 	path string,
 	checked map[string]workspace.CheckoutInfo,
 ) (workspace.CheckoutInfo, error) {
 	if info, ok := checked[path]; ok {
 		return info, nil
 	}
-	info, err := s.observeCheckout(ctx, p, path)
+	info, err := s.observeCheckout(ctx, path)
 	if err != nil {
 		return workspace.CheckoutInfo{}, err
 	}
@@ -243,7 +247,7 @@ func (s *Service) chatCheckout(
 // observeMainCheckout isolates a missing or foreign Git main checkout from its sibling rows.
 func (s *Service) observeMainCheckout(ctx context.Context, p workspace.Project) (workspace.CheckoutInfo, error) {
 	if !p.IsGit() {
-		return s.observeCheckout(ctx, p, p.RootPath)
+		return s.observeCheckout(ctx, p.RootPath)
 	}
 	info, err := s.inspectProjectMain(ctx, p)
 	return checkoutObservation(ctx, p.RootPath, info, err)
@@ -252,10 +256,9 @@ func (s *Service) observeMainCheckout(ctx context.Context, p workspace.Project) 
 // observeCheckout keeps a broken checkout from hiding sibling checkouts on reads.
 func (s *Service) observeCheckout(
 	ctx context.Context,
-	p workspace.Project,
 	path string,
 ) (workspace.CheckoutInfo, error) {
-	info, err := s.git.InspectCheckout(ctx, path, p.GitCommonDir)
+	info, err := s.git.InspectCheckout(ctx, path)
 	return checkoutObservation(ctx, path, info, err)
 }
 
@@ -321,7 +324,7 @@ func (s *Service) verifyLinkedCheckout(ctx context.Context, p workspace.Project,
 
 // verifyLinkedOrigin rejects nested repositories as well as replaced worktree roots.
 func (s *Service) verifyLinkedOrigin(ctx context.Context, p workspace.Project, root, cwd string) error {
-	checkout, err := s.git.InspectCheckout(ctx, cwd, p.GitCommonDir)
+	checkout, err := s.git.InspectCheckout(ctx, cwd)
 	if err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package workspace
 
 import (
 	"context"
+	"io"
 
 	"github.com/samber/mo"
 
@@ -12,7 +13,7 @@ import (
 // GitAdapter provides Git checkout, ref, and worktree operations.
 type GitAdapter interface {
 	ResolveMainCheckout(context.Context, string) (MainCheckoutInfo, error)
-	InspectCheckout(context.Context, string, mo.Option[string]) (workspace.CheckoutInfo, error)
+	InspectCheckout(context.Context, string) (workspace.CheckoutInfo, error)
 	ListRefs(context.Context, string) (RawGitRefs, error)
 	FetchRemote(context.Context, string, string) error
 	CheckRefFormat(context.Context, string) error
@@ -20,7 +21,7 @@ type GitAdapter interface {
 	ListLinkedWorktrees(context.Context, string) ([]workspace.LinkedWorktreeEntry, error)
 	BranchAvailability(context.Context, string, string) (workspace.BranchAvailability, error)
 	AddWorktree(context.Context, AddWorktreeParams) error
-	RunSetupScript(context.Context, SetupScriptParams) (SetupScriptResult, error)
+	RunSetupScript(context.Context, SetupScriptParams) error
 	InspectWorktreeStatus(context.Context, StatusParams) (workspace.WorktreeGitStatus, error)
 	FindNestedCheckout(context.Context, string) error
 	RemoveWorktree(context.Context, string, string, bool) error
@@ -57,7 +58,7 @@ type RawGitRefs struct {
 	Worktrees []workspace.LinkedWorktreeEntry
 }
 
-// SetupScriptParams describes a shell setup script and its output file.
+// SetupScriptParams describes a shell setup script and its combined output stream.
 type SetupScriptParams struct {
 	// Script is the multiline shell body.
 	Script string
@@ -69,16 +70,8 @@ type SetupScriptParams struct {
 	Branch string
 	// ProjectName is the registered project name.
 	ProjectName string
-	// OutputPath is the private new output file for the operation.
-	OutputPath string
-}
-
-// SetupScriptResult summarizes the full output stored on disk.
-type SetupScriptResult struct {
-	// OutputBytes counts bytes written to the output file.
-	OutputBytes int64
-	// OutputPreview contains a bounded prefix of the output.
-	OutputPreview string
+	// Output receives combined standard output and error.
+	Output io.Writer
 }
 
 // StatusParams identifies the checkout and its recorded starting ref.

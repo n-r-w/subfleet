@@ -1,6 +1,79 @@
 package workspace
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
+
+// ProjectAlreadyExistsError carries the registered project for a duplicate Add Project request.
+type ProjectAlreadyExistsError struct {
+	// Project is the existing registration.
+	Project Project
+}
+
+// Error reports the conflicting registration.
+func (e *ProjectAlreadyExistsError) Error() string {
+	return fmt.Sprintf("%s: %q", e.Unwrap(), e.Project.Key)
+}
+
+// Unwrap classifies the duplicate registration.
+func (*ProjectAlreadyExistsError) Unwrap() error { return ErrProjectAlreadyExists }
+
+// ActiveWorkError gives checkout-local counts preventing a removal.
+type ActiveWorkError struct {
+	// RunningChats counts managed chats with active work.
+	RunningChats int
+	// ActiveSubagents counts sessions and reservations with active work.
+	ActiveSubagents int
+}
+
+// Error reports the work preventing removal.
+func (e *ActiveWorkError) Error() string {
+	return fmt.Sprintf("%s: %d running chats, %d active subagents", e.Unwrap(), e.RunningChats, e.ActiveSubagents)
+}
+
+// Unwrap classifies an active-work conflict.
+func (*ActiveWorkError) Unwrap() error { return ErrWorktreeActiveWork }
+
+// DirtyWorktreeError carries the exact preview counts for the dirty-discard confirmation.
+type DirtyWorktreeError struct {
+	// Status is the checkout's observed working state.
+	Status WorktreeGitStatus
+}
+
+// Error describes why removal requires explicit discard consent.
+func (*DirtyWorktreeError) Error() string { return ErrWorktreeDirty.Error() }
+
+// Unwrap classifies the dirty checkout.
+func (*DirtyWorktreeError) Unwrap() error { return ErrWorktreeDirty }
+
+// BranchOccupiedError describes which checkout already holds the selected branch.
+type BranchOccupiedError struct {
+	// Occupancy contains the raw path and any registry association.
+	Occupancy BranchOccupancy
+}
+
+// Error reports the conflicting checkout path.
+func (e *BranchOccupiedError) Error() string {
+	return fmt.Sprintf("%s: %q", e.Unwrap(), e.Occupancy.Path)
+}
+
+// Unwrap classifies the occupied branch.
+func (*BranchOccupiedError) Unwrap() error { return ErrBranchAlreadyCheckedOut }
+
+// NestedCheckoutError identifies the checkout that would be affected by parent removal.
+type NestedCheckoutError struct {
+	// Path is the nested checkout's root directory.
+	Path string
+}
+
+// Error reports the conflicting checkout path.
+func (e *NestedCheckoutError) Error() string {
+	return fmt.Sprintf("%s: %q", e.Unwrap(), e.Path)
+}
+
+// Unwrap classifies the removal conflict.
+func (*NestedCheckoutError) Unwrap() error { return ErrWorktreeContainsNestedCheckout }
 
 // ProjectHasManagedWorktreesError reports how many managed worktrees prevent deletion.
 type ProjectHasManagedWorktreesError struct {

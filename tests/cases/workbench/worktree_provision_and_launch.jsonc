@@ -78,9 +78,16 @@
     {"id":"offline-origin","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["remote","set-url","origin","{{steps.parent.response.cwd}}"],"allow_failure":false}},
     {"id":"offline","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects/{project}/git-fetch","project":"{{steps.add.response.body.key}}","body":{"remote":"origin"},"headers":{"Content-Type":"application/json"}}},
     {"id":"check-offline","kind":"verify","handler":"Verify","request":{"actual":"{{steps.offline.response}}","mode":"partial","expected":{"status":502,"body":{"code":"git_fetch_failed","cached_refs":{"default_ref":"refs/remotes/origin/master","default_branch":"master"},"error":{"$not_empty":true}}}}},
+    // Arrange a real fetch whose destination namespace differs from the remote name.
+    {"id":"custom-remote","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["remote","add","upstream","{{steps.remote.response.cwd}}"],"allow_failure":false}},
+    {"id":"custom-destination","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["config","remote.upstream.fetch","+refs/heads/*:refs/remotes/team/*"],"allow_failure":false}},
+    {"id":"custom-fetch","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["fetch","upstream"],"allow_failure":false}},
+    // Act by listing the refs; assert the custom destination remains a full remote ref.
+    {"id":"custom-refs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/git-refs","project":"{{steps.add.response.body.key}}"}},
+    {"id":"check-custom-refs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.custom-refs.response}}","mode":"partial","expected":{"status":200,"body":{"remote_branches":[{"ref":"refs/remotes/origin/feature"},{"ref":"refs/remotes/origin/master"},{"ref":"refs/remotes/team/feature","remote":"upstream","has_local":false},{"ref":"refs/remotes/team/master","remote":"upstream","has_local":true}]}}}},
     // Arrange a config writer holding the lock while the requested fresh branch needs no tracking keys.
     {"id":"hold-config-lock","kind":"prepare","handler":"WriteReloadFile","request":{"path":"projects/demo/.git/config.lock","content":"other writer\n"}},
-    {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/worktrees","body":{"project_key":"{{steps.add.response.body.key}}","base_ref":"refs/remotes/origin/master","operation_id":"create","branch_name":"wt/topic"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/worktrees","body":{"project_key":"{{steps.add.response.body.key}}","base_ref":"{{steps.custom-refs.response.body.remote_branches.3.ref}}","operation_id":"create","branch_name":"wt/topic"},"headers":{"Content-Type":"application/json"}}},
     {"id":"check-create","kind":"verify","handler":"Verify","request":{"actual":"{{steps.create.response}}","mode":"partial","expected":{"status":202,"body":{"operation_id":"create"}}}},
     {"id":"ready-a","kind":"action","handler":"ReadHistory","request":{"name":"tab-a","event":"workspace_changed","count":1}},
     {"id":"ready-b","kind":"action","handler":"ReadHistory","request":{"name":"tab-b","event":"workspace_changed","count":1}},

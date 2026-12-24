@@ -49,10 +49,10 @@ func (m *MockProjectUsecase) EXPECT() *MockProjectUsecaseMockRecorder {
 }
 
 // AddProject mocks base method.
-func (m *MockProjectUsecase) AddProject(arg0 context.Context, arg1 string) (workspace.Project, error) {
+func (m *MockProjectUsecase) AddProject(arg0 context.Context, arg1 string) (ProjectSummary, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "AddProject", arg0, arg1)
-	ret0, _ := ret[0].(workspace.Project)
+	ret0, _ := ret[0].(ProjectSummary)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -168,10 +168,10 @@ func (mr *MockProjectUsecaseMockRecorder) GetProject(arg0, arg1 any) *gomock.Cal
 }
 
 // ImportExternalWorktree mocks base method.
-func (m *MockProjectUsecase) ImportExternalWorktree(arg0 context.Context, arg1, arg2 string) (workspace.Worktree, error) {
+func (m *MockProjectUsecase) ImportExternalWorktree(arg0 context.Context, arg1, arg2 string) (WorktreeView, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ImportExternalWorktree", arg0, arg1, arg2)
-	ret0, _ := ret[0].(workspace.Worktree)
+	ret0, _ := ret[0].(WorktreeView)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -318,10 +318,10 @@ func (mr *MockProjectUsecaseMockRecorder) StartProvision(arg0, arg1 any) *gomock
 }
 
 // UpdateSetupScript mocks base method.
-func (m *MockProjectUsecase) UpdateSetupScript(arg0 context.Context, arg1, arg2 string) (workspace.Project, error) {
+func (m *MockProjectUsecase) UpdateSetupScript(arg0 context.Context, arg1, arg2 string) (ProjectSummary, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "UpdateSetupScript", arg0, arg1, arg2)
-	ret0, _ := ret[0].(workspace.Project)
+	ret0, _ := ret[0].(ProjectSummary)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

@@ -280,7 +280,6 @@ type SessionQueryRepository interface {
 
 // CheckoutInspector observes original working directories and the branches of their checkouts.
 type CheckoutInspector interface {
-	InspectCheckout(context.Context, string, mo.Option[string]) (workspace.CheckoutInfo, error)
 	InspectCheckouts(context.Context, []string) ([]workspace.CheckoutInfo, error)
 	BranchAvailability(context.Context, string, string) (workspace.BranchAvailability, error)
 }

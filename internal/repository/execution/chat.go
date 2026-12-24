@@ -45,9 +45,9 @@ func (s *Service) ReserveChat(
 		if _, err = tx.ExecContext(ctx, create, id, r.Configuration); err != nil {
 			return chat.State{}, err
 		}
-		const reserve = `INSERT INTO managed_conversations(owner,settings,git_error,revision,attempt_id,status)
- VALUES(?,?,nullif(?,''),1,0,?)`
-		if _, err = tx.ExecContext(ctx, reserve, id, string(settings), r.GitError, chat.Starting); err != nil {
+		const reserve = `INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status)
+ VALUES(?,?,1,0,?)`
+		if _, err = tx.ExecContext(ctx, reserve, id, string(settings), chat.Starting); err != nil {
 			return chat.State{}, err
 		}
 		if run, ok := r.Run.Get(); ok {

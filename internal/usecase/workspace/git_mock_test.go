@@ -16,7 +16,6 @@ import (
 	reflect "reflect"
 
 	workspace "github.com/n-r-w/subfleet/internal/domain/workspace"
-	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -130,18 +129,18 @@ func (mr *MockGitAdapterMockRecorder) FindNestedCheckout(arg0, arg1 any) *gomock
 }
 
 // InspectCheckout mocks base method.
-func (m *MockGitAdapter) InspectCheckout(arg0 context.Context, arg1 string, arg2 mo.Option[string]) (workspace.CheckoutInfo, error) {
+func (m *MockGitAdapter) InspectCheckout(arg0 context.Context, arg1 string) (workspace.CheckoutInfo, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InspectCheckout", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "InspectCheckout", arg0, arg1)
 	ret0, _ := ret[0].(workspace.CheckoutInfo)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // InspectCheckout indicates an expected call of InspectCheckout.
-func (mr *MockGitAdapterMockRecorder) InspectCheckout(arg0, arg1, arg2 any) *gomock.Call {
+func (mr *MockGitAdapterMockRecorder) InspectCheckout(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectCheckout", reflect.TypeOf((*MockGitAdapter)(nil).InspectCheckout), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectCheckout", reflect.TypeOf((*MockGitAdapter)(nil).InspectCheckout), arg0, arg1)
 }
 
 // InspectWorktreeStatus mocks base method.
@@ -234,12 +233,11 @@ func (mr *MockGitAdapterMockRecorder) ResolveMainCheckout(arg0, arg1 any) *gomoc
 }
 
 // RunSetupScript mocks base method.
-func (m *MockGitAdapter) RunSetupScript(arg0 context.Context, arg1 SetupScriptParams) (SetupScriptResult, error) {
+func (m *MockGitAdapter) RunSetupScript(arg0 context.Context, arg1 SetupScriptParams) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "RunSetupScript", arg0, arg1)
-	ret0, _ := ret[0].(SetupScriptResult)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret0, _ := ret[0].(error)
+	return ret0
 }
 
 // RunSetupScript indicates an expected call of RunSetupScript.

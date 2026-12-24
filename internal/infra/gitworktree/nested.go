@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
-	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 const (
@@ -48,7 +47,7 @@ func (s *Service) FindNestedCheckout(ctx context.Context, root string) error {
 		// Ignore the root marker and a tracked submodule's own marker, not its working files.
 		if parent != root {
 			if oid, indexed := links[parent]; !indexed || !s.isSubmoduleMarker(ctx, root, parent, oid, entry) {
-				return &wsuc.NestedCheckoutError{Path: parent}
+				return &workspace.NestedCheckoutError{Path: parent}
 			}
 		}
 		if entry.IsDir() {

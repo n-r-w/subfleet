@@ -8,8 +8,12 @@ import (
 
 // GitRef describes a local branch or remote-tracking ref and its observed tracking state.
 type GitRef struct {
-	// Name is the short ref name used to select the branch.
+	// Ref is the full Git ref used for selection.
+	Ref string
+	// Name is the short display name.
 	Name string
+	// LocalBranch is the branch name in the heads namespace, when known.
+	LocalBranch string
 	// OID is the object ID at the tip of the ref.
 	OID string
 	// Remote is the owning remote for a remote-tracking ref.

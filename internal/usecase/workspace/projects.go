@@ -94,7 +94,7 @@ func (s *Service) projectSummary(ctx context.Context, p workspace.Project, regis
 		if tree.Status != workspace.WorktreeStatusReady {
 			continue
 		}
-		checkout, inspectErr := s.observeCheckout(ctx, p, tree.Path)
+		checkout, inspectErr := s.observeCheckout(ctx, tree.Path)
 		if inspectErr != nil {
 			return ProjectSummary{}, inspectErr
 		}
@@ -129,32 +129,48 @@ func (s *Service) InspectPath(ctx context.Context, path string) (ProjectSummary,
 }
 
 // AddProject explicitly registers the canonical main checkout or plain directory.
-func (s *Service) AddProject(ctx context.Context, path string) (workspace.Project, error) {
+func (s *Service) AddProject(ctx context.Context, path string) (ProjectSummary, error) {
 	p, err := s.resolvePath(ctx, path)
 	if err != nil {
-		return workspace.Project{}, err
+		return ProjectSummary{}, err
 	}
-	p, err = s.repo.UpsertExplicitProject(ctx, p)
-	if err == nil {
-		s.live.NotifyWorkspaceChanged()
+	summary, err := s.projectSummary(ctx, p, true)
+	if err != nil {
+		return ProjectSummary{}, err
 	}
-	return p, err
+	saved, err := s.repo.UpsertExplicitProject(ctx, p)
+	if duplicate, ok := errors.AsType[*workspace.ProjectAlreadyExistsError](err); ok {
+		summary.Project = duplicate.Project
+		return summary, err
+	}
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	summary.Project = saved
+	s.live.NotifyWorkspaceChanged()
+	return summary, nil
 }
 
 // UpdateSetupScript registers an active Git project and changes its optional multiline script.
-func (s *Service) UpdateSetupScript(ctx context.Context, key, script string) (workspace.Project, error) {
+func (s *Service) UpdateSetupScript(ctx context.Context, key, script string) (ProjectSummary, error) {
 	p, _, err := s.resolveProject(ctx, key)
 	if err != nil {
-		return workspace.Project{}, err
+		return ProjectSummary{}, err
 	}
 	if !p.IsGit() {
-		return workspace.Project{}, workspace.ErrNotGitProject
+		return ProjectSummary{}, workspace.ErrNotGitProject
 	}
-	p, err = s.repo.UpdateSetupScript(ctx, p, mo.TupleToOption(script, strings.TrimSpace(script) != ""))
-	if err == nil {
-		s.live.NotifyWorkspaceChanged()
+	summary, err := s.projectSummary(ctx, p, true)
+	if err != nil {
+		return ProjectSummary{}, err
 	}
-	return p, err
+	saved, err := s.repo.UpdateSetupScript(ctx, p, mo.TupleToOption(script, strings.TrimSpace(script) != ""))
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	summary.Project = saved
+	s.live.NotifyWorkspaceChanged()
+	return summary, nil
 }
 
 // resolveProject reads a saved registration or canonicalizes a currently visible navigation origin.
@@ -241,7 +257,7 @@ func (s *Service) verifyProjectMain(ctx context.Context, p workspace.Project) er
 
 // inspectProjectMain returns checkout facts only when they identify the registered Git main checkout.
 func (s *Service) inspectProjectMain(ctx context.Context, p workspace.Project) (workspace.CheckoutInfo, error) {
-	observed, err := s.git.InspectCheckout(ctx, p.RootPath, p.GitCommonDir)
+	observed, err := s.git.InspectCheckout(ctx, p.RootPath)
 	if err != nil {
 		return workspace.CheckoutInfo{}, err
 	}

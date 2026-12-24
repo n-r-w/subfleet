@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"io"
 
 	"github.com/samber/mo"
 
@@ -42,10 +43,34 @@ type Repository interface {
 	TaskCheckout(context.Context, string) (TaskCheckout, error)
 }
 
-// DirResolver identifies canonical existing host directories.
+// DirResolver prepares and observes host directories without applying workspace policy.
 type DirResolver interface {
 	ResolveWorkingDirectory(string) (string, error)
 	ResolveGitCommonDir(context.Context, string) (mo.Option[string], error)
+	EnsurePrivateDirectory(string) error
+	PathExistsNoFollow(string) (bool, error)
+}
+
+// OperationOutputs stores temporary logs for validated operation IDs.
+type OperationOutputs interface {
+	Create(string) (OperationOutputWriter, error)
+	Open(string) (io.ReadCloser, error)
+	Remove(string) error
+	Sweep() error
+}
+
+// OperationOutputWriter records a complete stream and summarizes bytes written.
+type OperationOutputWriter interface {
+	io.WriteCloser
+	Summary() OperationOutput
+}
+
+// OperationOutput summarizes the full output stored on disk.
+type OperationOutput struct {
+	// OutputBytes counts bytes written to the output file.
+	OutputBytes int64
+	// OutputPreview contains a bounded prefix of the output.
+	OutputPreview string
 }
 
 // CatalogConfig supplies the active default prefix for new branches.

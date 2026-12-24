@@ -2,28 +2,23 @@ package workspace
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 const (
 	// sharedFetchTimeout bounds the shared Git write independently of HTTP waiters.
 	sharedFetchTimeout = 30 * time.Second
-	// localRefPrefix names full local branch refs.
-	localRefPrefix = "refs/heads/"
-	// remoteRefPrefix names full remote-tracking refs.
-	remoteRefPrefix = "refs/remotes/"
 )
 
-// ProjectGitRefs combines Git's ref lists with classified branch occupancy.
-type ProjectGitRefs struct {
+// projectGitRefs combines Git's ref lists with classified branch occupancy.
+type projectGitRefs struct {
 	// Refs contains Git's observed values.
 	Refs RawGitRefs
 	// Occupancy matches local branch names to existing checkouts.
@@ -32,87 +27,38 @@ type ProjectGitRefs struct {
 	MainBranch mo.Option[string]
 }
 
-// GetProjectGitRefs lists refs for a registered or active project.
-func (s *Service) GetProjectGitRefs(ctx context.Context, key string) (ProjectGitRefs, error) {
-	p, _, err := s.resolveProject(ctx, key)
-	if err != nil {
-		return ProjectGitRefs{}, err
-	}
-	if p.IsGit() {
-		if verifyErr := s.verifyProjectMain(ctx, p); verifyErr != nil {
-			return ProjectGitRefs{}, verifyErr
-		}
-	}
-	return s.projectRefs(ctx, p)
-}
-
-// InspectGitRefsByPath lists refs without creating a registry row.
-func (s *Service) InspectGitRefsByPath(ctx context.Context, path string) (ProjectGitRefs, error) {
-	p, err := s.resolvePath(ctx, path)
-	if err != nil {
-		return ProjectGitRefs{}, err
-	}
-	return s.projectRefs(ctx, p)
-}
-
-// FetchProjectGitRefs refreshes an existing project's selected remote.
-func (s *Service) FetchProjectGitRefs(
-	ctx context.Context,
-	key string,
-	remote mo.Option[string],
-) (ProjectGitRefs, error) {
-	p, _, err := s.resolveProject(ctx, key)
-	if err != nil {
-		return ProjectGitRefs{}, err
-	}
-	return s.fetchProjectRefs(ctx, p, remote)
-}
-
-// FetchGitRefsByPath refreshes Git refs without registering the project.
-func (s *Service) FetchGitRefsByPath(
-	ctx context.Context,
-	path string,
-	remote mo.Option[string],
-) (ProjectGitRefs, error) {
-	p, err := s.resolvePath(ctx, path)
-	if err != nil {
-		return ProjectGitRefs{}, err
-	}
-	return s.fetchProjectRefs(ctx, p, remote)
-}
-
 // fetchProjectRefs preserves cached choices if a refresh fails.
 func (s *Service) fetchProjectRefs(
 	ctx context.Context,
 	p workspace.Project,
 	remote mo.Option[string],
-) (ProjectGitRefs, error) {
+) (web.ProjectRefs, error) {
 	if p.IsGit() {
 		if verifyErr := s.verifyProjectMain(ctx, p); verifyErr != nil {
-			return ProjectGitRefs{}, verifyErr
+			return web.ProjectRefs{}, verifyErr
 		}
 	}
 	cached, err := s.projectRefs(ctx, p)
 	if err != nil {
-		return ProjectGitRefs{}, err
+		return web.ProjectRefs{}, err
 	}
 	name := remote.OrElse(cached.Refs.DefaultRemote.OrEmpty())
 	if name == "" {
-		return cached, nil
+		return projectRefView(cached), nil
 	}
 	if !slices.Contains(cached.Refs.Remotes, name) {
-		return ProjectGitRefs{}, fmt.Errorf("%w: remote %q is not configured", workspace.ErrInvalidRequest, name)
+		return web.ProjectRefs{}, fmt.Errorf("%w: remote %q is not configured", workspace.ErrInvalidRequest, name)
 	}
 	if fetchErr := s.fetchRemote(ctx, p.RootPath, name); fetchErr != nil {
 		if ctx.Err() != nil {
-			return ProjectGitRefs{}, ctx.Err()
+			return web.ProjectRefs{}, ctx.Err()
 		}
-		return cached, &GitFetchError{
-			Cause:      fetchErr,
-			CachedRefs: cached,
+		return web.ProjectRefs{}, &web.GitFetchError{
+			Cause:  fetchErr,
+			Cached: projectRefView(cached),
 		}
 	}
-	return s.projectRefs(ctx, p)
+	return s.queryRefView(ctx, p)
 }
 
 // fetchRemote coalesces concurrent Git writes to the same repository and remote.
@@ -157,23 +103,23 @@ func (s *Service) runSharedFetch(ctx context.Context, root, remote string) error
 }
 
 // projectRefs classifies raw occupancy against only the project's currently registered checkouts.
-func (s *Service) projectRefs(ctx context.Context, p workspace.Project) (ProjectGitRefs, error) {
+func (s *Service) projectRefs(ctx context.Context, p workspace.Project) (projectGitRefs, error) {
 	if !p.IsGit() {
-		return ProjectGitRefs{}, workspace.ErrNotGitProject
+		return projectGitRefs{}, workspace.ErrNotGitProject
 	}
 	refs, err := s.git.ListRefs(ctx, p.RootPath)
 	if err != nil {
-		return ProjectGitRefs{}, err
+		return projectGitRefs{}, err
 	}
 	trees, err := s.repo.ListProjectWorktrees(ctx, p.Key)
 	if err != nil {
-		return ProjectGitRefs{}, err
+		return projectGitRefs{}, err
 	}
 	return classifyRefs(refs, trees), nil
 }
 
 // classifyRefs annotates raw occupancy without dropping prunable entries.
-func classifyRefs(refs RawGitRefs, trees []workspace.Worktree) ProjectGitRefs {
+func classifyRefs(refs RawGitRefs, trees []workspace.Worktree) projectGitRefs {
 	ids := make(map[string]string, len(trees))
 	for i := range trees {
 		tree := &trees[i]
@@ -181,7 +127,7 @@ func classifyRefs(refs RawGitRefs, trees []workspace.Worktree) ProjectGitRefs {
 			ids[tree.Path] = tree.ID
 		}
 	}
-	result := ProjectGitRefs{
+	result := projectGitRefs{
 		Refs:       refs,
 		Occupancy:  make(map[string]workspace.BranchOccupancy),
 		MainBranch: mo.None[string](),
@@ -215,27 +161,12 @@ func classifyRefs(refs RawGitRefs, trees []workspace.Worktree) ProjectGitRefs {
 
 // selectRef resolves a validated picker ref without treating an arbitrary Git revision as a branch.
 func selectRef(refs RawGitRefs, selected string) (workspace.GitRef, error) {
-	for i := range refs.Remote {
-		if selected == remoteRefPrefix+refs.Remote[i].Name {
-			return refs.Remote[i], nil
-		}
-	}
-	for i := range refs.Local {
-		if selected == localRefPrefix+refs.Local[i].Name {
-			return refs.Local[i], nil
+	for _, group := range [...][]workspace.GitRef{refs.Local, refs.Remote} {
+		for i := range group {
+			if selected == group[i].Ref {
+				return group[i], nil
+			}
 		}
 	}
 	return workspace.GitRef{}, fmt.Errorf("%w: unknown base ref %q", workspace.ErrInvalidRequest, selected)
-}
-
-// shortBranch strips the owning remote name from a selected remote branch.
-func shortBranch(ref workspace.GitRef) (string, error) {
-	if remote, ok := ref.Remote.Get(); ok {
-		branch, found := strings.CutPrefix(ref.Name, remote+"/")
-		if !found || branch == "" {
-			return "", errors.New("remote ref has no local branch name")
-		}
-		return branch, nil
-	}
-	return ref.Name, nil
 }

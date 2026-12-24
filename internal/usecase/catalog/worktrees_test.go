@@ -14,8 +14,7 @@ import (
 func TestWorktreeBranchPrefix(t *testing.T) {
 	t.Parallel()
 	// Arrange successive validated snapshots.
-	initial, candidate := config.Config{}, config.Config{}
-	initial.WorktreeBranchPrefix, candidate.WorktreeBranchPrefix = "wt/", "updated/"
+	initial, candidate := configWithWorktreePrefix("wt/"), configWithWorktreePrefix("updated/")
 	// Act by publishing the initial snapshot.
 	service := New(initial, nil)
 	// Assert the initial prefix is active.
@@ -24,4 +23,28 @@ func TestWorktreeBranchPrefix(t *testing.T) {
 	service.Publish(candidate)
 	// Assert the prefix updates with the publication.
 	require.Equal(t, "updated/", service.WorktreeBranchPrefix())
+}
+
+// configWithWorktreePrefix builds a snapshot with only the prefix relevant to this test.
+func configWithWorktreePrefix(prefix string) config.Config {
+	return config.Config{
+		OrchestratorInstructions: "",
+		Port:                     0,
+		Web:                      config.WebConfig{},
+		MaxDepth:                 0,
+		IdleTTLSeconds:           0,
+		LogLevel:                 "",
+		LogMaxSizeMiB:            0,
+		LogMaxArchives:           0,
+		StateDir:                 "",
+		WorktreesDir:             "",
+		WorktreeBranchPrefix:     prefix,
+		Orchestrator:             config.Permissions{},
+		Workflows:                nil,
+		Backends:                 nil,
+		Agents:                   nil,
+		ManagedOrchestrators:     nil,
+		ManagedAgents:            nil,
+		ServerDriverSettings:     nil,
+	}
 }

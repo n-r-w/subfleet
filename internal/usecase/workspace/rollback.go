@@ -4,30 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // SweepInterruptedWorktrees reconciles interrupted provisions and retires stale operation output on startup.
 func (s *Service) SweepInterruptedWorktrees(ctx context.Context) error {
-	entries, err := os.ReadDir(s.options.TempOpsDir)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	var failures error
-	for _, entry := range entries {
-		if id, ok := strings.CutSuffix(
-			entry.Name(),
-			operationLogSuffix,
-		); ok && safeOperationID.MatchString(id) &&
-			!entry.IsDir() {
-			failures = errors.Join(failures, os.Remove(filepath.Join(s.options.TempOpsDir, entry.Name())))
-		}
-	}
+	failures := s.outputs.Sweep()
 	worktrees, err := s.repo.ListCreatingWorktrees(ctx)
 	if err != nil {
 		return errors.Join(failures, err)
@@ -121,7 +104,8 @@ func (s *Service) rollbackCreatedBranch(
 			return nil
 		}
 	}
-	if _, err := os.Lstat(w.Path); !errors.Is(err, fs.ErrNotExist) {
+	exists, err := s.dirs.PathExistsNoFollow(w.Path)
+	if err != nil || exists {
 		return err
 	}
 	available, err := s.git.BranchAvailability(ctx, p.GitCommonDir.OrEmpty(), branch)

@@ -82,7 +82,7 @@ type ProjectDirResolver interface {
 
 // CheckoutInspector provides the live checkout identity for comparison with a managed task's binding.
 type CheckoutInspector interface {
-	InspectCheckout(context.Context, string, mo.Option[string]) (workspace.CheckoutInfo, error)
+	InspectCheckout(context.Context, string) (workspace.CheckoutInfo, error)
 }
 
 // ViewReader resolves delegated sessions and reviewed operations for command decisions.

@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/infra/operationoutput"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	"github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
@@ -69,21 +70,33 @@ func newWorkspace(t *testing.T) (*ws.Service, *store.Service, *live.Service) {
 	t.Helper()
 	return newWorkspaceWithOptions(t, ws.Options{
 		StorageRoot:          canonicalTemp(t),
-		TempOpsDir:           canonicalTemp(t),
 		AgentScratchPatterns: []string{"/agent-scratch/"},
 		Now:                  nil,
 		OperationTTL:         0,
-	})
+	}, canonicalTemp(t))
 }
 
 // newWorkspaceWithOptions lets real Git tests own the daemon paths and provision clock.
-func newWorkspaceWithOptions(t *testing.T, options ws.Options) (*ws.Service, *store.Service, *live.Service) {
+func newWorkspaceWithOptions(
+	t *testing.T,
+	options ws.Options,
+	output string,
+) (*ws.Service, *store.Service, *live.Service) {
 	t.Helper()
 	db, err := sqlite.New(t.Context(), t.TempDir())
 	require.NoError(t, err)
 	repo := store.New(db, execution.New(db, nil))
 	signals := live.New()
-	svc := ws.New(options, repo, gitworktree.New(hostfile.New(), 0), projectdir.New(), &catalog.Service{}, nil, signals)
+	svc := ws.New(
+		options,
+		repo,
+		gitworktree.New(hostfile.New(), 0),
+		projectdir.New(),
+		operationoutput.New(output),
+		&catalog.Service{},
+		nil,
+		signals,
+	)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
 		defer cancel()
@@ -116,8 +129,9 @@ func TestProvisionAndRemove(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(root, tracked), []byte("committed\n"), 0o600))
 	runGit(t, root, "add", tracked)
 	runGit(t, root, "commit", "-qm", "track removal fixture")
-	p, err := s.AddProject(ctx, root)
+	project, err := s.AddProject(ctx, root)
 	require.NoError(t, err)
+	p := project.Project
 	_, err = s.UpdateSetupScript(ctx, p.Key, "printf 'start\\n'; yes content | head -n 10000; printf 'end\\n'")
 	require.NoError(t, err)
 	_, wake := signals.WorkspaceState()
@@ -140,7 +154,7 @@ func TestProvisionAndRemove(t *testing.T) {
 	require.Equal(t, started.ID, retry.ID)
 	request.BranchName = "another"
 	_, err = s.StartProvision(ctx, request)
-	require.ErrorIs(t, err, ws.ErrOperationConflict)
+	require.ErrorIs(t, err, workspace.ErrOperationConflict)
 	waitWorkspace(t, wake)
 	// Assert readiness is committed and setup output is complete.
 	completed, err := s.GetOperation(t.Context(), started.ID)
@@ -209,7 +223,7 @@ func TestProvisionAndRemove(t *testing.T) {
 	remove.ForceDiscardUncommitted = false
 	// Act and assert dirty preflight fails without touching the file.
 	_, err = s.RemoveManagedWorktree(ctx, remove)
-	var dirtyErr *ws.DirtyWorktreeError
+	var dirtyErr *workspace.DirtyWorktreeError
 	require.ErrorAs(t, err, &dirtyErr)
 	require.ErrorIs(t, err, workspace.ErrWorktreeDirty)
 	require.Equal(t, 1, dirtyErr.Status.UntrackedCount)
@@ -266,8 +280,9 @@ func TestForgetAndReimport(t *testing.T) {
 	ctx := t.Context()
 	s, repo, _ := newWorkspace(t)
 	root := fixtureRepository(t)
-	p, err := s.AddProject(ctx, root)
+	project, err := s.AddProject(ctx, root)
 	require.NoError(t, err)
+	p := project.Project
 	path := filepath.Join(canonicalTemp(t), "external")
 	runGit(t, root, "worktree", "add", "-qb", "external", path)
 

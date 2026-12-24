@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 
 	"github.com/samber/mo"
 
@@ -149,7 +147,7 @@ func (s *Service) preflightRemoval(
 	}
 	evidence.Dirty = status.ModifiedCount+status.UntrackedCount != 0 || status.DirtySubmodules
 	if evidence.Dirty && !request.ForceDiscardUncommitted {
-		return removalEvidence{}, &DirtyWorktreeError{Status: status}
+		return removalEvidence{}, &workspace.DirtyWorktreeError{Status: status}
 	}
 	evidence.Branch = status.Branch.OrEmpty()
 	if consentErr := verifyDeleteConsent(request, status); consentErr != nil {
@@ -230,10 +228,8 @@ func (s *Service) checkRemovalPath(p workspace.Project, path string) (bool, erro
 		) || !workspace.DisjointDirectories(path, p.GitCommonDir.OrEmpty()) {
 		return false, workspace.ErrWorktreeOutsideStorageRoot
 	}
-	if _, err := os.Lstat(path); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, nil
-		}
+	exists, err := s.dirs.PathExistsNoFollow(path)
+	if err != nil || !exists {
 		return false, err
 	}
 	physical, err := s.dirs.ResolveWorkingDirectory(path)
@@ -248,7 +244,7 @@ func (s *Service) checkRemovalPath(p workspace.Project, path string) (bool, erro
 
 // verifyLiveRemovalTarget proves the occupied path belongs to the project and has no nested checkout.
 func (s *Service) verifyLiveRemovalTarget(ctx context.Context, p workspace.Project, path string) error {
-	observed, err := s.git.InspectCheckout(ctx, path, p.GitCommonDir)
+	observed, err := s.git.InspectCheckout(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -262,12 +258,12 @@ func (s *Service) verifyLiveRemovalTarget(ctx context.Context, p workspace.Proje
 func checkNestedPaths(path string, entries []workspace.LinkedWorktreeEntry, registered []string) error {
 	for _, entry := range entries {
 		if workspace.IsStrictlyInside(entry.Path, path) {
-			return &NestedCheckoutError{Path: entry.Path}
+			return &workspace.NestedCheckoutError{Path: entry.Path}
 		}
 	}
 	for _, entry := range registered {
 		if workspace.IsStrictlyInside(entry, path) {
-			return &NestedCheckoutError{Path: entry}
+			return &workspace.NestedCheckoutError{Path: entry}
 		}
 	}
 	return nil

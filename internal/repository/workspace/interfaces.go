@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
@@ -22,8 +23,6 @@ type CheckoutWork struct {
 	RunningChats int
 	// ActiveSubagents counts active sessions and launch reservations in the checkout.
 	ActiveSubagents int
-	// AffectedTaskIDs lists navigation roots affected by removal.
-	AffectedTaskIDs []string
 	// IdleTaskIDs lists managed chats that may retain idle handles.
 	IdleTaskIDs []string
 	// FailedTaskIDs lists chats whose process-local close fence still needs verification.
@@ -35,7 +34,7 @@ type CheckoutWork struct {
 // CheckIdle refuses removal while execution is active in the checkout.
 func (w CheckoutWork) CheckIdle() error {
 	if w.RunningChats+w.ActiveSubagents != 0 {
-		return &wsuc.ActiveWorkError{
+		return &workspace.ActiveWorkError{
 			RunningChats:    w.RunningChats,
 			ActiveSubagents: w.ActiveSubagents,
 		}

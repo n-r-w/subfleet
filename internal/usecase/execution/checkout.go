@@ -10,7 +10,6 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
@@ -143,11 +142,24 @@ func (s *Service) releaseCheckoutSession(ctx context.Context, target wsuc.Checko
 		return ErrStaleHandle
 	}
 	view := views[0]
-	if view.Status == execution.Starting || view.Status == execution.Running || view.Attempt.Pending() {
+	if view.Attempt.HasActiveWork(view.Status) {
 		return workspace.ErrWorktreeBusy
 	}
-	var node branch.Node
-	node.ID, node.Owner, node.Local, node.Attempt = target.ID, target.Owner, target.LocalID, view.Version.AttemptID
+	generation := branch.Generation{
+		ID:      target.ID,
+		Epoch:   0,
+		Attempt: view.Version.AttemptID,
+		Action:  "",
+	}
+	node := branch.Node{
+		Generation: generation,
+		Name:       "",
+		Parent:     "",
+		Owner:      target.Owner,
+		Local:      target.LocalID,
+		Active:     false,
+		Preparing:  false,
+	}
 	var result branch.Result
 	if releaseErr := s.stopDelegated(ctx, node, &result, checkoutReleaseCommand); releaseErr != nil {
 		return releaseErr
@@ -160,8 +172,7 @@ func (s *Service) releaseCheckoutSession(ctx context.Context, target wsuc.Checko
 
 // dispatchCheckoutRelease refuses to interrupt a delegated actor if its state no longer permits idle release.
 func (a *actor) dispatchCheckoutRelease(ctx context.Context, cmd command) {
-	if a.busy || a.release != nil || a.view.Status == execution.Starting || a.view.Status == execution.Running ||
-		a.view.Attempt.Pending() {
+	if a.busy || a.release != nil || a.view.Attempt.HasActiveWork(a.view.Status) {
 		cmd.reply <- commandResult{
 			outcome: "",
 			err:     workspace.ErrWorktreeBusy,

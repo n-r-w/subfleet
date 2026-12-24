@@ -74,7 +74,7 @@ type ReviewOrigins interface {
 
 // RootCheckoutReader supplies live checkout labels without inspecting changed files.
 type RootCheckoutReader interface {
-	InspectCheckout(context.Context, string, mo.Option[string]) (workspace.CheckoutInfo, error)
+	InspectCheckout(context.Context, string) (workspace.CheckoutInfo, error)
 }
 
 // ReviewFiles reads the host checkout without using project identity as a path.
@@ -98,9 +98,9 @@ type Create struct {
 	// Project identifies the canonical project to register with the launch.
 	Project workspace.Project
 	// WorktreeID is the checkout binding selected for the managed chat.
-	WorktreeID                                  mo.Option[string]
-	Origin                                      delegation.Origin // Verified host origin and Git common directory.
-	Configuration, Revision, Workflow, GitError string            // Launch config, revision, workflow, Git diagnostic.
+	WorktreeID                        mo.Option[string]
+	Origin                            delegation.Origin // Verified host origin and Git common directory.
+	Configuration, Revision, Workflow string            // Launch config, revision, and workflow.
 }
 
 // Fleet owns preview, confirmation and independent cancellation.

@@ -30,8 +30,22 @@ func TestRemovedCheckoutReceiptReplay(t *testing.T) {
 		PhysicalCWD: "",
 		Request:     chat.Request{},
 	}
-	var receipt chat.Receipt
-	receipt.OperationID, receipt.TaskID = command.ID, command.Target
+	receipt := chat.Receipt{
+		Members:     nil,
+		Images:      nil,
+		Delivery:    "",
+		OperationID: command.ID,
+		TaskID:      command.Target,
+		Kind:        "",
+		Epoch:       0,
+		AttemptID:   0,
+		Disposition: "",
+		Diagnostic:  "",
+		ItemID:      0,
+		Revision:    0,
+		RunID:       "",
+		Text:        "",
+	}
 	reads.EXPECT().ReadReceipt(ctx, command.ID).Return(intent(command), receipt, nil)
 
 	// Act and assert that replay does not query worktree availability.

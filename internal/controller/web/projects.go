@@ -56,21 +56,11 @@ func (s *Service) AddProject(
 ) (webapi.AddProjectResponseObject, error) {
 	value, err := s.projects.AddProject(ctx, req.Body.Path)
 	if err == nil {
-		var summary ProjectSummary
-		summary, err = s.projects.GetProject(ctx, value.Key)
-		if err == nil {
-			return webapi.AddProject201JSONResponse(mapProject(summary)), nil
-		}
+		return webapi.AddProject201JSONResponse(mapProject(value)), nil
 	}
 	detail, status := workspaceProblem(err)
-	if existing, ok := errors.AsType[*ProjectAlreadyExistsError](err); ok {
-		summary, readErr := s.projects.GetProject(ctx, existing.Project.Key)
-		if readErr != nil {
-			failure, _ := workspaceProblem(readErr)
-			failure.Error = errors.Join(err, readErr).Error()
-			return webapi.AddProject500JSONResponse(failure), nil
-		}
-		detail.ExistingProject = new(mapProject(summary))
+	if errors.Is(err, workspace.ErrProjectAlreadyExists) && value.Project.Key != "" {
+		detail.ExistingProject = new(mapProject(value))
 	}
 	switch status {
 	case http.StatusBadRequest:
@@ -116,11 +106,7 @@ func (s *Service) UpdateProjectSetupScript(
 	}
 	value, err := s.projects.UpdateSetupScript(ctx, req.ProjectKey, script)
 	if err == nil {
-		var summary ProjectSummary
-		summary, err = s.projects.GetProject(ctx, value.Key)
-		if err == nil {
-			return webapi.UpdateProjectSetupScript200JSONResponse(mapProjectDetail(summary)), nil
-		}
+		return webapi.UpdateProjectSetupScript200JSONResponse(mapProjectDetail(value)), nil
 	}
 	detail, status := workspaceProblem(err)
 	switch status {

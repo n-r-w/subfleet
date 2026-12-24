@@ -69,7 +69,7 @@ func (s *Service) chatCheckout(ctx context.Context, r ManagedRecord) (string, er
 	if s.checkouts == nil {
 		return "", errors.New("bound checkout validation is not configured")
 	}
-	observed, err := s.checkouts.InspectCheckout(ctx, r.CWD, r.GitCommonDir)
+	observed, err := s.checkouts.InspectCheckout(ctx, r.CWD)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", ctxErr
 	}

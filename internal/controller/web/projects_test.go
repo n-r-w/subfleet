@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -62,18 +63,17 @@ func TestProjectRoutes(t *testing.T) {
 	body := `{"path":"/host/demo"}`
 	mock.EXPECT().ListProjects(ctx).Return([]ProjectSummary{p}, nil)
 	mock.EXPECT().InspectPath(ctx, p.Project.RootPath).Return(p, nil)
-	mock.EXPECT().AddProject(ctx, p.Project.RootPath).Return(p.Project, nil)
+	mock.EXPECT().AddProject(ctx, p.Project.RootPath).Return(p, nil)
 	mock.EXPECT().
 		AddProject(ctx, p.Project.RootPath).
-		Return(workspace.Project{}, &ProjectAlreadyExistsError{Project: p.Project})
-	mock.EXPECT().GetProject(ctx, p.Project.Key).Return(p, nil).Times(4)
-	mock.EXPECT().UpdateSetupScript(ctx, p.Project.Key, "printf hello").Return(p.Project, nil)
+		Return(p, &workspace.ProjectAlreadyExistsError{Project: p.Project})
+	mock.EXPECT().GetProject(ctx, p.Project.Key).Return(p, nil)
+	mock.EXPECT().UpdateSetupScript(ctx, p.Project.Key, "printf hello").Return(p, nil)
 	cleared := p.Project
 	cleared.SetupScript = mo.None[string]()
-	mock.EXPECT().UpdateSetupScript(ctx, p.Project.Key, "").Return(cleared, nil)
 	clearSummary := p
 	clearSummary.Project = cleared
-	mock.EXPECT().GetProject(ctx, p.Project.Key).Return(clearSummary, nil)
+	mock.EXPECT().UpdateSetupScript(ctx, p.Project.Key, "").Return(clearSummary, nil)
 
 	// Act and assert each route forwards its input and exposes only its contractual fields.
 	list := workspaceHTTP(t, svc, http.MethodGet, projects, "")
@@ -122,10 +122,28 @@ func TestGitRefsRoutes(t *testing.T) {
 	mock := NewMockProjectUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, nil, nil, mock)
 	p := projectExample().Project
-	local := workspace.GitRef{}
-	local.Name, local.Behind = "main", mo.Some(2)
-	remote := workspace.GitRef{}
-	remote.Name, remote.Remote = "origin/topic", mo.Some("origin")
+	local := workspace.GitRef{
+		Ref:         "refs/heads/main",
+		Name:        "main",
+		LocalBranch: "main",
+		OID:         "",
+		Remote:      mo.None[string](),
+		Upstream:    mo.None[string](),
+		Behind:      mo.Some(2),
+		Ahead:       mo.None[int](),
+		CommittedAt: time.Time{},
+	}
+	remote := workspace.GitRef{
+		Ref:         "refs/remotes/origin/topic",
+		Name:        "origin/topic",
+		LocalBranch: "topic",
+		OID:         "",
+		Remote:      mo.Some("origin"),
+		Upstream:    mo.None[string](),
+		Behind:      mo.None[int](),
+		Ahead:       mo.None[int](),
+		CommittedAt: time.Time{},
+	}
 	refs := ProjectRefs{
 		Remote:        []workspace.GitRef{remote},
 		Local:         []workspace.GitRef{local},
@@ -183,32 +201,44 @@ func TestWorkspaceErrorDetails(t *testing.T) {
 	t.Parallel()
 	// Arrange the possible user decisions and error diagnostics.
 	p := projectExample().Project
-	dirty := workspace.WorktreeGitStatus{}
-	dirty.ModifiedCount, dirty.IgnoredPresent = 2, true
+	dirty := workspace.WorktreeGitStatus{
+		Branch:                      mo.None[string](),
+		Detached:                    false,
+		HeadOID:                     mo.None[string](),
+		ModifiedCount:               2,
+		UntrackedCount:              0,
+		DirtySubmodules:             false,
+		IgnoredPresent:              true,
+		UnpushedCount:               mo.None[int](),
+		DetachedUnreferencedCommits: false,
+		Locked:                      false,
+		Merged:                      false,
+		CanDeleteBranch:             false,
+	}
 	for _, tc := range []struct {
 		problem error
 		status  int
 		code    string
 		field   string
 	}{
-		{&ProjectAlreadyExistsError{Project: p}, 409, "project_already_exists", ""},
+		{&workspace.ProjectAlreadyExistsError{Project: p}, 409, "project_already_exists", ""},
 		{
 			workspace.ProjectHasManagedWorktreesError{ManagedWorktreesCount: 2},
 			409,
 			"managed_worktrees_remaining", "managed_worktrees_count",
 		},
-		{&ActiveWorkError{
+		{&workspace.ActiveWorkError{
 			RunningChats:    1,
 			ActiveSubagents: 2,
 		}, 409, "worktree_active_work", "active_subagents"},
-		{&DirtyWorktreeError{Status: dirty}, 409, "worktree_dirty", "ignored_present"},
-		{&BranchOccupiedError{Occupancy: workspace.BranchOccupancy{
+		{&workspace.DirtyWorktreeError{Status: dirty}, 409, "worktree_dirty", "ignored_present"},
+		{&workspace.BranchOccupiedError{Occupancy: workspace.BranchOccupancy{
 			Kind:       workspace.OccupancyMainCheckout,
 			Path:       p.RootPath,
 			WorktreeID: mo.None[string](),
 			Prunable:   false,
 		}}, 409, "branch_already_checked_out", "occupancy"},
-		{&NestedCheckoutError{Path: "/nested"}, 409, "worktree_contains_nested_checkout", "nested_checkout_path"},
+		{&workspace.NestedCheckoutError{Path: "/nested"}, 409, "worktree_contains_nested_checkout", "nested_checkout_path"},
 		{workspace.ErrBareRepositoryUnsupported, 422, "bare_repository_unsupported", ""},
 		{workspace.ErrProjectNotFound, 404, "project_not_found", ""},
 		{workspace.ErrWorktreeOutsideStorageRoot, 403, "worktree_outside_storage_root", ""},

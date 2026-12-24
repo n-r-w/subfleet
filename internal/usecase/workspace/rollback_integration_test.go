@@ -50,8 +50,9 @@ func TestProvisionRollbackObservesFailedHook(t *testing.T) {
 	ctx := t.Context()
 	s, repo, signals := newWorkspace(t)
 	root := fixtureRepository(t)
-	p, err := s.AddProject(ctx, root)
+	project, err := s.AddProject(ctx, root)
 	require.NoError(t, err)
+	p := project.Project
 	hook := filepath.Join(root, ".git", "hooks", "post-checkout")
 	require.NoError(t, os.WriteFile(hook, []byte("#!/bin/sh\necho fixture hook failed >&2\nexit 1\n"), 0o700))
 
@@ -74,8 +75,9 @@ func TestRemoveReportsCASFailureAfterCommit(t *testing.T) {
 	ctx := t.Context()
 	s, repo, signals := newWorkspace(t)
 	root := fixtureRepository(t)
-	p, err := s.AddProject(ctx, root)
+	project, err := s.AddProject(ctx, root)
 	require.NoError(t, err)
+	p := project.Project
 	finished := waitProvision(t, signals, s, p.Key, "refused")
 	require.NoError(t, finished.Err)
 	w := finished.Worktree.MustGet()
@@ -119,8 +121,9 @@ func TestCancelProvisionAndShutdown(t *testing.T) {
 	ctx := t.Context()
 	s, repo, _ := newWorkspace(t)
 	root := fixtureRepository(t)
-	p, err := s.AddProject(ctx, root)
+	project, err := s.AddProject(ctx, root)
 	require.NoError(t, err)
+	p := project.Project
 	_, err = s.UpdateSetupScript(ctx, p.Key, "sleep 3600")
 	require.NoError(t, err)
 	started := startFixture(t, s, p.Key, "cancel-test")
@@ -146,8 +149,9 @@ func TestRemovalReconcilesExternallyDeletedWorktree(t *testing.T) {
 	ctx := t.Context()
 	s, repo, signals := newWorkspace(t)
 	root := fixtureRepository(t)
-	p, err := s.AddProject(ctx, root)
+	project, err := s.AddProject(ctx, root)
 	require.NoError(t, err)
+	p := project.Project
 	finished := waitProvision(t, signals, s, p.Key, "external-removal")
 	require.NoError(t, finished.Err)
 	w := finished.Worktree.MustGet()
@@ -198,8 +202,9 @@ func TestRollbackPreservesBranchAdvancedBySetup(t *testing.T) {
 	root := fixtureRepository(t)
 	runGit(t, root, "config", "user.name", "Fixture")
 	runGit(t, root, "config", "user.email", "fixture@example.invalid")
-	p, err := s.AddProject(ctx, root)
+	project, err := s.AddProject(ctx, root)
 	require.NoError(t, err)
+	p := project.Project
 	base := runGit(t, root, "rev-parse", "HEAD")
 	_, err = s.UpdateSetupScript(ctx, p.Key, "git commit -qm setup-progress --allow-empty; exit 7")
 	require.NoError(t, err)
