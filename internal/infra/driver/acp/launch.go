@@ -11,7 +11,6 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
-	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -186,7 +185,7 @@ func (s *Service) start(
 	); valErr != nil {
 		return nil, valErr
 	}
-	resolvedBin, err := compat.LookPath(snapshot.Executable, snapshot.Env)
+	resolvedBin, err := proc.LookPath(snapshot.Executable, snapshot.Env)
 	if err != nil {
 		return nil, err
 	}

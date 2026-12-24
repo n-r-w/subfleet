@@ -18,6 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 )
 
 const (
@@ -121,7 +122,7 @@ func (*profile) BindLaunch(
 	if err := validateExtraArgs(extraArgs); err != nil {
 		return acp.Binding{}, err
 	}
-	resolved, err := compat.LookPath(bin, env)
+	resolved, err := proc.LookPath(bin, env)
 	if err != nil {
 		return acp.Binding{}, err
 	}

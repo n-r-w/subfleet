@@ -6,9 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -110,7 +107,7 @@ func ProbeVersion[T any](ctx context.Context, backend config.Backend, rules Comp
 			Warning:   "",
 		}
 	}
-	path, err := LookPath(backend.Bin, backend.Env)
+	path, err := proc.LookPath(backend.Bin, backend.Env)
 	if err != nil {
 		return catalog.Availability{
 			Failure:   err,
@@ -268,33 +265,4 @@ func parseStrictSemVer(version string) (string, bool) {
 		return "", false
 	}
 	return canonical, true
-}
-
-// LookPath resolves an explicit path or a command using the backend's effective PATH.
-func LookPath(bin string, env map[string]string) (string, error) {
-	path, overridden := env["PATH"]
-	if !overridden || strings.ContainsRune(bin, '/') {
-		resolved, err := exec.LookPath(bin)
-		if err != nil {
-			return "", fmt.Errorf("find executable %q: %w", bin, err)
-		}
-		return resolved, nil
-	}
-	var denied error
-	for _, dir := range filepath.SplitList(path) {
-		candidate, err := filepath.Abs(filepath.Join(dir, bin))
-		if err != nil {
-			return "", fmt.Errorf("resolve executable %q: %w", bin, err)
-		}
-		if _, err = exec.LookPath(candidate); err == nil {
-			return candidate, nil
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			denied = err
-		}
-	}
-	if denied == nil {
-		denied = exec.ErrNotFound
-	}
-	return "", fmt.Errorf("find executable %q on configured PATH: %w", bin, denied)
 }

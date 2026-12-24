@@ -3,6 +3,7 @@ package proc
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -35,6 +36,9 @@ type versionPrefix struct {
 	// written counts all bytes observed, including those discarded past diagnosticLimit.
 	written int
 }
+
+// versionPrefix is the stdout writer for version probes.
+var _ io.Writer = (*versionPrefix)(nil)
 
 // Write retains only the prefix but reports a full write so the subprocess pipe keeps draining.
 func (p *versionPrefix) Write(data []byte) (int, error) {

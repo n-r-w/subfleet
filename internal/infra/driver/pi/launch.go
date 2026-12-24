@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -139,7 +140,7 @@ func captureBackend(settings config.Backend) (launch.Snapshot, error) {
 	if err := json.Unmarshal(settings.Settings, &backend); err != nil {
 		return launch.Snapshot{}, fmt.Errorf("decode Pi installation settings: %w", err)
 	}
-	path, err := compat.LookPath(settings.Bin, settings.Env)
+	path, err := proc.LookPath(settings.Bin, settings.Env)
 	if err != nil {
 		return launch.Snapshot{}, err
 	}

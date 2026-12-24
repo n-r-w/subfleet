@@ -19,7 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 )
 
 const (
@@ -88,7 +88,7 @@ func (*profile) SavedSelections(snapshot acp.LaunchSnapshot) driver.LaunchSelect
 
 // CheckAvailability probes executable resolution via LookPath without requiring SemVer --version output.
 func (*profile) CheckAvailability(_ context.Context, bin string, env map[string]string) catalog.Availability {
-	if _, err := compat.LookPath(bin, env); err != nil {
+	if _, err := proc.LookPath(bin, env); err != nil {
 		return catalog.Availability{
 			Version:   "",
 			HandlerID: "",
@@ -108,7 +108,7 @@ func (*profile) CheckAvailability(_ context.Context, bin string, env map[string]
 func (*profile) BindLaunch(
 	_ context.Context, bin, _ string, env map[string]string, _ []string,
 ) (acp.Binding, error) {
-	if _, err := compat.LookPath(bin, env); err != nil {
+	if _, err := proc.LookPath(bin, env); err != nil {
 		return acp.Binding{}, err
 	}
 	return acp.Binding{

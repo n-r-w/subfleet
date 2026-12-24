@@ -126,10 +126,10 @@ func RunAntigravityPeer(t *testing.T) {
 					recordLine(logPath, `failed to get model config: `+
 						`Post "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist": net/http: TLS handshake timeout`)
 				}
-				sendAgySession(send, env.ID, agyIncompleteSessionID, agyConfigOptions()[1:])
+				sendAgySession(send, env.ID, agyIncompleteSessionID, agyConfigOptions(scenario)[1:])
 				continue
 			}
-			handleAgySessionNew(send, env.ID, env.Params)
+			handleAgySessionNew(send, env.ID, env.Params, agyConfigOptions(scenario))
 			if (scenario == agyManagedToolScenario || scenario == agyManagedStopResume) && bridge == nil {
 				bridge = connectAgyBridge(t, env.Params)
 			}
@@ -139,7 +139,7 @@ func RunAntigravityPeer(t *testing.T) {
 				select {}
 			}
 			resumeAttempts++
-			options := agyConfigOptions()
+			options := agyConfigOptions(scenario)
 			if scenario == agyResumeCatalogDown || (scenario == agyResumeCatalogRecovers && resumeAttempts == 1) {
 				options = options[1:]
 			}
@@ -241,7 +241,7 @@ func handleAgyInitialize(send func(any), id, params jsontext.Value, scenario str
 }
 
 // handleAgySessionNew records Antigravity _meta.antigravity.systemPrompt.append and returns configOptions.
-func handleAgySessionNew(send func(any), id, params jsontext.Value) {
+func handleAgySessionNew(send func(any), id, params jsontext.Value, options []map[string]any) {
 	var body struct {
 		SystemPrompt jsontext.Value `json:"systemPrompt"`
 		Meta         struct {
@@ -262,7 +262,7 @@ func handleAgySessionNew(send func(any), id, params jsontext.Value) {
 			recordLine(metaFile, "no_std_system_prompt")
 		}
 	}
-	sendAgySession(send, id, agySessionID, agyConfigOptions())
+	sendAgySession(send, id, agySessionID, options)
 }
 
 // handleAgySessionResume records whether _meta was omitted on resume and returns configOptions for re-application.
@@ -290,9 +290,18 @@ func sendAgySession(send func(any), id jsontext.Value, sessionID string, options
 }
 
 // agyConfigOptions returns Antigravity's advertised model, thinking_level (category thought_level), and mode options.
-func agyConfigOptions() []map[string]any {
+func agyConfigOptions(scenario string) []map[string]any {
+	const defaultModel, selectType = "default-model", "select"
+	model := map[string]any{"id": "model", "category": "model", "currentValue": defaultModel}
+	if scenario == agyManagedStopResume {
+		model["type"] = selectType
+		model["options"] = []map[string]string{
+			{"value": defaultModel, "name": "Default model"},
+			{"value": "alternate-model", "name": "Alternate model"},
+		}
+	}
 	return []map[string]any{
-		{"id": "model", "category": "model", "currentValue": "default-model"},
+		model,
 		{"id": "thinking_level", "category": "thought_level", "currentValue": "low"},
 		{"id": "mode", "category": "mode", "currentValue": "default"},
 	}

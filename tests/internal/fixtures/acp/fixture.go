@@ -123,7 +123,8 @@ func (*Fixture) Observe(_ context.Context, in struct {
 
 // InstallAntigravity writes a fake agy executable in an isolated no-tmux-bin directory.
 func (f *Fixture) InstallAntigravity(_ context.Context, in struct {
-	Version string `json:"version"`
+	Version      string `json:"version"`
+	ModelCatalog string `json:"model_catalog"`
 },
 ) (any, error) {
 	version := strings.TrimSpace(in.Version)
@@ -151,6 +152,10 @@ if [ "$#" -ge 1 ] && [ "$1" = "--version" ]; then
   echo "antigravity CLI version: %s"
   exit 0
 fi
+if [ "${1:-}" = "models" ]; then
+  printf '%%s' %s
+  exit 0
+fi
 # Managed ACP binds its MCP credentials on the session bridge, not in the peer environment.
 scenario=''
 if [ -r scenario ]; then IFS= read -r scenario < scenario || true; fi
@@ -173,7 +178,7 @@ done
 export GORACE=atexit_sleep_ms=0 ACP_ANTIGRAVITY_FIXTURE_PEER=1 ACP_AGY_LOG_FILE="$log_file" ACP_FIXTURE_EXE=%s
 exec %s -test.run='^TestACPAntigravityFixturePeer$'
 `
-	content := fmt.Appendf(nil, wrapper, quote(probeLog), version, quote(exe), quote(exe))
+	content := fmt.Appendf(nil, wrapper, quote(probeLog), version, quote(in.ModelCatalog), quote(exe), quote(exe))
 	return nil, testfs.WriteExecutable(filepath.Join(binDir, "agy"), content)
 }
 

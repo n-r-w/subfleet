@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -81,7 +82,7 @@ func (s *Service) CheckAvailability(ctx context.Context, backend config.Backend)
 		}
 	}
 	env := terminalEnv(reg.DefaultEnv, backend.Env)
-	if _, err := compat.LookPath(executable, env); err != nil {
+	if _, err := proc.LookPath(executable, env); err != nil {
 		return catalog.Availability{
 			Failure:   err,
 			Version:   "",

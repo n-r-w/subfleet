@@ -12,7 +12,6 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
-	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -109,7 +108,7 @@ func capture(backend config.Backend, mode, model, effort, instructions string) (
 	if err != nil {
 		return Snapshot{}, err
 	}
-	executable, err := compat.LookPath(backend.Bin, env)
+	executable, err := proc.LookPath(backend.Bin, env)
 	if err != nil {
 		return Snapshot{}, err
 	}

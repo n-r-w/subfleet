@@ -1,17 +1,19 @@
 {
   "name": "Managed ACP Stop releases the process and resumes the native session",
   "steps": [
-    // Arrange a managed Antigravity chat with a real Subfleet bridge and a peer that waits for cancel.
+    // Arrange a managed Antigravity chat and a fake peer with a separate model catalog, found via the backend PATH.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
-    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25","model_catalog":"alternate-model-high\tAlternate model (High)\nalternate-model-low\tAlternate model (Low)\n"}},
     {"id":"workdir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"managed-stop-resume"}},
     {"id":"configure","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [instructed, restricted, native_agent, override_env]}","to":"orchestrator:\n  agents: [instructed]\n  managed: {coding: {backend: agy_acp_override}}"}},
     {"id":"bridge","kind":"prepare","handler":"PrepareManagedACPBridge","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"fleet","kind":"prepare","handler":"OpenHistory","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    // Act by launching the managed chat through the daemon's Operator API.
     {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
     {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.workdir.response.cwd}}","physical_cwd":"{{steps.workdir.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
-    {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready"}}}}},
+    // Assert the inactive model's thinking tiers come from the backend's model catalog, not ACP's active options.
+    {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready","controls":{"models":[{"model":"default-model"},{"model":"alternate-model","thinking":["low","high"]}]}}}}}},
     {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"first","text":"hold this turn"},"headers":{"Content-Type":"application/json"},"images":[]}},
     {"id":"working","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"working","delivery":"acknowledged"}}}}},
     {"id":"scope","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","task":"{{steps.create.response.body.task_id}}"}},

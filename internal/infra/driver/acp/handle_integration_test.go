@@ -24,8 +24,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
-	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -57,7 +57,7 @@ func newBaselineMockProfile(t *testing.T) *MockProfile {
 	p := NewMockProfile(ctrl)
 	p.EXPECT().CheckAvailability(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, bin string, env map[string]string) catalog.Availability {
-			if _, err := compat.LookPath(bin, env); err != nil {
+			if _, err := proc.LookPath(bin, env); err != nil {
 				return catalog.Availability{
 					Version:   "",
 					HandlerID: "",
@@ -75,7 +75,7 @@ func newBaselineMockProfile(t *testing.T) *MockProfile {
 	).AnyTimes()
 	p.EXPECT().BindLaunch(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, bin, _ string, env map[string]string, _ []string) (Binding, error) {
-			if _, err := compat.LookPath(bin, env); err != nil {
+			if _, err := proc.LookPath(bin, env); err != nil {
 				return Binding{}, err
 			}
 			return Binding{

@@ -520,17 +520,25 @@ func TestCleanupStaleLogs(t *testing.T) {
 
 // TestModelThinkingLevelsProbe verifies `agy models` probing, parsing, and non-fatal failure handling.
 func TestModelThinkingLevelsProbe(t *testing.T) {
-	t.Parallel()
-
-	// Arrange a fake executable that returns TSV model rows.
-	dir := t.TempDir()
-	script := filepath.Join(dir, "agy")
+	// Arrange competing executables on the daemon and backend PATHs.
+	const bin = "agy-fixture"
+	daemonDir, dir := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", daemonDir)
+	const daemonBody = "#!/bin/sh\nprintf 'gemini-4-neon-max\\tWrong executable\\n'\n"
+	require.NoError(t, testfs.WriteExecutable(filepath.Join(daemonDir, bin), []byte(daemonBody)))
+	script := filepath.Join(dir, bin)
 	const body = `#!/bin/sh
 set -eu
 if [ "${1:-}" = "models" ]; then
   echo "Fetching available models..."
   printf 'gemini-4-neon-high\tGemini Neon (High)\n'
   printf 'gemini-4-neon-low\tGemini Neon (Low)\n'
+  # Put one valid row beyond the version probe's 64 KiB diagnostic limit.
+  i=0
+  while [ "$i" -lt 4096 ]; do
+    printf 'irrelevant-model\tNot an advertised model\n'
+    i=$((i + 1))
+  done
   printf 'gemini-helium-medium\tGemini Helium (Medium)\n'
   exit 0
 fi
@@ -542,18 +550,23 @@ exit 1
 	require.True(t, ok)
 	models := []string{"gemini-4-neon", "gemini-helium"}
 
-	// Act by probing the fake executable.
-	got := p.ModelThinkingLevels(t.Context(), script, nil, models)
+	// Act by probing the bare executable with a configured PATH.
+	got := p.ModelThinkingLevels(t.Context(), bin, map[string]string{"PATH": dir}, models)
 
-	// Assert canonically ordered levels are returned.
+	// Assert that only the configured catalog contributes tiers, including its late row.
 	expected := map[string][]string{
 		"gemini-4-neon": {"low", "high"},
 		"gemini-helium": {"medium"},
 	}
 	require.Equal(t, expected, got)
 
-	// Arrange a failing executable and assert failure degrades cleanly to nil.
+	// Arrange a failing executable.
 	failScript := filepath.Join(dir, "agy-fail")
 	require.NoError(t, testfs.WriteExecutable(failScript, []byte("#!/bin/sh\nexit 1\n")))
-	require.Nil(t, p.ModelThinkingLevels(t.Context(), failScript, nil, models))
+
+	// Act by probing the failing executable directly.
+	got = p.ModelThinkingLevels(t.Context(), failScript, nil, models)
+
+	// Assert failure is non-fatal and does not produce a catalog.
+	require.Nil(t, got)
 }

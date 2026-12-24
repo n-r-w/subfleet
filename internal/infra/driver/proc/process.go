@@ -74,6 +74,9 @@ type syncedTail struct {
 	buf *circbuf.Buffer
 }
 
+// syncedTail is the stderr writer for long-lived backend processes.
+var _ io.Writer = (*syncedTail)(nil)
+
 // Write appends stderr bytes to the bounded ring buffer under lock.
 func (s *syncedTail) Write(p []byte) (int, error) {
 	s.mu.Lock()
@@ -190,6 +193,11 @@ func StartProcess(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// Close owns cancellation so the whole group is signaled, not just its leader.
+	cmd, err := newCommand(context.WithoutCancel(ctx), executable, cwd, args, overrides, env)
+	if err != nil {
+		return nil, fmt.Errorf("spawn %s %s: %w", name, protocol, err)
+	}
 	var cfg processOptions
 	for _, opt := range opts {
 		if opt != nil {
@@ -217,18 +225,11 @@ func StartProcess(
 		return nil, errors.Join(fmt.Errorf("open %s stderr: %w", name, err),
 			stdin.Close(), send.Close(), read.Close(), stdout.Close())
 	}
-	// Close signals the group instead of letting os/exec kill only its leader on cancellation.
-	//nolint:gosec // The executable and extra arguments come from the operator's local configuration.
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), executable, args...)
-	cmd.Dir = cwd
-	cmd.Env = LaunchEnvironment(cmd.Environ(), overrides, env)
 	var launchMarker string
 	if cfg.launchMarkerTeardown {
 		launchMarker = strings.ToLower(rand.Text())
 		cmd.Env = append(cmd.Env, processLaunchMarkerEnv+"="+launchMarker)
 	}
-	//nolint:exhaustruct_v5 // The process inherits all OS attributes except its process group.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	launchedAt := time.Now()
 	startErr := cmd.Start()
@@ -258,7 +259,7 @@ func StartProcess(
 		slog.String(logKeyDriver, name),
 		slog.String(logKeyProtocol, protocol),
 		slog.Int(logKeyPID, cmd.Process.Pid),
-		slog.String(logKeyExecutable, executable),
+		slog.String(logKeyExecutable, cmd.Path),
 		slog.String(logKeyCWD, cwd),
 	)
 	stderrDone := make(chan stderrResult, 1)
@@ -414,36 +415,64 @@ func RunCaptured(
 	env map[string]string,
 	timeout time.Duration,
 ) (CapturedOutput, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	//nolint:gosec // The executable and arguments come from the operator's local configuration.
-	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Dir = cwd
-	cmd.Env = LaunchEnvironment(cmd.Environ(), env, nil)
-	//nolint:exhaustruct_v5 // The process inherits all OS attributes except its process group.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		}
-		return err
-	}
-	cmd.WaitDelay = pipeCloseTimeout
 	var stdout versionPrefix
-	stderr, err := newDiagnosticTail()
-	if err != nil {
-		return CapturedOutput{}, fmt.Errorf("prepare captured stderr: %w", err)
-	}
-	cmd.Stdout, cmd.Stderr = &stdout, stderr
-	runErr := cmd.Run()
-	captured := CapturedOutput{
+	stderr, err := runCaptured(ctx, path, args, cwd, env, timeout, &stdout)
+	return CapturedOutput{
 		StdoutPrefix: stdout.versionText(),
 		Stdout:       stdout.diagnosticText(),
-		Stderr:       stderrText(stderr),
+		Stderr:       stderr,
+	}, err
+}
+
+// RunWithStdout runs a probe with the same timeout and teardown as RunCaptured, but sends all stdout to dst.
+func RunWithStdout(
+	ctx context.Context,
+	path string,
+	args []string,
+	cwd string,
+	env map[string]string,
+	timeout time.Duration,
+	dst io.Writer,
+) error {
+	stderr, err := runCaptured(ctx, path, args, cwd, env, timeout, dst)
+	if err != nil && stderr != "" {
+		return fmt.Errorf("%w\n%s", err, stderr)
 	}
-	if runErr != nil {
-		return captured, errors.Join(runErr, ctx.Err())
+	return err
+}
+
+// runCaptured owns the process and bounded stderr capture for non-interactive probes.
+func runCaptured(
+	ctx context.Context,
+	path string,
+	args []string,
+	cwd string,
+	env map[string]string,
+	timeout time.Duration,
+	stdout io.Writer,
+) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd, err := newCommand(ctx, path, cwd, args, env, nil)
+	if err != nil {
+		return "", errors.Join(err, ctx.Err())
 	}
-	return captured, nil
+	// A descendant may still own the probe's output pipes when the deadline expires.
+	cmd.Cancel = func() error {
+		killErr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(killErr, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return killErr
+	}
+	cmd.WaitDelay = pipeCloseTimeout
+	stderr, err := newDiagnosticTail()
+	if err != nil {
+		return "", fmt.Errorf("prepare captured stderr: %w", err)
+	}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if runErr := cmd.Run(); runErr != nil {
+		return stderrText(stderr), errors.Join(runErr, ctx.Err())
+	}
+	return stderrText(stderr), nil
 }

@@ -17,7 +17,7 @@ func TestVersionProbeBoundsBothStreams(t *testing.T) {
 	t.Parallel()
 	// Arrange a fixture that produces a version before verbose stdout and can fail with verbose stderr.
 	dir := t.TempDir()
-	path := filepath.Join(dir, "probe")
+	const path = "./probe"
 	const script = `#!/bin/sh
 printf '\n1.7.0\nstdout byte \376 and valid caf\303\251 \357\277\275\n'
 /usr/bin/head -c 131072 /dev/zero | /usr/bin/tr '\000' x
@@ -28,14 +28,14 @@ if [ -f fail ]; then
   exit 23
 fi
 `
-	require.NoError(t, testfs.WriteExecutable(path, []byte(script)))
+	require.NoError(t, testfs.WriteExecutable(filepath.Join(dir, path), []byte(script)))
 	rules := MustNewCompatibility("", nil, []Route[string]{{
 		Since:      "1.7.0",
 		HandlerID:  "fixture",
 		Verified:   []string{"1.7.0"},
 		Operations: "v1",
 	}})
-	// Act on the successful probe and then its failing variant.
+	// Act on the successful probe and then its failing variant, using a path relative to the probe cwd.
 	success, ops := ProbeExecutable(t.Context(), path, dir, nil, rules)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "fail"), nil, 0o600))
 	failed, failedOps := ProbeExecutable(t.Context(), path, dir, nil, rules)

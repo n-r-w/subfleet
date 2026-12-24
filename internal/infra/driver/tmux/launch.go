@@ -15,6 +15,7 @@ import (
 	configenv "github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -79,11 +80,11 @@ func captureLaunch(
 		return launchSnapshot{}, fmt.Errorf("decode terminal backend: %w", decodeErr)
 	}
 	env := terminalEnv(defaults, backend.Env)
-	terminalPath, err := compat.LookPath(executable, env)
+	terminalPath, err := proc.LookPath(executable, env)
 	if err != nil {
 		return launchSnapshot{}, err
 	}
-	cli, err := compat.LookPath(backend.Bin, env)
+	cli, err := proc.LookPath(backend.Bin, env)
 	if err != nil {
 		return launchSnapshot{}, err
 	}
@@ -155,7 +156,7 @@ func (s *Service) bind(
 	if !ok {
 		return executionuc.PreparedLaunch{}, fmt.Errorf("unknown terminal profile %q", snapshot.Profile)
 	}
-	if _, err := compat.LookPath(snapshot.Terminal, snapshot.Env); err != nil {
+	if _, err := proc.LookPath(snapshot.Terminal, snapshot.Env); err != nil {
 		return executionuc.PreparedLaunch{}, err
 	}
 	binding, profile := compat.ProbeExecutable(ctx, snapshot.Executable, snapshot.CWD, snapshot.Env, reg.Compatibility)

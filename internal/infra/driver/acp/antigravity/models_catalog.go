@@ -3,11 +3,11 @@ package antigravity
 import (
 	"context"
 	"log/slog"
-	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 )
 
 // Subcommand and timeout for probing the Antigravity model catalog.
@@ -27,30 +27,25 @@ func (*profile) ModelThinkingLevels(
 	if executable == "" || len(models) == 0 {
 		return nil
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, modelsProbeTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(probeCtx, executable, modelsSubcommand)
-	cmd.Stdin = nil
-	cmd.Env = mergedModelEnv(env)
-	out, err := cmd.Output()
-	if err != nil {
+	// Model IDs can appear after the stdout prefix retained by version probes.
+	var out strings.Builder
+	if err := proc.RunWithStdout(
+		ctx,
+		executable,
+		[]string{modelsSubcommand},
+		"",
+		env,
+		modelsProbeTimeout,
+		&out,
+	); err != nil {
 		slog.DebugContext(ctx, "probe Antigravity model catalog failed", "executable", executable, "error", err)
 		return nil
 	}
-	ids := parseTSVModelIDs(string(out))
+	ids := parseTSVModelIDs(out.String())
 	if len(ids) == 0 {
 		return nil
 	}
 	return parseModelThinkingCatalog(ids, models)
-}
-
-// mergedModelEnv appends override entries on top of the current process environment.
-func mergedModelEnv(overrides map[string]string) []string {
-	env := os.Environ()
-	for k, v := range overrides {
-		env = append(env, k+"="+v)
-	}
-	return env
 }
 
 // parseTSVModelIDs extracts trimmed model IDs from the first column of tab-separated output.
