@@ -37,6 +37,12 @@ Backend-specific notes:
 - **Generic ACP (`type: acp` with `profile: generic` or omitted `profile`):** Connects any standard ACP-compatible CLI without a dedicated profile. Set `bin` explicitly (bare executable names are looked up on `env.PATH` if configured, or the daemon's `PATH`). `extra_args` are passed verbatim; `tools`, `exclude_tools`, and `use_agent` are not supported.
 - **Codex:** Set `codex_home` if you want to override `CODEX_HOME` (sign in using the same directory). Because Codex runs without interactive approvals, set `mode: read-only` for roles that should not modify files. Configuring Codex as an MCP client is separate from using it as a backend.
 
+Temporary files across mixed backends:
+
+- Pass cross-session temporary output paths under the OS temporary directory (for example, a dedicated `/tmp/subfleet-scratch/` subdirectory on Linux) rather than a backend-private session directory.
+- Antigravity rejects `write_file` calls targeting another session's `<appDataDir>/brain/<conversation-id>/` when parent and child share the same Antigravity data directory, and Codex `workspace-write` sandboxes treat paths outside the workspace and OS temp directory as read-only.
+- If you use external MCP servers that enforce their own output root (for example, Playwright MCP via `PLAYWRIGHT_MCP_OUTPUT_DIR`), point them at the same temporary directory so subagents and external tools can write alongside each other.
+
 Example of read-only roles with explicit restrictions:
 
 ```yaml

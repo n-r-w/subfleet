@@ -26,8 +26,11 @@ const (
 	toolStatus = "subagent_status"
 	// toolWait observes owner-scoped results.
 	toolWait = "subagent_wait"
-	// startDescription summarizes subagent_start behavior and uncertain-result recovery.
+	// startDescription summarizes subagent_start behavior, cross-session temp paths, and uncertain-result recovery.
 	startDescription = "Start a subagent on a task in the background and return its session_id. " +
+		"When asking the subagent to write temporary files outside cwd, " +
+		"pass paths under the system temporary directory rather than a backend session or artifact directory " +
+		"(which other sessions or sandboxed backends cannot write to). " +
 		"If the result is uncertain, call subagent_status without session_id before retrying " +
 		"to avoid duplicate sessions."
 	// statusDescription clarifies that subagent_status returns metadata rather than responses.
