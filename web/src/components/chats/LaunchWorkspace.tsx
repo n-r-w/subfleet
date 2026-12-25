@@ -1,5 +1,6 @@
-import { ReloadOutlined } from '@ant-design/icons';
+import { CheckOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Button, Input } from 'antd';
+import { useEffect, useRef } from 'react';
 import type { Project, Worktree } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
@@ -31,6 +32,10 @@ const staleWarning = (count: number) =>
 const switchUpstream = (name: string) => `Switch to ${name}`;
 const useMain = 'Use project folder';
 const useExisting = 'Use existing worktree';
+const reuseTree = (name: string) => `Use the existing worktree for “${name}” →`;
+const reuseBranch = (name: string) => `Use the existing local branch “${name}” →`;
+const reuseMain = (name: string) => `Use the project folder for “${name}” →`;
+const chooseNewName = 'Branch already exists. Choose another name.';
 const newInstead = 'Create new branch instead';
 const branchOccupied = 'Branch already checked out in';
 const staleOccupancy = 'Branch still registered to a missing checkout';
@@ -84,6 +89,11 @@ function ExistingPicker({
   homePath?: string;
 }) {
   const { worktreeSearch: search, matches } = workspace;
+  const selected = useRef<HTMLButtonElement>(null);
+  const selectedId = workspace.existing?.id;
+  useEffect(() => {
+    if (selectedId) selected.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedId]);
   const progress = useDelayedValue(
     workspace.counts.isFetching && !workspace.counts.data ? loadingCheckouts : undefined,
   );
@@ -109,7 +119,8 @@ function ExistingPicker({
                 <button
                   type="button"
                   className="sf-project-pick sf-launch-worktree"
-                  aria-pressed={workspace.existing?.id === id}
+                  ref={selectedId === id ? selected : undefined}
+                  aria-pressed={selectedId === id}
                   onClick={() => workspace.selectWorktree(id)}
                 >
                   <span className="sf-checkout-label">
@@ -118,6 +129,7 @@ function ExistingPicker({
                     <small className="sf-launch-worktree-counts">
                       {checkoutCounts(chat_count, running_count)}
                     </small>
+                    {selectedId === id && <CheckOutlined aria-hidden="true" />}
                   </span>
                   <CheckoutPath path={path} homePath={homePath} />
                 </button>
@@ -222,6 +234,8 @@ export function LaunchWorkspace({
   /** Prevents changing targets during provisioning or task submission. */
   disabled: boolean;
 }) {
+  const { nameConflict, branchName } = workspace;
+  const typed = branchName.trim();
   const { mode, setMode, ref, selectRef, short, occupied, localExists, upstream, worktrees } =
     workspace;
   const existingId =
@@ -339,15 +353,59 @@ export function LaunchWorkspace({
                 {branchNameLabel}
                 <Input
                   id="sf-launch-branch-name"
+                  aria-invalid={!!nameConflict}
+                  status={nameConflict ? 'error' : undefined}
+                  aria-describedby={nameConflict ? 'sf-branch-conflict' : undefined}
                   size="small"
                   disabled={workspace.directly || disabled}
                   placeholder={
                     workspace.directly ? directBranchPlaceholder(short) : branchNamePlaceholder
                   }
                   value={workspace.directly ? '' : workspace.branchName}
-                  onChange={(event) => workspace.setBranchName(event.target.value)}
+                  onChange={(event) => {
+                    if (provision.rejection) provision.reset();
+                    workspace.setBranchName(event.target.value);
+                  }}
                 />
               </label>
+              {nameConflict && (
+                <div id="sf-branch-conflict" role="status">
+                  {nameConflict.kind === 'occupied' ? (
+                    <small>
+                      {nameConflict.holder.prunable ? staleOccupancy : branchOccupied}{' '}
+                      {nameConflict.holder.path}{' '}
+                      {nameConflict.holder.kind === 'external_worktree' &&
+                        !nameConflict.holder.prunable &&
+                        importGuidance}
+                    </small>
+                  ) : nameConflict.kind === 'local' && !nameConflict.ref ? (
+                    <small>{chooseNewName}</small>
+                  ) : (
+                    <Button
+                      type="text"
+                      size="small"
+                      className="sf-inline-action"
+                      disabled={disabled}
+                      onClick={() => {
+                        provision.reset();
+                        if (nameConflict.kind === 'existing')
+                          workspace.selectWorktree(nameConflict.id);
+                        else if (nameConflict.kind === 'main') setMode('main');
+                        else if (nameConflict.ref) {
+                          selectRef(nameConflict.ref);
+                          workspace.setDirect(true);
+                        }
+                      }}
+                    >
+                      {nameConflict.kind === 'existing'
+                        ? reuseTree(typed)
+                        : nameConflict.kind === 'main'
+                          ? reuseMain(typed)
+                          : reuseBranch(typed)}
+                    </Button>
+                  )}
+                </div>
+              )}
               {upstream && (
                 <div className="sf-launch-feedback">
                   <small>{staleWarning(ref?.behind_count ?? 0)}</small>
@@ -445,7 +503,7 @@ export function LaunchWorkspace({
               ) : (
                 localExists && <small>{localExistsGuidance(short)}</small>
               )}
-              {provision.rejection && !occupied && !localExists && (
+              {provision.rejection && !occupied && !localExists && !nameConflict && (
                 <div className="sf-launch-diagnostic" role="alert">
                   {provision.rejection.message}
                 </div>

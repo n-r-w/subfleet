@@ -38,6 +38,7 @@ export default function ProjectSettingsModal({
     <ProjectDialog
       title={name ? `Project settings · ${name}` : 'Project settings'}
       fixed
+      width={800}
       onClose={onClose}
     >
       <ProjectTabs label="Project settings" tabs={TABS} active={tab} onSelect={setView} />

@@ -13,11 +13,16 @@ const copiedLabel = 'Copied';
 // Copies the original text, with manual copy as a fallback when the clipboard is unavailable.
 export function CopyButton({
   text,
+  actionLabel,
   message,
   payload,
   timestamp,
 }: {
+  /** Original value written to the clipboard. */
   text: string;
+  /** Identifies the target among repeated copy controls. */
+  actionLabel?: string;
+  /** Uses the transcript-specific copy affordance. */
   message?: boolean;
   /** Uses the persistent ghost control in a payload header. */
   payload?: boolean;
@@ -47,7 +52,7 @@ export function CopyButton({
     }, 1500);
   };
 
-  const label = copied ? copiedLabel : message ? copyMessageLabel : copyLabel;
+  const label = copied ? copiedLabel : message ? copyMessageLabel : (actionLabel ?? copyLabel);
   const fullTime = timestamp ? formatFullDateTime(timestamp) : '';
   const title = fullTime ? `${label} · ${fullTime}` : label;
   const control: Pick<

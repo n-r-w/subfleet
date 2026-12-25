@@ -93,11 +93,14 @@ export function useLaunchWorkspace(
   const localRef = ref?.ref.startsWith(localRefPrefix);
   const remoteRef = ref?.ref.startsWith(remoteRefPrefix);
   const short = ref ? shortBranch(ref) : undefined;
-  // Custom destinations with known owners can be checked by the daemon without a local preview.
-  const allowDirect =
-    !!ref &&
-    (localRef || (remoteRef && !!ref.remote)) &&
-    (!data?.default_branch || (ref.ref !== data.default_ref && short !== data.default_branch));
+  // A typed local branch and a selected ref share the same default-branch protection.
+  function permitsDirect(candidate: LaunchRef) {
+    return (
+      !data?.default_branch ||
+      (candidate.ref !== data.default_ref && shortBranch(candidate) !== data.default_branch)
+    );
+  }
+  const allowDirect = !!ref && (localRef || (remoteRef && !!ref.remote)) && permitsDirect(ref);
   const directly = allowDirect && wantsDirect;
   const rejection =
     provisionRejection instanceof WorkspaceApiError ? provisionRejection : undefined;
@@ -121,6 +124,27 @@ export function useLaunchWorkspace(
   const worktrees = (counts.data?.worktrees ?? []).filter(
     (entry) => !!entry.id && !entry.missing_on_disk && !entry.cleanup_diagnostic,
   );
+
+  // Match exactly what creation submits. A checked-out branch takes precedence over a local ref.
+  const typed = directly ? '' : branchName.trim();
+  const holder =
+    typed && data && Object.hasOwn(data.occupancy, typed) ? data.occupancy[typed] : undefined;
+  const namedTree =
+    typed && !holder?.prunable
+      ? worktrees.find((tree) => (holder ? tree.id === holder.worktree_id : tree.branch === typed))
+      : undefined;
+  const namedLocal = typed ? local.find((candidate) => candidate.name === typed) : undefined;
+  function resolveNameConflict() {
+    if (namedTree?.id) return { kind: 'existing' as const, id: namedTree.id };
+    if (holder?.kind === 'main_checkout' && !holder.prunable) return { kind: 'main' as const };
+    if (holder) return { kind: 'occupied' as const, holder };
+    if (namedLocal)
+      return {
+        kind: 'local' as const,
+        ref: permitsDirect(namedLocal) ? namedLocal.ref : undefined,
+      };
+    return undefined;
+  }
 
   const matches = worktrees.filter((tree) => matchesWorktree(tree, worktreeSearch));
   const existing = matches.find(({ id }) => id === worktreeId);
@@ -171,6 +195,7 @@ export function useLaunchWorkspace(
     upstream,
     runSetup,
     setRunSetup,
+    nameConflict: resolveNameConflict(),
     branchName,
     setBranchName,
     refresh,

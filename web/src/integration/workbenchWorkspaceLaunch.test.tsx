@@ -129,6 +129,47 @@ async function openLaunch(newWorktree = true) {
   return dialog;
 }
 
+// Typed branch conflicts recover without submitting an invalid creation request.
+it('offers the matching checkout or a direct local branch for a typed name', async () => {
+  // Arrange a registered checkout and an unoccupied local branch.
+  fixture();
+  const dialog = await openLaunch();
+  await dialog.findByTitle('origin/main');
+  const field = dialog.getByRole('textbox', { name: 'New branch name' });
+  const start = dialog.getByRole('button', { name: 'Start chat' });
+  // Act: enter a checkout name with surrounding spaces.
+  fireEvent.change(field, { target: { value: ' registered ' } });
+  // Assert submission is blocked in context.
+  expect(start).toBeDisabled();
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  // Act: follow the recovery action.
+  fireEvent.click(
+    await dialog.findByRole('button', { name: /Use the existing worktree for .*registered/ }),
+  );
+  // Assert the selected worktree can launch immediately.
+  expect(dialog.getByRole('button', { name: /registered.*2 chats/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(start).toBeEnabled();
+  // Act: change to an unused name and then an existing local branch.
+  fireEvent.click(dialog.getByRole('button', { name: 'New worktree' }));
+  const next = dialog.getByRole('textbox', { name: 'New branch name' });
+  fireEvent.change(next, { target: { value: 'fresh' } });
+  expect(start).toBeEnabled();
+  fireEvent.change(next, { target: { value: 'same-name' } });
+  // Assert the existing branch requires an explicit choice.
+  expect(start).toBeDisabled();
+  // Act: reuse the branch.
+  fireEvent.click(
+    dialog.getByRole('button', { name: /Use the existing local branch .*same-name/ }),
+  );
+  // Assert direct checkout is selected and no new name will be submitted.
+  expect(dialog.getByRole('checkbox', { name: /Check out same-name directly/ })).toBeChecked();
+  expect(next).toBeDisabled();
+  expect(start).toBeEnabled();
+});
+
 // The launcher handles stale and occupied branches without offering checkout management.
 it('searches remote and local refs, and resolves direct-checkout conflicts before local-name conflicts', async () => {
   // Arrange a remote default, an occupied branch of each kind, and a stale local ref.

@@ -71,7 +71,7 @@ export function LaunchForm({
   useEffect(() => () => request.current?.abort(), []);
   const provisionedWorktree =
     provision.operation?.status === 'succeeded' ? provision.operation.worktree : undefined;
-  const directConflict = workspace.occupied || workspace.localExists;
+  const branchConflict = workspace.occupied || workspace.localExists || workspace.nameConflict;
   const checkout =
     provisionedWorktree ?? (workspace.mode === 'existing' ? workspace.existing : undefined);
   const cwd = checkout?.path ?? (workspace.mode === 'main' ? project?.root_path : undefined);
@@ -80,7 +80,7 @@ export function LaunchForm({
     !!configuration &&
     catalog.configurations.includes(configuration) &&
     (!workflow || catalog.workflows.includes(workflow));
-  const canProvision = workspace.mode === 'new_worktree' && !!workspace.ref && !directConflict;
+  const canProvision = workspace.mode === 'new_worktree' && !!workspace.ref && !branchConflict;
   const blocked =
     !work.enabled ||
     !!work.pending('create') ||

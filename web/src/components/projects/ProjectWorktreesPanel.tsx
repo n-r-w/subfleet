@@ -9,22 +9,25 @@ import { Button, Input } from 'antd';
 import { useState } from 'react';
 import {
   discoverExternalWorktrees,
+  getProjectGitRefs,
   getProjectWorktrees,
   importExternalWorktree,
 } from '../../api/client';
 import type { ExternalWorktrees, Worktree } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { abbreviateHomePath } from '../../utils/format';
+import { CopyButton } from '../ui/CopyButton';
 import { EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
 import { RemoveWorktreeDialog } from './RemoveWorktreeDialog';
 import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
 
-/** A worktree row only offers actions for registered checkouts. */
+/** Keeps checkout actions aligned even when the main checkout cannot be removed. */
 function CheckoutRow({
   tree,
   homePath,
   main,
+  sameAs,
   onRemove,
 }: {
   /** Checkout status and live chat counts. */
@@ -33,6 +36,8 @@ function CheckoutRow({
   homePath?: string;
   /** Pins and labels the project's non-removable primary checkout. */
   main?: boolean;
+  /** A comparison branch pointing to the exact same commit. */
+  sameAs?: string;
   /** Opens a separate disk removal or external forget confirmation. */
   onRemove?: () => void;
 }) {
@@ -47,47 +52,57 @@ function CheckoutRow({
     ]
       .filter(Boolean)
       .join(' · ');
+  const relation = sameAs ? `Same as ${sameAs}` : status?.merged ? 'In base history' : undefined;
+  const labels = [
+    main && 'Main checkout',
+    external && 'External',
+    tree.missing_on_disk && 'Missing on disk',
+    relation,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const counts = `${tree.chat_count} ${tree.chat_count === 1 ? 'chat' : 'chats'}`;
+  const summary = status ? `${counts} · ${cleanliness || 'Clean'}` : counts;
+  const path = abbreviateHomePath(tree.path, homePath);
   return (
-    <div className="sf-project-worktree-row">
+    <div className="sf-project-worktree-row sf-checkout-row">
       <EntityIcon kind="project" />
-      <div className="sf-project-worktree-main">
-        <div className="sf-project-worktree-heading">
-          <strong className="sf-project-ellipsis" title={branch}>
-            {branch}
-          </strong>
-          {main && <span className="sf-pill">Main checkout</span>}
-          {external && <span className="sf-pill">External</span>}
-          {tree.missing_on_disk && <span className="sf-project-notice">Missing on disk</span>}
-          {status?.merged && <span className="sf-project-merged">Merged</span>}
-          {tree.running_count > 0 && (
-            <span className="sf-pill sf-running-group" data-state="active">
-              <span className="sf-spin-ring" aria-hidden="true" />
-              {tree.running_count} running
-            </span>
-          )}
-        </div>
-        <small className="sf-project-ellipsis" title={tree.path}>
-          {abbreviateHomePath(tree.path, homePath)}
-        </small>
-        <small>
-          {tree.chat_count} {tree.chat_count === 1 ? 'chat' : 'chats'}
-          {status && ` · ${cleanliness || 'Clean'}`}
-        </small>
-        {tree.cleanup_diagnostic && (
-          <details>
-            <summary>Cleanup failed</summary>
-            <p className="sf-project-diagnostic">{tree.cleanup_diagnostic}</p>
-          </details>
+      <strong className="sf-project-ellipsis" title={branch}>
+        {branch}
+      </strong>
+      <small className="sf-project-ellipsis" title={labels}>
+        {labels}
+      </small>
+      <small className="sf-project-ellipsis sf-checkout-path" title={tree.path}>
+        {main ? path : `…/${path.split('/').pop()}`}
+      </small>
+      <small className="sf-project-ellipsis" title={summary}>
+        {tree.running_count > 0 && (
+          <span className="sf-running-group" data-state="active">
+            <span className="sf-spin-ring" aria-hidden="true" />
+            {tree.running_count} running
+          </span>
+        )}
+        {tree.running_count > 0 && ' · '}
+        {summary}
+      </small>
+      <div className="sf-checkout-actions">
+        <CopyButton text={tree.path} payload actionLabel={`Copy path for ${branch}`} />
+        {onRemove && (
+          <IconButton
+            title={external ? 'Forget worktree (keeps files on disk)' : 'Remove worktree from disk'}
+            label={`${external ? 'Forget' : 'Remove'} ${branch}`}
+            icon={external ? <DisconnectOutlined /> : <DeleteOutlined />}
+            tone={external ? undefined : 'quiet-danger'}
+            onClick={onRemove}
+          />
         )}
       </div>
-      {onRemove && (
-        <IconButton
-          title={external ? 'Forget worktree (keeps files on disk)' : 'Remove worktree from disk'}
-          label={`${external ? 'Forget' : 'Remove'} ${branch}`}
-          icon={external ? <DisconnectOutlined /> : <DeleteOutlined />}
-          tone={external ? undefined : 'quiet-danger'}
-          onClick={onRemove}
-        />
+      {tree.cleanup_diagnostic && (
+        <details>
+          <summary>Cleanup failed</summary>
+          <p className="sf-project-diagnostic">{tree.cleanup_diagnostic}</p>
+        </details>
       )}
     </div>
   );
@@ -134,6 +149,13 @@ export function ProjectWorktreesPanel({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: false,
+  });
+  const refs = useQuery({
+    queryKey: ['gitRefs', projectKey],
+    queryFn: ({ signal }) => getProjectGitRefs(projectKey, signal),
+    enabled: active,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
   const counts = useQuery({
     queryKey: ['worktreeCounts', projectKey],
@@ -184,18 +206,39 @@ export function ProjectWorktreesPanel({
     }) ?? [];
   const main = listing?.main_checkout;
   const liveMain = counts.data?.main_checkout;
+  // Prefer the familiar checkout name when local and remote refs point at the same commit.
+  const branches = refs.isSuccess ? refs.data : undefined;
+  const mainRef = branches?.local_branches.find((ref) => ref.name === main?.branch);
+  const tips = new Map(
+    [...(branches?.local_branches ?? []), ...(branches?.remote_branches ?? [])].map((ref) => [
+      ref.ref,
+      ref,
+    ]),
+  );
+  function matchingTip(tree: Worktree) {
+    const oid = tree.status?.head_oid;
+    if (!oid || tree.missing_on_disk) return;
+    if (mainRef?.oid === oid && mainRef.name !== tree.branch) return mainRef.name;
+    const current = `refs/heads/${tree.branch}`;
+    const base = tree.base_ref && tips.get(tree.base_ref);
+    const target = base && base.ref !== current ? base : tips.get(branches?.default_ref ?? '');
+    if (target?.oid === oid && target.ref !== current) return target.name;
+  }
   const term = search.trim().toLowerCase();
   const filtered = trees.filter(
     (tree) =>
       !term || tree.branch?.toLowerCase().includes(term) || tree.path.toLowerCase().includes(term),
   );
   const liveTarget = target && trees.find((tree) => tree.id === target.id);
-  const error = importing ? (add.error ?? discovery.error) : (preview.error ?? counts.error);
+  const error = importing
+    ? (add.error ?? discovery.error)
+    : (preview.error ?? counts.error ?? refs.error);
   const loading = importing ? importLoading : statusLoading;
 
   function refresh() {
     if (importing) void discovery.refetch();
     else {
+      void refs.refetch();
       void preview.refetch();
       void counts.refetch();
     }
@@ -291,6 +334,7 @@ export function ProjectWorktreesPanel({
                   <CheckoutRow
                     key={id ?? tree.path}
                     tree={tree}
+                    sameAs={matchingTip(tree)}
                     homePath={homePath}
                     onRemove={id ? () => setTarget({ ...tree, id }) : undefined}
                   />

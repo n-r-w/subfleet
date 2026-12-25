@@ -20,13 +20,23 @@ const clean: WorktreeGitStatus = {
 };
 
 /** Request handlers keep status and count sampling independently observable. */
-function mount(handler: (url: URL, init?: RequestInit) => Response | Promise<Response>) {
+function mount(
+  handler: (url: URL, init?: RequestInit) => Response | Promise<Response>,
+  mainOid = 'def',
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const fetch = vi
-    .spyOn(globalThis, 'fetch')
-    .mockImplementation(async (input, init) =>
-      handler(new URL(String(input), location.origin), init),
-    );
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/git-refs'))
+      return Response.json({
+        local_branches: [{ ref: 'refs/heads/main', name: 'main', oid: mainOid, has_local: true }],
+        remote_branches: [],
+        default_ref: 'refs/heads/main',
+        has_remote: false,
+        occupancy: {},
+      });
+    return handler(url, init);
+  });
   const view = render(
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
@@ -84,6 +94,32 @@ function worktrees(status?: WorktreeGitStatus, running = 0) {
   };
 }
 
+// Identical commits are not evidence of a merge, and paths copy without abbreviation.
+it('shows matching branch tips and copies full checkout paths', async () => {
+  // Arrange a local main branch at the same commit as the linked checkout.
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const settings = mount(() => Response.json(worktrees(clean)), 'abc');
+  try {
+    // Act: narrow the list while keeping the main checkout pinned.
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Search worktrees' }), {
+      target: { value: 'feat/26' },
+    });
+    // Assert the matching tip is identified by branch.
+    await waitFor(() => expect(screen.getByText('Same as main')).toBeVisible());
+    // Act: copy each path from its own row.
+    for (const branch of ['main', 'feat/26'])
+      fireEvent.click(screen.getByRole('button', { name: `Copy path for ${branch}` }));
+    // Assert both operations use the absolute path.
+    expect(writeText.mock.calls).toEqual([['/repo'], ['/trees/26']]);
+  } finally {
+    settings.close();
+    if (original) Object.defineProperty(navigator, 'clipboard', original);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
+
 // Status failure leaves live lightweight rows, import, and lifecycle actions usable.
 it('keeps the lightweight list on status failure and retries without losing the filtered checkout', async () => {
   // Arrange a failing status probe and live counts for 28 registered checkouts.
@@ -124,7 +160,7 @@ it('keeps the lightweight list on status failure and retries without losing the 
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     // Assert the recovered status does not overwrite the live running count.
-    expect(await screen.findByText('Merged')).toBeVisible();
+    expect(await screen.findByText('In base history')).toBeVisible();
     expect(screen.getByText('2 running')).toBeVisible();
   } finally {
     settings.close();

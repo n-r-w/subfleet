@@ -7,6 +7,7 @@ import { ViewHeader } from '../ui/ViewHeader';
 export function ProjectDialog({
   title,
   fixed,
+  width,
   onClose,
   footer,
   busy,
@@ -16,6 +17,8 @@ export function ProjectDialog({
   title: string;
   /** Uses the shared fixed-height body for tab and browser transitions. */
   fixed?: boolean;
+  /** Optional width for column-based lists. */
+  width?: number;
   /** Dismisses the dialog. */
   onClose: () => void;
   /** Explicit dialog actions. */
@@ -41,7 +44,7 @@ export function ProjectDialog({
       onCancel={onClose}
       className="sf-project-dialog"
       footer={footer ?? null}
-      width={fixed ? 620 : 460}
+      width={width ?? (fixed ? 620 : 460)}
     >
       {children}
     </Modal>
