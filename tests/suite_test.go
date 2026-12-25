@@ -14,7 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/n-r-w/itestkit"
+	"github.com/n-r-w/itestkit/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/testutil/sqliteseed"
@@ -62,28 +62,8 @@ func (suite) NewCaseHarness(t *testing.T, seed string) *runtimeCase {
 	return h
 }
 
-// caseOK identifies successful harness execution, including a verified public error response.
-const caseOK = "OK"
-
-// caseParallelism bounds concurrency so long-lived SSE scenarios stay within their race-test deadlines.
+// caseParallelism caps local concurrency for long-lived SSE cases; CI can lower it with -parallel.
 const caseParallelism = 8
-
-// status checks runner execution; HTTP and MCP errors are response values, not runner errors.
-type status struct{}
-
-// Parse accepts OK because even negative API scenarios must execute successfully.
-func (status) Parse(code string) (string, error) {
-	if code != caseOK {
-		return "", fmt.Errorf("unsupported case status %q", code)
-	}
-	return code, nil
-}
-
-// Success returns the runner status for a completed case.
-func (status) Success() string { return caseOK }
-
-// FromError does not reinterpret harness errors as expected API outcomes.
-func (status) FromError(error) (string, string, bool) { return "", "", false }
 
 // clientBinary keeps a single lazy build alive for all test consumers.
 var clientBinary func(context.Context) (harness.ClientExecutable, error)
@@ -289,21 +269,19 @@ func TestRuntimeCases(t *testing.T) {
 		"StartUnowned":               bindTo(daemon, (*harness.Daemon).StartUnowned),
 		"CheckUnowned":               bindTo(daemon, (*harness.Daemon).CheckUnowned),
 	})
-	codec := status{}
-	loaded, err := itestkit.LoadCases(cases, "cases", registry, codec)
+	loaded, err := itestkit.LoadCases(cases, "cases", registry)
 	require.NoError(t, err)
 
-	// Run the same assignment contract with each driver's setup and native workspace.
-	variants := assignmentCases()
-	assigned, err := itestkit.LoadCases(variants, ".", registry, codec)
+	// Load the same assignment contract with each driver's setup and native workspace.
+	assigned, err := itestkit.LoadCases(assignmentCases(), ".", registry)
 	require.NoError(t, err)
 	loaded = append(loaded, assigned...)
 
-	resumes, err := itestkit.LoadCases(coldResumeCases(), ".", registry, codec)
+	resumes, err := itestkit.LoadCases(coldResumeCases(), ".", registry)
 	require.NoError(t, err)
 	loaded = append(loaded, resumes...)
 
 	// Act and assert each ordered scenario using its JSONC expectations.
-	itestkit.RunCases(t, loaded, suite{}, suite{}, codec, codec,
-		itestkit.WithContinueOnFailure(), itestkit.WithParallelCases(), itestkit.WithParallelismLimit(caseParallelism))
+	itestkit.RunCases(t, loaded, suite{}, suite{},
+		itestkit.WithContinueOnFailure(), itestkit.WithParallelismLimit(caseParallelism))
 }

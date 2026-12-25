@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/n-r-w/itestkit"
+	"github.com/n-r-w/itestkit/v2"
 )
 
 // StateRequest describes a public HTTP state to observe after Web SSE invalidations.

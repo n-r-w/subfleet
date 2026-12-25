@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/n-r-w/itestkit"
+	"github.com/n-r-w/itestkit/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/tests/internal/harness"
@@ -55,9 +55,8 @@ func TestProjectCreation(t *testing.T) {
 		"HTTP":                bind(callHTTP),
 		"Verify":              bind(verify),
 	})
-	codec := status{}
-	loaded, err := itestkit.LoadCases(projectCases, "fixtures/project-creation", registry, codec)
+	loaded, err := itestkit.LoadCases(projectCases, "fixtures/project-creation", registry)
 	require.NoError(t, err)
 	// Act and assert each request and persisted result through the real daemon.
-	itestkit.RunCases(t, loaded, suite{}, suite{}, codec, codec)
+	itestkit.RunCases(t, loaded, suite{}, suite{})
 }

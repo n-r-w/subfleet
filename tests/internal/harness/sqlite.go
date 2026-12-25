@@ -12,7 +12,7 @@ import (
 	"net/url"
 	"path/filepath"
 
-	"github.com/n-r-w/itestkit"
+	"github.com/n-r-w/itestkit/v2"
 )
 
 // openCaseDB opens an independent connection to the case's committed state.
