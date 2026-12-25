@@ -48,7 +48,7 @@
 | ISS.44 | Canceled | [Inconsistent icons and verbose status and badge labels in `subfleet watch`](watch-tui-icons-and-labels/problem.md) (removed in [`RM27`](../../roadmap.md#rm27implemented-remove-subfleet-watch-sfw-terminal-monitor)) |
 | ISS.45 | Fixed | [Unprioritized single-line truncation crushes workflow labels and primary metadata behind free-text previews](web-information-display-priority/problem.md) |
 | ISS.46 | Superseded | [Main Chat mixes child subagent workflow transitions into the parent stream, overloads entity icons, and formats delegation and wait rows inconsistently](../features/web-workbench-visual-rebuild/problem.md) (consolidated into [`RM21`](../../roadmap.md#rm21implemented-web-workbench-unified-visual-interface-rebuild)) |
-| ISS.47 | Open | [Inconsistent framing between the docked Archive footer and the floating chat composer](web-composer-footer-consistency/problem.md) ([analysis and proposals](web-composer-footer-consistency/analysis.md)) |
+| ISS.47 | Fixed | [Inconsistent framing between the docked Archive footer and the floating chat composer](web-composer-footer-consistency/problem.md) ([analysis and proposals](web-composer-footer-consistency/analysis.md)) |
 | ISS.48 | Open | [Unread chat indicator triggers on internal subagent and workflow activity during active work](web-chat-unread-indicator/problem.md) |
 | ISS.49 | Open | [Antigravity steering can cut off a subagent or report delivery too early in chat](acp-antigravity-steering-delivery/problem.md) |
 | ISS.50 | Fixed | [Local images in agent answers appear broken instead of opening inline](../features/web-monitor-file-viewer/prd.md#functional-requirements) |

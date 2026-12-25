@@ -127,7 +127,7 @@ Consolidate and clarify internal boundaries left after `RM12` while preserving e
 5. **Keep queue availability and claim decisions aligned (`FND.31`):** remove duplicated explicit resume availability/claim conditions and Stop rechecks across [queue controls](../internal/domain/chat/controls.go) and [automatic advance](../internal/usecase/execution/chat_events.go).
 6. **Propagate managed Stop attribution (`FND.34`):** carry the winning cancellation source explicitly instead of inferring user attribution separately across [settlement](../internal/usecase/execution/stop.go), [chat response](../internal/controller/web/commands.go), and [timeline](../internal/repository/inspection/task_activity.go).
 7. **Clarify the managed ACP retry barrier (`FND.37`):** make the contract between [ACP retry](../internal/infra/driver/acp/submission/retry.go) and [execution events](../internal/usecase/execution/chat_events.go) distinguish refreshing evidence from granting replay permission, preserving the prohibition on replay without positive evidence of non-execution.
-8. **Share verified delegation membership (`FND.38`):** share one definition of the delegation operations producing verified actions across [MCP recording](../internal/usecase/mcp/call.go) and [activity projection](../internal/repository/inspection/actions.go).
+8. **Implemented: shared verified delegation membership (`FND.38`).** [Delegation](../internal/domain/delegation/action.go) defines the verified operations used by both [MCP recording](../internal/usecase/mcp/call.go) and [activity projection](../internal/repository/inspection/actions.go).
 9. **Consolidate repeated Pi identity and idle checks (`FND.41`):** deduplicate ID resolution and cold-qualification checks across [Pi launch](../internal/infra/driver/pi/launch/managed_bridge.go), [managed session](../internal/infra/driver/pi/submission/managed_session.go), and [native state](../internal/infra/driver/pi/submission/get_state.go), keeping the extra saved-history and directory checks.
 10. **Clarify ownership of instruction composition (`FND.43`):** unify where frozen instructions and current guidance are combined across [execution guidance](../internal/usecase/execution/chat_actor.go), [Pi refresh](../internal/infra/driver/pi/launch/managed_bridge.go), and [ACP delivery](../internal/infra/driver/acp/submission/managed.go), keeping native delivery adapter-specific.
 
@@ -215,6 +215,6 @@ For backends that only support ACP v1, retain the [current behavior](operation.m
 
 Distinguish a command starting in the background from the command finishing. When the backend reports a result, show its output and success or failure alongside the original command, even when several commands finish out of order. Keep the result visible in chat history without relying on the agent to repeat it or treating the result as a new turn.
 
-## RM40[planned]: Copy project and chat paths in Web Workbench
+## RM40[implemented]: Copy project and chat paths in Web Workbench
 
-Add a single `Copy path` action to both sidebar menus. For a project, copy the absolute path to its root directory. For a chat, copy the absolute path to its working directory, including when the chat runs in a Git worktree.
+In the sidebar, `Copy path` copies the absolute project root from the project menu or the absolute working directory from the chat menu, including when the chat runs in a Git worktree.

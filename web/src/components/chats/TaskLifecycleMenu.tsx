@@ -85,12 +85,18 @@ const PROJECT_SETTINGS = 'Project settings';
 const REMOVE_PROJECT = 'Remove project';
 const DELETE_PROJECT = 'Delete project permanently';
 
+// The same action targets the absolute directory of the originating row.
+const COPY_PATH = { key: 'copy-path', label: 'Copy path' };
+
 // Overflow item actions for the sidebar.
 export function TaskLifecycleMenu({
   task,
   lifecycle,
   onNewInCheckout,
+  onCopyPath,
 }: {
+  /** Copies an absolute host path. */
+  onCopyPath: (path: string) => void;
   /** Task represented by the originating sidebar card. */
   task: TaskCard;
   /** Existing chat actions. */
@@ -110,6 +116,8 @@ export function TaskLifecycleMenu({
       label: checkoutLaunchLabel(checkout),
       'data-testid': 'chat-menu-launch',
     });
+  const path = task.physical_cwd || task.cwd;
+  if (path) items.push(COPY_PATH);
   if (!task.archived && task.kind === 'managed') items.push({ key: 'rename', label: 'Rename' });
   items.push({ key: 'lifecycle', label: task.archived ? 'Restore' : 'Archive' });
   items.push({ type: 'divider' });
@@ -134,7 +142,9 @@ export function TaskLifecycleMenu({
             items,
             onClick: ({ key }) => {
               setOpen(false);
-              if (key === 'launch' && checkout) onNewInCheckout?.(checkout);
+              if (key === COPY_PATH.key) {
+                if (path) onCopyPath(path);
+              } else if (key === 'launch' && checkout) onNewInCheckout?.(checkout);
               else if (key === 'rename') lifecycle.requestRename(task.id);
               else if (key === 'lifecycle') {
                 if (task.archived) void lifecycle.restore(task);
@@ -162,7 +172,10 @@ export function ProjectLifecycleMenu({
   archived,
   lifecycle,
   onOpenSettings,
+  onCopyPath,
 }: {
+  /** Copies an absolute host path. */
+  onCopyPath: (path: string) => void;
   /** Authoritative canonical project identity and visible name. */
   project: LifecycleProject;
   /** Whether these actions are scoped to Archive. */
@@ -182,6 +195,7 @@ export function ProjectLifecycleMenu({
   const archivedCount = summary.data?.archived_count ?? 0;
   const managed = summary.data?.managed_worktrees_count ?? 0;
   const items: MenuProps['items'] = [];
+  if (project.path) items.push(COPY_PATH);
   if (project.is_git && onOpenSettings) items.push({ key: 'settings', label: PROJECT_SETTINGS });
   if (archived) {
     items.push(
@@ -227,7 +241,9 @@ export function ProjectLifecycleMenu({
             return;
           }
           setOpen(false);
-          if (key === 'settings') onOpenSettings?.(project.key);
+          if (key === COPY_PATH.key) {
+            if (project.path) onCopyPath(project.path);
+          } else if (key === 'settings') onOpenSettings?.(project.key);
           else if (key === 'restore') void lifecycle.restore(project);
           else if (key === 'archive') void lifecycle.projectAction('archiveProject', project);
           else

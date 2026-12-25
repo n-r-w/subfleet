@@ -1,5 +1,5 @@
 import { PlusOutlined } from '@ant-design/icons';
-import { Button, Spin } from 'antd';
+import { App as AntApp, Button, Spin } from 'antd';
 import { useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
 import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
@@ -9,12 +9,16 @@ import { detachedCheckoutLabel, stoppedLabel } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
+import { useCopyText } from '../ui/useCopyText';
 import { IconButton } from '../ui/ViewHeader';
 import { WorkflowBadge } from '../ui/WorkflowBadge';
 import { ChatListControls } from './ChatListControls';
 import { ProjectLifecycleMenu, TaskLifecycleMenu } from './TaskLifecycleMenu';
 import type { useChatList } from './useChatList';
 import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
+
+// Confirmation shared by both sidebar menus.
+const PATH_COPIED = 'Path copied';
 
 // Omits the profile name when an untitled chat still uses it as its stored title.
 function cardTitle(task: TaskCard) {
@@ -123,6 +127,11 @@ export function Chats({
   error: Error | null;
 }) {
   const navigate = useNavigate();
+  const { message } = AntApp.useApp();
+  const { copy, manualDialog } = useCopyText();
+  async function copyPath(path: string) {
+    if (await copy(path)) void message.success(PATH_COPIED);
+  }
   const {
     list,
     filters,
@@ -139,6 +148,7 @@ export function Chats({
     useFrozenWhilePressed(sections);
   return (
     <>
+      {manualDialog}
       <ChatListControls chatList={chatList} onOpenAddProject={onOpenAddProject} />
       {error && <div role="alert">Cannot refresh outcomes: {error.message}</div>}
       {list.error && (
@@ -240,6 +250,7 @@ export function Chats({
                     />
                   )}
                   <ProjectLifecycleMenu
+                    onCopyPath={copyPath}
                     project={project}
                     archived={archived}
                     lifecycle={lifecycle}
@@ -265,6 +276,7 @@ export function Chats({
                       <Card active={itemHasActiveWork(task)} outcome={outcome} task={task} />
                     </button>
                     <TaskLifecycleMenu
+                      onCopyPath={copyPath}
                       task={task}
                       lifecycle={lifecycle}
                       onNewInCheckout={onNewChat}

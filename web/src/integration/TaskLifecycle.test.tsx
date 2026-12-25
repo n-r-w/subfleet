@@ -1,11 +1,31 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { get, set } from 'idb-keyval';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { type Local, stopKey } from '../state/workbenchJournal';
 import { action, alpha, beta, fleet, project } from '../test/lifecycle';
 import { ALPHA_PROJECT, browse, StubEventSource } from '../test/shell';
 import { connect, typeText } from '../test/workbench';
 import { formatDateTime, formatFullDateTime } from '../utils/time';
+
+// Sidebar actions distinguish a linked checkout from its parent project.
+it('copies the project root and the chat working directory separately', async () => {
+  // Arrange a chat running outside the project root.
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  const checkout = '/work/linked checkout';
+  fleet([{ ...alpha, physical_cwd: checkout }]);
+  browse();
+
+  // Act on the project menu.
+  await action('Actions for alpha-repo', 'Copy path');
+  // Assert the project path is absolute.
+  expect(writeText).toHaveBeenNthCalledWith(1, ALPHA_PROJECT.path);
+
+  // Act on the chat menu.
+  await action('Actions for Plan migration', 'Copy path');
+  // Assert the working directory is not replaced by the project root.
+  expect(writeText).toHaveBeenNthCalledWith(2, checkout);
+});
 
 // Archive entry follows the total count, and Archive search distinguishes its empty states.
 it('shows the Archive footer only when nonempty and preserves the Archive match query', async () => {
