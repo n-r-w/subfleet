@@ -50,7 +50,16 @@ Add a collapsible, resizable bottom terminal panel to Web Workbench with multi-t
 
 ## RM14[planned]: Web Workbench project file browser
 
-Add a read-only `Files` tab to the Web Workbench right panel (alongside `Activity` and `Changes`) anchored to the active project or selected worktree directory, with lazy directory expansion, filename filtering/search, and opening files through the existing file viewer (`RM10` drawer preview, separate tab, and download).
+Start with a read-only `Files` tab alongside `Activity` and `Changes` in the right panel. Show the active project or selected worktree as a lazily expanded tree with filename and path search. Open files in one reusable preview tab beside `Chat` in the center, keeping the tree and message composer available. Reuse the `RM10` viewer, including open in a separate browser tab and download.
+
+Copy a file or directory path or insert it at the draft caret without sending. For plain text and source files only, select a line or range to include `#L12` or `#L31-L45` (use Raw for Markdown and HTML). Offer relative and absolute paths, defaulting to paths relative to the chat's working directory inside it and absolute paths outside it.
+
+**Planned extensions:**
+
+- **RM14.1: File system navigation.** Switch `Files` between the project tree and a folder-by-folder browser on the Subfleet host. Support editable paths with completion, breadcrumbs, navigation history and recent folders. Preserve each view's position independently without changing the chat's working directory.
+- **RM14.2: Quick path insertion.** Extend `@` in the composer to navigate directories and complete paths directly, including `@internal/`, `@../`, `@~/` and `@/`, while retaining workspace filename search.
+
+See the [interaction guide and design sketches](specs/features/web-workbench-file-browser/mockup.html) for the complete flow from browsing to inserting a reference, including preview reuse, path choices and open design questions.
 
 ## RM15[implemented]: Web Workbench project, chat, and session archiving and deletion
 

@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RM14 · From a file to a chat reference | Subfleet</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f5f7fa; color: #202c3d; font: 16px/1.55 system-ui, sans-serif }
+  main { max-width: 1080px; margin: auto; padding: 38px 24px 60px }
+  h1, h2, h3 { line-height: 1.2; letter-spacing: -.025em; margin: 8px 0 14px }
+  h1 { font-size: clamp(29px, 4vw, 42px) }
+  h2 { font-size: 26px }
+  h3 { font-size: 17px }
+  p { max-width: 92ch; margin: 8px 0 14px }
+  a, .tag { color: #145caf }
+  .tag { font-size: 12px; font-weight: 720; letter-spacing: .12em; text-transform: uppercase }
+  nav { display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 14px }
+  section { border-top: 1px solid #d5dce6; margin-top: 30px; padding-top: 24px }
+  code { font: .9em/1.5 ui-monospace, monospace; background: #e6ecf4; border-radius: 4px; padding: 1px 4px; overflow-wrap: anywhere }
+  .notes, figcaption { color: #526379; font-size: 14px }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 365px), 1fr)); gap: 8px 32px; font-size: 15px }
+  li { margin: 6px 0 }
+  ul { padding-left: 21px }
+  figure { margin: 20px 0 22px }
+  figcaption { margin-top: 8px }
+  .scroll { overflow-x: auto; border-radius: 9px; background: #0d1117 }
+  .screen { --line: #30363d; --sub: #a4afbd; --blue: #70b7ff; --panel: #161b22; color: #e6edf3; font: 14px/1.5 system-ui, sans-serif; min-width: 870px; display: grid; grid-template-columns: 1fr 290px }
+  .center { display: flex; flex-direction: column; min-width: 0 }
+  .side { border-left: 1px solid var(--line); background: var(--panel) }
+  .tabs, .tools, .actions, .crumbs { display: flex; align-items: center; gap: 14px; padding: 0 14px; color: var(--sub) }
+  .tabs, .tools, .crumbs { height: 40px; border-bottom: 1px solid var(--line) }
+  .tabs { gap: 21px; background: var(--panel) }
+  .tabs b { height: 40px; line-height: 40px; border-bottom: 2px solid #1677ff; color: #f3f6fa; font-weight: 550 }
+  .tools { font-size: 13px; gap: 10px }
+  .tools strong, .actions strong { color: #e6edf3; font-weight: 550 }
+  /* Match Workbench's quiet toolbar controls without relying on font glyph metrics. */
+  .icons { display: flex; align-items: center }
+  .icons svg { width: 26px; height: 26px; padding: 5px; fill: none; stroke: currentColor;
+    stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
+  .push { margin-left: auto }
+  .crumbs { gap: 9px; font-size: 13px; height: 32px }
+  .listing { padding: 7px 0 11px }
+  .row { display: flex; align-items: center; gap: 8px; height: 27px; padding: 0 14px; font-size: 13px }
+  .row::before { content: ''; width: 10px; height: 13px; border: 1px solid var(--sub); border-radius: 2px; margin-left: 15px }
+  .dir::before { content: '›'; width: 29px; font-size: 17px; color: var(--sub); margin: 0; border: none; line-height: 11px;
+    background: linear-gradient(#88a6c2, #88a6c2) right bottom / 14px 10px no-repeat,
+                linear-gradient(#88a6c2, #88a6c2) 15px 1px / 7px 3px no-repeat }
+  .dir.open::before { content: '⌄'; line-height: 6px }
+  .suggest .dir::before { content: '' }
+  .child { padding-left: 34px }
+  .chosen, .source .sel { background: #173454; color: #f0f7ff }
+  .source { padding: 14px 0; font: 13px/25px ui-monospace, monospace; flex: 1 }
+  .source div { white-space: pre }
+  .source i { font-style: normal; color: var(--sub); display: inline-block; width: 48px; text-align: right; padding-right: 14px; margin-right: 14px; border-right: 1px solid var(--line) }
+  .source .sel i, .blue { color: var(--blue) }
+  .kw { color: #ff9a94 }
+  .fn { color: #d7b6ff }
+  .actions { height: 41px; border-top: 1px solid var(--line); position: relative; font-size: 13px }
+  .actions .ref { color: var(--blue); font-family: monospace }
+  .menu { position: absolute; bottom: 36px; right: 12px; width: 184px; background: #1d2530; border: 1px solid #465362; border-radius: 7px; padding: 5px; box-shadow: 0 6px 18px #0006; color: #e6edf3 }
+  .menu div { padding: 4px 8px; border-radius: 4px }
+  .menu small { display: block; color: var(--sub); margin: 5px 8px 1px; font-size: 12px }
+  .draft { margin: 5px 12px 12px; padding: 10px 12px; background: var(--panel); border: 1px solid #434c59; border-radius: 9px; font-size: 13px; position: relative }
+  .send { display: flex; align-items: center; margin-top: 14px; color: var(--sub); gap: 16px }
+  .send b { color: white; font-weight: 500; background: #1677ff; border-radius: 5px; padding: 3px 11px; margin-left: auto }
+  .caret { display: inline-block; height: 1.15em; vertical-align: text-bottom; border-left: 2px solid #70b7ff }
+  .mode { background: #303c4b; padding: 3px 7px; border-radius: 4px; color: white }
+  .quick { grid-template-columns: 1fr; min-width: 550px; padding: 12px 0 0 }
+  .suggest { margin: 0 24px; width: min(520px, 90%); border: 1px solid #43536b; background: #1b232e; border-radius: 6px; padding: 4px 0 }
+  .row span { color: var(--sub); font-size: 12px }
+  @media print { section, figure { break-inside: avoid } body { print-color-adjust: exact } .screen { min-width: 0 } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="search"><circle cx="6.6" cy="6.6" r="5.1"/><path d="M10.3 10.3 14.5 14.5"/></g>
+    <path id="refresh" d="M14 6a6.2 6.2 0 1 0 0 4M14 2v4h-4"/>
+    <g id="more" stroke="none" fill="currentColor">
+      <circle cx="8" cy="2.5" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="8" cy="13.5" r="1.25"/>
+    </g>
+    <g id="copy"><rect x="5.5" y="5.5" width="9" height="9" rx="1.5"/><path d="M10.5 3V1.5h-9v9H3"/></g>
+    <path id="download" d="M8 1.5v9m-4-4 4 4 4-4M2 11v3h12v-3"/>
+    <path id="external" d="M6 2H2v12h12v-4M8 8l6-6m-5 0h5v5"/>
+    <path id="back" d="M14 8H2m5-5L2 8l5 5"/>
+    <path id="forward" d="M2 8h12m-5-5 5 5-5 5"/>
+    <path id="up" d="M8 14V2M3 7l5-5 5 5"/>
+    <path id="home" d="M1 7.5 8 1.5l7 6M3 6v8h3.5v-4h3v4H13V6"/>
+  </defs>
+</svg>
+<main>
+  <div class="tag">Subfleet / Web Workbench / RM14</div>
+  <h1>From a file to a chat reference</h1>
+  <p>Find a file, check the exact lines and put a reference into an unfinished message without leaving Workbench. Start with the chat's own checkout. Use the same preview and draft when the next reference lives outside it.</p>
+  <nav><a href="#project">Project tree</a><a href="#references">Reference actions</a><a href="#host">File system</a><a href="#quick">Quick entry with @</a><a href="#boundaries">Scope and decisions</a></nav>
+  <p class="notes">Conceptual design, not a technical specification. These static sketches show the intended flow, hierarchy and key states. Use idiomatic Workbench components and styling for the final controls. The desktop crops omit the unchanged top bar and Chats sidebar.</p>
+
+  <section id="project">
+    <div class="tag">RM14 · Primary workflow</div>
+    <h2>1. Find the implementation in the current checkout</h2>
+    <p>A developer is writing “Compare … with the release notes.” The chat runs in <code>/home/lee/dev/atlas</code>. They know where retries are handled but need to check which lines matter before sending.</p>
+    <figure>
+      <div class="scroll"><div class="screen">
+        <div class="center">
+          <div class="tabs">Chat <b>retry.go　×</b></div>
+          <div class="tools"><strong>internal/retry.go</strong><span class="push icons">
+              <svg role="img" aria-label="Copy contents" viewBox="0 0 16 16"><title>Copy contents</title><use href="#copy"/></svg>
+              <svg role="img" aria-label="Download" viewBox="0 0 16 16"><title>Download</title><use href="#download"/></svg>
+              <svg role="img" aria-label="Open in new tab" viewBox="0 0 16 16"><title>Open in new tab</title><use href="#external"/></svg>
+            </span></div>
+          <div class="source">
+            <div><i>29</i><span class="kw">func</span> <span class="fn">retry</span>(run <span class="kw">func</span>() error) error {</div>
+            <div><i>30</i>    <span class="kw">var</span> err error</div>
+            <div class="sel"><i>31</i>    <span class="kw">for</span> <span class="kw">range</span> 3 {</div>
+            <div class="sel"><i>32</i>        err = run()</div>
+            <div class="sel"><i>33</i>        <span class="kw">if</span> err == <span class="blue">nil</span> {</div>
+            <div class="sel"><i>34</i>            <span class="kw">return</span> <span class="blue">nil</span></div>
+            <div class="sel"><i>35</i>        }</div>
+            <div class="sel"><i>36</i>    }</div>
+            <div><i>37</i>    <span class="kw">return</span> err</div>
+            <div><i>38</i>}</div>
+          </div>
+          <div class="actions"><span class="ref">internal/retry.go#L31-L36</span><strong class="push">Insert into chat　▾</strong>
+            <div class="menu"><small>Insert into chat</small><div class="chosen">Relative path</div><div>Absolute path</div><small>Copy</small><div>Relative path</div><div>Absolute path</div></div>
+          </div>
+          <div class="draft">Compare <span class="caret"></span> with the release notes.<div class="send">＋ <span>Model ▾</span> <b>Send ↵</b></div></div>
+        </div>
+        <div class="side">
+          <div class="tabs">Activity <span>Changes</span><b>Files</b></div>
+          <div class="tools"><strong>Project ▾</strong><span class="push icons">
+              <svg role="img" aria-label="Search" viewBox="0 0 16 16"><title>Search</title><use href="#search"/></svg>
+              <svg role="img" aria-label="Refresh" viewBox="0 0 16 16"><title>Refresh</title><use href="#refresh"/></svg>
+              <svg role="img" aria-label="More options" viewBox="0 0 16 16"><title>More options</title><use href="#more"/></svg>
+            </span></div>
+          <div class="crumbs">atlas</div>
+          <div class="listing">
+            <div class="row dir">.github</div><div class="row dir">cmd</div><div class="row dir open">docs</div>
+            <div class="row child">operations.md</div><div class="row child">releases.md</div>
+            <div class="row dir open">internal</div><div class="row child">client.go</div>
+            <div class="row child chosen">retry.go</div><div class="row child">retry_test.go</div>
+            <div class="row dir">web</div><div class="row">go.mod</div><div class="row">README.md</div>
+          </div>
+        </div>
+      </div></div>
+      <figcaption>Before insertion: the menu applies to the highlighted range. The draft keeps its insertion point between “Compare” and “with”.</figcaption>
+    </figure>
+    <div class="pair">
+      <div><h3>Right panel: browse without moving the chat</h3>
+        <p><b>Files</b> sits beside Activity and Changes. Start in <b>Project</b>, rooted at the active chat's working directory, including its selected worktree. Never silently substitute the main checkout.</p>
+        <p>Expand folders on demand. Search by name or path, show the parent path for ambiguous matches and return to the expanded tree when search clears. Provide refresh and a way to show Git-ignored entries. A row menu can copy or insert a file or directory path without opening it.</p>
+      </div>
+      <div><h3>Center: Chat plus one reusable preview</h3>
+        <p>Opening a file from Files activates the preview next to <b>Chat</b>. Opening another replaces its contents and clears the old selection. It never creates a row of file tabs. Returning to Chat restores the reading position; closing the preview returns to Chat.</p>
+        <p>The composer stays available under both views. Keep the existing file viewer's format support, source highlighting, content copy, download and separate browser tab. Opening a transcript link can still use the existing drawer.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="references">
+    <h2>2. Insert a reference, not the file contents</h2>
+    <p>Click a line number for a single line. Shift-click another for an inclusive range, or select source text to use the lines it spans. Show the resulting reference before insertion. With no selection, use the whole path.</p>
+    <ul>
+      <li><b>Text and code:</b> <code>internal/retry.go#L31</code> or <code>internal/retry.go#L31-L36</code>. Use original file line numbers, not wrapped display rows. For Markdown and HTML, select lines in <b>Raw</b>, not the rendered preview.</li>
+      <li><b>Directories and non-text files:</b> insert paths such as <code>internal/</code> or <code>docs/diagram.png</code>. No line controls for these targets. A path is not a request to attach, upload or open a directory in the transcript viewer.</li>
+      <li><b>Insert into chat</b> puts the reference at the saved caret, keeps surrounding text and returns focus to the draft. It does not send. <b>Copy</b> puts the same reference on the clipboard without changing the draft. Keep copying the viewer's contents distinct from copying a reference.</li>
+    </ul>
+    <p>Offer <b>Relative path</b> and <b>Absolute path</b> for both actions. Default to a relative path inside the chat's working directory and an absolute path outside it, regardless of the open panel. Always resolve relative paths from the chat's working directory.</p>
+    <p class="notes">Result after step 1: <code>Compare internal/retry.go#L31-L36 with the release notes.</code> The absolute alternative is <code>/home/lee/dev/atlas/internal/retry.go#L31-L36</code>.</p>
+  </section>
+
+  <section id="host">
+    <div class="tag">RM14.1 · Same preview, wider scope</div>
+    <h2>3. Check release notes outside the project</h2>
+    <p>The release notes live in the developer's home directory on the machine running Subfleet. They switch <b>Project → File system</b>, enter <code>~/notes/</code>, open <code>release.md</code> and choose line 12 in Raw. The developer moves the caret before the final period and inserts the second reference.</p>
+    <figure>
+      <div class="scroll"><div class="screen">
+        <div class="center">
+          <div class="tabs">Chat <b>release.md　×</b></div>
+          <div class="tools"><strong>/home/lee/notes/release.md</strong><span class="push">Preview</span><span class="mode">Raw</span><span class="icons">
+              <svg role="img" aria-label="Copy contents" viewBox="0 0 16 16"><title>Copy contents</title><use href="#copy"/></svg>
+              <svg role="img" aria-label="Download" viewBox="0 0 16 16"><title>Download</title><use href="#download"/></svg>
+              <svg role="img" aria-label="Open in new tab" viewBox="0 0 16 16"><title>Open in new tab</title><use href="#external"/></svg>
+            </span></div>
+          <div class="source">
+            <div><i>9</i><span class="blue">## Network failures</span></div>
+            <div><i>10</i></div>
+            <div><i>11</i>Retry policy for transient errors:</div>
+            <div class="sel"><i>12</i>- Make at most three attempts in total.</div>
+            <div><i>13</i>- Stop after the first success.</div>
+            <div><i>14</i>- Report the last error if all attempts fail.</div>
+          </div>
+          <div class="actions"><span class="ref">/home/lee/notes/release.md#L12</span><strong class="push">Insert into chat　▾</strong></div>
+          <div class="draft">Compare internal/retry.go#L31-L36 with the release notes /home/lee/notes/release.md#L12<span class="caret"></span>.<div class="send">＋ <span>Model ▾</span> <b>Send ↵</b></div></div>
+        </div>
+        <div class="side">
+          <div class="tabs">Activity <span>Changes</span><b>Files</b></div>
+          <div class="tools"><strong>File system ▾</strong><span class="push icons">
+              <svg role="img" aria-label="Search" viewBox="0 0 16 16"><title>Search</title><use href="#search"/></svg>
+              <svg role="img" aria-label="Refresh" viewBox="0 0 16 16"><title>Refresh</title><use href="#refresh"/></svg>
+              <svg role="img" aria-label="More options" viewBox="0 0 16 16"><title>More options</title><use href="#more"/></svg>
+            </span></div>
+          <div class="tools"><span class="icons">
+              <svg role="img" aria-label="Back" viewBox="0 0 16 16"><title>Back</title><use href="#back"/></svg>
+              <svg role="img" aria-label="Forward" viewBox="0 0 16 16"><title>Forward</title><use href="#forward"/></svg>
+              <svg role="img" aria-label="Up" viewBox="0 0 16 16"><title>Up</title><use href="#up"/></svg>
+              <svg role="img" aria-label="Home" viewBox="0 0 16 16"><title>Home</title><use href="#home"/></svg>
+            </span><span class="push">Recent ▾</span></div>
+          <div class="crumbs">/　home　›　lee　›　notes</div>
+          <div class="listing">
+            <div class="row dir">archive</div><div class="row dir">research</div><div class="row">checklist.txt</div>
+            <div class="row">network.pdf</div><div class="row chosen">release.md</div><div class="row">summary.md</div>
+          </div>
+        </div>
+      </div></div>
+      <figcaption>After insertion: the preview has replaced retry.go. The draft still contains both references. Only Send submits them.</figcaption>
+    </figure>
+    <div class="pair">
+      <div><h3>One folder at a time</h3>
+        <p>Start in the chat's working directory on first use. Browse directories on the Subfleet host, not the computer running the web browser. Show clickable path segments; editing the address offers path completion. Provide Back, Forward, Up, Home and recent folders. No full-disk tree or global indexing is needed for this flow.</p>
+      </div>
+      <div><h3>Switch back without losing context</h3>
+        <p>Browsing does not switch the project, worktree or chat directory. Here the default is absolute; the relative choice is <code>../../notes/release.md#L12</code>. Returning to Project restores the expanded folders and scroll position. Returning to File system restores the folder and browsing position. Changing the mode alone does not replace the preview.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="quick">
+    <div class="tag">RM14.2 · Keyboard shortcut</div>
+    <h2>4. Skip the browser when the path is familiar</h2>
+    <p>Alternatively, after inserting the Go reference, type a path directly in the composer. Suggestions follow the typed directory. Accepting a file replaces only the active mention with its path; choosing a range still uses the preview.</p>
+    <figure>
+      <div class="scroll"><div class="screen quick">
+        <div class="suggest"><div class="row chosen">release.md <span>~/notes/</span></div><div class="row dir">research/ <span>~/notes/</span></div></div>
+        <div class="draft">Compare internal/retry.go#L31-L36 with the release notes <span class="blue">@~/notes/re</span><span class="caret"></span><div class="send">＋ <span>Model ▾</span> <b>Send ↵</b></div></div>
+      </div></div>
+      <figcaption>Enter accepts the highlighted suggestion without sending. The result is a path, not a literal @ token or the file contents.</figcaption>
+    </figure>
+    <p>Keep existing workspace lookup such as <code>@retry.go</code> and the ability to insert a directory ending in <code>/</code>. Distinguish finishing a directory reference from continuing into it. Support <code>@internal/</code> from the chat directory, <code>@../</code> from its parent, <code>@~/</code> from the host user's home and <code>@/</code> from the host root. Apply the same path defaults as Files.</p>
+  </section>
+
+  <section id="boundaries">
+    <h2>Scope and decisions for detailed design</h2>
+    <p><b>What changes:</b> Workbench already suggests workspace files and directories with <code>@</code> and opens existing line references. This feature gives the developer a way to discover a target visually and create that reference. The project flow stands on its own. Host browsing and direct path completion are extensions, not prerequisites.</p>
+    <p><b>What stays out:</b> file editing, creation, renaming or deletion, multiple simultaneous file previews, changing an agent's access rights and automatically sending file contents. A host path does not guarantee that an agent can read it.</p>
+    <div class="pair">
+      <div><h3>States to cover in the detailed design</h3>
+        <ul>
+          <li>On narrow screens use the existing dismissible right panel. After opening a file, reveal the preview and composer; reopening Files should restore the browsing position.</li>
+          <li>Keep an empty folder distinct from no matches. While loading, avoid showing the previous file's selection as a reference to the next file.</li>
+          <li>If access fails or a target disappears, show the error where it occurred. Keep the draft and a way back to browsing. Offer Copy without Insert where no editable composer is available.</li>
+        </ul>
+      </div>
+      <div><h3>Open questions, not settled behavior</h3>
+        <ul>
+          <li>Which gesture continues into a suggested folder without breaking Enter and Tab for inserting a directory path?</li>
+          <li>How should paths with spaces or literal <code>#</code> be formatted to survive insertion, copying and reopening from chat?</li>
+          <li>Which Workbench access settings should govern arbitrary host browsing and preview for remote viewers? Existing transcript links alone do not define that policy.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>
