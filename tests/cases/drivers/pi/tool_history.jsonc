@@ -13,15 +13,15 @@
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
     {"id":"recorded","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"RECORDED_QUESTION","description":"project session"}}},
     {"id":"foreign","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.outside.response.cwd}}","prompt":"FOREIGN_MARKER","description":"foreign session"}}},
-    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.recorded.response.structured.session_id}}"],"timeout_seconds":2}}},
-    // Assert that both fixtures produced committed answers before reading history.
-    {"id":"project-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"ARCHIVED_REPLY"}]}}}},
-    {"id":"outside-settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.foreign.response.structured.session_id}}"],"timeout_seconds":2}}},
-    {"id":"check-outside-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.outside-settled.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"FOREIGN_MARKER"}]}}}},
+    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.recorded.response.structured.session_id}}"],"timeout_seconds":2}},
+      // Assert that both fixtures produced committed answers before reading history.
+      "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"ARCHIVED_REPLY"}]}}},
+    {"id":"outside-settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.foreign.response.structured.session_id}}"],"timeout_seconds":2}},
+      "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"FOREIGN_MARKER"}]}}},
     // Assert the stored JSON numbers directly because decoding the response into floats can hide rounding.
-    {"id":"stored-options","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT (payload_json -> '$.tool_args.options.revision') || ':' || (payload_json -> '$.tool_args.options.tags[2]') FROM session_events WHERE session_id='sf-1' AND seq=6","expected":{"values":["9007199254740993:0.1234567890123456789"]}}},
+    {"id":"stored-options","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT (payload_json -> '$.tool_args.options.revision') || ':' || (payload_json -> '$.tool_args.options.tags[2]') FROM session_events WHERE session_id='sf-1' AND seq=6","format":"column"},"expect":{"values":["9007199254740993:0.1234567890123456789"]}},
     // Act by reading the committed project history through the raw Operator API.
-    {"id":"journal","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=orchestrator"}},
+    {"id":"journal","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=orchestrator"}},
     // Assert the two calls and out-of-order results retain their independent IDs and statuses.
     {"id":"journal-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.journal.response.body}}","expected":[
       {"session_id":"sf-1","seq":1,"prompt_number":1,"kind":"session_created","created_at":{"$rfc3339":true},"payload":{}},
@@ -36,28 +36,28 @@
       {"session_id":"sf-1","seq":10,"prompt_number":1,"kind":"turn_finished","created_at":{"$rfc3339":true},"payload":{"outcome":"completed","response":"ARCHIVED_REPLY","is_error":false}}
     ]}},
     // Act by reading the same session through Workbench.
-    {"id":"web-transcript","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    {"id":"web-transcript","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
     // Assert the two Workbench tool rows use clean results while their raw evidence remains above.
     {"id":"web-success","kind":"verify","handler":"Verify","request":{"actual":"{{steps.web-transcript.response.body.history.2.entry}}","mode":"partial","expected":{"tool_name":"InspectNotes","tool_state":"succeeded","result":"PI_SUCCESS"}}},
     {"id":"web-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.web-transcript.response.body.history.3.entry}}","mode":"partial","expected":{"tool_name":"CheckReport","tool_state":"failed","result":"PI_ERROR\nPI_ERROR_DETAIL"}}},
     // Act by sending and settling a follow-up after the transcript inspection.
     {"id":"follow-up","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.recorded.response.structured.session_id}}","message":"LIVE_MARKER"}}},
     // Act by reading the live answer before sending another prompt to this session.
-    {"id":"deliver-live","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    // Assert that the follow-up settled with its own answer.
-    {"id":"check-deliver-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.deliver-live.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-LIVE_MARKER"}]}}}},
+    {"id":"deliver-live","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      // Assert that the follow-up settled with its own answer.
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-LIVE_MARKER"}]}}},
     // Act by replaying the committed follow-up starting at its first tool call.
-    {"id":"live-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND prompt_number=2 AND json_extract(payload_json,'$.kind')='tool_call' ORDER BY seq LIMIT 1"}},
-    {"id":"live-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.live-cursor.response.values.0}}"]}}},
+    {"id":"live-cursor","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND prompt_number=2 AND json_extract(payload_json,'$.kind')='tool_call' ORDER BY seq LIMIT 1","format":"column"}},
+    {"id":"live-history","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.live-cursor.response.values.0}}"]}}},
     // Assert the reused call ID records the new read arguments and pairs its result with prompt two.
     {"id":"check-live-read","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live-history.response.body.0}}","mode":"partial","expected":{"session_id":"sf-1","prompt_number":2,"payload":{"kind":"tool_call","tool":"read","tool_id":"replay-first","args":{"path":"notes/live.md","offset":12,"label":"LIVE_FILE_DETAIL"}}}}},
     {"id":"check-live-read-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live-history.response.body.1}}","mode":"partial","expected":{"session_id":"sf-1","prompt_number":2,"payload":{"kind":"tool_result","tool":"read","tool_id":"replay-first","is_error":false}}}},
     // Act by removing the role and reloading the same daemon.
     {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  worker: {backend: fixture, description: Test role}\norchestrator: {agents: [worker]}\n","to":""}},
-    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload","capture_headers":["Mcp-Session-Id"]},
+      // Assert the reload applied, then wait on the existing session.
+      "expect":{"status":200,"body":{"applied":true},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
     {"id":"again","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"POST_REMOVAL"}}},
-    // Assert the reload applied, then wait on the existing session.
-    {"id":"reload-applied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
     {"id":"after-removal","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
   // Assert the existing session can still complete new work after role removal.

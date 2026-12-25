@@ -4,25 +4,27 @@
     // Arrange three managed chats sharing a project, a newer external project, and two empty registrations.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"catalog"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"seed","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,last_local_seq,cwd,physical_cwd) VALUES('stopped-chat','stop-owner',3000,0,'/alpha','/alpha'),('completed-chat','complete-owner',2000,0,'/alpha','/alpha'),('failed-chat','failed-owner',1000,0,'/alpha','/alpha'); INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('stopped-chat','Review'),('completed-chat','Review'),('failed-chat','Review'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('stopped-chat','{}',1,1,'ready'),('completed-chat','{}',1,1,'ready'),('failed-chat','{}',1,1,'failed'); INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES('stopped-chat',1,'acknowledged','stopped'),('completed-chat',1,'acknowledged','completed'),('failed-chat',1,'acknowledged','failed'); INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms) VALUES('external','review','orchestrator','/zeta','/zeta','{}','[]','{}','plan',1,'active',4000,4000); INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms,orchestrator_id) VALUES('older-run','review','orchestrator','/alpha','/alpha','{}','[]','{}','plan',1,'active',1000,9000,'failed-chat'); INSERT INTO projects(key,name,root_path,explicit,created_at_ms,updated_at_ms) VALUES('p_bravo','bravo','/bravo',1,1,1),('p_able','Able','/able',1,1,1); COMMIT;"}},
+    {"id":"seed","kind":"prepare","handler":"ExecSQL","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,last_local_seq,cwd,physical_cwd) VALUES('stopped-chat','stop-owner',3000,0,'/alpha','/alpha'),('completed-chat','complete-owner',2000,0,'/alpha','/alpha'),('failed-chat','failed-owner',1000,0,'/alpha','/alpha'); INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('stopped-chat','Review'),('completed-chat','Review'),('failed-chat','Review'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('stopped-chat','{}',1,1,'ready'),('completed-chat','{}',1,1,'ready'),('failed-chat','{}',1,1,'failed'); INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES('stopped-chat',1,'acknowledged','stopped'),('completed-chat',1,'acknowledged','completed'),('failed-chat',1,'acknowledged','failed'); INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms) VALUES('external','review','orchestrator','/zeta','/zeta','{}','[]','{}','plan',1,'active',4000,4000); INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms,orchestrator_id) VALUES('older-run','review','orchestrator','/alpha','/alpha','{}','[]','{}','plan',1,'active',1000,9000,'failed-chat'); INSERT INTO projects(key,name,root_path,explicit,created_at_ms,updated_at_ms) VALUES('p_bravo','bravo','/bravo',1,1,1),('p_able','Able','/able',1,1,1); COMMIT;"}},
     // Act by listing the default order and reading the stopped task directly.
-    {"id":"list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks"}},
-    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/stopped-chat"}},
+    {"id":"list","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks"}},
+    {"id":"detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/stopped-chat"}},
     // Assert the shared task header agrees with the detail response.
     {"id":"check-detail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response.body.task}}","expected":"{{steps.list.response.body.tasks.1.task}}"}},
     // Act by changing to alphabetical project order.
-    {"id":"by-name","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","raw_query":"project_sort=name"}},
-    // Assert project positions change but chat order and group membership do not.
-    {"id":"check-name","kind":"verify","handler":"Verify","request":{"actual":"{{steps.by-name.response.body}}","mode":"partial","expected":{
-      "groups":[{"key":"p_able","count":0},{"key":"{{steps.list.response.body.tasks.1.task.project.key}}","count":3},{"key":"p_bravo","count":0},{"key":"{{steps.list.response.body.tasks.0.task.project.key}}","count":1}],
-      "projects":[{"name":"Able"},{"name":"alpha"},{"name":"bravo"},{"name":"zeta"}],
-      "tasks":[
-        {"group_key":"{{steps.list.response.body.tasks.1.task.project.key}}","task":{"id":"stopped-chat"}},
-        {"group_key":"{{steps.list.response.body.tasks.1.task.project.key}}","task":{"id":"completed-chat"}},
-        {"group_key":"{{steps.list.response.body.tasks.1.task.project.key}}","task":{"id":"failed-chat"}},
-        {"group_key":"{{steps.list.response.body.tasks.0.task.project.key}}","task":{"id":"external"}}
-      ]
-    }}}
+    {"id":"by-name","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks","raw_query":"project_sort=name"},
+      // Assert project positions change but chat order and group membership do not.
+      "expect_mode":"partial","expect":{
+        "body":{
+          "groups":[{"key":"p_able","count":0},{"key":"{{steps.list.response.body.tasks.1.task.project.key}}","count":3},{"key":"p_bravo","count":0},{"key":"{{steps.list.response.body.tasks.0.task.project.key}}","count":1}],
+          "projects":[{"name":"Able"},{"name":"alpha"},{"name":"bravo"},{"name":"zeta"}],
+          "tasks":[
+            {"group_key":"{{steps.list.response.body.tasks.1.task.project.key}}","task":{"id":"stopped-chat"}},
+            {"group_key":"{{steps.list.response.body.tasks.1.task.project.key}}","task":{"id":"completed-chat"}},
+            {"group_key":"{{steps.list.response.body.tasks.1.task.project.key}}","task":{"id":"failed-chat"}},
+            {"group_key":"{{steps.list.response.body.tasks.0.task.project.key}}","task":{"id":"external"}}
+          ]
+        }
+      }}
   ],
   // Assert the default uses creation time, not the failed chat's newer activity, and retains both empty projects.
   "assert": {

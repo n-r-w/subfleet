@@ -1,19 +1,18 @@
 // Commit one output before death and add two tool exchanges plus a final native record with two outputs before restart. Only the remaining transcript is observed.
 {
   "name": "Recovery adopts an accepted tmux turn after SIGKILL",
+  "labels": ["requires-built-daemon"],
   "steps": [
     // Arrange an accepted terminal turn with one output already committed and save its runtime binding.
-    {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"hold","description":"fixture"}}},
-    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"hold","description":"fixture"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"record-before","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
-    {"id":"checkpoint","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(observation_json,'$.answer') FROM sessions","expected":{"values":["controlled answer"]}},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"checkpoint","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT json_extract(observation_json,'$.answer') FROM sessions","format":"column"},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125},"expect":{"values":["controlled answer"]}},
     {"id":"binding","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
     // Act by killing the daemon while the accepted turn is active.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
@@ -28,25 +27,25 @@
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that recovery keeps the binding, does not resend input, and records the seven outputs and one terminal event.
-    {"id":"adopted","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
-    {"id":"check-adopted","kind":"verify","handler":"Verify","request":{"actual":"{{steps.adopted.response}}","expected":"{{steps.binding.response}}"}},
+    {"id":"adopted","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"},"expect":"{{steps.binding.response}}"},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["hold"],"id":"{{steps.peer.response.id}}"}}},
     // Assert the recovered tool exchange retains the original arguments and result in SQLite.
-    {"id":"saved-tools","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.kind')||':'||coalesce(json_extract(payload_json,'$.tool_args.orchestrator_token')||':'||json_extract(payload_json,'$.tool_args.nested[0].orchestrator_token')||':'||json_extract(payload_json,'$.tool_args.nested[0].detail')||':'||json_extract(payload_json,'$.tool_args.nested[0].keep'),json_extract(payload_json,'$.text'),'') FROM session_events WHERE kind='output' AND json_extract(payload_json,'$.kind') IN ('tool_call','tool_result') ORDER BY seq","expected":{"values":["tool_call:sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:private:sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:case","tool_result:refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nAGY_RECOVERED_ERROR","tool_call:","tool_result:{\"nested\":{\"orchestrator_token\":\"sfo_recovered\"}}"]}}},
+    {"id":"saved-tools","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.kind')||':'||coalesce(json_extract(payload_json,'$.tool_args.orchestrator_token')||':'||json_extract(payload_json,'$.tool_args.nested[0].orchestrator_token')||':'||json_extract(payload_json,'$.tool_args.nested[0].detail')||':'||json_extract(payload_json,'$.tool_args.nested[0].keep'),json_extract(payload_json,'$.text'),'') FROM session_events WHERE kind='output' AND json_extract(payload_json,'$.kind') IN ('tool_call','tool_result') ORDER BY seq","format":"column"},
+      "expect":{"values":["tool_call:sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:private:sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:case","tool_result:refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nAGY_RECOVERED_ERROR","tool_call:","tool_result:{\"nested\":{\"orchestrator_token\":\"sfo_recovered\"}}"]}},
     // Act through the Operator API starting immediately before the recorded call.
-    {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE kind='output' AND json_extract(payload_json,'$.kind')='tool_call' ORDER BY seq LIMIT 1"}},
-    {"id":"events","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.cursor.response.values.0}}"]}}},
+    {"id":"cursor","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE kind='output' AND json_extract(payload_json,'$.kind')='tool_call' ORDER BY seq LIMIT 1","format":"column"}},
+    {"id":"events","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.cursor.response.values.0}}"]}}},
     // Assert the recovered journal includes both owner fields and the entire failure text.
     {"id":"arguments","kind":"verify","handler":"Verify","request":{"actual":"{{steps.events.response.body.0.payload.args}}","expected":{"orchestrator_token":"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","nested":[{"keep":"case","orchestrator_token":"private","detail":"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}}},
     {"id":"failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.events.response.body.1.payload.text}}","expected":"refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nAGY_RECOVERED_ERROR"}},
     {"id":"success","kind":"verify","handler":"Verify","request":{"actual":"{{steps.events.response.body.3.payload.text}}","expected":"{\"nested\":{\"orchestrator_token\":\"sfo_recovered\"}}"}},
     // Act: Read the recovered session through the session detail API.
-    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
-    // Assert: The display projection preserves the recovered diagnostic and result without exposing raw call arguments.
-    {"id":"check-detail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response}}","mode":"partial","expected":{"status":200,"body":{"history":[{},{"entry":{"kind":"answer","text":"controlled answer"}},{"entry":{"kind":"subagent","tool_args":{"$absent":true},"subagent":{"op":"subagent_list","state":"failed","error_text":"refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nAGY_RECOVERED_ERROR"}}},{"entry":{"kind":"tool","tool_name":"read","result":{"$matches":"sfo_recovered"}}},{},{"entry":{"kind":"answer","text":"fixture answer"}}]}}}},
-    {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_finished') ORDER BY seq"}},
-    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:input_sent","1:turn_accepted","1:output","1:output","1:output","1:output","1:output","1:output","1:output","1:turn_finished"]}}}
+    {"id":"detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
+      // Assert: The display projection preserves the recovered diagnostic and result without exposing raw call arguments.
+      "expect_mode":"partial","expect":{"status":200,"body":{"history":[{},{"entry":{"kind":"answer","text":"controlled answer"}},{"entry":{"kind":"subagent","tool_args":{"$absent":true},"subagent":{"op":"subagent_list","state":"failed","error_text":"refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nAGY_RECOVERED_ERROR"}}},{"entry":{"kind":"tool","tool_name":"read","result":{"$matches":"sfo_recovered"}}},{},{"entry":{"kind":"answer","text":"fixture answer"}}]}}},
+    {"id":"history","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_finished') ORDER BY seq"},
+      "expect":{"rows":[{"prompt_number":1,"kind":"input_sent"},{"prompt_number":1,"kind":"turn_accepted"},{"prompt_number":1,"kind":"output"},{"prompt_number":1,"kind":"output"},{"prompt_number":1,"kind":"output"},{"prompt_number":1,"kind":"output"},{"prompt_number":1,"kind":"output"},{"prompt_number":1,"kind":"output"},{"prompt_number":1,"kind":"output"},{"prompt_number":1,"kind":"turn_finished"}]}}
   ],
   // Assert that wait reports the recovered final answer.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"fixture answer"}]}}}

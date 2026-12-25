@@ -9,19 +9,16 @@
     {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
     {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
     {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
-    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
-    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
-    {"id": "reject-event", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_overlap BEFORE INSERT ON session_events WHEN NEW.kind = 'turn_finished' AND NEW.prompt_number = 2 BEGIN SELECT RAISE(ABORT, 'fixture rejected final overlap event!'); END"}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "overlap", "prompt": "hold", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
+      "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
+    {"id": "reject-event", "kind": "prepare", "handler": "ExecSQL", "request": {"sql": "CREATE TRIGGER reject_overlap BEFORE INSERT ON session_events WHEN NEW.kind = 'turn_finished' AND NEW.prompt_number = 2 BEGIN SELECT RAISE(ABORT, 'fixture rejected final overlap event!'); END"}},
     // Act by sending a follow-up that the peer starts before the first turn settles.
-    {"id": "overlap", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "overlap"}}},
-    // Assert that send reports uncertain delivery. History adds input intent for the follow-up but none of the overlap decision, and SQLite still marks the first turn running with no stored results.
-    {"id": "check-overlap", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.overlap.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
-    {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||kind FROM session_events ORDER BY seq"}},
-    {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["1:session_created", "1:backend_session_bound", "1:input_sent", "1:turn_accepted", "2:input_sent"]}}},
-    {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome FROM turn_results"}},
-    {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": []}}},
-    {"id": "unchanged", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT status||':'||prompt_number||':'||last_event_seq||':'||coalesce(outcome,'-') FROM sessions"}},
-    {"id": "check-unchanged", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.unchanged.response}}", "expected": {"values": ["running:1:5:-"]}}},
+    {"id": "overlap", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "overlap"}},
+      // Assert that send reports uncertain delivery. History adds input intent for the follow-up but none of the overlap decision, and SQLite still marks the first turn running with no stored results.
+      "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
+    {"id": "history", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT prompt_number, kind FROM session_events ORDER BY seq"}, "expect": {"rows":[{"prompt_number":1,"kind":"session_created"},{"prompt_number":1,"kind":"backend_session_bound"},{"prompt_number":1,"kind":"input_sent"},{"prompt_number":1,"kind":"turn_accepted"},{"prompt_number":2,"kind":"input_sent"}]}},
+    {"id": "results", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT outcome FROM turn_results","format":"column"}, "expect": {"values": []}},
+    {"id": "unchanged", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT status||':'||prompt_number||':'||last_event_seq||':'||coalesce(outcome,'-') FROM sessions","format":"column"}, "expect": {"values": ["running:1:5:-"]}},
     {"id": "release", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}, "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}},
     // Assert that the one peer is released after two submissions without abort or replay.
     {"id": "check-release", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.release.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}},

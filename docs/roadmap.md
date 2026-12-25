@@ -214,3 +214,7 @@ For backends that only support ACP v1, retain the [current behavior](operation.m
 ## RM39[planned]: Show background command results in Web Workbench
 
 Distinguish a command starting in the background from the command finishing. When the backend reports a result, show its output and success or failure alongside the original command, even when several commands finish out of order. Keep the result visible in chat history without relying on the agent to repeat it or treating the result as a new turn.
+
+## RM40[planned]: Copy project and chat paths in Web Workbench
+
+Add a single `Copy path` action to both sidebar menus. For a project, copy the absolute path to its root directory. For a chat, copy the absolute path to its working directory, including when the chat runs in a Git worktree.

@@ -9,30 +9,27 @@
     {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
     {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
     {"id": "a", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control-reprobe"}},
-    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.a.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
-    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
-    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
-    {"id": "check-first-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}},
-    {"id": "cold", "kind": "await", "handler": "CheckMCP", "retry": {"timeout_ms": 4000, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}, "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}}},
-    {"id": "binding-before", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT handler_id||':'||installed_version||':'||status||':'||prompt_number||':'||last_event_seq FROM sessions"}},
-    {"id": "check-binding-before", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.binding-before.response}}", "expected": {"values": ["agent-settled-rpc:1.7.0:suspended:1:7"]}}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.a.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
+      "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
+    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
+      "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}},
+    {"id": "cold", "kind": "await", "handler": "CallMCP", "retry": {"timeout_ms": 4000, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
+      "expect": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}},
+    {"id": "binding-before", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT handler_id||':'||installed_version||':'||status||':'||prompt_number||':'||last_event_seq FROM sessions","format":"column"}, "expect": {"values": ["agent-settled-rpc:1.7.0:suspended:1:7"]}},
     // Arrange a trigger that refuses binding the new installed version.
-    {"id": "reject-binding", "kind": "prepare", "handler": "ExecSQLite", "request": {"sql": "CREATE TRIGGER reject_cold_binding BEFORE INSERT ON session_events WHEN NEW.kind = 'launch_bound' AND json_extract(NEW.payload_json,'$.installed_version') = '1.7.1' BEGIN SELECT RAISE(ABORT, 'fixture rejected cold binding!'); END"}},
+    {"id": "reject-binding", "kind": "prepare", "handler": "ExecSQL", "request": {"sql": "CREATE TRIGGER reject_cold_binding BEFORE INSERT ON session_events WHEN NEW.kind = 'launch_bound' AND json_extract(NEW.payload_json,'$.installed_version') = '1.7.1' BEGIN SELECT RAISE(ABORT, 'fixture rejected cold binding!'); END"}},
     // Act by sending a follow-up that requires cold continuation.
-    {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "must-not-reach-pi"}}},
-    // Assert that send fails without changing the saved binding, appending candidate events, or spawning another peer after the new probe.
-    {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
-    {"id": "binding-after", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT handler_id||':'||installed_version||':'||status||':'||prompt_number||':'||last_event_seq FROM sessions"}},
-    {"id": "check-binding-after", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.binding-after.response}}", "expected": "{{steps.binding-before.response}}"}},
-    {"id": "no-candidate", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind FROM session_events WHERE prompt_number = 2 OR kind = 'launch_bound' ORDER BY seq"}},
-    {"id": "check-no-candidate", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.no-candidate.response}}", "expected": {"values": []}}},
-    {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||outcome||':'||response FROM turn_results"}},
-    {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": ["1:completed:first"]}}},
-    {"id": "peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "await_release": true, "inspect_commands": true, "inspect_launch_settings": true}},
-    {"id": "check-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.peer.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1, "launch_settings": {"model": "fixture-model", "native_probes": 0, "version_probes": 2}}}},
+    {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "must-not-reach-pi"}},
+      // Assert that send fails without changing the saved binding, appending candidate events, or spawning another peer after the new probe.
+      "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
+    {"id": "binding-after", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT handler_id||':'||installed_version||':'||status||':'||prompt_number||':'||last_event_seq FROM sessions","format":"column"}, "expect": "{{steps.binding-before.response}}"},
+    {"id": "no-candidate", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT kind FROM session_events WHERE prompt_number = 2 OR kind = 'launch_bound' ORDER BY seq","format":"column"}, "expect": {"values": []}},
+    {"id": "results", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT prompt_number, outcome, response FROM turn_results"}, "expect": {"rows":[{"prompt_number":1,"outcome":"completed","response":"first"}]}},
+    {"id": "peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "await_release": true, "inspect_commands": true, "inspect_launch_settings": true},
+      "expect": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1, "launch_settings": {"model": "fixture-model", "native_probes": 0, "version_probes": 2}}},
     {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
-    {"id":"result-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'","expected":{"values":["completed:first"]}}}
+    {"id":"result-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"first"}]}}
   ],
   // Assert that a refused follow-up does not make the first result readable again.
   "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [], "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}

@@ -13,8 +13,8 @@
 
     // Act 1: Run a turn that spawns a detached child, then stop ONLY the session (daemon stays running).
     {"id":"start-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-stop.response.cwd}}","description":"spawn-stop","prompt":"go1"}}},
-    {"id":"wait-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-1.response.structured.session_id}}"],"timeout_seconds":5}}},
-    {"id":"check-wait-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-1.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"child spawned"}]}}}},
+    {"id":"wait-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-1.response.structured.session_id}}"],"timeout_seconds":5}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"child spawned"}]}}},
     {"id":"release-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-1.response.structured.session_id}}"}}},
 
     // Assert 1: Both peer and detached child are terminated right after session stop, BEFORE daemon shutdown.

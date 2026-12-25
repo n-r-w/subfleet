@@ -5,35 +5,34 @@
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\n"}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
     // Act by loading the SPA document to discover the current hashed entry URLs.
-    {"id":"index","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"/"}},
-    // Assert the identity-only entry page has the SPA cache policy.
-    {"id":"check-index","kind":"verify","handler":"Verify","request":{"actual":"{{steps.index.response}}","expected":{"status":200,"media_type":"text/html","encoding":"","vary":"Accept-Encoding","cache_control":"no-cache"},"mode":"partial"}},
+    {"id":"index","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"/"},
+      // Assert the identity-only entry page has the SPA cache policy.
+      "expect_mode":"partial","expect":{"status":200,"media_type":"text/html","encoding":"","vary":"Accept-Encoding","cache_control":"no-cache"}},
     // Act by requesting the JS entry in identity, Brotli and gzip representations.
-    {"id":"js-identity","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.js}}"}},
-    {"id":"js-br","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.js}}","headers":{"Accept-Encoding":"gzip, br"}}},
-    {"id":"js-gzip","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.js}}","headers":{"Accept-Encoding":"gzip"}}},
-    // Assert all responses vary correctly and keep their logical MIME, exact wire length and cache policy. Decoded gzip matches identity.
-    {"id":"check-js-identity","kind":"verify","handler":"Verify","request":{"actual":"{{steps.js-identity.response}}","expected":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":{"$matches":"^(text|application)/javascript$"},"encoding":"","decoded_digest":{"$not_empty":true}},"mode":"partial"}},
-    {"id":"check-js-br","kind":"verify","handler":"Verify","request":{"actual":"{{steps.js-br.response}}","expected":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":{"$matches":"^(text|application)/javascript$"},"encoding":"br"},"mode":"partial"}},
-    {"id":"check-js-gzip","kind":"verify","handler":"Verify","request":{"actual":"{{steps.js-gzip.response}}","expected":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":{"$matches":"^(text|application)/javascript$"},"encoding":"gzip","decoded_digest":"{{steps.js-identity.response.decoded_digest}}"},"mode":"partial"}},
+    {"id":"js-identity","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.js}}"},
+      // Assert all responses vary correctly and keep their logical MIME, exact wire length and cache policy. Decoded gzip matches identity.
+      "expect_mode":"partial","expect":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":{"$matches":"^(text|application)/javascript$"},"encoding":"","decoded_digest":{"$not_empty":true}}},
+    {"id":"js-br","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.js}}","headers":{"Accept-Encoding":"gzip, br"}},
+      "expect_mode":"partial","expect":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":{"$matches":"^(text|application)/javascript$"},"encoding":"br"}},
+    {"id":"js-gzip","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.js}}","headers":{"Accept-Encoding":"gzip"}},
+      "expect_mode":"partial","expect":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":{"$matches":"^(text|application)/javascript$"},"encoding":"gzip","decoded_digest":"{{steps.js-identity.response.decoded_digest}}"}},
     // Act by requesting the CSS entry in identity, Brotli and gzip representations.
-    {"id":"css-identity","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.css}}"}},
-    {"id":"css-br","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.css}}","headers":{"Accept-Encoding":"gzip, br"}}},
-    {"id":"css-gzip","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.css}}","headers":{"Accept-Encoding":"gzip"}}},
-    // Assert all responses vary correctly and keep their logical MIME, exact wire length and cache policy. Decoded gzip matches identity.
-    {"id":"check-css-identity","kind":"verify","handler":"Verify","request":{"actual":"{{steps.css-identity.response}}","expected":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":"text/css","encoding":"","decoded_digest":{"$not_empty":true}},"mode":"partial"}},
-    {"id":"check-css-br","kind":"verify","handler":"Verify","request":{"actual":"{{steps.css-br.response}}","expected":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":"text/css","encoding":"br"},"mode":"partial"}},
-    {"id":"check-css-gzip","kind":"verify","handler":"Verify","request":{"actual":"{{steps.css-gzip.response}}","expected":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":"text/css","encoding":"gzip","decoded_digest":"{{steps.css-identity.response.decoded_digest}}"},"mode":"partial"}},
+    {"id":"css-identity","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.css}}"},
+      // Assert all responses vary correctly and keep their logical MIME, exact wire length and cache policy. Decoded gzip matches identity.
+      "expect_mode":"partial","expect":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":"text/css","encoding":"","decoded_digest":{"$not_empty":true}}},
+    {"id":"css-br","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.css}}","headers":{"Accept-Encoding":"gzip, br"}},
+      "expect_mode":"partial","expect":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":"text/css","encoding":"br"}},
+    {"id":"css-gzip","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.css}}","headers":{"Accept-Encoding":"gzip"}},
+      "expect_mode":"partial","expect":{"status":200,"vary":"Accept-Encoding","cache_control":"public, max-age=31536000, immutable","length_matches":true,"media_type":"text/css","encoding":"gzip","decoded_digest":"{{steps.css-identity.response.decoded_digest}}"}},
     // Act by requesting both sidecar extensions directly.
-    {"id":"sidecar-br","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.js_br}}","headers":{"Accept-Encoding":"br"}}},
-    {"id":"sidecar-gzip","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.css_gzip}}","headers":{"Accept-Encoding":"gzip"}}},
-    // Assert sidecars are not public resources.
-    {"id":"check-sidecar-br","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sidecar-br.response}}","expected":{"status":404,"encoding":"","cache_control":""},"mode":"partial"}},
-    {"id":"check-sidecar-gzip","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sidecar-gzip.response}}","expected":{"status":404,"encoding":"","cache_control":""},"mode":"partial"}},
+    {"id":"sidecar-br","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.js_br}}","headers":{"Accept-Encoding":"br"}},
+      // Assert sidecars are not public resources.
+      "expect_mode":"partial","expect":{"status":404,"encoding":"","cache_control":""}},
+    {"id":"sidecar-gzip","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"{{steps.index.response.css_gzip}}","headers":{"Accept-Encoding":"gzip"}},"expect_mode":"partial","expect":{"status":404,"encoding":"","cache_control":""}},
     // Act by advertising compression on the JSON API.
-    {"id":"api","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"/api/v1/web/tasks","headers":{"Accept-Encoding":"br, gzip"}}},
-    // Assert the API retains its uncompressed, no-store response.
-    {"id":"check-api","kind":"verify","handler":"Verify","request":{"actual":"{{steps.api.response}}","expected":{"status":200,"media_type":"application/json","encoding":"","cache_control":"no-store"},"mode":"partial"}},
+    {"id":"api","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"/api/v1/web/tasks","headers":{"Accept-Encoding":"br, gzip"}},
+      // Assert the API retains its uncompressed, no-store response.
+      "expect_mode":"partial","expect":{"status":200,"media_type":"application/json","encoding":"","cache_control":"no-store"}},
     // Act by requesting live SSE with the same encoding preferences.
     {"id":"sse","kind":"action","handler":"ProbeWebWire","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream","Accept-Encoding":"gzip, br"}}}
   ],

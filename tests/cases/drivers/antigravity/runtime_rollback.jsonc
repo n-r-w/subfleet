@@ -8,18 +8,14 @@
     {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"fault","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER refuse_runtime_binding BEFORE INSERT ON session_events WHEN NEW.kind='runtime_bound' BEGIN SELECT RAISE(ABORT,'fixture runtime binding rejected'); END"}},
+    {"id":"fault","kind":"prepare","handler":"ExecSQL","request":{"sql":"CREATE TRIGGER refuse_runtime_binding BEFORE INSERT ON session_events WHEN NEW.kind='runtime_bound' BEGIN SELECT RAISE(ABORT,'fixture runtime binding rejected'); END"}},
     // Act by attempting to start a turn while binding cannot commit.
-    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"never input"}}},
-    // Assert that start fails, only session creation is recorded, and no tmux spawn is attempted.
-    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"sessions":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
-    {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE session_id='sf-1' ORDER BY seq"}},
-    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:session_created"]}}},
-    {"id":"runtime","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||(runtime_json IS NULL)||':'||(SELECT count(*) FROM turn_results) FROM sessions"}},
-    {"id":"check-runtime","kind":"verify","handler":"Verify","request":{"actual":"{{steps.runtime.response}}","expected":{"values":["starting:1:0"]}}},
-    {"id":"peer","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.project.response.cwd}}" }},
-    {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"attempts":0,"peer_started":false}}}
-  ],
-  "assert": {"code":"OK","response_from_step":"first","response":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"never input"}},
+      // Assert that start fails, only session creation is recorded, and no tmux spawn is attempted.
+      "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
+    {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"sessions":1}},
+    {"id":"history","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, kind FROM session_events WHERE session_id='sf-1' ORDER BY seq"},"expect":{"rows":[{"prompt_number":1,"kind":"session_created"}]}},
+    {"id":"runtime","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT status||':'||(runtime_json IS NULL)||':'||(SELECT count(*) FROM turn_results) FROM sessions","format":"column"},"expect":{"values":["starting:1:0"]}},
+    {"id":"peer","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.project.response.cwd}}" },"expect":{"attempts":0,"peer_started":false}}
+  ]
 }

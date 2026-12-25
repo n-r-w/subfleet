@@ -18,12 +18,11 @@
     // Arrange a split provider and model with a named agent for the next launch, leaving the prior snapshot intact.
     {"id":"known-backend","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":", extra_args: [--model, fixture-override]","to":", extra_args: [--provider, fixture-provider]"}},
     {"id":"known-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"model: fixture-role-model","to":"model: fixture-full-medium, thinking: medium, use_agent: NamedReviewer"}},
-    {"id":"apply-model","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"check-model-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.apply-model.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"apply-model","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload","capture_headers":["Mcp-Session-Id"]},"expect":{"status":200,"body":{"applied":true},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
     // Act by starting a second turn after applying the named agent and split model settings.
     {"id":"newer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"reading task","prompt":"Review settings"}}},
     {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.older.response.structured.session_id}}","{{steps.newer.response.structured.session_id}}"],"timeout_seconds":2}}},
-    {"id":"model-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}}
+    {"id":"model-list","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"}}
   ],
   // Assert both sessions maintain their original launch metadata.
   "assert":{"code":"OK","response_from_step":"model-list","response_mode":"partial","response":{"status":200,"body":{"sessions":[{"id":"sf-2","agent":"worker","backend_agent":"NamedReviewer","model":"fixture-provider/fixture-full-medium","thinking":"medium"},{"id":"sf-1","backend_agent":{"$absent":true},"model":{"$absent":true},"thinking":{"$absent":true}}]}}}

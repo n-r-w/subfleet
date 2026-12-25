@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/n-r-w/itestkit/v2"
+	"github.com/n-r-w/itestkit/v2/httpkit"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/tests/internal/harness"
@@ -45,17 +46,16 @@ func TestProjectCreation(t *testing.T) {
 			in.URL,
 		)
 	}
-	registry := itestkit.NewMapRegistry(map[string]itestkit.Handler[*runtimeCase]{
-		"RedirectRemote":      bind(redirect),
-		"LinkReloadDirectory": bind(linkReloadDirectory),
-		"WorktreeGit":         bind(worktreeGit),
-		"Prepare":             bind(prepare),
-		"AwaitWorktree":       bind(awaitWorktree),
-		"Start":               bind(start),
-		"HTTP":                bind(callHTTP),
-		"Verify":              bind(verify),
-	})
-	loaded, err := itestkit.LoadCases(projectCases, "fixtures/project-creation", registry)
+	registry, err := httpkit.NewRegistry(map[string]itestkit.Handler[*runtimeCase]{
+		"RedirectRemote":      itestkit.JSONHandler(redirect),
+		"LinkReloadDirectory": itestkit.JSONHandler(linkReloadDirectory),
+		"WorktreeGit":         itestkit.JSONHandler(worktreeGit),
+		"Prepare":             itestkit.JSONHandler(prepare),
+		"Start":               itestkit.JSONHandler(start),
+		"Verify":              itestkit.JSONHandler(verify),
+	}, operatorHTTPOptions()...)
+	require.NoError(t, err)
+	loaded, err := itestkit.LoadCases(projectCases, "fixtures/project-creation", registry, defaultAwaitRetry)
 	require.NoError(t, err)
 	// Act and assert each request and persisted result through the real daemon.
 	itestkit.RunCases(t, loaded, suite{}, suite{})

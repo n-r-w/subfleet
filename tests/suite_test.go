@@ -9,12 +9,15 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/n-r-w/itestkit/v2"
+	"github.com/n-r-w/itestkit/v2/httpkit"
+	"github.com/n-r-w/itestkit/v2/sqlcheck"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/testutil/sqliteseed"
@@ -64,6 +67,16 @@ func (suite) NewCaseHarness(t *testing.T, seed string) *runtimeCase {
 
 // caseParallelism caps local concurrency for long-lived SSE cases; CI can lower it with -parallel.
 const caseParallelism = 8
+
+// builtDaemonLabel marks cases that require a separate daemon process.
+const builtDaemonLabel = "requires-built-daemon"
+
+// defaultAwaitRetry covers the usual short-lived API and persistence observations.
+var defaultAwaitRetry = itestkit.WithDefaultAwaitRetry(itestkit.AwaitRetry{
+	TimeoutMS:   2000,
+	IntervalMS:  20,
+	MaxAttempts: 100,
+})
 
 // clientBinary keeps a single lazy build alive for all test consumers.
 var clientBinary func(context.Context) (harness.ClientExecutable, error)
@@ -156,6 +169,15 @@ func coldResumeCases() fstest.MapFS {
 	return variants
 }
 
+// operatorHTTPOptions configures both suites to observe the live daemon with the same HTTP budget.
+func operatorHTTPOptions() []httpkit.Option {
+	return []httpkit.Option{
+		httpkit.WithLiveTransport(),
+		httpkit.WithCaptureMediaType(),
+		httpkit.WithRequestTimeout(harness.Timeout),
+	}
+}
+
 // TestRuntimeCases exercises the runtime through its public APIs and test-owned external fixtures.
 func TestRuntimeCases(t *testing.T) {
 	t.Parallel()
@@ -170,118 +192,114 @@ func TestRuntimeCases(t *testing.T) {
 	agyFixture := func(h *runtimeCase) *antigravity.Fixture { return h.antigravity }
 	acpFixture := func(h *runtimeCase) *acp.Fixture { return h.acp }
 	binary := func() (harness.ClientExecutable, error) { return clientBinary(t.Context()) }
-	registry := itestkit.NewMapRegistry(map[string]itestkit.Handler[*runtimeCase]{
-		"Prepare":                 bind(prepare),
-		"RewriteReloadConfig":     bind(rewriteReloadConfig),
-		"WriteReloadFile":         bind(writeReloadFile),
-		"RenameReloadPath":        bind(renameReloadPath),
-		"ReadReloadFiles":         bind(readReloadFiles),
-		"MutateReloadDefinitions": bind(mutateReloadDefinitions),
-		"LinkReloadDirectory":     bind(linkReloadDirectory),
-		"Start":                   bind(start),
-		"RestartSameAddress":      bind(restartSameAddress),
-		"Stop":                    bind(stop),
-		"RequireBuiltDaemon":      bindTo(daemon, (*harness.Daemon).RequireBuilt),
-		"CrashDaemon":             bindTo(daemon, (*harness.Daemon).Crash),
-		"ExpectStartFailure":      bindTo(daemon, (*harness.Daemon).ExpectStartFailure),
-		"TerminalDirectory":       bind(terminalDirectory),
-		"CheckSocketDecoy":        bindTo(agyFixture, (*antigravity.Fixture).CheckSocketDecoy),
-		"ConnectStdioMCP":         bind(stdioConnector(binary, false)),
-		"ConnectManagedCodexMCP":  bind(stdioConnector(binary, true)),
-		"PrepareGitCheckout":      bind(prepareGitCheckout),
-		"WorktreeGit":             bind(worktreeGit),
-		"WorktreeFile":            bind(worktreeFile),
-		"WorktreeAlias":           bind(worktreeAlias),
-		"AwaitWorktree":           bind(awaitWorktree),
-		"AddGitWorktree":          bind(addGitWorktree),
-		"StageGitFile":            bind(stageGitFile),
-		"RemoveGitWorktree":       bind(removeGitWorktree),
-		"CloseMCP":                bindTo(clients, (*mcp.Clients).CloseClient),
-		"DisconnectStdioMCP":      bindTo(clients, (*mcp.Clients).DisconnectStdio),
-		"CancelMCP":               bindTo(clients, (*mcp.Clients).CancelCall),
-		"Prompt":                  bindTo(clients, (*mcp.Clients).Prompt),
-		"ListTools":               bindTo(clients, (*mcp.Clients).List),
-		"ListToolAnnotations":     bindTo(clients, (*mcp.Clients).ListToolAnnotations),
-		"CallMCP":                 bindTo(clients, (*mcp.Clients).Call),
-		"CheckMCP":                bindTo(clients, (*mcp.Clients).Check),
-		"BeginMCP":                bindTo(clients, (*mcp.Clients).Begin),
-		"JoinMCP":                 bind(joinMCP),
-		"HTTP":                    bind(callHTTP),
-		"ProbeWebWire":            bind(probeWebWire),
-		"LinkWorkspace":           bindTo(daemon, (*harness.Daemon).LinkWorkspace),
-		"OpenHistory":             bind(openHistory),
-		"ReadHistory":             bindTo(history, (*operator.Streams).Read),
-		"WaitForWebState":         bind(waitForWebState),
-		"DisconnectHistory":       bindTo(history, (*operator.Streams).Disconnect),
-		"ProbeMarkers":            bindTo(catalogFixture, (*catalog.Fixture).Markers),
-		"ProbeSignal":             bind(probeSignal),
-		"ExecSQLite":              bindTo(daemon, (*harness.Daemon).ExecSQLite),
-		"ReadSQLite":              bindTo(daemon, (*harness.Daemon).ReadSQLite),
-		"CheckSQLite":             bindTo(daemon, (*harness.Daemon).CheckSQLite),
-		"ObserveCredential":       bindTo(daemon, (*harness.Daemon).ObserveCredential),
-		"Verify":                  bind(verify),
+	httpOptions := operatorHTTPOptions()
+	registry, err := httpkit.NewRegistry(map[string]itestkit.Handler[*runtimeCase]{
+		"Prepare":                 itestkit.JSONHandler(prepare),
+		"RewriteReloadConfig":     itestkit.JSONHandler(rewriteReloadConfig),
+		"WriteReloadFile":         itestkit.JSONHandler(writeReloadFile),
+		"RenameReloadPath":        itestkit.JSONHandler(renameReloadPath),
+		"ReadReloadFiles":         itestkit.JSONHandler(readReloadFiles),
+		"MutateReloadDefinitions": itestkit.JSONHandler(mutateReloadDefinitions),
+		"LinkReloadDirectory":     itestkit.JSONHandler(linkReloadDirectory),
+		"Start":                   itestkit.JSONHandler(start),
+		"RestartSameAddress":      itestkit.JSONHandler(restartSameAddress),
+		"Stop":                    itestkit.JSONHandler(stop),
+		"CrashDaemon":             itestkit.BindComponent(daemon, (*harness.Daemon).Crash),
+		"ExpectStartFailure":      itestkit.BindComponent(daemon, (*harness.Daemon).ExpectStartFailure),
+		"TerminalDirectory":       itestkit.JSONHandler(terminalDirectory),
+		"CheckSocketDecoy":        itestkit.BindComponent(agyFixture, (*antigravity.Fixture).CheckSocketDecoy),
+		"ConnectStdioMCP":         itestkit.JSONHandler(stdioConnector(binary, false)),
+		"ConnectManagedCodexMCP":  itestkit.JSONHandler(stdioConnector(binary, true)),
+		"PrepareGitCheckout":      itestkit.JSONHandler(prepareGitCheckout),
+		"WorktreeGit":             itestkit.JSONHandler(worktreeGit),
+		"WorktreeFile":            itestkit.JSONHandler(worktreeFile),
+		"WorktreeAlias":           itestkit.JSONHandler(worktreeAlias),
+		"AddGitWorktree":          itestkit.JSONHandler(addGitWorktree),
+		"StageGitFile":            itestkit.JSONHandler(stageGitFile),
+		"RemoveGitWorktree":       itestkit.JSONHandler(removeGitWorktree),
+		"CloseMCP":                itestkit.BindComponent(clients, (*mcp.Clients).CloseClient),
+		"DisconnectStdioMCP":      itestkit.BindComponent(clients, (*mcp.Clients).DisconnectStdio),
+		"CancelMCP":               itestkit.BindComponent(clients, (*mcp.Clients).CancelCall),
+		"Prompt":                  itestkit.BindComponent(clients, (*mcp.Clients).Prompt),
+		"ListTools":               itestkit.BindComponent(clients, (*mcp.Clients).List),
+		"ListToolAnnotations":     itestkit.BindComponent(clients, (*mcp.Clients).ListToolAnnotations),
+		"CallMCP":                 itestkit.BindComponent(clients, (*mcp.Clients).Call),
+		"BeginMCP":                itestkit.BindComponent(clients, (*mcp.Clients).Begin),
+		"JoinMCP":                 itestkit.JSONHandler(joinMCP),
+		"CallImageHTTP":           operator.ImageHandler[*runtimeCase](httpOptions...),
+		"ProbeWebWire":            itestkit.JSONHandler(probeWebWire),
+		"LinkWorkspace":           itestkit.BindComponent(daemon, (*harness.Daemon).LinkWorkspace),
+		"OpenRawSSE":              itestkit.JSONHandler(openRawSSE),
+		"ReadRawSSE":              itestkit.BindComponent(history, (*operator.Streams).Read),
+		"ProbeMarkers":            itestkit.BindComponent(catalogFixture, (*catalog.Fixture).Markers),
+		"ProbeSignal":             itestkit.JSONHandler(probeSignal),
+		"ReadSQLite":              itestkit.BindComponent(daemon, (*harness.Daemon).ReadSQLite),
+		"ObserveCredential":       itestkit.BindComponent(daemon, (*harness.Daemon).ObserveCredential),
+		"Verify":                  itestkit.JSONHandler(verify),
 
-		"PrepareAntigravity":         bind(prepareAntigravity),
-		"AntigravityProject":         bindTo(agyFixture, (*antigravity.Fixture).Project),
-		"AntigravityEvidence":        bindTo(agyFixture, (*antigravity.Fixture).Evidence),
-		"AntigravityNative":          bindTo(agyFixture, (*antigravity.Fixture).Native),
-		"AntigravityRelease":         bindTo(agyFixture, (*antigravity.Fixture).Release),
-		"AntigravityLayout":          bindTo(agyFixture, (*antigravity.Fixture).Layout),
-		"AntigravityStartupExit":     bindTo(agyFixture, (*antigravity.Fixture).StartupExit),
-		"AntigravityTerminalFault":   bindTo(agyFixture, (*antigravity.Fixture).TerminalFault),
-		"AntigravityLaunchAudit":     bindTo(agyFixture, (*antigravity.Fixture).LaunchAudit),
-		"AntigravityArtifacts":       bindTo(agyFixture, (*antigravity.Fixture).Artifacts),
-		"AntigravityRetargetProject": bindTo(agyFixture, (*antigravity.Fixture).RetargetProject),
-		"AntigravityWorkspaces":      bindTo(agyFixture, (*antigravity.Fixture).Workspaces),
-		"PrepareCodex":               bindTo(codexFixture, (*codex.Fixture).Install),
-		"CodexWorkdir":               bindTo(codexFixture, (*codex.Fixture).Workdir),
-		"CodexCaseWorkdirs":          bindTo(codexFixture, (*codex.Fixture).CaseWorkdirs),
-		"CodexVersion":               bindTo(codexFixture, (*codex.Fixture).Version),
-		"SetCodexInstructions":       bindTo(codexFixture, (*codex.Fixture).SetInstructions),
-		"ReadCodexInstructions":      bindTo(codexFixture, (*codex.Fixture).ReadInstructions),
-		"ObserveCodex":               bindTo(codexFixture, (*codex.Fixture).Observe),
-		"ObserveCodexProbes":         bindTo(codexFixture, (*codex.Fixture).ObserveProbes),
-		"PreparePi":                  bind(preparePi),
-		"PrepareManagedCodex":        bind(prepareManagedCodex(binary)),
-		"ReleaseManagedCodexCatalog": bindTo(codexFixture, (*codex.Fixture).ReleaseCatalog),
-		"ObserveManagedProcess":      bindTo(codexFixture, (*codex.Fixture).ObserveManagedProcess),
-		"ObserveManagedCodexWire":    bindTo(codexFixture, (*codex.Fixture).ObserveManagedWire),
-		"ObserveQueueWriter":         bind(observeQueueWriter),
-		"PrepareQueuePeer":           bind(prepareQueuePeer(binary)),
-		"PrepareManagedACPBridge":    bind(prepareManagedACPBridge(binary)),
-		"QueueExtensions":            bind(queueExtensions),
-		"QueueWrites":                bind(queueWrites),
-		"PreparePiIntent":            bindTo(piFixture, (*pi.Fixture).PrepareIntent),
-		"AwaitWorkflowRead":          bindTo(piFixture, (*pi.Fixture).AwaitWorkflowRead),
-		"AwaitMCPProgress":           bindTo(clients, (*mcp.Clients).AwaitProgress),
-		"FinishMCP":                  bindTo(clients, (*mcp.Clients).Finish),
-		"PiGate":                     bindTo(piFixture, (*pi.Fixture).Gate),
-		"ReleasePi":                  bindTo(piFixture, (*pi.Fixture).Release),
-		"ObserveDelivery":            bind(observeDelivery),
-		"ObservePi":                  bindTo(piFixture, (*pi.Fixture).Observe),
-		"PrepareACP":                 bindTo(acpFixture, (*acp.Fixture).Install),
-		"PrepareAntigravityACP":      bindTo(acpFixture, (*acp.Fixture).InstallAntigravity),
-		"ACPWorkdir":                 bindTo(acpFixture, (*acp.Fixture).Workdir),
-		"ObserveACP":                 bindTo(acpFixture, (*acp.Fixture).Observe),
-		"ObserveAntigravityACP":      bindTo(acpFixture, (*acp.Fixture).ObserveAntigravity),
-		"SeedACPStaleLog":            bindTo(acpFixture, (*acp.Fixture).SeedStaleLog),
-		"CheckACPLogsDir":            bindTo(acpFixture, (*acp.Fixture).CheckLogsDir),
-		"StartUnowned":               bindTo(daemon, (*harness.Daemon).StartUnowned),
-		"CheckUnowned":               bindTo(daemon, (*harness.Daemon).CheckUnowned),
-	})
-	loaded, err := itestkit.LoadCases(cases, "cases", registry)
+		"PrepareAntigravity":         itestkit.JSONHandler(prepareAntigravity),
+		"AntigravityProject":         itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Project),
+		"AntigravityEvidence":        itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Evidence),
+		"AntigravityNative":          itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Native),
+		"AntigravityRelease":         itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Release),
+		"AntigravityLayout":          itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Layout),
+		"AntigravityStartupExit":     itestkit.BindComponent(agyFixture, (*antigravity.Fixture).StartupExit),
+		"AntigravityTerminalFault":   itestkit.BindComponent(agyFixture, (*antigravity.Fixture).TerminalFault),
+		"AntigravityLaunchAudit":     itestkit.BindComponent(agyFixture, (*antigravity.Fixture).LaunchAudit),
+		"AntigravityArtifacts":       itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Artifacts),
+		"AntigravityRetargetProject": itestkit.BindComponent(agyFixture, (*antigravity.Fixture).RetargetProject),
+		"AntigravityWorkspaces":      itestkit.BindComponent(agyFixture, (*antigravity.Fixture).Workspaces),
+		"PrepareCodex":               itestkit.BindComponent(codexFixture, (*codex.Fixture).Install),
+		"CodexWorkdir":               itestkit.BindComponent(codexFixture, (*codex.Fixture).Workdir),
+		"CodexCaseWorkdirs":          itestkit.BindComponent(codexFixture, (*codex.Fixture).CaseWorkdirs),
+		"CodexVersion":               itestkit.BindComponent(codexFixture, (*codex.Fixture).Version),
+		"SetCodexInstructions":       itestkit.BindComponent(codexFixture, (*codex.Fixture).SetInstructions),
+		"ReadCodexInstructions":      itestkit.BindComponent(codexFixture, (*codex.Fixture).ReadInstructions),
+		"ObserveCodex":               itestkit.BindComponent(codexFixture, (*codex.Fixture).Observe),
+		"ObserveCodexProbes":         itestkit.BindComponent(codexFixture, (*codex.Fixture).ObserveProbes),
+		"PreparePi":                  itestkit.JSONHandler(preparePi),
+		"PrepareManagedCodex":        itestkit.JSONHandler(prepareManagedCodex(binary)),
+		"ReleaseManagedCodexCatalog": itestkit.BindComponent(codexFixture, (*codex.Fixture).ReleaseCatalog),
+		"ObserveManagedProcess":      itestkit.BindComponent(codexFixture, (*codex.Fixture).ObserveManagedProcess),
+		"ObserveManagedCodexWire":    itestkit.BindComponent(codexFixture, (*codex.Fixture).ObserveManagedWire),
+		"ObserveQueueWriter":         itestkit.JSONHandler(observeQueueWriter),
+		"PrepareQueuePeer":           itestkit.JSONHandler(prepareQueuePeer(binary)),
+		"PrepareManagedACPBridge":    itestkit.JSONHandler(prepareManagedACPBridge(binary)),
+		"QueueExtensions":            itestkit.JSONHandler(queueExtensions),
+		"QueueWrites":                itestkit.JSONHandler(queueWrites),
+		"PreparePiIntent":            itestkit.BindComponent(piFixture, (*pi.Fixture).PrepareIntent),
+		"AwaitWorkflowRead":          itestkit.BindComponent(piFixture, (*pi.Fixture).AwaitWorkflowRead),
+		"AwaitMCPProgress":           itestkit.BindComponent(clients, (*mcp.Clients).AwaitProgress),
+		"FinishMCP":                  itestkit.BindComponent(clients, (*mcp.Clients).Finish),
+		"PiGate":                     itestkit.BindComponent(piFixture, (*pi.Fixture).Gate),
+		"ReleasePi":                  itestkit.BindComponent(piFixture, (*pi.Fixture).Release),
+		"ObserveDelivery":            itestkit.JSONHandler(observeDelivery),
+		"ObservePi":                  itestkit.BindComponent(piFixture, (*pi.Fixture).Observe),
+		"PrepareACP":                 itestkit.BindComponent(acpFixture, (*acp.Fixture).Install),
+		"PrepareAntigravityACP":      itestkit.BindComponent(acpFixture, (*acp.Fixture).InstallAntigravity),
+		"ACPWorkdir":                 itestkit.BindComponent(acpFixture, (*acp.Fixture).Workdir),
+		"ObserveACP":                 itestkit.BindComponent(acpFixture, (*acp.Fixture).Observe),
+		"ObserveAntigravityACP":      itestkit.BindComponent(acpFixture, (*acp.Fixture).ObserveAntigravity),
+		"SeedACPStaleLog":            itestkit.BindComponent(acpFixture, (*acp.Fixture).SeedStaleLog),
+		"CheckACPLogsDir":            itestkit.BindComponent(acpFixture, (*acp.Fixture).CheckLogsDir),
+		"StartUnowned":               itestkit.BindComponent(daemon, (*harness.Daemon).StartUnowned),
+		"CheckUnowned":               itestkit.BindComponent(daemon, (*harness.Daemon).CheckUnowned),
+	}, httpOptions...)
 	require.NoError(t, err)
-
-	// Load the same assignment contract with each driver's setup and native workspace.
-	assigned, err := itestkit.LoadCases(assignmentCases(), ".", registry)
+	combined, err := itestkit.ComposeRegistries(registry, sqlcheck.NewRegistry[*runtimeCase]())
 	require.NoError(t, err)
-	loaded = append(loaded, assigned...)
-
-	resumes, err := itestkit.LoadCases(coldResumeCases(), ".", registry)
+	loaded, err := itestkit.LoadCasesFromSources(combined, []itestkit.SourceRoot{
+		{Name: "runtime", Source: cases, RootDir: "cases"},
+		{Name: "assignment", Source: assignmentCases(), RootDir: "."},
+		{Name: "cold resume", Source: coldResumeCases(), RootDir: "."},
+	}, defaultAwaitRetry)
 	require.NoError(t, err)
-	loaded = append(loaded, resumes...)
 
 	// Act and assert each ordered scenario using its JSONC expectations.
 	itestkit.RunCases(t, loaded, suite{}, suite{},
-		itestkit.WithContinueOnFailure(), itestkit.WithParallelismLimit(caseParallelism))
+		itestkit.WithContinueOnFailure(), itestkit.WithParallelismLimit(caseParallelism),
+		itestkit.WithCaseSkip(func(info itestkit.CaseInfo) (bool, string) {
+			const reason = "abrupt restart requires -subfleet-binary"
+			return *harness.BuiltDaemon == "" && slices.Contains(info.Labels, builtDaemonLabel), reason
+		}))
 }

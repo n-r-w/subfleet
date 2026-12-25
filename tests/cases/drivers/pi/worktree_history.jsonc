@@ -14,14 +14,14 @@
     {"id":"linked","kind":"prepare","handler":"AddGitWorktree","request":{"root":"{{steps.project.response.cwd}}","before_ack":"control"}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.linked.response.cwd}}","description":"Linked checkout session","prompt":"hold"}}},
     // Act by stopping the turn and removing the worktree once work in it ends.
-    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.start.response.structured.session_id}}"}}},
+    {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.start.response.structured.session_id}}"}},
+      // Assert the stop settled the turn and raw history remains readable through the repository scope.
+      "expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
     {"id":"remove","kind":"action","handler":"RemoveGitWorktree","request":{"root":"{{steps.project.response.cwd}}","cwd":"{{steps.linked.response.cwd}}"}},
-    // Assert the stop settled the turn and raw history remains readable through the repository scope.
-    {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
-    {"id":"sessions","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"git_common_dir":["{{steps.checkout.response.git_common_dir}}"],"agent":["orchestrator"]}}},
-    {"id":"check-session","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sessions.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","cwd":"{{steps.linked.response.cwd}}","description":"Linked checkout session","outcome":"stopped"}]}}}},
-    {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND kind='turn_finished'"}},
-    {"id":"history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"git_common_dir":["{{steps.checkout.response.git_common_dir}}"],"agent":["orchestrator"],"after_seq":["{{steps.cursor.response.values.0}}"]}}}
+    {"id":"sessions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"git_common_dir":["{{steps.checkout.response.git_common_dir}}"],"agent":["orchestrator"]}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","cwd":"{{steps.linked.response.cwd}}","description":"Linked checkout session","outcome":"stopped"}]}}},
+    {"id":"cursor","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND kind='turn_finished'","format":"column"}},
+    {"id":"history","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"git_common_dir":["{{steps.checkout.response.git_common_dir}}"],"agent":["orchestrator"],"after_seq":["{{steps.cursor.response.values.0}}"]}}}
   ],
   // Assert the persisted turn is available without the worktree on disk.
   "assert":{"code":"OK","response_from_step":"history","response_mode":"partial","response":{"status":200,"body":[{"session_id":"sf-1","prompt_number":1,"kind":"turn_finished","payload":{"outcome":"stopped"}}]}}

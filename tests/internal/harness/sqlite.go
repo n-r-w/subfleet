@@ -7,12 +7,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json/jsontext"
 	"errors"
 	"net/url"
 	"path/filepath"
-
-	"github.com/n-r-w/itestkit/v2"
 )
 
 // openCaseDB opens an independent connection to the case's committed state.
@@ -26,23 +23,26 @@ func (h *Daemon) openCaseDB() (*sql.DB, error) {
 	return sql.Open("sqlite", dsn.String())
 }
 
-// SQLiteExec describes fixture SQL with optional bound values.
-type SQLiteExec struct {
-	SQL  string `json:"sql"`  // SQL statement or fixture script.
-	Args []any  `json:"args"` // Values supplied to statement placeholders.
-}
-
-// ExecSQLite installs or removes a fault on the test-owned database.
-func (h *Daemon) ExecSQLite(ctx context.Context, in SQLiteExec) (any, error) {
+// AcquireSQLDB lends a fresh pool to each sqlcheck step and transfers responsibility for closing it.
+func (h *Daemon) AcquireSQLDB(context.Context) (*sql.DB, func() error, error) {
 	db, err := h.openCaseDB()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	_, err = db.ExecContext(ctx, in.SQL, in.Args...)
-	return nil, errors.Join(err, db.Close())
+	return db, db.Close, nil
 }
 
-// ReadSQLite reads an ordered column of committed observations from the case database.
+// ExecSetupSQL runs a setup statement for a direct Go test.
+func (h *Daemon) ExecSetupSQL(ctx context.Context, statement string) error {
+	db, err := h.openCaseDB()
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, statement)
+	return errors.Join(err, db.Close())
+}
+
+// ReadSQLite reads an ordered column as strings and rejects NULL observations.
 func (h *Daemon) ReadSQLite(ctx context.Context, in struct {
 	SQL string `json:"sql"`
 },
@@ -66,25 +66,6 @@ func (h *Daemon) ReadSQLite(ctx context.Context, in struct {
 		values = append(values, value)
 	}
 	return map[string]any{"values": values}, rows.Err()
-}
-
-// CheckSQLite lets a case wait for an ordered committed result rather than sleep for a write.
-func (h *Daemon) CheckSQLite(ctx context.Context, in struct {
-	SQL      string         `json:"sql"`
-	Expected jsontext.Value `json:"expected"`
-},
-) (any, error) {
-	actual, err := h.ReadSQLite(ctx, struct {
-		SQL string `json:"sql"`
-	}{SQL: in.SQL})
-	if err != nil {
-		return nil, err
-	}
-	expected, err := itestkit.DecodeExpectedJSON(in.Expected)
-	if err != nil {
-		return nil, err
-	}
-	return actual, itestkit.MatchExpectedJSON(expected, actual, itestkit.MatchModeExact)
 }
 
 // ObserveCredential ties an API bearer to its committed verifier without including the bearer in the result.

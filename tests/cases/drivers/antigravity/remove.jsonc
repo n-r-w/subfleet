@@ -8,17 +8,14 @@
     {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"hold"}}},
-    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":1},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"hold"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":1}},
     // Act by deleting the native transcript and waiting for the result.
     {"id":"break","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"remove"}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    // Assert that the turn fails without an answer, the pane is released, and the missing-file cause is preserved.
-    {"id":"check-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}},
-    {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
-    {"id":"diagnosis","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(failure_json,'$.message') FROM turn_results"}},
-    {"id":"check-diagnosis","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diagnosis.response}}","expected":{"values":[{"$matches":"no such file"}]}}}
-  ],
-  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      // Assert that the turn fails without an answer, the pane is released, and the missing-file cause is preserved.
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}},
+    {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true,"remove_definition":false}},
+    {"id":"diagnosis","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(failure_json,'$.message') FROM turn_results","format":"column"},"expect":{"values":[{"$matches":"no such file"}]}}
+  ]
 }

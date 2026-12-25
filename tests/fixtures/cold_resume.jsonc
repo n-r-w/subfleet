@@ -11,10 +11,10 @@
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"parent"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"init","arguments":{}}},
-    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"cold","cwd":"{{steps.workspace.response.cwd}}","prompt":"probe:previous"}}},
-    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
-    {"id":"check-previous","kind":"verify","handler":"Verify","request":{"actual":"{{steps.previous.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"probe:previous"}]}}}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"cold","cwd":"{{steps.workspace.response.cwd}}","prompt":"probe:previous"}},
+      "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
+    {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"probe:previous"}]}}},
     // Arrange a deterministic cold start: shutdown drains the first peer and removes the actor.
     {"id":"stop","kind":"action","handler":"Stop","request":{}},
     {"id":"cold","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace.response.cwd}}","await_release":true,"expect_submissions":1,"inspect_session":true}},
@@ -22,51 +22,48 @@
     {"id":"host","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
     {"id":"child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"{{steps.cold.response.session_id}}"}},
     {"id":"run","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_find","arguments":{}}},
-    {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT last_event_seq FROM sessions WHERE id='sf-1' AND status='suspended' AND outcome='completed' AND prompt_number=1"}},
+    {"id":"cursor","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(last_event_seq AS TEXT) FROM sessions WHERE id='sf-1' AND status='suspended' AND outcome='completed' AND prompt_number=1","format":"column"}},
     // Act by pausing the run read after caller verification, before the workflow transaction.
-    {"id":"pause","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE workflow_runs RENAME TO saved_runs; CREATE VIEW workflow_runs AS SELECT * FROM saved_runs WHERE fixture_wait_for_resume(cwd)"}},
+    {"id":"pause","kind":"prepare","handler":"ExecSQL","request":{"sql":"ALTER TABLE workflow_runs RENAME TO saved_runs; CREATE VIEW workflow_runs AS SELECT * FROM saved_runs WHERE fixture_wait_for_resume(cwd)"}},
     {"id":"move","kind":"action","handler":"BeginMCP","request":{"client":"child","tool":"workflow_transition","arguments":{"run_id":"{{steps.run.response.structured.runs.0.run_id}}","revision":1,"to":"last","basis":"ready"}}},
     {"id":"reading","kind":"verify","handler":"AwaitWorkflowRead","request":{"cwd":"{{steps.workspace.response.cwd}}"}},
     // The paused WAL reader retains its snapshot. Restore the real table for all subsequent reads and writes.
-    {"id":"restore","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP VIEW workflow_runs; ALTER TABLE saved_runs RENAME TO workflow_runs"}},
+    {"id":"restore","kind":"prepare","handler":"ExecSQL","request":{"sql":"DROP VIEW workflow_runs; ALTER TABLE saved_runs RENAME TO workflow_runs"}},
     // Act: Pi releases the read during re-probe or hydration, on opposite sides of launch_bound.
     // Pi stays blocked until the transition has committed, keeping the actor alive for its next write.
     {"id":"send","kind":"action","handler":"BeginMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"probe:next"}}},
-    {"id":"changed","kind":"action","handler":"FinishMCP","request":{"client":"child"}},
-    // Assert a committed transition before any follow-up delivery.
-    {"id":"check-change","kind":"verify","handler":"Verify","request":{"actual":"{{steps.changed.response}}","expected":{"is_error":false,"structured":{"run_id":"{{steps.run.response.structured.runs.0.run_id}}","revision":2,"stage":{"id":"last"}}},"mode":"partial"}},
+    {"id":"changed","kind":"action","handler":"FinishMCP","request":{"client":"child"},
+      // Assert a committed transition before any follow-up delivery.
+      "expect_mode":"partial","expect":{"is_error":false,"structured":{"run_id":"{{steps.run.response.structured.runs.0.run_id}}","revision":2,"stage":{"id":"last"}}}},
     {"id":"pending","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace.response.cwd}}","expect_submissions":1}},
     // Assert the candidate was admitted before slow continuation work, without an input barrier.
-    {"id":"attempt","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT a.attempt_id||':'||a.prompt_number||':'||a.phase FROM sessions s JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id WHERE s.id='sf-1' AND a.evidence_seq IS NULL"}},
-    {"id":"check-attempt","kind":"verify","handler":"Verify","request":{"actual":"{{steps.attempt.response}}","expected":{"values":["2:2:preparing"]}}},
-    {"id":"held","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
-    // Assert the pending attempt hides the prior answer without advancing the accepted prompt or changing its result.
-    {"id":"check-held","kind":"verify","handler":"Verify","request":{"actual":"{{steps.held.response}}","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","prompt_number":1,"status":"starting","outcome":{"$absent":true},"response":{"$absent":true},"write_fault":{"$absent":true}}]}},"mode":"partial"}},
-    {"id":"saved","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||outcome||':'||response FROM turn_results WHERE session_id='sf-1'"}},
-    {"id":"check-saved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.saved.response}}","expected":{"values":["1:completed:probe:previous"]}}},
+    {"id":"attempt","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT a.attempt_id||':'||a.prompt_number||':'||a.phase FROM sessions s JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id WHERE s.id='sf-1' AND a.evidence_seq IS NULL","format":"column"},"expect":{"values":["2:2:preparing"]}},
+    {"id":"held","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"},
+      // Assert the pending attempt hides the prior answer without advancing the accepted prompt or changing its result.
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","prompt_number":1,"status":"starting","outcome":{"$absent":true},"response":{"$absent":true},"write_fault":{"$absent":true}}]}}},
+    {"id":"saved","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, outcome, response FROM turn_results WHERE session_id='sf-1'"},"expect":{"rows":[{"prompt_number":1,"outcome":"completed","response":"probe:previous"}]}},
     // Act by allowing the same actor to commit the next execution write and finish the turn.
     {"id":"release","kind":"action","handler":"ReleasePi","request":{"cwd":"{{steps.workspace.response.cwd}}","command":"accept"}},
-    {"id":"sent","kind":"action","handler":"FinishMCP","request":{"client":"host"}},
-    {"id":"check-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sent.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
-    // Assert successful settlement, no live fault and exactly one visible transition.
-    {"id":"check-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"probe:next"}]}}}},
-    {"id":"operator","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
-    {"id":"check-operator","kind":"verify","handler":"Verify","request":{"actual":"{{steps.operator.response}}","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","status":"idle","prompt_number":2,"outcome":"completed","response":"probe:next","write_fault":{"$absent":true},"failure":{"$absent":true}}]}},"mode":"partial"}},
-    {"id":"history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.cursor.response.values.0}}"]}}},
-    {"id":"order","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body}}","mode":"partial","expected":[
-      {"kind":"$first"},{"kind":"$second"},{"kind":"input_sent","prompt_number":2},
-      {"kind":"turn_accepted","prompt_number":2,"payload":{"prompt":"probe:next"}},
-      {"kind":"output","prompt_number":2,"payload":{"text":"probe:next"}},
-      {"kind":"turn_finished","prompt_number":2,"payload":{"outcome":"completed","response":"probe:next"}}
-    ]}},
+    {"id":"sent","kind":"action","handler":"FinishMCP","request":{"client":"host"},"expect":{"is_error":false,"structured":{}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+      // Assert successful settlement, no live fault and exactly one visible transition.
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"probe:next"}]}}},
+    {"id":"operator","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"},"expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","status":"idle","prompt_number":2,"outcome":"completed","response":"probe:next","write_fault":{"$absent":true},"failure":{"$absent":true}}]}}},
+    {"id":"history","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.cursor.response.values.0}}"]}},
+      "expect_mode":"partial","expect":{
+        "body":[
+          {"kind":"$first"},{"kind":"$second"},{"kind":"input_sent","prompt_number":2},
+          {"kind":"turn_accepted","prompt_number":2,"payload":{"prompt":"probe:next"}},
+          {"kind":"output","prompt_number":2,"payload":{"text":"probe:next"}},
+          {"kind":"turn_finished","prompt_number":2,"payload":{"outcome":"completed","response":"probe:next"}}
+        ]
+      }},
     {"id":"transition","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.$index}}","expected":{"session_id":"sf-1","prompt_number":1,"payload":{"workflow":{"run_id":"{{steps.changed.response.structured.run_id}}","workflow_id":"work","revision":2,"kind":"transition","from":{"id":"first"},"to":{"id":"last"},"basis":"ready"}}},"mode":"partial"}},
     // Assert actual deliveries across the entire lifetime of both processes, including shutdown.
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
-    {"id":"deliveries","kind":"action","handler":"ObservePi","request":{"cwd":"{{steps.workspace.response.cwd}}","await_release":true,"inspect_commands":true,"inspect_input":true}},
-    {"id":"check-deliveries","kind":"verify","handler":"Verify","request":{"actual":"{{steps.deliveries.response}}","expected":{"gone":true,"submissions":2,"launches":2,"aborts":0,"input":{"$matches":"probe:next$"},"run_id":"{{steps.changed.response.structured.run_id}}"}}},
+    {"id":"deliveries","kind":"action","handler":"ObservePi","request":{"cwd":"{{steps.workspace.response.cwd}}","await_release":true,"inspect_commands":true,"inspect_input":true},"expect":{"gone":true,"submissions":2,"launches":2,"aborts":0,"input":{"$matches":"probe:next$"},"run_id":"{{steps.changed.response.structured.run_id}}"}},
     // Assert both answers remain durable, including the previous prompt's original result.
-    {"id":"results","kind":"action","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||outcome||':'||response FROM turn_results WHERE session_id='sf-1' ORDER BY prompt_number"}}
+    {"id":"results","kind":"action","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||outcome||':'||response FROM turn_results WHERE session_id='sf-1' ORDER BY prompt_number","format":"column"}}
   ],
   "assert":{"code":"OK","response_from_step":"results","response":{"values":["1:completed:probe:previous","2:completed:probe:next"]}}
 }

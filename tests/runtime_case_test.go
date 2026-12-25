@@ -4,6 +4,7 @@ package tests
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/n-r-w/itestkit/v2/httpkit"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/acp"
@@ -40,6 +42,7 @@ type runtimeCase struct {
 	daemon      *harness.Daemon
 	clients     *mcp.Clients
 	streams     *operator.Streams
+	httpStreams *httpkit.SSEStreams
 	catalog     *catalog.Fixture
 	pi          *pi.Fixture
 	codex       *codex.Fixture
@@ -59,6 +62,7 @@ func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
 		daemon:      harness.New(t, dir, binary),
 		clients:     mcp.New(t),
 		streams:     operator.NewStreams(),
+		httpStreams: nil,
 		catalog:     catalog.New(t, dir),
 		pi:          pi.New(t, dir, binary != ""),
 		codex:       codex.New(t, dir),
@@ -71,7 +75,20 @@ func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
 		defer h.clients.Close()
 		require.NoError(t, errors.Join(h.streams.Close(), h.daemon.Drain(ctx)))
 	})
+	// Register native stream cleanup last so it runs before daemon drain.
+	h.httpStreams = httpkit.NewSSEStreams(t)
 	return h
+}
+
+// HTTPBaseURL resolves the listener anew so presets follow daemon restarts.
+func (h *runtimeCase) HTTPBaseURL() string { return h.daemon.Endpoint() }
+
+// HTTPSSEStreams returns the case-owned connections used by native HTTP steps.
+func (h *runtimeCase) HTTPSSEStreams() *httpkit.SSEStreams { return h.httpStreams }
+
+// AcquireSQLDB makes the case database available to the native SQL steps.
+func (h *runtimeCase) AcquireSQLDB(ctx context.Context) (*sql.DB, func() error, error) {
+	return h.daemon.AcquireSQLDB(ctx)
 }
 
 // start keeps pending SDK calls attached to their own daemon run.
@@ -101,19 +118,9 @@ func joinMCP(ctx context.Context, h *runtimeCase, in mcp.JoinRequest) (any, erro
 	return h.clients.Join(ctx, h.daemon.ShutdownAt(), in)
 }
 
-// callHTTP sends a raw request to the current daemon endpoint.
-func callHTTP(ctx context.Context, h *runtimeCase, in operator.Request) (any, error) {
-	return operator.Call(ctx, h.daemon.Endpoint(), in)
-}
-
-// openHistory starts a real SSE response without consuming it.
-func openHistory(ctx context.Context, h *runtimeCase, in operator.OpenRequest) (any, error) {
+// openRawSSE starts a connection for assertions about raw SSE or HTTP framing.
+func openRawSSE(ctx context.Context, h *runtimeCase, in operator.OpenRequest) (any, error) {
 	return h.streams.Open(ctx, h.daemon.Endpoint(), in)
-}
-
-// waitForWebState observes a public snapshot without polling between fleet notifications.
-func waitForWebState(ctx context.Context, h *runtimeCase, in operator.StateRequest) (any, error) {
-	return h.streams.WaitForState(ctx, h.daemon.Endpoint(), in)
 }
 
 // probeSignal observes the private probe using the daemon's shutdown window.
@@ -169,7 +176,9 @@ type managedCodexRequest struct {
 }
 
 // prepareManagedCodex supplies the case-local app-server with the shared bridge executable.
-func prepareManagedCodex(binary func() (harness.ClientExecutable, error)) step[managedCodexRequest] {
+func prepareManagedCodex(
+	binary func() (harness.ClientExecutable, error),
+) func(context.Context, *runtimeCase, managedCodexRequest) (any, error) {
 	return func(_ context.Context, h *runtimeCase, in managedCodexRequest) (any, error) {
 		client, err := binary()
 		if err != nil {
@@ -180,7 +189,9 @@ func prepareManagedCodex(binary func() (harness.ClientExecutable, error)) step[m
 }
 
 // prepareQueuePeer installs the managed peer with the suite's shared bridge executable.
-func prepareQueuePeer(binary func() (harness.ClientExecutable, error)) step[struct{}] {
+func prepareQueuePeer(
+	binary func() (harness.ClientExecutable, error),
+) func(context.Context, *runtimeCase, struct{}) (any, error) {
 	return func(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 		client, err := binary()
 		if err != nil {
@@ -191,7 +202,9 @@ func prepareQueuePeer(binary func() (harness.ClientExecutable, error)) step[stru
 }
 
 // prepareManagedACPBridge supplies the suite's shared CLI bridge to the managed ACP peer.
-func prepareManagedACPBridge(binary func() (harness.ClientExecutable, error)) step[struct{}] {
+func prepareManagedACPBridge(
+	binary func() (harness.ClientExecutable, error),
+) func(context.Context, *runtimeCase, struct{}) (any, error) {
 	return func(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 		client, err := binary()
 		if err != nil {

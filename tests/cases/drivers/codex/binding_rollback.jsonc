@@ -9,20 +9,17 @@
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
-    {"id":"reject-binding","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_binding BEFORE INSERT ON session_events WHEN NEW.kind = 'backend_session_bound' BEGIN SELECT RAISE(ABORT, 'fixture rejected Codex binding!'); END"}},
+    {"id":"reject-binding","kind":"prepare","handler":"ExecSQL","request":{"sql":"CREATE TRIGGER reject_binding BEFORE INSERT ON session_events WHEN NEW.kind = 'backend_session_bound' BEGIN SELECT RAISE(ABORT, 'fixture rejected Codex binding!'); END"}},
     // Act by starting a session while the acquired thread cannot be committed.
-    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"binding rollback","prompt":"must not reach the peer"}}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"binding rollback","prompt":"must not reach the peer"}},
+      "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     {"id":"released","kind":"await","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}","await_release":true},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Assert that the peer releases without receiving a turn request and that only session creation remains, with no bound thread or stored result.
     {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start"]}}},
-    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    {"id":"session","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||coalesce(backend_session_id,'')||':'||last_event_seq FROM sessions"}},
-    {"id":"check-session","kind":"verify","handler":"Verify","request":{"actual":"{{steps.session.response}}","expected":{"values":["starting::1"]}}},
-    {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT kind FROM session_events ORDER BY seq"}},
-    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["session_created"]}}},
-    {"id":"results","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT outcome FROM turn_results"}},
-    {"id":"check-results","kind":"verify","handler":"Verify","request":{"actual":"{{steps.results.response}}","expected":{"values":[]}}}
+    {"id":"session","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT status||':'||coalesce(backend_session_id,'')||':'||last_event_seq FROM sessions","format":"column"},"expect":{"values":["starting::1"]}},
+    {"id":"history","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT kind FROM session_events ORDER BY seq","format":"column"},"expect":{"values":["session_created"]}},
+    {"id":"results","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM turn_results","format":"column"},"expect":{"values":[]}}
   ],
   // Assert that wait reports the launch as failed.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}

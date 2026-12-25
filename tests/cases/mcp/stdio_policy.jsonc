@@ -12,40 +12,38 @@
     // Act by connecting with restricted grants.
     {"id":"limited","kind":"action","handler":"ConnectStdioMCP","request":{"client":"limited"}},
     // Act by attempting a separate connection with a blank selector.
-    {"id":"blank-selector","kind":"action","handler":"ConnectStdioMCP","request":{"suffix":"?agent=","client":"bad"}},
-    // Assert that a query is a configuration error surfaced as a JSON-RPC transport error.
-    {"id":"check-blank-selector","kind":"verify","handler":"Verify","request":{"actual":"{{steps.blank-selector.response}}","expected":{"code":-32000,"message":{"$not_empty":true}}}},
+    {"id":"blank-selector","kind":"action","handler":"ConnectStdioMCP","request":{"suffix":"?agent=","client":"bad"},
+      // Assert that a query is a configuration error surfaced as a JSON-RPC transport error.
+      "expect":{"code":-32000,"message":{"$not_empty":true}}},
     // Act by connecting with a non-root path.
-    {"id":"unknown","kind":"action","handler":"ConnectStdioMCP","request":{"suffix":"/custom","client":"unknown"}},
-    // Assert that the bridge rejects the custom path.
-    {"id":"check-unknown","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unknown.response}}","expected":{"code":-32000,"message":{"$not_empty":true}}}},
+    {"id":"unknown","kind":"action","handler":"ConnectStdioMCP","request":{"suffix":"/custom","client":"unknown"},
+      // Assert that the bridge rejects the custom path.
+      "expect":{"code":-32000,"message":{"$not_empty":true}}},
     // Act by obtaining a credential and requesting discovery using the restricted connection.
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"init","arguments":{}}},
-    {"id":"restricted-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
-    // Assert that discovery honors the restricted owner and its empty grants.
-    {"id":"check-restricted-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restricted-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
+    {"id":"restricted-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}},
+      // Assert that discovery honors the restricted owner and its empty grants.
+      "expect":{"is_error":false,"structured":{"subagents":[]}}},
     // Act by trying to launch on the restricted registration.
-    {"id":"restricted-start","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","cwd":"{{steps.workspace.response.cwd}}","subagent":"worker","prompt":"hold","description":"role denied"}}},
-    // Assert that the restricted owner receives the agent-selection error.
-    {"id":"check-restricted-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restricted-start.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"restricted-start","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","cwd":"{{steps.workspace.response.cwd}}","subagent":"worker","prompt":"hold","description":"role denied"}},
+      // Assert that the restricted owner receives the agent-selection error.
+      "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     // Arrange a valid role differing from the reserved label only in case, with implicit top-level grants.
     {"id":"candidate","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: []}","to":"  Orchestrator: {backend: fixture, description: Other role}"}},
     // Act by publishing that reload through the existing daemon.
-    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    // Assert that the daemon accepts the configuration change.
-    {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
+    {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload","capture_headers":["Mcp-Session-Id"]},
+      // Assert that the daemon accepts the configuration change.
+      "expect":{"status":200,"body":{"applied":true},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
     // Act and assert: both entries become visible and the removed grant restriction no longer blocks launch.
-    {"id":"all","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
-    {"id":"check-all","kind":"verify","handler":"Verify","request":{"actual":"{{steps.all.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"Orchestrator","description":"Other role"},{"name":"worker","description":"Test role"}]}}}},
+    {"id":"all","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}},
+      "expect":{"is_error":false,"structured":{"subagents":[{"name":"Orchestrator","description":"Other role"},{"name":"worker","description":"Test role"}]}}},
     // Act by applying a wildcard and then adding another role. Assert discovery follows both publications.
     {"id":"wildcard","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"\nagents:\n","to":"\norchestrator: {agents: '*'}\nagents:\n"}},
-    {"id":"wildcard-reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"check-wildcard-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wildcard-reload.response}}","expected":{"status":200,"body":{"applied":true}},"mode":"partial"}},
+    {"id":"wildcard-reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200,"body":{"applied":true}}},
     {"id":"new-agent","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"\nagents:\n","to":"\nagents:\n  added: {backend: fixture, description: New role}\n"}},
-    {"id":"new-reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"check-new-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.new-reload.response}}","expected":{"status":200,"body":{"applied":true}},"mode":"partial"}},
-    {"id":"new-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
-    {"id":"check-new-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.new-list.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"Orchestrator","description":"Other role"},{"name":"added","description":"New role"},{"name":"worker","description":"Test role"}]}}}},
+    {"id":"new-reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200,"body":{"applied":true}}},
+    {"id":"new-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}},
+      "expect":{"is_error":false,"structured":{"subagents":[{"name":"Orchestrator","description":"Other role"},{"name":"added","description":"New role"},{"name":"worker","description":"Test role"}]}}},
     // Act and assert: the first successful launch still gets the first session ID.
     {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","cwd":"{{steps.workspace.response.cwd}}","subagent":"worker","prompt":"hold","description":"first visible task"}}}
   ],

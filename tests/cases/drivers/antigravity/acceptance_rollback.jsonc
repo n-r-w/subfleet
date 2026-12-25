@@ -8,27 +8,23 @@
     {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}}},
-    {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
-    {"id":"reject","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_second_ack BEFORE INSERT ON session_events WHEN NEW.kind='turn_accepted' AND NEW.prompt_number=2 BEGIN SELECT RAISE(ABORT,'fixture atomic acceptance rollback'); END"}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}},
+    {"id":"reject","kind":"prepare","handler":"ExecSQL","request":{"sql":"CREATE TRIGGER reject_second_ack BEFORE INSERT ON session_events WHEN NEW.kind='turn_accepted' AND NEW.prompt_number=2 BEGIN SELECT RAISE(ABORT,'fixture atomic acceptance rollback'); END"}},
     // Act by sending a follow-up that the peer can receive but the daemon cannot commit as accepted.
-    {"id":"send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"candidate"}}},
-    // Assert that send reports uncertain delivery and wait still returns the previous answer.
-    {"id":"check-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
+    {"id":"send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"candidate"}},
+      // Assert that send reports uncertain delivery and wait still returns the previous answer.
+      "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
+    {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
-    {"id":"preserved-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'","expected":{"values":["completed:original"]}}},
+    {"id":"preserved-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"original"}]}},
     // Assert that the pane is released, the previous checkpoint and pending marker survive, and the peer saw the candidate without a committed acceptance.
-    {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
-    {"id":"row","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||json_extract(runtime_json,'$.input_pending')||':'||json_extract(observation_json,'$.answer') FROM sessions"}},
-    {"id":"check-row","kind":"verify","handler":"Verify","request":{"actual":"{{steps.row.response}}","expected":{"values":["1:1:original"]}}},
-    {"id":"order","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_finished') ORDER BY seq"}},
-    {"id":"check-order","kind":"verify","handler":"Verify","request":{"actual":"{{steps.order.response}}","expected":{"values":["1:input_sent","1:turn_accepted","1:output","1:turn_finished","2:input_sent"]}}},
-    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true,"remove_definition":false}},
+    {"id":"row","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||json_extract(runtime_json,'$.input_pending')||':'||json_extract(observation_json,'$.answer') FROM sessions","format":"column"},"expect":{"values":["1:1:original"]}},
+    {"id":"order","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_finished') ORDER BY seq"},"expect":{"rows":[{"prompt_number":1,"kind":"input_sent"},{"prompt_number":1,"kind":"turn_accepted"},{"prompt_number":1,"kind":"output"},{"prompt_number":1,"kind":"turn_finished"},{"prompt_number":2,"kind":"input_sent"}]}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2}},
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["original","candidate"],"id":{"$not_empty":true}}}}
-  ],
-  "assert": {"code":"OK","response_from_step":"preserved","response":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}
+  ]
 }

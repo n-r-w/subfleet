@@ -12,23 +12,21 @@
     // Act by launching the role, waiting for its answer, and reading the Operator session list.
     {"id":"turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"behavior-assessment","cwd":"{{steps.project.response.cwd}}","description":"Review behavior","prompt":"assess"}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.turn.response.structured.session_id}}"],"timeout_seconds":2}}},
-    {"id":"live","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
-    // Assert that the live session records the selected Pi agent without a model override.
-    {"id":"check-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"behavior-assessment","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"thinking":{"$absent":true},"status":"idle"}]}}}},
+    {"id":"live","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"},
+      // Assert that the live session records the selected Pi agent without a model override.
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"behavior-assessment","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"thinking":{"$absent":true},"status":"idle"}]}}},
     // Act by switching both launch settings and reloading the same daemon.
     {"id":"replace","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"use_agent: SubAgentAnalyst","to":"use_agent: Replacement, model: newer-model"}},
-    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","mode":"partial","expected":{"status":200,"body":{"applied":true}}}},
-    {"id":"reloaded","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
-    // Assert that reload does not replace the saved name or add the new model to the original session.
-    {"id":"check-reloaded","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reloaded.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"thinking":{"$absent":true}}]}}}},
+    {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200,"body":{"applied":true}}},
+    {"id":"reloaded","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"},
+      // Assert that reload does not replace the saved name or add the new model to the original session.
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"thinking":{"$absent":true}}]}}},
     // Act by reopening the daemon without continuing the session.
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"reopened","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
+    {"id":"reopened","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
     // Assert that the only peer launch received the exact agent name in its argv, not just in the saved record.
-    {"id":"launches","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.project.response.cwd}}","await_release":true,"inspect_commands":true,"inspect_launch":true}},
-    {"id":"check-launches","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launches.response}}","mode":"partial","expected":{"gone":true,"launches":1,"submissions":1,"launch":{"subagent":"SubAgentAnalyst"}}}}
+    {"id":"launches","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.project.response.cwd}}","await_release":true,"inspect_commands":true,"inspect_launch":true},"expect_mode":"partial","expect":{"gone":true,"launches":1,"submissions":1,"launch":{"subagent":"SubAgentAnalyst"}}}
   ],
   // Assert that the reopened session keeps the original agent and answer without a live runtime.
   "assert":{"code":"OK","response_from_step":"reopened","response_mode":"partial","response":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"behavior-assessment","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"thinking":{"$absent":true},"has_runtime":false,"response":"assess"}]}}}

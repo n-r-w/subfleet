@@ -5,7 +5,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -156,23 +155,6 @@ func (h *Clients) Call(ctx context.Context, in toolRequest) (any, error) {
 	limit, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
 	defer cancel()
 	return invokeTool(limit, session, in)
-}
-
-// Check retries observable tool state using the case's exact expectation.
-func (h *Clients) Check(ctx context.Context, in struct {
-	toolRequest
-	Expected jsontext.Value `json:"expected"`
-},
-) (any, error) {
-	actual, err := h.Call(ctx, in.toolRequest)
-	if err != nil {
-		return nil, err
-	}
-	expected, err := itestkit.DecodeExpectedJSON(in.Expected)
-	if err != nil {
-		return nil, err
-	}
-	return actual, itestkit.MatchExpectedJSON(expected, actual, itestkit.MatchModeExact)
 }
 
 // checkDisclosure rejects fixture data in public errors independently of advice wording.

@@ -8,62 +8,55 @@
     {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","description":"fixture","prompt":"original"}}},
-    {"id":"check-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","description":"fixture","prompt":"original"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}},
     // Act by sending a warm follow-up that writes an answer without updating the summary.
-    {"id":"unchanged-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged answer"}}},
-    {"id":"check-unchanged-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unchanged-answer.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"warm-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    // Assert that the warm answer still settles as completed.
-    {"id":"check-warm-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm-answer.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"unchanged answer"}]}}}},
+    {"id":"unchanged-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged answer"}},"expect":{"is_error":false,"structured":{}}},
+    {"id":"warm-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      // Assert that the warm answer still settles as completed.
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"unchanged answer"}]}}},
     // Act by sending a warm follow-up that writes terminal failure rather than an answer.
-    {"id":"warm-failure","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged failure"}}},
-    {"id":"check-warm-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm-failure.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"warm-failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    // Assert that the warm failure also settles despite the unchanged summary.
-    {"id":"check-warm-failed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.warm-failed.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}},
+    {"id":"warm-failure","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged failure"}},"expect":{"is_error":false,"structured":{}}},
+    {"id":"warm-failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      // Assert that the warm failure also settles despite the unchanged summary.
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}},
     // Act by sending an input with no terminal result and waiting briefly.
-    {"id":"unchanged-hold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged hold"}}},
-    {"id":"check-unchanged-hold","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unchanged-hold.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"idle-only","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.2}}},
-    // Assert that unchanged idle alone does not settle the held turn.
-    {"id":"check-idle-only","kind":"verify","handler":"Verify","request":{"actual":"{{steps.idle-only.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
+    {"id":"unchanged-hold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged hold"}},"expect":{"is_error":false,"structured":{}}},
+    {"id":"idle-only","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.2}},
+      // Assert that unchanged idle alone does not settle the held turn.
+      "expect":{"is_error":false,"structured":{"timed_out":true,"results":[]}}},
     // Act by explicitly stopping the held turn.
-    {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    // Assert that stop returns the stopped outcome.
-    {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
+      // Assert that stop returns the stopped outcome.
+      "expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
     // Act by resuming cold with another native failure.
-    {"id":"resumed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged failure"}}},
-    {"id":"check-resumed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"resumed-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    // Assert that the resumed failure settles without a summary update.
-    {"id":"check-resumed-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}}},
+    {"id":"resumed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged failure"}},"expect":{"is_error":false,"structured":{}}},
+    {"id":"resumed-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      // Assert that the resumed failure settles without a summary update.
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}},
     // Act by stopping again before the final cold follow-up.
-    {"id":"preserved-failure","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    // Assert that stop preserves the failed outcome.
-    {"id":"check-preserved-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved-failure.response}}","expected":{"is_error":false,"structured":{"outcome":"failed"}}}},
+    {"id":"preserved-failure","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
+      // Assert that stop preserves the failed outcome.
+      "expect":{"is_error":false,"structured":{"outcome":"failed"}}},
     // Act by resuming cold with an answer that leaves the summary unchanged.
-    {"id":"resumed-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged resumed answer"}}},
-    {"id":"check-resumed-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed-answer.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"cold-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    // Assert that the cold answer settles as completed.
-    {"id":"check-cold-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold-answer.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"unchanged resumed answer"}]}}}},
+    {"id":"resumed-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"unchanged resumed answer"}},"expect":{"is_error":false,"structured":{}}},
+    {"id":"cold-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      // Assert that the cold answer settles as completed.
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"unchanged resumed answer"}]}}},
     // Act by stopping the completed session and reading the persisted results.
-    {"id":"release-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    // Assert that the pane is released, all six results are retained in order, and the peer records only the expected inputs and Escape.
-    {"id":"check-release-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release-answer.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
-    {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
-    {"id":"db-evidence","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT DISTINCT json_extract(observation_json,'$.summary.step_count') FROM sessions"}},
-    {"id":"check-db-evidence","kind":"verify","handler":"Verify","request":{"actual":"{{steps.db-evidence.response}}","expected":{"values":["1"]}}},
-    {"id":"results","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT outcome||':'||coalesce(response,json_extract(failure_json,'$.message'),'') FROM turn_results ORDER BY prompt_number"}},
-    {"id":"check-results","kind":"verify","handler":"Verify","request":{"actual":"{{steps.results.response}}","expected":{"values":["completed:original","completed:unchanged answer","failed:Native error: punctuation!\nsecond detail","stopped:","failed:Native error: punctuation!\nsecond detail","completed:unchanged resumed answer"]}}},
-    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":7},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
+    {"id":"release-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
+      // Assert that the pane is released, all six results are retained in order, and the peer records only the expected inputs and Escape.
+      "expect":{"is_error":false,"structured":{"outcome":"completed"}}},
+    {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true}},
+    {"id":"db-evidence","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT DISTINCT CAST(json_extract(observation_json,'$.summary.step_count') AS TEXT) FROM sessions","format":"column"},"expect":{"values":["1"]}},
+    {"id":"results","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT outcome||':'||coalesce(response,json_extract(failure_json,'$.message'),'') FROM turn_results ORDER BY prompt_number","format":"column"},
+      "expect":{"values":["completed:original","completed:unchanged answer","failed:Native error: punctuation!\nsecond detail","stopped:","failed:Native error: punctuation!\nsecond detail","completed:unchanged resumed answer"]}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":7}},
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["original","unchanged answer","unchanged failure","unchanged hold","<Escape>","unchanged failure","unchanged resumed answer"],"id":{"$not_empty":true}}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
-    {"id":"result-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'","expected":{"values":["completed:unchanged resumed answer"]}}}
+    {"id":"result-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"unchanged resumed answer"}]}}
   ],
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}
 }

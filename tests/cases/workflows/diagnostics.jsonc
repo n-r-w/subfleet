@@ -10,31 +10,29 @@
     {"id":"client","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{}}},
     // Act with a malformed cursor and an unavailable workflow preview.
-    {"id":"cursor","kind":"action","handler":"Prompt","request":{"client":"host","cursor":"!sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","private":["sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","base64"]}},
-    {"id":"preview","kind":"action","handler":"Prompt","request":{"client":"host","name":"private-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","private":["private-","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
-    // Assert both preview operations return errors without diagnostics or caller data.
-    {"id":"check-cursor","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cursor.response}}","expected":{"error":{"$not_empty":true}}}},
-    {"id":"check-preview","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preview.response}}","expected":{"error":{"$not_empty":true}}}},
+    {"id":"cursor","kind":"action","handler":"Prompt","request":{"client":"host","cursor":"!sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","private":["sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","base64"]},
+      // Assert both preview operations return errors without diagnostics or caller data.
+      "expect":{"error":{"$not_empty":true}}},
+    {"id":"preview","kind":"action","handler":"Prompt","request":{"client":"host","name":"private-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","private":["private-","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]},"expect":{"error":{"$not_empty":true}}},
     // Act on a missing directory, first as an agent and then as an operator.
-    {"id":"find","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"private":["missing-","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","no such file"]}},
-    {"id":"filter","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"project":["/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}}},
-    // Assert that only the operator gets the rejected path and filesystem cause.
-    {"id":"check-find","kind":"verify","handler":"Verify","request":{"actual":"{{steps.find.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    {"id":"check-filter","kind":"verify","handler":"Verify","request":{"actual":"{{steps.filter.response}}","expected":{"status":400,"body":{"error":{"$matches":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.*no such file or directory"}},"media_type":"application/json","session_id":""}}},
+    {"id":"find","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"private":["missing-","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","no such file"]},
+      // Assert that only the operator gets the rejected path and filesystem cause.
+      "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
+    {"id":"filter","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"project":["/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]},"capture_headers":["Mcp-Session-Id"]},
+      "expect":{"status":400,"body":{"error":{"$matches":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.*no such file or directory"}},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
     // Arrange broken Git metadata in the physical directory behind the alias.
     {"id":"broken-git","kind":"prepare","handler":"WriteReloadFile","request":{"path":"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/.git","content":"invalid gitfile\n"}},
     // Act and assert: a physical search succeeds independently of Git discovery.
-    {"id":"available","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"{{steps.link.response.cwd}}"}}},
-    {"id":"check-available","kind":"verify","handler":"Verify","request":{"actual":"{{steps.available.response}}","expected":{"is_error":false,"structured":{"runs":[]}}}},
+    {"id":"available","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"{{steps.link.response.cwd}}"}},"expect":{"is_error":false,"structured":{"runs":[]}}},
     // Act after the directory resolves but storage no longer answers.
-    {"id":"offline","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE workflow_runs RENAME TO offline"}},
-    {"id":"storage","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"{{steps.link.response.cwd}}"},"private":["workflow_runs","no such table","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}},
-    // Assert the same diagnosis is scoped to the original physical directory, not the failed lookup.
-    {"id":"check-storage","kind":"verify","handler":"Verify","request":{"actual":"{{steps.storage.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    {"id":"scope","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"project":["{{steps.link.response.cwd}}"]}}},
-    {"id":"check-scope","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope.response}}","expected":{"status":200,"body":{"errors":[{"initiator":"orchestrator","operation":"find","physical_cwd":{"$matches":"/sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa$"},"message":{"$matches":"no such table: workflow_runs"},"occurred_at":{"$rfc3339":true}}]},"media_type":"application/json","session_id":""}}},
-    {"id":"all","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors"}}
+    {"id":"offline","kind":"prepare","handler":"ExecSQL","request":{"sql":"ALTER TABLE workflow_runs RENAME TO offline"}},
+    {"id":"storage","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"workflow_find","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"{{steps.link.response.cwd}}"},"private":["workflow_runs","no such table","sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]},
+      // Assert the same diagnosis is scoped to the original physical directory, not the failed lookup.
+      "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
+    {"id":"scope","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"project":["{{steps.link.response.cwd}}"]},"capture_headers":["Mcp-Session-Id"]},
+      "expect":{"status":200,"body":{"errors":[{"initiator":"orchestrator","operation":"find","physical_cwd":{"$matches":"/sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa$"},"message":{"$matches":"no such table: workflow_runs"},"occurred_at":{"$rfc3339":true}}]},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
+    {"id":"all","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","capture_headers":["Mcp-Session-Id"]}}
   ],
   // Assert the unfiltered view also has the original directory failure without a fabricated physical path.
-  "assert":{"code":"OK","response_from_step":"all","response":{"status":200,"body":{"errors":[{"initiator":"orchestrator","operation":"find","physical_cwd":{"$matches":"/sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa$"},"message":{"$matches":"no such table: workflow_runs"},"occurred_at":{"$rfc3339":true}},{"initiator":"orchestrator","operation":"resolve search directory","message":{"$matches":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.*no such file or directory"},"occurred_at":{"$rfc3339":true}}]},"media_type":"application/json","session_id":""}}
+  "assert":{"code":"OK","response_from_step":"all","response":{"status":200,"body":{"errors":[{"initiator":"orchestrator","operation":"find","physical_cwd":{"$matches":"/sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa$"},"message":{"$matches":"no such table: workflow_runs"},"occurred_at":{"$rfc3339":true}},{"initiator":"orchestrator","operation":"resolve search directory","message":{"$matches":"/missing-sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.*no such file or directory"},"occurred_at":{"$rfc3339":true}}]},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}}
 }

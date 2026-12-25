@@ -7,30 +7,26 @@
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
     // Act by attempting discovery with an omitted, empty, and unissued credential before init.
-    {"id": "omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {}}},
-    // Assert that missing and invalid credentials both prevent discovery.
-    {"id": "check-omitted", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.omitted.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
-    {"id": "empty", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {"orchestrator_token": ""}}},
-    {"id": "check-empty", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
-    {"id": "unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {"orchestrator_token": "unissued-token"}}},
-    {"id": "check-unissued", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.unissued.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
+    {"id": "omitted", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {}},
+      // Assert that missing and invalid credentials both prevent discovery.
+      "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
+    {"id": "empty", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {"orchestrator_token": ""}}, "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
+    {"id": "unissued", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {"orchestrator_token": "unissued-token"}}, "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
     // Assert that none of the rejected requests started a version probe.
-    {"id": "before-auth", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started", "1.7.0", "1.8.0"]}},
-    {"id": "check-before-auth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.before-auth.response}}", "expected": {"probe-started": false, "1.7.0": false, "1.8.0": false}}},
+    {"id": "before-auth", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started", "1.7.0", "1.8.0"]}, "expect": {"probe-started": false, "1.7.0": false, "1.8.0": false}},
     // Act by initializing an owner and discovering roles in one call.
-    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
-    {"id": "check-owner", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.owner.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}, "subagents": [{"name": "reviewer", "description": "Review"}, {"name": "term", "description": "Terminal"}, {"name": "term-colon", "description": "Terminal with colon"}], "workflows": []}}}},
+    {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}},
+      "expect": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}, "subagents": [{"name": "reviewer", "description": "Review"}, {"name": "term", "description": "Terminal"}, {"name": "term-colon", "description": "Terminal with colon"}], "workflows": []}}},
     // Act by discovering roles explicitly with the issued credential as well.
-    {"id": "authorized", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}}},
-    // Assert that only the three available roles for the top-level grants are returned.
-    {"id": "check-authorized", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.authorized.response}}", "expected": {"is_error": false, "structured": {"subagents": [{"name": "reviewer", "description": "Review"}, {"name": "term", "description": "Terminal"}, {"name": "term-colon", "description": "Terminal with colon"}]}}}},
+    {"id": "authorized", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}},
+      // Assert that only the three available roles for the top-level grants are returned.
+      "expect": {"is_error": false, "structured": {"subagents": [{"name": "reviewer", "description": "Review"}, {"name": "term", "description": "Terminal"}, {"name": "term-colon", "description": "Terminal with colon"}]}}},
     // Assert that the allowed Pi version was probed but the private one was not.
-    {"id": "after-auth", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started", "1.7.0", "1.8.0"]}},
-    {"id": "check-after-auth", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.after-auth.response}}", "expected": {"probe-started": true, "1.7.0": false, "1.8.0": true}}},
+    {"id": "after-auth", "kind": "verify", "handler": "ProbeMarkers", "request": {"names": ["probe-started", "1.7.0", "1.8.0"]}, "expect": {"probe-started": true, "1.7.0": false, "1.8.0": true}},
     // Act and assert: a permitted but unavailable role cannot reserve a session.
-    {"id":"unavailable","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"subagent_start","private":["./absent","no such file"],"arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"unavailable","description":"Unavailable","prompt":"check","cwd":"/"}}},
-    {"id":"check-unavailable","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unavailable.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    {"id":"no-start","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM sessions","expected":{"values":["0"]}}},
+    {"id":"unavailable","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"subagent_start","private":["./absent","no such file"],"arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"unavailable","description":"Unavailable","prompt":"check","cwd":"/"}},
+      "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
+    {"id":"no-start","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(count(*) AS TEXT) FROM sessions","format":"column"},"expect":{"values":["0"]}},
     // Act by restarting the daemon and using the original credential on a new external connection.
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},

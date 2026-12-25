@@ -118,14 +118,6 @@ func observeBinary(cmd *exec.Cmd, stderr io.Reader, ready chan<- string, done ch
 	done <- nil
 }
 
-// RequireBuilt reserves abrupt-exit cases for an externally built daemon.
-func (h *Daemon) RequireBuilt(_ context.Context, _ struct{}) (any, error) {
-	if h.binary == "" {
-		h.t.Skip("abrupt restart requires -subfleet-binary")
-	}
-	return struct{}{}, nil
-}
-
 // SetTerminalDirectory selects the next private daemon process's inherited tmux directory.
 func (h *Daemon) SetTerminalDirectory(dir string) { h.tmuxDir = dir }
 

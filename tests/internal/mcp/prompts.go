@@ -31,7 +31,12 @@ func (h *Clients) Prompt(ctx context.Context, in struct {
 		if result.NextCursor != "" {
 			return result, nil
 		}
-		return map[string]any{"prompts": result.Prompts}, nil
+		prompts := result.Prompts
+		// An empty menu is an array, even when the SDK returns a nil slice.
+		if prompts == nil {
+			prompts = []*mcp.Prompt{}
+		}
+		return map[string]any{"prompts": prompts}, nil
 	}
 	//nolint:exhaustruct_v5 // The SDK defaults optional request metadata and arguments.
 	result, err := session.GetPrompt(limit, &mcp.GetPromptParams{Name: in.Name})

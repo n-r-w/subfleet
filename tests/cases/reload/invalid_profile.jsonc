@@ -9,15 +9,15 @@
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
     {"id":"invalid","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    profile: antigravity","to":"    profile: unknown"}},
     // Act by submitting the unknown tmux profile to reload.
-    {"id":"reject","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    // Assert that the error identifies the unknown terminal profile.
-    {"id":"check-reject","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject.response}}","expected":{"status":400,"body":{"error":{"$matches":"unknown terminal profile \"unknown\""}},"media_type":"application/json","session_id":""}}},
+    {"id":"reject","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload","capture_headers":["Mcp-Session-Id"]},
+      // Assert that the error identifies the unknown terminal profile.
+      "expect":{"status":400,"body":{"error":{"$matches":"unknown terminal profile \"unknown\""}},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
     // Arrange a present but blank profile; it must not be interpreted as omission.
     {"id":"blank","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    profile: unknown","to":"    profile: \"   \""}},
     // Act by submitting the blank profile to reload.
-    {"id":"reject-blank","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    // Assert that shared field validation rejects whitespace before driver decoding.
-    {"id":"check-blank","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject-blank.response}}","expected":{"status":400,"body":{"error":{"$matches":"profile must not be blank"}},"media_type":"application/json","session_id":""}}},
+    {"id":"reject-blank","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload","capture_headers":["Mcp-Session-Id"]},
+      // Assert that shared field validation rejects whitespace before driver decoding.
+      "expect":{"status":400,"body":{"error":{"$matches":"profile must not be blank"}},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
     // Act by listing agents from the already-bound connection after both rejections.
     {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}}
   ],

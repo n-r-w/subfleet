@@ -1,26 +1,25 @@
 // Withhold native acknowledgment until after daemon death. The previous answer is not the candidate result.
 {
   "name": "Recovery releases an unacknowledged tmux follow-up after SIGKILL",
+  "labels": ["requires-built-daemon"],
   "steps": [
     // Arrange a settled terminal turn and send a follow-up that reaches the peer without acknowledgment.
-    {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}}},
-    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
-    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}},
     {"id":"send","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"uncertain"}}},
     {"id":"pending-input","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     // Act by killing the daemon while the follow-up call is still pending.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
-    {"id":"lost-call","kind":"action","handler":"JoinMCP","request":{"client":"conn"}},
-    // Assert that the outstanding send fails.
-    {"id":"check-lost-call","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost-call.response}}","expected":{"failed":true}}},
+    {"id":"lost-call","kind":"action","handler":"JoinMCP","request":{"client":"conn"},
+      // Assert that the outstanding send fails.
+      "expect":{"failed":true}},
     // Arrange a late native acknowledgment before restart.
     {"id":"late-ack","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"ack"}},
     // Act by restarting and waiting on the same session.
@@ -31,14 +30,12 @@
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["original","uncertain"],"id":"{{steps.peer.response.id}}"}}},
-    {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_finished') ORDER BY seq"}},
-    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:input_sent","1:turn_accepted","1:output","1:turn_finished","2:input_sent","2:submission_failed"]}}},
-    {"id":"candidate","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'"}},
-    {"id":"check-candidate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.candidate.response}}","expected":{"values":[{"$matches":"^submission_uncertain:1:.*daemon"}]}}},
-    {"id":"resource","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||(runtime_json IS NULL) FROM sessions"}},
-    {"id":"check-resource","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resource.response}}","expected":{"values":["suspended:1"]}}},
-    {"id":"results","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||response FROM turn_results"}},
-    {"id":"check-results","kind":"verify","handler":"Verify","request":{"actual":"{{steps.results.response}}","expected":{"values":["1:original"]}}}
+    {"id":"history","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_finished') ORDER BY seq"},
+      "expect":{"rows":[{"prompt_number":1,"kind":"input_sent"},{"prompt_number":1,"kind":"turn_accepted"},{"prompt_number":1,"kind":"output"},{"prompt_number":1,"kind":"turn_finished"},{"prompt_number":2,"kind":"input_sent"},{"prompt_number":2,"kind":"submission_failed"}]}},
+    {"id":"candidate","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'","format":"column"},
+      "expect":{"values":[{"$matches":"^submission_uncertain:1:.*daemon"}]}},
+    {"id":"resource","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT status||':'||(runtime_json IS NULL) FROM sessions","format":"column"},"expect":{"values":["suspended:1"]}},
+    {"id":"results","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, response FROM turn_results"},"expect":{"rows":[{"prompt_number":1,"response":"original"}]}}
   ],
   // Assert that wait returns the previous completed answer rather than a result for the pending input.
   "assert": {"code":"OK","response_from_step":"preserved","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}

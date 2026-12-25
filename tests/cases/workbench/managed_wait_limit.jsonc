@@ -5,40 +5,38 @@
     {"id":"peer","kind":"prepare","handler":"PrepareManagedCodex","request":{"with_worker":true}},
     {"id":"worker","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"fleet","kind":"prepare","handler":"OpenHistory","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
-    {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
-    {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
-    {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready"}}}}},
+    {"id":"fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready"}}},"timeout_ms":20000}},
     {"id":"connect","kind":"prepare","handler":"ConnectManagedCodexMCP","request":{"client":"managed"}},
     // Act by fetching annotation hints on a newly bound managed client.
-    {"id":"annotations","kind":"action","handler":"ListToolAnnotations","request":{"client":"managed"}},
-    // Assert managed init is read-only and omits the destructive hint.
-    {"id":"check-annotations","kind":"verify","handler":"Verify","request":{"actual":"{{steps.annotations.response}}","mode":"partial","expected":{
-      "init": {"readOnlyHint":true,"destructiveHint":{"$absent":true},"idempotentHint":false,"openWorldHint":false}
-    }}},
+    {"id":"annotations","kind":"action","handler":"ListToolAnnotations","request":{"client":"managed"},
+      // Assert managed init is read-only and omits the destructive hint.
+      "expect_mode":"partial","expect":{
+        "init": {"readOnlyHint":true,"destructiveHint":{"$absent":true},"idempotentHint":false,"openWorldHint":false}
+      }},
 
     // Act and assert: a newly bound client discovers the ceiling before it has children and omits cwd from init.
     {"id":"initial-tools","kind":"action","handler":"ListTools","request":{"client":"managed"}},
     {"id":"initial-init","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial-tools.response.init}}","expected":{"type":"object","additionalProperties":false}}},
     {"id":"initial-limit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial-tools.response.subagent_wait.properties.timeout_seconds}}","expected":{"type":"number","default":1800,"maximum":3540,"exclusiveMinimum":0}}},
     // Arrange an accepted parent turn whose long first line exceeds both 96 and 256 runes, and a child that completes without any external model.
-    {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","images":[],"body":{"operation_id":"turn","text":"Review the workspace wait-limit policy across managed orchestrators and make sure delegated child sessions preserve the configured ceiling after dynamic grant revocation while keeping the auto-generated chat title readable on wide desktop screens without cuttingmidword"}}},
-    {"id":"working","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"task":{"title":"Review the workspace wait-limit policy across managed orchestrators and make sure delegated child sessions preserve the configured ceiling after dynamic grant revocation while keeping the auto-generated chat title readable on wide desktop screens without"},"chat":{"status":"working","delivery":"acknowledged"}}}}},
+    {"id":"send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"turn","text":"Review the workspace wait-limit policy across managed orchestrators and make sure delegated child sessions preserve the configured ceiling after dynamic grant revocation while keeping the auto-generated chat title readable on wide desktop screens without cuttingmidword"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1}},
+    {"id":"working","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"task":{"title":"Review the workspace wait-limit policy across managed orchestrators and make sure delegated child sessions preserve the configured ceiling after dynamic grant revocation while keeping the auto-generated chat title readable on wide desktop screens without"},"chat":{"status":"working","delivery":"acknowledged"}}},"timeout_ms":20000}},
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"init","arguments":{}}},
-    {"id":"child","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Wait policy fixture","prompt":"quick answer"}}},
-    {"id":"accepted","kind":"verify","handler":"Verify","request":{"actual":"{{steps.child.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"child","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Wait policy fixture","prompt":"quick answer"}},
+      "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
     // Act and assert: refreshing discovery after revocation still exposes the same ceiling for existing children.
     {"id":"revoke","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents: [worker]","to":"agents: []"}},
-    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"continuation-tools","kind":"action","handler":"ListTools","request":{"client":"managed"}},
-    {"id":"continuation-limit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.continuation-tools.response}}","mode":"partial","expected":{"subagent_start":{"$absent":true},"subagent_wait":{"properties":{"timeout_seconds":{"type":"number","default":1800,"maximum":3540,"exclusiveMinimum":0}}}}}},
+    {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"continuation-tools","kind":"action","handler":"ListTools","request":{"client":"managed"},"expect_mode":"partial","expect":{"subagent_start":{"$absent":true},"subagent_wait":{"properties":{"timeout_seconds":{"type":"number","default":1800,"maximum":3540,"exclusiveMinimum":0}}}}},
     // Act and assert: an excessive timeout is a tool error and is not journaled.
-    {"id":"refused","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_wait","arguments":{"orchestrator_token":"managed","session_ids":["sf-1"],"timeout_seconds":3541}}},
-    {"id":"refusal","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refused.response}}","expected":{"is_error":true,"structured":{"error":{"$matches":"timeout_seconds.*3540"}}}}},
+    {"id":"refused","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_wait","arguments":{"orchestrator_token":"managed","session_ids":["sf-1"],"timeout_seconds":3541}},"expect":{"is_error":true,"structured":{"error":{"$matches":"timeout_seconds.*3540"}}}},
     // Act and assert: an omitted timeout is resolved and persisted as the advertised default.
     {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_wait","arguments":{"orchestrator_token":"managed","session_ids":["sf-1"]}}},
-    {"id":"journal","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT timeout_ns FROM managed_calls WHERE tool='subagent_wait'","expected":{"values":["1800000000000"]}}}
+    {"id":"journal","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(timeout_ns AS TEXT) FROM managed_calls WHERE tool='subagent_wait'","format":"column"},"expect":{"values":["1800000000000"]}}
   ],
   "assert":{"code":"OK","response_from_step":"wait","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"quick answer"}]}}}
 }

@@ -9,35 +9,30 @@
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
-    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"hold"}}},
-    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"hold"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
     // Act by waiting briefly and then reading the active session's status.
-    {"id":"timeout","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.01}}},
-    // Assert that wait times out without ending the active turn.
-    {"id":"check-timeout","kind":"verify","handler":"Verify","request":{"actual":"{{steps.timeout.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
-    {"id":"running","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    {"id":"check-running","kind":"verify","handler":"Verify","request":{"actual":"{{steps.running.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"a","status":"running"}]}}}},
+    {"id":"timeout","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.01}},
+      // Assert that wait times out without ending the active turn.
+      "expect":{"is_error":false,"structured":{"timed_out":true,"results":[]}}},
+    {"id":"running","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},"expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"a","status":"running"}]}}},
     // Act by sending a steer to the running turn.
-    {"id":"steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"steered"}}},
-    {"id":"check-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.steer.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"steered","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    // Assert that the early matching output becomes the steering turn's answer.
-    {"id":"check-steered","kind":"verify","handler":"Verify","request":{"actual":"{{steps.steered.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"early steered"}]}}}},
+    {"id":"steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"steered"}},"expect":{"is_error":false,"structured":{}}},
+    {"id":"steered","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      // Assert that the early matching output becomes the steering turn's answer.
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"early steered"}]}}},
     // Arrange another held turn after the steer settles.
-    {"id":"hold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"hold"}}},
-    {"id":"check-hold","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hold.response}}","expected":{"is_error":false,"structured":{}}}},
+    {"id":"hold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"hold"}},"expect":{"is_error":false,"structured":{}}},
     // Act by stopping the new active turn.
-    {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    // Assert that stop returns a stopped outcome, releases the peer, and retains the output drained before that turn's terminal event.
-    {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
+      // Assert that stop returns a stopped outcome, releases the peer, and retains the output drained before that turn's terminal event.
+      "expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
-    {"id":"result-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    {"id":"result-retained","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result-status.response}}","mode":"partial","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}},
-    {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},
-    {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/steer","turn/start","turn/interrupt"]}}},
-    {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind||':'||COALESCE(json_extract(payload_json,'$.text'),'') FROM session_events WHERE kind IN ('turn_steered','output','turn_finished') ORDER BY seq"}},
-    {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["2:turn_steered:","2:output:early steered","2:turn_finished:","3:output:drained text","3:turn_finished:"]}}}
+    {"id":"result-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
+      "expect_mode":"partial","expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}},
+    {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"},"expect":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/steer","turn/start","turn/interrupt"]}},
+    {"id":"history","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||kind||':'||COALESCE(json_extract(payload_json,'$.text'),'') FROM session_events WHERE kind IN ('turn_steered','output','turn_finished') ORDER BY seq","format":"column"},
+      "expect":{"values":["2:turn_steered:","2:output:early steered","2:turn_finished:","3:output:drained text","3:turn_finished:"]}}
   ],
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}
 }

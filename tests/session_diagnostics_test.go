@@ -98,10 +98,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 				Token:     token,
 			})
 			require.NoError(t, err)
-			_, err = h.daemon.ExecSQLite(setup, harness.SQLiteExec{
-				SQL:  tc.trigger,
-				Args: nil,
-			})
+			err = h.daemon.ExecSetupSQL(setup, tc.trigger)
 			require.NoError(t, err)
 
 			// Act through the session use case and read both live and committed state after the failed start.

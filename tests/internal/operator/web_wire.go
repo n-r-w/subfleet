@@ -13,6 +13,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -33,6 +34,38 @@ const (
 // indexAssetURL discovers the generated URLs rather than pinning build hashes in cases.
 var indexAssetURL = regexp.MustCompile(`"(/assets/index-[\w-]+\.(js|css))"`)
 
+// Request describes an HTTP exchange that requires direct access to the response body.
+type Request struct {
+	// Method is the HTTP verb sent to the daemon.
+	Method string `json:"method"`
+	// Path is the path relative to the daemon endpoint.
+	Path string `json:"path"`
+	// Task substitutes the task ID for an attachment probe.
+	Task string `json:"task"`
+	// Part substitutes the attachment ID for an attachment probe.
+	Part string `json:"part"`
+	// Query selects the task and cursor for the raw event stream probe.
+	Query url.Values `json:"query"`
+	// Headers contain negotiation and cursor headers sent verbatim.
+	Headers map[string]string `json:"headers"`
+}
+
+// open sends a bodyless request and leaves the response body with the caller.
+func (in Request) open(ctx context.Context, endpoint string, client *http.Client) (*http.Response, error) {
+	const taskPlaceholder, partPlaceholder = "{task}", "{part}"
+	path := strings.NewReplacer(taskPlaceholder, url.PathEscape(in.Task), partPlaceholder, url.PathEscape(in.Part)).
+		Replace(in.Path)
+	req, err := http.NewRequestWithContext(ctx, in.Method, endpoint+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.URL.RawQuery = in.Query.Encode()
+	for name, value := range in.Headers {
+		req.Header.Set(name, value)
+	}
+	return client.Do(req)
+}
+
 // ProbeWebWire returns wire metadata and a body integrity summary from a live HTTP response.
 func ProbeWebWire(ctx context.Context, endpoint string, in Request) (_ map[string]any, err error) {
 	ctx, cancel := context.WithTimeout(ctx, harness.Timeout)
@@ -46,7 +79,7 @@ func ProbeWebWire(ctx context.Context, endpoint string, in Request) (_ map[strin
 		Jar:           nil,
 		Timeout:       0,
 	}
-	resp, err := in.openWithClient(ctx, endpoint, client)
+	resp, err := in.open(ctx, endpoint, client)
 	if err != nil {
 		return nil, err
 	}

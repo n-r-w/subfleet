@@ -20,8 +20,8 @@
     {"id":"answer","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
     {"id":"idle","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"idle"}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"args-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND kind='output' AND json_extract(payload_json,'$.kind')='tool_call' AND json_extract(payload_json,'$.tool')='lookup_record'"}},
-    {"id":"args-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.args-cursor.response.values.0}}"]}}},
+    {"id":"args-cursor","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND kind='output' AND json_extract(payload_json,'$.kind')='tool_call' AND json_extract(payload_json,'$.tool')='lookup_record'","format":"column"}},
+    {"id":"args-history","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.args-cursor.response.values.0}}"]}}},
     // Assert the stored lookup arguments retain their nested values and the raw owner field.
     {"id":"check-lookup-args","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.0.payload}}","expected":{"kind":"tool_call","tool_server":"fixture","tool":"lookup_record","tool_id":{"$not_empty":true},"is_error":false,"subject":"lookup_record","args":{"toolSummary":"lookup_record","enabled":false,"id":47,"filters":["AGY_NESTED",null],"orchestrator_token":"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}},
     // Assert exact payloads: no_args omits args, and empty_args supplies an object with no members.
@@ -35,11 +35,10 @@
     // Assert the failure without arguments retains the complete multiline native diagnostic.
     {"id":"check-no-args-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.6.payload}}","mode":"partial","expected":{"kind":"tool_result","tool":"no_args","tool_id":"{{steps.args-history.response.body.1.payload.tool_id}}","is_error":true,"text":"DETAIL_FREE_ERROR This first line is long enough to extend past the edge of the history pane and carry its own WRAPPED_TAIL\nDETAIL_FREE_SECOND_LINE"}}},
     // Act by releasing the retained terminal after the answer.
-    {"id":"stop-after-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    // Assert that the completed outcome survives and the journal adds only a suspension.
-    {"id":"stop-keeps-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-after-answer.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
-    {"id":"release-record","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT kind||':'||json_extract(payload_json,'$.detail') FROM session_events WHERE session_id='sf-1' AND kind IN ('session_suspended','runtime_released') ORDER BY seq"}},
-    {"id":"check-release-record","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release-record.response}}","expected":{"values":["session_suspended:stop"]}}},
+    {"id":"stop-after-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}},
+      // Assert that the completed outcome survives and the journal adds only a suspension.
+      "expect":{"is_error":false,"structured":{"outcome":"completed"}}},
+    {"id":"release-record","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT kind||':'||json_extract(payload_json,'$.detail') FROM session_events WHERE session_id='sf-1' AND kind IN ('session_suspended','runtime_released') ORDER BY seq","format":"column"},"expect":{"values":["session_suspended:stop"]}},
     {"id":"native-released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}}
   ],
   // Assert that the real MCP wait retains only the original settlement outcome.

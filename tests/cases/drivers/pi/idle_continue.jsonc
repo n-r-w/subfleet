@@ -10,50 +10,45 @@
     {"id": "init-a", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
     {"id": "a", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control-fork"}},
     // Act by starting the forked turn and allowing the completed session to go idle.
-    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.a.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
-    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
-    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
-    {"id": "check-first-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.a.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+      "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
+    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+      "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}},
     // Assert that the session suspends and the peer exits without abort, using the original arguments but no managed extension.
-    {"id": "cold", "kind": "await", "handler": "CheckMCP", "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}", "session_id": "sf-1"}, "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}}},
-    {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "inspect_launch": true, "inspect_launch_settings": true, "inspect_argv": true, "await_release": true}},
-    {"id": "check-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.released.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1, "launch_settings": {"model": "fixture-model", "version_probes": 1, "native_probes": 0}, "argv": ["--session-id", {"$matches": "^[0-9a-f-]{36}$"}, "--mode", "rpc", "--approve", "--session-dir", {"$matches": "/native$"}, "--model", "fixture-model", "--offline", "--name", "--fork", "--fork", "./fork-source.jsonl", "--provider", "openai", "--", "--fork"], "launch": {"mode": "rpc", "session_id": {"$not_empty": true}, "private_session_dir": true, "caller": "worker", "depth": "1"}}}},
+    {"id": "cold", "kind": "await", "handler": "CallMCP", "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
+      "expect": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}},
+    {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "inspect_launch": true, "inspect_launch_settings": true, "inspect_argv": true, "await_release": true},
+      "expect": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1, "launch_settings": {"model": "fixture-model", "version_probes": 1, "native_probes": 0}, "argv": ["--session-id", {"$matches": "^[0-9a-f-]{36}$"}, "--mode", "rpc", "--approve", "--session-dir", {"$matches": "/native$"}, "--model", "fixture-model", "--offline", "--name", "--fork", "--fork", "./fork-source.jsonl", "--provider", "openai", "--", "--fork"], "launch": {"mode": "rpc", "session_id": {"$not_empty": true}, "private_session_dir": true, "caller": "worker", "depth": "1"}}},
     // Act by replacing the role model through reload without touching the saved conversation.
     {"id":"new-model","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"model: fixture-model","to":"model: reloaded-model"}},
-    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
-    {"id":"after-reload","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
-    // Assert that the Operator lists the original model while the replacement configuration is active.
-    {"id":"check-after-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after-reload.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","status":"suspended","backend_agent":{"$absent":true},"model":"openai/fixture-model"}]}}}},
+    {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload","capture_headers":["Mcp-Session-Id"]},"expect":{"status":200,"body":{"applied":true},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
+    {"id":"after-reload","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"},
+      // Assert that the Operator lists the original model while the replacement configuration is active.
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","status":"suspended","backend_agent":{"$absent":true},"model":"openai/fixture-model"}]}}},
     // Act by shutting down the daemon once the session is cold.
     {"id": "shutdown", "kind": "action", "handler": "Stop", "request": {}},
     // Arrange a replacement catalog with a different model and native directory, keeping the saved conversation.
     {"id": "changed-config", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, idle_ttl_seconds: 60}\nbackends:\n  replacement: {type: pi, bin: ./pi-fixture, session_dir: replacement-native}\nagents:\n  worker: {backend: replacement, description: Test role, model: replacement-model}\norchestrator: {agents: [worker]}\n"}},
     // Act by restarting against the changed catalog.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
-    {"id":"after-restart","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
-    // Assert that the archived session reports the original model before any backend is relaunched.
-    {"id":"check-after-restart","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after-restart.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","backend":"fixture","status":"suspended","has_runtime":false,"backend_agent":{"$absent":true},"model":"openai/fixture-model"}]}}}},
+    {"id":"after-restart","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"},
+      // Assert that the archived session reports the original model before any backend is relaunched.
+      "expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","backend":"fixture","status":"suspended","has_runtime":false,"backend_agent":{"$absent":true},"model":"openai/fixture-model"}]}}},
     {"id": "reconnect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
     // Act by explicitly sending a cold follow-up on the original session.
-    {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"session_id": "sf-1", "message": "continued", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
-    {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": false, "structured": {}}}},
+    {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"session_id": "sf-1", "message": "continued", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}, "expect": {"is_error": false, "structured": {}}},
     {"id": "continued", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
-    {"id": "relaunched", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "inspect_launch": true, "inspect_launch_settings": true, "inspect_argv": true}},
-    // Assert that the peer reopens the original identity with saved settings, removes the fork-source option from the resume invocation, and persists both answers.
-    {"id": "check-relaunched", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.relaunched.response}}", "expected": {"gone": false, "submissions": 2, "aborts": 0, "launches": 2, "launch_settings": {"model": "fixture-model", "version_probes": 2, "native_probes": 1}, "argv": ["--mode", "rpc", "--approve", "--session-dir", {"$matches": "/native$"}, "--model", "fixture-model", "--offline", "--name", "--fork", "--session-id", "{{steps.released.response.launch.session_id}}", "--provider", "openai", "--", "--fork"], "launch": "{{steps.released.response.launch}}"}}},
-    {"id": "results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||response FROM turn_results ORDER BY prompt_number"}},
-    {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": ["1:first", "2:continued"]}}},
-    {"id": "saved", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT backend_session_id || ':' || json_extract(launch_settings_json, '$.model') FROM sessions"}},
-    {"id": "check-saved", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.saved.response}}", "expected": {"values": [{"$matches": "^[0-9a-f-]{36}:fixture-model$"}]}}},
-    {"id": "saved-fork", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(driver_launch_json, '$.extra_args[3]') || ':' || json_extract(driver_launch_json, '$.extra_args[4]') FROM sessions"}},
-    {"id": "check-saved-fork", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.saved-fork.response}}", "expected": {"values": ["--fork:./fork-source.jsonl"]}}},
+    {"id": "relaunched", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "inspect_launch": true, "inspect_launch_settings": true, "inspect_argv": true},
+      // Assert that the peer reopens the original identity with saved settings, removes the fork-source option from the resume invocation, and persists both answers.
+      "expect": {"gone": false, "submissions": 2, "aborts": 0, "launches": 2, "launch_settings": {"model": "fixture-model", "version_probes": 2, "native_probes": 1}, "argv": ["--mode", "rpc", "--approve", "--session-dir", {"$matches": "/native$"}, "--model", "fixture-model", "--offline", "--name", "--fork", "--session-id", "{{steps.released.response.launch.session_id}}", "--provider", "openai", "--", "--fork"], "launch": "{{steps.released.response.launch}}"}},
+    {"id": "results", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT prompt_number, response FROM turn_results ORDER BY prompt_number"}, "expect": {"rows":[{"prompt_number":1,"response":"first"},{"prompt_number":2,"response":"continued"}]}},
+    {"id": "saved", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT backend_session_id || ':' || json_extract(launch_settings_json, '$.model') FROM sessions","format":"column"}, "expect": {"values": [{"$matches": "^[0-9a-f-]{36}:fixture-model$"}]}},
+    {"id": "saved-fork", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT json_extract(driver_launch_json, '$.extra_args[3]') || ':' || json_extract(driver_launch_json, '$.extra_args[4]') FROM sessions","format":"column"}, "expect": {"values": ["--fork:./fork-source.jsonl"]}},
     // Act by stopping the completed continuation.
-    {"id": "stop-resumed", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
-    // Assert that stop preserves completion and releases the peer without abort or another launch.
-    {"id": "check-stop-resumed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop-resumed.response}}", "expected": {"is_error": false, "structured": {"outcome": "completed"}}}},
-    {"id": "final-peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "await_release": true}},
-    {"id": "check-final-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.final-peer.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 2}}}
+    {"id": "stop-resumed", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+      // Assert that stop preserves completion and releases the peer without abort or another launch.
+      "expect": {"is_error": false, "structured": {"outcome": "completed"}}},
+    {"id": "final-peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "await_release": true}, "expect": {"gone": true, "submissions": 2, "aborts": 0, "launches": 2}}
   ],
   // Assert that the wait on the cold continuation returned the follow-up answer before stop.
   "assert": {"code": "OK", "response_from_step": "continued", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "continued"}]}}}

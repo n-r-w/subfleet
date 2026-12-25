@@ -1,20 +1,19 @@
 // Hold the reattached watcher until stop cancels it, then fail only the first close inspection. Verified retry unlocks a new explicit send.
 {
   "name": "Recovery unblocks continuation after the first reattached pane release fails",
+  "labels": ["requires-built-daemon"],
   "steps": [
     // Arrange a settled pane on a private socket and capture its identity, checkpoint, and a decoy endpoint.
-    {"id":"built","kind":"prepare","handler":"RequireBuiltDaemon","request":{}},
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{"terminal_faults":true,"private_socket_dir":true}},
     {"id":"private-dir","kind":"prepare","handler":"TerminalDirectory","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
-    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}}},
-    {"id":"check-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.first.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
-    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-initial","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}},
     {"id":"binding","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
     {"id":"saved","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"}},
     {"id":"original-decoy","kind":"verify","handler":"CheckSocketDecoy","request":{}},
@@ -26,67 +25,53 @@
     // Act by restarting and reading the original session.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"state","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
-    // Assert that the completed session is idle on the original pane, with its checkpoint intact and no cleanup-blocked event yet.
-    {"id":"check-state","kind":"verify","handler":"Verify","request":{"actual":"{{steps.state.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"fixture","status":"idle","outcome":"completed"}]}}}},
-    {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
-    {"id":"checkpoint","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"}},
-    {"id":"check-checkpoint","kind":"verify","handler":"Verify","request":{"actual":"{{steps.checkpoint.response}}","expected":"{{steps.saved.response}}"}},
-    {"id":"reattached-pane","kind":"verify","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"identity"}},
-    {"id":"check-reattached-pane","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reattached-pane.response}}","expected":"{{steps.original-pane.response}}"}},
+    {"id":"state","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}},
+      // Assert that the completed session is idle on the original pane, with its checkpoint intact and no cleanup-blocked event yet.
+      "expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"fixture","status":"idle","outcome":"completed"}]}}},
+    {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}},
+    {"id":"checkpoint","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT observation_json FROM sessions"},"expect":"{{steps.saved.response}}"},
+    {"id":"reattached-pane","kind":"verify","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"identity"},"expect":"{{steps.original-pane.response}}"},
     {"id":"immutable","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT backend_session_id||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
-    {"id":"before-marker","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(count(*) AS TEXT) FROM session_events WHERE kind='runtime_cleanup_blocked'"}},
-    {"id":"check-before-marker","kind":"verify","handler":"Verify","request":{"actual":"{{steps.before-marker.response}}","expected":{"values":["0"]}}},
+    {"id":"before-marker","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(count(*) AS TEXT) FROM session_events WHERE kind='runtime_cleanup_blocked'","format":"column"},"expect":{"values":["0"]}},
     // Arrange a held watcher and a first-close inspection fault on the reattached pane.
     {"id":"hold-watcher","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"close-watch"}},
     {"id":"watch-held","kind":"await","handler":"AntigravityTerminalFault","request":{"phase":"await-close-watch"},"retry":{"timeout_ms":2500,"interval_ms":10,"max_attempts":250}},
     // Act by stopping the reattached session while inspection can fail.
-    {"id":"failed-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    // Assert that stop fails but preserves the pane, the binding, and the previous answer, and records the original inspection cause.
-    {"id":"check-failed-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-stop.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    {"id":"after-failure","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-after-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after-failure.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}},
-    {"id":"failed-runtime","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
-    {"id":"check-failed-runtime","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-runtime.response}}","expected":"{{steps.binding.response}}"}},
-    {"id":"still-live","kind":"verify","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"identity"}},
-    {"id":"check-still-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.still-live.response}}","expected":"{{steps.original-pane.response}}"}},
-    {"id":"original-cause","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.detail') FROM session_events WHERE kind IN ('runtime_cleanup_blocked','runtime_release_failed') ORDER BY seq"}},
-    {"id":"check-original-cause","kind":"verify","handler":"Verify","request":{"actual":"{{steps.original-cause.response}}","expected":{"values":[{"$matches":"^stop: tmux display-message: exit status 42: Private attached close inspection refused!"}]}}},
+    {"id":"failed-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
+      // Assert that stop fails but preserves the pane, the binding, and the previous answer, and records the original inspection cause.
+      "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
+    {"id":"after-failure","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}},
+    {"id":"failed-runtime","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"},"expect":"{{steps.binding.response}}"},
+    {"id":"still-live","kind":"verify","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"identity"},"expect":"{{steps.original-pane.response}}"},
+    {"id":"original-cause","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.detail') FROM session_events WHERE kind IN ('runtime_cleanup_blocked','runtime_release_failed') ORDER BY seq","format":"column"},
+      "expect":{"values":[{"$matches":"^stop: tmux display-message: exit status 42: Private attached close inspection refused!"}]}},
     // Arrange a retry that verifies the release endpoint.
     {"id":"verify-release-endpoint","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"close-retry"}},
     // Act by stopping again.
-    {"id":"verified-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    // Assert that retry returns the saved outcome, releases only the original pane, and does not type or relaunch.
-    {"id":"check-verified-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.verified-stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
+    {"id":"verified-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
+      // Assert that retry returns the saved outcome, releases only the original pane, and does not type or relaunch.
+      "expect":{"is_error":false,"structured":{"outcome":"completed"}}},
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":10,"max_attempts":250}},
-    {"id":"decoy","kind":"verify","handler":"CheckSocketDecoy","request":{}},
-    {"id":"check-decoy","kind":"verify","handler":"Verify","request":{"actual":"{{steps.decoy.response}}","expected":"{{steps.original-decoy.response}}"}},
-    {"id":"no-input","kind":"verify","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1}},
-    {"id":"check-no-input","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-input.response}}","expected":{"inputs":["original"],"id":"{{steps.peer.response.id}}"}}},
-    {"id":"no-relaunch","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.cwd.response.cwd}}"}},
-    {"id":"check-no-relaunch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-relaunch.response}}","expected":{"attempts":1,"peer_started":true}}},
-    {"id":"suspended","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    {"id":"cleared","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||(runtime_json IS NULL) FROM sessions"}},
+    {"id":"decoy","kind":"verify","handler":"CheckSocketDecoy","request":{},"expect":"{{steps.original-decoy.response}}"},
+    {"id":"no-input","kind":"verify","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"expect":{"inputs":["original"],"id":"{{steps.peer.response.id}}"}},
+    {"id":"no-relaunch","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.cwd.response.cwd}}"},"expect":{"attempts":1,"peer_started":true}},
+    {"id":"suspended","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
+      // Assert that the successful stop left the session suspended with no runtime binding, as captured before the follow-up.
+      "expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"fixture","status":"suspended","outcome":"completed"}]}}},
+    {"id":"cleared","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT status||':'||(runtime_json IS NULL) FROM sessions","format":"column"},"expect":{"values":["suspended:1"]}},
     {"id":"clear-fault","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"clear"}},
     // Act by explicitly sending a cold follow-up after the verified release.
-    {"id":"fresh-send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"new follow-up"}}},
-    {"id":"check-fresh-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fresh-send.response}}","expected":{"is_error":false,"structured":{}}}},
-    // Assert that the successful stop left the session suspended with no runtime binding, as captured before the follow-up.
-    {"id":"check-suspended","kind":"verify","handler":"Verify","request":{"actual":"{{steps.suspended.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"fixture","status":"suspended","outcome":"completed"}]}}}},
-    {"id":"check-cleared","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cleared.response}}","expected":{"values":["suspended:1"]}}},
+    {"id":"fresh-send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"new follow-up"}},"expect":{"is_error":false,"structured":{}}},
     {"id":"continued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that continuation uses the saved binding, launches once more, and delivers only the new message to the native conversation.
-    {"id":"resumed-binding","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT backend_session_id||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
-    {"id":"check-resumed-binding","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed-binding.response}}","expected":"{{steps.immutable.response}}"}},
+    {"id":"resumed-binding","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT backend_session_id||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"},"expect":"{{steps.immutable.response}}"},
     {"id":"inputs","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2500,"interval_ms":10,"max_attempts":250}},
     {"id":"check-inputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.inputs.response}}","expected":{"inputs":["original","new follow-up"],"id":"{{steps.peer.response.id}}"}}},
-    {"id":"launches","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.cwd.response.cwd}}"}},
-    {"id":"check-launches","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launches.response}}","expected":{"attempts":2,"peer_started":true}}},
-    {"id":"marker","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT kind FROM session_events WHERE kind IN ('runtime_cleanup_blocked','runtime_release_failed') ORDER BY seq"}},
-    {"id":"check-marker","kind":"verify","handler":"Verify","request":{"actual":"{{steps.marker.response}}","expected":{"values":["runtime_cleanup_blocked"]}}},
-    {"id":"results","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||outcome||':'||response FROM turn_results ORDER BY prompt_number"}},
-    {"id":"check-results","kind":"verify","handler":"Verify","request":{"actual":"{{steps.results.response}}","expected":{"values":["1:completed:original","2:completed:new follow-up"]}}}
+    {"id":"launches","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.cwd.response.cwd}}"},"expect":{"attempts":2,"peer_started":true}},
+    {"id":"marker","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT kind FROM session_events WHERE kind IN ('runtime_cleanup_blocked','runtime_release_failed') ORDER BY seq","format":"column"},"expect":{"values":["runtime_cleanup_blocked"]}},
+    {"id":"results","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, outcome, response FROM turn_results ORDER BY prompt_number"},"expect":{"rows":[{"prompt_number":1,"outcome":"completed","response":"original"},{"prompt_number":2,"outcome":"completed","response":"new follow-up"}]}}
   ],
   // Assert that wait returns the completed follow-up answer.
   "assert": {"code":"OK","response_from_step":"continued","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"new follow-up"}]}}}

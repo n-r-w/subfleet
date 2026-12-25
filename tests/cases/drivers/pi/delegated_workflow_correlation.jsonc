@@ -18,18 +18,18 @@
     {"id":"transition","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_transition","arguments":{"run_id":"{{steps.find.response.structured.runs.0.run_id}}","revision":1,"to":"done","basis":"finished"}}},
     {"id":"echo","kind":"publish","handler":"ReleasePi","request":{"cwd":"{{steps.gate.response.cwd}}","command":"workflow-transition"}},
     {"id":"run","kind":"publish","handler":"ReleasePi","request":{"cwd":"{{steps.gate.response.cwd}}","command":"{{steps.find.response.structured.runs.0.run_id}}"}},
-    {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
-    // Assert the result and the exact durable lifecycle count before reading Web and raw Operator history.
-    {"id":"settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"done"}]}}}},
-    {"id":"persisted","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT kind || ':' || revision FROM workflow_events ORDER BY revision","expected":{"values":["initial_workflow:1","transition:2"]}}},
-    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
-    {"id":"raw-bound","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='transition' AND json_extract(payload_json,'$.kind')='tool_result'"}},
-    {"id":"raw","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.raw-bound.response.values.0}}"]}}},
+    {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+      // Assert the result and the exact durable lifecycle count before reading Web and raw Operator history.
+      "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"done"}]}}},
+    {"id":"persisted","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT kind, revision FROM workflow_events ORDER BY revision"},"expect":{"rows":[{"kind":"initial_workflow","revision":1},{"kind":"transition","revision":2}]}},
+    {"id":"detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    {"id":"raw-bound","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='transition' AND json_extract(payload_json,'$.kind')='tool_result'","format":"column"}},
+    {"id":"raw","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.raw-bound.response.values.0}}"]}}},
     {"id":"check-raw","kind":"verify","handler":"Verify","request":{"actual":"{{steps.raw.response.body.0.payload}}","mode":"partial","expected":{"kind":"tool_result","tool":"workflow_transition","tool_server":"subfleet","text":{"$matches":"transition confirmed"},"is_error":false}}},
     // Assert the failed native echo retains both original observations in the raw API.
-    {"id":"refusal-bound","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='refused' AND json_extract(payload_json,'$.kind')='tool_result'"}},
+    {"id":"refusal-bound","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='refused' AND json_extract(payload_json,'$.kind')='tool_result'","format":"column"}},
     {"id":"persisted-refusal","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.text') FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='refused' AND json_extract(payload_json,'$.kind')='tool_result'"}},
-    {"id":"refusal-raw","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.refusal-bound.response.values.0}}"]}}},
+    {"id":"refusal-raw","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.refusal-bound.response.values.0}}"]}}},
     {"id":"check-refusal-raw","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refusal-raw.response.body.0.payload}}","mode":"partial","expected":{"kind":"tool_result","tool_server":"subfleet","is_error":true,"text":{"$matches":"(?s)structuredContent.*mcp__subfleet__workflow_transition.*Native failure from Pi"}}}},
     {"id":"check-refusal-persistence","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refusal-raw.response.body.0.payload.text}}","expected":"{{steps.persisted-refusal.response.values.0}}"}}
   ],

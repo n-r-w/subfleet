@@ -4,17 +4,15 @@
     // Arrange a private managed Codex thread.
     {"id":"peer","kind":"prepare","handler":"PrepareManagedCodex","request":{}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
-    {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
-    {"id":"options-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.options.response}}","mode":"partial","expected":{"status":200}}},
-    {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
-    {"id":"create-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.create.response}}","mode":"partial","expected":{"status":202}}},
-    {"id":"ready","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT status FROM managed_conversations","expected":{"values":["ready"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},"expect_mode":"partial","expect":{"status":200}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},
+      "expect_mode":"partial","expect":{"status":202}},
+    {"id":"ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["ready"]}},
     // Act by submitting the completed scenario.
-    {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"A","text":"completed"},"headers":{"Content-Type":"application/json"},"images":[]}},
-    {"id":"send-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send.response}}","mode":"partial","expected":{"status":202}}},
+    {"id":"send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"A","text":"completed"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
     // Assert settlement is durable before reopening history.
-    {"id":"settled","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","expected":{"values":["failed"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
-    {"id":"history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","query":{"limit":["3"]},"task":"{{steps.create.response.body.task_id}}"}}
+    {"id":"settled","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["failed"]}},
+    {"id":"history","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","query":{"limit":["3"]},"path_params":{"task":"{{steps.create.response.body.task_id}}"}}}
   ],
   "assert":{"code":"OK","response_mode":"partial","response":{"status":200,"body":{"timeline":[
     {"kind":"input_sent","chat":{"text":"completed"}},

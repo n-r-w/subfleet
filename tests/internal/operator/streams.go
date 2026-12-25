@@ -24,7 +24,8 @@ import (
 // streamReadTimeout bounds each SSE read or wait step without timing out the live stream between steps.
 const streamReadTimeout = 2 * harness.Timeout
 
-// Streams owns the real SSE response bodies opened by one case.
+// Streams owns raw SSE connections for assertions on explicit frame IDs and HTTP truncation.
+// Ordinary event consumption uses httpkit's SSE presets.
 type Streams struct {
 	// open maps logical stream names to active SSE readers.
 	open map[string]stream
@@ -60,7 +61,7 @@ func (s *Streams) openWithTimeout(
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
 	finish := guardDeadline(ctx, timeout, cancel)
-	resp, err := in.Request.open(streamCtx, endpoint)
+	resp, err := in.Request.open(streamCtx, endpoint, http.DefaultClient)
 	if expired := finish(); expired != nil {
 		if resp != nil {
 			err = errors.Join(err, resp.Body.Close())
@@ -248,14 +249,6 @@ func decodeFrame(id, event, data string) (map[string]any, error) {
 		frame["event"] = event
 	}
 	return frame, nil
-}
-
-// Disconnect cancels the named HTTP reader and closes its socket body.
-func (s *Streams) Disconnect(_ context.Context, in struct {
-	Name string `json:"name"`
-},
-) (any, error) {
-	return nil, s.close(in.Name)
 }
 
 // Close releases every reader, including ones left open by a failed fixture step.

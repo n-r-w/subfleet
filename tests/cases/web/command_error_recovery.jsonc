@@ -4,21 +4,21 @@
     // Arrange a persisted chat whose title update will fail at the database.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"catalog"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"seed","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,last_local_seq,cwd,physical_cwd,managed_epoch) VALUES('recovery-chat','owner',1000,0,'/example','/example',1); INSERT INTO managed_chats(orchestrator_id,configuration,title) VALUES('recovery-chat','Review','Original title'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('recovery-chat','{}',1,0,'released'); CREATE TRIGGER reject_title_update BEFORE UPDATE OF title ON managed_chats BEGIN SELECT RAISE(ABORT,'fixture title update failed'); END; COMMIT;"}},
+    {"id":"seed","kind":"prepare","handler":"ExecSQL","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,last_local_seq,cwd,physical_cwd,managed_epoch) VALUES('recovery-chat','owner',1000,0,'/example','/example',1); INSERT INTO managed_chats(orchestrator_id,configuration,title) VALUES('recovery-chat','Review','Original title'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('recovery-chat','{}',1,0,'released'); CREATE TRIGGER reject_title_update BEFORE UPDATE OF title ON managed_chats BEGIN SELECT RAISE(ABORT,'fixture title update failed'); END; COMMIT;"}},
     // Act by submitting a rename to the public API.
-    {"id":"failed-rename","kind":"action","handler":"HTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","task":"recovery-chat","headers":{"Content-Type":"application/json"},"body":{"operation_id":"failed-rename","title":"Do not save"}}},
-    // Assert the API preserves the storage diagnostic without inventing a recovery step.
-    {"id":"check-failed-rename","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-rename.response}}","expected":{"status":500,"media_type":"application/json","session_id":"","body":{"error":{"$matches":"fixture title update failed"},"recovery":""}}}},
+    {"id":"failed-rename","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","headers":{"Content-Type":"application/json"},"body":{"operation_id":"failed-rename","title":"Do not save"},"path_params":{"task":"recovery-chat"},"capture_headers":["Mcp-Session-Id"]},
+      // Assert the API preserves the storage diagnostic without inventing a recovery step.
+      "expect":{"status":500,"media_type":"application/json","body":{"error":{"$matches":"fixture title update failed"},"recovery":""},"headers":{"Mcp-Session-Id":[]}}},
     // Act by submitting an invalid title.
-    {"id":"invalid-rename","kind":"action","handler":"HTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","task":"recovery-chat","headers":{"Content-Type":"application/json"},"body":{"operation_id":"invalid-rename","title":" "}}},
-    // Assert validation still identifies the field and the action to take.
-    {"id":"check-invalid-rename","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-rename.response}}","expected":{"status":400,"media_type":"application/json","session_id":"","body":{"error":"title required","field":"title","recovery":{"$not_empty":true}}}}},
+    {"id":"invalid-rename","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","headers":{"Content-Type":"application/json"},"body":{"operation_id":"invalid-rename","title":" "},"path_params":{"task":"recovery-chat"},"capture_headers":["Mcp-Session-Id"]},
+      // Assert validation still identifies the field and the action to take.
+      "expect":{"status":400,"media_type":"application/json","body":{"error":"title required","field":"title","recovery":{"$not_empty":true}},"headers":{"Mcp-Session-Id":[]}}},
     // Arrange an archived chat and act by attempting another rename.
-    {"id":"archive","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE orchestrators SET archived_at_ms=2000 WHERE id='recovery-chat'"}},
-    {"id":"archived-rename","kind":"action","handler":"HTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","task":"recovery-chat","headers":{"Content-Type":"application/json"},"body":{"operation_id":"archived-rename","title":"Do not save"}}},
+    {"id":"archive","kind":"prepare","handler":"ExecSQL","request":{"sql":"UPDATE orchestrators SET archived_at_ms=2000 WHERE id='recovery-chat'"}},
+    {"id":"archived-rename","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","headers":{"Content-Type":"application/json"},"body":{"operation_id":"archived-rename","title":"Do not save"},"path_params":{"task":"recovery-chat"},"capture_headers":["Mcp-Session-Id"]}},
     // Assert none of the rejected requests changed the title or persisted a receipt.
-    {"id":"check-state","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT title FROM managed_chats WHERE orchestrator_id='recovery-chat' UNION ALL SELECT count(*) FROM managed_operations WHERE id IN ('failed-rename','invalid-rename','archived-rename')","expected":{"values":["Original title","0"]}}}
+    {"id":"check-state","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT title FROM managed_chats WHERE orchestrator_id='recovery-chat' UNION ALL SELECT CAST(count(*) AS TEXT) FROM managed_operations WHERE id IN ('failed-rename','invalid-rename','archived-rename')","format":"column"},"expect":{"values":["Original title","0"]}}
   ],
   // Assert the archived chat still tells the user to restore it before sending commands.
-  "assert":{"code":"OK","response_from_step":"archived-rename","response":{"status":409,"media_type":"application/json","session_id":"","body":{"error":"managed conversation is archived","recovery":{"$not_empty":true}}}}
+  "assert":{"code":"OK","response_from_step":"archived-rename","response":{"status":409,"media_type":"application/json","body":{"error":"managed conversation is archived","recovery":{"$not_empty":true}},"headers":{"Mcp-Session-Id":[]}}}
 }

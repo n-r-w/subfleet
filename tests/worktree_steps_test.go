@@ -5,56 +5,12 @@ package tests
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 
 	"github.com/n-r-w/subfleet/tests/internal/harness"
-	"github.com/n-r-w/subfleet/tests/internal/operator"
 )
-
-// awaitWorktree polls the public operation resource until it reaches the requested state.
-func awaitWorktree(ctx context.Context, h *runtimeCase, in struct {
-	// OperationID identifies the provision admitted by a prior API step.
-	OperationID string `json:"operation_id"`
-	// Status is the terminal value expected by the scenario.
-	Status string `json:"status"`
-},
-) (any, error) {
-	const path = "/api/v1/web/worktree-operations/"
-	out, err := callHTTP(ctx, h, operator.Request{
-		Method:     http.MethodGet,
-		Path:       path + url.PathEscape(in.OperationID),
-		Project:    "",
-		Task:       "",
-		Worktree:   "",
-		Part:       "",
-		Item:       "",
-		Token:      "",
-		RawQuery:   "",
-		Query:      nil,
-		Host:       "",
-		Headers:    nil,
-		Images:     nil,
-		ImageWidth: 0,
-		Body:       nil,
-	})
-	if err != nil {
-		return nil, err
-	}
-	response, ok := out.(map[string]any)
-	if !ok {
-		return nil, errors.New("invalid worktree operation response")
-	}
-	body, ok := response["body"].(map[string]any)
-	if !ok || body["status"] != in.Status {
-		return nil, fmt.Errorf("waiting for worktree operation %q to reach %q: %v", in.OperationID, in.Status, response)
-	}
-	return response, nil
-}
 
 // worktreeGit manipulates or observes test-owned repositories using local file transport only.
 func worktreeGit(ctx context.Context, h *runtimeCase, in struct {

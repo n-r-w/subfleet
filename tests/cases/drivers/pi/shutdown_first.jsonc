@@ -13,27 +13,22 @@
     {"id":"seen","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.gate.response.cwd}}","inspect_session":true,"expect_submissions":1},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     // Act by removing the executor before its first acceptance.
     {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  worker: {backend: fixture, description: Test role}\norchestrator: {agents: [worker]}","to":"orchestrator: {agents: []}"}},
-    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true}},"mode":"partial"}},
+    {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200,"body":{"applied":true}}},
     // Assert a pending reservation cannot authorize delegation for a removed agent.
     {"id":"connect-pending","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"pending","session_id":"{{steps.seen.response.session_id}}"}},
-    {"id":"pending","kind":"action","handler":"CallMCP","request":{"client":"pending","tool":"init","arguments":{}}},
-    {"id":"check-pending","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pending.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"pending","kind":"action","handler":"CallMCP","request":{"client":"pending","tool":"init","arguments":{}},"expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     // Act by shutting down the daemon after the peer received its input.
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
-    {"id":"join","kind":"verify","handler":"JoinMCP","request":{"client":"main"}},
-    {"id":"check-join","kind":"verify","handler":"Verify","request":{"actual":"{{steps.join.response}}","expected":{"failed":true}}},
+    {"id":"join","kind":"verify","handler":"JoinMCP","request":{"client":"main"},"expect":{"failed":true}},
     // Assert the durable failure records uncertainty without recording acceptance.
-    {"id":"after","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT status||':'||outcome||':'||(turn_started_at_ms IS NULL)||':'||json_extract(last_failure_json,'$.uncertain') FROM sessions WHERE backend_session_id IS NOT NULL"}},
-    {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"values":["error:failed:1:1"]}}},
+    {"id":"after","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT status||':'||outcome||':'||(turn_started_at_ms IS NULL)||':'||json_extract(last_failure_json,'$.uncertain') FROM sessions WHERE backend_session_id IS NOT NULL","format":"column"},"expect":{"values":["error:failed:1:1"]}},
     // Arrange the original grants so a missing executor cannot account for either refusal after restart.
     {"id":"restore","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: []}","to":"  worker: {backend: fixture, description: Test role}\norchestrator: {agents: [worker]}"}},
     // Act after restart with both bridges. Assert the child cannot delegate and the parent cannot resume.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect-child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"{{steps.seen.response.session_id}}"}},
     {"id":"connect-parent","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"parent"}},
-    {"id":"invalid","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"init","arguments":{}}},
-    {"id":"check-invalid","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"invalid","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"init","arguments":{}},"expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"retry"}}}
   ],
   "assert": {"code":"OK","response_from_step":"resume","response":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}

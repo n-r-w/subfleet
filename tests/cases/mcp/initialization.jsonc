@@ -7,71 +7,62 @@
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
     // Act by fetching annotation hints on the uninitialized external connection.
-    {"id":"annotations","kind":"action","handler":"ListToolAnnotations","request":{"client":"a"}},
-    // Assert the behavior hints, including omitted destructive hints for read-only tools.
-    {"id":"check-annotations","kind":"verify","handler":"Verify","request":{"actual":"{{steps.annotations.response}}","expected":{
-      "init": {"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false},
-      "subagent_list": {"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
-      "subagent_start": {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
-      "subagent_send": {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
-      "subagent_status": {"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
-      "subagent_wait": {"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
-      "subagent_stop": {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-    }}},
+    {"id":"annotations","kind":"action","handler":"ListToolAnnotations","request":{"client":"a"},
+      // Assert the behavior hints, including omitted destructive hints for read-only tools.
+      "expect":{
+        "init": {"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false},
+        "subagent_list": {"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
+        "subagent_start": {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
+        "subagent_send": {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
+        "subagent_status": {"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
+        "subagent_wait": {"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
+        "subagent_stop": {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+      }},
 
     // Act by listing the tools before initializing an owner.
-    {"id": "advertised", "kind": "action", "handler": "ListTools", "request": {"client": "a"}},
-    // Assert the seven names and every input constraint, including the description argument of subagent_start.
-    {"id": "check-advertised", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.advertised.response}}", "expected": {
-      "init": {"type":"object","additionalProperties":false,"properties":{"cwd":{"type":"string"}}},
-      "subagent_list": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"}},"required":["orchestrator_token"]},
-      "subagent_send": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"session_id":{"type":"string"},"message":{"type":"string"}},"required":["orchestrator_token","session_id","message"]},
-      "subagent_start": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"subagent":{"type":"string"},"prompt":{"type":"string"},"cwd":{"type":"string"},"description":{"type":"string"}},"required":["orchestrator_token","subagent","prompt","cwd","description"]},
-      "subagent_status": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"session_id":{"type":"string"}},"required":["orchestrator_token"]},
-      "subagent_stop": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"session_id":{"type":"string"}},"required":["orchestrator_token","session_id"]},
-      "subagent_wait": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"session_ids":{"type":"array","minItems":1,"items":{"type":"string"}},"timeout_seconds":{"type":"number","default":1800,"exclusiveMinimum":0}},"required":["orchestrator_token","session_ids"]}
-    }}},
+    {"id": "advertised", "kind": "action", "handler": "ListTools", "request": {"client": "a"},
+      // Assert the seven names and every input constraint, including the description argument of subagent_start.
+      "expect": {
+        "init": {"type":"object","additionalProperties":false,"properties":{"cwd":{"type":"string"}}},
+        "subagent_list": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"}},"required":["orchestrator_token"]},
+        "subagent_send": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"session_id":{"type":"string"},"message":{"type":"string"}},"required":["orchestrator_token","session_id","message"]},
+        "subagent_start": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"subagent":{"type":"string"},"prompt":{"type":"string"},"cwd":{"type":"string"},"description":{"type":"string"}},"required":["orchestrator_token","subagent","prompt","cwd","description"]},
+        "subagent_status": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"session_id":{"type":"string"}},"required":["orchestrator_token"]},
+        "subagent_stop": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"session_id":{"type":"string"}},"required":["orchestrator_token","session_id"]},
+        "subagent_wait": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"session_ids":{"type":"array","minItems":1,"items":{"type":"string"}},"timeout_seconds":{"type":"number","default":1800,"exclusiveMinimum":0}},"required":["orchestrator_token","session_ids"]}
+      }},
     {"id": "connect-b", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "b"}},
     // Act and assert: no catalog means no previews and no cached workflow calls.
-    {"id":"no-menu","kind":"action","handler":"Prompt","request":{"client":"a"}},
-    {"id":"check-no-menu","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-menu.response}}","expected":{"prompts":[]}}},
-    {"id":"hidden","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"workflow_list","arguments":{}}},
-    {"id":"check-hidden","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hidden.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    {"id":"no-menu","kind":"action","handler":"Prompt","request":{"client":"a"},"expect":{"prompts":[]}},
+    {"id":"hidden","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"workflow_list","arguments":{}},"expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     // Act by initializing two owners on separate connections.
-    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
-    // Assert that each call returns a compact credential and persists a distinct owner without storing the raw token.
-    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$matches": "^sfo_[0-9a-f]{16}$"}, "subagents": [], "workflows": []}}}},
-    {"id": "first-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.first.response.structured.orchestrator_token}}"}},
-    {"id": "check-first-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-committed.response}}", "expected": {"owner": "orch-1", "raw_stored": false}}},
-    {"id": "second", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "init", "arguments": {}}},
-    {"id": "check-second", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second.response}}", "expected": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}, "subagents": [], "workflows": []}}}},
-    {"id": "second-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.second.response.structured.orchestrator_token}}"}},
-    {"id": "check-second-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-committed.response}}", "expected": {"owner": "orch-2", "raw_stored": false}}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}},
+      // Assert that each call returns a compact credential and persists a distinct owner without storing the raw token.
+      "expect": {"is_error": false, "structured": {"orchestrator_token": {"$matches": "^sfo_[0-9a-f]{16}$"}, "subagents": [], "workflows": []}}},
+    {"id": "first-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.first.response.structured.orchestrator_token}}"}, "expect": {"owner": "orch-1", "raw_stored": false}},
+    {"id": "second", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "init", "arguments": {}}, "expect": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}, "subagents": [], "workflows": []}}},
+    {"id": "second-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.second.response.structured.orchestrator_token}}"}, "expect": {"owner": "orch-2", "raw_stored": false}},
     // Require both credentials to authorize another operation before shutting down.
     // Act by using each issued credential to list agents before shutdown.
-    {"id": "first-usable", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}"}}},
-    // Assert that both credentials authorize discovery of the empty catalog.
-    {"id": "check-first-usable", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-usable.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
-    {"id": "second-usable", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}"}}},
-    {"id": "check-second-usable", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-usable.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
+    {"id": "first-usable", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}"}},
+      // Assert that both credentials authorize discovery of the empty catalog.
+      "expect": {"is_error": false, "structured": {"subagents": []}}},
+    {"id": "second-usable", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}"}}, "expect": {"is_error": false, "structured": {"subagents": []}}},
     // Act by restarting with the same state and reusing both credentials on a fresh connection.
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-c", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "c"}},
-    {"id": "first-after-restart", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}"}}},
-    // Assert that both credentials still authorize discovery and resolve to their original owners without raw token storage.
-    {"id": "check-first-after-restart", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-after-restart.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
-    {"id": "first-preserved", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.first.response.structured.orchestrator_token}}"}},
-    {"id": "check-first-preserved", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-preserved.response}}", "expected": {"owner": "orch-1", "raw_stored": false}}},
-    {"id": "second-after-restart", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}"}}},
-    {"id": "check-second-after-restart", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-after-restart.response}}", "expected": {"is_error": false, "structured": {"subagents": []}}}},
-    {"id": "second-preserved", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.second.response.structured.orchestrator_token}}"}},
-    {"id": "check-second-preserved", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.second-preserved.response}}", "expected": {"owner": "orch-2", "raw_stored": false}}},
+    {"id": "first-after-restart", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}"}},
+      // Assert that both credentials still authorize discovery and resolve to their original owners without raw token storage.
+      "expect": {"is_error": false, "structured": {"subagents": []}}},
+    {"id": "first-preserved", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.first.response.structured.orchestrator_token}}"}, "expect": {"owner": "orch-1", "raw_stored": false}},
+    {"id": "second-after-restart", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "subagent_list", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}"}}, "expect": {"is_error": false, "structured": {"subagents": []}}},
+    {"id": "second-preserved", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.second.response.structured.orchestrator_token}}"}, "expect": {"owner": "orch-2", "raw_stored": false}},
     // Act by initializing another owner after restart.
     {"id": "third", "kind": "action", "handler": "CallMCP", "request": {"client": "c", "tool": "init", "arguments": {}}},
-    {"id": "third-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.third.response.structured.orchestrator_token}}"}},
-    // Assert that the new owner has the next ID and its raw token is not stored.
-    {"id": "check-third-committed", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.third-committed.response}}", "expected": {"owner": "orch-3", "raw_stored": false}}}
+    {"id": "third-committed", "kind": "verify", "handler": "ObserveCredential", "request": {"token": "{{steps.third.response.structured.orchestrator_token}}"},
+      // Assert that the new owner has the next ID and its raw token is not stored.
+      "expect": {"owner": "orch-3", "raw_stored": false}}
   ],
   // Assert that the third initialization returns a nonempty credential.
   "assert": {"code": "OK", "response_from_step": "third", "response": {"is_error": false, "structured": {"orchestrator_token": {"$not_empty": true}, "subagents": [], "workflows": []}}}

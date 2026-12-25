@@ -13,10 +13,10 @@
     {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"stdio","observe_progress":true}},
     // Act by initializing an orchestrator, running one completed turn, and waiting for its stored answer.
     {"id":"owner-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"init","arguments":{}}},
-    {"id":"start-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-a.response.cwd}}","description":"resumable","prompt":"first answer"}}},
-    {"id":"check-start-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-1.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
-    {"id":"wait-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-wait-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-1.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first answer"}]}}}},
+    {"id":"start-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-a.response.cwd}}","description":"resumable","prompt":"first answer"}},
+      "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
+    {"id":"wait-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first answer"}]}}},
     // Arrange a delegated bridge using the first task's global ID.
     {"id":"before","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_session":true}},
     {"id":"deep","kind":"prepare","handler":"ConnectStdioMCP","request":{"session_id":"{{steps.before.response.session_id}}","client":"deep"}},
@@ -26,41 +26,35 @@
     // Act by restarting only the daemon on the same address and state directory while leaving all stdio bridges running.
     {"id":"stop-daemon","kind":"action","handler":"Stop","request":{}},
     {"id":"restart-daemon","kind":"prepare","handler":"RestartSameAddress","request":{}},
-    {"id":"health","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/health"}},
-    {"id":"check-health","kind":"verify","handler":"Verify","request":{"actual":"{{steps.health.response}}","expected":{"status":200,"body":{"ok":true,"backends":{"$present":true}},"media_type":"application/json","session_id":""}}},
+    {"id":"health","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/health","capture_headers":["Mcp-Session-Id"]},"expect":{"status":200,"body":{"ok":true,"backends":{"$present":true}},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
     // Act by calling status and wait with the original orchestrator token over the still-open stdio bridge.
-    {"id":"status-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    // Assert that the recovered bridge reads the stored suspended session.
-    {"id":"check-status-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.status-after.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"resumable","status":"suspended","outcome":"completed"}]}}}},
-    {"id":"wait-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-wait-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-after.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
+    {"id":"status-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_id":"sf-1"}},
+      // Assert that the recovered bridge reads the stored suspended session.
+      "expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"resumable","status":"suspended","outcome":"completed"}]}}},
+    {"id":"wait-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
-    {"id":"wait-after-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'","expected":{"values":["completed:first answer"]}}},
+    {"id":"wait-after-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"first answer"}]}},
     // Act by resuming the suspended session with send over the same stdio bridge.
-    {"id":"send-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resumed follow-up"}}},
-    {"id":"check-send-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-after.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"wait-resumed","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    // Assert that send continued the conversation exactly once.
-    {"id":"check-wait-resumed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-resumed.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"resumed follow-up"}]}}}},
-    {"id":"peer-after-send","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_commands":true,"inspect_session":true}},
-    {"id":"check-peer-after-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer-after-send.response}}","mode":"partial","expected":{"submissions":2,"launches":2,"session_id":"{{steps.before.response.session_id}}"}}},
+    {"id":"send-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resumed follow-up"}},"expect":{"is_error":false,"structured":{}}},
+    {"id":"wait-resumed","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+      // Assert that send continued the conversation exactly once.
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"resumed follow-up"}]}}},
+    {"id":"peer-after-send","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_commands":true,"inspect_session":true},"expect_mode":"partial","expect":{"submissions":2,"launches":2,"session_id":"{{steps.before.response.session_id}}"}},
     // Act by creating a new orchestrator on the same stdio connection and testing progress and cancellation.
     {"id":"owner-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"init","arguments":{}}},
-    {"id":"start-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-b.response.cwd}}","description":"held after restart","prompt":"hold"}}},
-    {"id":"check-start-2","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-2.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-1"}}}},
+    {"id":"start-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-b.response.cwd}}","description":"held after restart","prompt":"hold"}},
+      "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
     {"id":"begin-wait","kind":"action","handler":"BeginMCP","request":{"client":"stdio","tool":"subagent_wait","progress_token":"after-restart","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":30}}},
     // Assert that progress notifications still arrive on the recovered event stream.
-    {"id":"progress","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"stdio","token":"after-restart"}},
-    {"id":"check-progress","kind":"verify","handler":"Verify","request":{"actual":"{{steps.progress.response}}","mode":"partial","expected":{"progress":1}}},
+    {"id":"progress","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"stdio","token":"after-restart"},"expect_mode":"partial","expect":{"progress":1}},
     // Act by canceling the in-flight wait and stopping the held session.
-    {"id":"cancel-wait","kind":"action","handler":"CancelMCP","request":{"client":"stdio"}},
-    {"id":"check-cancel-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cancel-wait.response}}","expected":{"canceled":true}}},
-    {"id":"stop-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
-    {"id":"check-stop-2","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-2.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    {"id":"cancel-wait","kind":"action","handler":"CancelMCP","request":{"client":"stdio"},"expect":{"canceled":true}},
+    {"id":"stop-2","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner-2.response.structured.orchestrator_token}}","session_id":"sf-1"}},"expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
     // Act by exercising two max-depth bridges without reconnecting them.
-    {"id":"limited-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.limited-owner.response.structured.orchestrator_token}}"}}},
-    // Assert that agent policy is preserved across upstream session recovery.
-    {"id":"check-limited-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.limited-list.response}}","expected":{"is_error":false,"structured":{"subagents":[]}}}},
+    {"id":"limited-list","kind":"action","handler":"CallMCP","request":{"client":"limited","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.limited-owner.response.structured.orchestrator_token}}"}},
+      // Assert that agent policy is preserved across upstream session recovery.
+      "expect":{"is_error":false,"structured":{"subagents":[]}}},
     {"id":"deep-start","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-b.response.cwd}}","description":"depth check","prompt":"hold"}}}
   ],
   // Assert that nesting-depth policy is preserved across upstream session recovery.

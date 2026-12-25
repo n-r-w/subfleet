@@ -9,25 +9,24 @@
     {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
     {"id": "init-a", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
     {"id": "a", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control-nonpersistent"}},
-    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.a.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
-    {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
-    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
-    {"id": "check-first-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}},
-    {"id": "cold", "kind": "await", "handler": "CheckMCP", "retry": {"timeout_ms": 4000, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}", "session_id": "sf-1"}, "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.a.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+      "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
+    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+      "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}},
+    {"id": "cold", "kind": "await", "handler": "CallMCP", "retry": {"timeout_ms": 4000, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
+      "expect": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}},
     // Act by sending a follow-up once the nonpersistent session has gone cold.
-    {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"session_id": "sf-1", "message": "should-not-be-sent", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
-    // Assert that the peer receives no second submission and the saved failure identifies the nonpersistent conversation.
-    {"id": "check-resume", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
+    {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"session_id": "sf-1", "message": "should-not-be-sent", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+      // Assert that the peer receives no second submission and the saved failure identifies the nonpersistent conversation.
+      "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
     {"id": "previous", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
-    {"id":"previous-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'","expected":{"values":["completed:first"]}}},
+    {"id":"previous-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"first"}]}},
     {"id": "daemon-stop", "kind": "action", "handler": "Stop", "request": {}},
-    {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "await_release": true, "inspect_commands": true}},
-    {"id": "check-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.released.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 2}}},
-    {"id": "sql", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT prompt_number||':'||kind FROM session_events WHERE prompt_number=2 ORDER BY seq"}},
-    {"id": "check-sql", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.sql.response}}", "expected": {"values": ["2:submission_failed"]}}},
-    {"id": "resume-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed' AND prompt_number=2 ORDER BY seq"}},
-    {"id": "check-resume-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.resume-diagnostic.response}}", "expected": {"values": [{"$matches": "launch_failed:0:saved Pi conversation is nonpersistent"}]}}}
+    {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "await_release": true, "inspect_commands": true}, "expect": {"gone": true, "submissions": 1, "aborts": 0, "launches": 2}},
+    {"id": "sql", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT prompt_number, kind FROM session_events WHERE prompt_number=2 ORDER BY seq"}, "expect": {"rows":[{"prompt_number":2,"kind":"submission_failed"}]}},
+    {"id": "resume-diagnostic", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed' AND prompt_number=2 ORDER BY seq","format":"column"},
+      "expect": {"values": [{"$matches": "launch_failed:0:saved Pi conversation is nonpersistent"}]}}
   ],
   // Assert that a refused follow-up does not make the first result readable again.
   "assert": {"code": "OK", "response_from_step": "previous", "response": {"is_error": false, "structured": {"results": [], "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}

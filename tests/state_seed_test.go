@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // TestRuntimeCaseStateSeed checks that cases start with isolated, usable SQLite state before launching a daemon.
@@ -23,10 +21,7 @@ func TestRuntimeCaseStateSeed(t *testing.T) {
 
 	// Act by changing the first case's migrated database before either daemon starts.
 	ctx := t.Context()
-	_, err = first.daemon.ExecSQLite(ctx, harness.SQLiteExec{
-		SQL:  "CREATE TABLE fixture_probe AS SELECT id FROM sessions",
-		Args: nil,
-	})
+	err = first.daemon.ExecSetupSQL(ctx, "CREATE TABLE fixture_probe AS SELECT id FROM sessions")
 	require.NoError(t, err)
 
 	// Assert the other case has the migrated table but not the first case's change.

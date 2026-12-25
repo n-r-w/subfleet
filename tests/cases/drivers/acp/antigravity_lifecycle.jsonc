@@ -16,115 +16,104 @@
     {"id":"wd-cancel","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"hold-and-cancel"}},
 
     // Act: Verify SemVer availability probing exposes Antigravity ACP roles without tmux on PATH.
-    {"id":"discover","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
-    {"id":"check-discover","kind":"verify","handler":"Verify","request":{"actual":"{{steps.discover.response}}","mode":"partial","expected":{"is_error":false,"structured":{"subagents":[{"name":"instructed"},{"name":"native_agent"},{"name":"override_env"},{"name":"restricted"}]}}}},
+    {"id":"discover","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}},
+      "expect_mode":"partial","expect":{"is_error":false,"structured":{"subagents":[{"name":"instructed"},{"name":"native_agent"},{"name":"override_env"},{"name":"restricted"}]}}},
 
     // Act: Verify reload rejects invalid Antigravity ACP settings (data_dir, yolo mode, --help, -h, --login, --model).
     {"id":"rw-datadir","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, max_depth: 2}\nbackends:\n  b: {type: acp, profile: antigravity, data_dir: ./data}\nagents:\n  w: {backend: b, description: Bad}\norchestrator: {agents: [w]}\n"}},
-    {"id":"rel-datadir","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"chk-datadir","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rel-datadir.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"data_dir"}}}}},
+    {"id":"rel-datadir","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"data_dir"}}}},
 
     {"id":"rw-yolo","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, max_depth: 2}\nbackends:\n  b: {type: acp, profile: antigravity}\nagents:\n  w: {backend: b, description: Bad, mode: yolo}\norchestrator: {agents: [w]}\n"}},
-    {"id":"rel-yolo","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"chk-yolo","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rel-yolo.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"yolo"}}}}},
+    {"id":"rel-yolo","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"yolo"}}}},
 
     {"id":"rw-help","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, max_depth: 2}\nbackends:\n  b: {type: acp, profile: antigravity, extra_args: [\"--help\"]}\nagents:\n  w: {backend: b, description: Bad}\norchestrator: {agents: [w]}\n"}},
-    {"id":"rel-help","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"chk-help","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rel-help.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"--help"}}}}},
+    {"id":"rel-help","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"--help"}}}},
 
     {"id":"rw-h","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, max_depth: 2}\nbackends:\n  b: {type: acp, profile: antigravity, extra_args: [\"-h\"]}\nagents:\n  w: {backend: b, description: Bad}\norchestrator: {agents: [w]}\n"}},
-    {"id":"rel-h","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"chk-h","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rel-h.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"-h"}}}}},
+    {"id":"rel-h","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"-h"}}}},
 
     {"id":"rw-login","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, max_depth: 2}\nbackends:\n  b: {type: acp, profile: antigravity, extra_args: [\"--login\"]}\nagents:\n  w: {backend: b, description: Bad}\norchestrator: {agents: [w]}\n"}},
-    {"id":"rel-login","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"chk-login","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rel-login.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"--login"}}}}},
+    {"id":"rel-login","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"--login"}}}},
 
     {"id":"rw-model","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, max_depth: 2}\nbackends:\n  b: {type: acp, profile: antigravity, extra_args: [\"--model\", \"x\"]}\nagents:\n  w: {backend: b, description: Bad}\norchestrator: {agents: [w]}\n"}},
-    {"id":"rel-model","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
-    {"id":"chk-model","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rel-model.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$matches":"--model"}}}}},
+    {"id":"rel-model","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"--model"}}}},
 
     // Assert previously active Antigravity configuration stayed intact after all rejected reloads.
-    {"id":"discover-after-reject","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
-    {"id":"check-discover-after-reject","kind":"verify","handler":"Verify","request":{"actual":"{{steps.discover-after-reject.response}}","mode":"partial","expected":{"is_error":false,"structured":{"subagents":[{"name":"instructed"},{"name":"native_agent"},{"name":"override_env"},{"name":"restricted"}]}}}},
+    {"id":"discover-after-reject","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}},
+      "expect_mode":"partial","expect":{"is_error":false,"structured":{"subagents":[{"name":"instructed"},{"name":"native_agent"},{"name":"override_env"},{"name":"restricted"}]}}},
 
     // Restore valid fixture config for subsequent restarts.
     {"id":"restore-cfg","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
 
     // Act: Run instructed role (native _meta.antigravity.systemPrompt.append, normalized tool call, idle noise ignored).
     {"id":"start-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-life.response.cwd}}","description":"life","prompt":"hello agy"}}},
-    {"id":"wait-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-life.response.structured.session_id}}"],"timeout_seconds":5}}},
-    {"id":"check-wait-life","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-life.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: hello agy"}]}}}},
+    {"id":"wait-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-life.response.structured.session_id}}"],"timeout_seconds":5}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: hello agy"}]}}},
 
     // Assert normalized tool_call subject (CommandLine -> command), normalized structured tool_result, coalesced progress, and zero idle noise persisted.
-    {"id":"sql-outputs","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.kind')||':'||COALESCE(NULLIF(json_extract(payload_json,'$.text'),''),json_extract(payload_json,'$.tool_subject'),'') FROM session_events WHERE session_id='sf-1' AND kind='output' ORDER BY seq"}},
-    {"id":"check-sql-outputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.sql-outputs.response}}","expected":{"values":["thinking:thinking step","tool_call:echo agy-ok","tool_result:{\"content\":[],\"exit_code\":0,\"isError\":true,\"output\":\"agy-ok\"}","text:agy: hello agy"]}}},
+    {"id":"sql-outputs","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.kind')||':'||COALESCE(NULLIF(json_extract(payload_json,'$.text'),''),json_extract(payload_json,'$.tool_subject'),'') FROM session_events WHERE session_id='sf-1' AND kind='output' ORDER BY seq","format":"column"},
+      "expect":{"values":["thinking:thinking step","tool_call:echo agy-ok","tool_result:{\"content\":[],\"exit_code\":0,\"isError\":true,\"output\":\"agy-ok\"}","text:agy: hello agy"]}},
 
     // Assert the final nested input reached SQLite on the correlated result.
-    {"id":"stored-input","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.tool_args.options.orchestrator_token') FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.kind')='tool_result'","expected":{"values":["sfo_acp_owner"]}}},
+    {"id":"stored-input","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.tool_args.options.orchestrator_token') FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.kind')='tool_result'","format":"column"},"expect":{"values":["sfo_acp_owner"]}},
 
     // Act: Replay committed events from the first relevant tool call.
-    {"id":"cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='agy-tc-1' ORDER BY seq LIMIT 1"}},
-    {"id":"history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.wd-life.response.cwd}}"],"after_seq":["{{steps.cursor.response.values.0}}"]}}},
+    {"id":"cursor","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='agy-tc-1' ORDER BY seq LIMIT 1","format":"column"}},
+    {"id":"history","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"project":["{{steps.wd-life.response.cwd}}"],"after_seq":["{{steps.cursor.response.values.0}}"]}}},
     // Assert the raw call and result retain their independent arguments, and command stdout does not imply failure.
     {"id":"payload-0","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.0.payload}}","expected":{"kind":"tool_call","is_error":false,"tool":"run_command","tool_id":"agy-tc-1","subject":"echo agy-ok","args":{"command":"echo agy-ok","working_dir":"/repo","obsolete":"ACP_OBSOLETE_INPUT"}}}},
     {"id":"payload-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.1.payload}}","expected":{"kind":"tool_result","tool":"run_command","tool_id":"agy-tc-1","subject":"echo agy-ok","args":{"command":"echo agy-ok","working_dir":"/repo","options":{"orchestrator_token":"sfo_acp_owner"}},"is_error":false,"text":"{\"content\":[],\"exit_code\":0,\"isError\":true,\"output\":\"agy-ok\"}"}}},
 
     // Act: Read the saved launch and transcript from the Operator and Web APIs.
-    {"id":"http-sessions","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-life.response.cwd}}"]}}},
-    {"id":"check-http-sessions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-sessions.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"agy-model-1","thinking":"high","response":"agy: hello agy"}]}}}},
-    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
-    // Assert: The detail projects only current displayable inputs and preserves the command output.
-    {"id":"check-detail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response}}","mode":"partial","expected":{"status":200,"body":{"session":{"model":"agy-model-1","thinking":"high","response":"agy: hello agy"},"history":[{},{},{},{"entry":{"kind":"tool","tool_name":"run_command","subject":"echo agy-ok","tool_args":[{"key":"command","value":"echo agy-ok"},{"key":"options","value":"{}"},{"key":"working_dir","value":"/repo"}],"result":{"$matches":"agy-ok"}}},{"entry":{"kind":"answer","text":"agy: hello agy"}}]}}}},
+    {"id":"http-sessions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-life.response.cwd}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"agy-model-1","thinking":"high","response":"agy: hello agy"}]}}},
+    {"id":"detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
+      // Assert: The detail projects only current displayable inputs and preserves the command output.
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"model":"agy-model-1","thinking":"high","response":"agy: hello agy"},"history":[{},{},{},{"entry":{"kind":"tool","tool_name":"run_command","subject":"echo agy-ok","tool_args":[{"key":"command","value":"echo agy-ok"},{"key":"options","value":"{}"},{"key":"working_dir","value":"/repo"}],"result":{"$matches":"agy-ok"}}},{"entry":{"kind":"answer","text":"agy: hello agy"}}]}}},
 
     // Act: Run restricted role (tools -> managed subfleet-acp-restricted-*.md, no _meta double-delivery).
     {"id":"start-restrict","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"restricted","cwd":"{{steps.wd-restrict.response.cwd}}","description":"restrict","prompt":"check tools"}}},
-    {"id":"wait-restrict","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-restrict.response.structured.session_id}}"],"timeout_seconds":5}}},
-    {"id":"check-wait-restrict","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-restrict.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"agy: check tools"}]}}}},
+    {"id":"wait-restrict","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-restrict.response.structured.session_id}}"],"timeout_seconds":5}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"agy: check tools"}]}}},
 
     // Act: Pass native /compact unchanged to native_agent (use_agent: reviewer) and override_env role (AGY_CLI_DISABLE_AUTO_UPDATE=false).
     {"id":"start-native","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"native_agent","cwd":"{{steps.wd-native.response.cwd}}","description":"native","prompt":"/compact"}}},
-    {"id":"wait-native","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-native.response.structured.session_id}}"],"timeout_seconds":5}}},
-    {"id":"check-wait-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-native.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"agy: /compact"}]}}}},
+    {"id":"wait-native","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-native.response.structured.session_id}}"],"timeout_seconds":5}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"agy: /compact"}]}}},
 
     {"id":"start-override","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"override_env","cwd":"{{steps.wd-override.response.cwd}}","description":"override","prompt":"env check"}}},
-    {"id":"wait-override","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-override.response.structured.session_id}}"],"timeout_seconds":5}}},
-    {"id":"check-wait-override","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-override.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-4","outcome":"completed","response":"agy: env check"}]}}}},
+    {"id":"wait-override","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-override.response.structured.session_id}}"],"timeout_seconds":5}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-4","outcome":"completed","response":"agy: env check"}]}}},
 
     // Act: Test concurrent steering via usage_update step boundary.
     {"id":"start-steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-steer.response.cwd}}","description":"steer","prompt":"first"}}},
     {"id":"await-steer-prompt","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-steer.response.cwd}}","await_method":"session/prompt"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"send-steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-steer.response.structured.session_id}}","message":"steer now"}}},
-    {"id":"wait-steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-steer.response.structured.session_id}}"],"timeout_seconds":5}}},
-    {"id":"check-wait-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-steer.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-5","outcome":"completed","response":"steered: steer now"}]}}}},
+    {"id":"wait-steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-steer.response.structured.session_id}}"],"timeout_seconds":5}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-5","outcome":"completed","response":"steered: steer now"}]}}},
 
     // Act: Test Interrupt stop on an active Antigravity ACP turn.
     {"id":"start-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-cancel.response.cwd}}","description":"cancel","prompt":"hold"}}},
     {"id":"await-cancel-prompt","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-cancel.response.cwd}}","await_method":"session/prompt"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    {"id":"stop-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-cancel.response.structured.session_id}}"}}},
-    {"id":"check-stop-cancel","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-cancel.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    {"id":"stop-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-cancel.response.structured.session_id}}"}},"expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
 
     // Act: Restart daemon and cold-resume sf-1; verify session/resume omits _meta and re-applies model, thinking, and mode.
     {"id":"stop-daemon-1","kind":"action","handler":"Stop","request":{}},
     {"id":"restart-daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"resume-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"after resume"}}},
-    {"id":"wait-resume-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":5}}},
-    {"id":"check-wait-resume-life","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-resume-life.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: after resume"}]}}}},
+    {"id":"wait-resume-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":5}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: after resume"}]}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
 
     // Assert peer protocol traces for instructed (meta on new, no meta on resume, options re-applied, default auto-update=true), restricted (managed --agent, no meta), native (--agent reviewer), and override (auto-update=false).
-    {"id":"obs-life","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-life.response.cwd}}","await_release":true}},
-    {"id":"check-obs-life","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-life.response}}","mode":"partial","expected":{"gone":true,"env":["true","true"],"requests":["initialize","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt","initialize","session/resume","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt"],"meta":["headless_caps_ok","agy_meta_append","no_std_system_prompt","model=agy-model-1","thinking_level=high","mode=accept-edits","headless_caps_ok","no_meta_on_resume","model=agy-model-1","thinking_level=high","mode=accept-edits"]}}},
+    {"id":"obs-life","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-life.response.cwd}}","await_release":true},
+      "expect_mode":"partial","expect":{"gone":true,"env":["true","true"],"requests":["initialize","session/new","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt","initialize","session/resume","session/set_config_option","session/set_config_option","session/set_config_option","session/prompt"],"meta":["headless_caps_ok","agy_meta_append","no_std_system_prompt","model=agy-model-1","thinking_level=high","mode=accept-edits","headless_caps_ok","no_meta_on_resume","model=agy-model-1","thinking_level=high","mode=accept-edits"]}},
 
-    {"id":"obs-restrict","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-restrict.response.cwd}}","await_release":true}},
-    {"id":"check-obs-restrict","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-restrict.response}}","mode":"partial","expected":{"gone":true,"meta":["headless_caps_ok","no_agy_meta_append","no_std_system_prompt"],"args":[{"$matches":"--agent subfleet-acp-restricted-"}]}}},
+    {"id":"obs-restrict","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-restrict.response.cwd}}","await_release":true},"expect_mode":"partial","expect":{"gone":true,"meta":["headless_caps_ok","no_agy_meta_append","no_std_system_prompt"],"args":[{"$matches":"--agent subfleet-acp-restricted-"}]}},
 
-    {"id":"obs-native","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-native.response.cwd}}","await_release":true}},
-    {"id":"check-obs-native","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-native.response}}","mode":"partial","expected":{"gone":true,"args":[{"$matches":"--agent reviewer"}]}}},
+    {"id":"obs-native","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-native.response.cwd}}","await_release":true},"expect_mode":"partial","expect":{"gone":true,"args":[{"$matches":"--agent reviewer"}]}},
 
-    {"id":"obs-override","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-override.response.cwd}}","await_release":true}},
-    {"id":"check-obs-override","kind":"verify","handler":"Verify","request":{"actual":"{{steps.obs-override.response}}","mode":"partial","expected":{"gone":true,"env":["false"]}}}
+    {"id":"obs-override","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-override.response.cwd}}","await_release":true},"expect_mode":"partial","expect":{"gone":true,"env":["false"]}}
   ],
   "assert": {"code":"OK","response_from_step":"wait-resume-life","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: after resume"}]}}}
 }
