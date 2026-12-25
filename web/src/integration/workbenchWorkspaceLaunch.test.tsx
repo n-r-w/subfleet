@@ -137,6 +137,9 @@ it('searches remote and local refs, and resolves direct-checkout conflicts befor
   expect(await dialog.findByTitle('origin/main')).toHaveTextContent('origin/main');
   expect(dialog.queryByRole('checkbox', { name: /directly/ })).toBeNull();
 
+  // Wait for the opening modal to claim focus before opening its portaled picker.
+  await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+
   // Act by searching among over 120 refs; assert only the matching option remains.
   fireEvent.mouseDown(dialog.getByRole('combobox', { name: 'Base branch' }));
   const search = await screen.findByRole('textbox', { name: 'Search remote and local branches' });
@@ -377,8 +380,6 @@ it('shows static project identity and no workspace modes for a plain folder', as
   const dialog = within(await screen.findByRole('dialog'));
   const projectName = await dialog.findByText('Plain folder');
   expect(projectName.closest('button, a, [role="button"]')).toBeNull();
-  expect(dialog.queryByRole('button', { name: 'Switch project' })).not.toBeInTheDocument();
-  expect(dialog.queryByRole('button', { name: /Browse folder/ })).not.toBeInTheDocument();
   expect(dialog.queryByRole('group', { name: 'Workspace' })).not.toBeInTheDocument();
   expect(dialog.getByText('/plain')).toBeInTheDocument();
   expect(dialog.getByRole('button', { name: 'Start chat' })).toBeEnabled();

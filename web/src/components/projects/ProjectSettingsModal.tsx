@@ -3,8 +3,8 @@ import { ProjectDialog } from './ProjectDialog';
 import { ProjectSetupScript } from './ProjectSetupScript';
 import { ProjectWorktreesPanel } from './ProjectWorktreesPanel';
 
-/** Tabs that callers can open directly. */
-export type ProjectSettingsTab = 'worktrees' | 'setup';
+/** Top-level views in project settings. */
+type ProjectSettingsTab = 'worktrees' | 'setup';
 
 /** Fixed tab order and visible labels. */
 const TABS = [
@@ -17,7 +17,6 @@ export default function ProjectSettingsModal({
   projectKey,
   name,
   homePath,
-  initialTab = 'worktrees',
   onClose,
   onWorkspaceChanged,
 }: {
@@ -27,14 +26,12 @@ export default function ProjectSettingsModal({
   name?: string;
   /** Home directory for path abbreviation. */
   homePath?: string;
-  /** Tab selected when settings open. */
-  initialTab?: ProjectSettingsTab;
   /** Refreshes other workspace consumers after a mutation. */
   onWorkspaceChanged?: () => void;
   /** Dismisses settings. */
   onClose: () => void;
 }) {
-  const [view, setView] = useState<ProjectSettingsTab | 'import'>(initialTab);
+  const [view, setView] = useState<ProjectSettingsTab | 'import'>('worktrees');
   const tab = view === 'import' ? 'worktrees' : view;
   return (
     <ProjectDialog

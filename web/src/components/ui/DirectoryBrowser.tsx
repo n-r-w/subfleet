@@ -135,30 +135,6 @@ export function HiddenFoldersToggle({
   );
 }
 
-/** Puts the distinguishing folder name before its optionally abbreviated parent. */
-export function RecentFolderLabel({
-  path,
-  homePath,
-}: {
-  /** Full host directory path. */
-  path: string;
-  /** Home directory to abbreviate in the parent. */
-  homePath?: string;
-}) {
-  const clean = path.replace(/\/+$/, '') || '/';
-  const start = clean.lastIndexOf('/') + 1;
-  const name = clean.slice(start) || clean;
-  const parent = start > 0 && clean !== '/' ? clean.slice(0, Math.max(1, start - 1)) : '';
-  return (
-    <span className="sf-recent-folder">
-      <strong className="sf-project-ellipsis">{name}</strong>{' '}
-      {parent && (
-        <small className="sf-project-ellipsis">{abbreviateHomePath(parent, homePath)}</small>
-      )}
-    </span>
-  );
-}
-
 /** Filters child folders and explains when more matches exist than are displayed. */
 export function FolderFilter({
   browser,

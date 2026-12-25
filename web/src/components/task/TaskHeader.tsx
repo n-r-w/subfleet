@@ -298,6 +298,7 @@ export function TaskHeader({
                 </button>
               </Popover>
             )}
+            {root && linked && <span aria-hidden="true">·</span>}
             <div className="sf-task-location">
               {linked && (
                 <span className="sf-priority-primary" title={`${branchLabel} · ${linked.path}`}>

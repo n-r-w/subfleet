@@ -2,7 +2,6 @@ import { lazy, type ReactNode, Suspense } from 'react';
 import type { Project } from '../../api/types';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { ProjectDialog } from './ProjectDialog';
-import type { ProjectSettingsTab } from './ProjectSettingsModal';
 
 /** Titles shared by the loading and error surfaces. */
 const addTitle = 'Add project';
@@ -12,9 +11,8 @@ const settingsTitle = 'Project settings';
 const AddProjectModal = lazy(() => import('./AddProjectModal'));
 const ProjectSettingsModal = lazy(() => import('./ProjectSettingsModal'));
 
-/** One project dialog at a time; the settings tab can be supplied by its opening surface. */
-export type OpenProjectDialog =
-  { kind: 'add' } | { kind: 'settings'; projectKey: string; initialTab?: ProjectSettingsTab };
+/** Identifies the open project dialog and the project being edited, if any. */
+export type OpenProjectDialog = { kind: 'add' } | { kind: 'settings'; projectKey: string };
 
 /** Keeps the normal close affordance during loading and chunk failure. */
 function ProjectDialogBoundary({
@@ -79,7 +77,6 @@ export function ProjectDialogs({
     >
       <ProjectSettingsModal
         projectKey={dialog.projectKey}
-        initialTab={dialog.initialTab}
         name={projectName}
         homePath={homePath}
         onClose={onClose}

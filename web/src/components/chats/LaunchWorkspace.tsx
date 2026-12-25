@@ -364,6 +364,16 @@ export function LaunchWorkspace({
               )}
               {(workspace.allowDirect || project?.has_setup_script) && (
                 <div className="sf-launch-checks">
+                  {project?.has_setup_script && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={workspace.runSetup}
+                        onChange={(event) => workspace.setRunSetup(event.target.checked)}
+                      />{' '}
+                      {runSetupLabel}
+                    </label>
+                  )}
                   {workspace.allowDirect && (
                     <label>
                       <input
@@ -375,16 +385,6 @@ export function LaunchWorkspace({
                         }}
                       />{' '}
                       {directLabel(short)}
-                    </label>
-                  )}
-                  {project?.has_setup_script && (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={workspace.runSetup}
-                        onChange={(event) => workspace.setRunSetup(event.target.checked)}
-                      />{' '}
-                      {runSetupLabel}
                     </label>
                   )}
                 </div>

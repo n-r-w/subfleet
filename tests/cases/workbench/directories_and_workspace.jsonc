@@ -91,9 +91,9 @@
     // Assert recent activity moves the persisted repository workspace back to the top.
     {"id":"check-recent-repo","kind":"verify","handler":"Verify","request":{"actual":"{{steps.recent-repo.response}}","mode":"partial","expected":{"status":200,"body":{"directories":["{{steps.repo.response.cwd}}","{{steps.plain.response.cwd}}"]}}}},
     // Act on the project-grouped task list with root filtering and pagination.
-    {"id":"tasks-first","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"grouping":["project"],"project":["{{steps.repo-task.response.body.task.project.key}}"],"limit":["1"]}}},
-    {"id":"tasks-second","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"grouping":["project"],"project":["{{steps.repo-task.response.body.task.project.key}}"],"limit":["1"],"offset":["1"]}}},
-    {"id":"tasks-active","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"grouping":["project"],"project":["{{steps.repo-task.response.body.task.project.key}}"],"active_workflow":["true"]}}},
+    {"id":"tasks-first","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"project":["{{steps.repo-task.response.body.task.project.key}}"],"limit":["1"]}}},
+    {"id":"tasks-second","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"project":["{{steps.repo-task.response.body.task.project.key}}"],"limit":["1"],"offset":["1"]}}},
+    {"id":"tasks-active","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"project":["{{steps.repo-task.response.body.task.project.key}}"],"active_workflow":["true"]}}},
     {"id":"outcomes","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/outcomes"}},
     // Assert paging preserves the project group, workflow filtering removes the inactive root, and outcomes include a failure cursor.
     {"id":"check-tasks-first","kind":"verify","handler":"Verify","request":{"actual":"{{steps.tasks-first.response}}","mode":"partial","expected":{"status":200,"body":{"matching":2,"groups":[{"key":"{{steps.repo-task.response.body.task.project.key}}","count":2}],"has_more":true,"tasks":[{"group_key":"{{steps.repo-task.response.body.task.project.key}}","task":{"id":"orch-3","project":{"key":"{{steps.repo-task.response.body.task.project.key}}"}}}]}}}},

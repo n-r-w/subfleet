@@ -7,7 +7,6 @@ import { taskPath } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { detachedCheckoutLabel, stoppedLabel } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
-import type { ProjectSettingsTab } from '../projects/ProjectSettingsModal';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
@@ -120,7 +119,7 @@ export function Chats({
   /** Opens the explicit project-registration dialog. */
   onOpenAddProject?: () => void;
   /** Opens settings for the chosen Git project. */
-  onOpenProjectSettings?: (key: string, initialTab?: ProjectSettingsTab) => void;
+  onOpenProjectSettings?: (key: string) => void;
   error: Error | null;
 }) {
   const navigate = useNavigate();

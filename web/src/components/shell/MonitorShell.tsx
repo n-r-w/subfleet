@@ -430,8 +430,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             onSelect={dismiss}
             onNewChat={work.live ? work.setLaunchPreset : undefined}
             onOpenAddProject={() => setProjectDialog({ kind: 'add' })}
-            onOpenProjectSettings={(projectKey, initialTab) =>
-              setProjectDialog({ kind: 'settings', projectKey, initialTab })
+            onOpenProjectSettings={(projectKey) =>
+              setProjectDialog({ kind: 'settings', projectKey })
             }
             unseen={unseen}
             error={error}

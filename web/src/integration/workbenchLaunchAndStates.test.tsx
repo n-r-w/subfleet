@@ -5,17 +5,18 @@ import { browse, page, StubEventSource, task } from '../test/shell';
 import { activity, connect, managed, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed workbench', () => {
-  // An active external project can inspect and refresh refs without being registered.
-  it('uses the inspected path for an unregistered external project', async () => {
+  // An external project can use its checkout even when navigation points to separate Git metadata.
+  it.each(['/main', '/metadata'])('launches an ad hoc project from %s', async (presetPath) => {
     // Arrange a visible project that has no registry entry, but has key-based project detail.
     const project = {
       ...task.project,
       key: 'external',
       name: 'External repo',
-      path: '/external',
+      path: presetPath,
       is_git: true,
     };
-    const detail = { ...project, root_path: project.path, has_setup_script: false };
+    const root = '/main';
+    const detail = { ...project, root_path: root, has_setup_script: false };
     const gitRefs = {
       remote_branches: [{ name: 'origin/main', ref: 'refs/remotes/origin/main', remote: 'origin' }],
       local_branches: [],
@@ -33,9 +34,9 @@ describe('Managed workbench', () => {
           tasks: [{ group_key: project.key, task: { ...task, project } }],
         });
       if (path === 'projects') return Response.json([]);
-      if (path === 'projects/external') return Response.json(detail);
-      if (path === 'projects/inspect' || path.startsWith('git/') || path.startsWith('projects/'))
+      if (path.startsWith('git/') || path.startsWith('projects/'))
         workspaceRequests.push([path, body]);
+      if (path === 'projects/external') return Response.json(detail);
       if (path === 'worktrees') {
         workspaceRequests.push([path, body]);
         return Response.json(
@@ -43,7 +44,10 @@ describe('Managed workbench', () => {
           { status: 202 },
         );
       }
-      if (path === 'projects/inspect') return Response.json({ ...detail, registered: false });
+      if (path === 'projects/inspect')
+        return body.path === root
+          ? Response.json({ ...detail, registered: false })
+          : Response.json({ error: 'Not a working tree' }, { status: 400 });
       if (path === 'git/refs' || path === 'git/fetch' || path === 'projects/external/git-refs')
         return Response.json(gitRefs);
       if (path.startsWith('projects/external/worktrees')) return Response.json({ worktrees: [] });
@@ -62,25 +66,36 @@ describe('Managed workbench', () => {
     fireEvent.click(await dialog.findByRole('button', { name: 'Refresh remote branches' }));
 
     // Assert ref operations use the inspected path, not a registry key.
-    expect(workspaceRequests).toContainEqual(['projects/inspect', { path: '/external' }]);
-    expect(workspaceRequests).toContainEqual(['git/refs', { path: '/external' }]);
+    expect(
+      workspaceRequests.filter(
+        ([path]) => path === 'projects/inspect' || path === 'projects/external',
+      ),
+    ).toEqual(
+      presetPath === root
+        ? [['projects/inspect', { path: root }]]
+        : [
+            ['projects/inspect', { path: presetPath }],
+            ['projects/external', {}],
+            ['projects/inspect', { path: root }],
+          ],
+    );
+    expect(workspaceRequests).toContainEqual(['git/refs', { path: root }]);
     await waitFor(() =>
-      expect(workspaceRequests).toContainEqual([
-        'git/fetch',
-        { path: '/external', remote: 'origin' },
-      ]),
+      expect(workspaceRequests).toContainEqual(['git/fetch', { path: root, remote: 'origin' }]),
     );
     expect(workspaceRequests.some(([path]) => path.startsWith('projects/external/'))).toBe(false);
 
     // Act by starting a chat from the refreshed ref.
-    fireEvent.click(dialog.getByRole('button', { name: 'Start chat' }));
+    const start = dialog.getByRole('button', { name: 'Start chat' });
+    expect(start).toBeEnabled();
+    fireEvent.click(start);
 
     // Assert provisioning also targets the path, without requiring a registered project key.
     await waitFor(() =>
       expect(workspaceRequests).toContainEqual([
         'worktrees',
         expect.objectContaining({
-          project_path: '/external',
+          project_path: root,
           base_ref: 'refs/remotes/origin/main',
         }),
       ]),

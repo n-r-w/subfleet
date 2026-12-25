@@ -41,7 +41,7 @@
     {"id":"add-b","kind":"action","handler":"ReadHistory","request":{"name":"tab-b","event":"workspace_changed","count":1}},
     {"id":"check-add-a","kind":"verify","handler":"Verify","request":{"actual":"{{steps.add-a.response}}","mode":"partial","expected":{"frames":[{"event":"workspace_changed","data":{"rev":1}}]}}},
     {"id":"check-add-b","kind":"verify","handler":"Verify","request":{"actual":"{{steps.add-b.response}}","mode":"partial","expected":{"frames":[{"event":"workspace_changed","data":{"rev":1}}]}}},
-    {"id":"empty-sidebar","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"grouping":["project"]}}},
+    {"id":"empty-sidebar","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks"}},
     {"id":"check-empty-sidebar","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-sidebar.response}}","mode":"partial","expected":{"status":200,"body":{"tasks":[],"groups":[{"key":"{{steps.add.response.body.key}}","count":0}],"projects":[{"is_git":true,"registered":true}]}}}},
     {"id":"duplicate","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects","body":{"path":"{{steps.repo.response.cwd}}"},"headers":{"Content-Type":"application/json"}}},
     {"id":"check-duplicate","kind":"verify","handler":"Verify","request":{"actual":"{{steps.duplicate.response}}","mode":"partial","expected":{"status":409,"body":{"code":"project_already_exists","existing_project":{"key":"{{steps.add.response.body.key}}"}}}}},

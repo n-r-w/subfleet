@@ -123,9 +123,16 @@ function LaunchDialog({
   const lookup = useQuery({
     queryKey: ['launchProject', projectKey, cwd],
     queryFn: async ({ signal }) => {
-      // Project detail can resolve active unregistered projects but does not report registration.
       const path = cwd ?? (await getProject(projectKey ?? '', signal)).root_path;
-      return inspectProjectPath(path, signal);
+      try {
+        return await inspectProjectPath(path, signal);
+      } catch (error) {
+        if (!cwd || !projectKey || signal.aborted) throw error;
+        // Navigation may point to Git metadata; detail resolves the checkout, not registration.
+        const { root_path: root } = await getProject(projectKey, signal);
+        if (root === path) throw error;
+        return inspectProjectPath(root, signal);
+      }
     },
     enabled: !registeredProject && (!!cwd || !!projectKey) && (!projectKey || !projects.isPending),
     retry: false,
