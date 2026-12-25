@@ -27,6 +27,7 @@
   --sf-prompt-bg: #171f29;
   --sf-answer-accent: color-mix(in srgb, var(--sf-hl-addition) 55%, var(--sf-border));
   --sf-scroll: rgba(139, 148, 158, 0.35);
+  --sf-scroll-hover: color-mix(in srgb, var(--sf-scroll), var(--sf-text-muted) 30%);
   --sf-err-border: #f5222d;
   --sf-hl-keyword: #ff7b72;
   --sf-hl-string: #a5d6ff;
@@ -69,6 +70,39 @@
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+/* Chromium and WebKit use the rounded thumb; the standards fallback keeps tracks transparent. */
+@supports selector(::-webkit-scrollbar) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-track {
+    margin: 3px;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--sf-scroll);
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--sf-scroll-hover);
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--sf-scroll) transparent;
+  }
+  *:hover {
+    scrollbar-color: var(--sf-scroll-hover) transparent;
+  }
 }
 
 html,
@@ -925,23 +959,10 @@ details[open] > summary > .sf-chevron,
   font-family: inherit;
   line-height: 1.5;
   max-height: min(22vh, 140px);
-  scrollbar-width: thin;
-  scrollbar-color: var(--sf-scroll) transparent;
 }
 .sf-queue-edit .sf-draft .cm-editor .cm-scroller {
   max-height: 120px;
   overflow-y: auto;
-}
-.sf-draft .cm-editor .cm-scroller::-webkit-scrollbar {
-  width: 6px;
-}
-.sf-draft .cm-editor .cm-scroller::-webkit-scrollbar-track {
-  background: transparent;
-  margin: 4px 0;
-}
-.sf-draft .cm-editor .cm-scroller::-webkit-scrollbar-thumb {
-  background: var(--sf-scroll);
-  border-radius: 999px;
 }
 .sf-draft .cm-content {
   min-height: 40px;
@@ -1231,9 +1252,6 @@ details[open] > summary > .sf-chevron,
   display: flex;
   gap: 4px;
 }
-.sf-timeline {
-  scrollbar-color: var(--sf-scroll) transparent;
-}
 .sf-history {
   position: relative;
   flex: 1;
@@ -1257,6 +1275,7 @@ details[open] > summary > .sf-chevron,
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  padding-inline-end: 3px;
 }
 
 .sf-session-list {

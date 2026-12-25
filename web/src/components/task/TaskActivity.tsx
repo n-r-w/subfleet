@@ -123,7 +123,6 @@ export function Timeline({
   onSelect,
   work,
   lifecycle,
-  onOpenWorktrees,
   positions,
   expandedMembers,
   current,
@@ -138,8 +137,6 @@ export function Timeline({
 }: ActivityProps & {
   work: Workbench;
   lifecycle: TaskLifecycle;
-  /** Opens the project's Worktrees tab. */
-  onOpenWorktrees?: (key: string) => void;
   positions: HistoryPositions;
   /** Persisted step-group membership for this task stream. */
   expandedMembers?: Set<string>;
@@ -195,7 +192,6 @@ export function Timeline({
         current={writable}
         confirmed={mounted}
         lifecycle={lifecycle}
-        onOpenWorktrees={onOpenWorktrees}
         recovery={recovery}
         stop={mounted ? stop.button : undefined}
       />

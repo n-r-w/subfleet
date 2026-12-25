@@ -30,15 +30,14 @@ export function LaunchForm({
   busy,
   onAdmitted,
   close,
-  browsing,
   children,
 }: {
   work: Workbench;
-  /** Selected or inspected project. */
+  /** Project targeted by the launch preset. */
   project?: Project;
   /** The project can be addressed by its key instead of by a host path. */
   registered: boolean;
-  /** Initial choices for this project. */
+  /** Initial choices for the targeted checkout. */
   preset: LaunchPreset;
   /** Home directory used for display paths. */
   homePath?: string;
@@ -58,10 +57,13 @@ export function LaunchForm({
   onAdmitted: (id: string) => void;
   /** Dismisses New chat. */
   close: () => void;
-  /** Shows the fixed-size inline browser. */
-  browsing: boolean;
-  /** Upper and footer controls owned by the modal. */
-  children: [React.ReactNode, React.ReactNode, React.ReactNode];
+  /** Orchestrator controls, launch feedback, and footer controls supplied by the modal. */
+  children: [
+    orchestrator: React.ReactNode,
+    feedback: React.ReactNode,
+    workflow: React.ReactNode,
+    refresh: React.ReactNode,
+  ];
 }) {
   const workspace = useLaunchWorkspace(project, registered, preset, provision.rejection);
   const request = useRef<AbortController | null>(null);
@@ -83,7 +85,6 @@ export function LaunchForm({
     !work.enabled ||
     !!work.pending('create') ||
     busy ||
-    browsing ||
     !canLaunch ||
     !project ||
     !(cwd || canProvision);
@@ -159,41 +160,30 @@ export function LaunchForm({
     });
   }
 
-  const [upper, workflowControl, refreshControl] = children;
+  const [orchestrator, feedback, workflowControl, refreshControl] = children;
   return (
     <>
       <div className="sf-launch-body">
-        {browsing ? (
-          upper
-        ) : (
-          <div className="sf-launch-form">
-            {upper}
-            <LaunchWorkspace
-              workspace={workspace}
-              project={project}
-              homePath={homePath}
-              provision={provision}
-              disabled={busy || !!work.pending('create')}
-            />
-          </div>
-        )}
+        {orchestrator}
+        <LaunchWorkspace
+          workspace={workspace}
+          project={project}
+          homePath={homePath}
+          provision={provision}
+          disabled={busy || !!work.pending('create')}
+        />
+        {feedback}
       </div>
       <div className="sf-project-footer sf-launch-actions">
-        {!browsing && (
-          <>
-            {workflowControl}
-            {refreshControl}
-          </>
-        )}
+        {workflowControl}
+        {refreshControl}
         <span className="sf-launch-spacer" />
         <Button size="small" onClick={close} disabled={busy}>
           {cancelLabel}
         </Button>
-        {!browsing && (
-          <Button size="small" type="primary" disabled={blocked} onClick={start}>
-            {ready ? retryLabel : startLabel}
-          </Button>
-        )}
+        <Button size="small" type="primary" disabled={blocked} onClick={start}>
+          {ready ? retryLabel : startLabel}
+        </Button>
       </div>
     </>
   );

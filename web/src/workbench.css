@@ -322,10 +322,13 @@
   gap: 8px;
   white-space: nowrap;
 }
-.sf-task-facts {
+.sf-task-location {
+  display: flex;
+  flex: 1 1 0;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.sf-task-location .sf-task-facts {
+  white-space: pre;
 }
 .sf-root-workflow {
   display: inline-flex;
@@ -953,20 +956,7 @@ body .ant-message .ant-message-notice-title {
   flex-direction: column;
   gap: 1px;
   outline: none;
-  padding-right: 2px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--sf-scroll) transparent;
-}
-.sf-select-list::-webkit-scrollbar {
-  width: 6px;
-}
-.sf-select-list::-webkit-scrollbar-track {
-  background: transparent;
-  margin: 2px 0;
-}
-.sf-select-list::-webkit-scrollbar-thumb {
-  background: var(--sf-scroll);
-  border-radius: 999px;
+  padding-inline-end: 2px;
 }
 .sf-select-option {
   border: none;
@@ -1096,131 +1086,111 @@ body .ant-message .ant-message-notice-title {
   top: clamp(14px, 8vh, 60px);
   max-width: calc(100vw - 24px);
 }
-/* New chat keeps its header, workspace viewport, and footer on stable axes. */
+/* Preserve the top anchor while letting short workspaces fit their contents. */
 .sf-launch-dialog.ant-modal {
   --sf-project-control: 30px;
-  --sf-launch-body: clamp(230px, calc(100dvh - clamp(14px, 8vh, 60px) - 125px), 435px);
+}
+.sf-launch-dialog.ant-modal .ant-modal-container {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - clamp(14px, 8vh, 60px) - 24px);
+}
+.sf-launch-dialog .ant-modal-header,
+.sf-launch-actions {
+  flex: none;
+}
+.sf-launch-dialog .ant-modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 .sf-launch-heading,
-.sf-launch-project-pill,
-.sf-checkout-label,
-.sf-checkout-chip {
+.sf-checkout-label {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
-.sf-launch-heading > strong,
-.sf-launch-project-pill > :not(span),
-.sf-checkout-label > small,
-.sf-checkout-chip > small {
+.sf-launch-heading > :not(.sf-project-ellipsis),
+.sf-checkout-label > small {
   flex: none;
 }
-.sf-launch-project-pill,
-.sf-checkout-chip {
-  background: var(--sf-surface);
+:where(.sf-launch-heading) > .sf-project-ellipsis {
   color: var(--sf-text-secondary);
-  border: 0;
-  cursor: pointer;
-  border-radius: 6px;
-  padding-inline: 8px;
-  height: var(--sf-project-control, 26px);
 }
-.sf-checkout-chip-branch,
 .sf-checkout-label > :is(strong, code) {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.sf-checkout-chip-branch,
 .sf-checkout-label > strong {
   flex: 0 1 auto;
 }
-.sf-checkout-label > code,
-.sf-task-meta .sf-task-facts {
+.sf-checkout-label > code {
   flex: 1 1 0;
 }
-.sf-checkout-chip:disabled del {
-  color: var(--sf-text-muted);
-}
-/* Checkout navigation must be distinguishable from static header metadata. */
-.sf-checkout-chip:not(:disabled) {
-  color: var(--sf-link);
-  background: var(--sf-surface-active);
-}
-.sf-checkout-chip:not(:disabled):is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--sf-link) 14%, var(--sf-surface));
-  text-decoration: underline;
-}
-.sf-launch-project-pill:hover:not(:disabled),
 .sf-launch-orchestrators button[aria-pressed="true"],
 .sf-launch-modes button[aria-pressed="true"] {
   color: var(--sf-text);
   background: var(--sf-surface-active);
 }
-.sf-launch-project-menu {
-  width: min(250px, 70vw);
-  max-height: 220px;
-  overflow: auto;
-}
-.sf-launch-project-menu :where(.sf-project-pick) {
-  width: 100%;
-  min-height: 28px;
-}
-.sf-launch-body {
-  height: var(--sf-launch-body);
-  min-width: 0;
-}
-.sf-launch-form,
-.sf-launch-browser,
+.sf-launch-body,
 .sf-launch-existing {
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
   display: grid;
   gap: 8px;
+  min-width: 0;
+  min-height: 0;
 }
-.sf-launch-form {
-  grid-template-rows: 49px var(--sf-project-control) minmax(0, 1fr) 63px;
+.sf-launch-body {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 2px;
 }
-:where(.sf-launch-form) > .sf-launch-field {
-  grid-row: 1;
+.sf-launch-body > * {
+  flex: none;
 }
-.sf-launch-modes {
-  grid-row: 2;
+/* On short viewports only the workspace yields height, not its mode controls. */
+:where(.sf-launch-body) > .sf-launch-space {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px;
 }
-.sf-launch-space {
-  grid-row: 3;
+.sf-launch-summary {
+  padding: 6px 8px;
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+  background: var(--sf-surface);
 }
-.sf-launch-notes {
-  grid-row: 4;
+.sf-launch-summary > code {
+  color: var(--sf-text-muted);
 }
-.sf-launch-browser {
-  grid-template-rows: repeat(2, var(--sf-project-control)) minmax(0, 1fr) 55px;
-}
-.sf-launch-existing {
-  grid-template-rows: var(--sf-project-control) minmax(0, 1fr);
+.sf-existing-list {
+  max-height: 220px;
 }
 .sf-launch-space,
 .sf-launch-notes,
 .sf-launch-diagnostic {
   min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  scrollbar-gutter: stable;
   overflow-wrap: anywhere;
-}
-.sf-launch-space {
-  padding: 2px;
 }
 .sf-launch-space > :not(:last-child) {
   margin-block-end: 6px;
+}
+.sf-launch-space:empty,
+.sf-launch-notes:empty {
+  display: none;
+}
+.sf-launch-notes > small {
+  display: block;
 }
 .sf-launch-notes [role="alert"] {
   color: var(--sf-hl-keyword);
 }
 .sf-launch-diagnostic {
+  overflow: auto;
   max-height: 96px;
   margin: 0;
   white-space: pre-wrap;
@@ -1257,7 +1227,7 @@ body .ant-message .ant-message-notice-title {
   flex: 1;
   min-width: 0;
 }
-.sf-launch-form .sf-launch-orchestrators > .ant-btn > span {
+.sf-launch-body .sf-launch-orchestrators > .ant-btn > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1273,6 +1243,9 @@ body .ant-message .ant-message-notice-title {
   width: 100%;
   text-align: start;
   gap: 2px;
+}
+.sf-launch-worktree-counts {
+  margin-inline-start: auto;
 }
 .sf-launch-worktree > code {
   color: var(--sf-text-muted);
@@ -1400,6 +1373,7 @@ body .ant-message .ant-message-notice-title {
 .sf-project-list {
   overflow: auto;
   scrollbar-gutter: stable;
+  padding-inline-end: 3px;
   border: 1px solid var(--sf-border);
   border-radius: 6px;
 }

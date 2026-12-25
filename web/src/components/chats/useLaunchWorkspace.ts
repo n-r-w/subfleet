@@ -42,7 +42,7 @@ function matchesWorktree(tree: { branch?: string; path: string }, search: string
   return `${tree.branch ?? ''}\n${tree.path}`.toLowerCase().includes(search.trim().toLowerCase());
 }
 
-/** Keeps launcher inputs and live checkout choices together for the selected project. */
+/** Keeps launcher inputs and live checkout choices together for the preset's project. */
 export function useLaunchWorkspace(
   project: Project | undefined,
   registered: boolean,

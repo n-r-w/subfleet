@@ -139,10 +139,9 @@ it('searches remote and local refs, and resolves direct-checkout conflicts befor
 
   // Act by searching among over 120 refs; assert only the matching option remains.
   fireEvent.mouseDown(dialog.getByRole('combobox', { name: 'Base branch' }));
-  fireEvent.change(
-    await screen.findByRole('textbox', { name: 'Search remote and local branches' }),
-    { target: { value: 'feature/120' } },
-  );
+  const search = await screen.findByRole('textbox', { name: 'Search remote and local branches' });
+  await waitFor(() => expect(search).toHaveFocus());
+  fireEvent.change(search, { target: { value: 'feature/120' } });
   fireEvent.click(await screen.findByRole('option', { name: 'origin/feature/120' }));
   await chooseOption('Base branch', 'stale');
   fireEvent.click(dialog.getByRole('button', { name: 'Switch to origin/feature/120' }));
@@ -341,79 +340,48 @@ it('uses complete diagnostics and cached refs after a failed manual refresh', as
 });
 
 // A rename can supply the picker default without protecting that branch from direct checkout.
-it('omits remote controls for local-only projects and workspace controls for non-Git directories', async () => {
-  // Arrange Git projects with and without remotes and a plain directory.
-  fixture();
-  const dialog = await openLaunch(false);
-  // Act by switching from the default project to a local-only repo.
-  fireEvent.click(await dialog.findByRole('button', { name: 'Switch project' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Local repo' }));
-  fireEvent.click(dialog.getByRole('button', { name: 'New worktree' }));
+it('omits remote controls for local-only projects', async () => {
+  // Arrange a launchable local Git project.
+  fixture((path) =>
+    path.startsWith('tasks?') ? Response.json(emptyProjectPage(localOnly)) : undefined,
+  );
+  browse();
+  await connect();
+
+  // Act by opening the local project's launcher and entering New worktree.
+  fireEvent.click(await screen.findByRole('button', { name: 'New chat in Local repo' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  fireEvent.click(await dialog.findByRole('button', { name: 'New worktree' }));
+
   // Assert the picker fallback remains available for direct checkout.
   expect(await dialog.findByRole('checkbox', { name: 'Check out renamed directly' })).toBeEnabled();
   expect(dialog.queryByRole('button', { name: 'Refresh remote branches' })).toBeNull();
   fireEvent.mouseDown(dialog.getByRole('combobox', { name: 'Base branch' }));
   expect(await screen.findByText('Local')).toBeInTheDocument();
   expect(screen.queryByText('Remote')).toBeNull();
-  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Search remote and local branches' }), {
-    key: 'Escape',
-  });
-  // Act and assert a plain folder has no workspace options at all.
-  fireEvent.click(dialog.getByRole('button', { name: 'Switch project' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Plain folder' }));
-  expect(dialog.queryByRole('group', { name: 'Workspace' })).toBeNull();
-  expect(dialog.getByText('/plain')).toBeInTheDocument();
 });
 
-// Inspecting a bare repository leaves New chat open, with no writes or launch target.
-it('reports a bare repository inline in the folder browser', async () => {
-  // Arrange a browsable host directory and the typed inspection rejection.
-  fixture((path) => {
-    if (path === 'projects') return Response.json([]);
-    if (path.startsWith('directories')) {
-      const target = new URLSearchParams(path.split('?')[1]).get('path');
-      return Response.json(
-        target === '/bare.git'
-          ? { path: target, entries: [] }
-          : {
-              path: '/huge',
-              entries: Array.from({ length: 250 }, (_, i) => ({
-                name: `Folder ${i}`,
-                path: `/huge/${i}`,
-              })),
-            },
-      );
-    }
-    if (path === 'projects/inspect')
-      return Response.json(
-        {
-          code: 'bare_repository_unsupported',
-          error: 'Bare Git repositories cannot be used as projects.',
-        },
-        { status: 422 },
-      );
-  });
-  const dialog = await openLaunch(false);
-  // Act by selecting the directory in Browse folder.
-  fireEvent.click(dialog.getByRole('button', { name: 'Switch project' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Browse folder…' }));
-  expect(await dialog.findByRole('button', { name: 'Browse Folder 0' })).toBeInTheDocument();
-  expect(dialog.queryAllByRole('button', { name: /^Browse Folder / })).toHaveLength(200);
-  fireEvent.change(dialog.getByRole('textbox', { name: 'Filter folders' }), {
-    target: { value: '249' },
-  });
-  expect(dialog.getByRole('button', { name: 'Browse Folder 249' })).toBeInTheDocument();
-  const path = dialog.getByRole('textbox', { name: 'Directory path' });
-  fireEvent.change(path, { target: { value: '/bare.git' } });
-  fireEvent.keyDown(path, { key: 'Enter', code: 'Enter', keyCode: 13 });
-  const select = await dialog.findByRole('button', { name: 'Select current folder' });
-  await waitFor(() => expect(select).toBeEnabled());
-  fireEvent.click(select);
-  // Assert the complete error stays beside the folder selection.
-  expect(await dialog.findByRole('alert')).toHaveTextContent(
-    'Bare Git repositories cannot be used as projects.',
+// Plain folders launch directly without offering workspace selection or project switching.
+it('shows static project identity and no workspace modes for a plain folder', async () => {
+  // Arrange a launchable plain directory.
+  fixture((path) =>
+    path.startsWith('tasks?') ? Response.json(emptyProjectPage(plain)) : undefined,
   );
-  expect(dialog.queryByRole('button', { name: 'Start chat' })).toBeNull();
+  browse();
+  await connect();
+
+  // Act by opening the plain folder's launcher.
+  fireEvent.click(await screen.findByRole('button', { name: 'New chat in Plain folder' }));
+
+  // Assert the project name labels the dialog rather than offering an interactive project control.
+  const dialog = within(await screen.findByRole('dialog'));
+  const projectName = await dialog.findByText('Plain folder');
+  expect(projectName.closest('button, a, [role="button"]')).toBeNull();
+  expect(dialog.queryByRole('button', { name: 'Switch project' })).not.toBeInTheDocument();
+  expect(dialog.queryByRole('button', { name: /Browse folder/ })).not.toBeInTheDocument();
+  expect(dialog.queryByRole('group', { name: 'Workspace' })).not.toBeInTheDocument();
+  expect(dialog.getByText('/plain')).toBeInTheDocument();
+  expect(dialog.getByRole('button', { name: 'Start chat' })).toBeEnabled();
 });
 
 // Cancel requests target the provisioned operation rather than submitting a chat.

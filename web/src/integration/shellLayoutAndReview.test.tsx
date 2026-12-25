@@ -276,7 +276,6 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = String(input);
       if (url.endsWith('/launch-options'))
         return Response.json({ configurations: [], workflows: [], directories: [] });
-      if (url.includes('/directories')) return Response.json({ path: '/home', entries: [] });
       if (url.endsWith('/projects'))
         return Response.json([{ ...task.project, root_path: task.project.path }]);
       return Response.json(url.endsWith('/outcomes') ? { outcomes: [] } : page);
@@ -291,7 +290,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(chats);
     const launch = await screen.findByRole('button', { name: 'New chat in alpha-repo' });
     fireEvent.click(launch);
-    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape', keyCode: 27 });
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('alpha-repo')).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: 'Escape', keyCode: 27 });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(chats).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(launch);

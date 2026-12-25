@@ -143,7 +143,6 @@ export function TaskHeader({
   stop,
   lifecycle,
   recovery,
-  onOpenWorktrees,
 }: {
   homePath?: string;
   snapshot: TaskState;
@@ -153,8 +152,6 @@ export function TaskHeader({
   stop: ReactNode;
   lifecycle: TaskLifecycle;
   recovery: RefObject<HTMLButtonElement | null>;
-  /** Opens the project's Worktrees tab. */
-  onOpenWorktrees?: (key: string) => void;
 }) {
   const { task, chat } = snapshot;
   const [workflowOpen, setWorkflowOpen] = useState(false);
@@ -202,6 +199,7 @@ export function TaskHeader({
         value && value !== (untitled ? 'New chat' : name) && values.indexOf(value) === i,
     )
     .join(' · ');
+  const locationFacts = linked && facts ? ` · ${facts}` : facts;
   return (
     <ViewHeader
       className="sf-task-head"
@@ -300,25 +298,18 @@ export function TaskHeader({
                 </button>
               </Popover>
             )}
-            {linked && (
-              <button
-                type="button"
-                className="sf-checkout-chip"
-                title={`${branchLabel} · ${linked.path}`}
-                disabled={!onOpenWorktrees}
-                onClick={() => onOpenWorktrees?.(task.project.key)}
-              >
-                <span className="sf-checkout-chip-branch">
+            <div className="sf-task-location">
+              {linked && (
+                <span className="sf-priority-primary" title={`${branchLabel} · ${linked.path}`}>
                   {linked.removed ? <del>{branchLabel}</del> : branchLabel}
                 </span>
-                {linked.chat_count > 1 && <small> · {linked.chat_count} chats</small>}
-              </button>
-            )}
-            {facts && (
-              <span className="sf-task-facts" title={facts}>
-                {facts}
-              </span>
-            )}
+              )}
+              {facts && (
+                <span className="sf-priority-preview sf-task-facts" title={facts}>
+                  {locationFacts}
+                </span>
+              )}
+            </div>
             {!task.archived && task.active_count > 0 && (
               <ActiveSubagentCount count={task.active_count} />
             )}

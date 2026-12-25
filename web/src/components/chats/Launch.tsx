@@ -1,6 +1,5 @@
-import { DownOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Modal, Popover, Select } from 'antd';
+import { Button, Modal, Select } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
@@ -9,9 +8,7 @@ import {
   getProjects,
   inspectProjectPath,
   launchOptions,
-  WorkspaceApiError,
 } from '../../api/client';
-import type { Project, ProjectInspection } from '../../api/types';
 import { useStoredValue } from '../../state/usePreference';
 import { taskPath } from '../../state/useReview';
 import type { LaunchPreset, Workbench } from '../../state/useWorkbench';
@@ -19,20 +16,16 @@ import { OperationStatus } from '../composer/ManagedControls';
 import { EntityIcon } from '../ui/EntityIcon';
 import { SearchSelect } from '../ui/SearchSelect';
 import { ViewHeader } from '../ui/ViewHeader';
-import { LaunchBrowser } from './LaunchBrowser';
 import { LaunchForm } from './LaunchForm';
 import { useLaunchProvision } from './useLaunchProvision';
 
 // Common launch controls and recovery labels.
 const title = 'New chat';
-const switchProject = 'Switch project';
-const chooseProject = 'Choose project';
-const browseFolder = 'Browse folder…';
+const projectSeparator = ' · ';
 const orchestratorLabel = 'Orchestrator';
 const orchestratorSearch = 'Filter orchestrators';
 const workflowLabel = 'Workflow';
 const noWorkflow = 'Workflow: None';
-const retryLabel = 'Retry';
 const refreshChoices = 'Refresh choices';
 const noOrchestrators = 'Configure a managed orchestrator and reload config to start a chat.';
 const openCreated = 'Open new chat';
@@ -96,7 +89,7 @@ export function Launch({
   );
 }
 
-/** A single top-anchored modal containing both the launcher and its folder browser. */
+/** Opens a top-anchored launcher for the preset's project. */
 function LaunchDialog({
   work,
   homePath,
@@ -117,68 +110,28 @@ function LaunchDialog({
   /** Recovery link for an admitted task following a lost response. */
   recovered?: React.ReactNode;
 }) {
-  const [picked, setPicked] = useState<
-    { key: string } | { project: Project; registered: boolean }
-  >();
-  const [initialKey, setInitialKey] = useState<string>();
-  const [browsing, setBrowsing] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const provision = useLaunchProvision();
+  const { projectKey, cwd } = preset;
   const projects = useQuery({
     queryKey: ['projects'],
     queryFn: ({ signal }) => getProjects(signal),
+    enabled: !!projectKey,
     retry: false,
   });
-  const [projectKey, cwd] = [preset.projectKey, preset.cwd];
-  // Pin the first available default before the form renders; later lists supply metadata only.
-  const initialProject = projectKey
-    ? projects.data?.find(({ key }) => key === projectKey)
-    : !cwd
-      ? projects.data?.[0]
-      : undefined;
-  if (!initialKey && !picked && initialProject) setInitialKey(initialProject.key);
-  const selectedKey = picked
-    ? 'key' in picked
-      ? picked.key
-      : picked.project.key
-    : (projectKey ?? initialKey);
-  const registeredProject = projects.data?.find(({ key }) => key === selectedKey);
+  const registeredProject = projects.data?.find(({ key }) => key === projectKey);
   const lookup = useQuery({
     queryKey: ['launchProject', projectKey, cwd],
     queryFn: async ({ signal }) => {
-      if (projectKey) {
-        try {
-          return { project: await getProject(projectKey, signal), registered: true };
-        } catch (error) {
-          if (!cwd || !(error instanceof WorkspaceApiError) || error.status !== 404) throw error;
-        }
-      }
-      const project = await inspectProjectPath(cwd ?? '', signal);
-      return { project, registered: project.registered };
+      // Project detail can resolve active unregistered projects but does not report registration.
+      const path = cwd ?? (await getProject(projectKey ?? '', signal)).root_path;
+      return inspectProjectPath(path, signal);
     },
-    enabled:
-      !picked &&
-      !projects.isPending &&
-      !initialKey &&
-      !registeredProject &&
-      (!!projectKey || !!cwd),
+    enabled: !registeredProject && (!!cwd || !!projectKey) && (!projectKey || !projects.isPending),
     retry: false,
   });
-  const project =
-    registeredProject ??
-    (picked
-      ? 'project' in picked
-        ? picked.project
-        : undefined
-      : !initialKey
-        ? lookup.data?.project
-        : undefined);
-  const registered =
-    !!registeredProject ||
-    (picked && 'project' in picked
-      ? picked.registered
-      : !initialKey && !picked && !!lookup.data?.registered);
+  const project = registeredProject ?? lookup.data;
+  const registered = !!registeredProject || !!lookup.data?.registered;
   const options = useQuery({
     queryKey: ['launch-options'],
     queryFn: ({ signal }) => launchOptions(signal),
@@ -193,27 +146,12 @@ function LaunchDialog({
   const configuration = choice ?? (choices.includes(last) ? last : choices[0]);
   const field = work.errors.create instanceof ApiError ? work.errors.create.field : undefined;
   const busy = checking || provision.running;
-  const lockTarget =
-    busy || provision.operation?.status === 'succeeded' || !!work.pending('create');
   const navigate = useNavigate();
   const { refetch } = options;
   useEffect(() => {
     if (work.live && (field === 'revision' || field === 'configuration' || field === 'workflow'))
       void refetch();
   }, [work.live, field, refetch]);
-
-  function select(project: Project, registered: boolean) {
-    work.report('create');
-    provision.reset();
-    // An inspected directory may be registered without appearing in the project list yet.
-    setPicked(
-      registered && projects.data?.some(({ key }) => key === project.key)
-        ? { key: project.key }
-        : { project, registered },
-    );
-    setPickerOpen(false);
-    setBrowsing(false);
-  }
 
   function admit(id: string) {
     if (configuration) remember(configuration);
@@ -222,62 +160,6 @@ function LaunchDialog({
     dismiss();
     void navigate(taskPath(id));
   }
-
-  const selector = (
-    <Popover
-      trigger="click"
-      placement="bottomLeft"
-      open={pickerOpen}
-      onOpenChange={setPickerOpen}
-      content={
-        <div className="sf-launch-project-menu">
-          {projects.error && (
-            <small role="alert">
-              {projects.error.message}{' '}
-              <Button size="small" type="text" onClick={() => void projects.refetch()}>
-                {retryLabel}
-              </Button>
-            </small>
-          )}
-          {projects.data?.map((row) => (
-            <button
-              type="button"
-              className="sf-project-pick"
-              aria-pressed={project?.key === row.key}
-              key={row.key}
-              title={row.root_path}
-              onClick={() => select(row, true)}
-            >
-              <EntityIcon kind="project" /> <span className="sf-project-ellipsis">{row.name}</span>
-            </button>
-          ))}
-          <Button
-            type="text"
-            size="small"
-            onClick={() => {
-              setPickerOpen(false);
-              setBrowsing(true);
-            }}
-          >
-            {browseFolder}
-          </Button>
-        </div>
-      }
-    >
-      <button
-        type="button"
-        className="sf-launch-project-pill"
-        aria-label={switchProject}
-        aria-expanded={pickerOpen}
-        title={project?.root_path}
-        disabled={lockTarget || browsing}
-      >
-        <EntityIcon kind="project" />
-        <span className="sf-project-ellipsis">{project?.name ?? chooseProject}</span>
-        <DownOutlined />
-      </button>
-    </Popover>
-  );
 
   return (
     <Modal
@@ -294,7 +176,15 @@ function LaunchDialog({
           heading={
             <div className="sf-launch-heading">
               <strong>{title}</strong>
-              {selector}
+              {project && (
+                <>
+                  {projectSeparator}
+                  <EntityIcon kind="project" />
+                  <span className="sf-project-ellipsis" title={project.root_path}>
+                    {project.name}
+                  </span>
+                </>
+              )}
             </div>
           }
           onClose={busy ? undefined : close}
@@ -302,11 +192,10 @@ function LaunchDialog({
       }
     >
       <LaunchForm
-        key={`${selectedKey ?? project?.key ?? ''}:${picked ? 'picked' : 'initial'}`}
         work={work}
         project={project}
         registered={registered}
-        preset={picked ? {} : preset}
+        preset={preset}
         homePath={homePath}
         provision={provision}
         catalog={catalog}
@@ -316,70 +205,55 @@ function LaunchDialog({
         busy={busy}
         onAdmitted={admit}
         close={close}
-        browsing={browsing}
       >
-        {browsing ? (
-          <LaunchBrowser
-            initialPath={project?.root_path ?? preset.cwd}
-            homePath={homePath}
-            recent={catalog?.directories ?? []}
-            onBack={() => setBrowsing(false)}
-            onSelect={(value: ProjectInspection) => select(value, value.registered)}
-          />
-        ) : (
-          <>
-            <div className="sf-launch-field">
-              <strong>{orchestratorLabel}</strong>
-              {choices.length <= 4 ? (
-                <fieldset className="sf-launch-orchestrators" aria-label={orchestratorLabel}>
-                  {choices.map((name) => (
-                    <Button
-                      key={name}
-                      title={name}
-                      type="text"
-                      size="small"
-                      aria-pressed={name === configuration}
-                      disabled={busy}
-                      onClick={() => {
-                        work.report('create');
-                        setChoice(name);
-                      }}
-                    >
-                      {name}
-                    </Button>
-                  ))}
-                </fieldset>
-              ) : (
-                <SearchSelect
-                  aria-label={orchestratorLabel}
-                  searchPlaceholder={orchestratorSearch}
+        <div className="sf-launch-field">
+          <strong>{orchestratorLabel}</strong>
+          {choices.length <= 4 ? (
+            <fieldset className="sf-launch-orchestrators" aria-label={orchestratorLabel}>
+              {choices.map((name) => (
+                <Button
+                  key={name}
+                  title={name}
+                  type="text"
                   size="small"
-                  listHeight={220}
+                  aria-pressed={name === configuration}
                   disabled={busy}
-                  value={configuration}
-                  onChange={(name) => {
+                  onClick={() => {
                     work.report('create');
                     setChoice(name);
                   }}
-                  options={choices.map((name) => ({ value: name, label: name }))}
-                />
-              )}
-            </div>
-            <div className="sf-launch-notes" aria-live="polite">
-              {lookup.error && <small role="alert">{lookup.error.message}</small>}
-              {options.error && <small role="alert">{options.error.message}</small>}
-              {catalog && !choices.length && <small role="alert">{noOrchestrators}</small>}
-              {choice && !choices.includes(choice) && (
-                <small role="alert">{unavailable(choice)}</small>
-              )}
-              {workflow && catalog && !catalog.workflows.includes(workflow) && (
-                <small role="alert">{workflowUnavailable(workflow)}</small>
-              )}
-              <OperationStatus work={work} id="create" />
-              {recovered}
-            </div>
-          </>
-        )}
+                >
+                  {name}
+                </Button>
+              ))}
+            </fieldset>
+          ) : (
+            <SearchSelect
+              aria-label={orchestratorLabel}
+              searchPlaceholder={orchestratorSearch}
+              size="small"
+              listHeight={220}
+              disabled={busy}
+              value={configuration}
+              onChange={(name) => {
+                work.report('create');
+                setChoice(name);
+              }}
+              options={choices.map((name) => ({ value: name, label: name }))}
+            />
+          )}
+        </div>
+        <div className="sf-launch-notes" aria-live="polite">
+          {lookup.error && <small role="alert">{lookup.error.message}</small>}
+          {options.error && <small role="alert">{options.error.message}</small>}
+          {catalog && !choices.length && <small role="alert">{noOrchestrators}</small>}
+          {choice && !choices.includes(choice) && <small role="alert">{unavailable(choice)}</small>}
+          {workflow && catalog && !catalog.workflows.includes(workflow) && (
+            <small role="alert">{workflowUnavailable(workflow)}</small>
+          )}
+          <OperationStatus work={work} id="create" />
+          {recovered}
+        </div>
         {catalog && (!!catalog.workflows.length || workflow) && (
           <Select
             aria-label={workflowLabel}

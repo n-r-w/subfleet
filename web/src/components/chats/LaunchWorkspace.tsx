@@ -52,9 +52,8 @@ const noCheckouts = 'No ready registered worktrees.';
 const noMatches = 'No matching worktrees.';
 const noBranches = 'No branches available.';
 const pickAnotherBranch = 'Choose an available branch.';
-const chooseProjectHint = 'Choose a project or browse for a folder to start a chat.';
-const chatCount = (count: number) => `${count} ${count === 1 ? 'chat' : 'chats'}`;
-const runningCount = (count: number) => `${count} running`;
+const checkoutCounts = (chats: number, running: number) =>
+  `${chats} ${chats === 1 ? 'chat' : 'chats'}${running ? ` · ${running} running` : ''}`;
 
 // Activity labels mirror the operator-visible provisioning phases.
 const phases = {
@@ -96,7 +95,7 @@ function ExistingPicker({
         value={search}
         onChange={(event) => workspace.searchWorktrees(event.target.value)}
       />
-      <section className="sf-project-list" aria-label={existingLabel(0)}>
+      <section className="sf-project-list sf-existing-list" aria-label={existingLabel(0)}>
         {progress && <small role="status">{progress}</small>}
         {workspace.counts.error && <small role="alert">{workspace.counts.error.message}</small>}
         {workspace.counts.isSuccess && !matches.length && (
@@ -115,8 +114,9 @@ function ExistingPicker({
                   <span className="sf-checkout-label">
                     <strong title={branch}>{branch || detachedCheckoutLabel}</strong>
                     {ownership === 'external' && <small className="sf-pill">{externalLabel}</small>}
-                    <small>{chatCount(chat_count)}</small>
-                    <small>{runningCount(running_count)}</small>
+                    <small className="sf-launch-worktree-counts">
+                      {checkoutCounts(chat_count, running_count)}
+                    </small>
                   </span>
                   <CheckoutPath path={path} homePath={homePath} />
                 </button>
@@ -258,9 +258,8 @@ export function LaunchWorkspace({
         </fieldset>
       )}
       <div className="sf-launch-space">
-        {!project && <small>{chooseProjectHint}</small>}
         {project && mode === 'main' && (
-          <div className="sf-checkout-label">
+          <div className="sf-checkout-label sf-launch-summary">
             {workspace.mainBranch && (
               <strong title={workspace.mainBranch}>{workspace.mainBranch}</strong>
             )}

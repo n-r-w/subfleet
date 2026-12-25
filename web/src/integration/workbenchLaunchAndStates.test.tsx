@@ -5,61 +5,88 @@ import { browse, page, StubEventSource, task } from '../test/shell';
 import { activity, connect, managed, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed workbench', () => {
-  // Browsing chooses a project without registering it or starting a chat.
-  it('inspects a recent folder without writing when New chat is canceled', async () => {
-    // Arrange recent folders sharing a long parent path and an ordinary directory entry.
-    const parent = `/work/${'shared-parent/'.repeat(10).slice(0, -1)}`;
-    const recent = `${parent}/plain`;
-    const requests: string[] = [];
-    const project = { ...task.project, root_path: task.project.path, is_git: false };
-    peer((path) => {
-      requests.push(path);
-      if (path === 'projects') return Response.json([project]);
-      if (path === 'launch-options')
+  // An active external project can inspect and refresh refs without being registered.
+  it('uses the inspected path for an unregistered external project', async () => {
+    // Arrange a visible project that has no registry entry, but has key-based project detail.
+    const project = {
+      ...task.project,
+      key: 'external',
+      name: 'External repo',
+      path: '/external',
+      is_git: true,
+    };
+    const detail = { ...project, root_path: project.path, has_setup_script: false };
+    const gitRefs = {
+      remote_branches: [{ name: 'origin/main', ref: 'refs/remotes/origin/main', remote: 'origin' }],
+      local_branches: [],
+      has_remote: true,
+      main_checkout_branch: 'main',
+      occupancy: {},
+    };
+    const workspaceRequests: [string, unknown][] = [];
+    peer((path, body) => {
+      if (path.startsWith('tasks?'))
         return Response.json({
-          directories: [recent, `${parent}/other`],
-          configurations: ['Plan'],
-          workflows: [],
-          revision: 'r',
+          ...page,
+          projects: [{ ...project, registered: false }],
+          groups: [{ key: project.key, count: 1 }],
+          tasks: [{ group_key: project.key, task: { ...task, project } }],
         });
-      if (path === 'projects/inspect')
-        return Response.json({
-          key: 'plain',
-          name: 'plain',
-          root_path: recent,
-          is_git: false,
-          registered: false,
-          has_setup_script: false,
-        });
-      if (path.startsWith('directories'))
-        return Response.json({
-          path: '/work',
-          entries: [{ path: '/work/nested', name: 'nested' }],
-        });
+      if (path === 'projects') return Response.json([]);
+      if (path === 'projects/external') return Response.json(detail);
+      if (path === 'projects/inspect' || path.startsWith('git/') || path.startsWith('projects/'))
+        workspaceRequests.push([path, body]);
+      if (path === 'worktrees') {
+        workspaceRequests.push([path, body]);
+        return Response.json(
+          { operation_id: body.operation_id, status: 'canceled', phase: 'canceled' },
+          { status: 202 },
+        );
+      }
+      if (path === 'projects/inspect') return Response.json({ ...detail, registered: false });
+      if (path === 'git/refs' || path === 'git/fetch' || path === 'projects/external/git-refs')
+        return Response.json(gitRefs);
+      if (path.startsWith('projects/external/worktrees')) return Response.json({ worktrees: [] });
     });
     browse();
     await connect();
-    // Act by choosing a folder and closing the launcher without starting.
-    fireEvent.click(await screen.findByRole('button', { name: `New chat in ${project.name}` }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Switch project' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Browse folder…' }));
-    // Assert the recent paths lead with distinct basenames and child folders have their own section.
-    const folder = await screen.findByRole('button', { name: /^plain / });
-    expect(folder).toHaveAttribute('title', recent);
-    await waitFor(() => expect(screen.getByRole('button', { name: /^other / })).toBeVisible());
-    expect(await screen.findByText('Folders', { exact: true })).toBeVisible();
-    expect(screen.getByRole('checkbox', { name: 'Show hidden' })).toBeVisible();
-    // Act by selecting the recent folder.
-    fireEvent.click(folder);
-    // Assert a plain directory has no worktree modes and Cancel sends no mutation.
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Start chat' })).toBeEnabled());
-    expect(screen.queryByRole('group', { name: 'Workspace' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(
-      requests.filter(
-        (path) => path.startsWith('projects/') || path === 'worktrees' || path === 'tasks',
-      ),
-    ).toEqual(['projects/inspect']);
+
+    // Act by opening the project launcher and refreshing branches in New worktree.
+    fireEvent.click(await screen.findByRole('button', { name: 'New chat in External repo' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByRole('button', { name: 'Main checkout' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(dialog.getByRole('button', { name: 'New worktree' }));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Refresh remote branches' }));
+
+    // Assert ref operations use the inspected path, not a registry key.
+    expect(workspaceRequests).toContainEqual(['projects/inspect', { path: '/external' }]);
+    expect(workspaceRequests).toContainEqual(['git/refs', { path: '/external' }]);
+    await waitFor(() =>
+      expect(workspaceRequests).toContainEqual([
+        'git/fetch',
+        { path: '/external', remote: 'origin' },
+      ]),
+    );
+    expect(workspaceRequests.some(([path]) => path.startsWith('projects/external/'))).toBe(false);
+
+    // Act by starting a chat from the refreshed ref.
+    fireEvent.click(dialog.getByRole('button', { name: 'Start chat' }));
+
+    // Assert provisioning also targets the path, without requiring a registered project key.
+    await waitFor(() =>
+      expect(workspaceRequests).toContainEqual([
+        'worktrees',
+        expect.objectContaining({
+          project_path: '/external',
+          base_ref: 'refs/remotes/origin/main',
+        }),
+      ]),
+    );
+    const provision = workspaceRequests.find(([path]) => path === 'worktrees')?.[1];
+    expect(provision).not.toHaveProperty('project_key');
   });
 
   // A task-creation failure after setup does not provision the checkout twice.
@@ -205,7 +232,7 @@ describe('Managed workbench', () => {
       await connect();
       // Assert checkout identity and the appropriate read-only footer.
       expect(await within(screen.getByRole('main')).findByTitle('old · /gone')).toHaveTextContent(
-        'old · 2 chats',
+        /^old$/,
       );
       expect(screen.queryByLabelText('Instruction')).toBeNull();
       if (kind === 'archived') expect(screen.getByText('Archived chat · read-only')).toBeVisible();

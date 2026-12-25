@@ -85,43 +85,44 @@ async function openCheckout(checkout: typeof linked, archive = false) {
   return within(screen.getByRole('main'));
 }
 
-// A linked chat exposes checkout identity and opens project settings in place.
-it('opens Worktrees by clicking the linked branch chip', async () => {
+// Linked checkout identity is plain metadata for both active and removed checkouts.
+it.each([false, true])('shows plain branch metadata with removed=%s', async (removed) => {
   // Arrange a linked checkout with two chats.
-  const main = await openCheckout(linked);
-  const chip = await main.findByRole('button', { name: /feature.*2 chats/ });
-  expect(chip).toHaveAttribute('title', 'feature · /linked');
-  // Act by clicking the branch chip.
-  fireEvent.click(chip);
-  // Assert the project settings dialog opens on Worktrees.
-  expect(await screen.findByRole('tab', { name: 'Worktrees' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  const checkout = { ...linked, removed };
+
+  // Act by opening the chat.
+  const main = await openCheckout(checkout);
+
+  // Assert the branch tooltip and strike-through without an interactive control or chat count.
+  const branch = await main.findByTitle('feature · /linked');
+  expect(branch).toHaveTextContent(/^feature$/);
+  expect(branch.closest('button, a, [role="button"], [tabindex]')).toBeNull();
+  expect(branch.querySelector('del')?.textContent).toBe(removed ? 'feature' : undefined);
+  expect(main.queryByText(/2 chats/)).not.toBeInTheDocument();
 });
 
 // The quick header button initializes the launcher from the live checkout identity.
 it.each([
-  { checkout: linked, name: 'New chat in this checkout', existing: true, chip: true },
+  { checkout: linked, name: 'New chat in this checkout', existing: true, metadata: true },
   {
     checkout: { ...linked, id: undefined },
     name: 'New chat in this project',
     existing: false,
-    chip: true,
+    metadata: true,
   },
   {
     checkout: { ...linked, id: undefined, path: '/demo', branch: 'main', is_linked: false },
     name: 'New chat in this checkout',
     existing: false,
-    chip: false,
+    metadata: false,
   },
 ])(
-  'targets the current project from $name (existing: $existing, chip: $chip)',
-  async ({ checkout, name, existing, chip }) => {
-    // Arrange a linked or main checkout and check whether it needs a branch chip.
+  'targets the current project from $name (existing: $existing, metadata: $metadata)',
+  async ({ checkout, name, existing, metadata }) => {
+    // Arrange a linked or main checkout and check whether it needs a branch metadata.
     const main = await openCheckout(checkout);
     const button = await main.findByRole('button', { name });
-    expect(!!main.queryByTitle(`${checkout.branch} · ${checkout.path}`)).toBe(chip);
+    expect(!!main.queryByTitle(`${checkout.branch} · ${checkout.path}`)).toBe(metadata);
     // Act by opening New chat from the header.
     fireEvent.click(button);
     // Assert registered checkouts are selected by ID; unregistered paths are never used as Existing.

@@ -467,9 +467,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   snapshot={snapshot}
                   work={work}
                   lifecycle={lifecycle}
-                  onOpenWorktrees={(projectKey) =>
-                    setProjectDialog({ kind: 'settings', projectKey, initialTab: 'worktrees' })
-                  }
                   positions={historyPositions}
                   expandedMembers={taskGroupMembers}
                   onFile={route.openFile}
