@@ -311,8 +311,8 @@ func handlePrompt(
 	}
 
 	// Stream coalesced thinking, tool_call, tool_result, and coalesced text.
-	sendChunk(send, "agent_thought_chunk", "plan ")
-	sendChunk(send, "agent_thought_chunk", "ready")
+	sendChunk(send, "agent_thought_chunk", "**plan ")
+	sendChunk(send, "agent_thought_chunk", "ready**: _check_ **/*.go and *test*.go")
 	send(framing.Notification{
 		Version: framing.RPCVersion,
 		Method:  framing.MethodSessionUpdate,

@@ -39,7 +39,6 @@ import { EntityIcon } from '../ui/EntityIcon';
 import { OperationTiming } from '../ui/Timing';
 import { ChildSettlement, Delegation, verifiedWait } from './Delegation';
 import { nativeWait } from './SubagentCallBody';
-import { thinking } from './Thinking';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 import { WaitHeading } from './WaitDetails';
 import { WorkflowCallHeading } from './WorkflowCallBody';
@@ -591,11 +590,7 @@ export function TranscriptView({
             className={`sf-entry-preview sf-priority-preview${toolName ? ' sf-tool-preview' : ''}`}
             title={preview}
           >
-            {entry?.kind === 'thinking'
-              ? thinking(preview)
-              : subagentPreview
-                ? ` · ${preview}`
-                : preview}
+            {subagentPreview ? ` · ${preview}` : preview}
           </span>
         ) : null}
         {expandable && <Chevron />}

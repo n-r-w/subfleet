@@ -163,7 +163,11 @@ it('keeps peer activity columns and shows collapsible thoughts and useful tool c
   const { container, findByTitle } = history();
   render(<style>{styles}</style>);
   // Act wait for virtual rows.
-  fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
+  const group = await screen.findByRole('button', { name: /2 thoughts/ });
+  // Assert the group presents the same literal text as its last thought.
+  expect(group).toHaveTextContent('*First* `second`');
+  // Act expand the group to compare its preview with the individual rows.
+  fireEvent.click(group);
   await findByTitle(/Short/);
   // Assert every thought and tool uses a consistent collapsible row with single-line ellipsis preview.
   const rows = container.querySelectorAll('article > .sf-step');
@@ -175,12 +179,12 @@ it('keeps peer activity columns and shows collapsible thoughts and useful tool c
     textOverflow: 'ellipsis',
   });
   expect(rows[0]?.querySelector('pre')).toHaveTextContent('final phrase');
-  expect(rows[1]?.querySelector('summary')).toHaveTextContent('First second');
+  expect(rows[1]?.querySelector('summary')).toHaveTextContent('*First* `second`');
   expect(rows[1]?.querySelector('.sf-step-preview')).toHaveStyle({
     whiteSpace: 'nowrap',
     textOverflow: 'ellipsis',
   });
-  expect(rows[1]?.querySelector('pre em')).toHaveTextContent('First');
+  expect(rows[1]?.querySelector('pre')?.textContent).toBe('*First*\n`second`');
   expect(rows[2]?.querySelector('summary')).toHaveTextContent('read · line one line two');
   expect(rows[0]?.querySelector('summary')).not.toHaveTextContent('10s');
   expect(rows[2]?.querySelector('summary')).toHaveTextContent('10s');

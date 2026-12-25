@@ -1,6 +1,6 @@
 # ISS.29: Thinking previews expose Markdown delimiters and flatten line boundaries
 
-[Issue register](../issues.md) · [Proposed approach and checks](solution.md)
+[Issue register](../issues.md) · [Solution and checks](solution.md)
 
 ## Key definitions and abbreviations
 
@@ -17,11 +17,11 @@ Assistants may use emphasis and line breaks in the text they expose for display.
 
 ## Affected Audience
 
-Operators reading formatted thinking summaries.
+Operators reading reasoning summaries in task history and session transcripts.
 
 ## Evidence
 
-The screenshot shows literal emphasis markers. Short thoughts use file-link text rendering while expandable summaries display plain text.
+A collapsed group shows literal emphasis markers, while expanding the group turns the same words into bold text in the individual preview and body.
 
 ## Impact
 
@@ -29,17 +29,11 @@ LOW. Formatting noise obscures the short descriptions operators use to follow th
 
 ## Current State
 
-The display path differs from formatted answers. A collapsed summary does not communicate every source line boundary.
-
-Relevant sources:
-
-- [`web/src/components/History.tsx`](../../../../web/src/components/History.tsx#L103-L132)
-- [`web/src/utils/format.ts`](../../../../web/src/utils/format.ts#L279-L305)
-- [`web/src/components/TranscriptView.tsx`](../../../../web/src/components/TranscriptView.tsx#L184-L236)
+A group preview displays the supplied text, but individual rows interpret it as inline Markdown. The same thought changes appearance on expansion.
 
 ## Desired State
 
-Basic emphasis is readable and separate lines remain distinguishable without losing the compact row layout.
+A thought reads as plain text in every view. Compact previews separate lines with spaces; expanded thoughts preserve line breaks.
 
 ## Problem Boundary
 
@@ -47,7 +41,7 @@ Only content already available for display. Empty thinking blocks and missing ba
 
 ## Assumptions
 
-The desired extent of block formatting inside expanded thoughts remains open.
+None.
 
 ## Open Questions
 

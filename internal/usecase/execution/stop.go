@@ -321,7 +321,7 @@ func (a *chatActor) drain(ctx context.Context) error {
 	for {
 		select {
 		case <-a.deltas.deadline:
-			_ = a.flush(ctx)
+			_ = a.flushReady(ctx)
 		case event := <-a.events:
 			a.respond(ctx, event)
 		case job := <-result:

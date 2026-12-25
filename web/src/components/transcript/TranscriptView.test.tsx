@@ -677,30 +677,34 @@ describe('TranscriptView folding and auto-follow', () => {
   });
 
   // Thinking stays inline in triggers, while expansion preserves the original line breaks.
-  it('formats thinking without nesting links in disclosure controls', async () => {
-    // Arrange mixed Markdown and literal filename characters.
-    const text = '**First**\r\n*next* `a_b` [docs](https://example.org)';
-    const entry = makeEntry(1, { kind: 'thinking', text });
+  it('shows literal thinking text with file links only in the expanded body', async () => {
+    // Arrange literal Markdown characters and a synthetic file grant supplied to the renderer.
+    const text = '**First**\n*next* `a_b` [docs](https://example.org) src/main.go';
+    const entry = makeEntry(1, {
+      kind: 'thinking',
+      text,
+      file_links: [{ raw_target: 'src/main.go', token: 'source' }],
+    });
     // Act render the collapsed thought.
     const { container } = render(
       <TranscriptView entries={[entry]} sessionId="s" subagentRoles={{}} />,
     );
-    // Assert the trigger contains only inline formatting.
+    // Assert the trigger shows the supplied text on one line.
     await waitFor(() => expect(container.querySelector('.sf-entry-preview')).toBeVisible());
     const preview = container.querySelector('.sf-entry-preview');
     if (!preview) throw new Error('Missing preview');
-    expect(preview.textContent).toBe('First next a_b docs');
-    expect(preview.querySelector('strong')).toHaveTextContent('First');
-    expect(preview.querySelector('em')).toHaveTextContent('next');
-    expect(preview.querySelector('code')).toHaveTextContent('a_b');
+    expect(preview.textContent).toBe(text.replace('\n', ' '));
     expect(preview.querySelector('a, p, img')).toBeNull();
     // Act expand the thought.
     fireEvent.click(preview);
     // Assert line boundaries survive in the body.
     const body = container.querySelector('pre');
     if (!body) throw new Error('Missing body');
-    expect(body.textContent).toContain('First\nnext');
-    expect(body.querySelector('strong')).toHaveTextContent('First');
+    expect(body.textContent).toBe(text);
+    expect(screen.getByRole('link', { name: 'src/main.go' })).toHaveAttribute(
+      'href',
+      '/files/source',
+    );
     // Act copy the expanded thought.
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
@@ -708,7 +712,7 @@ describe('TranscriptView folding and auto-follow', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
       });
-      // Assert display formatting has not changed the original Markdown or line endings.
+      // Assert copying preserves the original plain text and line endings.
       expect(writeText).toHaveBeenCalledWith(text);
     } finally {
       vi.unstubAllGlobals();

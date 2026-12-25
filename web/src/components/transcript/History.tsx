@@ -50,7 +50,6 @@ import { type CallIconState, EntityIcon } from '../ui/EntityIcon';
 import { OperationTiming } from '../ui/Timing';
 import { ChildSettlement, Delegation } from './Delegation';
 import { nativeWait, SubagentCallBody } from './SubagentCallBody';
-import { thinking } from './Thinking';
 import { ToolPayload } from './ToolPayload';
 import { Answer } from './TranscriptEntryBody';
 import { WaitHeading } from './WaitDetails';
@@ -291,7 +290,7 @@ function ActivityItem({
               </>
             ) : (
               <span className="sf-step-preview sf-priority-preview" title={thinkingTitle}>
-                {thinking(singleLine(text))}
+                {thinkingTitle}
               </span>
             )}
             {tool && kind !== 'thinking' ? callTiming : timestamp}
@@ -308,7 +307,11 @@ function ActivityItem({
               failed={chat?.tool_failed}
             />
           ) : (
-            text && <pre className="sf-plain-text">{thinking(text, links, source, open)}</pre>
+            text && (
+              <pre className="sf-plain-text">
+                {renderTextWithFileLinks(text, links, source, open)}
+              </pre>
+            )
           )}
           {!tool && chat?.error && <BoundedPayloadBlock label="Error" text={chat.error} error />}
         </details>

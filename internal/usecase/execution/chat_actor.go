@@ -34,7 +34,7 @@ type chatActor struct {
 	proof           ManagedProof        // Launch-scoped bridge proof retired when the actor exits.
 	events          chan DriverEvent    // Ordered event stream from the managed driver.
 	deltas          chatDeltas          // Buffered text or thinking delta chunks awaiting flush.
-	thinking        thinkingStream      // Cross-chunk whitespace normalizer for live thinking items.
+	thinking        thinkingStream      // Cross-chunk plain text normalizer for live thinking items.
 	barriers        chan (<-chan error) // Output flush rendezvous offered while pumping.
 	input, done     chan struct{}       // Dispatch wake signal and actor-exit completion channel.
 	record          ManagedRecord       // Latest durable record snapshot observed by the actor.
@@ -195,7 +195,7 @@ func (a *chatActor) pumpStep(
 	case a.barriers <- flushed:
 		flushed <- a.flush(ctx)
 	case <-a.deltas.deadline:
-		_ = a.flush(ctx)
+		_ = a.flushReady(ctx)
 	case <-a.deadline(timer):
 		return listing, !a.expire(ctx)
 	case <-listing:

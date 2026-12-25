@@ -12,7 +12,6 @@ import {
 } from '../fileviewer/linkText';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
 import { SubagentCallBody } from './SubagentCallBody';
-import { thinking } from './Thinking';
 import { ToolPayload } from './ToolPayload';
 import { WorkflowCallBody } from './WorkflowCallBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
@@ -138,23 +137,17 @@ export function TranscriptEntryBody({
       ) : null}
       {entry.text ? (
         <pre className="sf-plain-text">
-          {entry.kind === 'prompt'
+          {entry.kind === 'prompt' || entry.kind === 'thinking'
             ? renderTextWithFileLinks(entry.text, entry.file_links, source, onOpenFile)
-            : entry.kind === 'thinking'
-              ? thinking(entry.text, entry.file_links, source, onOpenFile)
-              : entry.text}
+            : entry.text}
         </pre>
       ) : null}
       {entry.detail && entry.detail !== entry.text ? (
-        <pre className="sf-plain-text">
-          {entry.kind === 'thinking' ? thinking(entry.detail) : entry.detail}
-        </pre>
+        <pre className="sf-plain-text">{entry.detail}</pre>
       ) : null}
       {entry.result ? (
         entry.kind === 'thinking' || entry.kind === 'prompt' ? (
-          <pre className="sf-plain-text">
-            {entry.kind === 'thinking' ? thinking(entry.result) : entry.result}
-          </pre>
+          <pre className="sf-plain-text">{entry.result}</pre>
         ) : (
           <BoundedPayloadBlock label="Result" text={entry.result} />
         )
