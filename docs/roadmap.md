@@ -218,3 +218,7 @@ Distinguish a command starting in the background from the command finishing. Whe
 ## RM40[implemented]: Copy project and chat paths in Web Workbench
 
 In the sidebar, `Copy path` copies the absolute project root from the project menu or the absolute working directory from the chat menu, including when the chat runs in a Git worktree.
+
+## RM41[planned]: Automatic background results in managed Pi chats
+
+Resume the orchestrator on the first available subagent or background command result without another user message. Show actual waiting and pending work in the chat, keeping Steer and Stop available. See the [requirements](specs/features/managed-pi-delivery/prd.md) and [technical solution](specs/features/managed-pi-delivery/solution.md). RM39 separately covers displaying command output in history.
