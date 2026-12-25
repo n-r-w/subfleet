@@ -113,7 +113,7 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 // documentLinks resolves local Markdown file references and issues bounded grants for allowed targets.
 func (s *Service) documentLinks(origin web.FileOrigin, dir, markdown string) []web.TranscriptFileLink {
 	var links []web.TranscriptFileLink
-	for raw, ref := range fileref.Resolve(fileref.MarkdownTargets(markdown, true), dir, s.homeDir) {
+	for raw, ref := range fileref.Resolve(fileref.MarkdownTargets(markdown), dir, s.homeDir) {
 		token := s.IssueGrant(origin, ref.Path)
 		if token == "" {
 			continue

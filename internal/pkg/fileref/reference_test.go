@@ -18,8 +18,8 @@ func TestLineRanges(t *testing.T) {
 			raw := path + locator
 			for _, targets := range [][]Target{
 				PlainTargets("See (" + raw + ")."),
-				MarkdownTargets("`"+raw+"`", false),
-				MarkdownTargets("[source]("+raw+")", false),
+				MarkdownTargets("`" + raw + "`"),
+				MarkdownTargets("[source](" + raw + ")"),
 			} {
 				// Act through the same parser used for transcript grants.
 				var refs []Ref

@@ -1178,7 +1178,7 @@ task build-web`;
               ${hasTools ? `
                 <div class="sf-view-header-group">
                   ${chat.state === 'active' ? `<button type="button" class="sf-icon-btn" data-tone="danger" title="Stop">${SVG.stop}</button>` : ''}
-                  ${proj.isGit && !isRemoved ? `<button type="button" class="sf-icon-btn" data-new-in-chat-checkout="${chat.id}" title="${wt ? `New chat in worktree ${esc(wt.branch)}` : 'New chat in Main checkout'}">${SVG.plus}</button>` : ''}
+                  ${proj.isGit && !isRemoved ? `<button type="button" class="sf-icon-btn" data-new-in-chat-checkout="${chat.id}" title="${wt ? 'New chat in this worktree' : 'New chat'}">${SVG.plus}</button>` : ''}
                 </div>
                 <span class="sf-view-header-divider" aria-hidden="true"></span>
               ` : ''}
@@ -1794,7 +1794,7 @@ task build-web`;
       const p = getProject(c.projectId);
       const wt = c.worktreeId ? getWorktree(c.worktreeId) : null;
       items = `
-        ${p.isGit && (!wt || wt.status !== 'removed') ? `<button type="button" class="sf-menu-item" data-new-in-chat-checkout="${c.id}"><span>${wt ? 'New chat in this worktree' : 'New chat in Main checkout'}</span></button><div class="sf-menu-sep"></div>` : ''}
+        ${p.isGit && (!wt || wt.status !== 'removed') ? `<button type="button" class="sf-menu-item" data-new-in-chat-checkout="${c.id}"><span>${wt ? 'New chat in this worktree' : 'New chat'}</span></button><div class="sf-menu-sep"></div>` : ''}
         ${c.kind === 'chat' ? `<button type="button" class="sf-menu-item" data-close-menu><span>Rename</span></button>` : ''}
         <button type="button" class="sf-menu-item" data-close-menu><span>Archive</span></button>
         <div class="sf-menu-sep"></div>

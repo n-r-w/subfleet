@@ -103,37 +103,37 @@ it.each([false, true])('shows plain branch metadata with removed=%s', async (rem
 
 // The quick header button initializes the launcher from the live checkout identity.
 it.each([
-  { checkout: linked, name: 'New chat in this checkout', existing: true, metadata: true },
+  { checkout: linked, existing: true, metadata: true },
   {
     checkout: { ...linked, id: undefined },
-    name: 'New chat in this project',
     existing: false,
     metadata: true,
   },
   {
     checkout: { ...linked, id: undefined, path: '/demo', branch: 'main', is_linked: false },
-    name: 'New chat in this checkout',
     existing: false,
     metadata: false,
   },
 ])(
-  'targets the current project from $name (existing: $existing, metadata: $metadata)',
-  async ({ checkout, name, existing, metadata }) => {
-    // Arrange a linked or main checkout and check whether it needs a branch metadata.
+  'opens the launcher for the current project (existing: $existing, metadata: $metadata)',
+  async ({ checkout, existing, metadata }) => {
+    // Arrange a linked or main checkout with the corresponding branch metadata.
     const main = await openCheckout(checkout);
-    const button = await main.findByRole('button', { name });
+    const button = await main.findByTestId('chat-header-launch');
+    expect(button).toHaveRole('button');
+    expect(button).toHaveAccessibleName();
     expect(!!main.queryByTitle(`${checkout.branch} · ${checkout.path}`)).toBe(metadata);
     // Act by opening New chat from the header.
     fireEvent.click(button);
     // Assert registered checkouts are selected by ID; unregistered paths are never used as Existing.
     const dialog = within(await screen.findByRole('dialog'));
-    expect(
-      await dialog.findByRole('button', {
-        name: existing ? 'Existing worktree (1)' : 'Project folder',
-      }),
-    ).toHaveAttribute('aria-pressed', 'true');
+    const mode = existing ? 'existing' : 'main';
+    expect(await dialog.findByTestId(`launch-mode-${mode}`)).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     if (existing)
-      expect(dialog.getByRole('button', { name: /feature.*2 chats/ })).toHaveAttribute(
+      expect(await dialog.findByRole('button', { name: /\/linked/ })).toHaveAttribute(
         'aria-pressed',
         'true',
       );
@@ -145,14 +145,14 @@ it.each([false, true])('opens the recovery branch with occupied=%s', async (occu
   // Arrange a removed checkout whose branch still exists.
   const main = await openCheckout({ ...linked, removed: true, branch_occupied: occupied });
   // Act by launching a fresh chat from read-only history.
-  fireEvent.click(await main.findByRole('button', { name: 'New chat on feature' }));
+  fireEvent.click(await main.findByRole('button', { name: /feature/ }));
   // Assert that New worktree uses the last known branch and the correct direct-checkout choice.
   const dialog = within(await screen.findByRole('dialog'));
-  expect(await dialog.findByRole('button', { name: 'New worktree' })).toHaveAttribute(
+  expect(await dialog.findByTestId('launch-mode-new_worktree')).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  const direct = await dialog.findByRole('checkbox', { name: 'Check out feature directly' });
+  const direct = await dialog.findByRole('checkbox', { name: /feature/ });
   if (occupied) expect(direct).not.toBeChecked();
   else expect(direct).toBeChecked();
 });
@@ -167,18 +167,19 @@ it.each(['header', 'archived card', 'removed history'])(
     fireEvent.click(await screen.findByRole('button', { name: 'Archive 1' }));
     if (entry === 'archived card') {
       fireEvent.click(await screen.findByRole('button', { name: 'Actions for Archived feature' }));
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'New chat in this worktree' }));
+      const item = await screen.findByTestId('chat-menu-launch');
+      expect(item).toHaveRole('menuitem');
+      expect(item).toHaveAccessibleName();
+      fireEvent.click(item);
+    } else if (entry === 'header') {
+      fireEvent.click(await main.findByTestId('chat-header-launch'));
     } else {
-      fireEvent.click(
-        await main.findByRole('button', {
-          name: entry === 'header' ? 'New chat in this checkout' : 'New chat on feature',
-        }),
-      );
+      fireEvent.click(await main.findByRole('button', { name: /feature/ }));
     }
     // Assert the preset opens immediately and does not reopen on returning to Chats.
     const dialog = within(await screen.findByRole('dialog'));
-    const mode = entry === 'removed history' ? 'New worktree' : 'Existing worktree (1)';
-    expect(await dialog.findByRole('button', { name: mode })).toHaveAttribute(
+    const mode = entry === 'removed history' ? 'new_worktree' : 'existing';
+    expect(await dialog.findByTestId(`launch-mode-${mode}`)).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -196,5 +197,5 @@ it('omits branch recovery when the local branch was deleted', async () => {
   const main = await openCheckout({ ...linked, removed: true, branch_exists: false });
   // Assert the read-only notice remains without a broken shortcut.
   expect(await main.findByText('Worktree removed from disk · read-only')).toBeInTheDocument();
-  expect(main.queryByRole('button', { name: 'New chat on feature' })).toBeNull();
+  expect(main.queryByRole('button', { name: /feature/ })).toBeNull();
 });

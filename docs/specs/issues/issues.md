@@ -51,3 +51,4 @@
 | ISS.47 | Open | [Inconsistent framing between the docked Archive footer and the floating chat composer](web-composer-footer-consistency/problem.md) ([analysis and proposals](web-composer-footer-consistency/analysis.md)) |
 | ISS.48 | Open | [Unread chat indicator triggers on internal subagent and workflow activity during active work](web-chat-unread-indicator/problem.md) |
 | ISS.49 | Open | [Antigravity steering can cut off a subagent or report delivery too early in chat](acp-antigravity-steering-delivery/problem.md) |
+| ISS.50 | Fixed | [Local images in agent answers appear broken instead of opening inline](../features/web-monitor-file-viewer/prd.md#functional-requirements) |

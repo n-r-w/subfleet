@@ -1,0 +1,24 @@
+{
+  "name": "Managed answer images resolve relative and absolute files from persisted Markdown",
+  "steps": [
+    // Arrange a project and an image referenced by both path forms in one stored answer.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"catalog"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"project","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"project","alias":"alias"}},
+    {"id":"image","kind":"prepare","handler":"WriteReloadFile","request":{"path":"project/chart.svg","content":"<svg xmlns='http://www.w3.org/2000/svg'><circle r='5'/></svg>"}},
+    {"id":"seed","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,last_local_seq) VALUES('images','owner',1000,1); INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('images','Review'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('images','{}',1,1,'released'); INSERT INTO managed_attempts(owner,id,delivery) VALUES('images',1,'acknowledged'); COMMIT;"}},
+    {"id":"answer","kind":"prepare","handler":"ExecSQLite","request":{"sql":"INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES(1,'images',1,'text','reply','![Chart](chart.svg) ![Copy]( '||?||'/chart.svg)')","args":["{{steps.project.response.cwd}}"]}},
+    {"id":"cwd","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE orchestrators SET physical_cwd=? WHERE id='images'","args":["{{steps.project.response.cwd}}"]}},
+    {"id":"activity","kind":"prepare","handler":"ExecSQLite","request":{"sql":"INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(1,'images',1000,1)"}},
+    // Act by opening the persisted chat.
+    {"id":"page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/images"}},
+    // Assert both spellings are available to the renderer.
+    {"id":"links","kind":"verify","handler":"Verify","request":{"actual":"{{steps.page.response.body.timeline.0.chat}}","mode":"partial","expected":{"file_links":[{"raw_target":"chart.svg","token":{"$not_empty":true}},{"raw_target":{"$matches":"^/.+/chart\\.svg$"},"token":{"$not_empty":true}}]}}},
+    // Act through the same content URLs the browser uses.
+    {"id":"relative","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/content","token":"{{steps.page.response.body.timeline.0.chat.file_links.0.token}}"}},
+    {"id":"absolute","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/content","token":"{{steps.page.response.body.timeline.0.chat.file_links.1.token}}"}},
+    // Assert both references deliver the original image with its inline media type.
+    {"id":"same","kind":"verify","handler":"Verify","request":{"actual":"{{steps.absolute.response}}","expected":"{{steps.relative.response}}"}}
+  ],
+  "assert":{"code":"OK","response_from_step":"relative","response":{"status":200,"media_type":"image/svg+xml","body":"<svg xmlns='http://www.w3.org/2000/svg'><circle r='5'/></svg>","session_id":""}}
+}

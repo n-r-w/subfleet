@@ -399,7 +399,7 @@ To avoid corrupting literal `%` characters in raw OS filenames while still decod
 #### 2. Agent Answers (`entry.Kind == transcript.Answer`)
 - Parse `entry.Text` using `github.com/yuin/goldmark` (promoted to direct dependency in `go.mod`, configured with `extension.GFM`).
 - Walk the AST in encounter order. For `*ast.Link`, unescape punctuation and HTML entities in the destination and skip the label. For `*ast.AutoLink`, collect only `file://` URLs. Parse these destinations with `parseMarkdownFileRef`.
-- Scan contiguous text siblings together, preserving line breaks so file tokens neither split at Markdown punctuation nor join across lines. Scan the text of each inline code span once. Skip fenced and indented code blocks, image labels and the text and code spans inside raw HTML anchors. Only document previews collect image destinations.
+- Scan contiguous text siblings together, preserving line breaks so file tokens neither split at Markdown punctuation nor join across lines. Scan the text of each inline code span once. Skip fenced and indented code blocks, image labels and the text and code spans inside raw HTML anchors. Answers and document previews share the same Markdown and HTML image extraction. Resolve answer images against the task or session working directory.
 
 #### 3. Prompts and shared plain-text extraction
 - Prompts retain their literal layout. Scan lines outside backtick or tilde fences and skip lines indented by four spaces or a tab.
@@ -451,7 +451,7 @@ To avoid corrupting literal `%` characters in raw OS filenames while still decod
 
 #### Direct Markdown grants
 
-After a successful Markdown preview, `InspectFile` passes the original text to `fileref.MarkdownTargets` with images enabled. This adds Markdown images and quoted HTML `img src` values (PNG, JPEG, GIF, WebP, AVIF and SVG) in inline and block HTML. Resolve local targets against `filepath.Dir(file.Path)` from the opened descriptor, not the symlink name or session directory. Issue grants in encounter order with the parent session ID through `IssueGrant`, skipping denied paths. Stop at 500 grants per document and return them as optional `WebFileResponse.file_links`. No child is inspected until requested.
+After a successful Markdown preview, `InspectFile` passes the original text to `fileref.MarkdownTargets`. This collects Markdown images and quoted HTML `img src` values (PNG, JPEG, GIF, WebP, AVIF and SVG) in inline and block HTML. Resolve local targets against `filepath.Dir(file.Path)` from the opened descriptor, not the symlink name or session directory. Issue grants in encounter order with the parent session ID through `IssueGrant`, skipping denied paths. Stop at 500 grants per document and return them as optional `WebFileResponse.file_links`. No child is inspected until requested.
 
 #### Streaming Content Headers Matrix (`internal/controller/web/files.go`)
 
@@ -494,8 +494,9 @@ The frontend adapts the conceptual hierarchy and compact 2-row header of [mockup
   - Indexes grants by exact `raw_target`. Only the separate Markdown destination lookup also considers URI-decoded/encoded equivalents; malformed percent sequences keep their literal spelling.
   - Creates a fresh `marked` renderer for each entry with grants. The `link` override tracks label depth with `try/finally` for both rewritten and fallback links and the HTML override tracks raw anchor tags so labels cannot acquire nested anchors. Outside links, `text` delegates child tokens to the inline parser and scans plain chunks using [fileTokens.ts](../../../../web/src/utils/fileTokens.ts). An exact granted token becomes a `/files/{token}#L...` anchor with its label escaped by `marked`.
   - For a matching whole inline code span, wrap the escaped `<code>` output from `marked` in the same anchor. Leave unmatched spans and the block code renderer untouched.
-  - Sanitize with per-render DOMPurify hooks. Transcript answers retain existing app routes and root-relative images. Previews allow only rewritten `/files/{token}#L...` links and `/api/v1/web/files/{token}/content` image sources as root-relative URLs. Style anchors only when they have an `href`.
+  - Sanitize with per-render DOMPurify hooks. Answers and document previews allow only rewritten `/files/{token}#L...` links and `/api/v1/web/files/{token}/content` image sources as root-relative URLs. Style anchors only when they have an `href`.
   - Rewrite granted Markdown images in the renderer. Match raw HTML image sources before DOMPurify removes relative paths and apply their granted content URLs before the final URI check. Never inject image bytes as markup.
+  - In answers, wrap confirmed local images in viewer links after sanitization unless already linked. Replace missing or failed images with a plain-text fallback. Keep the link usable if loading fails after the availability check.
 - **`renderTextWithFileLinks` (in `web/src/components/fileviewer/linkText.tsx`)**:
   - For **`prompt`** entries, scan outside fenced and indented examples with the same token boundaries as the daemon. Look up whole tokens in `entry.file_links`, wrapping only matched slices in React anchors. A granted prefix never matches a longer ungranted token. Keep wrappers and punctuation outside the link.
   - For **scalar `tool` arguments** where `arg.value.trim() === link.raw_target`: wraps the argument value directly as a clickable link.

@@ -10,7 +10,7 @@ import {
   stoppedChat,
   stoppedLabel,
 } from '../../utils/format';
-import { checkoutLaunchPreset } from '../chats/checkoutLaunchPreset';
+import { checkoutLaunchLabel, checkoutLaunchPreset } from '../chats/checkoutLaunchPreset';
 import { ConfirmItemDelete, deletePermanently } from '../chats/TaskLifecycleMenu';
 import { itemHasActiveWork, type TaskLifecycle } from '../chats/useTaskLifecycle';
 import { RenameChat } from '../composer/ManagedControls';
@@ -35,8 +35,6 @@ const restoreChatLabel = 'Restore chat';
 const restoreSessionLabel = 'Restore session';
 const resumeLabel = 'Resume chat';
 const retryLaunchLabel = 'Retry launch';
-const newCheckoutChat = 'New chat in this checkout';
-const newProjectChat = 'New chat in this project';
 
 // Resolves the terminal display once for metadata and the chat icon.
 function terminalState({ chat, task }: TaskState) {
@@ -253,7 +251,8 @@ export function TaskHeader({
             {preset && (
               <IconButton
                 icon={<PlusOutlined />}
-                label={preset.mode ? newCheckoutChat : newProjectChat}
+                label={checkoutLaunchLabel(preset)}
+                data-testid="chat-header-launch"
                 disabled={!work.live}
                 onClick={() => work.setLaunchPreset(preset)}
               />

@@ -1929,6 +1929,26 @@ button.sf-parent-chip:hover {
   margin-bottom: 0;
 }
 
+.sf-markdown img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Avoid flashing a failure during the initial file availability check. */
+.sf-image-unavailable {
+  color: var(--sf-text-secondary);
+  animation: sf-reveal-image-fallback 0s 250ms backwards;
+}
+
+@keyframes sf-reveal-image-fallback {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+
 .sf-markdown pre {
   padding: 10px 12px;
   border-radius: 6px;
@@ -2274,10 +2294,6 @@ button.sf-parent-chip:hover {
   padding: 16px;
   max-width: 960px;
   margin: auto;
-}
-
-.sf-file-markdown img {
-  max-width: 100%;
 }
 
 .sf-file-card {

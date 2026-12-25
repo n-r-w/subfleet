@@ -6,7 +6,7 @@ import type { TaskCard } from '../../api/types';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
-import { checkoutLaunchPreset } from './checkoutLaunchPreset';
+import { checkoutLaunchLabel, checkoutLaunchPreset } from './checkoutLaunchPreset';
 import {
   itemHasActiveWork,
   type LifecycleProject,
@@ -80,12 +80,10 @@ export function ConfirmItemDelete({
   );
 }
 
-/** Project registry and checkout menu actions. */
+/** Project registry menu actions. */
 const PROJECT_SETTINGS = 'Project settings';
 const REMOVE_PROJECT = 'Remove project';
 const DELETE_PROJECT = 'Delete project permanently';
-const NEW_LINKED = 'New chat in this worktree';
-const NEW_MAIN = 'New chat in Main checkout';
 
 // Overflow item actions for the sidebar.
 export function TaskLifecycleMenu({
@@ -107,7 +105,11 @@ export function TaskLifecycleMenu({
   const checkout =
     task.project.is_git && (!linked || task.worktree?.id) ? checkoutLaunchPreset(task) : undefined;
   if (checkout && onNewInCheckout)
-    items.push({ key: 'launch', label: linked ? NEW_LINKED : NEW_MAIN });
+    items.push({
+      key: 'launch',
+      label: checkoutLaunchLabel(checkout),
+      'data-testid': 'chat-menu-launch',
+    });
   if (!task.archived && task.kind === 'managed') items.push({ key: 'rename', label: 'Rename' });
   items.push({ key: 'lifecycle', label: task.archived ? 'Restore' : 'Archive' });
   items.push({ type: 'divider' });

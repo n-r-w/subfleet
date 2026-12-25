@@ -20,8 +20,8 @@ var (
 	imageSrc    = regexp.MustCompile(`(?i)"[^"]*"|'[^']*'|\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 )
 
-// MarkdownTargets includes local images only for document previews.
-func MarkdownTargets(markdown string, includeImages bool) []Target {
+// MarkdownTargets collects local file references and embedded images in answers and documents.
+func MarkdownTargets(markdown string) []Target {
 	source := []byte(markdown)
 	parser := goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser()
 	doc := parser.Parse(text.NewReader(source))
@@ -39,11 +39,11 @@ func MarkdownTargets(markdown string, includeImages bool) []Target {
 		case *ast.FencedCodeBlock, *ast.CodeBlock:
 			return ast.WalkSkipChildren, nil
 		case *ast.RawHTML:
-			targets, depth = scanHTML(n.Segments.Value(source), targets, depth, includeImages)
+			targets, depth = scanHTML(n.Segments.Value(source), targets, depth)
 		case *ast.HTMLBlock:
-			targets, depth = scanHTML(n.Lines().Value(source), targets, depth, includeImages)
+			targets, depth = scanHTML(n.Lines().Value(source), targets, depth)
 		case *ast.Image:
-			if target := destination(n.Destination); includeImages && localImage(target.Raw) {
+			if target := destination(n.Destination); localImage(target.Raw) {
 				targets = append(targets, target)
 			}
 			return ast.WalkSkipChildren, nil
@@ -93,7 +93,7 @@ func destination(raw []byte) Target {
 }
 
 // scanHTML tracks anchor nesting depth and extracts local img src targets from raw HTML.
-func scanHTML(data []byte, targets []Target, depth int, includeImages bool) (updated []Target, linkDepth int) {
+func scanHTML(data []byte, targets []Target, depth int) (updated []Target, linkDepth int) {
 	for _, tag := range htmlTags.FindAllSubmatch(data, -1) {
 		switch strings.ToLower(string(tag[2])) {
 		case "a":
@@ -103,9 +103,6 @@ func scanHTML(data []byte, targets []Target, depth int, includeImages bool) (upd
 				depth++
 			}
 		case "img":
-			if !includeImages {
-				continue
-			}
 			if src := localImageSource(tag[0]); src != "" {
 				targets = append(targets, Target{
 					Raw:      src,

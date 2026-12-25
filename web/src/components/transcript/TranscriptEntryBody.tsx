@@ -1,5 +1,6 @@
 import { Tag } from 'antd';
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffectEvent, useLayoutEffect, useMemo, useRef } from 'react';
+import { buildFileContentUrl, buildFileViewerRoute } from '../../api/client';
 import type { TranscriptEntry } from '../../api/types';
 import { renderSafeMarkdown } from '../../markdown/render';
 import type { FileSource, OpenFile } from '../../state/sourceFiles';
@@ -15,6 +16,40 @@ import { SubagentCallBody } from './SubagentCallBody';
 import { ToolPayload } from './ToolPayload';
 import { WorkflowCallBody } from './WorkflowCallBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
+
+// Fallback for denied, missing or undecodable answer images.
+const IMAGE_UNAVAILABLE = 'Image unavailable';
+
+// Keep the original label as plain text, including inside an existing link.
+function showImageFallback(image: HTMLImageElement) {
+  const fallback = document.createElement('span');
+  fallback.className = 'sf-image-unavailable';
+  fallback.textContent = image.alt ? `${IMAGE_UNAVAILABLE}: ${image.alt}` : IMAGE_UNAVAILABLE;
+  image.replaceWith(fallback);
+}
+
+// Only confirmed local images get viewer links. Explicit Markdown links retain their destination.
+function bindAnswerImages(root: HTMLElement, links: TranscriptEntry['file_links']) {
+  const images = root.querySelectorAll('img');
+  if (!images.length) return;
+  const files = new Map(links?.map((link) => [buildFileContentUrl(link.token, false), link]));
+  for (const image of images) {
+    const src = image.getAttribute('src');
+    if (!src) {
+      showImageFallback(image);
+      continue;
+    }
+    image.addEventListener('error', () => showImageFallback(image), { once: true });
+    const file = files.get(src);
+    if (!file || image.closest('a')) continue;
+    const anchor = document.createElement('a');
+    anchor.href = buildFileViewerRoute(file.token, file.line_start, file.line_end);
+    anchor.className = 'sf-file-link';
+    if (!image.alt) image.alt = file.raw_target;
+    image.replaceWith(anchor);
+    anchor.append(image);
+  }
+}
 
 // Renders sanitized Markdown and keeps file navigation bound to its source row.
 export function Answer({
@@ -33,8 +68,13 @@ export function Answer({
     () => renderSafeMarkdown(text, { fileLinks: links, allowAppRoutes: false }),
     [text, links],
   );
+  // Equivalent grant lists must not replace the DOM and lose focus or reload images.
+  const bindImages = useEffectEvent((root: HTMLElement) => bindAnswerImages(root, links));
   useLayoutEffect(() => {
-    if (markdownRef.current) markdownRef.current.innerHTML = sanitizedMarkdown;
+    const root = markdownRef.current;
+    if (!root) return;
+    root.innerHTML = sanitizedMarkdown;
+    bindImages(root);
   }, [sanitizedMarkdown]);
 
   // Keep the click handler synchronized with the rendered grants before the new DOM can be used.

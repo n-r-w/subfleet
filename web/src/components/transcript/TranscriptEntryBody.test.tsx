@@ -89,6 +89,70 @@ describe('transcript file links', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
+  it('opens local answer images through the viewer and preserves explicit image links', () => {
+    // Arrange a local screenshot, a linked badge and an external image.
+    const onOpenFile = vi.fn();
+    const raw = '/tmp/subfleet-scratch/outgoing-messages/a820.png';
+    const entry = {
+      ...base,
+      text: `![Mockup]( ${raw}) [![Badge](badge.svg)](https://example.org) ![Web](https://example.org/a.png)`,
+      file_links: [
+        { raw_target: raw, token: 'preview' },
+        { raw_target: 'badge.svg', token: 'badge' },
+      ],
+    };
+    // Act on the image itself.
+    render(<TranscriptEntryBody entry={entry} subagentRoles={{}} onOpenFile={onOpenFile} />);
+    const image = screen.getByRole('img', { name: 'Mockup' });
+    fireEvent.click(image);
+
+    // Assert the viewer can refresh the original grant and linked badges keep their destination.
+    expect(image).toHaveAttribute('src', '/api/v1/web/files/preview/content');
+    expect(onOpenFile).toHaveBeenCalledExactlyOnceWith({
+      token: 'preview',
+      sourceRef: { kind: 'session', cursor: 7, slot: 0, rawTarget: raw },
+    });
+    expect(screen.getByRole('link', { name: 'Mockup' })).toHaveAttribute('href', '/files/preview');
+    expect(screen.getByRole('link', { name: 'Badge' })).toHaveAttribute(
+      'href',
+      'https://example.org',
+    );
+    expect(screen.getByRole('img', { name: 'Web' })).toHaveAttribute(
+      'src',
+      'https://example.org/a.png',
+    );
+  });
+
+  it('keeps readable labels for missing or undecodable images and accepts a renewed grant', () => {
+    // Arrange a missing image and one that fails after the file check.
+    const body = (token: string) => (
+      <TranscriptEntryBody
+        entry={{
+          ...base,
+          text: '![Diagram](art/diagram.png) ![Missing](gone.png)',
+          file_links: [{ raw_target: 'art/diagram.png', token }],
+        }}
+        subagentRoles={{}}
+      />
+    );
+    const { rerender } = render(body('old'));
+    // Act when the browser cannot decode the image.
+    fireEvent.error(screen.getByRole('img', { name: 'Diagram' }));
+
+    // Assert both placeholders are readable and the granted file remains inspectable.
+    expect(screen.getByText(/Missing/)).toBeVisible();
+    expect(screen.getByRole('link', { name: /Diagram/ })).toHaveAttribute('href', '/files/old');
+    expect(screen.getByText(/Diagram/)).toBeVisible();
+
+    // Act on a fresh grant without changing the answer text.
+    rerender(body('fresh'));
+    // Assert the image can load again.
+    expect(screen.getByRole('img', { name: 'Diagram' })).toHaveAttribute(
+      'src',
+      '/api/v1/web/files/fresh/content',
+    );
+  });
+
   it('updates grants without text changes, intercepts only ordinary clicks and copies original Markdown', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });

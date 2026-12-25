@@ -43,7 +43,7 @@ func (s *Service) mapTranscriptEntry(
 	var targets []fileref.Target
 	switch entry.Kind {
 	case transcript.Answer:
-		targets = fileref.MarkdownTargets(entry.Text, false)
+		targets = fileref.MarkdownTargets(entry.Text)
 	case transcript.Prompt:
 		targets = fileref.PlainTargets(entry.Text)
 	case transcript.Thinking, transcript.Tool, transcript.Subagent, transcript.Workflow, transcript.Diagnostic,

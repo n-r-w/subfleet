@@ -48,7 +48,7 @@ func (s *Service) addTaskFileLinks(taskID, cwd string, row *webcontroller.TaskAc
 	case row.Kind == execution.InputSent || row.Kind == execution.TurnSteered:
 		row.FileLinks = s.fileLinks(fileref.PlainTargets(c.Text), origin, cwd)
 	case row.Kind == execution.EventKind(execution.Text) || row.Kind == execution.TurnFinished:
-		row.FileLinks = s.fileLinks(fileref.MarkdownTargets(c.Text, false), origin, cwd)
+		row.FileLinks = s.fileLinks(fileref.MarkdownTargets(c.Text), origin, cwd)
 	case row.Kind == execution.EventKind(execution.ToolCall) || row.Kind == execution.EventKind(execution.ToolResult):
 		// Use sanitized display arguments, never the tool output or diagnostics.
 		for key, value := range c.ToolArgs {

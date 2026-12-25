@@ -244,6 +244,7 @@ export function LaunchWorkspace({
           {modes.map(([choice, label]) => (
             <Button
               key={choice}
+              data-testid={`launch-mode-${choice}`}
               type="text"
               size="small"
               aria-pressed={mode === choice}

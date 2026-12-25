@@ -52,7 +52,7 @@ func fileEntry(kind transcript.EntryKind, body string, args []transcript.ToolArg
 	}
 }
 
-// TestAnswerLinks extracts only real Markdown links, in order, preserving destinations and locators.
+// TestAnswerLinks preserves local links and images in order without scanning labels or examples.
 func TestAnswerLinks(t *testing.T) {
 	t.Parallel()
 	// Arrange GFM links, duplicate destinations, unsafe schemes, and code.
@@ -61,13 +61,13 @@ func TestAnswerLinks(t *testing.T) {
 <file://localhost/tmp/a%20b#l7-9> [r](README.md:4:2) [denied](/private)
 [p](50%_report.md) [doc](../notes#intro)
 [p](//host/path) [bad](file://remote/etc/passwd) [mail](mailto:a) [label.md](https://a) [f](#here)
-![img.md](x.png) <img src="local.png">
+![img.md]( /tmp/a820.png) ![relative](assets/x.png) <img src="local.png"> ![remote](https://example.com/a.png)
 <a href="https://example.com">README.md</a> <a href="https://example.com"><code>hidden.md</code></a>
 <a href="https://example.com">`+"`also-hidden.go`"+`</a> after.go README.md
 `+"\n`[no](code)`\n\n```\n[f](fake)\n```\n\n    [code](ignored)", nil)
 	for _, path := range []string{
 		"/cwd/foo(1)&x.go", "/cwd/README.md", "/a b", "/tmp/a b", "/cwd/50%_report.md", "/notes",
-		"/cwd/after.go", "/cwd/README.md",
+		"/tmp/a820.png", "/cwd/assets/x.png", "/cwd/local.png", "/cwd/after.go", "/cwd/README.md",
 	} {
 		grants.EXPECT().IssueGrant(sessionOrigin("s"), path).Return("token")
 	}
@@ -83,6 +83,9 @@ func TestAnswerLinks(t *testing.T) {
 		{RawTarget: "file://localhost/tmp/a%20b#l7-9", Token: "token", LineStart: mo.Some(7), LineEnd: mo.Some(9)},
 		{RawTarget: "50%_report.md", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
 		{RawTarget: "../notes#intro", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+		{RawTarget: "/tmp/a820.png", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+		{RawTarget: "assets/x.png", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+		{RawTarget: "local.png", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
 		{RawTarget: "after.go", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
 		{RawTarget: "README.md", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
 	}, got.FileLinks)
