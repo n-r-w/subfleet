@@ -155,8 +155,8 @@ it('searches remote and local refs, and resolves direct-checkout conflicts befor
     await chooseOption('Base branch', name);
     fireEvent.click(dialog.getByRole('checkbox', { name: 'Check out live directly' }));
     expect(dialog.getByRole('button', { name: 'Start chat' })).toBeDisabled();
-    fireEvent.click(dialog.getByRole('button', { name: 'Use Main checkout' }));
-    expect(dialog.getByRole('button', { name: 'Main checkout' })).toHaveAttribute(
+    fireEvent.click(dialog.getByRole('button', { name: 'Use project folder' }));
+    expect(dialog.getByRole('button', { name: 'Project folder' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -249,8 +249,8 @@ it.each([undefined, 'upstream'])(
   },
 );
 
-// Switching back to Main checkout never carries along the last Existing selection.
-it('searches ready checkouts and launches Main checkout without the previous worktree id', async () => {
+// Switching back to Project folder never carries along the last Existing selection.
+it('searches ready checkouts and launches Project folder without the previous worktree id', async () => {
   // Arrange ready, missing and cleanup-failed checkouts; capture the eventual task body.
   const submitted: unknown[] = [];
   fixture((path, body) => {
@@ -268,7 +268,7 @@ it('searches ready checkouts and launches Main checkout without the previous wor
     }
   });
   const dialog = await openLaunch(false);
-  fireEvent.click(await dialog.findByRole('button', { name: 'Existing (26)' }));
+  fireEvent.click(await dialog.findByRole('button', { name: 'Existing worktree (26)' }));
   const search = dialog.getByRole('textbox', { name: 'Search worktrees' });
   fireEvent.change(search, { target: { value: '/wt/25' } });
   const selected = dialog.getByRole('button', { name: /topic\/25.*External.*2 chats.*1 running/ });
@@ -284,8 +284,8 @@ it('searches ready checkouts and launches Main checkout without the previous wor
     'aria-pressed',
     'false',
   );
-  // Act by returning to Main checkout and starting there.
-  fireEvent.click(dialog.getByRole('button', { name: 'Main checkout' }));
+  // Act by returning to Project folder and starting there.
+  fireEvent.click(dialog.getByRole('button', { name: 'Project folder' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Start chat' }));
   // Assert the selected project root, without a worktree id.
   await waitFor(() => expect(submitted).toHaveLength(1));

@@ -10,9 +10,10 @@ import type { LaunchMode, LaunchWorkspaceState } from './useLaunchWorkspace';
 
 // Mode labels, associated picker names and recovery actions.
 const workspaceLabel = 'Workspace';
-const mainLabel = 'Main checkout';
+const mainLabel = 'Project folder';
 const newLabel = 'New worktree';
-const existingLabel = (count: number) => (count ? `Existing (${count})` : 'Existing');
+const existingLabel = (count: number) =>
+  count ? `Existing worktree (${count})` : 'Existing worktree';
 const baseLabel = 'Base branch';
 const branchNameLabel = 'New branch name';
 const branchNamePlaceholder = 'Generated automatically if blank';
@@ -28,13 +29,13 @@ const directLabel = (branch?: string) => `Check out ${branch ?? 'base branch'} d
 const staleWarning = (count: number) =>
   `Local branch is ${count} ${count === 1 ? 'commit' : 'commits'} behind its upstream.`;
 const switchUpstream = (name: string) => `Switch to ${name}`;
-const useMain = 'Use Main checkout';
+const useMain = 'Use project folder';
 const useExisting = 'Use existing worktree';
 const newInstead = 'Create new branch instead';
 const branchOccupied = 'Branch already checked out in';
 const staleOccupancy = 'Branch still registered to a missing checkout';
 const lostOperation =
-  'Worktree creation status is no longer available. Check Existing for the checkout before trying again.';
+  'Worktree creation status is no longer available. Check Existing worktree for the checkout before trying again.';
 const importGuidance = 'To reuse this checkout, import it in Project settings → Worktrees.';
 const localExistsGuidance = (name?: string) =>
   `Local branch${name ? ` ${name}` : ''} already exists. Select it under Local or create a new branch instead.`;

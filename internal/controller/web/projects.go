@@ -49,6 +49,35 @@ func (s *Service) InspectProjectPath(
 	}
 }
 
+// CreateProject admits creation and registration of a project in a new directory.
+func (s *Service) CreateProject(
+	ctx context.Context,
+	req webapi.CreateProjectRequestObject,
+) (webapi.CreateProjectResponseObject, error) {
+	body := req.Body
+	value, err := s.projects.StartProject(ctx, CreateProjectRequest{
+		OperationID:   body.OperationId,
+		ParentPath:    body.ParentPath,
+		FolderName:    body.FolderName,
+		InitializeGit: lo.FromPtr(body.InitializeGit),
+		RepositoryURL: mo.PointerToOption(body.RepositoryUrl),
+	})
+	if err == nil {
+		return webapi.CreateProject202JSONResponse(mapProvision(value)), nil
+	}
+	detail, status := workspaceProblem(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.CreateProject400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.CreateProject409JSONResponse(detail), nil
+	case http.StatusServiceUnavailable:
+		return webapi.CreateProject503JSONResponse(detail), nil
+	default:
+		return webapi.CreateProject500JSONResponse(detail), nil
+	}
+}
+
 // AddProject registers an explicitly selected directory.
 func (s *Service) AddProject(
 	ctx context.Context,

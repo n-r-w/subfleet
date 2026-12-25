@@ -1716,6 +1716,15 @@ type WebControls struct {
 	SteerImages *WebImageLimits `json:"steer_images,omitempty"`
 }
 
+// WebCreateProject defines model for WebCreateProject.
+type WebCreateProject struct {
+	FolderName    string  `json:"folder_name"`
+	InitializeGit *bool   `json:"initialize_git,omitempty"`
+	OperationId   string  `json:"operation_id"`
+	ParentPath    string  `json:"parent_path"`
+	RepositoryUrl *string `json:"repository_url,omitempty"`
+}
+
 // WebCreateTask defines model for WebCreateTask.
 type WebCreateTask struct {
 	Configuration string  `json:"configuration"`
@@ -2662,17 +2671,20 @@ type WebWorktreeGitStatus struct {
 // WebWorktreeOwnership Explicit checkout ownership in the project registry.
 type WebWorktreeOwnership string
 
-// WebWorktreeProvisionOperation defines model for WebWorktreeProvisionOperation.
+// WebWorktreeProvisionOperation Shared operation resource for project and worktree creation.
 type WebWorktreeProvisionOperation struct {
-	Error         *string                             `json:"error,omitempty"`
-	ErrorCode     *string                             `json:"error_code,omitempty"`
-	HasOutput     bool                                `json:"has_output"`
-	OperationId   string                              `json:"operation_id"`
-	OutputBytes   int64                               `json:"output_bytes"`
-	OutputPreview *string                             `json:"output_preview,omitempty"`
-	Phase         WebWorktreeProvisionOperationPhase  `json:"phase"`
-	Status        WebWorktreeProvisionOperationStatus `json:"status"`
-	Worktree      *WebWorktree                        `json:"worktree,omitempty"`
+	Error         *string                            `json:"error,omitempty"`
+	ErrorCode     *string                            `json:"error_code,omitempty"`
+	HasOutput     bool                               `json:"has_output"`
+	OperationId   string                             `json:"operation_id"`
+	OutputBytes   int64                              `json:"output_bytes"`
+	OutputPreview *string                            `json:"output_preview,omitempty"`
+	Phase         WebWorktreeProvisionOperationPhase `json:"phase"`
+
+	// Project Compact registration and chat counts for a project.
+	Project  *WebProject                         `json:"project,omitempty"`
+	Status   WebWorktreeProvisionOperationStatus `json:"status"`
+	Worktree *WebWorktree                        `json:"worktree,omitempty"`
 }
 
 // WebWorktreeProvisionOperationPhase defines model for WebWorktreeProvisionOperation.Phase.
@@ -3053,6 +3065,9 @@ type InspectGitRefsByPathJSONRequestBody = WebProjectPath
 
 // AddProjectJSONRequestBody defines body for AddProject for application/json ContentType.
 type AddProjectJSONRequestBody = WebProjectPath
+
+// CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
+type CreateProjectJSONRequestBody = WebCreateProject
 
 // InspectProjectPathJSONRequestBody defines body for InspectProjectPath for application/json ContentType.
 type InspectProjectPathJSONRequestBody = WebProjectPath

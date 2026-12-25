@@ -20,10 +20,18 @@ import (
 // ProvisionOperation is the Workbench contract for this workspace operation.
 type ProvisionOperation = web.ProvisionOperation
 
+// operationRequest identifies the exact submission for idempotent admission across both routes.
+type operationRequest struct {
+	// worktree is populated only by the worktree endpoint.
+	worktree ProvisionRequest
+	// project is populated only by the project endpoint.
+	project web.CreateProjectRequest
+}
+
 // provision tracks one admission and background operation under the Service's mutex.
 type provision struct {
 	// request is the exact client payload that claimed the operation ID.
-	request ProvisionRequest
+	request operationRequest
 	// value is the current pollable state.
 	value ProvisionOperation
 	// cancel interrupts initial admission or a running worker.
@@ -60,11 +68,12 @@ func (s *Service) completeOperation(
 	op *provision,
 	phase workspace.ProvisionPhase,
 	w mo.Option[workspace.Worktree],
+	p mo.Option[ProjectSummary],
 	output OperationOutput,
 	err error,
 ) {
 	s.mu.Lock()
-	op.value.Phase, op.value.Worktree, op.value.Err = phase, w, err
+	op.value.Phase, op.value.Worktree, op.value.Project, op.value.Err = phase, w, p, err
 	op.value.OutputBytes = output.OutputBytes
 	// The JSON preview can end in a partial rune; the downloadable file stays byte-for-byte unchanged.
 	op.value.OutputPreview = strings.ToValidUTF8(output.OutputPreview, string(utf8.RuneError))
@@ -78,7 +87,7 @@ func (s *Service) completeOperation(
 func (s *Service) evictExpired(op *provision) {
 	s.mu.Lock()
 	owner := false
-	if s.operations[op.request.OperationID] == op && s.expired(op) {
+	if s.operations[op.value.ID] == op && s.expired(op) {
 		_, owner = s.claimEvictionLocked(op)
 	}
 	s.mu.Unlock()
@@ -103,7 +112,7 @@ func (*Service) claimEvictionLocked(op *provision) (done <-chan struct{}, owner 
 
 // evictOperation removes the expired file before releasing the ID for reuse.
 func (s *Service) evictOperation(op *provision) {
-	id := op.request.OperationID
+	id := op.value.ID
 	if err := s.outputs.Remove(id); err != nil {
 		slog.WarnContext(
 			context.Background(),

@@ -128,7 +128,9 @@ it.each([
     // Assert registered checkouts are selected by ID; unregistered paths are never used as Existing.
     const dialog = within(await screen.findByRole('dialog'));
     expect(
-      await dialog.findByRole('button', { name: existing ? 'Existing (1)' : 'Main checkout' }),
+      await dialog.findByRole('button', {
+        name: existing ? 'Existing worktree (1)' : 'Project folder',
+      }),
     ).toHaveAttribute('aria-pressed', 'true');
     if (existing)
       expect(dialog.getByRole('button', { name: /feature.*2 chats/ })).toHaveAttribute(
@@ -175,7 +177,7 @@ it.each(['header', 'archived card', 'removed history'])(
     }
     // Assert the preset opens immediately and does not reopen on returning to Chats.
     const dialog = within(await screen.findByRole('dialog'));
-    const mode = entry === 'removed history' ? 'New worktree' : 'Existing (1)';
+    const mode = entry === 'removed history' ? 'New worktree' : 'Existing worktree (1)';
     expect(await dialog.findByRole('button', { name: mode })).toHaveAttribute(
       'aria-pressed',
       'true',

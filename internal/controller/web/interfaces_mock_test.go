@@ -302,6 +302,21 @@ func (mr *MockProjectUsecaseMockRecorder) RemoveManagedWorktree(arg0, arg1 any) 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RemoveManagedWorktree", reflect.TypeOf((*MockProjectUsecase)(nil).RemoveManagedWorktree), arg0, arg1)
 }
 
+// StartProject mocks base method.
+func (m *MockProjectUsecase) StartProject(arg0 context.Context, arg1 CreateProjectRequest) (ProvisionOperation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "StartProject", arg0, arg1)
+	ret0, _ := ret[0].(ProvisionOperation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// StartProject indicates an expected call of StartProject.
+func (mr *MockProjectUsecaseMockRecorder) StartProject(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartProject", reflect.TypeOf((*MockProjectUsecase)(nil).StartProject), arg0, arg1)
+}
+
 // StartProvision mocks base method.
 func (m *MockProjectUsecase) StartProvision(arg0 context.Context, arg1 ProvisionRequest) (ProvisionOperation, error) {
 	m.ctrl.T.Helper()

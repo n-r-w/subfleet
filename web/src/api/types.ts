@@ -64,6 +64,8 @@ export type WorktreeChoice = components['schemas']['WebWorktreeChoice'];
 export type WorktreeGitStatus = components['schemas']['WebWorktreeGitStatus'];
 /** Worktree Operation contract from the Operator API. */
 export type WorktreeOperation = components['schemas']['WebWorktreeProvisionOperation'];
+/** Directory preparation and project registration request. */
+export type CreateProjectRequest = components['schemas']['WebCreateProject'];
 /** Create Worktree Request contract from the Operator API. */
 export type CreateWorktreeRequest = components['schemas']['WebCreateWorktree'];
 /** External Worktrees contract from the Operator API. */

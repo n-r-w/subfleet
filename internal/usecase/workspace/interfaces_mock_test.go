@@ -44,6 +44,20 @@ func (m *MockDirResolver) EXPECT() *MockDirResolverMockRecorder {
 	return m.recorder
 }
 
+// CreateProjectDirectory mocks base method.
+func (m *MockDirResolver) CreateProjectDirectory(arg0 context.Context, arg1 string, arg2 func(string) error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateProjectDirectory", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CreateProjectDirectory indicates an expected call of CreateProjectDirectory.
+func (mr *MockDirResolverMockRecorder) CreateProjectDirectory(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateProjectDirectory", reflect.TypeOf((*MockDirResolver)(nil).CreateProjectDirectory), arg0, arg1, arg2)
+}
+
 // EnsurePrivateDirectory mocks base method.
 func (m *MockDirResolver) EnsurePrivateDirectory(arg0 string) error {
 	m.ctrl.T.Helper()

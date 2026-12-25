@@ -35,17 +35,9 @@ func TestOperationOutputTimerEvictsWithoutPolling(t *testing.T) {
 			return nil
 		})
 		op := &provision{
-			request: ProvisionRequest{
-				OperationID:       id,
-				ProjectKey:        "",
-				ProjectPath:       "",
-				BaseRef:           "",
-				BranchName:        "",
-				CheckoutDirectly:  false,
-				RunSetupScript:    mo.None[bool](),
-				FetchBeforeCreate: false,
-			},
+			request: operationRequest{},
 			value: ProvisionOperation{
+				Project:       mo.None[ProjectSummary](),
 				ID:            id,
 				Phase:         workspace.ProvisionPhaseSetup,
 				Worktree:      mo.None[workspace.Worktree](),
@@ -62,7 +54,7 @@ func TestOperationOutputTimerEvictsWithoutPolling(t *testing.T) {
 		s.operations[id] = op
 
 		// Act by completing the operation and advance the synthetic clock past its retention period.
-		s.completeOperation(op, workspace.ProvisionPhaseReady, mo.None[workspace.Worktree](),
+		s.completeOperation(op, workspace.ProvisionPhaseReady, mo.None[workspace.Worktree](), mo.None[ProjectSummary](),
 			OperationOutput{
 				OutputBytes:   6,
 				OutputPreview: "output",

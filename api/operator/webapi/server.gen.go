@@ -1725,6 +1725,15 @@ type WebControls struct {
 	SteerImages *WebImageLimits `json:"steer_images,omitempty"`
 }
 
+// WebCreateProject defines model for WebCreateProject.
+type WebCreateProject struct {
+	FolderName    string  `json:"folder_name"`
+	InitializeGit *bool   `json:"initialize_git,omitempty"`
+	OperationId   string  `json:"operation_id"`
+	ParentPath    string  `json:"parent_path"`
+	RepositoryUrl *string `json:"repository_url,omitempty"`
+}
+
 // WebCreateTask defines model for WebCreateTask.
 type WebCreateTask struct {
 	Configuration string  `json:"configuration"`
@@ -2671,17 +2680,20 @@ type WebWorktreeGitStatus struct {
 // WebWorktreeOwnership Explicit checkout ownership in the project registry.
 type WebWorktreeOwnership string
 
-// WebWorktreeProvisionOperation defines model for WebWorktreeProvisionOperation.
+// WebWorktreeProvisionOperation Shared operation resource for project and worktree creation.
 type WebWorktreeProvisionOperation struct {
-	Error         *string                             `json:"error,omitempty"`
-	ErrorCode     *string                             `json:"error_code,omitempty"`
-	HasOutput     bool                                `json:"has_output"`
-	OperationId   string                              `json:"operation_id"`
-	OutputBytes   int64                               `json:"output_bytes"`
-	OutputPreview *string                             `json:"output_preview,omitempty"`
-	Phase         WebWorktreeProvisionOperationPhase  `json:"phase"`
-	Status        WebWorktreeProvisionOperationStatus `json:"status"`
-	Worktree      *WebWorktree                        `json:"worktree,omitempty"`
+	Error         *string                            `json:"error,omitempty"`
+	ErrorCode     *string                            `json:"error_code,omitempty"`
+	HasOutput     bool                               `json:"has_output"`
+	OperationId   string                             `json:"operation_id"`
+	OutputBytes   int64                              `json:"output_bytes"`
+	OutputPreview *string                            `json:"output_preview,omitempty"`
+	Phase         WebWorktreeProvisionOperationPhase `json:"phase"`
+
+	// Project Compact registration and chat counts for a project.
+	Project  *WebProject                         `json:"project,omitempty"`
+	Status   WebWorktreeProvisionOperationStatus `json:"status"`
+	Worktree *WebWorktree                        `json:"worktree,omitempty"`
 }
 
 // WebWorktreeProvisionOperationPhase defines model for WebWorktreeProvisionOperation.Phase.
@@ -3005,6 +3017,9 @@ type InspectGitRefsByPathJSONRequestBody = WebProjectPath
 
 // AddProjectJSONRequestBody defines body for AddProject for application/json ContentType.
 type AddProjectJSONRequestBody = WebProjectPath
+
+// CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
+type CreateProjectJSONRequestBody = WebCreateProject
 
 // InspectProjectPathJSONRequestBody defines body for InspectProjectPath for application/json ContentType.
 type InspectProjectPathJSONRequestBody = WebProjectPath
@@ -3790,6 +3805,9 @@ type ServerInterface interface {
 	// (POST /api/v1/web/projects)
 	AddProject(w http.ResponseWriter, r *http.Request)
 
+	// (POST /api/v1/web/projects/create)
+	CreateProject(w http.ResponseWriter, r *http.Request)
+
 	// (POST /api/v1/web/projects/inspect)
 	InspectProjectPath(w http.ResponseWriter, r *http.Request)
 
@@ -4230,6 +4248,20 @@ func (siw *ServerInterfaceWrapper) AddProject(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AddProject(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateProject operation middleware
+func (siw *ServerInterfaceWrapper) CreateProject(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateProject(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5851,6 +5883,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/operations/{operationId}", wrapper.GetOperation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects", wrapper.GetProjects)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects", wrapper.AddProject)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/create", wrapper.CreateProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/inspect", wrapper.InspectProjectPath)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}", wrapper.DeleteProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}", wrapper.GetProject)
@@ -6617,6 +6650,84 @@ func (response AddProject500JSONResponse) VisitAddProjectResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectRequestObject struct {
+	Body *CreateProjectJSONRequestBody
+}
+
+type CreateProjectResponseObject interface {
+	VisitCreateProjectResponse(w http.ResponseWriter) error
+}
+
+type CreateProject202JSONResponse WebWorktreeProvisionOperation
+
+func (response CreateProject202JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProject400JSONResponse WebWorkspaceError
+
+func (response CreateProject400JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProject409JSONResponse WebWorkspaceError
+
+func (response CreateProject409JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProject500JSONResponse WebWorkspaceError
+
+func (response CreateProject500JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProject503JSONResponse WebWorkspaceError
+
+func (response CreateProject503JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -9691,6 +9802,9 @@ type StrictServerInterface interface {
 	// (POST /api/v1/web/projects)
 	AddProject(ctx context.Context, request AddProjectRequestObject) (AddProjectResponseObject, error)
 
+	// (POST /api/v1/web/projects/create)
+	CreateProject(ctx context.Context, request CreateProjectRequestObject) (CreateProjectResponseObject, error)
+
 	// (POST /api/v1/web/projects/inspect)
 	InspectProjectPath(ctx context.Context, request InspectProjectPathRequestObject) (InspectProjectPathResponseObject, error)
 
@@ -10176,6 +10290,37 @@ func (sh *strictHandler) AddProject(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AddProjectResponseObject); ok {
 		if err := validResponse.VisitAddProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateProject operation middleware
+func (sh *strictHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
+	var request CreateProjectRequestObject
+
+	var body CreateProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateProject(ctx, request.(CreateProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateProjectResponseObject); ok {
+		if err := validResponse.VisitCreateProjectResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

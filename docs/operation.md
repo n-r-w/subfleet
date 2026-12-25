@@ -60,6 +60,14 @@ agents:
     instructions: Inspect the requested code without modifying files and report concrete findings.
 ```
 
+#### ACP v1 and background work
+
+Subfleet currently supports **ACP v1 only** for both Antigravity and generic ACP backends. In managed chats and delegated sessions, a command can run in the background while the agent continues working on the same request. When the agent ends the turn (`end_turn`), the command may still be running.
+
+If the agent resumes on its own while Subfleet is idle, for example after a timer fires or a command finishes, Subfleet does not open a new turn or add that output to the previous result. The chat can still appear idle, and **Stop** cannot target that untracked work. A completed subagent turn does not produce a second result for `subagent_wait`.
+
+If the result matters, ask the agent to wait for the command and report its outcome before ending the turn. If the turn has already ended, send a follow-up to check the outcome before rerunning the command.
+
 ### Agent permissions
 
 Use matching versions of the daemon and bridge with a fresh `server.state_dir`. Stop an older installation before reusing its port. Keep its incompatible database separate. Remove client entries and role classifications from `agents`, as well as obsolete policies such as `callers`, `strict_callers` and `default_caller`.
@@ -323,7 +331,16 @@ Open `http://127.0.0.1:7337/` (replace `7337` with `server.port`). External clie
 
 #### Find and register projects
 
-- Use **Add project** to register a repository or folder on the daemon host without starting a chat. Use the project's **`+`** to start a chat or **⋯ → Project settings** to manage its worktrees and setup script.
+**Add project** works on the daemon host and does not start a chat. In either tab, use the arrows to browse directories or enter a path and press **Enter**.
+
+- **Local folder:** click a folder name or **Select current folder**, then **Add project**. A folder inside a Git checkout identifies its repository.
+- **New folder:** in **Local folder**, browse to the parent directory, click **New folder**, enter a name and click **Create and add**. **Initialize Git repository** is off by default. Turn it on to start a separate repository, including when creating a project inside another checkout.
+- **Clone repository:** paste an HTTPS or SSH URL, check the suggested folder name and parent directory, then click **Clone and add**. Use **Cancel clone** to stop an unfinished clone. Git uses credentials available to the daemon, not a browser sign-in. For HTTPS, configure a credential helper. For SSH, verify the host key first and use an SSH agent or host configuration. Cloning uses OpenSSH in batch mode, not a custom Git SSH command. Do not paste passwords or access tokens into the URL.
+
+Creation and cloning require an unused folder name. If registration fails after the folder is ready, use **Local folder** to add it without recreating it.
+
+Use the project's **`+`** to start a chat or **⋯ → Project settings** to manage its worktrees and setup script.
+
 - Chats are grouped by project. Sort projects by **Projects: Latest chat** (newest matching chat first, empty projects last) or **Projects: A–Z**; inside each project, chats stay ordered by creation time rather than jumping on new activity. Linked worktree chats show their branch beneath the title.
 - **Search chats** matches titles, project names, and worktree branches. In **Filters → Checkout**, choose **All checkouts**, **Main checkout only**, or a specific worktree.
 - Registered projects stay in the sidebar even with no chats. Use **⋯ → Remove project** on an empty project or **⋯ → Delete project permanently** to delete a project along with its chat history. Neither deletes repository files or Git branches, and both require removing any managed worktrees in **Project settings** first.
@@ -354,9 +371,9 @@ A name in the picker does not verify the installation. These integrations have b
 
 1. Select **Reload config** after adding a profile. Click **`+`** on a project and choose an orchestrator profile in **New chat**.
 2. For a Git project, choose where to work:
-   - **Main checkout** starts in the project's current checkout without switching branches (non-Git folders launch directly with no checkout choices).
+   - **Project folder** starts in the project's existing directory without switching branches (non-Git folders launch directly with no checkout choices).
    - **New worktree** creates an isolated worktree from the selected **Base branch** (remote branches refresh automatically before creation, and the refresh button discovers newly pushed branches). If fetching fails, you can retry or proceed with cached refs.
-   - **Existing** opens a ready managed or imported worktree. Multiple chats can share the same checkout and see one another's changes.
+   - **Existing worktree** opens a ready managed or imported worktree. Multiple chats can share the same checkout and see one another's changes.
 3. In **New worktree**, enter a **New branch name** or leave it blank to generate one (new branches start independent of the base branch's upstream). To work directly on a non-default branch instead of branching off it, select **Check out `<branch>` directly**. If the project defines a setup script, **Run project setup script** is enabled by default and can be unchecked for that launch.
 4. Optionally select a workflow, then click **Start chat**. Wait for the chat to be ready before sending your first instruction. If launch fails, correct the reported problem and use **Retry launch**.
 
@@ -374,6 +391,8 @@ When a worktree is removed, its chat history stays readable as read-only; if the
 By default, managed worktrees are created under `<state_dir>/worktrees` with generated branch names prefixed by `wt/`. Customize `server.worktrees_dir` (requires restart) or `server.worktree_branch_prefix` (applies on live reload) in `config.yaml`.
 
 #### Direct work and recover a chat
+
+For Antigravity and other ACP chats, see [ACP v1 and background work](#acp-v1-and-background-work) before relying on an automatic follow-up.
 
 - **Send** starts a turn when idle. While working, **Queue** adds a later turn. Edit or withdraw pending items before dispatch. Normal completion starts the oldest pending item first.
 - **Steer**, when available, targets only the current reply. It does not queue a follow-up. Image input, native commands and **Model** or **Thinking** controls also depend on session support. Setting changes apply to the next turn, not a steer. Check the confirmed values.

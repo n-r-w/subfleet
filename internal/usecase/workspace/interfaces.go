@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/samber/mo"
@@ -43,10 +44,16 @@ type Repository interface {
 	TaskCheckout(context.Context, string) (TaskCheckout, error)
 }
 
+// ErrProjectCleanup identifies a failed attempt to remove an unfinished project directory.
+var ErrProjectCleanup = errors.New("failed to remove partial project")
+
 // DirResolver prepares and observes host directories without applying workspace policy.
 type DirResolver interface {
 	ResolveWorkingDirectory(string) (string, error)
 	ResolveGitCommonDir(context.Context, string) (mo.Option[string], error)
+	// CreateProjectDirectory prepares a private sibling, removing it on failure.
+	// Success publishes it at the final path without replacing any existing entry.
+	CreateProjectDirectory(context.Context, string, func(string) error) error
 	EnsurePrivateDirectory(string) error
 	PathExistsNoFollow(string) (bool, error)
 }

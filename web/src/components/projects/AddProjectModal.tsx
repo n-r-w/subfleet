@@ -1,10 +1,16 @@
-import { ArrowRightOutlined, ArrowUpOutlined } from '@ant-design/icons';
+import {
+  ArrowRightOutlined,
+  ArrowUpOutlined,
+  CloseOutlined,
+  PlusOutlined,
+} from '@ant-design/icons';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Button } from 'antd';
-import { useState } from 'react';
-import { addProject, inspectProjectPath, WorkspaceApiError } from '../../api/client';
-import type { Project } from '../../api/types';
+import { Button, Input, type InputRef } from 'antd';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { addProject, createProject, inspectProjectPath, WorkspaceApiError } from '../../api/client';
+import type { CreateProjectRequest, Project } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
+import { useProvision } from '../../state/useProvision';
 import { abbreviateHomePath } from '../../utils/format';
 import {
   DirectoryPathInput,
@@ -16,9 +22,33 @@ import {
 import { EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
 import { ProjectDialog } from './ProjectDialog';
+import { ProjectTabs } from './ProjectTabs';
 
-/** Dialog title and explicit submit label. */
+/** Actions and field labels shared by the picker and its creation modes. */
 const ADD_PROJECT = 'Add project';
+const NEW_FOLDER = 'New folder';
+const CANCEL_NEW = 'Cancel new folder';
+const CREATE = 'Create and add';
+const CLONE = 'Clone and add';
+const RETRY_CLONE = 'Retry clone';
+const NAME = 'Folder name';
+const INIT_GIT = 'Initialize Git repository';
+const REMOTE = 'Repository URL';
+const REMOTE_HINT = 'HTTPS or SSH URL';
+const PARENT = 'Parent folder';
+const TARGET = 'Project folder:';
+const OPEN_PATH = 'Press Enter to open this folder.';
+const INVALID_NAME = 'Enter a single folder name.';
+const EXISTS = 'This folder already exists. Choose another name.';
+const LOST = 'Creation status is unavailable. Check the project list before trying again.';
+const CLONING = 'Cloning repository…';
+const CREATING = 'Creating project…';
+const CANCEL_CLONE = 'Cancel clone';
+const CANCELING = 'Canceling…';
+const TABS = [
+  { key: 'local', label: 'Local folder' },
+  { key: 'clone', label: 'Clone repository' },
+] as const;
 
 /** A selected folder may be known from its parent listing or require inspection. */
 interface FolderSelection {
@@ -28,7 +58,19 @@ interface FolderSelection {
   inspect?: boolean;
 }
 
-/** Registers a host folder without starting a chat. */
+/** Derive an editable directory suggestion from HTTPS, SSH or scp syntax. */
+function repositoryFolder(url: string) {
+  return (
+    url
+      .replace(/[?#].*$/, '')
+      .replace(/\/+$/, '')
+      .split(/[/:]/)
+      .pop()
+      ?.replace(/\.git$/i, '') ?? ''
+  );
+}
+
+/** Register a host folder, preparing a fresh directory first when requested. */
 export default function AddProjectModal({
   onAdded,
   onClose,
@@ -40,111 +82,317 @@ export default function AddProjectModal({
 }) {
   const browser = useDirectoryBrowser(undefined, true);
   const { listing } = browser;
+  const directory = listing.data;
   const [selected, setSelected] = useState<FolderSelection>();
+  const [tab, setTab] = useState<'local' | 'clone'>('local');
+  const [creating, setCreating] = useState(false);
+  const [folder, setFolder] = useState('');
+  const newFolderInput = useRef<InputRef>(null);
+  useEffect(() => {
+    if (creating) newFolderInput.current?.focus();
+  }, [creating]);
+  const [initGit, setInitGit] = useState(false);
+  const [remote, setRemote] = useState('');
+  const [customName, setCustomName] = useState<string>();
+  const clone = tab === 'clone';
+  const addingExisting = !clone && !creating;
+  const url = remote.trim();
+  const name = (clone ? (customName ?? repositoryFolder(url)) : folder).trim();
+  const target = addingExisting
+    ? selected?.path
+    : directory && name
+      ? `${directory.path.replace(/\/$/, '')}/${name}`
+      : undefined;
   const inspected = useQuery({
     queryKey: ['directories', 'project-inspection', selected?.path],
     queryFn: ({ signal }) => inspectProjectPath(selected?.path ?? '', signal),
-    enabled: !!selected?.inspect,
+    enabled: addingExisting && !!selected?.inspect,
     retry: false,
   });
-  const create = useMutation({ mutationFn: addProject, onSuccess: (project) => onAdded(project) });
-  const directory = listing.data;
+  const register = useMutation({
+    mutationFn: addProject,
+    onSuccess: (project) => onAdded(project),
+  });
+  const provision = useProvision<Omit<CreateProjectRequest, 'operation_id'>>(createProject);
+  const { operation } = provision;
+  const added = operation?.project;
+  const reveal = useEffectEvent(onAdded);
+  useEffect(() => {
+    if (added) reveal(added);
+  }, [added]);
+  const pending = register.isPending || provision.running;
+  const progress = useDelayedValue(provision.running ? (clone ? CLONING : CREATING) : undefined, {
+    immediateHide: true,
+  });
   const duplicate =
     inspected.data?.explicit ||
     directory?.entries.some((entry) => entry.path === selected?.path && entry.already_added) ||
-    (create.error instanceof WorkspaceApiError && create.error.code === 'project_already_exists');
-  const busy = useDelayedValue(listing.isPending ? 'Loading folders…' : undefined);
-  const error = create.error ?? inspected.error ?? listing.error;
+    (register.error instanceof WorkspaceApiError &&
+      register.error.code === 'project_already_exists');
+  const loading = useDelayedValue(listing.isPending ? 'Loading folders…' : undefined);
+  const invalid =
+    !addingExisting &&
+    name &&
+    (name === '.' || name === '..' || name.includes('/')
+      ? INVALID_NAME
+      : directory?.entries.some((entry) => entry.name === name)
+        ? EXISTS
+        : undefined);
+  const failed = operation?.status === 'failed';
+  const failure = provision.lost
+    ? LOST
+    : (provision.rejection?.message ?? (failed ? operation.error : undefined));
+  const message =
+    (addingExisting ? (register.error?.message ?? inspected.error?.message) : failure) ??
+    listing.error?.message ??
+    invalid;
+  const disabled =
+    pending ||
+    browser.typed !== undefined ||
+    !directory ||
+    !target ||
+    (addingExisting
+      ? !!duplicate || (!!selected?.inspect && !inspected.isSuccess)
+      : !!invalid || (clone && !url));
+  const submitLabel = addingExisting
+    ? ADD_PROJECT
+    : clone
+      ? failed
+        ? RETRY_CLONE
+        : CLONE
+      : CREATE;
 
   function select(selection?: FolderSelection) {
     setSelected(selection);
-    create.reset();
+    register.reset();
+    provision.reset();
   }
   function browse(path?: string) {
     browser.browse(path);
     select();
   }
-
+  function submit() {
+    if (!directory || !target || disabled) return;
+    if (addingExisting) {
+      register.mutate(target);
+      return;
+    }
+    provision.begin({
+      parent_path: directory.path,
+      folder_name: name,
+      ...(clone ? { repository_url: url } : { initialize_git: initGit }),
+    });
+  }
+  if (progress && provision.running) {
+    return (
+      <ProjectDialog
+        title={ADD_PROJECT}
+        fixed
+        busy
+        onClose={onClose}
+        footer={
+          clone ? (
+            <div className="sf-project-footer">
+              <Button
+                size="small"
+                danger
+                disabled={!operation || provision.cancelRequested}
+                onClick={provision.cancel}
+              >
+                {provision.cancelRequested ? CANCELING : CANCEL_CLONE}
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
+        <div className="sf-project-progress">
+          <strong role="status">{progress}</strong>
+          {clone && <code>{url}</code>}
+          <code>{abbreviateHomePath(target ?? '', directory?.home_path)}</code>
+          <progress aria-label={progress} />
+          {(provision.cancelError || provision.status.error) && (
+            <div role="alert">{(provision.cancelError ?? provision.status.error)?.message}</div>
+          )}
+        </div>
+      </ProjectDialog>
+    );
+  }
   return (
     <ProjectDialog
       title={ADD_PROJECT}
       fixed
-      busy={create.isPending}
+      busy={pending}
       onClose={onClose}
       footer={
         <div className="sf-project-footer">
-          <Button size="small" onClick={onClose} disabled={create.isPending}>
+          <Button size="small" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
           <Button
             type="primary"
             size="small"
-            loading={create.isPending}
-            disabled={
-              browser.typed !== undefined ||
-              !selected ||
-              !!duplicate ||
-              (selected.inspect && !inspected.isSuccess)
-            }
-            onClick={() => {
-              if (selected) create.mutate(selected.path);
-            }}
+            loading={pending}
+            disabled={disabled}
+            onClick={submit}
           >
-            {ADD_PROJECT}
+            {submitLabel}
           </Button>
         </div>
       }
     >
-      <div className="sf-project-slot sf-project-browser">
+      <ProjectTabs
+        label={ADD_PROJECT}
+        tabs={TABS}
+        active={tab}
+        disabled={pending}
+        onSelect={(next) => {
+          if (next !== tab) {
+            select();
+            setTab(next);
+          }
+        }}
+      />
+      <div
+        className="sf-project-slot sf-project-browser"
+        id={`sf-project-${tab}-panel`}
+        role="tabpanel"
+        aria-labelledby={`sf-project-${tab}-tab`}
+        inert={pending}
+      >
+        {clone && (
+          <>
+            <label htmlFor="sf-project-url" className="sf-project-field">
+              <span>{REMOTE}</span>
+              <Input
+                id="sf-project-url"
+                size="small"
+                value={remote}
+                spellCheck={false}
+                placeholder={REMOTE_HINT}
+                onChange={(event) => {
+                  setRemote(event.target.value);
+                  provision.reset();
+                }}
+              />
+            </label>
+            <label htmlFor="sf-project-folder" className="sf-project-field">
+              <span>{NAME}</span>
+              <Input
+                id="sf-project-folder"
+                size="small"
+                value={customName ?? repositoryFolder(url)}
+                onChange={(event) => {
+                  setCustomName(event.target.value);
+                  provision.reset();
+                }}
+              />
+            </label>
+          </>
+        )}
         <div className="sf-project-toolbar">
+          {clone && <small>{PARENT}</small>}
           <IconButton
             label="Up one folder"
             icon={<ArrowUpOutlined />}
-            disabled={!directory?.parent_path || create.isPending}
+            disabled={!directory?.parent_path}
             onClick={() => browse(directory?.parent_path)}
           />
-          <DirectoryPathInput browser={browser} disabled={create.isPending} onBrowse={browse} />
-          <HiddenFoldersToggle browser={browser} disabled={create.isPending} />
+          <DirectoryPathInput browser={browser} onBrowse={browse} />
+          <HiddenFoldersToggle browser={browser} />
         </div>
-        <FolderFilter browser={browser} />
+        <div className="sf-project-toolbar">
+          <FolderFilter browser={browser} />
+          {!clone && (
+            <Button
+              size="small"
+              type="text"
+              className="sf-inline-action"
+              icon={creating ? <CloseOutlined aria-hidden /> : <PlusOutlined aria-hidden />}
+              onClick={() => {
+                select();
+                setCreating(!creating);
+              }}
+            >
+              {creating ? CANCEL_NEW : NEW_FOLDER}
+            </Button>
+          )}
+        </div>
         <section className="sf-project-list" aria-label="Host folders">
-          {busy && <small role="status">{busy}</small>}
+          {loading && <small role="status">{loading}</small>}
           {browser.matches.visible.map((entry) => (
             <div className="sf-project-browser-row" key={entry.path}>
               <button
                 type="button"
                 className="sf-project-pick"
-                aria-pressed={selected?.path === entry.path}
-                disabled={entry.already_added || create.isPending}
+                aria-pressed={addingExisting ? selected?.path === entry.path : undefined}
+                disabled={addingExisting && entry.already_added}
                 title={entry.path}
-                onClick={() => select({ path: entry.path })}
+                onClick={() => (addingExisting ? select({ path: entry.path }) : browse(entry.path))}
               >
                 <EntityIcon kind="project" />
                 <span className="sf-project-ellipsis">{entry.name}</span>
                 {entry.is_git && <span className="sf-pill">git</span>}
-                {entry.already_added && <span className="sf-pill">added</span>}
+                {addingExisting && entry.already_added && <span className="sf-pill">added</span>}
+                {!addingExisting && <ArrowRightOutlined />}
               </button>
-              <IconButton
-                label={`Browse ${entry.name}`}
-                icon={<ArrowRightOutlined />}
-                disabled={create.isPending}
-                onClick={() => browse(entry.path)}
-              />
+              {addingExisting && (
+                <IconButton
+                  label={`Browse ${entry.name}`}
+                  icon={<ArrowRightOutlined />}
+                  onClick={() => browse(entry.path)}
+                />
+              )}
             </div>
           ))}
           <EmptyFolders browser={browser} />
         </section>
+        {!clone && creating && (
+          <>
+            <label htmlFor="sf-project-folder" className="sf-project-field">
+              <span>{NAME}</span>
+              <Input
+                ref={newFolderInput}
+                id="sf-project-folder"
+                size="small"
+                value={folder}
+                onChange={(event) => {
+                  setFolder(event.target.value);
+                  provision.reset();
+                }}
+              />
+            </label>
+            <label className="sf-project-init">
+              <input
+                type="checkbox"
+                checked={initGit}
+                onChange={(event) => {
+                  setInitGit(event.target.checked);
+                  provision.reset();
+                }}
+              />{' '}
+              {INIT_GIT}
+            </label>
+          </>
+        )}
         <div className="sf-project-browser-hint">
-          <small className="sf-project-ellipsis" title={selected?.path}>
-            {selected
-              ? `Selected: ${abbreviateHomePath(selected.path, directory?.home_path)}`
-              : 'Choose a repository or directory to register.'}
+          <small
+            className="sf-project-ellipsis"
+            title={browser.typed === undefined ? target : undefined}
+          >
+            {browser.typed !== undefined
+              ? OPEN_PATH
+              : target
+                ? `${addingExisting ? 'Selected:' : TARGET} ${abbreviateHomePath(target, directory?.home_path)}`
+                : addingExisting
+                  ? 'Choose a repository or directory to register.'
+                  : ''}
           </small>
-          {directory && (
+          {addingExisting && directory && (
             <Button
               size="small"
               type="text"
-              disabled={create.isPending || browser.typed !== undefined}
+              className="sf-inline-action"
+              disabled={browser.typed !== undefined}
               onClick={() => select({ path: directory.path, inspect: true })}
             >
               Select current folder
@@ -152,9 +400,9 @@ export default function AddProjectModal({
           )}
         </div>
         <div className="sf-project-message">
-          {error ? (
-            <div role="alert">{error.message}</div>
-          ) : duplicate ? (
+          {message ? (
+            <div role="alert">{message}</div>
+          ) : addingExisting && duplicate ? (
             <small>This folder is already added.</small>
           ) : null}
           {listing.error && (

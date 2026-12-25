@@ -112,7 +112,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/usecase/workbench`:
   - Coordinates launch choices, physical workspace resolution and managed commands through Catalog and Execution. Its reviewer resolves task and session origins before requesting read-only file and Git data for one checkout.
 - `internal/usecase/workspace`:
-  - Purpose: owns project registration, checkout inventory, worktree provisioning and guarded removal.
+  - Purpose: owns project creation and registration, checkout inventory, worktree provisioning and guarded removal.
   - Consumes: `Repository` (`repository/workspace`), `DirResolver` (`infra/projectdir`), `GitAdapter` (`infra/gitworktree`), `OperationOutputs` (`infra/operationoutput`), `CatalogConfig` (`usecase/catalog`), `ExecutionReleaser` (`usecase/execution`), and `LiveNotifier` (`usecase/live`).
   - Provides: `controller/web.ProjectUsecase`, `usecase/workbench.Workspaces`.
 - `internal/usecase/fleet`:
@@ -158,7 +158,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/infra/projectdir`:
   - Purpose: validates and resolves physical directories, discovers Git common directories, and prepares and probes managed workspace paths on behalf of workspace orchestration.
 - `internal/infra/gitworktree`:
-  - Purpose: observes full Git refs and physical checkout identity, performs worktree operations, and runs project setup scripts with a supplied output stream.
+  - Purpose: initializes and clones repositories, observes full Git refs and physical checkout identity, performs worktree operations, and runs project setup scripts with a supplied output stream.
 - `internal/infra/operationoutput`:
   - Purpose: stores private temporary setup and fetch output, supplies bounded previews, and opens and cleans up retained logs on request.
 - `internal/infra/antigravity`:
@@ -514,6 +514,7 @@ Interfaces and their command/response types are owned by the consuming package a
 - `infra/driver/acp.Profile` and `infra/driver/acp.Session` (plus optional `SessionOpener`, `ManagedDefinitionProfile`, `OptionFallbackProfile`, and `StartupCleaner`):
   - Location: `internal/infra/driver/acp/interfaces.go`
   - Consumer: `infra/driver/acp`; Providers: `infra/driver/acp/generic`, `infra/driver/acp/antigravity` (wired as `map[driver.ProfileKind]ProfileRegistration` in `internal/app`).
+  - Both profiles negotiate ACP v1. The driver matches a `session/prompt` response to an outstanding request to determine turn completion. A `usage_update` marks a model step, not the end of a turn. While idle, unsolicited `session/update` output neither starts a turn nor revises a settled result. See [ACP v1 and background work](operation.md#acp-v1-and-background-work).
 - `infra/driver/tmux.Profile` and `infra/driver/tmux.Session` (plus optional `ManagedDefinitionProfile`):
   - Location: `internal/infra/driver/tmux/interfaces.go`
   - Consumer: `infra/driver/tmux`; Provider: `infra/driver/tmux/antigravity` (wired as `map[driver.ProfileKind]ProfileRegistration` in `internal/app`).

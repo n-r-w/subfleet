@@ -754,11 +754,21 @@ model WebCreateWorktree {
   fetch_before_create?: boolean;
 }
 
+model WebCreateProject {
+  operation_id: string;
+  parent_path: string;
+  folder_name: string;
+  initialize_git?: boolean;
+  repository_url?: string;
+}
+
+/** Shared operation resource for project and worktree creation. */
 model WebWorktreeProvisionOperation {
   operation_id: string;
   phase: "fetching" | "creating" | "setup" | "ready" | "failed" | "canceled";
   status: "running" | "succeeded" | "failed" | "canceled";
   worktree?: WebWorktree;
+  project?: WebProject;
   error?: string;
   error_code?: string;
   has_output: boolean;
@@ -830,6 +840,16 @@ alias WebWorkspaceUnavailable = { @statusCode status: 503; @body detail: WebWork
 @tag("web")
 op getProjects(): WebProject[]
   | WebWorkspaceInternal;
+
+@post
+@route("/api/v1/web/projects/create")
+@operationId("CreateProject")
+@tag("web")
+op createProject(@body input: WebCreateProject): { @statusCode status: 202; @body operation: WebWorktreeProvisionOperation; }
+  | WebWorkspaceBadRequest
+  | WebWorkspaceConflict
+  | WebWorkspaceInternal
+  | WebWorkspaceUnavailable;
 
 @post
 @route("/api/v1/web/projects/inspect")

@@ -130,6 +130,15 @@ func (s *Service) InspectPath(ctx context.Context, path string) (ProjectSummary,
 
 // AddProject explicitly registers the canonical main checkout or plain directory.
 func (s *Service) AddProject(ctx context.Context, path string) (ProjectSummary, error) {
+	project, err := s.registerProject(ctx, path)
+	if err == nil {
+		s.live.NotifyWorkspaceChanged()
+	}
+	return project, err
+}
+
+// registerProject persists an explicit registration; the caller signals after its result is ready.
+func (s *Service) registerProject(ctx context.Context, path string) (ProjectSummary, error) {
 	p, err := s.resolvePath(ctx, path)
 	if err != nil {
 		return ProjectSummary{}, err
@@ -147,7 +156,6 @@ func (s *Service) AddProject(ctx context.Context, path string) (ProjectSummary, 
 		return ProjectSummary{}, err
 	}
 	summary.Project = saved
-	s.live.NotifyWorkspaceChanged()
 	return summary, nil
 }
 

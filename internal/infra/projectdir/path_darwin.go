@@ -5,10 +5,17 @@ import (
 	"os"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/unix"
 )
 
 // directoryOpenFlags is Darwin O_SEARCH, which opens a directory without asking for read permissions.
 const directoryOpenFlags = 0x40000000 | syscall.O_DIRECTORY
+
+// publishDirectory atomically installs a prepared sibling only if the destination is absent.
+func publishDirectory(stage, path string) error {
+	return unix.RenamexNp(stage, path, unix.RENAME_EXCL)
+}
 
 // directoryPath obtains the vnode's physical spelling using the directory descriptor.
 func directoryPath(dir *os.File) (string, error) {

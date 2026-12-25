@@ -27,6 +27,7 @@ type ProjectUsecase interface {
 	FetchPathRefs(context.Context, string, mo.Option[string]) (ProjectRefs, error)
 	ListAllWorktrees(context.Context) ([]WorktreeView, error)
 	ListProjectWorktrees(context.Context, string, bool) (ProjectWorktrees, error)
+	StartProject(context.Context, CreateProjectRequest) (ProvisionOperation, error)
 	StartProvision(context.Context, ProvisionRequest) (ProvisionOperation, error)
 	GetOperation(context.Context, string) (ProvisionOperation, error)
 	OpenOperationOutput(string) (io.ReadCloser, error)
@@ -69,6 +70,20 @@ type ProjectSummary struct {
 	ReadyWorktrees int
 }
 
+// CreateProjectRequest creates a new child of an existing host directory.
+type CreateProjectRequest struct {
+	// OperationID identifies retries of this submission.
+	OperationID string
+	// ParentPath is the absolute directory chosen on the daemon host.
+	ParentPath string
+	// FolderName is a single new directory component.
+	FolderName string
+	// InitializeGit requests an empty Git repository instead of a plain directory.
+	InitializeGit bool
+	// RepositoryURL selects a remote clone instead of an empty directory.
+	RepositoryURL mo.Option[string]
+}
+
 // ProvisionRequest describes one idempotent asynchronous worktree creation.
 type ProvisionRequest struct {
 	// OperationID is a client-generated idempotency key.
@@ -95,7 +110,9 @@ type ProvisionOperation struct {
 	ID string
 	// Phase describes current progress or the terminal outcome.
 	Phase workspace.ProvisionPhase
-	// Worktree is set on successful provision.
+	// Project is set after a newly created project has been registered.
+	Project mo.Option[ProjectSummary]
+	// Worktree is set on successful worktree provision.
 	Worktree mo.Option[workspace.Worktree]
 	// Err preserves the original provisioning and rollback failures.
 	Err error

@@ -8,6 +8,7 @@ import {
 } from './transport';
 import type {
   ArchiveRequest,
+  CreateProjectRequest,
   CreateWorktreeRequest,
   DirectoryListing,
   ExternalWorktrees,
@@ -208,6 +209,11 @@ export function getProjectWorktrees(key: string, includeStatus: boolean, signal?
     `${projectUrl(key)}/worktrees?include_status=${includeStatus}`,
     { signal },
   );
+}
+
+/** Prepare and register a new project directory. */
+export function createProject(body: CreateProjectRequest) {
+  return requestWorkspace<WorktreeOperation>(`${projectsUrl}/create`, jsonBody(body));
 }
 
 /** Start asynchronous checkout provisioning. */

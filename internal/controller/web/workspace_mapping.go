@@ -217,6 +217,10 @@ func mapProvision(op ProvisionOperation) webapi.WebWorktreeProvisionOperation {
 	if worktree, ok := op.Worktree.Get(); ok {
 		w = new(mapRegisteredWorktree(worktree))
 	}
+	var project *webapi.WebProject
+	if summary, ok := op.Project.Get(); ok {
+		project = new(mapProject(summary))
+	}
 	var message, code *string
 	if op.Err != nil {
 		message = new(op.Err.Error())
@@ -228,6 +232,7 @@ func mapProvision(op ProvisionOperation) webapi.WebWorktreeProvisionOperation {
 		Phase:         webapi.WebWorktreeProvisionOperationPhase(op.Phase),
 		Status:        status,
 		Worktree:      w,
+		Project:       project,
 		Error:         message,
 		ErrorCode:     code,
 		OutputBytes:   op.OutputBytes,

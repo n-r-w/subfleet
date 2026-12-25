@@ -58,7 +58,7 @@ describe('Managed workbench', () => {
     // Act by opening the project launcher and refreshing branches in New worktree.
     fireEvent.click(await screen.findByRole('button', { name: 'New chat in External repo' }));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(await dialog.findByRole('button', { name: 'Main checkout' })).toHaveAttribute(
+    expect(await dialog.findByRole('button', { name: 'Project folder' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );

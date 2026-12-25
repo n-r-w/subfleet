@@ -34,6 +34,7 @@ export {
   addProject,
   archiveProject,
   cancelWorktreeOperation,
+  createProject,
   createWorktree,
   deleteProject,
   discoverExternalWorktrees,

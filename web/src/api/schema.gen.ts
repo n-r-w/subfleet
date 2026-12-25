@@ -308,6 +308,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/projects/create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CreateProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/projects/inspect": {
         parameters: {
             query?: never;
@@ -1598,6 +1614,13 @@ export interface components {
             settings_revision: number;
             active_operation?: string;
         };
+        WebCreateProject: {
+            operation_id: string;
+            parent_path: string;
+            folder_name: string;
+            initialize_git?: boolean;
+            repository_url?: string;
+        };
         WebCreateTask: {
             operation_id: string;
             physical_cwd: string;
@@ -2363,6 +2386,7 @@ export interface components {
          * @enum {string}
          */
         WebWorktreeOwnership: "managed" | "external";
+        /** @description Shared operation resource for project and worktree creation. */
         WebWorktreeProvisionOperation: {
             operation_id: string;
             /** @enum {string} */
@@ -2370,6 +2394,7 @@ export interface components {
             /** @enum {string} */
             status: "running" | "succeeded" | "failed" | "canceled";
             worktree?: components["schemas"]["WebWorktree"];
+            project?: components["schemas"]["WebProject"];
             error?: string;
             error_code?: string;
             has_output: boolean;
@@ -3479,6 +3504,66 @@ export interface operations {
             };
             /** @description Server error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    CreateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebCreateProject"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorktreeProvisionOperation"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

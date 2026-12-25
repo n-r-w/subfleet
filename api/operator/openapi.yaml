@@ -802,6 +802,49 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebProjectPath'
+  /api/v1/web/projects/create:
+    post:
+      operationId: CreateProject
+      parameters: []
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorktreeProvisionOperation'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebCreateProject'
   /api/v1/web/projects/inspect:
     post:
       operationId: InspectProjectPath
@@ -4415,6 +4458,23 @@ components:
           format: int64
         active_operation:
           type: string
+    WebCreateProject:
+      type: object
+      required:
+        - operation_id
+        - parent_path
+        - folder_name
+      properties:
+        operation_id:
+          type: string
+        parent_path:
+          type: string
+        folder_name:
+          type: string
+        initialize_git:
+          type: boolean
+        repository_url:
+          type: string
     WebCreateTask:
       type: object
       required:
@@ -6216,6 +6276,8 @@ components:
             - canceled
         worktree:
           $ref: '#/components/schemas/WebWorktree'
+        project:
+          $ref: '#/components/schemas/WebProject'
         error:
           type: string
         error_code:
@@ -6227,6 +6289,7 @@ components:
           format: int64
         output_preview:
           type: string
+      description: Shared operation resource for project and worktree creation.
     WebWorktreeRemoveResult:
       type: object
       required:

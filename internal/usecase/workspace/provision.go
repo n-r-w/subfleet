@@ -42,7 +42,15 @@ type provisionPlan struct {
 
 // StartProvision admits an idempotent operation and schedules its background worker.
 func (s *Service) StartProvision(ctx context.Context, request ProvisionRequest) (ProvisionOperation, error) {
-	if !workspace.ValidOperationID(request.OperationID) {
+	return s.startOperation(ctx, request.OperationID, operationRequest{
+		worktree: request,
+		project:  web.CreateProjectRequest{},
+	})
+}
+
+// startOperation shares identity, expiry and cancellation between both creation paths.
+func (s *Service) startOperation(ctx context.Context, id string, request operationRequest) (ProvisionOperation, error) {
+	if !workspace.ValidOperationID(id) {
 		return ProvisionOperation{}, fmt.Errorf("%w: invalid operation identifier", workspace.ErrInvalidRequest)
 	}
 	for {
@@ -51,9 +59,9 @@ func (s *Service) StartProvision(ctx context.Context, request ProvisionRequest) 
 			s.mu.Unlock()
 			return ProvisionOperation{}, workspace.ErrDaemonShuttingDown
 		}
-		op := s.operations[request.OperationID]
+		op := s.operations[id]
 		if op == nil {
-			return s.admitProvisionLocked(ctx, request)
+			return s.admitProvisionLocked(ctx, id, request)
 		}
 		if !s.expired(op) {
 			s.mu.Unlock()
@@ -76,12 +84,17 @@ func (s *Service) StartProvision(ctx context.Context, request ProvisionRequest) 
 }
 
 // admitProvisionLocked claims the ID before releasing the mutex and validating the request.
-func (s *Service) admitProvisionLocked(ctx context.Context, request ProvisionRequest) (ProvisionOperation, error) {
+func (s *Service) admitProvisionLocked(
+	ctx context.Context,
+	id string,
+	request operationRequest,
+) (ProvisionOperation, error) {
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	op := &provision{
 		request: request,
 		value: ProvisionOperation{
-			ID:            request.OperationID,
+			ID:            id,
+			Project:       mo.None[ProjectSummary](),
 			Phase:         workspace.ProvisionPhaseCreating,
 			Worktree:      mo.None[workspace.Worktree](),
 			Err:           nil,
@@ -94,16 +107,24 @@ func (s *Service) admitProvisionLocked(ctx context.Context, request ProvisionReq
 		ended:    time.Time{},
 		eviction: nil,
 	}
-	s.operations[request.OperationID] = op
+	s.operations[id] = op
 	s.wg.Add(1)
+	// New projects need no durable worktree reservation before the worker starts.
+	if request.project.OperationID != "" {
+		value := op.value
+		close(op.admitted)
+		s.mu.Unlock()
+		go s.runProject(life, cancel, op)
+		return value, nil
+	}
 	s.mu.Unlock()
 	stopOnDisconnect := context.AfterFunc(ctx, cancel)
-	plan, err := s.prepareProvision(life, request)
+	plan, err := s.prepareProvision(life, request.worktree)
 	stopOnDisconnect()
 	s.mu.Lock()
 	op.admitErr = err
 	if err != nil {
-		delete(s.operations, request.OperationID)
+		delete(s.operations, id)
 	} else if plan.Remote.IsSome() {
 		op.value.Phase = workspace.ProvisionPhaseFetching
 	}
@@ -330,7 +351,7 @@ func (s *Service) runProvision(ctx context.Context, cancel context.CancelFunc, o
 		}
 		err = errors.Join(err, s.rollbackWorktree(context.WithoutCancel(ctx), plan.Project, plan.Worktree))
 	}
-	s.completeOperation(op, phase, result, out, err)
+	s.completeOperation(op, phase, result, mo.None[ProjectSummary](), out, err)
 	s.live.NotifyWorkspaceChanged()
 }
 
@@ -369,10 +390,10 @@ func (s *Service) executeProvision(
 	if verifyErr := s.verifyLinkedCheckout(ctx, plan.Project, plan.Worktree.Path); verifyErr != nil {
 		return mo.None[workspace.Worktree](), output, verifyErr
 	}
-	if script, ok := plan.Project.SetupScript.Get(); ok && op.request.RunSetupScript.OrElse(true) {
+	if script, ok := plan.Project.SetupScript.Get(); ok && op.request.worktree.RunSetupScript.OrElse(true) {
 		s.setPhase(op, workspace.ProvisionPhaseSetup)
 		var scriptErr error
-		output, scriptErr = s.captureOperationOutput(op.request.OperationID, func(writer io.Writer) error {
+		output, scriptErr = s.captureOperationOutput(op.value.ID, func(writer io.Writer) error {
 			return s.git.RunSetupScript(ctx, SetupScriptParams{
 				Script:       script,
 				RootPath:     plan.Project.RootPath,
@@ -416,7 +437,7 @@ func (s *Service) fetchForProvision(
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return OperationOutput{}, ctxErr
 	}
-	output, writeErr := s.captureOperationOutput(op.request.OperationID, func(writer io.Writer) error {
+	output, writeErr := s.captureOperationOutput(op.value.ID, func(writer io.Writer) error {
 		_, err := io.WriteString(writer, fetchErr.Error())
 		return err
 	})

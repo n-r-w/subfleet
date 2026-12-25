@@ -174,7 +174,7 @@ You can start working immediately in Web Workbench, connect any of your existing
 
 ### Web Workbench (browser)
 
-Open [`http://127.0.0.1:7337/`](http://127.0.0.1:7337/), click **Add project** to register a repository or folder, then click **`+`** on that project to open **New chat**. Pick a profile from `orchestrator.managed` (such as `daily`), choose **Main checkout**, **New worktree**, or **Existing** (for Git projects) and an optional workflow, then click **Start chat**. See [Web Workbench](docs/operation.md#web-workbench) for worktree management, recovery, and LAN setup.
+Open [`http://127.0.0.1:7337/`](http://127.0.0.1:7337/), click **Add project** to select or create a folder or clone a repository, then click **`+`** on that project to open **New chat**. Pick a profile from `orchestrator.managed` (such as `daily`), choose **Project folder**, **New worktree**, or **Existing worktree** (for Git projects) and an optional workflow, then click **Start chat**. See [Web Workbench](docs/operation.md#web-workbench) for worktree management, recovery, and LAN setup.
 
 ### Claude Code
 

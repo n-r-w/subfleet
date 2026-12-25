@@ -12,6 +12,8 @@ import (
 
 // GitAdapter provides Git checkout, ref, and worktree operations.
 type GitAdapter interface {
+	InitRepository(context.Context, string) error
+	CloneRepository(context.Context, string, string) error
 	ResolveMainCheckout(context.Context, string) (MainCheckoutInfo, error)
 	InspectCheckout(context.Context, string) (workspace.CheckoutInfo, error)
 	ListRefs(context.Context, string) (RawGitRefs, error)

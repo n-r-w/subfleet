@@ -62,6 +62,13 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 			},
 		},
 		{
+			http.MethodPost, prefix + "projects/create", `{"operation_id":"op","parent_path":"/tmp","folder_name":"repo"}`,
+			[]failure{badRequest, conflict, unavailable, internal},
+			func(m *MockProjectUsecase, err error) {
+				m.EXPECT().StartProject(gomock.Any(), gomock.Any()).Return(ProvisionOperation{}, err)
+			},
+		},
+		{
 			http.MethodGet, prefix + "projects/p", "",
 			[]failure{notFound, internal},
 			func(m *MockProjectUsecase, err error) {

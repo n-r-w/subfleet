@@ -86,6 +86,20 @@ func (mr *MockGitAdapterMockRecorder) CheckRefFormat(arg0, arg1 any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckRefFormat", reflect.TypeOf((*MockGitAdapter)(nil).CheckRefFormat), arg0, arg1)
 }
 
+// CloneRepository mocks base method.
+func (m *MockGitAdapter) CloneRepository(arg0 context.Context, arg1, arg2 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CloneRepository", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CloneRepository indicates an expected call of CloneRepository.
+func (mr *MockGitAdapterMockRecorder) CloneRepository(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CloneRepository", reflect.TypeOf((*MockGitAdapter)(nil).CloneRepository), arg0, arg1, arg2)
+}
+
 // DeleteBranchCAS mocks base method.
 func (m *MockGitAdapter) DeleteBranchCAS(arg0 context.Context, arg1, arg2, arg3 string) error {
 	m.ctrl.T.Helper()
@@ -126,6 +140,20 @@ func (m *MockGitAdapter) FindNestedCheckout(arg0 context.Context, arg1 string) e
 func (mr *MockGitAdapterMockRecorder) FindNestedCheckout(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindNestedCheckout", reflect.TypeOf((*MockGitAdapter)(nil).FindNestedCheckout), arg0, arg1)
+}
+
+// InitRepository mocks base method.
+func (m *MockGitAdapter) InitRepository(arg0 context.Context, arg1 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InitRepository", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InitRepository indicates an expected call of InitRepository.
+func (mr *MockGitAdapterMockRecorder) InitRepository(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InitRepository", reflect.TypeOf((*MockGitAdapter)(nil).InitRepository), arg0, arg1)
 }
 
 // InspectCheckout mocks base method.

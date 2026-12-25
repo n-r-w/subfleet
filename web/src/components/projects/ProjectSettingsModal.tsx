@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ProjectDialog } from './ProjectDialog';
 import { ProjectSetupScript } from './ProjectSetupScript';
+import { ProjectTabs } from './ProjectTabs';
 import { ProjectWorktreesPanel } from './ProjectWorktreesPanel';
 
 /** Top-level views in project settings. */
@@ -39,36 +40,7 @@ export default function ProjectSettingsModal({
       fixed
       onClose={onClose}
     >
-      <div role="tablist" aria-label="Project settings" className="sf-project-tabs">
-        {TABS.map(({ key, label }) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            id={`sf-project-${key}-tab`}
-            aria-controls={`sf-project-${key}-panel`}
-            aria-selected={tab === key}
-            tabIndex={tab === key ? 0 : -1}
-            onClick={() => setView(key)}
-            onKeyDown={(event) => {
-              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-              event.preventDefault();
-              const next =
-                event.key === 'Home'
-                  ? 'worktrees'
-                  : event.key === 'End'
-                    ? 'setup'
-                    : key === 'setup'
-                      ? 'worktrees'
-                      : 'setup';
-              setView(next);
-              document.getElementById(`sf-project-${next}-tab`)?.focus();
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <ProjectTabs label="Project settings" tabs={TABS} active={tab} onSelect={setView} />
       <ProjectWorktreesPanel
         projectKey={projectKey}
         homePath={homePath}

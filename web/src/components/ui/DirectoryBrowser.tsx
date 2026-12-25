@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Button, Input } from 'antd';
+import { Input } from 'antd';
 import { useMemo, useState } from 'react';
 import { listDirectories } from '../../api/client';
 import { abbreviateHomePath } from '../../utils/format';
@@ -9,7 +9,6 @@ const maxVisibleFolders = 200;
 
 /** Shared controls and empty states for the host folder pickers. */
 const directoryPath = 'Directory path';
-const goLabel = 'Go';
 const showHiddenLabel = 'Show hidden';
 const filterFolders = 'Filter folders';
 const noSubfolders = 'No subfolders';
@@ -83,6 +82,7 @@ export function DirectoryPathInput({
   onBrowse: (path: string) => void;
 }) {
   const home = browser.listing.data?.home_path || homePath;
+  const current = abbreviateHomePath(browser.path, home);
   const value = browser.typed?.trim();
 
   function navigate() {
@@ -95,20 +95,17 @@ export function DirectoryPathInput({
   }
 
   return (
-    <>
-      <Input
-        size="small"
-        aria-label={directoryPath}
-        title={browser.path}
-        disabled={disabled}
-        value={browser.typed ?? abbreviateHomePath(browser.path, home)}
-        onChange={(event) => browser.setTyped(event.target.value)}
-        onPressEnter={navigate}
-      />
-      <Button size="small" onClick={navigate} disabled={disabled || !value}>
-        {goLabel}
-      </Button>
-    </>
+    <Input
+      size="small"
+      aria-label={directoryPath}
+      title={browser.path}
+      disabled={disabled}
+      value={browser.typed ?? current}
+      onChange={(event) =>
+        browser.setTyped(event.target.value === current ? undefined : event.target.value)
+      }
+      onPressEnter={navigate}
+    />
   );
 }
 

@@ -151,6 +151,7 @@ func TestWorktreeOperationRoutes(t *testing.T) {
 		ID:            "provision",
 		Phase:         workspace.ProvisionPhaseCreating,
 		Worktree:      mo.None[workspace.Worktree](),
+		Project:       mo.None[ProjectSummary](),
 		Err:           nil,
 		OutputBytes:   0,
 		OutputPreview: "",

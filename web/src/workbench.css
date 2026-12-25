@@ -1362,9 +1362,6 @@ body .ant-message .ant-message-notice-title {
 .sf-project-worktrees {
   grid-template-rows: var(--sf-project-control) minmax(0, 1fr);
 }
-.sf-project-browser {
-  grid-template-rows: repeat(2, var(--sf-project-control)) minmax(0, 1fr) var(--sf-project-control) 42px;
-}
 .sf-folder-filter > small {
   flex: none;
   color: var(--sf-text-muted);
@@ -1489,11 +1486,97 @@ body .ant-message .ant-message-notice-title {
 .sf-project-worktrees .sf-project-message {
   max-height: 42px;
 }
-.sf-project-worktrees .sf-project-message:empty {
+.sf-project-browser .sf-project-message {
+  max-height: 12lh;
+}
+.sf-project-worktrees .sf-project-message:empty,
+.sf-project-browser .sf-project-message:empty {
   display: none;
+}
+.sf-project-browser [role="alert"],
+.sf-project-progress [role="alert"] {
+  color: var(--sf-hl-keyword);
 }
 .sf-project-message [role="alert"] {
   white-space: pre-wrap;
+}
+.sf-project-browser {
+  display: flex;
+  flex-direction: column;
+  /* Let long Git diagnostics grow the dialog before resorting to scrolling. */
+  height: auto;
+  min-height: clamp(280px, calc(100dvh - 250px), 388px);
+  max-height: calc(100dvh - 210px);
+  overflow: auto;
+}
+.sf-project-browser > * {
+  flex: none;
+}
+.sf-project-browser .sf-project-list {
+  flex: 1 1 0px;
+  min-height: 68px;
+}
+.sf-project-browser .sf-folder-filter {
+  flex: 1;
+}
+.sf-project-browser .sf-project-toolbar > small {
+  white-space: nowrap;
+  color: var(--sf-text-muted);
+}
+.sf-project-browser .sf-project-browser-hint {
+  min-height: var(--sf-project-control);
+}
+.sf-project-browser-hint > small:only-child {
+  margin-inline-start: 0;
+}
+.sf-project-field {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.sf-project-browser .sf-project-field .ant-input {
+  min-height: var(--sf-project-control);
+}
+.sf-project-init {
+  margin-inline-start: 120px;
+}
+.sf-project-progress {
+  display: grid;
+  gap: 8px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+.sf-project-progress progress {
+  width: 100%;
+  accent-color: var(--sf-accent);
+}
+.sf-project-dialog .sf-project-progress code {
+  color: var(--sf-text-muted);
+}
+@media (max-width: 500px) {
+  .sf-project-init {
+    margin-inline-start: 0;
+  }
+  .sf-project-browser > .sf-project-toolbar:has(> small) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .sf-project-browser .sf-project-toolbar > small {
+    flex-basis: 100%;
+  }
+  .sf-project-browser .sf-project-toolbar > .ant-input {
+    flex: 1;
+    min-width: 0;
+  }
+  .sf-launch-modes > button {
+    height: auto;
+    white-space: normal;
+    padding-inline: 3px;
+  }
+  .sf-project-field {
+    grid-template-columns: 100px minmax(0, 1fr);
+  }
 }
 .sf-project-status-error > .ant-btn {
   flex: none;

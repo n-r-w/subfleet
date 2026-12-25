@@ -1,0 +1,58 @@
+{
+  "name": "Create plain and initialized projects and clone a remote into a new directory",
+  "steps": [
+    // Arrange a private parent and a local substitute for the remote Git server.
+    {"id":"flow-dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"catalog"}},
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\nworkflows_dir: flows\n"}},
+    {"id":"parent","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"projects","alias":"alias-parent"}},
+    {"id":"source","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"source","alias":"alias-source"}},
+    {"id":"init","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.source.response.cwd}}","args":["init","-b","main"],"allow_failure":false}},
+    {"id":"commit","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.source.response.cwd}}","args":["-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","--allow-empty","-m","fixture"],"allow_failure":false}},
+    {"id":"redirect","kind":"prepare","handler":"RedirectRemote","request":{"source":"{{steps.source.response.cwd}}","url":"https://example.invalid/source.git"}},
+    {"id":"bad-remote","kind":"prepare","handler":"RedirectRemote","request":{"source":"{{steps.parent.response.cwd}}","url":"https://example.invalid/bad.git"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+
+    // Act by requesting a fresh plain directory and waiting for background settlement.
+    {"id":"plain","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects/create","body":{"operation_id":"plain","parent_path":"{{steps.parent.response.cwd}}","folder_name":"plain"},"headers":{"Content-Type":"application/json"}}},
+    // Assert admission and the identity returned by the completed operation.
+    {"id":"accepted-plain","kind":"verify","handler":"Verify","request":{"actual":"{{steps.plain.response}}","mode":"partial","expected":{"status":202,"body":{"operation_id":"plain"}}}},
+    {"id":"done-plain","kind":"await","handler":"AwaitWorktree","retry":{"timeout_ms":4000,"interval_ms":10,"max_attempts":300},"request":{"operation_id":"plain","status":"succeeded"}},
+    {"id":"check-plain","kind":"verify","handler":"Verify","request":{"actual":"{{steps.done-plain.response}}","mode":"partial","expected":{"status":200,"body":{"project":{"explicit":true,"name":"plain","is_git":false,"root_path":{"$matches":"/projects/plain$"}}}}}},
+    // Assert the project can be read independently of the retained operation.
+    {"id":"get-plain","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}","project":"{{steps.done-plain.response.body.project.key}}"}},
+    {"id":"stored-plain","kind":"verify","handler":"Verify","request":{"actual":"{{steps.get-plain.response}}","mode":"partial","expected":{"status":200,"body":{"name":"plain","explicit":true,"is_git":false}}}},
+
+    // Act by requesting a fresh empty directory and waiting for background settlement.
+    {"id":"empty","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects/create","body":{"operation_id":"empty","parent_path":"{{steps.parent.response.cwd}}","folder_name":"empty","initialize_git":true},"headers":{"Content-Type":"application/json"}}},
+    // Assert admission and the identity returned by the completed operation.
+    {"id":"accepted-empty","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty.response}}","mode":"partial","expected":{"status":202,"body":{"operation_id":"empty"}}}},
+    {"id":"done-empty","kind":"await","handler":"AwaitWorktree","retry":{"timeout_ms":4000,"interval_ms":10,"max_attempts":300},"request":{"operation_id":"empty","status":"succeeded"}},
+    {"id":"check-empty","kind":"verify","handler":"Verify","request":{"actual":"{{steps.done-empty.response}}","mode":"partial","expected":{"status":200,"body":{"project":{"explicit":true,"name":"empty","is_git":true,"root_path":{"$matches":"/projects/empty$"}}}}}},
+    // Assert the project can be read independently of the retained operation.
+    {"id":"get-empty","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}","project":"{{steps.done-empty.response.body.project.key}}"}},
+    {"id":"stored-empty","kind":"verify","handler":"Verify","request":{"actual":"{{steps.get-empty.response}}","mode":"partial","expected":{"status":200,"body":{"name":"empty","explicit":true,"is_git":true}}}},
+
+    // Act on a remote that is not a repository.
+    {"id":"bad","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects/create","body":{"operation_id":"bad","parent_path":"{{steps.parent.response.cwd}}","folder_name":"copy","repository_url":"https://example.invalid/bad.git"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"failed","kind":"await","handler":"AwaitWorktree","retry":{"timeout_ms":4000,"interval_ms":10,"max_attempts":300},"request":{"operation_id":"bad","status":"failed"}},
+    // Assert a real Git diagnostic is retained, no third project exists and the destination is reusable.
+    {"id":"failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed.response}}","mode":"partial","expected":{"status":200,"body":{"error":{"$matches":"git clone:.*"},"project":{"$absent":true}}}}},
+    {"id":"registered","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects"}},
+    {"id":"only-two","kind":"verify","handler":"Verify","request":{"actual":"{{steps.registered.response}}","mode":"partial","expected":{"status":200,"body":[{"explicit":true},{"explicit":true}]}}},
+
+    // Act by requesting a fresh copy directory and waiting for background settlement.
+    {"id":"copy","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects/create","body":{"operation_id":"copy","parent_path":"{{steps.parent.response.cwd}}","folder_name":"copy","repository_url":"https://example.invalid/source.git"},"headers":{"Content-Type":"application/json"}}},
+    // Assert admission and the identity returned by the completed operation.
+    {"id":"accepted-copy","kind":"verify","handler":"Verify","request":{"actual":"{{steps.copy.response}}","mode":"partial","expected":{"status":202,"body":{"operation_id":"copy"}}}},
+    {"id":"done-copy","kind":"await","handler":"AwaitWorktree","retry":{"timeout_ms":4000,"interval_ms":10,"max_attempts":300},"request":{"operation_id":"copy","status":"succeeded"}},
+    {"id":"check-copy","kind":"verify","handler":"Verify","request":{"actual":"{{steps.done-copy.response}}","mode":"partial","expected":{"status":200,"body":{"project":{"explicit":true,"name":"copy","is_git":true,"root_path":{"$matches":"/projects/copy$"}}}}}},
+    // Assert the project can be read independently of the retained operation.
+    {"id":"get-copy","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}","project":"{{steps.done-copy.response.body.project.key}}"}},
+    {"id":"stored-copy","kind":"verify","handler":"Verify","request":{"actual":"{{steps.get-copy.response}}","mode":"partial","expected":{"status":200,"body":{"name":"copy","explicit":true,"is_git":true}}}},
+
+    // Act on the resulting checkout, not the original repository.
+    {"id":"log","kind":"action","handler":"WorktreeGit","request":{"cwd":"{{steps.done-copy.response.body.project.root_path}}","args":["log","-1","--format=%s"],"allow_failure":false}}
+  ],
+  // Assert the clone brought the original commit with it.
+  "assert":{"code":"OK","response":{"succeeded":true,"output":"fixture"}}
+}

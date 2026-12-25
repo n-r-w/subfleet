@@ -96,6 +96,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		{"get", "/api/v1/web/projects", "GetProjects"},
 		{"post", "/api/v1/web/projects/inspect", "InspectProjectPath"},
 		{"post", "/api/v1/web/projects", "AddProject"},
+		{"post", "/api/v1/web/projects/create", "CreateProject"},
 		{"get", "/api/v1/web/projects/{projectKey}", "GetProject"},
 		{"put", "/api/v1/web/projects/{projectKey}/setup-script", "UpdateProjectSetupScript"},
 		{"get", "/api/v1/web/projects/{projectKey}/git-refs", "GetProjectGitRefs"},
@@ -124,7 +125,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		if route.operation == "AddProject" || route.operation == "ImportExternalWorktree" {
 			status = "201"
 		}
-		if route.operation == "CreateWorktree" {
+		if route.operation == "CreateWorktree" || route.operation == "CreateProject" {
 			status = "202"
 		}
 		require.Contains(t, op.Responses, status)
