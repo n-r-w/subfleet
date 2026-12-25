@@ -20,6 +20,11 @@ server:
   #   port: 7338
   # Database and operator log directory. Default: ~/.local/state/subfleet. Restart to change it.
   state_dir: ~/.local/state/subfleet
+  # Directory for managed Git worktrees. Default: <state_dir>/worktrees. Restart to change it.
+  # Supports ~/ and paths relative to this file.
+  # worktrees_dir: ~/workspace/subfleet-worktrees
+  # Prefix for generated worktree branch names. Default: wt/. Applies on config reload.
+  worktree_branch_prefix: wt/
   # Named tmux server for terminal agents. Default: subfleet. Use a name, not a path.
   tmux_socket: subfleet
   # Seconds an idle backend may remain open. Positive integer; default: 1800.

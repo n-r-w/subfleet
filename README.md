@@ -14,9 +14,21 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
 </p>
 
 <details>
-<summary><strong>More Web Workbench views: Subagent transcript inspection &amp; Git diff review</strong></summary>
+<summary><strong>More Web Workbench views: Git worktrees, subagent activity, and diffs</strong></summary>
 
 <br />
+
+**Launch parallel tasks in isolated Git worktrees** straight from **New chat**, with automatic base-branch refresh and optional project setup scripts:
+
+<p align="center">
+  <img src="docs/assets/workbench-new-worktree.png" alt="New chat in checkout-service with New worktree selected, origin/main as the base, and the project setup script enabled" />
+</p>
+
+**Inspect, import, and clean up worktrees** (and configure per-project setup scripts) in **Project settings**:
+
+<p align="center">
+  <img src="docs/assets/workbench-worktrees.png" alt="Project settings listing the main checkout, managed worktrees, and an imported external worktree, with a Setup script tab" />
+</p>
 
 **Drill into any delegated subagent** to inspect its backend, model, active workflow transitions, structured tool calls, and nested delegations live:
 
@@ -46,7 +58,7 @@ Subfleet solves this by separating **how you interact** from **the agents and wo
 1. **Mix agents and modes freely:** launch managed orchestrator chats straight from **Web Workbench** (locally or over a trusted LAN), or work from **Claude Code, Codex CLI, Antigravity, Pi, or VS Code** while Subfleet observes them in the same workspace.
 2. **Compose a heterogeneous fleet:** assign each role its own backend (`pi`, `codex`, `acp` for Antigravity or any ACP-compatible CLI), model, thinking level, instructions, sandbox, and delegation grants, including multi-level nested delegation.
 3. **Enforce real engineering workflows:** define reusable YAML state machines that feed an agent one stage at a time, validate transitions and rework loops, attach automatically to subagent roles, and survive context compaction and daemon restarts.
-4. **Stay in full control from one cockpit:** watch live transcripts, queue or steer follow-ups while agents work, stop an entire run or a single delegated branch, inspect referenced files, review Git diffs across worktrees, and reload configuration without restarting.
+4. **Stay in full control from one cockpit:** watch live transcripts, queue or steer follow-ups while agents work, stop an entire run or a single delegated branch, run parallel chats in isolated Git worktrees, inspect referenced files and diffs across checkouts, and reload configuration without restarting.
 
 ## How it works
 
@@ -76,7 +88,8 @@ See [docs/examples/workflows/review.yaml](docs/examples/workflows/review.yaml) f
 
 Open `http://127.0.0.1:7337/` whenever `subfleet serve` is running. Web Workbench brings managed chats and external CLI orchestrators together in one browser workspace:
 
-- **Managed chats:** launch named orchestrator configurations (`orchestrator.managed`) on Pi, Codex, Antigravity, or any ACP CLI, pick a workspace and optional workflow, switch models and thinking levels, attach images, and use `@` file mentions or `/` commands.
+- **Projects and isolated Git worktrees:** organize chats by project, launch parallel work in fresh or shared Git worktrees with optional per-project setup scripts, import existing external worktrees, and clean up finished worktrees safely without losing chat history.
+- **Managed chats:** launch named orchestrator profiles (`orchestrator.managed`) on Pi, Codex, Antigravity, or any ACP CLI with an optional workflow, switch models and thinking levels, attach images where supported, and use `@` file mentions or `/` commands.
 - **Queue and Steer:** queue follow-up turns while a chat is busy (with inline editing, pausing, and withdrawal) or steer an in-flight reply when supported.
 - **External sessions side by side:** follow workflows and delegated subagents launched from Claude Code, Codex CLI, Antigravity, Pi, or VS Code in the same project tree without taking control of the external client.
 - **Nested Activity and Changes:** inspect hierarchical subagent trees, expand structured tool arguments and outputs, open referenced files in the built-in File Viewer, and review Git diffs by checkout/worktree.
@@ -161,7 +174,7 @@ You can start working immediately in Web Workbench, connect any of your existing
 
 ### Web Workbench (browser)
 
-Open [`http://127.0.0.1:7337/`](http://127.0.0.1:7337/), click **New chat**, select a profile from `orchestrator.managed` (such as `daily`), choose a project directory and optional workflow, and click **Start chat**. See [Web Workbench](docs/operation.md#web-workbench) for launch options, recovery, and LAN setup.
+Open [`http://127.0.0.1:7337/`](http://127.0.0.1:7337/), click **Add project** to register a repository or folder, then click **`+`** on that project to open **New chat**. Pick a profile from `orchestrator.managed` (such as `daily`), choose **Main checkout**, **New worktree**, or **Existing** (for Git projects) and an optional workflow, then click **Start chat**. See [Web Workbench](docs/operation.md#web-workbench) for worktree management, recovery, and LAN setup.
 
 ### Claude Code
 
@@ -239,7 +252,7 @@ In Web Workbench, you can also pick a workflow directly in **New chat** or type 
 
 - [Configuration](docs/operation.md#configuration) - configure Pi, Codex, Antigravity, and generic ACP backends, read-only sandboxes, delegation grants, and `orchestrator.clients.*`
 - [Workflows](docs/operation.md#workflows) - write reusable YAML workflows with stages, transitions, rework loops, and prompt fragments
-- [Web Workbench](docs/operation.md#web-workbench) - launch managed chats, queue/steer work, inspect Git diffs, manage archive, and configure trusted LAN access
+- [Web Workbench](docs/operation.md#web-workbench) - register projects, launch chats in Git worktrees, inspect activity and diffs, and configure trusted LAN access
 - [Reload configuration and logs](docs/operation.md#reload-configuration-and-logs) - apply config changes live and inspect structured logs
 - [Run as a background service](docs/operation.md#run-as-a-background-service) - autostart Subfleet with `systemd` (Linux) or `launchd` (macOS)
 - [Troubleshooting](docs/operation.md#troubleshooting) - diagnose MCP bridges, Codex forwarding, role availability, and task failures

@@ -319,7 +319,14 @@ A client disconnect, completed delegated turn or daemon restart does not end a r
 
 ### Web Workbench
 
-Open `http://127.0.0.1:7337/` (replace `7337` with `server.port`). Search or group chats by project or activity. External clients such as Claude Code are read-only here: you can inspect workflows and delegations known to Subfleet, not the client's private conversation.
+Open `http://127.0.0.1:7337/` (replace `7337` with `server.port`). External clients such as Claude Code are read-only here: you can inspect workflows and delegations known to Subfleet, not the client's private conversation.
+
+#### Find and register projects
+
+- Use **Add project** to register a repository or folder on the daemon host without starting a chat. Use the project's **`+`** to start a chat or **⋯ → Project settings** to manage its worktrees and setup script.
+- Chats are grouped by project. Sort projects by **Projects: Latest chat** (newest matching chat first, empty projects last) or **Projects: A–Z**; inside each project, chats stay ordered by creation time rather than jumping on new activity. Linked worktree chats show their branch beneath the title.
+- **Search chats** matches titles, project names, and worktree branches. In **Filters → Checkout**, choose **All checkouts**, **Main checkout only**, or a specific worktree.
+- Registered projects stay in the sidebar even with no chats. Use **⋯ → Remove project** on an empty project or **⋯ → Delete project permanently** to delete a project along with its chat history. Neither deletes repository files or Git branches, and both require removing any managed worktrees in **Project settings** first.
 
 #### Start a managed chat
 
@@ -345,9 +352,26 @@ Use an installed, signed-in Codex, Pi, Antigravity or other compatible ACP assis
 
 A name in the picker does not verify the installation. These integrations have been tested with simulated CLI peers, not certified against live CLIs or models.
 
-1. Select **Reload config** after editing the file, then **New chat**.
-2. Choose a configuration and a known workspace or enter an absolute directory on the **daemon host**. Select **Review workspace** and check the resolved path.
-3. Optionally select a workflow, then **Start chat**. Wait for the chat to be ready before sending your first instruction. If launch fails, correct the reported problem and use **Retry launch**.
+1. Select **Reload config** after adding a profile. Click **`+`** on a project and choose an orchestrator profile in **New chat**.
+2. For a Git project, choose where to work:
+   - **Main checkout** starts in the project's current checkout without switching branches (non-Git folders launch directly with no checkout choices).
+   - **New worktree** creates an isolated worktree from the selected **Base branch** (remote branches refresh automatically before creation, and the refresh button discovers newly pushed branches). If fetching fails, you can retry or proceed with cached refs.
+   - **Existing** opens a ready managed or imported worktree. Multiple chats can share the same checkout and see one another's changes.
+3. In **New worktree**, enter a **New branch name** or leave it blank to generate one (new branches start independent of the base branch's upstream). To work directly on a non-default branch instead of branching off it, select **Check out `<branch>` directly**. If the project defines a setup script, **Run project setup script** is enabled by default and can be unchecked for that launch.
+4. Optionally select a workflow, then click **Start chat**. Wait for the chat to be ready before sending your first instruction. If launch fails, correct the reported problem and use **Retry launch**.
+
+#### Manage worktrees and setup scripts
+
+Open **⋯ → Project settings** on the project:
+
+- **Worktrees** lists the main checkout first along with all managed and imported worktrees, showing active chat counts, Git status, and merged state.
+- **Import external worktree** scans for existing linked Git worktrees on disk so you can launch chats in them from Workbench. Imported worktrees are marked **External**; use **Forget** to unregister one from Subfleet without touching its files or branch.
+- **Remove** deletes a managed worktree from disk after checking for running work and uncommitted changes (ignored files such as `.env` or build outputs are also removed with the directory). The local branch is kept by default and can optionally be deleted only when Git confirms it is merged and it is not a protected default branch.
+- **Setup script** saves an optional `/bin/sh` script per project that runs inside each new managed worktree (for example, to copy untracked local settings or install dependencies). Available environment variables: `SUBFLEET_ROOT_PATH`, `SUBFLEET_WORKTREE_PATH`, `SUBFLEET_BRANCH`, and `SUBFLEET_PROJECT_NAME`.
+
+When a worktree is removed, its chat history stays readable as read-only; if the local branch still exists, **New chat on `<branch>`** opens a fresh launch on it.
+
+By default, managed worktrees are created under `<state_dir>/worktrees` with generated branch names prefixed by `wt/`. Customize `server.worktrees_dir` (requires restart) or `server.worktree_branch_prefix` (applies on live reload) in `config.yaml`.
 
 #### Direct work and recover a chat
 
@@ -364,13 +388,13 @@ Use **Activity** to follow workflows and nested sessions. Open a session to comp
 
 The File Viewer previews Markdown, source code, images, and sandboxed HTML, and can open PDFs in a new tab. For HTML, use **Preview** to interact with the rendered page and **Raw** to read its source. Links to specific lines open in **Raw**. To see the rendered page on its own, open the file in a new tab and choose **Open rendered page in new tab**.
 
-In **Changes**, check the workspace path and branch before opening a diff. Review staged, unstaged and untracked files separately. A shared checkout includes everyone's edits; switch to a separate worktree to inspect it. Changes shows current Git state, not authorship or a saved snapshot. An unavailable preview does not mean the checkout is clean.
+In **Changes**, check the branch and path of the chat's current checkout before opening a diff. Review staged, unstaged and untracked files separately. A shared checkout includes everyone's edits. To review a delegated checkout, open it under **Subagent checkouts** (deleted ones appear under **Removed subagent checkouts**), then use the back action to return to the chat's own checkout. Changes shows current Git state, not authorship or a saved snapshot. An unavailable preview does not mean the checkout is clean.
 
 #### Archive or delete work
 
 - Use **⋯ → Archive** on a managed chat or external session to remove it from the active list without losing its history. For idle items, **Undo** restores the item you just archived. New activity from an external client automatically returns its session to the active list.
 - Open **Archive** from the sidebar footer to search or read archived history. When an active search finds archived matches, select the **matches in Archive** link to open Archive with the same search. Choose **Restore chat** or **Restore session** to return to the active list and open that item. Restoring a managed chat focuses its composer when it's ready for input.
-- In **Project** grouping, use **⋯** on a project header to archive or restore the whole project, including items hidden by search or filters. **Undo** for a project archive restores only the items archived by that action. **Delete project permanently** in the active list removes both active and archived items in the project; **Delete archived** in Archive leaves the project's active items untouched.
+- Use **⋯** on a project header to archive or restore the whole project, including items hidden by search or filters. **Undo** for a project archive restores only the items archived by that action. **Delete project permanently** in the active list removes both active and archived items in the project; **Delete archived** in Archive leaves the project's active items untouched.
 - **Delete permanently** removes the selected item's Subfleet history and cannot be undone. **Empty archive** removes all archived history without affecting active items. If work is running, **Stop & Archive** or **Stop & Delete** stops managed chats and Subfleet subagents first. These actions do not close external CLI processes or change repository files or local edits.
 
 #### Trusted LAN access
@@ -421,8 +445,8 @@ Replace `7337` if you configured a different port.
 
 What reloads live vs. requires a restart:
 
-- **Reloads live:** `orchestrator`, `backends`, `agents`, `workflows_dir` and its contents, `server.max_depth`, and `server.log_level`. Existing delegated conversations keep the settings they started with. Top-level Codex sessions receive updated instructions on the next `SessionStart` event.
-- **Requires a restart:** switching to a different config file, or changing `server.port`, `server.web`, `server.state_dir`, `server.log_max_size_mib`, or `server.log_max_archives`.
+- **Reloads live:** `orchestrator`, `backends`, `agents`, `workflows_dir` and its contents, `server.max_depth`, `server.log_level`, and `server.worktree_branch_prefix`. Use **Reload config** in Web Workbench to apply a new branch prefix. Existing delegated conversations keep the settings they started with. Top-level Codex sessions receive updated instructions on the next `SessionStart` event.
+- **Requires a restart:** switching to a different config file, or changing `server.port`, `server.web`, `server.state_dir`, `server.worktrees_dir`, `server.log_max_size_mib`, or `server.log_max_archives`.
 
 Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.
 
