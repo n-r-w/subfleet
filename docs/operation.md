@@ -364,7 +364,7 @@ A name in the picker does not verify the installation. These integrations have b
 
 Open **⋯ → Project settings** on the project:
 
-- **Worktrees** lists the main checkout first along with all managed and imported worktrees, showing active chat counts, Git status, and merged state.
+- **Worktrees** lists the main checkout first along with all managed and imported worktrees, showing chat and running counts, Git status, and merged state.
 - **Import external worktree** scans for existing linked Git worktrees on disk so you can launch chats in them from Workbench. Imported worktrees are marked **External**; use **Forget** to unregister one from Subfleet without touching its files or branch.
 - **Remove** deletes a managed worktree from disk after checking for running work and uncommitted changes (ignored files such as `.env` or build outputs are also removed with the directory). The local branch is kept by default and can optionally be deleted only when Git confirms it is merged and it is not a protected default branch.
 - **Setup script** saves an optional `/bin/sh` script per project that runs inside each new managed worktree (for example, to copy untracked local settings or install dependencies). Available environment variables: `SUBFLEET_ROOT_PATH`, `SUBFLEET_WORKTREE_PATH`, `SUBFLEET_BRANCH`, and `SUBFLEET_PROJECT_NAME`.
