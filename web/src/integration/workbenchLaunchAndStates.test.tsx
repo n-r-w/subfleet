@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { emptyProjectPage } from '../test/fixtures';
 import { browse, page, StubEventSource, task } from '../test/shell';
-import { activity, chooseOption, connect, managed, peer, ready, typeText } from '../test/workbench';
+import { activity, connect, managed, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed workbench', () => {
   // Browsing chooses a project without registering it or starting a chat.
@@ -10,9 +11,10 @@ describe('Managed workbench', () => {
     const parent = `/work/${'shared-parent/'.repeat(10).slice(0, -1)}`;
     const recent = `${parent}/plain`;
     const requests: string[] = [];
+    const project = { ...task.project, root_path: task.project.path, is_git: false };
     peer((path) => {
       requests.push(path);
-      if (path === 'projects') return Response.json([]);
+      if (path === 'projects') return Response.json([project]);
       if (path === 'launch-options')
         return Response.json({
           directories: [recent, `${parent}/other`],
@@ -38,13 +40,13 @@ describe('Managed workbench', () => {
     browse();
     await connect();
     // Act by choosing a folder and closing the launcher without starting.
-    fireEvent.click(screen.getByLabelText('New chat'));
+    fireEvent.click(await screen.findByRole('button', { name: `New chat in ${project.name}` }));
     fireEvent.click(await screen.findByRole('button', { name: 'Switch project' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Browse folder…' }));
     // Assert the recent paths lead with distinct basenames and child folders have their own section.
     const folder = await screen.findByRole('button', { name: /^plain / });
     expect(folder).toHaveAttribute('title', recent);
-    expect(screen.getByRole('button', { name: /^other / })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^other / })).toBeVisible());
     expect(await screen.findByText('Folders', { exact: true })).toBeVisible();
     expect(screen.getByRole('checkbox', { name: 'Show hidden' })).toBeVisible();
     // Act by selecting the recent folder.
@@ -65,6 +67,13 @@ describe('Managed workbench', () => {
     // Arrange a registered project, default remote branch, and task rejection.
     const provisions: unknown[] = [];
     const tasks: unknown[] = [];
+    const project = {
+      key: 'demo',
+      name: 'Demo',
+      root_path: '/work/demo',
+      is_git: true,
+      has_setup_script: true,
+    };
     const checkout = {
       id: 'wt',
       project_key: 'demo',
@@ -75,16 +84,8 @@ describe('Managed workbench', () => {
       running_count: 0,
     };
     peer((path, body) => {
-      if (path === 'projects')
-        return Response.json([
-          {
-            key: 'demo',
-            name: 'Demo',
-            root_path: '/work/demo',
-            is_git: true,
-            has_setup_script: true,
-          },
-        ]);
+      if (path === 'projects') return Response.json([project]);
+      if (path.startsWith('tasks?')) return Response.json(emptyProjectPage(project));
       if (path === 'launch-options')
         return Response.json({
           directories: [],
@@ -141,7 +142,7 @@ describe('Managed workbench', () => {
     });
     browse();
     await connect();
-    fireEvent.click(screen.getByLabelText('New chat'));
+    fireEvent.click(await screen.findByRole('button', { name: `New chat in ${project.name}` }));
     fireEvent.click(await screen.findByRole('button', { name: 'New worktree' }));
     // Act by starting a chat from the remote default without running the setup script.
     fireEvent.click(screen.getByRole('checkbox', { name: 'Run project setup script' }));
@@ -307,12 +308,12 @@ describe('Managed workbench', () => {
   });
 
   // Sidebar cards omit the profile even when an untitled chat still needs it in the header.
-  it('marks a stopped chat and limits flat card context to its project', async () => {
+  it('marks a stopped chat without repeating its project or profile on the card', async () => {
     // Arrange an untitled stopped chat whose profile matches the stored title.
     const card = { ...managed.task, title: 'Plan', status: 'finished', outcome: 'stopped' };
     peer((path) =>
       path.startsWith('tasks?')
-        ? Response.json({ ...page, tasks: [{ group_key: 'feed', task: card }] })
+        ? Response.json({ ...page, tasks: [{ group_key: card.project.key, task: card }] })
         : path === 'tasks/orch-alpha'
           ? Response.json({
               ...managed,
@@ -329,16 +330,8 @@ describe('Managed workbench', () => {
       within(sidebar).findByRole('button', { name: /New chat.*Stopped|Stopped.*New chat/ });
 
     // Assert grouped cards don't repeat the project or profile.
-    const grouped = await findCard();
-    expect(grouped).not.toHaveTextContent('Plan');
-    expect(grouped).not.toHaveTextContent(card.project.name);
-
-    // Act by switching to the flat list.
-    await chooseOption('Grouping', 'Recent first');
-
-    // Assert flat cards retain the project, while the profile stays in the open chat.
     const item = await findCard();
-    expect(await within(item).findByText(card.project.name)).toBeVisible();
+    expect(item).not.toHaveTextContent(card.project.name);
     expect(item).not.toHaveTextContent('Plan');
     const icon = await within(item).findByRole('img', { name: 'Stopped' });
     expect(icon).toHaveAttribute('data-call-state', 'stopped');
@@ -366,7 +359,7 @@ describe('Managed workbench', () => {
         archived_count: 1,
         tasks: [
           {
-            group_key: 'feed',
+            group_key: stopped.project.key,
             task: inArchive
               ? { ...archived, status: 'finished' }
               : { ...stopped, status, active_count: activeCount },

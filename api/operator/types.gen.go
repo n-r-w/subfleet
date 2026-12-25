@@ -561,27 +561,6 @@ func (e WebGitFetchErrorCode) Valid() bool {
 	}
 }
 
-// Defines values for WebGrouping.
-const (
-	WebGroupActivity WebGrouping = "activity"
-	WebGroupFeed     WebGrouping = "feed"
-	WebGroupProject  WebGrouping = "project"
-)
-
-// Valid indicates whether the value is a known member of the WebGrouping enum.
-func (e WebGrouping) Valid() bool {
-	switch e {
-	case WebGroupActivity:
-		return true
-	case WebGroupFeed:
-		return true
-	case WebGroupProject:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for WebNativeCommandKind.
 const (
 	WebNativeCommandKindPromptBound WebNativeCommandKind = "prompt_bound"
@@ -594,6 +573,24 @@ func (e WebNativeCommandKind) Valid() bool {
 	case WebNativeCommandKindPromptBound:
 		return true
 	case WebNativeCommandKindStandalone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebProjectSort.
+const (
+	WebProjectSortLatestChat WebProjectSort = "latest_chat"
+	WebProjectSortName       WebProjectSort = "name"
+)
+
+// Valid indicates whether the value is a known member of the WebProjectSort enum.
+func (e WebProjectSort) Valid() bool {
+	switch e {
+	case WebProjectSortLatestChat:
+		return true
+	case WebProjectSortName:
 		return true
 	default:
 		return false
@@ -1881,9 +1878,6 @@ type WebGitRef struct {
 	Upstream    *string `json:"upstream,omitempty"`
 }
 
-// WebGrouping defines model for WebGrouping.
-type WebGrouping string
-
 // WebImage defines model for WebImage.
 type WebImage struct {
 	Height    int32  `json:"height"`
@@ -2051,6 +2045,9 @@ type WebProjectRestoreRequest struct {
 type WebProjectSetupScript struct {
 	SetupScript mo.Option[string] `json:"setup_script"`
 }
+
+// WebProjectSort defines model for WebProjectSort.
+type WebProjectSort string
 
 // WebProjectSummary defines model for WebProjectSummary.
 type WebProjectSummary struct {
@@ -2374,7 +2371,7 @@ type WebTask struct {
 	LatestActivityAt time.Time     `json:"latest_activity_at"`
 	Origin           WebTaskOrigin `json:"origin"`
 
-	// Outcome Recorded managed chat outcome, independent of status grouping.
+	// Outcome Recorded managed chat outcome, independent of lifecycle status.
 	Outcome     *WebSessionOutcome `json:"outcome,omitempty"`
 	PhysicalCwd *string            `json:"physical_cwd,omitempty"`
 	Project     WebTaskProject     `json:"project"`
@@ -2434,7 +2431,7 @@ type WebTaskActivity struct {
 
 // WebTaskCard defines model for WebTaskCard.
 type WebTaskCard struct {
-	// GroupKey Membership in the requested grouping, assigned before pagination.
+	// GroupKey Canonical project key, assigned before pagination.
 	GroupKey string `json:"group_key"`
 
 	// Task External means observation only, never a claim about the external client's availability or completion.
@@ -2451,7 +2448,7 @@ type WebTaskDeleteResult struct {
 type WebTaskGroup struct {
 	Count int `json:"count"`
 
-	// Key Project key, activity status or feed, according to grouping.
+	// Key Canonical project key.
 	Key string `json:"key"`
 }
 
@@ -2541,13 +2538,13 @@ type WebTasksResponse struct {
 	ArchiveMatches *int32 `json:"archive_matches,omitempty"`
 	ArchivedCount  int32  `json:"archived_count"`
 
-	// Groups Counts after filtering but before pagination, in page traversal order.
+	// Groups Project groups and their matching chat counts before pagination, in traversal order.
 	Groups   []WebTaskGroup `json:"groups"`
 	HasMore  bool           `json:"has_more"`
 	HomePath *string        `json:"home_path,omitempty"`
 	Matching int            `json:"matching"`
 
-	// Projects Unfiltered project choices.
+	// Projects Unfiltered project choices in the same project sort order.
 	Projects []WebTaskProject `json:"projects"`
 	Tasks    []WebTaskCard    `json:"tasks"`
 	Total    int              `json:"total"`
@@ -2921,15 +2918,17 @@ type GetWebStreamParams struct {
 
 // GetTasksParams defines parameters for GetTasks.
 type GetTasksParams struct {
-	Archived       *bool        `form:"archived,omitempty" json:"archived,omitempty"`
-	Grouping       *WebGrouping `form:"grouping,omitempty" json:"grouping,omitempty"`
-	Project        *string      `form:"project,omitempty" json:"project,omitempty"`
-	Checkout       *string      `form:"checkout,omitempty" json:"checkout,omitempty"`
-	Q              *string      `form:"q,omitempty" json:"q,omitempty"`
-	HideExternal   *bool        `form:"hide_external,omitempty" json:"hide_external,omitempty"`
-	ActiveWorkflow *bool        `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
-	Limit          *int         `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset         *int         `form:"offset,omitempty" json:"offset,omitempty"`
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
+
+	// ProjectSort Order of project groups. Defaults to latest_chat.
+	ProjectSort    *WebProjectSort `form:"project_sort,omitempty" json:"project_sort,omitempty"`
+	Project        *string         `form:"project,omitempty" json:"project,omitempty"`
+	Checkout       *string         `form:"checkout,omitempty" json:"checkout,omitempty"`
+	Q              *string         `form:"q,omitempty" json:"q,omitempty"`
+	HideExternal   *bool           `form:"hide_external,omitempty" json:"hide_external,omitempty"`
+	ActiveWorkflow *bool           `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
+	Limit          *int            `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset         *int            `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // CreateTask409JSONResponseBody defines the 409 response body for CreateTask for application/json ContentType.

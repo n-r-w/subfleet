@@ -40,7 +40,7 @@ async function openCheckout(checkout: typeof linked, archive = false) {
         ...page,
         projects: [card.project],
         archived_count: 1,
-        tasks: archived ? [{ group_key: 'feed', task: card }] : page.tasks,
+        tasks: archived ? [{ group_key: card.project.key, task: card }] : page.tasks,
       });
     }
     if (path === 'tasks/orch-alpha')
@@ -162,7 +162,6 @@ it.each(['header', 'archived card', 'removed history'])(
     const main = await openCheckout({ ...linked, removed: entry === 'removed history' }, true);
     // Act by entering Archive and choosing the requested launch shortcut.
     fireEvent.click(await screen.findByRole('button', { name: 'Archive 1' }));
-    expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
     if (entry === 'archived card') {
       fireEvent.click(await screen.findByRole('button', { name: 'Actions for Archived feature' }));
       fireEvent.click(await screen.findByRole('menuitem', { name: 'New chat in this worktree' }));
@@ -183,7 +182,7 @@ it.each(['header', 'archived card', 'removed history'])(
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Back to chats' }));
-    expect(await screen.findByRole('button', { name: 'New chat' })).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'Search chats' })).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   },
 );

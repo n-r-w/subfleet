@@ -3467,9 +3467,9 @@ func NewGetTasksRequest(server string, params *GetTasksParams) (*http.Request, e
 
 		}
 
-		if params.Grouping != nil {
+		if params.ProjectSort != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "grouping", *params.Grouping, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "project_sort", *params.ProjectSort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {

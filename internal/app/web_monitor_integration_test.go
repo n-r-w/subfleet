@@ -234,7 +234,7 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 		ctx,
 		client,
 		http.MethodGet,
-		tasksURL+"?grouping=project&project="+projectKey,
+		tasksURL+"?project_sort=name&project="+projectKey,
 		lanHost,
 		nil,
 	)
@@ -304,7 +304,7 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 
 	// Act and assert invalid filters and page bounds never silently select a different page.
 	for _, suffix := range []string{
-		"?grouping=other", "?limit=0", "?offset=-1", "/missing?before=0", "/missing?limit=201",
+		"?project_sort=other", "?limit=0", "?offset=-1", "/missing?before=0", "/missing?limit=201",
 	} {
 		invalid := doHTTPRequest(t, ctx, client, http.MethodGet, tasksURL+suffix, lanHost, nil)
 		closeBody(t, invalid)

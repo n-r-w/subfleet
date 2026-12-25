@@ -1,6 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { emptyProjectPage } from '../test/fixtures';
 import { browse, StubEventSource, task } from '../test/shell';
 import { activity, connect, managed, peer, ready, typeText } from '../test/workbench';
 
@@ -325,9 +326,10 @@ describe('Managed workbench', () => {
   it('shows the recovered task in the launch dialog after losing a create reply', async () => {
     // Arrange a registered project and a server that loses the original reply.
     let operation: string | undefined;
+    const project = { key: 'demo', name: 'Demo', root_path: '/alias', is_git: false };
     peer((path, body) => {
-      if (path === 'projects')
-        return Response.json([{ key: 'demo', name: 'Demo', root_path: '/alias', is_git: false }]);
+      if (path === 'projects') return Response.json([project]);
+      if (path.startsWith('tasks?')) return Response.json(emptyProjectPage(project));
       if (path === 'workspace-resolution')
         return Response.json({ ...body, physical_cwd: '/actual', workflows: [] });
       if (path === 'tasks') {
@@ -344,7 +346,7 @@ describe('Managed workbench', () => {
     });
     browse();
     await connect();
-    fireEvent.click(screen.getByLabelText('New chat'));
+    fireEvent.click(await screen.findByRole('button', { name: 'New chat in Demo' }));
     await screen.findByRole('button', { name: 'Plan' });
     // Act by starting a chat in the selected project.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start chat' })).toBeEnabled());

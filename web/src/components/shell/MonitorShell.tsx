@@ -424,17 +424,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         )}
         <Panel panel={chats} inert={overlay === 'Activity'}>
           <Chats
-            visible={chats.visible}
             chatList={chatList}
             lifecycle={lifecycle}
-            launch={
-              <Launch
-                homePath={homePath}
-                work={work}
-                dismiss={dismiss}
-                showTrigger={!chatList.archived}
-              />
-            }
             selected={id}
             onSelect={dismiss}
             onNewChat={work.live ? work.setLaunchPreset : undefined}
@@ -444,6 +435,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             }
             unseen={unseen}
             error={error}
+          />
+          <Launch
+            homePath={homePath}
+            work={work}
+            dismiss={dismiss}
+            showNotice={!chatList.archived}
           />
         </Panel>
         <main inert={!!overlay}>

@@ -1,11 +1,16 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { fetchTasks } from '../../api/client';
-import type { TaskCard, TaskFilters } from '../../api/types';
-import { useStoredValue } from '../../state/usePreference';
+import type { ProjectSort, TaskCard, TaskFilters } from '../../api/types';
+import { usePreference, useStoredValue } from '../../state/usePreference';
 
 // Maximum initially visible rows per project when not searching.
 const projectLimit = 6;
+
+// Shared preference and supported sort values for Chats and Archive.
+const projectSortPreference = 'subfleet:project-sort';
+export const latestChatSort = 'latest_chat';
+export const projectNameSort = 'name';
 
 // Toggle membership in a sidebar disclosure set.
 function toggle(keys: string[], key: string) {
@@ -14,8 +19,12 @@ function toggle(keys: string[], key: string) {
 
 // Owns list filters, disclosure, and the exact row order shared with lifecycle navigation.
 export function useChatList(selected?: string) {
-  const [filters, setFilters] = useState<TaskFilters>({ grouping: 'project' });
-  const activeGrouping = useRef(filters.grouping);
+  const [projectSort, setProjectSort] = usePreference<ProjectSort>(
+    projectSortPreference,
+    latestChatSort,
+    projectNameSort,
+  );
+  const [filters, setFilters] = useState<Omit<TaskFilters, 'project_sort'>>({});
   const archived = filters.archived === true;
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useStoredValue<string[]>(
@@ -39,10 +48,10 @@ export function useChatList(selected?: string) {
   }, [search]);
 
   const list = useInfiniteQuery({
-    queryKey: ['tasks', filters],
+    queryKey: ['tasks', filters, projectSort],
     initialPageParam: 0,
     queryFn: ({ signal, pageParam }) =>
-      fetchTasks({ ...filters, limit: 30, offset: pageParam }, signal),
+      fetchTasks({ ...filters, project_sort: projectSort, limit: 30, offset: pageParam }, signal),
     getNextPageParam: (last, _pages, offset) =>
       last.has_more ? offset + last.tasks.length : undefined,
   });
@@ -73,17 +82,17 @@ export function useChatList(selected?: string) {
     group.push(task);
     groups.set(key, group);
   }
-  const grouped = filters.grouping === 'project';
   const projects = new Map(first?.projects.map((project) => [project.key, project]));
   // Only zero-count project sections may appear before any of their cards are paged in.
   const keys = [...new Set([...totals.keys(), ...groups.keys()])].filter(
-    (key) => groups.has(key) || (grouped && totals.get(key) === 0 && projects.get(key)?.registered),
+    (key) => groups.has(key) || (totals.get(key) === 0 && projects.get(key)?.registered),
   );
-  const sections = keys.map((key) => {
+  const sections = keys.flatMap((key) => {
     const items = groups.get(key) ?? [];
-    const project = grouped ? (projects.get(key) ?? items[0]?.project) : undefined;
-    const closed = grouped && (archived ? archiveCollapsed : collapsed).includes(key);
-    const extra = grouped && !filters.q ? Math.max(0, items.length - projectLimit) : 0;
+    const project = projects.get(key) ?? items[0]?.project;
+    if (!project) return [];
+    const closed = (archived ? archiveCollapsed : collapsed).includes(key);
+    const extra = !filters.q ? Math.max(0, items.length - projectLimit) : 0;
     const more = full.includes(key);
     let visible = items;
     if (closed) visible = [];
@@ -97,28 +106,26 @@ export function useChatList(selected?: string) {
       : visible.length < items.length
         ? items.filter((task) => !visible.includes(task))
         : [];
-    return { key, project, closed, extra, more, visible, hidden, empty: !items.length };
+    return [{ key, project, closed, extra, more, visible, hidden, empty: !items.length }];
   });
 
   function openArchive(preserveSearch = false) {
-    activeGrouping.current = filters.grouping;
     if (!preserveSearch) setSearch('');
     setFilters({
       archived: true,
-      grouping: 'project',
       q: preserveSearch ? search.trim() || undefined : undefined,
     });
   }
 
   function activeWorkspace(project?: string) {
     setSearch('');
-    setFilters((prev) => ({ grouping: prev.archived ? activeGrouping.current : prev.grouping }));
+    setFilters({});
     if (project) setCollapsed(collapsed.filter((key) => key !== project));
   }
 
-  // Explicit Add project reveals a new zero-chat section even from filtered or flat views.
+  // Explicit Add project reveals a new zero-chat section even from a filtered view.
   function revealProject(project: string) {
-    setFilters({ grouping: 'project' });
+    setFilters({});
     setSearch('');
     setCollapsed(collapsed.filter((key) => key !== project));
   }
@@ -130,7 +137,7 @@ export function useChatList(selected?: string) {
 
   function clearFilters() {
     setSearch('');
-    setFilters({ grouping: filters.grouping, archived: filters.archived });
+    setFilters({ archived: filters.archived });
   }
 
   return {
@@ -142,7 +149,8 @@ export function useChatList(selected?: string) {
     setSearch,
     sections,
     totals,
-    grouped,
+    projectSort,
+    setProjectSort,
     first,
     archivedCount,
     activeFilterCount,

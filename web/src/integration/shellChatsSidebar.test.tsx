@@ -2,14 +2,14 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 import { registerMonitorShellHooks } from '../test/monitorShell';
 import { browse, detail, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
-import { formatFullDateTime } from '../utils/time';
+import { formatDateTime, formatFullDateTime } from '../utils/time';
 
 describe('MonitorShell cached data preservation and timestamps', () => {
   registerMonitorShellHooks();
 
-  // Closing Chats pauses its clock without unmounting the list.
-  it('resamples a live chat immediately when the Chats panel reopens', async () => {
-    // Arrange a live chat with a clock close to the next duration boundary.
+  // Creation time remains fixed for a live chat when the panel reopens.
+  it('keeps the creation timestamp fixed when reopening Chats during live work', async () => {
+    // Arrange a live chat whose creation time is different from the clock.
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     try {
       vi.setSystemTime(new Date(Date.parse(PRIOR_DAY_ISO) + 58000));
@@ -18,27 +18,26 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         Response.json(
           String(input).endsWith('/outcomes')
             ? { outcomes: [] }
-            : { ...page, tasks: [{ group_key: 'feed', task: live }] },
+            : { ...page, tasks: [{ group_key: live.project.key, task: live }] },
         ),
       );
       const { container } = browse('/');
       await screen.findByText('Plan migration');
       const timing = () => container.querySelector('.sf-card-time');
       const toggle = screen.getByRole('button', { name: 'Chats' });
-      expect(timing()).toHaveTextContent('58s');
+      expect(timing()?.textContent).toBe(formatDateTime(PRIOR_DAY_ISO));
       // Act by hiding Chats and advancing the clock.
       fireEvent.click(toggle);
       act(() => vi.advanceTimersByTime(70000));
-      expect(timing()).toHaveTextContent('58s');
       fireEvent.click(toggle);
-      // Assert reopening updates the duration before any interval callback.
-      expect(timing()).toHaveTextContent('2m');
+      // Assert reopening still shows the same creation timestamp, with no elapsed time.
+      expect(timing()?.textContent).toBe(formatDateTime(PRIOR_DAY_ISO));
     } finally {
       vi.useRealTimers();
     }
   });
 
-  // Settled chat cards keep their creation time and duration even after a refresh fails.
+  // Settled chat cards keep their creation time even after a refresh fails.
   it('keeps cached cards and standalone workflow activity on failed refresh', async () => {
     // Arrange a settled chat whose last activity happened after creation.
     const latestActivityAt = new Date(Date.parse(PRIOR_DAY_ISO) + 300000).toISOString();
@@ -51,16 +50,16 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json(
         url.includes('/tasks/')
           ? { ...detail, task: external }
-          : { ...page, tasks: [{ group_key: 'feed', task: external }] },
+          : { ...page, tasks: [{ group_key: external.project.key, task: external }] },
       );
     });
     // Act by opening the workbench on the settled chat.
     browse('/tasks/orch-alpha');
     await waitFor(() => expect(screen.getByTitle('Check dependencies')).toBeVisible());
-    // Assert the card shows creation time, with elapsed time to the last activity.
+    // Assert the card shows creation time rather than time of or since last activity.
     const card = await screen.findByRole('button', { name: /^(?!Actions for).*Plan migration/ });
     const cardTiming = card.querySelector('.sf-card-time');
-    expect(cardTiming).toHaveTextContent(/, \d{2}:\d{2}, 5m/);
+    expect(cardTiming?.textContent).toBe(formatDateTime(PRIOR_DAY_ISO));
     expect(cardTiming?.querySelector('time')).toHaveAttribute('datetime', PRIOR_DAY_ISO);
     expect(cardTiming?.querySelector('time')).toHaveAttribute(
       'title',
@@ -306,7 +305,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     );
     const plainTime = plainCard.querySelector('.sf-card-time') as HTMLElement;
     expect(plainTime).not.toBeNull();
-    expect(plainTime.querySelector('time')).not.toBeNull();
+    const created = plainTime.querySelector('time');
+    expect(created).toHaveAttribute('datetime', PRIOR_DAY_ISO);
+    expect(created).toHaveAttribute('title', formatFullDateTime(PRIOR_DAY_ISO));
+    expect(plainTime.querySelector('.sf-card-time-text')?.textContent).toBe(
+      formatDateTime(PRIOR_DAY_ISO),
+    );
     const plainActive = within(plainTime).getByRole('img', { name: '2 active' });
     expect(plainActive).toHaveTextContent(/^2$/);
 
@@ -334,7 +338,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
       if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
-      if (url.searchParams.get('grouping') !== 'project') return Response.json(page);
+      if (url.searchParams.get('project_sort') !== 'latest_chat') return Response.json(page);
       const more = !url.searchParams.get('offset');
       return Response.json({
         ...page,
@@ -360,11 +364,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       });
     });
     browse();
-    expect(screen.getByRole('combobox', { name: 'Grouping' })).toHaveAttribute(
+    expect(screen.getByRole('combobox', { name: 'Sort projects' })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
-    expect(screen.getByText('Project', { selector: '.ant-select-content' })).toBeVisible();
+    expect(
+      screen.getByText('Projects: Latest chat', { selector: '.ant-select-content' }),
+    ).toBeVisible();
     // Assert a zero-chat registration appears without promoting a later populated section.
     expect(await screen.findByRole('button', { name: 'alpha-repo 31' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Empty repo' })).toBeVisible();
@@ -403,7 +409,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const more = !url.searchParams.get('offset');
       return Response.json({
         ...page,
-        tasks: more ? [{ group_key: 'feed', task }] : [{ group_key: 'feed', task: other }],
+        tasks: more
+          ? [{ group_key: task.project.key, task }]
+          : [{ group_key: other.project.key, task: other }],
         has_more: more,
         total: 2,
         matching: 2,
@@ -516,8 +524,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.getByRole('button', { name: 'Actions for New repo' })).toBeInTheDocument();
   });
 
-  // Verifies right-aligned icon-only New and Filters controls and all four open/filtered button states.
-  it('renders icon-only right-aligned New and Filters controls with open and active filter state cues', async () => {
+  // Verifies project entry points, the saved sort, and filter state indicators.
+  it('renders the project toolbar and persists the project sort while filters change', async () => {
     // Arrange: render the chat sidebar with a loaded task list.
     localStorage.clear();
     globalThis.fetch = vi.fn(async (input) => {
@@ -528,21 +536,40 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse();
     await screen.findByText(task.title);
 
-    // Assert: Search precedes the neutral icon-only New button, and Grouping precedes the icon-only Filters button.
+    // Assert the search row only offers Add project, and the project header has both entry points.
     const search = screen.getByRole('textbox', { name: 'Search chats' });
-    const newBtn = screen.getByRole('button', { name: 'New chat' });
-    const grouping = screen.getByRole('combobox', { name: 'Grouping' });
+    const addProject = screen.getByRole('button', { name: 'Add project' });
+    const sortProjects = screen.getByRole('combobox', { name: 'Sort projects' });
+    expect(within(search.closest('.sf-row') as HTMLElement).getAllByRole('button')).toEqual([
+      addProject,
+    ]);
     const filterBtn = screen.getByRole('button', { name: 'Filters' });
-    expect(newBtn).toHaveAttribute('title', 'New chat');
-    expect(newBtn.textContent?.trim()).toBe('');
-    expect(search.compareDocumentPosition(newBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(screen.getByRole('button', { name: 'New chat in alpha-repo' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Actions for alpha-repo' })).toBeVisible();
+    expect(addProject).toHaveAttribute('title', 'Add project');
+    expect(addProject.textContent?.trim()).toBe('');
+    expect(search.compareDocumentPosition(addProject) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(
+      0,
+    );
     expect(filterBtn).toHaveAttribute('aria-expanded', 'false');
     expect(filterBtn).toHaveAttribute('title', 'Show filters');
     expect(filterBtn).not.toHaveAttribute('data-filtered');
-    expect(grouping.compareDocumentPosition(filterBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(
-      0,
-    );
+    expect(
+      sortProjects.compareDocumentPosition(filterBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
     expect(document.querySelector('.sf-filter-badge')).toBeNull();
+
+    // Act by changing the sort before applying filters.
+    fireEvent.mouseDown(sortProjects);
+    fireEvent.click(await screen.findByRole('option', { name: 'Projects: A–Z' }));
+    // Assert the list requests the chosen order and persists it.
+    await waitFor(() =>
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('project_sort=name'),
+        expect.anything(),
+      ),
+    );
+    expect(localStorage.getItem('subfleet:project-sort')).toBe('name');
 
     // Act: expand the filter drawer without active filters.
     fireEvent.click(filterBtn);

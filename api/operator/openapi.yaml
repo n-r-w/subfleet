@@ -1599,11 +1599,12 @@ paths:
           schema:
             type: boolean
           explode: false
-        - name: grouping
+        - name: project_sort
           in: query
           required: false
+          description: Order of project groups. Defaults to latest_chat.
           schema:
-            $ref: '#/components/schemas/WebGrouping'
+            $ref: '#/components/schemas/WebProjectSort'
           explode: false
         - name: project
           in: query
@@ -4707,16 +4708,6 @@ components:
           format: int32
         has_local:
           type: boolean
-    WebGrouping:
-      type: string
-      enum:
-        - feed
-        - activity
-        - project
-      x-enum-varnames:
-        - WebGroupFeed
-        - WebGroupActivity
-        - WebGroupProject
     WebImage:
       type: object
       required:
@@ -5014,6 +5005,14 @@ components:
             path: github.com/samber/mo
             name: mo
           x-go-type: mo.Option[string]
+    WebProjectSort:
+      type: string
+      enum:
+        - latest_chat
+        - name
+      x-enum-varnames:
+        - WebProjectSortLatestChat
+        - WebProjectSortName
     WebProjectSummary:
       type: object
       required:
@@ -5675,7 +5674,7 @@ components:
         outcome:
           allOf:
             - $ref: '#/components/schemas/WebSessionOutcome'
-          description: Recorded managed chat outcome, independent of status grouping.
+          description: Recorded managed chat outcome, independent of lifecycle status.
         active_count:
           type: integer
         created_at:
@@ -5745,7 +5744,7 @@ components:
       properties:
         group_key:
           type: string
-          description: Membership in the requested grouping, assigned before pagination.
+          description: Canonical project key, assigned before pagination.
         task:
           $ref: '#/components/schemas/WebTask'
     WebTaskDeleteResult:
@@ -5768,7 +5767,7 @@ components:
       properties:
         key:
           type: string
-          description: Project key, activity status or feed, according to grouping.
+          description: Canonical project key.
         count:
           type: integer
     WebTaskKind:
@@ -5961,12 +5960,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WebTaskGroup'
-          description: Counts after filtering but before pagination, in page traversal order.
+          description: Project groups and their matching chat counts before pagination, in traversal order.
         projects:
           type: array
           items:
             $ref: '#/components/schemas/WebTaskProject'
-          description: Unfiltered project choices.
+          description: Unfiltered project choices in the same project sort order.
         total:
           type: integer
         matching:

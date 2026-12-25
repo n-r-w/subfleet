@@ -60,7 +60,7 @@ agents: {worker: {backend: fixture, description: Test worker}}
 		require.NotNil(t, page.JSON200, string(page.Body))
 		require.Len(t, page.JSON200.Tasks, i+1)
 		require.Equal(t, id, page.JSON200.Tasks[0].Task.Id)
-		require.Equal(t, "feed", page.JSON200.Tasks[0].GroupKey)
+		require.Equal(t, page.JSON200.Tasks[0].Task.Project.Key, page.JSON200.Tasks[0].GroupKey)
 		detail, e := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
 		require.NoError(t, e)
 		require.NotNil(t, detail.JSON200, string(detail.Body))

@@ -43,9 +43,6 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	}
 	// Preserve this order within each section before pagination.
 	slices.SortFunc(rows, func(a, b TaskRow) int {
-		if query.Grouping == web.GroupFeed {
-			return cmp.Or(b.LatestActivityAt.Compare(a.LatestActivityAt), cmp.Compare(b.ID, a.ID))
-		}
 		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(b.ID, a.ID))
 	})
 	cards, keys := navigationCards(rows, s.source.ChatFaults(), checkouts)
@@ -79,17 +76,7 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	}
 	empties := emptyProjects(checkouts, query, search, active, projects)
 	choices := lo.Values(projects)
-	slices.SortFunc(choices, func(a, b web.TaskProject) int {
-		if a.Path.IsNone() != b.Path.IsNone() {
-			if a.Path.IsNone() {
-				return 1
-			}
-			return -1
-		}
-		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
-			cmp.Compare(a.Key, b.Key))
-	})
-	ordered, groups := groupTasks(matches, query.Grouping, choices, empties)
+	ordered, groups := groupTasks(matches, query.ProjectSort, choices, empties)
 	start := min(query.Offset, len(ordered))
 	end := start + min(query.Limit, len(ordered)-start)
 	return web.TasksPage{
@@ -105,49 +92,58 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	}, nil
 }
 
-// groupTasks organizes matched task cards into ordered sections according to the requested grouping mode.
+// groupTasks orders the project choices and flattens matching groups for pagination.
 func groupTasks(
 	matches []web.Task,
-	grouping web.Grouping,
+	projectSort web.ProjectSort,
 	projects []web.TaskProject,
 	empties map[string]bool,
-) ([]web.TaskCard, []web.TaskGroup) {
-	byGroup := make(map[string][]web.TaskCard)
-	keys := []string{string(web.GroupFeed)}
-	switch grouping {
-	case web.GroupProject:
-		keys = lo.Map(projects, func(p web.TaskProject, _ int) string { return p.Key })
-	case web.GroupActivity:
-		keys = []string{workingStatus, chat.Failed, createdStatus, finishedStatus, string(web.TaskExternal)}
-	case web.GroupFeed:
-	}
-	for i := range matches {
-		key := string(web.GroupFeed)
-		switch grouping {
-		case web.GroupProject:
-			key = matches[i].Project.Key
-		case web.GroupActivity:
-			key = matches[i].Status
-		case web.GroupFeed:
+) ([]web.Task, []web.TaskGroup) {
+	byProject := lo.GroupBy(matches, func(task web.Task) string { return task.Project.Key })
+	slices.SortFunc(projects, func(a, b web.TaskProject) int {
+		if projectSort != web.ProjectSortName {
+			// Cards already descend by creation time, so each first match is the newest.
+			aa, bb := byProject[a.Key], byProject[b.Key]
+			if order := comparePresence(len(aa) > 0, len(bb) > 0); order != 0 {
+				return order
+			}
+			if len(aa) > 0 {
+				return cmp.Or(bb[0].CreatedAt.Compare(aa[0].CreatedAt), compareProjectNames(a, b))
+			}
 		}
-		byGroup[key] = append(byGroup[key], web.TaskCard{
-			Task:     matches[i],
-			GroupKey: key,
-		})
-	}
-	groups := make([]web.TaskGroup, 0, len(keys))
-	ordered := make([]web.TaskCard, 0, len(matches))
-	for _, key := range keys {
-		if len(byGroup[key]) == 0 && !empties[key] {
+		return cmp.Or(comparePresence(a.Path.IsSome(), b.Path.IsSome()), compareProjectNames(a, b))
+	})
+	groups := make([]web.TaskGroup, 0, len(projects))
+	ordered := make([]web.Task, 0, len(matches))
+	for _, project := range projects {
+		cards := byProject[project.Key]
+		if len(cards) == 0 && !empties[project.Key] {
 			continue
 		}
 		groups = append(groups, web.TaskGroup{
-			Key:   key,
-			Count: len(byGroup[key]),
+			Key:   project.Key,
+			Count: len(cards),
 		})
-		ordered = append(ordered, byGroup[key]...)
+		ordered = append(ordered, cards...)
 	}
 	return ordered, groups
+}
+
+// comparePresence puts entries with the relevant value before entries without it.
+func comparePresence(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	default:
+		return 1
+	}
+}
+
+// compareProjectNames orders case-insensitively and uses keys to resolve equal names.
+func compareProjectNames(a, b web.TaskProject) int {
+	return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Key, b.Key))
 }
 
 // matchesTaskQuery applies the filters for the current navigation view.
@@ -191,7 +187,7 @@ func applyChatFault(row *TaskRow, faults map[string]chat.State) {
 	}
 }
 
-// taskCard builds the navigation header, preserving the managed outcome separately from grouping status.
+// taskCard builds the navigation header, preserving the managed outcome separately from display status.
 func taskCard(row *TaskRow) web.Task {
 	identity := projectid.Identity(row.GitCommonDir, row.PhysicalCWD)
 	origin := observedOrigin

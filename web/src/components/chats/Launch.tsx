@@ -1,4 +1,4 @@
-import { DownOutlined, PlusOutlined } from '@ant-design/icons';
+import { DownOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Modal, Popover, Select } from 'antd';
 import { useEffect, useState } from 'react';
@@ -18,7 +18,7 @@ import type { LaunchPreset, Workbench } from '../../state/useWorkbench';
 import { OperationStatus } from '../composer/ManagedControls';
 import { EntityIcon } from '../ui/EntityIcon';
 import { SearchSelect } from '../ui/SearchSelect';
-import { IconButton, ViewHeader } from '../ui/ViewHeader';
+import { ViewHeader } from '../ui/ViewHeader';
 import { LaunchBrowser } from './LaunchBrowser';
 import { LaunchForm } from './LaunchForm';
 import { useLaunchProvision } from './useLaunchProvision';
@@ -42,29 +42,25 @@ const unavailable = (name: string) => `${name} unavailable.`;
 const workflowUnavailable = (name: string) =>
   `Workflow ${name} is unavailable. Choose another workflow or clear it.`;
 
-/** Sidebar launch trigger and shared entry point for all checkout presets. */
+/** Shared launch dialog for project and checkout presets, with receipt recovery. */
 export function Launch({
   homePath,
   work,
   dismiss,
-  showTrigger,
+  showNotice,
 }: {
   /** Home directory used for display paths. */
   homePath?: string;
   work: Workbench;
   /** Dismisses any overlay after navigation. */
   dismiss: () => void;
-  /** Sidebar launch chrome is hidden in Archive, but presets can still open the modal. */
-  showTrigger: boolean;
+  /** Keep the active sidebar informed of a pending or recovered creation. */
+  showNotice: boolean;
 }) {
   const preset = work.launchPreset;
   function close() {
     work.report('create');
     work.setLaunchPreset(undefined);
-  }
-  function open() {
-    work.report('create');
-    work.setLaunchPreset({});
   }
   const recovered = work.local.created && (
     <Link
@@ -80,10 +76,7 @@ export function Launch({
   );
   return (
     <>
-      {showTrigger && (
-        <IconButton label={title} disabled={!work.live} icon={<PlusOutlined />} onClick={open} />
-      )}
-      {showTrigger && !preset && (work.pending('create') || recovered) && (
+      {showNotice && !preset && (work.pending('create') || recovered) && (
         <div className="sf-launch-notice">
           {work.pending('create') && <small>{launchPending}</small>}
           {recovered}

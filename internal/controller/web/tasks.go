@@ -18,9 +18,9 @@ func (s *Service) GetTasks(
 	req webapi.GetTasksRequestObject,
 ) (webapi.GetTasksResponseObject, error) {
 	p := req.Params
-	grouping := lo.FromPtrOr(p.Grouping, webapi.WebGroupFeed)
-	if !grouping.Valid() {
-		return webapi.GetTasks400JSONResponse{Error: fmt.Sprintf("invalid grouping %q", grouping)}, nil
+	sort := lo.FromPtrOr(p.ProjectSort, webapi.WebProjectSortLatestChat)
+	if !sort.Valid() {
+		return webapi.GetTasks400JSONResponse{Error: fmt.Sprintf("invalid project_sort %q", sort)}, nil
 	}
 	limit, offset := lo.FromPtrOr(p.Limit, defaultSessionsLimit), lo.FromPtr(p.Offset)
 	if limit < minSessionsLimit || limit > maxSessionsLimit || offset < 0 {
@@ -29,7 +29,7 @@ func (s *Service) GetTasks(
 	page, err := s.monitor.ListTasks(ctx, TasksQuery{
 		Checkout:       mo.EmptyableToOption(lo.FromPtr(p.Checkout)),
 		Archived:       lo.FromPtr(p.Archived),
-		Grouping:       Grouping(grouping),
+		ProjectSort:    ProjectSort(sort),
 		Project:        mo.EmptyableToOption(lo.FromPtr(p.Project)),
 		Search:         mo.EmptyableToOption(lo.FromPtr(p.Q)),
 		HideExternal:   lo.FromPtr(p.HideExternal),
@@ -45,10 +45,10 @@ func (s *Service) GetTasks(
 		ArchivedCount:  page.ArchivedCount,
 		ArchiveMatches: page.ArchiveMatches.ToPointer(),
 		HomePath:       page.HomePath.ToPointer(),
-		Tasks: lo.Map(page.Tasks, func(card TaskCard, _ int) webapi.WebTaskCard {
+		Tasks: lo.Map(page.Tasks, func(task Task, _ int) webapi.WebTaskCard {
 			return webapi.WebTaskCard{
-				GroupKey: card.GroupKey,
-				Task:     mapTask(&card.Task),
+				GroupKey: task.Project.Key,
+				Task:     mapTask(&task),
 			}
 		}),
 		Groups: lo.Map(page.Groups, func(group TaskGroup, _ int) webapi.WebTaskGroup {

@@ -196,6 +196,7 @@ export function fetchReceipt(operationId: string, signal: AbortSignal) {
   });
 }
 
+/** Reads a page of project-grouped chats using the requested project sort and filters. */
 export function fetchTasks(filters: TaskFilters, signal: AbortSignal) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {

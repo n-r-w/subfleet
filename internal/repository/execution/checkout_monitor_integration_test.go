@@ -97,7 +97,7 @@ func TestCheckoutNavigation(t *testing.T) {
 	)
 	query := web.TasksQuery{
 		Archived:       false,
-		Grouping:       web.GroupProject,
+		ProjectSort:    web.ProjectSortName,
 		Project:        mo.None[string](),
 		Search:         mo.None[string](),
 		Checkout:       mo.None[string](),

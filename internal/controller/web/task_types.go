@@ -13,22 +13,21 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-// Grouping chooses the order and keys of task groups.
-type Grouping string
+// ProjectSort chooses the order of project sections in task navigation.
+type ProjectSort string
 
-// Task list grouping modes.
+// Project sort modes for task navigation.
 const (
-	GroupFeed     Grouping = "feed"
-	GroupActivity Grouping = "activity"
-	GroupProject  Grouping = "project"
+	ProjectSortLatestChat ProjectSort = "latest_chat"
+	ProjectSortName       ProjectSort = "name"
 )
 
 // TasksQuery filters the entire navigation list before slicing it into pages.
 type TasksQuery struct {
 	// Archived selects archived instead of active tasks.
 	Archived bool
-	// Grouping selects the feed, activity, or project ordering mode.
-	Grouping Grouping
+	// ProjectSort selects the order of the project sections.
+	ProjectSort ProjectSort
 	// Project optionally filters tasks by canonical project key.
 	Project mo.Option[string]
 	// Checkout limits results to the main checkout or a registered worktree ID.
@@ -155,16 +154,9 @@ type Task struct {
 	Workflow mo.Option[TaskWorkflow]
 }
 
-// TaskCard associates a navigation item with its group before pagination.
-type TaskCard struct {
-	Task
-	// GroupKey identifies the navigation group containing this card.
-	GroupKey string
-}
-
 // TaskGroup counts matches across all pages.
 type TaskGroup struct {
-	// Key is the group identifier.
+	// Key is the canonical project key.
 	Key string
 	// Count is the total number of matching tasks in this group.
 	Count int
@@ -178,11 +170,11 @@ type TasksPage struct {
 	ArchiveMatches mo.Option[int32]
 	// HomePath is the daemon host's home directory for path shortening.
 	HomePath mo.Option[string]
-	// Tasks holds the paginated task cards.
-	Tasks []TaskCard
+	// Tasks holds the task headers in this page.
+	Tasks []Task
 	// Groups holds per-group match counts across all pages.
 	Groups []TaskGroup
-	// Projects lists all available projects for filtering.
+	// Projects lists the unfiltered choices in the same project order as Groups.
 	Projects []TaskProject
 	// Total is the unfiltered task count.
 	Total int

@@ -292,7 +292,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 // TestTaskWireOutcome preserves managed outcomes without changing status or adding an external outcome.
 func TestTaskWireOutcome(t *testing.T) {
 	t.Parallel()
-	// Arrange task headers whose grouping status is independent of the recorded outcome.
+	// Arrange task headers whose lifecycle status is independent of the recorded outcome.
 	for _, tc := range []struct {
 		kind    TaskKind
 		status  string
@@ -337,6 +337,40 @@ func TestTaskWireOutcome(t *testing.T) {
 		} else {
 			require.NotContains(t, body, "outcome")
 		}
+	}
+}
+
+// TestTasksProjectSort defaults to latest-chat order, forwards name order, and rejects invalid values.
+func TestTasksProjectSort(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		query string
+		sort  ProjectSort
+		code  int
+	}{
+		{query: "", sort: ProjectSortLatestChat, code: http.StatusOK},
+		{query: "?project_sort=name", sort: ProjectSortName, code: http.StatusOK},
+		{query: "?project_sort=other", sort: "", code: http.StatusBadRequest},
+		{query: "?project_sort=", sort: "", code: http.StatusBadRequest},
+	} {
+		// Arrange the HTTP boundary and accept only the expected query in the monitor.
+		ctrl := gomock.NewController(t)
+		monitor := NewMockMonitorUsecase(ctrl)
+		svc := New(monitor, NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil)
+		if tc.code == http.StatusOK {
+			monitor.EXPECT().ListTasks(t.Context(), gomock.Cond(func(query TasksQuery) bool {
+				return query.ProjectSort == tc.sort
+			})).Return(TasksPage{}, nil)
+		}
+
+		// Act through the generated HTTP route.
+		rec := httptest.NewRecorder()
+		svc.ServeHTTP(rec, httptest.NewRequestWithContext(
+			t.Context(), http.MethodGet, "/api/v1/web/tasks"+tc.query, http.NoBody,
+		))
+
+		// Assert valid requests reach the monitor and invalid requests stop at the boundary.
+		require.Equal(t, tc.code, rec.Code, tc.query)
 	}
 }
 

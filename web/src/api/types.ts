@@ -1,4 +1,7 @@
 import type { components, operations } from './schema.gen';
+/** Ordering of project sections in the task list. */
+export type ProjectSort = components['schemas']['WebProjectSort'];
+/** Query parameters for project-grouped chat navigation. */
 export type TaskFilters = NonNullable<operations['GetTasks']['parameters']['query']>;
 export type DirectoryListing = components['schemas']['WebDirectoryListing'];
 export type LaunchOptions = components['schemas']['WebLaunchOptions'];

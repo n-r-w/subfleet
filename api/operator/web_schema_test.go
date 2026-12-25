@@ -154,7 +154,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.NotContains(t, refs.Required, field)
 	}
 
-	// Assert a task's optional outcome does not change its required grouping status.
+	// Assert a task's optional outcome does not change its required lifecycle status.
 	task := contract.Components.Schemas["WebTask"]
 	require.NotContains(t, task.Required, "outcome")
 	outcome := task.Properties["outcome"]
@@ -273,6 +273,24 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.Contains(t, resource.Get.Tags, "web")
 		require.Contains(t, resource.Get.Responses, "200")
 	}
+
+	// Assert the task list accepts optional project sorting.
+	taskList := contract.Paths["/api/v1/web/tasks"].Get
+	queries := make(map[string]webSchema)
+	var queryNames []string
+	for _, param := range taskList.Parameters {
+		require.Equal(t, "query", param.In)
+		require.False(t, param.Required)
+		queries[param.Name] = param.Schema
+		queryNames = append(queryNames, param.Name)
+	}
+	require.ElementsMatch(t, []string{
+		"archived", "project_sort", "project", "checkout", "q", "hide_external", "active_workflow", "limit", "offset",
+	}, queryNames)
+	require.Equal(t, "#/components/schemas/WebProjectSort", queries["project_sort"].Ref)
+	projectSort := contract.Components.Schemas["WebProjectSort"]
+	require.Equal(t, []string{"latest_chat", "name"}, projectSort.Enum)
+	require.Equal(t, []string{"WebProjectSortLatestChat", "WebProjectSortName"}, projectSort.EnumNames)
 
 	sessionDetailOp := contract.Paths["/api/v1/sessions/{id}"].Get
 	require.NotNil(t, sessionDetailOp)

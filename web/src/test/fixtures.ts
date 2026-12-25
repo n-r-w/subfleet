@@ -25,16 +25,41 @@ export const task = {
   latest_activity_at: PRIOR_DAY_ISO,
 };
 
-// Single-page task list with the default task in the feed group.
+// Single-page task list with the default task in its project.
 export const page = {
   archived_count: 0,
-  tasks: [{ group_key: 'feed', task }],
+  tasks: [{ group_key: task.project.key, task }],
   projects: [ALPHA_PROJECT],
-  groups: [{ key: 'feed', count: 1 }],
+  groups: [{ key: task.project.key, count: 1 }],
   has_more: false,
   total: 1,
   matching: 1,
 };
+
+/** Sidebar page for a registered project that has no chats yet. */
+export function emptyProjectPage(project: {
+  key: string;
+  name: string;
+  root_path: string;
+  is_git: boolean;
+}) {
+  return {
+    ...page,
+    tasks: [],
+    groups: [{ key: project.key, count: 0 }],
+    projects: [
+      {
+        key: project.key,
+        name: project.name,
+        path: project.root_path,
+        is_git: project.is_git,
+        registered: true,
+      },
+    ],
+    total: 0,
+    matching: 0,
+  };
+}
 
 // Default task snapshot with one workflow transition and no sessions.
 export const detail = {

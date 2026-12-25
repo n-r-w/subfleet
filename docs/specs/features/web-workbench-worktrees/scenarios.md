@@ -28,7 +28,7 @@ Projects exist as durable entities independent of individual chats, stay reachab
 - Backfill project records automatically from pre-existing chats on upgrade so existing sidebar groups remain intact.
 - Register the chosen folder via **Add project** immediately without creating a chat, display it in the **Chats** sidebar at zero chats with `+` and **Project settings** accessible, and mark already-added folders as added inside **Add project**.
 - Register a previously unseen folder opened via **New chat** automatically as a project.
-- Keep explicitly registered projects and projects with ready registered worktrees visible in the **Chats** sidebar (under project grouping) even at zero active chats, including after archiving all chats.
+- Keep explicitly registered projects and projects with ready registered worktrees visible in the **Chats** sidebar under either project sort even at zero active chats, including after archiving all chats.
 - Hide ad-hoc external CLI folders that were not explicitly registered and have no registered worktrees or saved setup script once they have no active chats.
 - Allow removing an unused project from Subfleet without modifying or deleting any repository files on disk, and block project removal while any managed worktree remains on disk so managed worktrees cannot become unreachable.
 
@@ -68,7 +68,7 @@ Managed worktrees are provisioned automatically under a configured storage root 
 ### How to test
 - Configure a custom worktree storage root in daemon configuration (and repeat with default unset to verify fallback under daemon state dir).
 - Create a worktree on `feat/alpha`, record its canonical filesystem path, verify it is strictly inside the storage root and outside the main checkout, remove it, and create a new worktree on `feat/alpha`; verify the new path is different and exists on disk.
-- Run `git -C <worktree_path> branch -m feat/alpha feat/alpha-ready`, refresh or observe Web Workbench, and verify sidebar cards, chat header chip, checkout filter, **Changes**, and **Project settings -> Worktrees** all display `feat/alpha-ready` while chat history remains intact.
+- Run `git -C <worktree_path> branch -m feat/alpha feat/alpha-ready`, refresh or observe Web Workbench, and verify sidebar cards, chat header branch text, checkout filter, **Changes**, and **Project settings -> Worktrees** all display `feat/alpha-ready` while chat history remains intact.
 
 ### Examples
 - First worktree on `feat/alpha`: `<worktrees_root>/subfleet-go/feat-alpha-a1b2c3`. After removal, second worktree on `feat/alpha`: `<worktrees_root>/subfleet-go/feat-alpha-d4e5f6` (distinct directory).
@@ -99,9 +99,10 @@ Also covers NRQ.01.
   5. after selecting a branch already checked out in the main checkout, in a registered worktree, or in an unregistered external worktree with `Check out <branch> directly` enabled;
   6. while the remote is unreachable (offline / fetch error);
   7. in **Existing** selecting an already-registered worktree.
-- WHEN the operator switches the **New chat** project selector to the local-only Git project and then to the non-Git directory project.
+- WHEN the operator opens **New chat** separately from the local-only Git project and the non-Git directory project.
 
 **Shall:**
+- Show a static project name in the **New chat** header without project switching or folder browsing.
 - In **Main checkout**, launch the chat in the main checkout directory on its currently checked-out branch without modifying or switching branches.
 - In **New worktree**, display a bounded searchable branch picker grouping **Remote** branches above **Local** branches, defaulting to `origin/<default>` when a remote exists.
 - Create new branches with `--no-track` (no upstream pointing at the base branch), using the operator's typed name when provided or auto-generating a short local branch name (such as `wt/<short-id>`) when blank, based on the freshly fetched remote commit even when local default is behind.
@@ -220,23 +221,25 @@ Multiple concurrent chats can share a single worktree while single-level `Projec
 **Triggers:**
 - WHEN the operator starts a second managed chat (for example, an independent review) inside `feat/worktree-ui` via the chat header `+` button, chat overflow menu **New chat in this worktree**, or **New chat -> Existing**.
 - WHEN the operator searches the sidebar by branch substring (`worktree-ui`) and applies **Filters -> Checkout** (`Main checkout only`, then `feat/worktree-ui`).
-- WHEN the operator clicks the branch chip in an open worktree chat header.
+- WHEN the operator opens Archive, changes **Sort projects**, or inspects an open worktree chat header.
 
 **Shall:**
 - Allow multiple concurrent and historical chats to share `feat/worktree-ui` (N:1) and accurately report the shared chat count and running count.
-- Preserve single-level `Project -> Chat` grouping in the **Chats** sidebar without nested worktree folders.
+- Show project sections in **Chats** and **Archive**, with no global new-chat button. Keep project `+` and `⋮` visible without hover where applicable.
+- Sort project sections by latest matching chat creation by default, then visible empty projects; offer A–Z and remember the selected sort. In either case, keep cards ordered by creation, newest first, and show only creation date/time.
 - Render each linked-worktree chat's branch name on its own dedicated full-width line below the title (separate from active workflow badges and timing), with full branch and path in the hover tooltip, while omitting checkout tags on main-checkout cards.
 - Match branch names during sidebar text search and filter accurately by `Main checkout only` or a specific registered worktree in **Filters**.
-- Open **Project settings -> Worktrees** for the chat's project when clicking the header branch chip.
+- Show the worktree branch in the open chat header as plain, non-interactive text with branch and path tooltip, without a chat count. Open **Project settings -> Worktrees** from the project menu.
 
 ### How to test
 - Create one main-checkout chat and two concurrent chats in `feat/worktree-ui` (one with an active workflow).
 - Verify sidebar card hierarchy visually and via DOM assertions: linked-worktree cards render the dedicated branch row without colliding with the workflow row; main-checkout card renders no branch/main tag.
 - Type `worktree-ui` in sidebar search and confirm only the two matching chats appear; clear search and test `Filters -> Checkout` for `Main checkout only` and `feat/worktree-ui`.
 - Launch a sibling chat via the header `+` button and verify **New chat** pre-selects the current chat's project and checkout.
+- Update an older chat's activity and verify that neither its card nor its project jumps. Switch to A–Z and verify the preference in Archive and after reloading.
 
 ### Examples
-- Input: Chat A (`Implement worktree API`, active workflow `coding · implement`) and Chat B (`Review deletion guards`) both run in `feat/worktree-ui`; Chat C runs in main checkout. Expected: Chat A shows title, then full-width `feat/worktree-ui`, then `coding · implement`, then timing; Chat C shows no checkout tag; header chip on Chat A shows `feat/worktree-ui · 2 chats`.
+- Input: Chat A (`Implement worktree API`, active workflow `coding · implement`) and Chat B (`Review deletion guards`) both run in `feat/worktree-ui`; Chat C runs in main checkout. Expected: Chat A shows title, then full-width `feat/worktree-ui`, then `coding · implement`, then timing; Chat C shows no checkout tag; Chat A's open header shows plain `feat/worktree-ui` metadata with no chat count.
 
 ## FRQ.06: Inspect worktree changes and deduplicated subagent checkouts in the Review panel
 
@@ -355,16 +358,16 @@ Modals remain spatially stable across all mode/tab transitions, controls maintai
 - WHEN the operator searches branches in the branch combobox, searches existing worktrees, and filters by checkout in the sidebar **Filters** drawer.
 
 **Shall:**
-- Keep top-anchored modal position, modal height, tab/mode header positions, and footer action positions vertically stable (`0px` vertical jump) across all mode, warning, and sub-view transitions inside **New chat** and **Project settings**, with uniform control heights across inputs, selectors, and segmented controls.
-- Keep branch pickers, existing-worktree pickers, checkout filters, and **Project settings -> Worktrees** vertically bounded with responsive search/filtering and zero horizontal overflow or branch/workflow text overlap at both `1400px` and `1080px`.
+- Keep **New chat** top-anchored with the header, Orchestrator, and mode tabs pinned while the body fits its contents. Keep the new branch field mounted but disabled for direct checkout. Preserve **Project settings** header and tab position across sub-views and use uniform control heights.
+- Keep branch pickers, existing-worktree pickers, checkout filters, and **Project settings -> Worktrees** vertically bounded with responsive search/filtering, thin transparent-track scrollbars with rounded thumbs, and zero horizontal overflow or branch/workflow text overlap at both `1400px` and `1080px`.
 
 ### How to test
 - Seed a test repository with 120+ remote/local branches and 25+ registered worktrees.
-- Measure `getBoundingClientRect()` of modal header, tab bar, workspace slot, and footer across every **New chat** state and every **Project settings** tab/sub-view in a real browser renderer; assert `0px` vertical shift and zero unexpected slot overflow.
-- Visually inspect rendered dark and light views at `1400px` and `1080px` for live Web Workbench chrome parity, clean branch line separation on sidebar cards, and uncluttered header truncation (branch chip preserved before long paths).
+- In a real browser, verify the **New chat** header, Orchestrator, and tabs remain at the same top coordinates and the body shrinks for Main checkout and non-Git projects. Check the direct-checkout checkbox does not move when toggled. Verify **Project settings** tabs and sub-views have no unexpected overflow or header movement.
+- Visually inspect rendered dark and light views at `1400px` and `1080px` for live Web Workbench chrome parity, clean branch line separation on sidebar cards, and uncluttered header truncation (branch text preserved before long paths).
 
 ### Examples
-- Switching **New chat** from `Main checkout` -> `New worktree` (remote default) -> `New worktree` (stale local warning) -> `New worktree` (occupied conflict) -> `Existing`: modal `top` and `height` remain identical (`delta = 0px`).
+- Switching **New chat** from `Main checkout` -> `New worktree` (remote default) -> `New worktree` (stale local warning) -> `New worktree` (occupied conflict) -> `Existing`: the modal header, Orchestrator, and mode tabs stay in place while modal height adjusts to content.
 
 ## Coverage Note
 

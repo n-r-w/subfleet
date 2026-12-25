@@ -1718,8 +1718,6 @@ export interface components {
             behind_count?: number;
             has_local: boolean;
         };
-        /** @enum {string} */
-        WebGrouping: "feed" | "activity" | "project";
         WebImage: {
             id: string;
             media_type: string;
@@ -1848,6 +1846,8 @@ export interface components {
         WebProjectSetupScript: {
             setup_script: string;
         };
+        /** @enum {string} */
+        WebProjectSort: "latest_chat" | "name";
         WebProjectSummary: {
             project: components["schemas"]["WebTaskProject"];
             registered: boolean;
@@ -2131,7 +2131,7 @@ export interface components {
             project: components["schemas"]["WebTaskProject"];
             /** @enum {string} */
             status: "external" | "created" | "working" | "failed" | "finished";
-            /** @description Recorded managed chat outcome, independent of status grouping. */
+            /** @description Recorded managed chat outcome, independent of lifecycle status. */
             outcome?: components["schemas"]["WebSessionOutcome"];
             active_count: number;
             /**
@@ -2175,7 +2175,7 @@ export interface components {
             hidden?: boolean;
         };
         WebTaskCard: {
-            /** @description Membership in the requested grouping, assigned before pagination. */
+            /** @description Canonical project key, assigned before pagination. */
             group_key: string;
             task: components["schemas"]["WebTask"];
         };
@@ -2185,7 +2185,7 @@ export interface components {
             project_deleted?: boolean;
         };
         WebTaskGroup: {
-            /** @description Project key, activity status or feed, according to grouping. */
+            /** @description Canonical project key. */
             key: string;
             count: number;
         };
@@ -2261,9 +2261,9 @@ export interface components {
             archive_matches?: number;
             home_path?: string;
             tasks: components["schemas"]["WebTaskCard"][];
-            /** @description Counts after filtering but before pagination, in page traversal order. */
+            /** @description Project groups and their matching chat counts before pagination, in traversal order. */
             groups: components["schemas"]["WebTaskGroup"][];
-            /** @description Unfiltered project choices. */
+            /** @description Unfiltered project choices in the same project sort order. */
             projects: components["schemas"]["WebTaskProject"][];
             total: number;
             matching: number;
@@ -4408,7 +4408,8 @@ export interface operations {
         parameters: {
             query?: {
                 archived?: boolean;
-                grouping?: components["schemas"]["WebGrouping"];
+                /** @description Order of project groups. Defaults to latest_chat. */
+                project_sort?: components["schemas"]["WebProjectSort"];
                 project?: string;
                 checkout?: string;
                 q?: string;

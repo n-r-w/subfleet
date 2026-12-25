@@ -88,7 +88,7 @@ func TestProjectArchiveBatch(t *testing.T) {
 	query := web.TasksQuery{
 		Checkout:       mo.None[string](),
 		Archived:       false,
-		Grouping:       web.GroupProject,
+		ProjectSort:    web.ProjectSortName,
 		Project:        mo.None[string](),
 		Search:         mo.Some("main"),
 		HideExternal:   false,

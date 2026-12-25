@@ -3,14 +3,13 @@ import { Button, Spin } from 'antd';
 import { useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
 import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
-import { useLiveNow } from '../../state/useLiveNow';
 import { taskPath } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { detachedCheckoutLabel, stoppedLabel } from '../../utils/format';
+import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import type { ProjectSettingsTab } from '../projects/ProjectSettingsModal';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
-import { EntityTiming } from '../ui/Timing';
 import { IconButton } from '../ui/ViewHeader';
 import { WorkflowBadge } from '../ui/WorkflowBadge';
 import { ChatListControls } from './ChatListControls';
@@ -23,27 +22,14 @@ function cardTitle(task: TaskCard) {
   return task.kind === 'managed' && task.title === task.configuration ? '' : task.title;
 }
 
-// Renders the chat title, supporting metadata and always-visible entity timing.
-function Card({
-  task,
-  grouped,
-  active,
-  now,
-  outcome,
-}: {
-  task: TaskCard;
-  active: boolean;
-  now: number;
-  grouped: boolean;
-  outcome?: string;
-}) {
+// Renders chat metadata and a fixed creation timestamp.
+function Card({ task, active, outcome }: { task: TaskCard; active: boolean; outcome?: string }) {
   const workflow = task.workflow?.status === 'active' ? task.workflow : undefined;
   const title = cardTitle(task);
   const managed = task.kind === 'managed';
   const iconStatus = active ? 'working' : task.status;
   const callState = chatCallState(iconStatus, task.outcome);
   const label = callState === 'stopped' ? stoppedLabel : iconStatus;
-  const context = grouped ? undefined : task.project.name;
   const checkout = task.worktree?.is_linked ? task.worktree : undefined;
   const checkoutLabel = checkout?.branch ?? (checkout ? detachedCheckoutLabel : undefined);
   return (
@@ -70,33 +56,20 @@ function Card({
           {checkout.removed ? <del>{checkoutLabel}</del> : checkoutLabel}
         </div>
       )}
-      {(context || workflow) && (
-        <div
-          className="sf-card-meta"
-          title={[context, task.physical_cwd ?? task.project.path].filter(Boolean).join(' · ')}
-        >
-          {context && (
-            <span className="sf-chat-context" title={context}>
-              {context}
-            </span>
-          )}
-          {workflow && (
-            <WorkflowBadge
-              workflow={workflow.workflow_id}
-              stage={workflow.stage_id}
-              title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
-            />
-          )}
+      {workflow && (
+        <div className="sf-card-meta">
+          <WorkflowBadge
+            workflow={workflow.workflow_id}
+            stage={workflow.stage_id}
+            title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
+          />
         </div>
       )}
       <div className="sf-card-time">
         <span className="sf-card-time-text">
-          <EntityTiming
-            createdAt={task.created_at}
-            latestActivityAt={task.latest_activity_at}
-            active={active}
-            now={now}
-          />
+          <time dateTime={task.created_at} title={formatFullDateTime(task.created_at)}>
+            {formatDateTime(task.created_at)}
+          </time>
         </span>
         {task.active_count > 0 && <ActiveSubagentCount count={task.active_count} />}
       </div>
@@ -130,20 +103,16 @@ export function Chats({
   chatList,
   lifecycle,
   selected,
-  launch,
   unseen,
   onSelect,
   onNewChat,
   onOpenAddProject,
   onOpenProjectSettings,
   error,
-  visible = true,
 }: {
-  visible?: boolean;
   chatList: ReturnType<typeof useChatList>;
   lifecycle: TaskLifecycle;
   selected?: string;
-  launch: React.ReactNode;
   unseen: Map<string, string>;
   onSelect: () => void;
   /** Opens the launcher at the project or checkout represented by a sidebar row. */
@@ -161,7 +130,7 @@ export function Chats({
     first,
     sections,
     totals,
-    grouped,
+    projectSort,
     search,
     archived,
     archivedCount,
@@ -169,12 +138,9 @@ export function Chats({
   } = chatList;
   const { value: renderedSections, onPointerDown: handleListPointerDown } =
     useFrozenWhilePressed(sections);
-  const now = useLiveNow(
-    visible && renderedSections.some(({ visible }) => visible.some(itemHasActiveWork)),
-  );
   return (
     <>
-      <ChatListControls chatList={chatList} launch={launch} onOpenAddProject={onOpenAddProject} />
+      <ChatListControls chatList={chatList} onOpenAddProject={onOpenAddProject} />
       {error && <div role="alert">Cannot refresh outcomes: {error.message}</div>}
       {list.error && (
         <div role="alert">
@@ -186,7 +152,7 @@ export function Chats({
       )}
       <div
         className="sf-scroll"
-        key={JSON.stringify(filters)}
+        key={JSON.stringify([filters, projectSort])}
         onPointerDown={handleListPointerDown}
       >
         {list.isLoading && <Spin />}
@@ -206,92 +172,82 @@ export function Chats({
           </div>
         )}
         {renderedSections.map(({ key, project, closed, extra, more, visible, hidden, empty }) => {
-          const hiddenActivity =
-            grouped && hidden.length ? summarizeHiddenActivity(hidden, unseen) : undefined;
+          const hiddenActivity = hidden.length
+            ? summarizeHiddenActivity(hidden, unseen)
+            : undefined;
           return (
-            <section key={key} data-grouping={filters.grouping}>
-              {project ? (
-                <div className="sf-group">
-                  <button
-                    type="button"
-                    className="sf-group-toggle"
-                    aria-expanded={!closed}
-                    title={project.path}
-                    onClick={() => chatList.toggleCollapsed(key)}
-                  >
-                    <Chevron />
-                    <EntityIcon kind="project" />
-                    <span className="sf-group-name">{project.name}</span>{' '}
-                    {((archived && closed) || (totals.get(key) ?? 0) > 1) && (
-                      <span className="sf-count">{totals.get(key) ?? hidden.length}</span>
+            <section key={key} className="sf-project-section">
+              <div className="sf-group">
+                <button
+                  type="button"
+                  className="sf-group-toggle"
+                  aria-expanded={!closed}
+                  title={project.path}
+                  onClick={() => chatList.toggleCollapsed(key)}
+                >
+                  <Chevron />
+                  <EntityIcon kind="project" />
+                  <span className="sf-group-name">{project.name}</span>{' '}
+                  {((archived && closed) || (totals.get(key) ?? 0) > 1) && (
+                    <span className="sf-count">{totals.get(key) ?? hidden.length}</span>
+                  )}
+                  {hiddenActivity &&
+                    (hiddenActivity.activeCount > 0 ||
+                      hiddenActivity.failedCount > 0 ||
+                      hiddenActivity.unreadUpdated) && (
+                      <span className="sf-group-indicators">
+                        {hiddenActivity.activeCount > 0 && (
+                          <span
+                            className="sf-pill sf-running-group"
+                            data-state="active"
+                            role="img"
+                            title={`${hiddenActivity.activeCount} active`}
+                            aria-label={`${hiddenActivity.activeCount} active`}
+                          >
+                            <span className="sf-spin-ring" aria-hidden="true" />
+                            {hiddenActivity.activeCount}
+                          </span>
+                        )}
+                        {hiddenActivity.failedCount > 0 && (
+                          <span
+                            className="sf-pill"
+                            data-state="failed"
+                            role="img"
+                            title={`${hiddenActivity.failedCount} failed`}
+                            aria-label={`${hiddenActivity.failedCount} failed`}
+                          >
+                            {hiddenActivity.failedCount}
+                          </span>
+                        )}
+                        {hiddenActivity.unreadUpdated && (
+                          <span
+                            className="sf-chat-dot"
+                            role="img"
+                            data-state="Updated"
+                            title="Updated"
+                            aria-label="Updated"
+                          />
+                        )}
+                      </span>
                     )}
-                    {hiddenActivity &&
-                      (hiddenActivity.activeCount > 0 ||
-                        hiddenActivity.failedCount > 0 ||
-                        hiddenActivity.unreadUpdated) && (
-                        <span className="sf-group-indicators">
-                          {hiddenActivity.activeCount > 0 && (
-                            <span
-                              className="sf-pill sf-running-group"
-                              data-state="active"
-                              role="img"
-                              title={`${hiddenActivity.activeCount} active`}
-                              aria-label={`${hiddenActivity.activeCount} active`}
-                            >
-                              <span className="sf-spin-ring" aria-hidden="true" />
-                              {hiddenActivity.activeCount}
-                            </span>
-                          )}
-                          {hiddenActivity.failedCount > 0 && (
-                            <span
-                              className="sf-pill"
-                              data-state="failed"
-                              role="img"
-                              title={`${hiddenActivity.failedCount} failed`}
-                              aria-label={`${hiddenActivity.failedCount} failed`}
-                            >
-                              {hiddenActivity.failedCount}
-                            </span>
-                          )}
-                          {hiddenActivity.unreadUpdated && (
-                            <span
-                              className="sf-chat-dot"
-                              role="img"
-                              data-state="Updated"
-                              title="Updated"
-                              aria-label="Updated"
-                            />
-                          )}
-                        </span>
-                      )}
-                  </button>
-                  <div className="sf-group-actions">
-                    {!archived && project.path && (
-                      <IconButton
-                        icon={<PlusOutlined />}
-                        disabled={!onNewChat}
-                        label={`New chat in ${project.name}`}
-                        onClick={() => onNewChat?.({ projectKey: project.key, cwd: project.path })}
-                      />
-                    )}
-                    <ProjectLifecycleMenu
-                      project={project}
-                      archived={archived}
-                      lifecycle={lifecycle}
-                      onOpenSettings={onOpenProjectSettings}
+                </button>
+                <div className="sf-group-actions">
+                  {project.path && (
+                    <IconButton
+                      icon={<PlusOutlined />}
+                      disabled={!onNewChat}
+                      label={`New chat in ${project.name}`}
+                      onClick={() => onNewChat?.({ projectKey: project.key, cwd: project.path })}
                     />
-                  </div>
+                  )}
+                  <ProjectLifecycleMenu
+                    project={project}
+                    archived={archived}
+                    lifecycle={lifecycle}
+                    onOpenSettings={onOpenProjectSettings}
+                  />
                 </div>
-              ) : (
-                filters.grouping !== 'feed' && (
-                  <div className="sf-group">
-                    <span>{key}</span>{' '}
-                    {(totals.get(key) ?? 0) > 1 && (
-                      <span className="sf-count">{totals.get(key)}</span>
-                    )}
-                  </div>
-                )
-              )}
+              </div>
               {!closed && empty && <div className="sf-empty-project">No chats yet</div>}
               {visible.map((task) => {
                 const outcome = unseen.get(task.id);
@@ -307,13 +263,7 @@ export function Chats({
                         onSelect?.();
                       }}
                     >
-                      <Card
-                        active={itemHasActiveWork(task)}
-                        now={now}
-                        outcome={outcome}
-                        task={task}
-                        grouped={grouped}
-                      />
+                      <Card active={itemHasActiveWork(task)} outcome={outcome} task={task} />
                     </button>
                     <TaskLifecycleMenu
                       task={task}

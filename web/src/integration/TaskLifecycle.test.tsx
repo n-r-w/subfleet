@@ -5,6 +5,7 @@ import { type Local, stopKey } from '../state/workbenchJournal';
 import { action, alpha, beta, fleet, project } from '../test/lifecycle';
 import { ALPHA_PROJECT, browse, StubEventSource } from '../test/shell';
 import { connect, typeText } from '../test/workbench';
+import { formatDateTime, formatFullDateTime } from '../utils/time';
 
 // Archive entry follows the total count, and Archive search distinguishes its empty states.
 it('shows the Archive footer only when nonempty and preserves the Archive match query', async () => {
@@ -430,6 +431,12 @@ it('keeps the inspected chat when restoring a project from Archive', async () =>
   ]);
   browse(`/tasks/${beta.id}`);
   fireEvent.click(await screen.findByRole('button', { name: /^Archive/ }));
+  // Assert Archive still presents project actions and shows creation time only on its chat cards.
+  expect(await screen.findByRole('button', { name: 'New chat in alpha-repo' })).toBeVisible();
+  const archivedCard = screen.getByRole('button', { name: /^(?!Actions for).*Neighbor/ });
+  const timestamp = within(archivedCard).getByText(formatDateTime(beta.created_at));
+  expect(timestamp).toHaveAttribute('title', formatFullDateTime(beta.created_at));
+  expect(timestamp.parentElement?.textContent).toBe(formatDateTime(beta.created_at));
   // Act through the Archive project menu.
   await action('Actions for alpha-repo', 'Restore project');
   // Assert the selected chat is still the second of the restored batch.

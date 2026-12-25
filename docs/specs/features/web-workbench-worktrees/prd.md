@@ -32,21 +32,21 @@ See [problem.md](problem.md) for the observed problem (`PRM.01`, `PRB.01`-`PRB.0
 
 ### In Scope
 
-- Lightweight first-class persisted project registry in SQLite: explicit **Add project** action in the sidebar, automatic project registration when launching a chat in a new folder, keeping explicitly added or worktree-bearing projects visible in the sidebar at zero active chats (while keeping ephemeral ad-hoc external CLI folders from cluttering the sidebar once their chats are archived/deleted), and explicit **Remove project** without touching repository files on disk.
+- Lightweight first-class persisted project registry in SQLite: explicit **Add project** action in the sidebar, automatic project registration when launching a chat for an unregistered external CLI project, keeping explicitly added or worktree-bearing projects visible in the sidebar at zero active chats (while keeping ephemeral ad-hoc external CLI folders from cluttering the sidebar once their chats are archived/deleted), and explicit **Remove project** without touching repository files on disk.
 - Clear role separation across three distinct, non-overlapping dialogs with zero cross-dialog jumps:
   - **Add project**: pick a host folder to register a project.
-  - **Project settings** (`Worktrees` | `Setup script` tabs, opened from the project menu or a chat header's branch chip): inspect/import/forget/remove worktrees and edit the project's multiline shell **Setup script**.
+  - **Project settings** (`Worktrees` | `Setup script` tabs, opened from the project menu): inspect/import/forget/remove worktrees and edit the project's multiline shell **Setup script**.
   - **New chat**: pure chat launcher (`Main checkout`, `New worktree`, `Existing`) with no worktree management, no external import, and no script editor.
 - First-class durable worktree registry per Git project distinguishing `managed` worktrees (created by Subfleet inside a configured storage root outside the repository) from `external` (explicitly imported) worktrees, supporting N chats per worktree.
 - Automatic managed worktree directory placement under a configurable daemon root (defaulting under the daemon's state directory) with unique path suffixes so external coding CLIs never inherit another deleted worktree's path-keyed conversation history.
 - Streamlined, spatially stable **New chat** launch flow for Git projects:
-  - Compact header project selector (listing registered projects plus browsing for a new folder) and a single workspace mode selector (`Main checkout`, `New worktree`, `Existing`), omitted completely for non-Git directories.
+  - Static project identity in the header, with a single workspace mode selector (`Main checkout`, `New worktree`, `Existing`) for Git projects.
   - Searchable grouped branch picker (`Remote` branches above `Local` branches, including remote-only branches without local counterparts), defaulting to the remote default branch when a remote exists, with automatic bounded remote refresh and a quiet manual refresh (`↻`) trigger.
   - Non-tracking branch creation by default (optional custom branch name, auto-generated when blank), stale-local-base warning with one-click remote switch, optional direct-checkout toggle for non-default branches (automatically creating local tracking branches for remote-only refs), upfront conflict handling with shortcuts when a branch is already checked out elsewhere, and a single `Run project setup script` toggle when the project has a setup script configured.
   - Clean `Existing` picker listing ready registered worktrees for the project.
 - Asynchronous worktree creation and one-time initialization via the project's multiline shell **Setup script** configured in **Project settings -> Setup script** (with environment variables exposing main checkout path, new worktree path, branch, and project name), run directly without multi-user trust-approval dialogs.
 - On-demand **Import external worktree** discovery inside **Project settings -> Worktrees** scanning current Git worktrees while filtering out main checkouts, bare/prunable entries, detached HEADs, already-registered checkouts, and known agent scratch locations.
-- Single-level `Project -> Chat` sidebar cards with a dedicated full-width branch line on linked-worktree cards (omitted on main-checkout cards), branch-aware search, checkout/worktree filter in **Filters**, quick **New chat in this worktree** actions, and **Project settings** access from project menus and open chat headers.
+- Single-level `Project -> Chat` sidebar cards with a dedicated full-width branch line on linked-worktree cards (omitted on main-checkout cards), branch-aware search, checkout/worktree filter in **Filters**, quick **New chat in this worktree** actions, and **Project settings** access from project menus.
 - Clean **Changes** panel checkout labeling (returning to the chat's actual checkout label instead of hardcoded `"Main repo"`) and deduplicated **Subagent checkouts** / **Removed subagent checkouts** sections; exclusion of deleted directories and delegated subagent paths from recent project lists.
 - Guarded managed-worktree removal in **Project settings -> Worktrees** (blocking on main/external checkouts and active chats/subagents, requiring explicit confirmation for uncommitted changes, preserving local branches by default with opt-in deletion only for merged branches, targeted Git worktree unregistration without global `git worktree prune`) and read-only historical chat presentation after disk removal with a `New chat on <branch>` shortcut.
 - Real-time synchronization of project, worktree list, and status updates across open Web Workbench tabs.
@@ -77,8 +77,8 @@ See [problem.md](problem.md) for the observed problem (`PRM.01`, `PRB.01`-`PRB.0
   - Ephemeral worktrees created by coding agents or delegated subagents are never added to the worktree registry and never appear in project worktree lists.
 
 - [X] **FRQ.02 (Streamlined New chat workspace and branch selection):**
-  - When a Git project is selected in **New chat**, the dialog presents a single workspace mode selector with three choices: **Main checkout**, **New worktree**, and **Existing** (displaying the count of ready registered worktrees when non-zero). For non-Git directories, the workspace selector and worktree controls are omitted entirely.
-  - Project switching (including browsing the host filesystem for a new project folder) is exposed through a compact project selector in the modal header rather than competing vertically with workspace controls.
+  - When **New chat** opens for a Git project, the dialog presents a single workspace mode selector with three choices: **Main checkout**, **New worktree**, and **Existing** (displaying the count of ready registered worktrees when non-zero). For non-Git directories, the workspace selector and worktree controls are omitted entirely.
+  - Open **New chat** from a project or checkout. Its static header shows `New chat · <folder icon> <project name>` with no project selector or folder browser. Register new folders through **Add project**.
   - **Main checkout** starts the chat in the project's primary directory on its currently checked-out branch without modifying or switching branches.
   - **New worktree** provides:
     1. A bounded, searchable grouped branch picker displaying **Remote** branches (including remote-only branches that have no local branch) above **Local** branches, defaulting to the repository's remote default branch when a remote is configured (or the local default branch in repositories with no remote).
@@ -97,13 +97,15 @@ See [problem.md](problem.md) for the observed problem (`PRM.01`, `PRB.01`-`PRB.0
 - [X] **FRQ.04 (On-demand import of external worktrees and clean recent directory choices):**
   - Triggering **Import external worktree** inside **Project settings -> Worktrees** runs an on-demand inspection of the repository's linked Git worktrees and lists only candidate worktrees that are not the main checkout, not bare or prunable, not detached HEAD, not already registered in Subfleet, and not under known agent scratch directories (for example, `.claude/worktrees`).
   - Importing registers the chosen checkout with `external` ownership so operators can start chats in it while Subfleet guarantees it will never remove that directory from disk.
-  - Recent project directory choices in **New chat** exclude directories that no longer exist on disk and exclude working directories originating only from delegated subagent sessions.
+  - Recent folder choices in **Add project** exclude directories that no longer exist on disk and exclude working directories originating only from delegated subagent sessions.
 
 - [X] **FRQ.05 (Worktree visibility, filtering, and multi-chat navigation in Web Workbench):**
-  - The **Chats** sidebar retains single-level project grouping (`Project -> Chat`), preserving compatibility with `RM31` work stages.
+  - **Chats** and **Archive** always group chats by project, without nested worktree sections. **Sort projects** selects **Projects: Latest chat** (default; newest matching creation first, then visible empty projects) or **Projects: A–Z**. The choice is saved in browser preferences.
+  - The active sidebar's top row contains only **Search chats** and **Add project**. Project header `+` and `⋮` actions stay visible at rest in quiet ghost styling, without moving names or status indicators on hover.
+  - Within each project, chats sort by creation time descending (chat ID descending on ties). Cards show only creation date and time, with seconds in the tooltip; subagent timing is unchanged (see [UI timing guidelines](../../../guidelines/ui-time-and-metadata.md)).
   - Chat cards running in a linked worktree render the worktree's branch name on its own dedicated full-width line below the title (never sharing a line with work stage chips or active MCP workflow badges), with full branch and path in the hover tooltip. Main-checkout chats omit redundant checkout tags.
   - Chat text search matches worktree branch names in addition to chat titles and project names; the collapsible **Filters** drawer adds a checkout/worktree filter (`All checkouts`, `Main checkout only`, or a specific project worktree).
-  - Open chat headers display an interactive worktree/branch chip (opening **Project settings -> Worktrees**) alongside a quick `+` action to start a new chat in the same checkout; chat card overflow menus provide **New chat in this worktree** (or **Main checkout**); project header overflow menus provide **Project settings**.
+  - Open chat headers show linked-worktree branch text as non-interactive metadata with a full branch and path tooltip. The branch is struck through when the worktree is removed, with no chat count. A separate quick `+` action starts a new chat in the same checkout; chat card overflow menus provide **New chat in this worktree** (or **Main checkout**); project header overflow menus provide **Project settings**.
 
 - [X] **FRQ.06 (Accurate Review panel checkout labeling and subagent checkout deduplication):**
   - The **Changes** panel displays the active chat's checkout branch and path accurately for both main-checkout and linked-worktree chats.
@@ -128,14 +130,16 @@ See [problem.md](problem.md) for the observed problem (`PRM.01`, `PRB.01`-`PRB.0
 
 - [X] **FRQ.09 (First-class persisted projects and zero-chat sidebar persistence):**
   - Subfleet persists registered projects as first-class records keyed by canonical project identity (`project_key`), storing display name, root path, Git metadata, setup script, and registration status; existing chats backfill project records automatically on upgrade.
-  - Operators can register a host directory explicitly through **Add project** in the **Chats** sidebar without first starting a chat, or register a project automatically when opening a new directory through **New chat**.
-  - Explicitly registered projects and any project with ready registered worktrees remain visible in the **Chats** sidebar (under project grouping) even when they have zero active chats, keeping their `+` new-chat trigger and **Project settings** accessible after archiving or deleting chats (including under `RM32` auto-archiving). Ad-hoc external CLI folders that were not explicitly registered and have no registered worktrees or saved setup script disappear from the active sidebar once they have no active chats.
+  - Operators can register a host directory explicitly through **Add project** in the **Chats** sidebar without first starting a chat, or register an unregistered external CLI project automatically by starting a managed chat in it.
+  - Explicitly registered projects and any project with ready registered worktrees remain visible in the **Chats** sidebar under either sort even when they have zero active chats, keeping their `+` new-chat trigger and **Project settings** accessible after archiving or deleting chats (including under `RM32` auto-archiving). Ad-hoc external CLI folders that were not explicitly registered and have no registered worktrees or saved setup script disappear from the active sidebar once they have no active chats.
   - Operators can remove an unused project from Subfleet via **Remove project** (or **Delete project permanently** when chats exist) without touching repository files on disk; removal is blocked while managed worktrees remain on disk so managed worktrees are never orphaned out of UI reach.
 
 ### Non-Functional Requirements
 
 - [X] **NRQ.01 (Spatial stability and control uniformity across modals):**
-  - **New chat** and **Project settings** use a top-anchored position and fixed-height tab/workspace bodies across all modes, tabs, warnings, and inline sub-views so switching options causes zero vertical shift of modal headers, tabs, or footer actions.
+  - **New chat** is top-anchored and grows to fit its contents. Switching modes does not move its header, Orchestrator controls, or mode tabs. **Main checkout** and non-Git folders leave no reserved workspace void; **New branch name** stays in place but disabled during direct checkout.
+  - **Project settings** keeps its top anchor and stable tab/sub-view geometry.
+  - Scrollable sidebar and dialog lists use thin scrollbars with transparent tracks and rounded thumbs in both themes.
   - All form inputs, selectors, and segmented controls maintain consistent control height and visual alignment.
 
 - [X] **NRQ.02 (Scale resilience and visual consistency):**

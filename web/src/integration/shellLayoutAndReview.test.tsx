@@ -90,9 +90,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json({
         ...page,
         tasks: [
-          { group_key: 'feed', task: { ...task, physical_cwd: '/main/sub' } },
+          { group_key: task.project.key, task: { ...task, physical_cwd: '/main/sub' } },
           {
-            group_key: 'feed',
+            group_key: task.project.key,
             task: { ...task, id: 'other', title: 'Other checkout', physical_cwd: root },
           },
         ],
@@ -267,7 +267,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     localStorage.clear();
   });
 
-  // The modal has priority over the narrow Chats drawer, and dismissal restores toolbar focus.
+  // The modal has priority over the narrow Chats drawer, and dismissal restores panel toggle focus.
   it('dismisses New chat before Chats and restores overlay Escape and focus after Cancel', async () => {
     // Arrange the workbench at a narrow width with a launchable session.
     localStorage.clear();
@@ -277,7 +277,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.endsWith('/launch-options'))
         return Response.json({ configurations: [], workflows: [], directories: [] });
       if (url.includes('/directories')) return Response.json({ path: '/home', entries: [] });
-      if (url.endsWith('/projects')) return Response.json([]);
+      if (url.endsWith('/projects'))
+        return Response.json([{ ...task.project, root_path: task.project.path }]);
       return Response.json(url.endsWith('/outcomes') ? { outcomes: [] } : page);
     });
     browse();
@@ -288,7 +289,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Act: open Chats from the toolbar, then dismiss the launch modal twice.
     chats.focus();
     fireEvent.click(chats);
-    const launch = screen.getByRole('button', { name: 'New chat' });
+    const launch = await screen.findByRole('button', { name: 'New chat in alpha-repo' });
     fireEvent.click(launch);
     fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape', keyCode: 27 });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

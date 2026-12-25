@@ -645,11 +645,10 @@ enum WebTaskKind {
   managed,
 }
 
-@extension("x-enum-varnames", #["WebGroupFeed", "WebGroupActivity", "WebGroupProject"])
-enum WebGrouping {
-  feed,
-  activity,
-  project,
+@extension("x-enum-varnames", #["WebProjectSortLatestChat", "WebProjectSortName"])
+enum WebProjectSort {
+  latest_chat,
+  name,
 }
 
 /** Explicit checkout ownership in the project registry. */
@@ -1057,7 +1056,7 @@ model WebTask {
   physical_cwd?: string;
   project: WebTaskProject;
   status: "external" | "created" | "working" | "failed" | "finished";
-  /** Recorded managed chat outcome, independent of status grouping. */
+  /** Recorded managed chat outcome, independent of lifecycle status. */
   outcome?: WebSessionOutcome;
   active_count: integer;
   /** When the chat or standalone workflow run was created. */
@@ -1080,13 +1079,13 @@ model WebTaskWorktree {
 }
 
 model WebTaskGroup {
-  /** Project key, activity status or feed, according to grouping. */
+  /** Canonical project key. */
   key: string;
   count: integer;
 }
 
 model WebTaskCard {
-  /** Membership in the requested grouping, assigned before pagination. */
+  /** Canonical project key, assigned before pagination. */
   group_key: string;
   task: WebTask;
 }
@@ -1096,9 +1095,9 @@ model WebTasksResponse {
   archive_matches?: int32;
   home_path?: string;
   tasks: WebTaskCard[];
-  /** Counts after filtering but before pagination, in page traversal order. */
+  /** Project groups and their matching chat counts before pagination, in traversal order. */
   groups: WebTaskGroup[];
-  /** Unfiltered project choices. */
+  /** Unfiltered project choices in the same project sort order. */
   projects: WebTaskProject[];
   total: integer;
   matching: integer;
@@ -1784,7 +1783,8 @@ model WebTaskResponse {
 @tag("web")
 op getTasks(
   @query archived?: boolean,
-  @query grouping?: WebGrouping,
+  /** Order of project groups. Defaults to latest_chat. */
+  @query project_sort?: WebProjectSort,
   @query project?: string,
   @query checkout?: string,
   @query q?: string,

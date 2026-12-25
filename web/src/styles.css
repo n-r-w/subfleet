@@ -293,10 +293,10 @@ details[open] > summary > .sf-chevron,
   min-width: 0;
   flex: 1;
 }
-/* Keep transient launch status on its own full-width line so Search and '+' never shift. */
-.sf-chat-tools .sf-launch-notice {
-  order: 1;
-  flex: 1 0 100%;
+/* Keep recovered creations separate from the search toolbar. */
+.sf-launch-notice {
+  flex: none;
+  padding: 5px 8px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -342,7 +342,6 @@ details[open] > summary > .sf-chevron,
   flex-wrap: nowrap;
 }
 .sf-card strong,
-.sf-chat-context,
 .sf-group-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -364,7 +363,7 @@ details[open] > summary > .sf-chevron,
 .sf-card-wrap + .sf-card-wrap {
   border-top: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent);
 }
-[data-grouping="project"] > .sf-card-wrap {
+.sf-project-section > .sf-card-wrap {
   margin-inline-start: 16px;
 }
 .sf-chat-dot {
@@ -426,9 +425,6 @@ details[open] > summary > .sf-chevron,
 [data-entity="chat"][data-state="created"] {
   color: var(--sf-text-muted);
 }
-.sf-chat-context {
-  font-family: var(--sf-font-mono);
-}
 .sf-card em,
 .sf-card-meta {
   color: var(--sf-text-muted);
@@ -449,9 +445,6 @@ details[open] > summary > .sf-chevron,
   white-space: nowrap;
   color: var(--sf-text-muted);
   font: 11px / 17px var(--sf-font-mono);
-}
-.sf-card-meta .sf-chat-context {
-  min-width: 0;
 }
 .sf-group {
   position: sticky;
@@ -478,34 +471,12 @@ details[open] > summary > .sf-chevron,
 .sf-group-toggle:hover {
   color: var(--sf-text);
 }
-/* Collapse project group actions to zero width at rest; expand inline so indicators and counts stay visible. */
+/* Keep routine project actions in fixed, persistent slots beside the group indicators. */
 .sf-group-actions {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   flex: none;
-  width: 0;
-  margin-inline-start: -5px;
-  overflow: hidden;
-  opacity: 0;
-  pointer-events: none;
-}
-:where(.sf-group:is(:hover, :focus-within)) > .sf-group-actions,
-.sf-group-actions:where(:has([data-open])) {
-  width: auto;
-  margin-inline-start: 0;
-  overflow: visible;
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: none) {
-  .sf-group-actions {
-    width: auto;
-    margin-inline-start: 0;
-    overflow: visible;
-    opacity: 1;
-    pointer-events: auto;
-  }
 }
 .sf-archive-head {
   margin-block-end: 4px;

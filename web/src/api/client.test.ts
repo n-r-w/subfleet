@@ -229,26 +229,34 @@ describe('API URL builders', () => {
     expect(buildFileContentUrl('abc', true)).toBe('/api/v1/web/files/abc/content?download=true');
   });
 
-  it('sends only applied task filters with the page offset', async () => {
-    const signal = new AbortController().signal;
-    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
-    await fetchTasks(
-      {
-        q: 'a & b',
-        hide_external: false,
-        active_workflow: true,
-        project: '',
-        offset: 20,
-        checkout: 'main',
-      },
-      signal,
-    );
-    expect(fetch).toHaveBeenCalledWith(
-      '/api/v1/web/tasks?q=a+%26+b&active_workflow=true&offset=20&checkout=main',
-      expect.objectContaining({ signal }),
-    );
-    fetch.mockRestore();
-  });
+  // Task navigation sends the selected project sort with applied filters and the page offset.
+  it.each(['latest_chat', 'name'] as const)(
+    'sends project sort %s with applied task filters and offset',
+    async (sort) => {
+      // Arrange the fetch transport and cancellation signal.
+      const signal = new AbortController().signal;
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+      // Act by requesting a page with the chosen project sort.
+      await fetchTasks(
+        {
+          project_sort: sort,
+          q: 'a & b',
+          hide_external: false,
+          active_workflow: true,
+          project: '',
+          offset: 20,
+          checkout: 'main',
+        },
+        signal,
+      );
+      // Assert the selected sort and applied filters reach the endpoint.
+      expect(fetch).toHaveBeenCalledWith(
+        `/api/v1/web/tasks?project_sort=${sort}&q=a+%26+b&active_workflow=true&offset=20&checkout=main`,
+        expect.objectContaining({ signal }),
+      );
+      fetch.mockRestore();
+    },
+  );
 
   // Verifies stream URL omits session and after_seq when no session is attached.
   it('builds stream URLs omitting unset params', () => {

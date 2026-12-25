@@ -135,7 +135,7 @@ describe('Managed workbench', () => {
       if (path.startsWith('tasks?'))
         return Response.json({
           ...page,
-          tasks: [...page.tasks, { group_key: 'feed', task: other }],
+          tasks: [...page.tasks, { group_key: other.project.key, task: other }],
         });
       if (path === 'tasks/beta') return Response.json({ ...managed, task: other });
       if (path === 'tasks/orch-alpha')

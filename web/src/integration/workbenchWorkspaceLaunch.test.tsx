@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Project, ProjectGitRefs, Worktree } from '../api/types';
+import { emptyProjectPage } from '../test/fixtures';
 import { browse, StubEventSource, task } from '../test/shell';
 import { chooseOption, connect, peer } from '../test/workbench';
 
@@ -91,6 +92,7 @@ function fixture(handle: Parameters<typeof peer>[0] = () => undefined) {
     const response = handle(path, body);
     if (response) return response;
     if (path === 'projects') return Response.json([project, localOnly, plain]);
+    if (path.startsWith('tasks?')) return Response.json(emptyProjectPage(project));
     if (path === 'launch-options')
       return Response.json({
         configurations: ['Plan'],
@@ -121,7 +123,7 @@ function fixture(handle: Parameters<typeof peer>[0] = () => undefined) {
 async function openLaunch(newWorktree = true) {
   browse();
   await connect();
-  fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+  fireEvent.click(await screen.findByRole('button', { name: `New chat in ${project.name}` }));
   const dialog = within(await screen.findByRole('dialog'));
   if (newWorktree) fireEvent.click(await dialog.findByRole('button', { name: 'New worktree' }));
   return dialog;

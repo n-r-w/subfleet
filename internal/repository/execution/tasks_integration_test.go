@@ -94,7 +94,7 @@ func TestTaskBrowsing(t *testing.T) {
 	query := web.TasksQuery{
 		Checkout:       mo.None[string](),
 		Archived:       false,
-		Grouping:       web.GroupFeed,
+		ProjectSort:    web.ProjectSortLatestChat,
 		Project:        mo.None[string](),
 		Search:         mo.None[string](),
 		HideExternal:   false,
@@ -109,31 +109,33 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Equal(t, 4, page.Matching)
 	require.Len(t, page.Tasks, 2)
 	require.True(t, page.HasMore)
-	managed, old := page.Tasks[0], page.Tasks[1]
-	require.Equal(t, "feed", managed.GroupKey)
+	managed, observed := page.Tasks[0], page.Tasks[1]
+
+	require.Equal(t, managed.Project.Key, observed.Project.Key)
 	require.Equal(t, "managed", managed.ID)
 	require.Equal(t, "Review", managed.Configuration.MustGet())
 	require.Equal(t, "Ledger", managed.Title)
-	require.Equal(t, "old", old.ID)
-	require.Equal(t, web.TaskExternal, old.Kind)
-	require.Equal(t, "plan", old.Workflow.MustGet().StageID)
 	require.Len(t, page.Projects, 3)
 
-	// Act by reading the rest of the feed, then combining filters before pagination.
+	// Act by reading the remaining project groups, then combining filters before pagination.
 	query.Offset = 2
 	rest, err := monitor.ListTasks(ctx, query)
 	// Assert a registered origin wins; without it the earlier workflow wins over the child.
 	require.NoError(t, err)
 	require.Len(t, rest.Tasks, 2)
 	require.False(t, rest.HasMore)
-	require.Equal(t, "orch-1", rest.Tasks[0].ID)
-	require.Equal(t, managed.Project, rest.Tasks[0].Project)
-	require.Equal(t, "/main", rest.Tasks[0].PhysicalCWD.MustGet())
-	require.Equal(t, 2, rest.Tasks[0].ActiveCount)
+	require.Equal(t, "orch-1", observed.ID)
+	require.Equal(t, managed.Project, observed.Project)
+	require.Equal(t, "/main", observed.PhysicalCWD.MustGet())
+	require.Equal(t, 2, observed.ActiveCount)
+	require.Equal(t, "old", rest.Tasks[0].ID)
+	require.Equal(t, web.TaskExternal, rest.Tasks[0].Kind)
+	require.Equal(t, "plan", rest.Tasks[0].Workflow.MustGet().StageID)
+	require.Equal(t, int64(80), rest.Tasks[0].CreatedAt.UnixMilli())
 	require.Equal(t, "/before", rest.Tasks[1].PhysicalCWD.MustGet())
 
 	// Act with project grouping over a page boundary.
-	query.Offset, query.Limit, query.Grouping = 0, 1, web.GroupProject
+	query.Offset, query.Limit, query.ProjectSort = 0, 1, web.ProjectSortName
 	query.Project = mo.Some(managed.Project.Key)
 	grouped, err := monitor.ListTasks(ctx, query)
 	// Assert two worktrees in one project contribute to a single group count, independent of page size.
@@ -142,7 +144,7 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Equal(t, 2, grouped.Groups[0].Count)
 	require.Len(t, grouped.Tasks, 1)
 	require.Len(t, grouped.Projects, 3)
-	require.Equal(t, managed.Project.Key, grouped.Tasks[0].GroupKey)
+	require.Equal(t, managed.Project.Key, grouped.Tasks[0].Project.Key)
 
 	// Act on an offset crossing from main into repo.
 	query.Project, query.Offset, query.Limit = mo.None[string](), 1, 2
@@ -154,32 +156,21 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Equal(t, 2, across.Groups[2].Count)
 	require.Equal(t, "old", across.Tasks[0].ID)
 	require.Equal(t, "managed", across.Tasks[1].ID)
-	require.Equal(t, across.Groups[1].Key, across.Tasks[0].GroupKey)
-	require.Equal(t, grouped.Tasks[0].GroupKey, across.Tasks[1].GroupKey)
-	require.Equal(t, across.Groups[2].Key, across.Tasks[1].GroupKey)
-	require.NotEqual(t, across.Tasks[0].GroupKey, across.Tasks[1].GroupKey)
-
-	// Act across all activity sections, including two equally old registrations.
-	query.Offset, query.Limit, query.Grouping = 0, 4, web.GroupActivity
-	activity, err := monitor.ListTasks(ctx, query)
-	// Assert the standalone run uses its creation time and equal registrations use descending IDs.
-	require.NoError(t, err)
-	require.Len(t, activity.Tasks, 4)
-	require.Equal(t, "managed", activity.Tasks[0].ID)
-	require.Equal(t, "old", activity.Tasks[1].ID)
-	require.Equal(t, "orch-2", activity.Tasks[2].ID)
-	require.Equal(t, "orch-1", activity.Tasks[3].ID)
+	require.Equal(t, across.Groups[1].Key, across.Tasks[0].Project.Key)
+	require.Equal(t, grouped.Tasks[0].Project.Key, across.Tasks[1].Project.Key)
+	require.Equal(t, across.Groups[2].Key, across.Tasks[1].Project.Key)
+	require.NotEqual(t, across.Tasks[0].Project.Key, across.Tasks[1].Project.Key)
 
 	// Act with literal search, visibility and active workflow filters.
 	query.Project, query.Offset, query.Limit = mo.Some(managed.Project.Key), 0, 1
-	query.Grouping, query.Search = web.GroupActivity, mo.Some("PARENT 100%")
+	query.Search = mo.Some("PARENT 100%")
 	filtered, err := monitor.ListTasks(ctx, query)
-	// Assert only matching tasks contribute to activity groups.
+	// Assert only matching tasks contribute to project groups.
 	require.NoError(t, err)
 	require.Equal(t, 1, filtered.Matching)
 	require.Equal(t, "orch-1", filtered.Tasks[0].ID)
-	require.Equal(t, "external", filtered.Groups[0].Key)
-	require.Equal(t, filtered.Groups[0].Key, filtered.Tasks[0].GroupKey)
+	require.Equal(t, managed.Project.Key, filtered.Groups[0].Key)
+	require.Equal(t, filtered.Groups[0].Key, filtered.Tasks[0].Project.Key)
 
 	// Act by hiding the only match.
 	query.HideExternal = true

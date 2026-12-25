@@ -20,16 +20,16 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-// TestTaskOrdering keeps navigation grouping independent of recorded chat outcomes.
+// TestTaskOrdering orders projects and chats by creation, not live activity or outcome.
 func TestTaskOrdering(t *testing.T) {
 	t.Parallel()
-	// Arrange an older working chat with newer activity, ties, and an unknown project.
+	// Arrange an older working chat with newer activity, ties, an unknown project, and empty registrations.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	probes := NewMockCheckoutInspector(ctrl)
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", probes, nil)
-	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).Times(3)
+	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).Times(2)
 	outcomes := map[string]mo.Option[execution.Outcome]{
 		"e": mo.Some(execution.Stopped),
 		"g": mo.Some(execution.Failed),
@@ -45,36 +45,56 @@ func TestTaskOrdering(t *testing.T) {
 		navigationRow("g", "/Zeta", chat.Failed, 4, 4, outcomes["g"]),
 		navigationRow("h", "/Zeta", chat.Ready, 3, 3, outcomes["h"]),
 	}
+	empty := []workspace.Project{
+		{
+			Key:          "empty-b",
+			Name:         "bravo",
+			RootPath:     "/bravo",
+			GitCommonDir: mo.None[string](),
+			Explicit:     true,
+			SetupScript:  mo.None[string](),
+			CreatedAtMs:  0,
+			UpdatedAtMs:  0,
+		},
+		{
+			Key:          "empty-a",
+			Name:         "Able",
+			RootPath:     "/able",
+			GitCommonDir: mo.None[string](),
+			Explicit:     true,
+			SetupScript:  mo.None[string](),
+			CreatedAtMs:  0,
+			UpdatedAtMs:  0,
+		},
+	}
 	for _, tc := range []struct {
-		grouping    web.Grouping
+		projectSort web.ProjectSort
 		ids, groups []string
 	}{
 		{
-			grouping: web.GroupProject,
-			ids:      []string{"c", "b", "a", "f", "g", "e", "h", "d"},
-			groups:   []string{"alpha", "Zeta", "Unknown project"},
+			projectSort: web.ProjectSortLatestChat,
+			ids:         []string{"f", "g", "e", "h", "d", "c", "b", "a"},
+			groups:      []string{"Zeta", "Unknown project", "alpha", "Able", "bravo"},
 		},
 		{
-			grouping: web.GroupActivity,
-			ids:      []string{"c", "b", "a", "g", "f", "e", "h", "d"},
-			groups:   []string{"working", "failed", "created", "finished", "external"},
-		},
-		{
-			grouping: web.GroupFeed,
-			ids:      []string{"a", "c", "b", "d", "e", "f", "g", "h"},
-			groups:   []string{"feed"},
+			projectSort: web.ProjectSortName,
+			ids:         []string{"c", "b", "a", "f", "g", "e", "h", "d"},
+			groups:      []string{"Able", "alpha", "bravo", "Zeta", "Unknown project"},
 		},
 	} {
 		repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{
-			Tasks:    slices.Clone(rows),
-			Registry: CheckoutRegistry{},
+			Tasks: slices.Clone(rows),
+			Registry: CheckoutRegistry{
+				Projects:  empty,
+				Worktrees: nil,
+			},
 		}, nil)
 		source.EXPECT().InspectLiveFaults().Return(nil)
 		source.EXPECT().ChatFaults().Return(nil)
 		// Act before pagination so both section and row order are observable.
 		page, err := svc.ListTasks(t.Context(), web.TasksQuery{
 			Archived:       false,
-			Grouping:       tc.grouping,
+			ProjectSort:    tc.projectSort,
 			Checkout:       mo.None[string](),
 			Project:        mo.None[string](),
 			Search:         mo.None[string](),
@@ -89,9 +109,6 @@ func TestTaskOrdering(t *testing.T) {
 		for _, card := range page.Tasks {
 			ids = append(ids, card.ID)
 			require.Equal(t, outcomes[card.ID], card.Outcome, card.ID)
-			if tc.grouping == web.GroupActivity {
-				require.Equal(t, card.Status, card.GroupKey)
-			}
 			for _, row := range rows {
 				if row.ID == card.ID {
 					require.Equal(t, row.CreatedAt, card.CreatedAt)
@@ -100,18 +117,20 @@ func TestTaskOrdering(t *testing.T) {
 			}
 		}
 		names := make(map[string]string)
+		var projectNames []string
 		for _, project := range page.Projects {
 			names[project.Key] = project.Name
+			projectNames = append(projectNames, project.Name)
 		}
 		for _, group := range page.Groups {
-			key := group.Key
-			if tc.grouping == web.GroupProject {
-				key = names[key]
+			groups = append(groups, names[group.Key])
+			if group.Key == "empty-a" || group.Key == "empty-b" {
+				require.Zero(t, group.Count)
 			}
-			groups = append(groups, key)
 		}
-		require.Equal(t, tc.groups, groups, string(tc.grouping))
-		require.Equal(t, tc.ids, ids, string(tc.grouping))
+		require.Equal(t, tc.groups, projectNames)
+		require.Equal(t, tc.groups, groups, tc.projectSort)
+		require.Equal(t, tc.ids, ids, tc.projectSort)
 	}
 }
 
@@ -146,7 +165,7 @@ func TestArchiveSearchHint(t *testing.T) {
 	// Act through active search with external cards hidden and a term only found in Archive.
 	page, err := svc.ListTasks(t.Context(), web.TasksQuery{
 		Archived:       false,
-		Grouping:       web.GroupProject,
+		ProjectSort:    web.ProjectSortLatestChat,
 		Project:        mo.None[string](),
 		Search:         mo.Some("ARCHIVE"),
 		Checkout:       mo.None[string](),

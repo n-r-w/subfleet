@@ -1,13 +1,12 @@
 import { FolderAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input } from 'antd';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { listAllWorktrees } from '../../api/client';
-import type { TaskFilters } from '../../api/types';
 import { abbreviateHomePath } from '../../utils/format';
 import { SearchSelect } from '../ui/SearchSelect';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
-import type { useChatList } from './useChatList';
+import { latestChatSort, projectNameSort, type useChatList } from './useChatList';
 
 // Archive navigation returns to the active chat list, not the current chat.
 const archiveTitle = 'Archive';
@@ -24,6 +23,13 @@ const MAIN_CHECKOUT = 'main';
 
 /** Toolbar action for explicit project registration. */
 const ADD_PROJECT = 'Add project';
+
+/** Project sort selector labels for the two navigation orders. */
+const SORT_PROJECTS = 'Sort projects';
+const PROJECT_SORT_OPTIONS = [
+  { value: latestChatSort, label: 'Projects: Latest chat' },
+  { value: projectNameSort, label: 'Projects: A–Z' },
+];
 
 // Three-bar filter icon that rotates 180 degrees when the filter drawer is expanded.
 function FilterBarsIcon() {
@@ -49,13 +55,10 @@ function FilterBarsIcon() {
 // Search and filter controls for the active workspace and its read-only Archive.
 export function ChatListControls({
   chatList,
-  launch,
   onOpenAddProject,
 }: {
   /** Sidebar state and filter operations. */
   chatList: ReturnType<typeof useChatList>;
-  /** Existing chat launcher. */
-  launch: ReactNode;
   /** Opens the folder registration dialog. */
   onOpenAddProject?: () => void;
 }) {
@@ -67,6 +70,8 @@ export function ChatListControls({
     first,
     filters,
     setFilters,
+    projectSort,
+    setProjectSort,
     homePath,
     search,
     setSearch,
@@ -123,28 +128,23 @@ export function ChatListControls({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        {launch}
         {!archived && onOpenAddProject && (
           <IconButton label={ADD_PROJECT} icon={<FolderAddOutlined />} onClick={onOpenAddProject} />
         )}
       </div>
-      {!archived && (
-        <div className="sf-row">
-          <SearchSelect
-            size="small"
-            searchable={false}
-            popupMatchSelectWidth={false}
-            aria-label="Grouping"
-            value={filters.grouping}
-            onChange={(grouping) =>
-              setFilters({ ...filters, grouping: grouping as TaskFilters['grouping'] })
-            }
-            options={[
-              { value: 'feed', label: 'Recent first' },
-              { value: 'activity', label: 'Activity' },
-              { value: 'project', label: 'Project' },
-            ]}
-          />
+      <div className="sf-row">
+        <SearchSelect
+          size="small"
+          searchable={false}
+          popupMatchSelectWidth={false}
+          aria-label={SORT_PROJECTS}
+          value={projectSort}
+          onChange={(value) =>
+            setProjectSort(value === projectNameSort ? projectNameSort : latestChatSort)
+          }
+          options={PROJECT_SORT_OPTIONS}
+        />
+        {!archived && (
           <span className="sf-filter-btn-wrap">
             <IconButton
               aria-expanded={expanded}
@@ -161,8 +161,8 @@ export function ChatListControls({
               </span>
             )}
           </span>
-        </div>
-      )}
+        )}
+      </div>
       {!archived && expanded && (
         <div className="sf-filter-drawer">
           <SearchSelect
