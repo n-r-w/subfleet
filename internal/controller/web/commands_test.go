@@ -24,18 +24,19 @@ func TestRemovedCheckoutCommands(t *testing.T) {
 	wb := NewMockWorkbenchUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, wb, nil, nil, nil)
 	ready := chat.State{
-		Stopping:   false,
-		ID:         "history",
-		Epoch:      1,
-		Version:    execution.Version{},
-		Status:     chat.Ready,
-		Delivery:   "",
-		Outcome:    mo.None[execution.Outcome](),
-		Diagnostic: "",
-		Blocked:    false,
-		Controls:   chat.Controls{},
-		Queue:      nil,
-		Active:     mo.None[chat.Action](),
+		ContextUsage: mo.None[chat.ContextUsage](),
+		Stopping:     false,
+		ID:           "history",
+		Epoch:        1,
+		Version:      execution.Version{},
+		Status:       chat.Ready,
+		Delivery:     "",
+		Outcome:      mo.None[execution.Outcome](),
+		Diagnostic:   "",
+		Blocked:      false,
+		Controls:     chat.Controls{},
+		Queue:        nil,
+		Active:       mo.None[chat.Action](),
 	}
 	wb.EXPECT().
 		Execute(gomock.Any(), taskCommand(chat.Open, "reopen", "history", "")).

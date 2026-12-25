@@ -206,6 +206,8 @@ func TestSendReadiness(t *testing.T) {
 	} {
 		// Arrange a held message and a matching model selection, even on a stale handle.
 		s := State{
+			ContextUsage: mo.None[ContextUsage](),
+
 			Status:     tc.status,
 			Blocked:    tc.blocked,
 			Stopping:   tc.stopping,

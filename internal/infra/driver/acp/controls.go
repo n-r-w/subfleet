@@ -128,6 +128,10 @@ func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
 		return true
 	}
 	switch params.Update.Kind {
+	case updates.KindUsageUpdate:
+		// Even malformed usage must reach the coalescer as a step boundary.
+		p.observeUsage(ctx, params.Session, raw)
+		return false
 	case updates.KindCommands:
 		p.coalescer.Handle(raw, false)
 	case configUpdate:
@@ -142,6 +146,34 @@ func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
 		}
 	}
 	return true
+}
+
+// observeUsage binds snapshots received during session/load to the returned session only.
+func (p *protocol) observeUsage(ctx context.Context, id string, raw jsontext.Value) {
+	var params struct {
+		Update struct {
+			Used mo.Option[int64] `json:"used"`
+			Size int64            `json:"size"`
+		} `json:"update"`
+	}
+	if json.Unmarshal(raw, &params) != nil || params.Update.Used.IsNone() {
+		return
+	}
+	usage := chat.ContextUsage{
+		UsedTokens:  params.Update.Used.OrEmpty(),
+		LimitTokens: params.Update.Size,
+	}
+	if !usage.Valid() {
+		return
+	}
+	if p.sessionID == "" {
+		if p.pendingUsage == nil {
+			p.pendingUsage = make(map[string]chat.ContextUsage)
+		}
+		p.pendingUsage[id] = usage
+		return
+	}
+	_ = p.emit(ctx, executionuc.NewContextUsageEvent(p.handle.request.Epoch, mo.Some(usage)))
 }
 
 // selectSettings applies requested model and thinking settings and republishes capabilities.

@@ -64,7 +64,7 @@ func readHistory(t *testing.T, db *sql.DB) []schemaVersion {
 
 func requireAppliedMigrations(t *testing.T, history []schemaVersion) {
 	t.Helper()
-	const latest = 24
+	const latest = 25
 	require.Len(t, history, latest+1)
 	for id, version := range history {
 		require.Equal(t, schemaVersion{

@@ -830,6 +830,8 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 	a.submit(t.Context(), jobs, newCommand(startCommand, "hello"))
 	<-jobs
 	require.NoError(t, a.acceptTurn(t.Context(), DriverEvent{
+		ContextUsage: mo.None[chat.ContextUsage](),
+
 		Capabilities:        chat.Capabilities{},
 		InterruptedAnswerID: mo.None[string](),
 		ItemID:              "",

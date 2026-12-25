@@ -36,8 +36,18 @@ var (
 	ErrUnavailable = errors.New("conversation is not available for this operation")
 )
 
+// ContextUsage estimates the current footprint, not cumulative session cost.
+type ContextUsage struct {
+	UsedTokens  int64 // Tokens in the latest request.
+	LimitTokens int64 // Active model's window size.
+}
+
+// Valid accepts empty and overfull windows but not unknown capacity.
+func (u ContextUsage) Valid() bool { return u.UsedTokens >= 0 && u.LimitTokens > 0 }
+
 // State separates handle readiness from the outcome of an instruction.
 type State struct {
+	ContextUsage mo.Option[ContextUsage] // Last reported footprint across handle releases.
 	// Stopping reports whether a stop fence currently blocks new operations.
 	Stopping bool
 	// ID is the managed conversation's global identifier.

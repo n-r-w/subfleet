@@ -74,70 +74,34 @@ Each driver stays strictly isolated to its own wire format and emits `ContextUsa
 
 #### 3.1 ACP Driver (`internal/infra/driver/acp/`)
 
-- **Wire decoding (`updates/updates.go`):**
-  - Extend `updateBody` with `Used *int64` (`json:"used"`) and `Size *int64` (`json:"size"`).
-  - Extend `updates.Event` with `ContextUsage mo.Option[chat.ContextUsage]`.
-  - Add a small helper `parseContextUsage(used, size *int64) mo.Option[chat.ContextUsage]` returning `mo.Some(...)` only when both pointers are non-nil and `Valid()` holds.
-  - In `Coalescer.Handle(raw, active)`:
-    - Handle `KindUsageUpdate` before the `if !active { return Event{} }` short-circuit:
-      - Parse `usage := parseContextUsage(body.Used, body.Size)`.
-      - When `active == true`, preserve existing behavior verbatim (`Outputs: c.Flush()`, `StepBoundary: true`) and attach `ContextUsage: usage`.
-      - When `active == false`, return `Event{Outputs: nil, StepBoundary: false, ContextUsage: usage}` (so idle / post-`session/new` / post-`session/load` usage updates are captured without flushing or firing `HandleStepBoundary`).
-    - Return `SessionID` (or validate `params.SessionID` in `protocol.dispatchNotification`) so updates belonging to unrelated sessions cannot leak into the parent chat.
-- **Protocol routing (`protocol.go`):**
-  - Do **not** short-circuit `KindUsageUpdate` inside `controlUpdate`, so `StepBoundary` flushing and managed steering promotion remain completely unchanged.
-  - In `dispatchNotification`, for both the `p.commandActive` branch and the regular branch: when `p.sub.Managed`, `ev.ContextUsage.IsSome()`, and `params.SessionID` matches `p.sessionID` (or, if `p.sessionID == ""` during `session/new`/`session/load`, buffer the latest snapshot keyed by `params.SessionID` and emit once `p.sessionID` is bound, mirroring `available_commands_update`), publish `NewContextUsageEvent(epoch, ev.ContextUsage)` via `p.emit`.
+- **Managed notifications (`controls.go`, `managed.go`):** Decode `used` and `size` in the session-scoped control observer before command and active-turn routing. Ignore missing or invalid values. Buffer the latest valid report per candidate session until binding, then emit only the matching snapshot via `protocol.emit`. Return control to the existing coalescer even for malformed usage so text flushes and steering step boundaries remain independent of telemetry.
 - **Antigravity profile note:**
   - `acp/antigravity` uses standard ACP `usage_update` notifications without profile-specific overrides. During a live `/compact` turn `agy` may emit a pre-compaction `usage_update`; because context usage is an orientation cue and the next prompt immediately overwrites it with post-compaction usage, no brittle `/compact`-suppression state machine is added.
 
 #### 3.2 Pi Driver (`internal/infra/driver/pi/`)
 
-- **Framing & model metadata (`framing/lf_jsonl.go`, `submission/managed_session.go`):**
-  - Add `CommandGetSessionStats = "get_session_stats"` to `framing/lf_jsonl.go`.
-  - Add `ContextWindow int64` (`json:"contextWindow"`) to `nativeModel` (`managed_session.go`).
-  - Cache the active model's `contextWindow` in an `atomic.Int64` on `managedSession`, updated whenever `get_state` (`idle`), `discover`, or `applySelection` observes `state.Model.ContextWindow`.
-- **Safe RPC refresh (`refreshContextUsage` on serialized command worker):**
-  - Add a helper on `Transport` that invokes `t.query(ctx, framing.CommandGetSessionStats, &stats)` decoding:
-    ```go
-    var stats struct {
-        ContextUsage *struct {
-            Tokens        *int64 `json:"tokens"`
-            ContextWindow int64  `json:"contextWindow"`
-        } `json:"contextUsage"`
-    }
-    ```
-  - Mapping rules:
-    - `stats.ContextUsage == nil || stats.ContextUsage.ContextWindow <= 0`: do nothing.
-    - `stats.ContextUsage.Tokens != nil && *stats.ContextUsage.Tokens >= 0`: publish `mo.Some(chat.ContextUsage{UsedTokens: *tokens, LimitTokens: contextWindow})`.
-    - `stats.ContextUsage.Tokens == nil` (Pi's explicit post-compaction unknown state): publish `mo.None[chat.ContextUsage]()`.
-  - Any `get_session_stats` error is logged via `slog.DebugContext` and ignored (telemetry must never fail open, resume, model selection, or command execution).
-  - **Concurrency safety:** Because `Transport.request` uses a single `t.pending` slot acknowledged only by `readProtocol`, `refreshContextUsage` is called **only** from serialized command-worker paths where `readProtocol` is running independently and no turn is active:
+- **Model metadata:** Cache the verified `get_state` model's `contextWindow` in `managedSession.window` (atomic for the concurrent event reader).
+- **Safe RPC refresh (`submission/usage.go`):** Query `get_session_stats` with a one-second upper bound. Decode `contextUsage.tokens` as raw JSON so only explicit null clears the saved snapshot. Ignore missing or malformed reports and log query failures at debug level without failing the operation.
+  - Only the serialized command worker can issue this request because the reader must remain free to acknowledge the single pending call. Refresh from:
     1. `Transport.qualify` (on open and resume, after `discover` / `applySelection`),
     2. `Transport.applySelection` (after model or thinking change),
     3. `Transport.Command` (after standalone commands such as `/compact`).
   - `readProtocol` / `Stream.Consume` **never** issues RPC queries.
+- **Compaction:** A successful `compaction_end` with a result and `aborted: false` clears the prior snapshot in stream order, including when no further assistant message follows. Cancelled or failed compactions retain the snapshot. No RPC is issued by the reader.
 - **Live mid-turn updates (`submission/managed_stream.go`):**
   - On `EventMessageEnd` (`message_end`) inside `Stream.observeManaged`, decode assistant `role`, `stopReason`, and `usage` (`totalTokens`, `input`, `output`, `cacheRead`, `cacheWrite`) from `r.Message`.
   - When `role == "assistant"`, `stopReason != "aborted"`, and `stopReason != "error"`:
     - Compute `used := usage.TotalTokens`; if `used == 0`, use `usage.Input + usage.Output + usage.CacheRead + usage.CacheWrite` (matching Pi's `calculateContextTokens`).
-    - Read `limit := t.managed.contextWindow.Load()`.
-    - If `used > 0 && limit > 0`, publish `NewContextUsageEvent(t.managed.epoch, mo.Some(chat.ContextUsage{UsedTokens: used, LimitTokens: limit}))` via `s.emit`.
+    - Read the cached capacity and emit a snapshot via `s.emit` only for positive totals and capacity.
 
 #### 3.3 Codex Driver (`internal/infra/driver/codex/`)
 
-- **Framing (`framing/lf_jsonrpc.go`):**
-  - Add `TokenUsageUpdated = "thread/tokenUsage/updated"`.
-- **Notification dispatch (`session/app_server_session.go`, `session/controls.go`, `handle.go`):**
-  - Route `sessionControls` emissions (both `CapabilitiesChanged` and `ContextUsageUpdated`) through a `Transport` emit callback wired to `protocol.emit` so `s.draining` buffering stays consistent with `s.active.Observe`.
-  - Intercept `framing.TokenUsageUpdated` in `Transport.Dispatch` right next to `settingsUpdated`:
-    - Unmarshal `threadId`, `tokenUsage.modelContextWindow` (`*int64`), and `tokenUsage.last.totalTokens` (`int64`). Never read `tokenUsage.total` (cumulative lifetime spend).
-    - Ignore if `modelContextWindow == nil || *modelContextWindow <= 0 || last.totalTokens < 0`.
-    - If `t.controls.thread != ""`: emit `ContextUsageUpdated` when `n.ThreadID == t.controls.thread`.
-    - If `t.controls.thread == ""` (notification arrived during `thread/start` or `thread/resume` before `t.discover` initializes `t.controls.thread`): store the latest valid snapshot in a small per-thread map on `t.controls` and emit it when `t.discover` binds `c.thread`.
+- Intercept `thread/tokenUsage/updated` alongside settings notifications in `Transport.Dispatch`. Only managed launches install the `OnUsage` callback to `protocol.emit`, preserving stop-drain ordering.
+- Use only `tokenUsage.last.totalTokens` and a positive `tokenUsage.modelContextWindow`. Ignore incomplete or unrelated updates. Buffer the latest valid snapshot per candidate thread until discovery binds the active thread.
 
 ### 4. SQLite Persistence (`internal/repository/`)
 
-- **Migration `internal/repository/sqlite/migrations/024_managed_context_usage.sql`:**
+- **Migration `internal/repository/sqlite/migrations/025_managed_context_usage.sql`:**
   ```sql
   -- +goose Up
   ALTER TABLE managed_conversations ADD COLUMN context_used_tokens INTEGER;
@@ -147,12 +111,7 @@ Each driver stays strictly isolated to its own wire format and emits `ContextUsa
     - leaves `managed_chats.controls` untouched (preserving the `unchanged_controls` test trigger and avoiding full JSON rewrites on every usage update);
     - requires zero changes to any existing `INSERT INTO managed_conversations` statements or test fixtures (nullable columns default to `NULL`);
     - fits existing deletion (`DELETE FROM managed_conversations`) with zero extra cleanup.
-- **Repository read/write:**
-  - `internal/repository/execution/chat.go`:
-    - `readChatRecord`: select `c.context_used_tokens, c.context_limit_tokens` into `sql.NullInt64` and populate `r.State.ContextUsage` when both are valid and pass `ContextUsage.Valid()`.
-    - `updateConversation`: extend the existing `UPDATE managed_conversations SET ...` with `context_used_tokens=?, context_limit_tokens=?` (passing `nil` when `v.ContextUsage.IsNone()`).
-  - `internal/repository/inspection/tasks.go`:
-    - `taskNavigation` and `scanTasks`: select and scan `c.context_used_tokens, c.context_limit_tokens` into `chat.State.ContextUsage` (already joined on `managed_conversations c`).
+- **Repository read/write:** `execution/chat.go:updateConversation` saves both counts together, writing NULL for both when cleared. The shared `execution/viewrow.Controls` query reads the two nullable integers on the same snapshot for execution and inspection. This avoids separate mapping rules and extra round trips.
   - `internal/usecase/webmonitor/tasks.go`:
     - `applyChatFault` preserves `ContextUsage` on the overlaid `chat.State` unchanged.
 
@@ -179,27 +138,19 @@ Each driver stays strictly isolated to its own wire format and emits `ContextUsa
 
 ### 6. Web Workbench Composer UI (`web/src/`)
 
-- **Component `web/src/components/ContextUsageRing.tsx`:**
+- **Component `web/src/components/composer/ContextUsageRing.tsx`:**
   - Props: `{ usage: NonNullable<Chat['context_usage']> }`. Not mounted by `Composer.tsx` when `chat.context_usage` is undefined.
   - **Percentage & formatting:**
     - `rawPct = Math.round((usage.used_tokens / usage.limit_tokens) * 100)` (display percentage in popover).
     - `ringPct = Math.min(100, Math.max(0, rawPct))` (clamped visual fill for SVG arc, progress bar, and ring label).
     - Format `used_tokens` and `limit_tokens` with a shared `const tokenFormat = new Intl.NumberFormat('en-US')` (never `Number.prototype.toLocaleString`, which is disallowed outside `web/src/utils/time.ts` by `web/src/utils/time.test.ts`).
-  - **Ring geometry & visual tones:**
-    - `26×26px` `<button type="button" className="sf-context-ring" data-tone={tone}>` (borderless ghost chrome, `border-radius: 6px`, `--sf-surface-hover` on hover, crisp focus ring on `:focus-visible`, `flex-shrink: 0`).
-    - SVG (`22×22px` viewBox centered inside `26×26px`, radius `9.5`, `strokeWidth: 2`): muted track (`var(--sf-border)`) and rounded arc (`stroke-dasharray` / `stroke-dashoffset` starting at `-90deg`).
-    - Tone thresholds:
-      - `normal` (`ringPct < 70`): `--sf-accent` arc, `--sf-text-secondary` text.
-      - `warning` (`70 <= ringPct < 90`): `light-dark(#946000, #eab650)` (matching `.ant-tag-warning`).
-      - `danger` (`ringPct >= 90`): `--sf-hl-keyword` (matching danger/error controls).
-    - Centered percentage label inside the ring using `tabular-nums` (`font-size: 8px` / `7px` for 3-digit `100` so digits stay cleanly inside the inner diameter without touching the stroke; `aria-label` carries the full readable summary `Context window: <used> of <limit> tokens (<rawPct>%)`).
-  - **Popover:**
-    - Wrap the ring button in AntD `<Popover trigger={['hover', 'focus', 'click']} placement="topRight">` (reusing existing dark/light `.ant-popover` styling in `web/src/workbench.css:904-929`, supporting desktop hover, keyboard focus + `Escape`, and touch taps).
+  - **Ring geometry & visual tones:** Use a 26px non-focusable meter and SVG track with a tabular label. Use shared accent, warning and error tokens at the thresholds in FRQ.04. Keep the label on one line at 100%.
+  - **Popover:** AntD handles hover and tap without moving keyboard focus to the indicator.
     - Popover content:
       - Label: `Context window`
       - Exact telemetry line (`tabular-nums`): `<used>/<limit> (<rawPct>%)` (for example, `64,200/200,000 (32%)`)
       - Horizontal `5px` rounded progress bar matching the active tone, filled to `ringPct%`.
-- **Composer integration & toolbar spacing (`web/src/components/Composer.tsx`, `web/src/styles.css`):**
+- **Composer integration & toolbar spacing (`web/src/components/composer/Composer.tsx`, `web/src/styles.css`):**
   - Render `{chat.context_usage && <ContextUsageRing usage={chat.context_usage} />}` inside `.sf-submit` immediately before `<IntentButton>`.
   - Update `.sf-settings` width budget in `web/src/styles.css` when the ring is present:
     ```css
@@ -211,29 +162,22 @@ Each driver stays strictly isolated to its own wire format and emits `ContextUsa
 
 ### 7. Verification Strategy
 
-- **Go unit & integration tests:**
-  - `internal/domain/chat`: `ContextUsage.Valid()` boundary cases (`0/200000`, `250000/200000`, `100/0`, `-1/200000`).
-  - `internal/infra/driver/acp/updates` & `acp`: `usage_update` parsing (active with `StepBoundary` + steering preservation, idle/post-load capture, malformed/missing fields ignored, session ID filtering).
-  - `internal/infra/driver/pi`: `nativeModel.ContextWindow` decoding, `message_end` usage extraction (`totalTokens` and sum fallback, skipping `aborted`/`error`), `get_session_stats` on open/resume/model-change/command (including `tokens: null` clear and non-fatal error handling).
-  - `internal/infra/driver/codex`: `thread/tokenUsage/updated` decoding (`last.totalTokens` vs `total.totalTokens`, `modelContextWindow: null`, thread filtering, pre-bind buffering).
-  - `internal/usecase/execution`: `ContextUsageUpdated` handling in `Starting`/`Ready`/`Working`/`Stopping`, deduplication no-op, and delegated `transitions.go` no-op.
-  - `internal/repository/execution` & `inspection`: migration `024`, persistence across `releaseChat` and DB reopen, `NULL` round-trip on clear, and untouched `unchanged_controls` trigger.
-  - `internal/controller/web`: `mapChat` with `Some` and `None`.
+- **Go tests:** Exercise handle-scoped observations, deduplication, explicit clears, invalid reports, Pi stats and live assistant accounting. Verify native reports through the public cases below.
 - **End-to-end `itestkit` tests (`tests/`):**
   - Extend managed Workbench / driver E2E cases to verify that driver usage updates appear in `GET /api/v1/web/tasks/{id}` (`chat.context_usage`) and survive idle handle release / reopen.
 - **Web unit tests & live browser check:**
-  - Vitest tests for `ContextUsageRing` and `Composer` (omitted when absent, tone thresholds `<70%` / `70-89%` / `>=90%`, `>100%` clamp, `Intl.NumberFormat` formatting, hover/click/focus popover + `Escape`, narrow toolbar spacing).
+  - Vitest: update an open composer via `task_changed` without cursor advancement, including zero, overshoot, hover and tap, and clearing.
   - Visual browser verification in dark and light themes across desktop and narrow viewports (`0%`, `32%`, `75%`, `95%`, `100%`, and open popover).
 
 ## Performance and Resource Considerations
 
-- **Database writes & SSE traffic:** Identical snapshots are deduplicated in `chatActor.event` before opening a SQLite transaction, and `transcriptStream` already throttles `task_changed` notifications with a 150ms trailing window. Each turn emits at most a few usage updates (one per model step), adding negligible SQLite and SSE overhead.
+- **Database writes & SSE traffic:** The actor compares snapshots inside the existing change transaction. Identical values skip the write, revision increment and live notification.
 - **Pi RPC overhead:** `get_session_stats` runs only on discrete idle boundaries (open/resume, model change, standalone command), never per streaming chunk; live turn updates piggyback on already-streamed `message_end` frames with zero extra IPC round-trips.
 - **Initial payload budget:** `GET /api/v1/web/tasks` list responses are unchanged; `WebContextUsage` adds two integers to `GET /api/v1/web/tasks/{id}` only when present.
 
 ## Rollout and Data Migration
 
-- Migration `024_managed_context_usage.sql` runs automatically via `goose` on daemon startup, adding two nullable `INTEGER` columns (`context_used_tokens`, `context_limit_tokens`) to `managed_conversations`.
+- Migration `025_managed_context_usage.sql` runs automatically via `goose` on daemon startup, adding two nullable `INTEGER` columns (`context_used_tokens`, `context_limit_tokens`) to `managed_conversations`.
 - Pre-existing managed chats start with `NULL` values (indicator omitted) and populate automatically on their next resumed session (immediately on Pi open via `get_session_stats`, or on the next reported usage update on ACP/Codex).
 - No special deployment order or data backfill is required.
 
@@ -244,7 +188,7 @@ No material impact on authentication, access control, trust boundaries, or secre
 ## Overengineering and Overspecification Considerations
 
 - **No synthetic token counting or fallback model-limit tables:** Computing local estimates or maintaining static model context-window tables would create maintenance drift and diverge from the actual CLI backend. Omitting the indicator when a backend does not report `(used, limit)` keeps the design simple and honest.
-- **No Antigravity `/compact` suppression state machine:** Because the indicator is an orientation cue and the next turn immediately overwrites pre-compaction numbers, adding profile-specific `/compact` suppression hooks to shared ACP logic is disproportionate. (Pi's post-compaction clear comes for free from Pi's own `get_session_stats` returning `tokens: null`.)
+- **No Antigravity `/compact` suppression state machine:** Because the indicator is an orientation cue and the next turn immediately overwrites pre-compaction numbers, adding profile-specific `/compact` suppression hooks to shared ACP logic is disproportionate. (Pi reports successful compaction directly and also returns `tokens: null` in session stats.)
 - **No new SSE event type or polling loop:** Reusing `ExecutionCommitted -> task_changed -> overlayTask` avoids introducing a parallel live-delivery path.
 - **Deliberately left to the implementer:** Exact SVG stroke width/radius tuning and pixel-level font sizing inside the `26×26px` ring (subject to visual legibility verification in Chromium), exact helper function decomposition inside each driver package, and exact `itestkit` fixture scenario structuring.
 
@@ -257,6 +201,6 @@ No open questions.
 - [problem.md](problem.md) - Problem statement and boundary.
 - [prd.md](prd.md) - Requirements and critical scenarios.
 - [terms.md](terms.md) - Feature terminology.
-- [docs/roadmap.md](../../../roadmap.md#rm25planned-context-window-usage-telemetry-in-managed-drivers-operator-api-and-web-workbench-composer) - Roadmap item `RM25`.
+- [docs/roadmap.md](../../../roadmap.md#rm25implemented-context-window-usage-telemetry-in-managed-drivers-operator-api-and-web-workbench-composer) - Roadmap item `RM25`.
 - [docs/guidelines/ui-controls-and-navigation.md](../../../guidelines/ui-controls-and-navigation.md) - Web Workbench UI control and layout guidelines.
 - [docs/artefacts/antigravity-acp-drivers-analysis.md](../../../artefacts/antigravity-acp-drivers-analysis.md) - Antigravity ACP `usage_update` observations.

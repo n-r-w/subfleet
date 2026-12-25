@@ -543,7 +543,7 @@ func sendUsageUpdate(send func(any), sessionID string) {
 		Params: map[string]any{
 			"sessionId": sessionID,
 			"update": map[string]any{
-				"sessionUpdate": "usage_update",
+				"sessionUpdate": "usage_update", "used": 0, "size": 50000,
 			},
 		},
 	})

@@ -27,18 +27,19 @@ func TestForgetTasksDeliversEachBatch(t *testing.T) {
 	session, closeSession := svc.SubscribeHistory("sf-1")
 	defer closeSession()
 	svc.PublishChatFault(chat.State{
-		Stopping:   false,
-		ID:         "orch-1",
-		Epoch:      0,
-		Version:    execution.Version{},
-		Status:     "",
-		Delivery:   "",
-		Outcome:    mo.None[execution.Outcome](),
-		Diagnostic: "",
-		Blocked:    false,
-		Controls:   chat.Controls{},
-		Queue:      nil,
-		Active:     mo.None[chat.Action](),
+		ContextUsage: mo.None[chat.ContextUsage](),
+		Stopping:     false,
+		ID:           "orch-1",
+		Epoch:        0,
+		Version:      execution.Version{},
+		Status:       "",
+		Delivery:     "",
+		Outcome:      mo.None[execution.Outcome](),
+		Diagnostic:   "",
+		Blocked:      false,
+		Controls:     chat.Controls{},
+		Queue:        nil,
+		Active:       mo.None[chat.Action](),
 	})
 	svc.PublishFault(delegation.View{
 		Delivered:          false,

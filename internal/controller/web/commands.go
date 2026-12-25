@@ -26,19 +26,27 @@ func mapChat(c mo.Option[chat.State], removed bool) *webapi.WebChat {
 	if state.Outcome.OrEmpty() == execution.Stopped {
 		by = new(branch.User)
 	}
+	var usage *webapi.WebContextUsage
+	if u, known := state.ContextUsage.Get(); known {
+		usage = &webapi.WebContextUsage{
+			UsedTokens:  u.UsedTokens,
+			LimitTokens: u.LimitTokens,
+		}
+	}
 	return &webapi.WebChat{
-		StoppedBy: by,
-		Stopping:  new(state.Stopping),
-		Controls:  mapControls(state, removed),
-		Status:    state.Status,
-		Epoch:     state.Epoch,
-		Revision:  state.Version.Revision,
-		AttemptId: mo.EmptyableToOption(state.Version.AttemptID).ToPointer(),
-		Delivery:  mo.EmptyableToOption(string(state.Delivery)).ToPointer(),
-		Outcome:   mo.EmptyableToOption(webapi.WebSessionOutcome(state.Outcome.OrEmpty())).ToPointer(),
-		Error:     mo.EmptyableToOption(state.Diagnostic).ToPointer(),
-		CanSend:   !removed && state.CanSend(),
-		CanOpen:   !removed && state.CanOpen(),
+		ContextUsage: usage,
+		StoppedBy:    by,
+		Stopping:     new(state.Stopping),
+		Controls:     mapControls(state, removed),
+		Status:       state.Status,
+		Epoch:        state.Epoch,
+		Revision:     state.Version.Revision,
+		AttemptId:    mo.EmptyableToOption(state.Version.AttemptID).ToPointer(),
+		Delivery:     mo.EmptyableToOption(string(state.Delivery)).ToPointer(),
+		Outcome:      mo.EmptyableToOption(webapi.WebSessionOutcome(state.Outcome.OrEmpty())).ToPointer(),
+		Error:        mo.EmptyableToOption(state.Diagnostic).ToPointer(),
+		CanSend:      !removed && state.CanSend(),
+		CanOpen:      !removed && state.CanOpen(),
 	}
 }
 

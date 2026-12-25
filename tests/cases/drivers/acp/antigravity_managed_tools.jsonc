@@ -24,5 +24,5 @@
     {"id":"raw-init","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(json_extract(tool_output,'$.orchestrator_token') IS NOT NULL AS TEXT) FROM managed_events WHERE kind='tool_result' AND tool='init'","format":"column"},"expect":{"values":["1"]}},
     {"id":"completed","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"outcome":"completed"}}},"timeout_ms":20000}}
   ],
-  "assert":{"code":"OK","response_from_step":"completed","response_mode":"partial","response":{"status":200,"body":{"chat":{"outcome":"completed"}}}}
+  "assert":{"code":"OK","response_from_step":"completed","response_mode":"partial","response":{"status":200,"body":{"chat":{"outcome":"completed","context_usage":{"used_tokens":0,"limit_tokens":50000}}}}}
 }

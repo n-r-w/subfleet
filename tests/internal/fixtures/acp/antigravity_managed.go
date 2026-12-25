@@ -282,6 +282,7 @@ func runAgyManagedTools(t *testing.T, send func(any), id jsontext.Value, bridge 
 		"orchestrator_token": token, "run_id": run["run_id"], "revision": run["revision"], "reason": "done",
 	})
 	sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "managed tools done")
+	sendUsageUpdate(send, "agy-sess-1")
 	sendEndTurn(send, id, submission.StopReasonEndTurn)
 }
 

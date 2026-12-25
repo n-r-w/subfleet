@@ -141,7 +141,10 @@ func (t *Transport) Command(ctx context.Context, action chat.Action) error {
 	if err != nil {
 		return err
 	}
-	return t.request(ctx, call)
+	if err = t.request(ctx, call); err == nil {
+		t.refreshUsage(ctx)
+	}
+	return err
 }
 
 // ClearQueue removes native pending input before interrupting the active run.

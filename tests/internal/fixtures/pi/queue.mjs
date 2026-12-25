@@ -32,15 +32,20 @@ line({type:'extension_ui_request',method:'notify',id:'ready',notifyType:'info',
   message:JSON.stringify({nonce:config.nonce,tools})});
 const sessionId = process.argv[process.argv.indexOf('--session-id')+1];
 const attachments = existsSync('workbench-attachments');
-const model = {provider:'local',id:'fixture',input:['text','image'],
+const model = {contextWindow:32000,provider:'local',id:'fixture',input:['text','image'],
   inputLimits:{images:{maxPerMessage:attachments ? 2 : 1},maxRequestBytes:attachments ? 4096 : 350}};
 const resumed = existsSync('history');
 const writes = [];
 let active = false;
 let thinkingLevel = 'high';
-function settle() {
+function settle(compaction) {
   active = false;
-  line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],stopReason:'stop'}});
+  line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],usage:{totalTokens:compaction ? 31000 : 456},stopReason:'stop'}});
+  if (compaction) {
+    const aborted = compaction === 'cancel compaction';
+    line({type:'compaction_end',reason:'threshold',aborted,willRetry:false,
+      result:aborted ? undefined : {summary:'short',tokensBefore:31000}});
+  }
   line({type:'agent_settled',aborted:false});
 }
 // Start a native observation and return a writer for its terminal MCP result.
@@ -101,6 +106,7 @@ for await (const input of createInterface({input:process.stdin})) {
   const req = JSON.parse(input);
   const reply = data => line({type:'response',id:req.id,command:req.type,success:true,data});
   switch (req.type) {
+    case 'get_session_stats': reply({contextUsage:{tokens:12,contextWindow:32000}}); break;
     case 'get_state': reply({model,thinkingLevel,isStreaming:active,messageCount:resumed ? 2 : 0,sessionId,sessionFile:process.cwd()+'/history'}); break;
     case 'get_available_models': reply({models:[model]}); break;
     case 'get_available_thinking_levels': reply({levels:['high','low']}); break;
@@ -140,7 +146,9 @@ for await (const input of createInterface({input:process.stdin})) {
       }
       active = true;
       reply({disposition:'started'});
-      if (req.message === 'inspect workflow results') {
+      if (req.message === 'cancel compaction' || req.message === 'finish compaction') {
+        settle(req.message);
+      } else if (req.message === 'inspect workflow results') {
         mcpStart('workflow_find')({runs:[]}, false);
         mcpStart('workflow_inspect')({error:'Run unavailable.'}, true);
         mcpStart('workflow_inspect', {}, 'subfleet', 'truncated')('{"run_id":"opaque","revision":23,', false);

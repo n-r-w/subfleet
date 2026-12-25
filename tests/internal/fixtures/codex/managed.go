@@ -407,6 +407,15 @@ func managedAnswer(t *testing.T, thread, turn, prompt string) {
 			"threadId": thread, "turnId": turn, "error": map[string]string{"message": "warning"},
 		}})
 	case "completed":
+		codexFrame(t, map[string]any{"method": "thread/tokenUsage/updated", "params": map[string]any{
+			"threadId": thread, "turnId": turn, "tokenUsage": map[string]any{
+				"last": map[string]int{
+					"totalTokens": 123,
+				},
+				"total":              map[string]int{"totalTokens": 999},
+				"modelContextWindow": 1000,
+			},
+		}})
 		codexItem(t, "item/completed", thread, turn, codexMessage("a", "complete", phase))
 	default:
 		return

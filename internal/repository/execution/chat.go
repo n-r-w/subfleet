@@ -60,9 +60,10 @@ func (s *Service) ReserveChat(
 		}
 		binding, bindErr := registration.BindManaged(ctx, tx, id, verifier)
 		return chat.State{
-			ID:       id,
-			Stopping: false,
-			Epoch:    binding.Epoch,
+			ContextUsage: mo.None[chat.ContextUsage](),
+			ID:           id,
+			Stopping:     false,
+			Epoch:        binding.Epoch,
 			Version: execution.Version{
 				Revision:  1,
 				AttemptID: 0,
@@ -400,12 +401,16 @@ func updateConversation(
 		}
 		prepared = string(b)
 	}
-	const update = `UPDATE managed_conversations SET revision=revision+1,attempt_id=?,status=?,diagnostic=nullif(?,''),
+	usage, known := v.ContextUsage.Get()
+	const update = `UPDATE managed_conversations SET context_used_tokens=?,context_limit_tokens=?,
+ revision=revision+1,attempt_id=?,status=?,diagnostic=nullif(?,''),
  native_id=nullif(?,''),provisional_id=?,prepared=coalesce(nullif(?,''),prepared)
  WHERE owner=? AND revision=? AND attempt_id=?`
 	res, err := tx.ExecContext(
 		ctx,
 		update,
+		mo.TupleToOption(usage.UsedTokens, known),
+		mo.TupleToOption(usage.LimitTokens, known),
 		v.Version.AttemptID,
 		v.Status,
 		v.Diagnostic,

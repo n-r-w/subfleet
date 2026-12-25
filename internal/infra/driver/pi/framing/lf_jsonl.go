@@ -16,6 +16,11 @@ const (
 	CommandGetCommands = "get_commands"
 	// CommandGetState queries the loaded conversation without sending input.
 	CommandGetState = "get_state"
+	// RoleAssistant identifies model-generated messages.
+	RoleAssistant = "assistant"
+	// ReasonAborted marks a provider-reported interruption.
+	ReasonAborted = "aborted"
+	reasonError   = "error" // Unsuccessful native completion.
 	// CommandAbort interrupts the current Pi run.
 	CommandAbort = "abort"
 	// BehaviorSteer lets Pi queue a follow-up at its steering boundary.
@@ -40,6 +45,8 @@ const (
 	EventToolUpdate = "tool_execution_update"
 	// EventToolEnd carries the final tool result.
 	EventToolEnd = "tool_execution_end"
+	// EventCompactionEnd reports the outcome of a context rewrite.
+	EventCompactionEnd = "compaction_end"
 	// EventSettled denotes the terminal outcome.
 	EventSettled = "agent_settled"
 	// ExtensionCommandEvent identifies a command handler failure.
@@ -81,12 +88,15 @@ type AssistantUpdate struct {
 	Delta string `json:"delta"` // Incremental chunk text.
 }
 
+// FailedAssistant reports an interruption or unsuccessful model response.
+func FailedAssistant(reason string) bool { return reason == reasonError || reason == ReasonAborted }
+
 // Envelope selects a single protocol record without decoding unrelated payloads.
 type Envelope struct {
 	Type          string          `json:"type"`                  // Wire record kind.
 	ID            string          `json:"id"`                    // Correlation ID on response frames.
 	Message       jsontext.Value  `json:"message"`               // Raw message payload for start/end events.
-	Aborted       *bool           `json:"aborted"`               // Explicit abort flag on agent_settled frames.
+	Aborted       *bool           `json:"aborted"`               // Abort flag on settlement and compaction.
 	ExtensionPath string          `json:"extensionPath"`         // Originating extension or command scope on errors.
 	Event         string          `json:"event"`                 // Failing extension lifecycle event name.
 	Error         string          `json:"error"`                 // Error detail reported by an extension failure.
@@ -98,7 +108,7 @@ type Envelope struct {
 	ToolCallID    string          `json:"toolCallId"`            // Tool call identifier for execution events.
 	ToolName      string          `json:"toolName"`              // Invoked tool name for execution events.
 	Args          jsontext.Value  `json:"args"`                  // Tool arguments on execution start.
-	Result        jsontext.Value  `json:"result"`                // Final tool execution result JSON.
+	Result        jsontext.Value  `json:"result"`                // Tool or compaction result JSON.
 	IsError       bool            `json:"isError"`               // Whether the tool execution ended in error.
 }
 

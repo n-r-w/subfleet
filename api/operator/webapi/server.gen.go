@@ -1628,13 +1628,16 @@ type WebChanges struct {
 
 // WebChat defines model for WebChat.
 type WebChat struct {
-	AttemptId *int64       `json:"attempt_id,omitempty"`
-	CanOpen   bool         `json:"can_open"`
-	CanSend   bool         `json:"can_send"`
-	Controls  *WebControls `json:"controls,omitempty"`
-	Delivery  *string      `json:"delivery,omitempty"`
-	Epoch     int64        `json:"epoch"`
-	Error     *string      `json:"error,omitempty"`
+	AttemptId *int64 `json:"attempt_id,omitempty"`
+	CanOpen   bool   `json:"can_open"`
+	CanSend   bool   `json:"can_send"`
+
+	// ContextUsage Most recent context footprint, not cumulative billing usage.
+	ContextUsage *WebContextUsage `json:"context_usage,omitempty"`
+	Controls     *WebControls     `json:"controls,omitempty"`
+	Delivery     *string          `json:"delivery,omitempty"`
+	Epoch        int64            `json:"epoch"`
+	Error        *string          `json:"error,omitempty"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome   *WebSessionOutcome `json:"outcome,omitempty"`
@@ -1695,6 +1698,12 @@ type WebCommandError struct {
 	Error    string   `json:"error"`
 	Field    *string  `json:"field,omitempty"`
 	Recovery string   `json:"recovery"`
+}
+
+// WebContextUsage Most recent context footprint, not cumulative billing usage.
+type WebContextUsage struct {
+	LimitTokens int64 `json:"limit_tokens"`
+	UsedTokens  int64 `json:"used_tokens"`
 }
 
 // WebControls defines model for WebControls.

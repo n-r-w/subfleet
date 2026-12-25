@@ -14,7 +14,7 @@
     {"id":"settled","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["failed"]}},
     {"id":"history","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","query":{"limit":["3"]},"path_params":{"task":"{{steps.create.response.body.task_id}}"}}}
   ],
-  "assert":{"code":"OK","response_mode":"partial","response":{"status":200,"body":{"timeline":[
+  "assert":{"code":"OK","response_mode":"partial","response":{"status":200,"body":{"chat":{"context_usage":{"used_tokens":123,"limit_tokens":1000}},"timeline":[
     {"kind":"input_sent","chat":{"text":"completed"}},
     {"kind":"turn_accepted"},
     {"kind":"text","chat":{"item_id":"a","text":"draft","attempt_id":1}},

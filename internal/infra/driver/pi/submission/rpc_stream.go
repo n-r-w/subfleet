@@ -6,6 +6,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -84,6 +87,18 @@ func (s *Stream) Consume(
 	}
 	if call != nil && call.failedCommand(record) {
 		s.diagnosticID, s.diagnostic = call.command.ID, record.Error
+	}
+	return s.observeNotification(ctx, t, record, call, observeRecord)
+}
+
+// observeNotification routes unsolicited events without tying handle metadata to an active prompt.
+func (s *Stream) observeNotification(ctx context.Context, t *Transport, record framing.Envelope, call *rpcCall,
+	observeRecord func(context.Context, *Stream, framing.Envelope) error,
+) error {
+	// Compaction may occur outside a turn. Only a committed rewrite invalidates the last footprint.
+	if t.managed != nil && record.Type == framing.EventCompactionEnd && record.Aborted != nil &&
+		!*record.Aborted && record.Result.Kind() == jsontext.KindBeginObject {
+		return s.emit(ctx, t, executionuc.NewContextUsageEvent(t.epoch, mo.None[chat.ContextUsage]()))
 	}
 	if !s.active {
 		return nil

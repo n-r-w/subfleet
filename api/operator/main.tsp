@@ -1493,7 +1493,14 @@ model WebStopConflict extends WebCommandError {
   scope?: WebStopScope;
 }
 
+/** Most recent context footprint, not cumulative billing usage. */
+model WebContextUsage {
+  used_tokens: int64;
+  limit_tokens: int64;
+}
+
 model WebChat {
+  context_usage?: WebContextUsage;
   stopped_by?: string;
   stopping?: boolean;
   controls?: WebControls;

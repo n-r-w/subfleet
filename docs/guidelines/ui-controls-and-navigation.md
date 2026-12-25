@@ -4,6 +4,15 @@ This guideline defines the single canonical convention for button visual hierarc
 
 For dates, times, durations, entity icons, lifecycle status marks, event grammar, and horizontal text truncation priority, see [`ui-time-and-metadata.md`](ui-time-and-metadata.md).
 
+## Indicators vs. Buttons
+
+Classify the element by what the user can do with it, not by whether it responds to a pointer or touch.
+
+- **Indicator:** reports a value or state. A read-only explanation of that same value on hover or tap does not make it a button. Expose the value to assistive technology without adding button semantics, a tab stop, keyboard handlers, or a focus outline.
+- **Button:** performs an action, such as changing a setting or opening a panel. Use button semantics, keyboard activation, and visible focus.
+
+For example, a count with a breakdown on hover or tap is an indicator. A count that opens the task list in a drawer is a button.
+
 ## 1. Surface Separation: Quiet Chrome vs. Critical Path and Dialogs
 
 Choose a button's visual weight by its **surface and role**, not by ad-hoc per-screen styling.
@@ -27,7 +36,7 @@ Framed and filled text buttons (`Primary`, `Danger`, `Secondary`) are reserved e
 
 ### Interactive Inline Chips vs. Static Tags
 
-Clickable triggers embedded in metadata strips or rows (such as the compact parent-session `↰ <agent>` chip, active workflow popover trigger, or inline subagent navigation links) must remain visually distinct from non-interactive badges (role tags, branch pills, numeric counters) via interactive color and hover feedback.
+Action and navigation triggers embedded in metadata strips or rows (such as the compact parent-session `↰ <agent>` chip, active workflow popover trigger, or inline subagent navigation links) must remain visually distinct from non-interactive badges (role tags, branch pills, numeric counters) via interactive color and hover feedback.
 
 ### Situational Inline Actions (Hover-Revealed Chrome)
 

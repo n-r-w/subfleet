@@ -1519,6 +1519,7 @@ export interface components {
             initial_git_error?: string;
         };
         WebChat: {
+            context_usage?: components["schemas"]["WebContextUsage"];
             stopped_by?: string;
             stopping?: boolean;
             controls?: components["schemas"]["WebControls"];
@@ -1586,6 +1587,13 @@ export interface components {
             field?: string;
             recovery: string;
             current?: components["schemas"]["WebChat"];
+        };
+        /** @description Most recent context footprint, not cumulative billing usage. */
+        WebContextUsage: {
+            /** Format: int64 */
+            used_tokens: number;
+            /** Format: int64 */
+            limit_tokens: number;
         };
         WebControls: {
             /** @description Available for ordinary input on the desired (otherwise effective) model. */

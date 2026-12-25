@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
@@ -32,7 +33,9 @@ type Transport struct {
 	// AnswerRequest builds the reply payload for a server-initiated JSON-RPC request.
 	AnswerRequest func(method string) map[string]any
 	// OnLoss records a terminal transport or process failure observed during Receive.
-	OnLoss func(error)
+	OnLoss       func(error)
+	OnUsage      func(context.Context, executionuc.DriverEvent) error // Managed observation sink including stop drain.
+	pendingUsage map[string]chat.ContextUsage                         // Latest pre-bind snapshot per candidate thread.
 	// nextID allocates monotonically increasing JSON-RPC request identifiers.
 	nextID uint64
 	// controls stores the thread-scoped capabilities and readback state.
@@ -175,6 +178,9 @@ func (t *Transport) Dispatch(
 		return nil
 	}
 	if len(frame.ID) == 0 {
+		if frame.Method == usageUpdated && t.OnUsage != nil {
+			return t.observeUsage(ctx, frame.Params)
+		}
 		if frame.Method == settingsUpdated && t.controls.thread != "" {
 			return t.observeSettings(ctx, frame)
 		}

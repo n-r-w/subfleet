@@ -140,6 +140,7 @@ func TestThinkingCacheObservedAndCapabilitiesPrecedence(t *testing.T) {
 	profile.EXPECT().SupportsSteering(handshake.AgentCapabilities{}).Return(false)
 
 	p := &protocol{
+		pendingUsage:  nil,
 		handle:        nil,
 		snapshot:      snapshot,
 		profile:       profile,

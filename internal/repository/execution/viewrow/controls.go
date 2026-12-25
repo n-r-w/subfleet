@@ -13,12 +13,18 @@ import (
 
 // Controls reads pending work on the same snapshot as the conversation.
 func Controls(ctx context.Context, tx *sql.Tx, state *chat.State) (err error) {
-	const query = `SELECT controls,EXISTS(SELECT 1 FROM stop_exclusions WHERE id=orchestrator_id)
- FROM managed_chats WHERE orchestrator_id=?`
+	const query = `SELECT controls,c.context_used_tokens,c.context_limit_tokens,
+ EXISTS(SELECT 1 FROM stop_exclusions WHERE id=orchestrator_id)
+ FROM managed_chats JOIN managed_conversations c ON c.owner=orchestrator_id WHERE orchestrator_id=?`
 	var raw []byte
-	if readErr := tx.QueryRowContext(ctx, query, state.ID).Scan(&raw, &state.Stopping); readErr != nil {
+	var used, limit mo.Option[int64]
+	if readErr := tx.QueryRowContext(ctx, query, state.ID).Scan(&raw, &used, &limit, &state.Stopping); readErr != nil {
 		return readErr
 	}
+	state.ContextUsage = mo.TupleToOption(chat.ContextUsage{
+		UsedTokens:  used.OrEmpty(),
+		LimitTokens: limit.OrEmpty(),
+	}, used.IsSome() && limit.IsSome())
 	if readErr := json.Unmarshal(raw, &state.Controls); readErr != nil {
 		return readErr
 	}

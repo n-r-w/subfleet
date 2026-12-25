@@ -4255,6 +4255,8 @@ components:
         - can_send
         - can_open
       properties:
+        context_usage:
+          $ref: '#/components/schemas/WebContextUsage'
         stopped_by:
           type: string
         stopping:
@@ -4388,6 +4390,19 @@ components:
           type: string
         current:
           $ref: '#/components/schemas/WebChat'
+    WebContextUsage:
+      type: object
+      required:
+        - used_tokens
+        - limit_tokens
+      properties:
+        used_tokens:
+          type: integer
+          format: int64
+        limit_tokens:
+          type: integer
+          format: int64
+      description: Most recent context footprint, not cumulative billing usage.
     WebControls:
       type: object
       required:

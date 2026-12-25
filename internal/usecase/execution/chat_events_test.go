@@ -15,6 +15,41 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// TestUsageObservations accepts a valid zero, deduplicates it and clears stale usage.
+func TestUsageObservations(t *testing.T) {
+	t.Parallel()
+	// Arrange an idle handle.
+	var r ManagedRecord
+	r.State.ID, r.State.Status = "chat", chat.Ready
+	usage := mo.Some(chat.ContextUsage{
+		UsedTokens:  0,
+		LimitTokens: 100,
+	})
+	// Act on the first observation.
+	e := NewContextUsageEvent(1, usage)
+	c, err := handleEvent(r, e)
+	// Assert the observation is drainable and adds no timeline entry.
+	require.NoError(t, err)
+	require.Nil(t, e.Ack)
+	require.True(t, e.drainable())
+	require.Equal(t, usage, c.Record.State.ContextUsage)
+	require.Empty(t, c.Event)
+	// Act and assert duplicate and invalid snapshots cause no write.
+	for _, snapshot := range []mo.Option[chat.ContextUsage]{usage, mo.Some(chat.ContextUsage{
+		UsedTokens:  -1,
+		LimitTokens: 1,
+	}), mo.Some(chat.ContextUsage{})} {
+		duplicate, observeErr := handleEvent(c.Record, NewContextUsageEvent(1, snapshot))
+		require.NoError(t, observeErr)
+		require.Empty(t, duplicate.Record.State.ID)
+	}
+	// Act on an explicit invalidation.
+	cleared, err := handleEvent(c.Record, NewContextUsageEvent(1, mo.None[chat.ContextUsage]()))
+	// Assert the state returns to unknown usage.
+	require.NoError(t, err)
+	require.Equal(t, r.State, cleared.Record.State)
+}
+
 // TestReopenedCapabilities publishes only the latest supported capabilities from the new handle.
 func TestReopenedCapabilities(t *testing.T) {
 	t.Parallel()

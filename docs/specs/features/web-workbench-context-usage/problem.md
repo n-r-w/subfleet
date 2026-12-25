@@ -23,7 +23,7 @@ Operators use Web Workbench to run long, multi-turn coding and planning sessions
 
 ## Evidence
 
-- [docs/roadmap.md](../../../roadmap.md#rm25planned-context-window-usage-telemetry-in-managed-drivers-operator-api-and-web-workbench-composer) records `RM25` noting that operators cannot see remaining context before sending another message or attachment and that ACP currently ignores token usage fields on `usage_update`.
+- [docs/roadmap.md](../../../roadmap.md#rm25implemented-context-window-usage-telemetry-in-managed-drivers-operator-api-and-web-workbench-composer) records `RM25` noting that operators cannot see remaining context before sending another message or attachment and that ACP currently ignores token usage fields on `usage_update`.
 - Installed managed CLIs already expose context window utilization signals in their protocols: Codex (`codex 0.179.0`) emits `thread/tokenUsage/updated` with `last.totalTokens` and `modelContextWindow`, Pi (`pi 1.10.0`) exposes `contextUsage` via `get_session_stats` and per-message `usage` plus `model.contextWindow`, and ACP v1 defines `session/update` (`usage_update`) with `used` and `size`.
 - Web Workbench currently exposes no context usage field in the Operator API or composer UI.
 

@@ -57,19 +57,34 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 
 // handleEvent reports whether an event targets the handle lifecycle rather than a specific attempt.
 func (e DriverEvent) handleEvent() bool {
-	return e.Kind == ProcessExit || e.Kind == ObservationLost || e.Kind == BackendSessionBound ||
-		e.Kind == PrepareEffect || e.Kind == LaunchBound
+	return e.Kind == ContextUsageUpdated || e.Kind == ProcessExit || e.Kind == ObservationLost ||
+		e.Kind == BackendSessionBound || e.Kind == PrepareEffect || e.Kind == LaunchBound
 }
 
 // drainable permits observations but not a fresh effect after Stop.
 func (e DriverEvent) drainable() bool {
-	return e.Kind == TurnSettled || e.Kind == Output || e.Kind == TurnAccepted || e.Kind == SteeringDelivered
+	return e.Kind == ContextUsageUpdated || e.Kind == TurnSettled || e.Kind == Output || e.Kind == TurnAccepted ||
+		e.Kind == SteeringDelivered
 }
 
-// handleEvent applies handle-scoped loss, identity binding, and launch preparation events.
+// updateUsage skips duplicate writes and never revives a retired handle.
+func updateUsage(r ManagedRecord, snapshot mo.Option[chat.ContextUsage]) (ManagedChange, error) {
+	if r.State.Status != chat.Starting && r.State.Status != chat.Ready && r.State.Status != chat.Working {
+		return ManagedChange{}, ErrStaleHandle
+	}
+	if usage, known := snapshot.Get(); (known && !usage.Valid()) || r.State.ContextUsage == snapshot {
+		return ManagedChange{}, nil
+	}
+	r.State.ContextUsage = snapshot
+	return change(r), nil
+}
+
+// handleEvent applies handle-scoped observations and launch preparation events.
 func handleEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	c := change(r)
 	switch {
+	case e.Kind == ContextUsageUpdated:
+		return updateUsage(r, e.ContextUsage)
 	case e.Kind == ProcessExit || e.Kind == ObservationLost:
 		cause := e.Cause
 		if cause == nil {
@@ -110,7 +125,7 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		return ManagedChange{}, ErrStaleHandle
 	}
 	switch e.Kind {
-	case CapabilitiesChanged,
+	case ContextUsageUpdated, CapabilitiesChanged,
 		PrepareEffect,
 		LaunchBound,
 		BackendSessionBound,

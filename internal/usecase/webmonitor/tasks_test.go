@@ -254,18 +254,19 @@ func navigationRow(
 ) TaskRow {
 	managed := status != "external"
 	state := chat.State{
-		Stopping:   false,
-		ID:         id,
-		Epoch:      0,
-		Version:    execution.Version{},
-		Status:     status,
-		Delivery:   "",
-		Outcome:    outcome,
-		Diagnostic: "",
-		Blocked:    false,
-		Controls:   chat.Controls{},
-		Queue:      nil,
-		Active:     mo.None[chat.Action](),
+		ContextUsage: mo.None[chat.ContextUsage](),
+		Stopping:     false,
+		ID:           id,
+		Epoch:        0,
+		Version:      execution.Version{},
+		Status:       status,
+		Delivery:     "",
+		Outcome:      outcome,
+		Diagnostic:   "",
+		Blocked:      false,
+		Controls:     chat.Controls{},
+		Queue:        nil,
+		Active:       mo.None[chat.Action](),
 	}
 	return TaskRow{
 		WorktreeID:       mo.None[string](),

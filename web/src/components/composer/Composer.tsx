@@ -8,6 +8,7 @@ import type { Draft, Workbench } from '../../state/useWorkbench';
 import { IntentButton } from '../ui/IntentButton';
 import { IconButton } from '../ui/ViewHeader';
 import { uploads, useImages } from './Attachments';
+import { ContextUsageRing } from './ContextUsageRing';
 import { commandIntent, leadingToken, promptBinding, skillIssue } from './commands';
 import { DraftEditor, insertTrigger } from './DraftEditor';
 import { OperationStatus } from './ManagedControls';
@@ -220,6 +221,7 @@ export function Composer({
             />
           )}
           <div className="sf-submit">
+            {chat.context_usage && <ContextUsageRing usage={chat.context_usage} />}
             <IntentButton
               key={action.intent}
               intent={action.intent}

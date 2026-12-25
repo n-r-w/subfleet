@@ -17,7 +17,7 @@ Surface the latest backend-reported context window utilization and capacity end 
 - Live streaming and turn completion in managed Workbench chats across ACP (Antigravity and generic), Pi, and Codex drivers.
 - Reopening a previously started managed chat after switching chats, idle backend release, page reload, or daemon restart.
 - Switching models or running compaction in a managed chat.
-- Inspecting context details in the Web Workbench composer on desktop pointer, keyboard, and touch viewports in dark and light themes.
+- Inspecting context details in the Web Workbench composer on desktop and touch devices in dark and light themes.
 
 ## Scope and Non-Scope
 
@@ -59,7 +59,7 @@ Surface the latest backend-reported context window utilization and capacity end 
 - [ ] **FRQ.04 (Web Workbench composer ring and detail popover):**
   - When `chat.context_usage` is present on a managed chat, the composer toolbar renders a `26×26px` circular progress ring immediately to the left of the primary submission button (`Send` / `Queue` / `Steer` / `Run command`), keeping the submission button pinned at the trailing edge.
   - The ring displays the rounded integer fill percentage (`0%` to `100%`, visually clamped for the arc while remaining legible inside the `26×26px` geometry) and shifts stroke/accent tone by fill level: neutral/accent below `70%`, warning from `70%` through `89%`, and danger at `90%` and above.
-  - Interacting with the ring via pointer hover, keyboard focus, or click/tap opens a themed detail popover showing `Context window`, exact thousand-separated token counts and percentage (`<used>/<limit> (<pct>%)`), and a horizontal progress bar matching the fill tone, with no internal estimation caveats or backend jargon. Pressing `Escape` closes the popover.
+  - Hovering over or tapping the non-focusable ring opens a themed detail popover showing `Context window`, exact thousand-separated token counts and percentage (`<used>/<limit> (<pct>%)`), and a horizontal progress bar matching the fill tone, with no internal estimation caveats or backend jargon.
   - When `chat.context_usage` is absent (including brand-new chats and unsupported backends), the ring is omitted completely with no placeholder, zero-state label, or missing-telemetry notice.
   - The composer toolbar remains spatially stable across live percentage updates and narrow viewports without crowding or overflowing model/thinking selectors or the submission button.
 
@@ -86,7 +86,7 @@ Surface the latest backend-reported context window utilization and capacity end 
 - **SCN.03 (Pi live turn update, resume readback, and post-compaction clear):** A Pi managed chat updates context usage mid-turn from assistant `message_end` usage + active `model.contextWindow`, refreshes via `get_session_stats` on resume and model change, and clears the displayed ring when `get_session_stats` reports `tokens: null` after `/compact` until the next assistant turn reports new usage.
 - **SCN.04 (Persistence across idle release, reload, and daemon restart):** A managed chat records `used_tokens: 184000, limit_tokens: 200000` (`92%`, danger tone), becomes idle and releases its backend handle (or the daemon restarts). When the operator reopens the chat in Web Workbench before sending any new prompt, the composer immediately displays the `92%` danger ring and popover `184,000/200,000 (92%)`.
 - **SCN.05 (Absent telemetry omitted cleanly):** A brand-new managed chat before its first usage report, or an ACP backend that never emits `usage_update` with `used`/`size`, omits `chat.context_usage` in the API and renders no ring or placeholder in the composer.
-- **SCN.06 (Popover accessibility and narrow-viewport stability):** Hovering, focusing by keyboard, or tapping the ring opens the themed popover (`<used>/<limit> (<pct>%)` + progress bar) in both dark and light themes; pressing `Escape` closes it. At narrow composer widths alongside long model and thinking labels, model/thinking selectors truncate without pushing the ring or `Send` button out of the toolbar.
+- **SCN.06 (Popover accessibility and narrow-viewport stability):** Hovering over or tapping the ring opens the themed popover (`<used>/<limit> (<pct>%)` + progress bar) in both dark and light themes. At narrow composer widths alongside long model and thinking labels, model/thinking selectors truncate without pushing the ring or `Send` button out of the toolbar.
 - **NRQ.01, NRQ.02:** Verified through static linting (`task lint`), full test suite (`task check`), and rendered browser inspection.
 
 ## Open Questions
@@ -101,5 +101,5 @@ None. Technical design, wire mappings, migration schema, and UI layout details l
 
 - [problem.md](problem.md) - Problem statement and boundary.
 - [solution.md](solution.md) - Technical design across drivers, persistence, API, and Web UI.
-- [docs/roadmap.md](../../../roadmap.md#rm25planned-context-window-usage-telemetry-in-managed-drivers-operator-api-and-web-workbench-composer) - Roadmap entry `RM25`.
+- [docs/roadmap.md](../../../roadmap.md#rm25implemented-context-window-usage-telemetry-in-managed-drivers-operator-api-and-web-workbench-composer) - Roadmap entry `RM25`.
 - [docs/guidelines/ui-controls-and-navigation.md](../../../guidelines/ui-controls-and-navigation.md) - Web Workbench control geometry, touch support, and spatial stability rules.

@@ -1,0 +1,27 @@
+{
+  "name":"Managed Pi invalidates context only after successful automatic compaction",
+  "steps":[
+    // Arrange a managed session before its first threshold event.
+    {"id":"peer","kind":"prepare","handler":"PrepareQueuePeer","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["ready"]}},
+    // Act on a turn whose threshold compaction is cancelled.
+    {"id":"send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"inspect","text":"cancel compaction"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1}},
+    {"id":"settled","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["completed"]}},
+    // Assert a cancelled compaction leaves the last footprint intact.
+    {"id":"before","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"chat":{"context_usage":{"used_tokens":31000,"limit_tokens":32000}}}}},
+    // Act on a successful compaction with no follow-up assistant response.
+    {"id":"next","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"finish","text":"finish compaction"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1}},
+    {"id":"finished","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["completed","completed"]}},
+    // Assert both counters are cleared in durable state before restart.
+    {"id":"stored","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(context_used_tokens IS NULL AND context_limit_tokens IS NULL AS TEXT) FROM managed_conversations","format":"column"},"expect":{"values":["1"]}},
+    // Act by reopening after a daemon restart, before sending another prompt.
+    {"id":"stop","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
+    {"id":"after","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}}}
+  ],
+  // Assert no stale percentage is returned.
+  "assert":{"code":"OK","response_mode":"partial","response":{"status":200,"body":{"chat":{"context_usage":{"$absent":true}}}}}
+}

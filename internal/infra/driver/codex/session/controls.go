@@ -21,6 +21,7 @@ import (
 
 // Codex thread settings and model discovery RPC method names.
 const (
+	usageUpdated    = "thread/tokenUsage/updated"
 	settingsUpdated = "thread/settings/updated"
 	updateSettings  = "thread/settings/update"
 	listModels      = "model/list"
@@ -110,7 +111,51 @@ func (t *Transport) discover(
 		events: events,
 		caps:   caps,
 	}
+	if usage, ok := t.pendingUsage[id]; ok {
+		if emitErr := t.OnUsage(ctx, uc.NewContextUsageEvent(epoch, mo.Some(usage))); emitErr != nil {
+			return emitErr
+		}
+	}
+	t.pendingUsage = nil
 	return t.controls.publish(ctx)
+}
+
+// observeUsage ignores cumulative totals and unrelated threads on the shared stream.
+func (t *Transport) observeUsage(ctx context.Context, raw jsontext.Value) error {
+	var params struct {
+		Thread string `json:"threadId"`
+		Usage  struct {
+			Last struct {
+				Total mo.Option[int64] `json:"totalTokens"`
+			} `json:"last"`
+			Window int64 `json:"modelContextWindow"`
+		} `json:"tokenUsage"`
+	}
+	if err := json.Unmarshal(raw, &params); err != nil {
+		slog.DebugContext(ctx, "Ignoring malformed Codex token usage", "error", err)
+		return nil
+	}
+	if params.Thread == "" || params.Usage.Last.Total.IsNone() {
+		return nil
+	}
+	usage := chat.ContextUsage{
+		UsedTokens:  params.Usage.Last.Total.OrEmpty(),
+		LimitTokens: params.Usage.Window,
+	}
+	if !usage.Valid() {
+		return nil
+	}
+	if t.controls.thread == "" {
+		if t.pendingUsage == nil {
+			t.pendingUsage = make(map[string]chat.ContextUsage)
+		}
+		t.pendingUsage[params.Thread] = usage
+		return nil
+	}
+	if params.Thread != t.controls.thread {
+		return nil
+	}
+	return t.OnUsage(ctx, uc.NewContextUsageEvent(t.controls.epoch, mo.Some(usage)))
 }
 
 // Catalog failures can echo credentials in the gateway message or JSON error data.

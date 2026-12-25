@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/samber/mo"
 
@@ -101,6 +102,7 @@ func (d *startupDiagnostics) finish(err error) error {
 // managedSession holds per-handle readiness, diagnostics, and live capabilities.
 // Only the serialized command worker updates capabilities.
 type managedSession struct {
+	window    atomic.Int64       // Active model capacity shared with the event reader.
 	registry  nativeRegistry     // Last refreshed inventory, including non-publishable entries.
 	rpc       sync.Mutex         // Serializes command ownership when Stop cancels a pending write.
 	steering  bool               // The selected route supports managed queue correlation.
@@ -113,6 +115,7 @@ type managedSession struct {
 // Attach installs the extension rendezvous before starting the stdout reader.
 func (t *Transport) Attach(ext launch.Extension, proof string, steering bool) {
 	t.managed = &managedSession{
+		window:    atomic.Int64{},
 		registry:  nativeRegistry{},
 		rpc:       sync.Mutex{},
 		steering:  steering,
@@ -167,7 +170,10 @@ func (t *Transport) qualify(ctx context.Context, snapshot launch.Snapshot, open 
 		saved.selection() != state.selection() {
 		return t.applySelection(ctx, state, saved.selection())
 	}
-	return t.discover(ctx, state)
+	if err = t.discover(ctx, state); err == nil {
+		t.refreshUsage(ctx)
+	}
+	return err
 }
 
 // checkTools confirms the extension exposed the exact Subfleet tool inventory listed by the bridge.
@@ -248,11 +254,18 @@ func (t *Transport) idle(ctx context.Context) (nativeState, error) {
 	case state.Model.ID == "" || state.Model.Provider == "":
 		return nativeState{}, errors.New("no Pi model selected")
 	}
+	// A model switch must not reuse the previous capacity when the new one is unknown.
+	var window int64
+	if json.Unmarshal(state.Model.Window, &window) != nil {
+		window = 0
+	}
+	t.managed.window.Store(window)
 	return state, nil
 }
 
 // nativeModel describes a model entry and its input constraints as reported by Pi RPC.
 type nativeModel struct {
+	Window    jsontext.Value            `json:"contextWindow"`    // Optional capacity decoded outside discovery.
 	Provider  string                    `json:"provider"`         // Provider name prefix.
 	ID        string                    `json:"id"`               // Model identifier within the provider.
 	Input     []string                  `json:"input"`            // Supported input modalities.
@@ -392,5 +405,7 @@ func (t *Transport) applySelection(ctx context.Context, before nativeState, choi
 		err = errors.Join(err, fmt.Errorf("effective Pi selection %s / %s instead of %s / %s",
 			after.Model.name(), after.Thinking, choice.Model, choice.Thinking))
 	}
-	return errors.Join(err, t.discover(ctx, after))
+	err = errors.Join(err, t.discover(ctx, after))
+	t.refreshUsage(ctx)
+	return err
 }

@@ -230,6 +230,8 @@ for await (const input of createInterface({input:process.stdin})) {
     const req = JSON.parse(input);
     const reply = (data, error) => line({type:'response', id:req.id, command:req.type, success:!error, data, error});
     switch (req.type) {
+        // Unsupported optional telemetry must not block startup or settings changes.
+        case 'get_session_stats': reply(undefined, 'statistics unavailable'); break;
         case 'get_state': reply({model, thinkingLevel, sessionId, sessionFile, isStreaming:active,
             pendingMessageCount:pending, messageCount:resume && scenario !== 'missing' ? 2 : 0});
             if (scenario === 'interrupt') pending = 0;

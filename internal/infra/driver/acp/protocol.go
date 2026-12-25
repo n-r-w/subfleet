@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
@@ -35,7 +36,8 @@ type protocol struct {
 	// caps holds negotiated agent capabilities from initialize.
 	caps handshake.AgentCapabilities
 	// sessionID is the active native ACP session identifier once opened or resumed.
-	sessionID string
+	sessionID    string
+	pendingUsage map[string]chat.ContextUsage // Latest report per candidate before session binding.
 	// commandActive suppresses ordinary event emission while a native slash command runs.
 	commandActive bool
 	// items tracks contiguous output block IDs for managed sessions.
@@ -146,6 +148,7 @@ func newProtocol(
 		nextID:         0,
 		caps:           handshake.AgentCapabilities{},
 		sessionID:      "",
+		pendingUsage:   nil,
 		options:        nil,
 		thinking:       thinking,
 		modelThinking:  nil,

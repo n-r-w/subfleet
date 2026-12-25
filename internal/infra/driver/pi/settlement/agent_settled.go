@@ -14,15 +14,14 @@ import (
 )
 
 const (
-	roleAssistant  = "assistant"  // roleAssistant identifies a model message.
 	roleToolResult = "toolResult" // roleToolResult identifies an executed tool's message.
 	blockText      = "text"       // blockText is a model text block.
 	blockThinking  = "thinking"   // blockThinking is a reasoning block.
 	blockToolCall  = "toolCall"   // blockToolCall identifies a model tool invocation.
-	reasonError    = "error"      // reasonError marks a failed assistant attempt.
-	reasonStop     = "stop"       // reasonStop marks successful assistant completion.
-	reasonToolUse  = "toolUse"    // reasonToolUse continues the turn with tools.
-	reasonAborted  = "aborted"    // reasonAborted marks an assistant attempt terminated by Pi.
+
+	reasonStop    = "stop"    // reasonStop marks successful assistant completion.
+	reasonToolUse = "toolUse" // reasonToolUse continues the turn with tools.
+
 )
 
 // Result holds the terminal settlement and failure classification for one Pi turn.
@@ -102,7 +101,7 @@ func (o *Observation) observeMessage(m message, raw string, managed bool) []exec
 			return nil
 		}
 		return o.finishTool(id, m.ToolName, raw, m.toolOutput, false)
-	case roleAssistant:
+	case framing.RoleAssistant:
 		return o.observeAssistant(m, managed)
 	default:
 		return nil
@@ -161,7 +160,7 @@ func (o *Observation) observeAssistant(m message, managed bool) []execution.Prog
 	switch {
 	case m.failed():
 		cause := errors.New(cmp.Or(m.ErrorMessage, "Pi did not complete the assistant message"))
-		if m.StopReason == reasonAborted {
+		if m.StopReason == framing.ReasonAborted {
 			o.cancellation = cause
 		} else {
 			o.failure, o.cancellation = cause, nil
@@ -299,7 +298,7 @@ func (m message) toolID() string {
 }
 
 // failed reports that this assistant message ended unsuccessfully.
-func (m message) failed() bool { return m.StopReason == reasonError || m.StopReason == reasonAborted }
+func (m message) failed() bool { return framing.FailedAssistant(m.StopReason) }
 
 // recovers reports that this message proves the backend continued after a failed attempt.
 func (m message) recovers(valid, tools bool) bool {

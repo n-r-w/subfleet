@@ -148,6 +148,9 @@ func (s *Stream) observeManaged(ctx context.Context, t *Transport, r framing.Env
 	}
 	if r.Type == framing.EventMessageEnd {
 		s.turn.message++
+		if usage := assistantUsage(r.Message, t.managed.window.Load()); usage.IsSome() {
+			return s.emit(ctx, t, uc.NewContextUsageEvent(t.epoch, usage))
+		}
 	}
 	return nil
 }
