@@ -202,6 +202,11 @@ func prepareManagedACPBridge(binary func() (harness.ClientExecutable, error)) st
 	}
 }
 
+// queueExtensions exposes the peer's extension selection for JSONC assertions.
+func queueExtensions(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
+	return pi.QueueExtensions(h.dir)
+}
+
 // queueWrites exposes the native prompts for JSONC assertions.
 func queueWrites(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return pi.QueueWrites(h.dir)

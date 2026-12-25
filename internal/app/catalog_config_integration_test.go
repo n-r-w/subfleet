@@ -419,6 +419,21 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 		{"nonstring environment", "backends: {example: {type: pi, env: {VALUE: 123}}}", "decode env:"},
 		{"nonstring argument", "backends: {example: {type: pi, extra_args: [123]}}", "decode extra_args:"},
 		{
+			"Pi managed extension scalar",
+			"backends: {example: {type: pi, managed_extensions: extension.ts}}",
+			"managed_extensions",
+		},
+		{
+			"Pi managed extension nonstring item",
+			"backends: {example: {type: pi, managed_extensions: [true]}}",
+			"managed_extensions",
+		},
+		{
+			"Pi managed extension blank path",
+			"backends: {example: {type: pi, managed_extensions: [' ']}}",
+			"managed_extensions",
+		},
+		{
 			"Pi override even with missing executable",
 			"backends: {example: {type: pi, bin: ./offline, extra_args: [--mode=print]}}",
 			`configured Pi extra_args cannot override driver-owned option "--mode"`,

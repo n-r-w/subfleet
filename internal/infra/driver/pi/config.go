@@ -4,18 +4,23 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/config"
+	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
 
-// sessionDirKey names the native session directory option for installations and roles.
-const sessionDirKey = "session_dir"
+// Pi YAML keys for installation and role options.
+const (
+	sessionDirKey        = "session_dir"
+	managedExtensionsKey = "managed_extensions"
+)
 
 // ConfigDecoder validates Pi installation and role settings.
 type ConfigDecoder struct {
@@ -41,7 +46,26 @@ func newConfigDecoderWithCompatibility(compatibility compat.Compatibility[operat
 
 // backendSettings stores installation-specific Pi options.
 type backendSettings struct {
-	SessionDir string `json:"session_dir"` // Default native session storage directory.
+	SessionDir        string   `json:"session_dir"`                  // Default native session storage directory.
+	ManagedExtensions []string `json:"managed_extensions,omitempty"` // Explicit local extensions for managed chats only.
+}
+
+// readManagedExtensions resolves local extension paths against the daemon configuration, not the chat workspace.
+func (s *backendSettings) readManagedExtensions(f fields.Fields) error {
+	if err := f.Read(managedExtensionsKey, &s.ManagedExtensions); err != nil {
+		return err
+	}
+	for i, path := range s.ManagedExtensions {
+		if strings.TrimSpace(path) == "" {
+			return fmt.Errorf("%s[%d] must not be blank", managedExtensionsKey, i)
+		}
+		resolved, err := env.ResolvePath(path, f.Base())
+		if err != nil {
+			return fmt.Errorf("resolve %s[%d]: %w", managedExtensionsKey, i, err)
+		}
+		s.ManagedExtensions[i] = resolved
+	}
+	return nil
 }
 
 // agentSettings stores role-specific Pi options.
@@ -69,7 +93,11 @@ func (d *ConfigDecoder) DecodeBackend(
 		backend.Bin = defaultBin
 	}
 	var options backendSettings
-	if err := errors.Join(f.ReadPath(sessionDirKey, &options.SessionDir), f.CheckEmpty()); err != nil {
+	if err := errors.Join(
+		f.ReadPath(sessionDirKey, &options.SessionDir),
+		options.readManagedExtensions(f),
+		f.CheckEmpty(),
+	); err != nil {
 		return policy.Backend{}, err
 	}
 	if d.validateExtraArgs == nil {

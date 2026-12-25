@@ -48,6 +48,12 @@ func ObserveQueueWriter(dir string) (any, error) {
 	return map[string]any{"pid": string(raw), "gone": gone}, err
 }
 
+// QueueExtensions reads the native extension selection observed by the peer at startup.
+func QueueExtensions(dir string) (any, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "queue-extensions.json"))
+	return jsontext.Value(data), err
+}
+
 // QueueWrites reads the ordered wire observations from the external peer.
 func QueueWrites(dir string) (any, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "writes.json"))

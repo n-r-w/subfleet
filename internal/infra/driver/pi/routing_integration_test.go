@@ -412,6 +412,7 @@ done
 	badSnapshot := launch.Snapshot{
 		Executable:          badBin,
 		ExtraArgs:           []string{"--v1-only"},
+		ManagedExtensions:   nil,
 		Env:                 nil,
 		SessionDir:          "",
 		Model:               "",
@@ -503,6 +504,7 @@ done
 	altSnap, err := json.Marshal(launch.Snapshot{
 		Executable:          bin,
 		ExtraArgs:           nil,
+		ManagedExtensions:   nil,
 		Env:                 nil,
 		SessionDir:          "",
 		Model:               "",

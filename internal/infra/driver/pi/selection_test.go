@@ -91,6 +91,7 @@ func TestSavedSelections(t *testing.T) {
 			data, err := json.Marshal(launch.Snapshot{
 				Executable:          "",
 				ExtraArgs:           tc.args,
+				ManagedExtensions:   nil,
 				Env:                 nil,
 				SessionDir:          "",
 				Model:               "",
@@ -124,6 +125,7 @@ func TestSavedSelections(t *testing.T) {
 	structuredData, err := json.Marshal(launch.Snapshot{
 		Executable:          "/usr/bin/pi",
 		ExtraArgs:           []string{argProvider, provider},
+		ManagedExtensions:   nil,
 		Env:                 nil,
 		SessionDir:          "/tmp/pi-sessions",
 		Model:               model,
@@ -246,6 +248,7 @@ func TestSavedSelections(t *testing.T) {
 			data, marshalErr := json.Marshal(launch.Snapshot{
 				Executable:          "/usr/bin/pi",
 				ExtraArgs:           tc.extraArgs,
+				ManagedExtensions:   nil,
 				Env:                 nil,
 				SessionDir:          "",
 				Model:               tc.model,

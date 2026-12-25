@@ -27,7 +27,7 @@ func (s *Service) PrepareLaunch(
 	if err := json.Unmarshal(settings.Role.Settings, &options); err != nil {
 		return executionuc.PreparedLaunch{}, fmt.Errorf("decode Pi role settings: %w", err)
 	}
-	snapshot, err := captureBackend(settings.Backend)
+	snapshot, err := captureBackend(settings.Backend, false)
 	if err != nil {
 		return executionuc.PreparedLaunch{}, err
 	}
@@ -45,7 +45,7 @@ func (s *Service) PrepareLaunch(
 func (s *Service) PrepareManaged(
 	ctx context.Context, settings executionuc.ManagedSettings, cwd string,
 ) (executionuc.PreparedLaunch, error) {
-	snapshot, err := captureBackend(settings.Backend)
+	snapshot, err := captureBackend(settings.Backend, true)
 	if err != nil {
 		return executionuc.PreparedLaunch{}, err
 	}
@@ -134,8 +134,8 @@ func (s *Service) Launch(
 	return h, spawnErr
 }
 
-// captureBackend freezes only the installation defaults shared by both launch modes.
-func captureBackend(settings config.Backend) (launch.Snapshot, error) {
+// captureBackend freezes installation settings for the selected launch mode.
+func captureBackend(settings config.Backend, managed bool) (launch.Snapshot, error) {
 	var backend backendSettings
 	if err := json.Unmarshal(settings.Settings, &backend); err != nil {
 		return launch.Snapshot{}, fmt.Errorf("decode Pi installation settings: %w", err)
@@ -148,9 +148,14 @@ func captureBackend(settings config.Backend) (launch.Snapshot, error) {
 	if err != nil {
 		return launch.Snapshot{}, fmt.Errorf("resolve Pi executable: %w", err)
 	}
+	var extensions []string
+	if managed {
+		extensions = backend.ManagedExtensions
+	}
 	return launch.Snapshot{
 		Executable:          path,
 		ExtraArgs:           slices.Clone(settings.ExtraArgs),
+		ManagedExtensions:   extensions,
 		Env:                 settings.Env,
 		SessionDir:          backend.SessionDir,
 		Model:               "",

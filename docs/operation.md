@@ -365,6 +365,23 @@ Each name selects a backend, not a subagent or a client installed by `subfleet s
 
 Set `orchestrator.managed.<name>.max_wait_seconds` to an optional positive integer number of seconds. The chat keeps this setting from creation, including after reload and restart. The effective ceiling is the lower of this setting and the backend's limit, if both exist. An omitted tool timeout uses 1800 seconds or the effective ceiling, whichever is lower. A timeout ends the wait, not the child work.
 
+To add Pi extensions to managed chats, set `managed_extensions` on the Pi backend used by your launch choice. For example:
+
+```yaml
+backends:
+  pi:
+    type: pi
+    managed_extensions:
+      - ./extensions/compaction.ts
+      - ~/.pi/agent/extensions/restore-skills.ts
+orchestrator:
+  managed:
+    coding:
+      backend: pi
+```
+
+List local extension paths, not package references or CLI flags. Relative paths resolve beside the YAML file, not in the chat's workspace. Only list extensions you trust: they run inside Pi under the daemon's user account. Automatic extension loading stays off, and Subfleet's own integration still loads. Omit the list or use `[]` for the default isolated startup. Reload the configuration and create a new chat to apply changes; existing chats keep their original selection when reopened. Delegated roles and standalone Pi sessions are unaffected.
+
 Use an installed, signed-in Codex, Pi, Antigravity or other compatible ACP assistant on the daemon host. For Antigravity use `type: acp` with `profile: antigravity`. For another ACP assistant use `type: acp` with `profile: generic`, set `bin`, and supply any arguments needed for unattended stdio operation in `extra_args`. The assistant must discover the Subfleet tools from the supplied session server and run without interactive approvals. Subfleet does not approve permission requests for managed chats. The tmux backend is not a managed launch option.
 
 A name in the picker does not verify the installation. These integrations have been tested with simulated CLI peers, not certified against live CLIs or models.

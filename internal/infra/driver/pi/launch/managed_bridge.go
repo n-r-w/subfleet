@@ -76,7 +76,7 @@ func validateManaged(open uc.ManagedOpen, args []string) error {
 	return nil
 }
 
-// StartManaged loads the private MCP bootstrap and Pi's discovery tools, not its default MCP connector.
+// StartManaged loads the private MCP bootstrap, built-in tool discovery, and the selected local extensions.
 func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, events chan<- uc.DriverEvent,
 	buildArgs func(Snapshot, string, bool) []string,
 ) (*proc.Process, Extension, error) {
@@ -116,6 +116,9 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 	}
 	args = append(args, argNoExtensions, argExtension, builtinCodemode, argExtension, builtinToolSearch,
 		argExtension, filepath.Join(dir, extensionFile))
+	for _, path := range snapshot.ManagedExtensions {
+		args = append(args, argExtension, path)
+	}
 	if err = uc.NewBarrierEvent(uc.PrepareEffect, req.Epoch).Publish(ctx, events); err != nil {
 		return nil, Extension{}, errors.Join(err, ext.Close())
 	}

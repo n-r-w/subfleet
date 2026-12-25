@@ -87,6 +87,7 @@ func TestLaunchArgsProtectNativeBinding(t *testing.T) {
 		snapshot := Snapshot{
 			Executable:          "/usr/bin/pi",
 			ExtraArgs:           tc.args,
+			ManagedExtensions:   nil,
 			Env:                 nil,
 			SessionDir:          "",
 			Model:               "",

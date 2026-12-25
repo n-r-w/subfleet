@@ -201,9 +201,9 @@ See [problem.md](specs/features/web-workbench-worktrees/problem.md), [terms.md](
 
 Use **Add project** to select an existing folder, create a new folder with optional Git initialization, or clone a remote repository into a new directory. See [Find and register projects](operation.md#find-and-register-projects) for the controls and authentication requirements.
 
-## RM37[planned]: Explicit Pi extensions for managed chats
+## RM37[implemented]: Explicit Pi extensions for managed chats
 
-Allow a managed Pi orchestrator to load selected extensions, such as custom compaction and skill restoration, without enabling automatic extension discovery or replacing Subfleet's built-in integration. Keep the current isolated startup when no extensions are selected.
+Managed Pi chats can load selected extensions, such as custom compaction and skill restoration, without enabling automatic extension discovery or replacing Subfleet's built-in integration. The default startup remains isolated. See [Start a managed chat](operation.md#start-a-managed-chat).
 
 ## RM38[planned]: Support ACP v2 and agent-initiated work in managed chats
 

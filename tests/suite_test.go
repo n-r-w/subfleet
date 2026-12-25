@@ -269,6 +269,7 @@ func TestRuntimeCases(t *testing.T) {
 		"ObserveQueueWriter":         bind(observeQueueWriter),
 		"PrepareQueuePeer":           bind(prepareQueuePeer(binary)),
 		"PrepareManagedACPBridge":    bind(prepareManagedACPBridge(binary)),
+		"QueueExtensions":            bind(queueExtensions),
 		"QueueWrites":                bind(queueWrites),
 		"PreparePiIntent":            bindTo(piFixture, (*pi.Fixture).PrepareIntent),
 		"AwaitWorkflowRead":          bindTo(piFixture, (*pi.Fixture).AwaitWorkflowRead),

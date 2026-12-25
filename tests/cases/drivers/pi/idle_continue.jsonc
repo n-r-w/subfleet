@@ -2,8 +2,8 @@
 {
   "name": "Pi idle release and cold continuation",
   "steps": [
-    // Arrange a private Pi fork source, custom launch arguments, and a short idle timeout.
-    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, idle_ttl_seconds: 1}\nbackends:\n  fixture: {type: pi, bin: ./pi-fixture, session_dir: native, extra_args: [--offline, --name, --fork, --fork, ./fork-source.jsonl, --provider, openai, --, --fork]}\nagents:\n  worker: {backend: fixture, description: Test role, model: fixture-model}\norchestrator: {agents: [worker]}\n"}},
+    // Arrange a private Pi fork source, custom launch arguments, a managed-only extension, and a short idle timeout.
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, idle_ttl_seconds: 1}\nbackends:\n  fixture: {type: pi, bin: ./pi-fixture, session_dir: native, managed_extensions: [managed.ts], extra_args: [--offline, --name, --fork, --fork, ./fork-source.jsonl, --provider, openai, --, --fork]}\nagents:\n  worker: {backend: fixture, description: Test role, model: fixture-model}\norchestrator: {agents: [worker]}\n"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
@@ -14,7 +14,7 @@
     {"id": "check-first", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
     {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     {"id": "check-first-result", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.first-result.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}},
-    // Assert that the session suspends, and the original peer exits without abort after using the original launch settings.
+    // Assert that the session suspends and the peer exits without abort, using the original arguments but no managed extension.
     {"id": "cold", "kind": "await", "handler": "CheckMCP", "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}", "session_id": "sf-1"}, "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}}},
     {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "inspect_launch": true, "inspect_launch_settings": true, "inspect_argv": true, "await_release": true}},
     {"id": "check-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.released.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1, "launch_settings": {"model": "fixture-model", "version_probes": 1, "native_probes": 0}, "argv": ["--session-id", {"$matches": "^[0-9a-f-]{36}$"}, "--mode", "rpc", "--approve", "--session-dir", {"$matches": "/native$"}, "--model", "fixture-model", "--offline", "--name", "--fork", "--fork", "./fork-source.jsonl", "--provider", "openai", "--", "--fork"], "launch": {"mode": "rpc", "session_id": {"$not_empty": true}, "private_session_dir": true, "caller": "worker", "depth": "1"}}}},

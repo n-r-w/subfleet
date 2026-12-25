@@ -56,6 +56,9 @@ type Snapshot struct {
 	Instructions        string            `json:"instructions"`          // Inline role instructions text.
 	InstructionsFile    string            `json:"instructions_file"`     // Path to role instructions file.
 	ReplaceSystemPrompt bool              `json:"replace_system_prompt"` // Replaces native system prompt when true.
+
+	// ManagedExtensions lists local paths loaded only by managed chats.
+	ManagedExtensions []string `json:"managed_extensions,omitempty"`
 }
 
 // DecodeSnapshot checks saved runtime data independently of the current YAML configuration.
