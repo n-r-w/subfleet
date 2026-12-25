@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outgoing messages · Workbench concepts</title>
+<style>
+/* The review starts in dark mode even if the device prefers light. */
+:root {
+  color-scheme: dark;
+  --text: #e6edf3;
+  --muted: #a1acb9;
+  --page: #080c12;
+  --bg: #0d1117;
+  --surface: #161b22;
+  --line: #30363d;
+  --outline: #484f58;
+  --link: #79c0ff;
+  --selected: #1c4672;
+  --danger: #ff7b72;
+  --prompt: #171f29;
+  --answer: #497d62;
+  --rail: #579dec;
+  --title: #acd6ff;
+  --queue: #131e2c;
+  --header: #1b2b40;
+  --counter: #2c425c;
+  --error: #ffaba3;
+  --errorBg: #462429;
+  --warn: #f6ce84;
+  --warnBg: #3d2c17;
+  --disabled: #244a79;
+  --disabledText: #c0d8f8;
+  --dim: #71829a;
+}
+:root:has(#day:checked) {
+  color-scheme: light;
+  --text: #1f2328;
+  --muted: #59636e;
+  --page: #e8edf4;
+  --bg: #f6f8fa;
+  --surface: #ffffff;
+  --line: #d0d7de;
+  --outline: #b6bec8;
+  --link: #0550ae;
+  --selected: #163c69;
+  --danger: #cf222e;
+  --prompt: #eaeff6;
+  --answer: #78a18b;
+  --rail: #4679c1;
+  --title: #244a78;
+  --queue: #edf3fa;
+  --header: #e6f4ff;
+  --counter: #d4e4f8;
+  --error: #952e2e;
+  --errorBg: #fce7e7;
+  --warn: #784000;
+  --warnBg: #fff0d3;
+  --disabled: #d0e3ff;
+  --disabledText: #36587f;
+  --dim: #8492a8;
+}
+
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);background:var(--page);font:14px/1.45 system-ui,sans-serif}
+main{max-width:820px;margin:auto;padding:21px 16px 28px}
+h1{font-size:19px;margin:0 0 4px;letter-spacing:-.4px}
+p{margin:0 0 12px;color:var(--muted);font-size:13px}
+.picker{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}
+.picker label{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px 9px;cursor:pointer;font-size:12px;font-weight:550}
+.picker input{position:absolute;opacity:0;width:1px}
+.picker input:checked+label{background:var(--selected);color:#fff;border-color:var(--selected)}
+.picker input:focus-visible+label{outline:2px solid var(--link);outline-offset:2px}
+.view{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg);font:13px/1.45 Arial,sans-serif;box-shadow:0 5px 14px #1f40680a}
+.head,.row,.bar,.progress,.foot,.qt,.call{display:flex;gap:8px;align-items:center}
+.head,.foot{background:var(--surface);padding:11px 15px}
+.head{border-bottom:1px solid var(--line)}
+.head b{font-size:14px}
+.head small,.sub{color:var(--muted);font-size:12px}
+.spacer{flex:1}
+.stop{width:17px;height:17px;border-radius:50%;border:1.5px solid var(--danger);display:grid;place-items:center}
+.stop:before{content:'';background:var(--danger);width:7px;height:7px;border-radius:1px}
+.ico{width:16px;height:16px;color:var(--link);flex:none}
+.body{padding:14px;min-height:334px;display:flex;flex-direction:column;gap:10px}
+.message,.card{border-radius:8px;background:var(--prompt);padding:10px 12px;min-width:0;overflow-wrap:anywhere}
+.message time,.call time,.row time{margin-left:auto;font-size:11px;white-space:nowrap;color:var(--muted)}
+.call{padding:1px 5px;color:var(--muted)}
+.answer{padding:1px 6px;border-left:2px solid var(--answer)}
+.progress{font-size:12px;color:var(--muted);padding:0 17px 10px}
+.ring{border-radius:50%;width:13px;height:13px;border:2px solid var(--outline);border-top-color:var(--link);flex:none}
+.queue{margin:0 14px 10px;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--queue)}
+.qt{background:var(--header);padding:6px 10px;font-weight:bold;border-bottom:1px solid var(--line);font-size:12px}
+.count{background:var(--counter);padding:0 6px;border-radius:8px;font-size:11px}
+.queue .row{padding:8px 10px}
+.light{font-weight:400;color:var(--muted)}
+.foot{border-top:1px solid var(--line);padding:10px 14px}
+.box{border:1px solid var(--outline);border-radius:8px;padding:10px;background:var(--surface);width:100%}
+.hint{color:var(--muted);min-height:34px}
+.bar{color:var(--muted);gap:15px;flex-wrap:wrap;font-size:12px}
+.bar b{font-size:18px}
+.submit{padding:5px 12px;border-radius:5px;background:#216ad0;color:#fff;margin-left:auto;font-size:13px}
+.err{font-size:11px;font-weight:600;color:var(--error);background:var(--errorBg);padding:2px 6px;border-radius:4px;white-space:nowrap}
+.warn{color:var(--warn);background:var(--warnBg)}
+.link{color:var(--link);font-weight:500;white-space:nowrap}
+.note{margin:13px 0;background:var(--bg);border-left:3px solid var(--rail);padding:9px 11px;font-size:13px;color:var(--muted)}
+.only{display:none}
+main:has(#a:checked) .a,main:has(#b:checked) .b,main:has(#c:checked) .c,main:has(#d:checked) .d,main:has(#e:checked) .e,main:has(#f:checked) .f,main:has(#g:checked) .g{display:revert}
+.row.only:is(.a,.b,.c,.d,.e,.f,.g),.progress.only:is(.a,.b,.c,.d,.e,.f,.g),.stop.only:is(.a,.b,.c,.d,.e,.f,.g){display:none}
+main:has(#a:checked) :is(.row,.progress,.stop).a,main:has(#b:checked) :is(.row,.progress,.stop).b,main:has(#c:checked) :is(.row,.progress,.stop).c,main:has(#d:checked) :is(.row,.progress,.stop).d,main:has(#e:checked) :is(.row,.progress,.stop).e,main:has(#f:checked) :is(.row,.progress,.stop).f,main:has(#g:checked) :is(.row,.progress,.stop).g{display:flex}
+.stop{justify-content:center}
+.attach{width:72px;height:54px;border-radius:5px;display:block;flex:none}
+.smallprint{font-size:12px}
+.row .link{margin-left:auto}
+.row time+.link{margin-left:2px}
+a{color:var(--link)}
+@media(max-width:540px){main{padding:12px 6px}
+.body{min-height:268px;padding:10px;gap:8px}
+.head,.foot{padding:9px}
+.queue{margin:0 9px 8px}
+.bar{gap:9px}
+.submit{padding:5px 9px}
+.picker label{padding:5px 7px}
+.head small{display:none}
+.row{align-items:flex-start}
+.message{padding:8px}
+.hint{min-height:28px}
+}
+
+.submit{background:var(--disabled)}
+.submit.g{background:#216ad0}
+.head b{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head .sub{white-space:nowrap}
+.queue{max-height:175px;overflow:auto}
+.bar .submit{font-weight:550}
+
+.top{background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:6px 15px;position:relative;font-size:12px}
+.menu{position:absolute;right:9px;top:31px;z-index:2;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:13px;box-shadow:0 6px 18px #20406822;width:232px}
+.menu div{padding-top:7px}
+.menu strong{color:var(--link)}
+.submit.h{background:#216ad0}
+main:has(#h:checked) .h,main:has(#i:checked) .i{display:revert}
+main:has(#h:checked) :is(.row,.progress,.stop).a,main:has(#i:checked) :is(.row,.progress,.stop).i,main:has(#i:checked) .stop.a{display:flex}
+main:has(#h:checked) .stop.a,main:has(#i:checked) .stop.a{display:flex}
+.alert{background:var(--warnBg);border-radius:6px;padding:8px 10px;margin:0 14px 10px;color:var(--warn)}
+.alert .link{margin-left:8px}
+.older{margin: auto auto 0;text-align:center;color:var(--muted)}
+.jump{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;border:1px solid var(--outline);color:var(--link);background:var(--surface);font-size:18px}
+.only.i.hint,.only.i.submit{display:none}
+main:has(#i:checked) :is(.hint,.submit).i{display:block}
+
+.review-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;margin-bottom:8px}
+.review-head .picker{margin:0}
+.picker label:hover{border-color:var(--link)}
+.submit:not(.g,.h){color:var(--disabledText)}
+
+.message.issue{position:relative;align-items:baseline;flex-wrap:wrap;gap:4px 8px}
+.issue .metadata{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;margin-left:auto;justify-content:flex-end;user-select:none}
+.issue .restore{color:var(--link);font-size:12px;cursor:pointer;white-space:nowrap;text-decoration:underline;text-underline-offset:2px}
+.issue .restore:has(input:focus-visible){outline:2px solid var(--link);outline-offset:2px}
+.issue .restore input{position:absolute;opacity:0;width:1px;height:1px}
+.issue time{margin-left:0}
+.box textarea{display:block;width:100%;border:0;resize:none;background:transparent;color:inherit;font:inherit;min-height:34px;padding:0}
+.box .draft-copy,main:has(#g:checked) .restore,main:has(#c:checked) .issue:has(:checked) .restore,main:has(#d:checked) .issue:has(:checked) .restore{display:none}
+main:has(#g:checked) .draft-copy,main:has(.issue input:checked):is(:has(#c:checked),:has(#d:checked)) .draft-copy{display:block}
+main:has(.issue input:checked):is(:has(#c:checked),:has(#d:checked)) .hint{display:none}
+main:has(.issue input:checked):is(:has(#c:checked),:has(#d:checked)) .submit.c{background:#216ad0;color:white}
+.issue summary{cursor:pointer;list-style:none}
+.issue summary::-webkit-details-marker{display:none}
+.issue summary:hover,.issue summary:focus-visible{outline:1px solid currentColor;outline-offset:1px}
+.recovery{position:absolute;z-index:2;right:9px;top:calc(100% - 3px);background:var(--surface);border:1px solid var(--outline);border-radius:7px;box-shadow:0 6px 16px #0002;padding:10px 12px;max-width:calc(100% - 18px);font-size:12px}
+</style>
+<main>
+<div class="review-head">
+<h1>Outgoing messages · chat detail</h1>
+<div class="picker" role="radiogroup" aria-label="Preview theme">
+<input id="night" type="radio" name="theme" autocomplete="off" checked><label for="night">☾ Dark</label>
+<input id="day" type="radio" name="theme" autocomplete="off"><label for="day">☀ Light</label>
+</div>
+</div>
+<p><strong>Interaction reference only.</strong> Keep the existing Workbench layout and controls, including those omitted here. Do not copy this screen. Choose a state and switch between Dark (default) and Light. Select a status for details or Restore draft to try recovery. Other chat controls are illustrative.</p>
+<div class="picker" role="radiogroup" aria-label="Example state">
+<input id="a" type="radio" name="state" checked><label for="a">1 · Sent</label>
+<input id="b" type="radio" name="state"><label for="b">2 · Confirmed</label>
+<input id="c" type="radio" name="state"><label for="c">3 · Stopped</label>
+<input id="d" type="radio" name="state"><label for="d">4 · Uncertain</label>
+<input id="e" type="radio" name="state"><label for="e">5 · Preparing group</label>
+<input id="f" type="radio" name="state"><label for="f">6 · No Steer support</label>
+<input id="g" type="radio" name="state"><label for="g">7 · Restored draft</label>
+<input id="h" type="radio" name="state"><label for="h">8 · Choose Queue</label>
+<input id="i" type="radio" name="state"><label for="i">9 · Reading history</label>
+</div>
+<section class="view" aria-label="Managed chat example">
+<div class="top"><b>Subfleet</b><span class="spacer"></span><span title="Settings" aria-label="Settings" style="font-size:17px">⚙</span><div class="only h menu"><b>Sending while working</b><div><strong>◉ Queue</strong> · later work</div><div>○ Steer · this reply only</div></div></div>
+<div class="head"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 12V3q0-1 1-1h10q1 0 1 1v7q0 1-1 1H6l-4 3Z"/></svg><b>Check the failing build</b><small>coding · web-app</small><span class="spacer"></span><span class="stop only a b e f" aria-label="Stop" title="Stop"></span><span class="only c g sub">Stopped</span><span class="only c d g link">Resume chat</span><span class="sub">•••</span></div>
+<div class="body">
+<div class="message row">Find out why the build failed.<time>14:01</time></div>
+<div class="answer">I’ll compare the last two CI runs.</div>
+<div class="call"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13 1a4 4 0 0 0-5 5l-6 6a1.5 1.5 0 0 0 2 2l6-6a4 4 0 0 0 5-5l-3 3-2-2Z"/></svg>Read · build.log<time>14:02</time></div>
+<div class="message row only a b c d g">Check the Linux runner first.<time>14:02</time></div>
+<div class="message row only a b">Skip the Windows job.<time>14:03</time></div>
+<div class="only e answer">The build failed because the lockfile is out of date.</div>
+<div class="only c d g message row issue">
+<span class="content">Skip the Windows job.</span>
+<div class="metadata">
+<details class="only c g"><summary class="err">Not delivered</summary><div class="recovery">Reply stopped before submission.</div></details>
+<details class="only d"><summary class="err warn">Delivery uncertain</summary><div class="recovery">Assistant disconnected. Sending again may repeat the instruction.</div></details>
+<label class="restore"><input type="checkbox" autocomplete="off">Restore draft</label>
+<time>14:03</time>
+</div>
+</div>
+<div class="only i older"><span class="jump" title="Jump to latest">↓</span></div>
+<div class="message row only e">Write a short incident summary.<time>14:03</time></div>
+<div class="message row only e"><svg class="attach" viewBox="0 0 72 54" role="img" aria-label="Build log screenshot"><rect width="72" height="54" fill="#23344b"/><path stroke="#88ccc1" stroke-width="2" d="M6 9h43M6 15h29M6 21h55M6 27h39"/><path stroke="#ff9e85" stroke-width="2" d="M6 36h58M6 42h18"/></svg><span>Include this log excerpt.</span><time>14:04</time></div>
+<div class="message row only e">Keep it under 100 words.<time>14:05</time></div>
+</div>
+<div class="only i alert">Not delivered · 14:02 <span class="link">View message</span></div>
+<div class="progress only a b i"><i class="ring"></i>Working…</div>
+<div class="progress only e"><i class="ring"></i>Working…</div>
+<div class="progress only f"><i class="ring"></i>Working…</div>
+<div class="queue only h"><div class="qt">▾ &nbsp;Queue <span class="count">1</span><span class="spacer"></span></div><div class="row">Write a short incident summary.<span class="link">Edit</span><span class="sub">Withdraw</span></div></div>
+<div class="foot"><div class="box"><div class="hint only a b c d e f i">Write a message…</div><div class="only h" style="min-height:34px">Open a follow-up ticket.</div><textarea class="draft-copy" rows="2" aria-label="Restored draft">Skip the Windows job.</textarea><div class="bar"><b>+</b><span>Standard ⌄</span><span>High ⌄</span><span class="submit only h">Queue ↵</span><span class="submit only a b e i">Steer ↵</span><span class="submit only c d">Send ↵</span><span class="submit only g">Send ↵</span><span class="submit only f">Queue ↵</span></div></div></div>
+</section>
+<aside class="note"><strong>Review note · </strong>
+<span class="only h">The existing Settings menu changes the target for the draft, not previously accepted corrections. Switching back to Steer before submitting keeps the text and updates Enter.</span>
+<span class="only i">A correction was refused while reading earlier output. View message locates the affected message without repeating the error. The notice does not interrupt reading or imply that the reply failed.</span>
+<span class="only a">Both corrections have been accepted. They appear in the conversation immediately. The assistant is still reading the log.</span>
+<span class="only b">Delivery has been confirmed. Compare with view 1: the conversation is identical. No message moves or gains a badge.</span>
+<span class="only c">Restore draft puts a copy in the editor without sending it. The original stays in place. Select the status separately for details.</span>
+<span class="only d">Alternative outcome: the second correction might already have arrived. Reusing the content could repeat work. The original error remains available in context. Resume chat does not release Queue, retry or restore any message.</span>
+<span class="only e">Separate example: two later messages have left Queue together. They are no longer editable. Each remains visible with its own attachments, including on a fresh device. The correction also appears immediately. Direct Send uses the same presentation for one message.</span>
+<span class="only f">Separate example: the assistant does not support targeted corrections. Enter explicitly queues later work. This is not a temporarily busy Steer.</span>
+<span class="only g">After restoring from view 3 the content is an editable local draft. The original outcome remains in history. There was no resend. A nonempty newer draft is never replaced without a choice.</span>
+</aside>
+<p class="smallprint">The examples illustrate sent messages, editable Queue items and draft recovery. Long messages and lists remain scrollable. <a href="prd.md">Requirements</a></p>
+</main></html>
