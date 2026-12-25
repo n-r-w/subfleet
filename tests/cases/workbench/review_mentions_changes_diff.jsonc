@@ -32,7 +32,7 @@
     {"id":"no-repo","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","path_params":{"task":"orch-2"},"capture_headers":["Mcp-Session-Id"]}},
     {"id":"no-repo-diff","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/diff","query":{"root":["{{steps.plain.response.cwd}}"],"path":["reports/check.txt"]},"path_params":{"task":"orch-2"}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"not_repository"}}},
     {"id":"foreign-task","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"orch-2"}}},
-    {"id":"check-no-repo","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-repo.response}}","mode":"partial","expected":{"status":422,"body":{"code":"not_repository","workspaces":[{"physical_cwd":"{{steps.plain.response.cwd}}","problem":{"code":"not_repository"}},{"session_id":"{{steps.foreign-task.response.body.sessions.0.id}}","physical_cwd":"{{steps.plain.response.cwd}}","problem":{"code":"not_repository"}}]}}}},
+    {"id":"check-no-repo","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-repo.response}}","mode":"partial","expected":{"status":422,"body":{"code":"not_repository","workspaces":[{"physical_cwd":"{{steps.plain.response.cwd}}","problem":{"code":"not_repository"}}]}}}},
     // Arrange an unborn main branch with staged and unstaged bytes for the same file.
     {"id":"checkout","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.root.response.cwd}}","branch":"main"}},
     {"id":"root-reports","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"review/reports","alias":"root-reports-alias"}},
@@ -63,7 +63,12 @@
     {"id":"recent-checkouts","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options","capture_headers":["Mcp-Session-Id"]}},
     {"id":"check-recent-checkouts","kind":"verify","handler":"Verify","request":{"actual":"{{steps.recent-checkouts.response}}","mode":"partial","expected":{"status":200},"not_contains":["{{steps.linked.response.cwd}}"]}},
     {"id":"root-task","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"orch-1"}}},
-    // Act by selecting the child workspace, a foreign session, and a stale claimed root.
+    // Arrange a session in another repository on the same task and branch name.
+    {"id":"other-repo","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.plain.response.cwd}}","branch":"main"}},
+    {"id":"other-child","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.plain.response.cwd}}","description":"Other repository","prompt":"probe:Other repository"}}},
+    {"id":"other-child-done","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.other-child.response.structured.session_id}}"],"timeout_seconds":5}},
+      "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"session_id":"{{steps.other-child.response.structured.session_id}}","outcome":"completed"}]}}},
+    // Act on the original linked checkout after both repositories have been used.
     {"id":"child-mentions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/mentions","query":{"q":["check"],"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]},"path_params":{"task":"orch-1"},"capture_headers":["Mcp-Session-Id"]},
       // Assert child review uses the linked root and rejects invalid or unauthorized targets.
       "expect":{"status":200,"media_type":"application/json","body":{"paths":["reports/check.txt"],"truncated":false},"headers":{"Mcp-Session-Id":[]}}},

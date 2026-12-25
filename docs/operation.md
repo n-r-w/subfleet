@@ -424,7 +424,7 @@ Use **Activity** to follow workflows and nested sessions. Open a session to comp
 
 The File Viewer previews Markdown, source code, images, and sandboxed HTML, and can open PDFs in a new tab. For HTML, use **Preview** to interact with the rendered page and **Raw** to read its source. Links to specific lines open in **Raw**. To see the rendered page on its own, open the file in a new tab and choose **Open rendered page in new tab**.
 
-In **Changes**, check the branch and path of the chat's current checkout before opening a diff. Review staged, unstaged and untracked files separately. A shared checkout includes everyone's edits. To review a delegated checkout, open it under **Subagent checkouts** (deleted ones appear under **Removed subagent checkouts**), then use the back action to return to the chat's own checkout. Changes shows current Git state, not authorship or a saved snapshot. An unavailable preview does not mean the checkout is clean.
+In **Changes**, check the branch and path of the chat's current checkout before opening a diff. Review staged, unstaged and untracked files separately. A shared checkout includes everyone's edits. To review another linked worktree of the same repository used by a subagent in this chat, open it under **Subagent checkouts** (deleted ones appear under **Removed subagent checkouts**), then use the back action to return to the chat's own checkout. Changes shows current Git state, not authorship or a saved snapshot. An unavailable preview does not mean the checkout is clean.
 
 #### Archive or delete work
 

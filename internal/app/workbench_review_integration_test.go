@@ -92,12 +92,16 @@ func checkReview(
 	t.Helper()
 	// Arrange a shared checkout with an initially unavailable Git status.
 	selected := &operator.GetChangesParams{SessionId: &child}
+	// Act on the member before Git initialization.
 	missing, err := client.GetChangesWithResponse(ctx, id, selected)
+	// Assert the selected error is preserved without duplicating the root in navigation.
 	require.NoError(t, err)
 	require.NotNil(t, missing.JSON422, string(missing.Body))
 	require.Equal(t, "not_repository", string(missing.JSON422.Code))
 	require.Contains(t, missing.JSON422.Error, "git")
-	require.Len(t, *missing.JSON422.Workspaces, 2)
+	require.Len(t, *missing.JSON422.Workspaces, 1)
+	require.Nil(t, (*missing.JSON422.Workspaces)[0].SessionId)
+	// Arrange staged and unstaged changes in the shared checkout.
 	git := func(args ...string) {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, "git", args...)

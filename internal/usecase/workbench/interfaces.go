@@ -62,6 +62,7 @@ type Inspection interface {
 
 // ReviewOrigin never substitutes an inferred grouping hint for a physical directory.
 type ReviewOrigin struct {
+	GitCommonDir    mo.Option[string] // Repository identity recorded at launch for removed directories.
 	SessionID       mo.Option[string] // Session identifier owning this workspace, none for the task root.
 	PhysicalCWD     string            // Canonical physical working directory of the session or task.
 	InitialGitError mo.Option[string] // Git discovery error recorded at task creation, if any.

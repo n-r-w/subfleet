@@ -56,7 +56,7 @@ func (s *Reviewer) Changes(ctx context.Context, target web.ReviewTarget) (web.Ch
 		return web.Changes{}, err
 	}
 	selectedOrigin := origins[i]
-	known := make(map[string]web.ReviewWorkspace)
+	known := make(map[string]reviewCheckout)
 	selected := s.reviewWorkspace(ctx, selectedOrigin, known)
 	root := s.reviewWorkspace(ctx, origins[0], known)
 	result := web.Changes{
@@ -74,16 +74,23 @@ func (s *Reviewer) Changes(ctx context.Context, target web.ReviewTarget) (web.Ch
 	return result, err
 }
 
+// reviewCheckout keeps live Git identity local to the navigation projection.
+type reviewCheckout struct {
+	web.ReviewWorkspace                   // Display data for one authorized origin.
+	commonDir           mo.Option[string] // Canonical Git metadata directory shared by worktrees.
+	linked              bool              // Whether Git identifies this checkout as a linked worktree.
+}
+
 // reviewWorkspace observes the review root under the same authorization used by Diff.
 func (s *Reviewer) reviewWorkspace(
 	ctx context.Context,
 	origin ReviewOrigin,
-	known map[string]web.ReviewWorkspace,
-) web.ReviewWorkspace {
+	known map[string]reviewCheckout,
+) reviewCheckout {
 	w, found := known[origin.PhysicalCWD]
 	if !found {
 		root, err := s.files.Worktree(ctx, origin.PhysicalCWD)
-		w = web.ReviewWorkspace{
+		w.ReviewWorkspace = web.ReviewWorkspace{
 			SessionID:    origin.SessionID,
 			PhysicalCWD:  origin.PhysicalCWD,
 			Root:         mo.EmptyableToOption(root),
@@ -96,6 +103,8 @@ func (s *Reviewer) reviewWorkspace(
 		if err == nil {
 			if info, inspectErr := s.checkout.InspectCheckout(ctx, root); inspectErr == nil {
 				w.Branch = info.Branch
+				w.commonDir = info.GitCommonDir
+				w.linked = info.IsLinked
 			}
 		}
 		known[origin.PhysicalCWD] = w
@@ -109,34 +118,38 @@ func (s *Reviewer) displayWorkspaces(
 	ctx context.Context,
 	origins []ReviewOrigin,
 	selected int,
-	root web.ReviewWorkspace,
-	known map[string]web.ReviewWorkspace,
+	root reviewCheckout,
+	known map[string]reviewCheckout,
 ) []web.ReviewWorkspace {
-	rows := []web.ReviewWorkspace{root}
+	rows := []web.ReviewWorkspace{root.ReviewWorkspace}
+	if root.commonDir.IsNone() {
+		return rows
+	}
 	live, removed := make(map[string]int), make(map[string]int)
 	for i := 1; i < len(origins) && ctx.Err() == nil; i++ {
-		w := s.reviewWorkspace(ctx, origins[i], known)
-		path, valid := w.Root.Get()
-		group := live
-		switch {
-		case valid && w.Root == root.Root:
-			continue
-		case w.Removed:
-			path, valid, group = w.PhysicalCWD, true, removed
-		}
-		w.SessionCount = 1
-		if valid {
-			if index, found := group[path]; found {
-				count := rows[index].SessionCount + 1
-				if i == selected {
-					rows[index] = w
-				}
-				rows[index].SessionCount = count
-				rows[index].Shared = true
+		candidate := s.reviewWorkspace(ctx, origins[i], known)
+		w := candidate.ReviewWorkspace
+		path, group := w.Root.OrEmpty(), live
+		if w.Removed {
+			// Missing directories have only their launch-time repository identity.
+			if origins[i].GitCommonDir != root.commonDir {
 				continue
 			}
-			group[path] = len(rows)
+			path, group = w.PhysicalCWD, removed
+		} else if !candidate.linked || candidate.commonDir != root.commonDir || w.Root == root.Root {
+			continue
 		}
+		if index, found := group[path]; found {
+			count := rows[index].SessionCount + 1
+			if i == selected {
+				rows[index] = w
+			}
+			rows[index].SessionCount = count
+			rows[index].Shared = true
+			continue
+		}
+		group[path] = len(rows)
+		w.SessionCount = 1
 		rows = append(rows, w)
 	}
 	return rows

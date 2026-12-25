@@ -34,6 +34,12 @@ Framed and filled text buttons (`Primary`, `Danger`, `Secondary`) are reserved e
 - **Danger (framed red tint):** irreversible or interrupting confirmation actions inside dialogs/popovers (for example, `Stop chat`, `Stop subagent`, `Delete permanently`, `Empty archive`) and critical connectivity recovery (`Reconnect` in `TopBar` when disconnected).
 - **Secondary (framed neutral text):** secondary dialog/form actions (`Cancel`, `Try again`, `Retry`). Do not use framed `Secondary` buttons for header navigation, icon utilities, or manual stream pagination (`Load earlier entries`).
 
+### Keep Confirmations Close to the Trigger
+
+Minimize pointer travel between an action and its confirmation. For a simple yes/no decision, anchor a `Popconfirm` to the control the user clicked. Choose the placement that keeps the confirmation button close to the trigger and both choices on screen. If the trigger is inside a hover popover, keep it open while the pointer moves to the confirmation.
+
+Reserve a modal for decisions that need more room, such as reviewing several affected items or entering additional information.
+
 ### Interactive Inline Chips vs. Static Tags
 
 Action and navigation triggers embedded in metadata strips or rows (such as the compact parent-session `↰ <agent>` chip, active workflow popover trigger, or inline subagent navigation links) must remain visually distinct from non-interactive badges (role tags, branch pills, numeric counters) via interactive color and hover feedback.

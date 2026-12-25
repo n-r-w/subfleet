@@ -265,7 +265,8 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 	closeBody(t, rootChanges)
 	// Assert an inferred directory grants no access, but its member can still be selected.
 	require.Equal(t, webapi.WebReviewErrorCodeUnknownDirectory, unavailable.Code)
-	require.Len(t, *unavailable.Workspaces, 2)
+	require.Len(t, *unavailable.Workspaces, 1)
+	require.Nil(t, (*unavailable.Workspaces)[0].SessionId)
 	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "member.txt"), []byte("member"), 0o600))
 	member := doHTTPRequest(t, ctx, client, http.MethodGet, taskURL+"/mentions?session_id="+sessionID, lanHost, nil)
 	require.Equal(t, http.StatusOK, member.StatusCode)
