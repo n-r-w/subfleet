@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Workbench · Background command results (RM39)</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      --page-bg: #161b22;
+      --page-fg: #e6edf3;
+      --page-muted: #9da7b3;
+      --page-border: #30363d;
+      --btn-bg: #21262d;
+      --btn-active: #1f6feb;
+    }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--page-bg);
+      color: var(--page-fg);
+      font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    header {
+      max-width: 1120px;
+      margin: 0 auto 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--page-border);
+    }
+    h1 { margin: 0; font-size: 16px; }
+    .meta-note {
+      max-width: 1120px;
+      margin: 0 auto 14px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px dashed var(--page-border);
+      color: var(--page-muted);
+      font-size: 12px;
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; }
+    button.ctrl {
+      border: 1px solid var(--page-border);
+      background: var(--btn-bg);
+      color: var(--page-fg);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button.ctrl[aria-pressed="true"] {
+      background: var(--btn-active);
+      border-color: var(--btn-active);
+      color: #fff;
+    }
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    main[data-view="single"] {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: 680px;
+    }
+    @media (max-width: 820px) {
+      main { grid-template-columns: minmax(0, 1fr); }
+    }
+    .pane {
+      border-radius: 8px;
+      border: 1px solid var(--sf-border);
+      background: var(--sf-bg);
+      color: var(--sf-text);
+      overflow: hidden;
+    }
+    .pane[data-theme="dark"] {
+      --sf-bg: #0d1117;
+      --sf-surface: #161b22;
+      --sf-border: #30363d;
+      --sf-text: #e6edf3;
+      --sf-muted: #8b949e;
+      --sf-prompt: #1c2430;
+      --sf-accent: #58a6ff;
+      --sf-active: #3b82f6;
+      --sf-err: #f85149;
+      --sf-err-bg: rgba(248, 81, 73, 0.1);
+      --sf-code: #161b22;
+      --sf-answer-bar: #388bfd;
+    }
+    .pane[data-theme="light"] {
+      --sf-bg: #ffffff;
+      --sf-surface: #f6f8fa;
+      --sf-border: #d0d7de;
+      --sf-text: #1f2328;
+      --sf-muted: #59636e;
+      --sf-prompt: #eef4fb;
+      --sf-accent: #0969da;
+      --sf-active: #0969da;
+      --sf-err: #cf222e;
+      --sf-err-bg: rgba(207, 34, 46, 0.08);
+      --sf-code: #f6f8fa;
+      --sf-answer-bar: #0969da;
+    }
+    .pane-label {
+      padding: 6px 12px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--sf-muted);
+      background: var(--sf-surface);
+      border-bottom: 1px solid var(--sf-border);
+    }
+    .stream { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+    .state-banner {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--sf-muted);
+      margin: 8px 0 2px;
+      padding-top: 8px;
+      border-top: 1px solid var(--sf-border);
+    }
+    .state-banner:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+    .prompt {
+      background: var(--sf-prompt);
+      border-radius: 8px;
+      padding: 7px 10px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+    .answer {
+      border-left: 2px solid var(--sf-answer-bar);
+      padding: 2px 0 2px 10px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 24px;
+      font-size: 12.5px;
+      color: var(--sf-muted);
+    }
+    .row-main {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .ic {
+      position: relative;
+      flex: none;
+      width: 16px;
+      height: 16px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--sf-muted);
+    }
+    .ic svg { width: 15px; height: 15px; }
+    .ic .dot {
+      position: absolute;
+      right: -1px;
+      bottom: -1px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--sf-active);
+    }
+    .ic .cross {
+      position: absolute;
+      right: -2px;
+      bottom: -2px;
+      width: 8px;
+      height: 8px;
+      color: var(--sf-err);
+      font: 700 9px/1 sans-serif;
+    }
+    .primary {
+      flex: 0 1 auto;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--sf-text);
+      opacity: 0.85;
+    }
+    .preview {
+      flex: 1 1 0;
+      min-width: 0;
+      max-width: max-content;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--sf-muted);
+    }
+    .chev { flex: none; opacity: 0.65; font-size: 11px; }
+    .qual {
+      flex: none;
+      font-size: 11.5px;
+      color: var(--sf-muted);
+      white-space: nowrap;
+    }
+    .timing {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+      font-variant-numeric: tabular-nums;
+      font-size: 11.5px;
+      color: var(--sf-muted);
+    }
+    .time { width: 5ch; text-align: right; }
+    .payload {
+      margin: 4px 0 4px 22px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--sf-border);
+      background: var(--sf-code);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .payload-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--sf-muted);
+    }
+    .payload-err .payload-label { color: var(--sf-err); }
+    .payload-err pre {
+      background: var(--sf-err-bg);
+      border: 1px solid var(--sf-err);
+      color: var(--sf-text);
+    }
+    pre {
+      margin: 2px 0 0;
+      padding: 6px 8px;
+      border-radius: 4px;
+      background: var(--sf-bg);
+      border: 1px solid var(--sf-border);
+      font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--sf-text);
+    }
+    .arg-kv { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--sf-text); }
+    .arg-k { color: var(--sf-muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Workbench · Background command results (Conceptual Mockup)</h1>
+    <div class="controls" role="group" aria-label="Mockup view">
+      <button class="ctrl" data-mode="both" aria-pressed="true">Both themes (Dark first)</button>
+      <button class="ctrl" data-mode="dark" aria-pressed="false">Dark only</button>
+      <button class="ctrl" data-mode="light" aria-pressed="false">Light only</button>
+    </div>
+  </header>
+  <p class="meta-note">
+    Reviewer note (outside simulated UI): Conceptual layout fixing state transitions, hierarchy, and copy for RM39. Concrete widgets and styling belong to the target Workbench stack. Every row keeps the shared flush-left icon axis, inline disclosure, Tier-1 fixed qualifiers/timing, and no synthetic turn rows.
+  </p>
+  <main id="grid" data-view="both">
+    <section class="pane" data-theme="dark">
+      <div class="pane-label">Dark theme</div>
+      <div class="stream" id="stream-template">
+        <div class="state-banner">State 1 · Two background commands running alongside completed foreground tools</div>
+        <div class="prompt"><span>Run tests and lint in the background while checking config.go</span><span class="timing"><span class="time">01:21</span></span></div>
+        <div class="row">
+          <span class="row-main">
+            <span class="ic" title="Tool · running"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg><span class="dot"></span></span>
+            <span class="primary">bash</span>
+            <span class="preview">· go test ./...</span>
+            <span class="chev">›</span>
+          </span>
+          <span class="qual">Background</span>
+          <span class="timing"><span>12s</span><span class="time">01:21</span></span>
+        </div>
+        <div class="row">
+          <span class="row-main">
+            <span class="ic" title="Tool · running"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg><span class="dot"></span></span>
+            <span class="primary">bash</span>
+            <span class="preview">· golangci-lint run ./...</span>
+            <span class="chev">›</span>
+          </span>
+          <span class="qual">Background</span>
+          <span class="timing"><span>11s</span><span class="time">01:21</span></span>
+        </div>
+        <div class="row">
+          <span class="row-main">
+            <span class="ic" title="Steps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="13" height="5" rx="1"/><path d="M6 12h13v4H6m3 3h12"/></svg></span>
+            <span class="primary">2 steps</span>
+            <span class="preview">· read, edit</span>
+            <span class="chev">›</span>
+          </span>
+          <span class="timing"><span>2s</span><span class="time">01:21</span></span>
+        </div>
+
+        <div class="state-banner">State 2 · Out-of-order partial completion (second command fails first while first still runs)</div>
+        <div class="row">
+          <span class="row-main">
+            <span class="ic" title="Tool · running"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg><span class="dot"></span></span>
+            <span class="primary">bash</span>
+            <span class="preview">· go test ./...</span>
+            <span class="chev">›</span>
+          </span>
+          <span class="qual">Background</span>
+          <span class="timing"><span>18s</span><span class="time">01:21</span></span>
+        </div>
+        <div class="row">
+          <span class="row-main">
+            <span class="ic" title="Tool · failed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg><span class="cross">×</span></span>
+            <span class="primary">bash</span>
+            <span class="preview">· golangci-lint run ./...</span>
+            <span class="chev">▾</span>
+          </span>
+          <span class="timing"><span>14s</span><span class="time">01:21</span></span>
+        </div>
+        <div class="payload payload-err">
+          <div>
+            <div class="payload-label">Arguments</div>
+            <div class="arg-kv"><span class="arg-k">background:</span> true · <span class="arg-k">command:</span> golangci-lint run ./...</div>
+          </div>
+          <div>
+            <div class="payload-label">Error</div>
+            <pre>internal/config.go:42:5: unused parameter ctx
+Command exited with code 1</pre>
+          </div>
+        </div>
+
+        <div class="state-banner">State 3 · Completed history after reload (original rows keep results; no synthetic turn)</div>
+        <div class="row">
+          <span class="row-main">
+            <span class="ic" title="Tool · succeeded"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg></span>
+            <span class="primary">bash</span>
+            <span class="preview">· go test ./...</span>
+            <span class="chev">▾</span>
+          </span>
+          <span class="timing"><span>25s</span><span class="time">01:21</span></span>
+        </div>
+        <div class="payload">
+          <div>
+            <div class="payload-label">Arguments</div>
+            <div class="arg-kv"><span class="arg-k">background:</span> true · <span class="arg-k">command:</span> go test ./...</div>
+          </div>
+          <div>
+            <div class="payload-label">Result</div>
+            <pre>ok  github.com/n-r-w/subfleet/internal/config 0.412s</pre>
+          </div>
+        </div>
+        <div class="answer"><span>Tests passed; fixing the lint warning in config.go next.</span><span class="timing"><span class="time">01:22</span></span></div>
+
+        <div class="state-banner">State 4 · Stopped or failed before completion (no false success)</div>
+        <div class="row">
+          <span class="row-main">
+            <span class="ic" title="Tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg></span>
+            <span class="primary">bash</span>
+            <span class="preview">· sleep 60 &amp;&amp; make full-check</span>
+            <span class="chev">›</span>
+          </span>
+          <span class="qual">No result</span>
+          <span class="timing"><span class="time">01:24</span></span>
+        </div>
+      </div>
+    </section>
+    <section class="pane" data-theme="light">
+      <div class="pane-label">Light theme</div>
+      <div class="stream" id="light-clone"></div>
+    </section>
+  </main>
+  <script>
+    const src = document.getElementById('stream-template');
+    const dst = document.getElementById('light-clone');
+    dst.innerHTML = src.innerHTML;
+    const grid = document.getElementById('grid');
+    const darkPane = document.querySelector('[data-theme="dark"]');
+    const lightPane = document.querySelector('[data-theme="light"]');
+    document.querySelectorAll('button.ctrl').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.mode;
+        document.querySelectorAll('button.ctrl').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        if (mode === 'both') {
+          grid.dataset.view = 'both';
+          darkPane.hidden = false;
+          lightPane.hidden = false;
+        } else if (mode === 'dark') {
+          grid.dataset.view = 'single';
+          darkPane.hidden = false;
+          lightPane.hidden = true;
+        } else {
+          grid.dataset.view = 'single';
+          darkPane.hidden = true;
+          lightPane.hidden = false;
+        }
+      });
+    });
+  </script>
+</body>
+</html>

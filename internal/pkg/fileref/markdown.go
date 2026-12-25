@@ -15,9 +15,9 @@ import (
 
 // Match whole tags so quoted '>' or src-like text in another attribute cannot end a tag early.
 var (
-	htmlTags    = regexp.MustCompile(`(?is)<!--.*?-->|<(/?)([a-z][a-z0-9:-]*)(?:[^"'<>]|"[^"]*"|'[^']*')*>`)
-	imageScheme = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:`)
-	imageSrc    = regexp.MustCompile(`(?i)"[^"]*"|'[^']*'|\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	htmlTags  = regexp.MustCompile(`(?is)<!--.*?-->|<(/?)([a-z][a-z0-9:-]*)(?:[^"'<>]|"[^"]*"|'[^']*')*>`)
+	uriScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+	imageSrc  = regexp.MustCompile(`(?i)"[^"]*"|'[^']*'|\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 )
 
 // MarkdownTargets collects local file references and embedded images in answers and documents.
@@ -68,7 +68,8 @@ func MarkdownTargets(markdown string) []Target {
 func appendInline(targets []Target, node ast.Node, source []byte) []Target {
 	switch n := node.(type) {
 	case *ast.AutoLink:
-		if target := string(n.URL(source)); n.AutoLinkType == ast.AutoLinkURL && IsFileURI(target) {
+		if target := string(n.URL(source)); n.AutoLinkType == ast.AutoLinkURL &&
+			(IsFileURI(target) || markdownPath(target) != target) {
 			return append(targets, Target{
 				Raw:      target,
 				Markdown: true,
@@ -114,9 +115,19 @@ func scanHTML(data []byte, targets []Target, depth int) (updated []Target, linkD
 	return targets, depth
 }
 
-// localImage reports whether src is a file URI or a schemeless relative/local path.
+// markdownPath strips a scheme only before a single slash, leaving authority URLs intact.
+func markdownPath(raw string) string {
+	scheme := uriScheme.FindString(raw)
+	path := raw[len(scheme):]
+	if strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") {
+		return path
+	}
+	return raw
+}
+
+// localImage accepts file URIs, scheme-prefixed absolute paths and schemeless paths.
 func localImage(src string) bool {
-	return IsFileURI(src) || !imageScheme.MatchString(src)
+	return IsFileURI(src) || !uriScheme.MatchString(markdownPath(src))
 }
 
 // localImageSource returns the first local image src attribute value from an img HTML tag.

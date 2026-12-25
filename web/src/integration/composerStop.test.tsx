@@ -10,6 +10,7 @@ describe('Managed composer', () => {
   it('never retargets a held Stop to a successor', async () => {
     // Arrange a leaf whose first attempt will be replaced during the gesture.
     let token = 'first';
+    let successorObserved = false;
     const stops: unknown[] = [];
     peer((path, body) => {
       if (path.endsWith('/stop-scope'))
@@ -21,12 +22,14 @@ describe('Managed composer', () => {
           stopping: false,
           operations: token === 'first' ? [] : ['previous'],
         });
-      if (path === 'operations/previous')
+      if (path === 'operations/previous') {
+        successorObserved = true;
         return Response.json({
           task_id: task.id,
           disposition: 'completed',
           members: [{ id: task.id, name: 'Previous attempt', disposition: 'stopped' }],
         });
+      }
       if (path === 'stops') {
         stops.push(body.scope_token);
         return Response.json({
@@ -42,11 +45,11 @@ describe('Managed composer', () => {
     const button = () => screen.getByRole('button', { name: 'Stop' });
     await waitFor(() => expect(button()).toBeEnabled());
 
-    // Act: finish the gesture after the new preview and its prior receipt are visible.
+    // Act: finish the gesture once the successor preview triggers its receipt request.
     fireEvent.pointerDown(button());
     token = 'successor';
     changed();
-    await screen.findByText(/Previous attempt/);
+    await waitFor(() => expect(successorObserved).toBe(true));
     const current = button();
     fireEvent.pointerUp(current);
     fireEvent.click(current, { detail: 1 });

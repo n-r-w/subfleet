@@ -195,7 +195,6 @@ export function Timeline({
         recovery={recovery}
         stop={mounted ? stop.button : undefined}
       />
-      {activeChat && stop.status}
       {hasEvents || pagingError || busy || snapshot.has_before || snapshot.has_after ? (
         <History
           key={jump.version}

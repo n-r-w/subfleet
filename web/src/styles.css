@@ -259,13 +259,11 @@ pre {
   flex: 1;
   min-width: 0;
 }
-.sf-stop-status {
-  max-height: 18vh;
+.sf-stop-issues {
+  max-width: min(420px, 85vw);
+  max-height: 50vh;
   overflow: auto;
-  padding-inline: 12px;
-}
-.sf-stop-status:empty {
-  display: none;
+  overflow-wrap: anywhere;
 }
 .sf-side > header,
 .sf-review > header,

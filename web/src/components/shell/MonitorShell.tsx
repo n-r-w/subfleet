@@ -62,21 +62,18 @@ function BranchHeader({
   const session = detail?.session;
   const parent = snapshot?.sessions.find((s) => s.id === session?.parent_session_id);
   return (
-    <>
-      <SessionHeader
-        homePath={detail?.home_path ?? homePath}
-        session={session}
-        parentAgent={parent?.agent}
-        parentDescription={parent?.description}
-        activeWorkflow={snapshot?.workflows.find(
-          (run) => run.session_id === session?.id && run.status === 'active',
-        )}
-        onSelectSession={onSelect}
-        onBack={onBack}
-        actions={chat && stop.button}
-      />
-      {chat && stop.status}
-    </>
+    <SessionHeader
+      homePath={detail?.home_path ?? homePath}
+      session={session}
+      parentAgent={parent?.agent}
+      parentDescription={parent?.description}
+      activeWorkflow={snapshot?.workflows.find(
+        (run) => run.session_id === session?.id && run.status === 'active',
+      )}
+      onSelectSession={onSelect}
+      onBack={onBack}
+      actions={chat && stop.button}
+    />
   );
 }
 

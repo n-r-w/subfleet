@@ -36,3 +36,27 @@ func TestLineRanges(t *testing.T) {
 		}
 	}
 }
+
+// TestMarkdownSchemes keeps original destinations while resolving single-slash paths locally.
+func TestMarkdownSchemes(t *testing.T) {
+	t.Parallel()
+	// Arrange links, an autolink and images alongside remote and standard file URIs.
+	const markdown = "[open](vscode:/tmp/a%20b.html) ![preview](sandbox:/tmp/a.png) " +
+		"<custom+v1:/tmp/a.go> <img src=\"other:/tmp/b.png\"> " +
+		"[web](https://example.org/a) ![remote](custom://host/a.png) [file](file:///tmp/c)"
+
+	// Act through the renderer's file mapping.
+	paths := make(map[string]string)
+	for raw, ref := range Resolve(MarkdownTargets(markdown), "/repo", "") {
+		paths[raw] = ref.Path
+	}
+
+	// Assert only local destinations receive a path, independent of the working directory.
+	require.Equal(t, map[string]string{
+		"vscode:/tmp/a%20b.html": "/tmp/a b.html",
+		"sandbox:/tmp/a.png":     "/tmp/a.png",
+		"custom+v1:/tmp/a.go":    "/tmp/a.go",
+		"other:/tmp/b.png":       "/tmp/b.png",
+		"file:///tmp/c":          "/tmp/c",
+	}, paths)
+}

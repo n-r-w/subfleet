@@ -155,11 +155,13 @@ describe('Managed workbench', () => {
       selector: 'strong',
     });
     await connect();
-    // Assert the persisted refusal remains visible without resubmitting.
+    // Act: inspect the persisted refusal from the session header.
     const restored = within(screen.getByLabelText('Session detail'));
-    expect(await restored.findByText(/interrupt refused/)).toHaveTextContent(
-      /Lead.*still be running/i,
-    );
+    const warning = await restored.findByRole('button', { name: 'Stop issues' });
+    fireEvent.click(warning);
+    // Assert inspection does not resubmit the stop.
+    const details = await screen.findByRole('tooltip');
+    expect(details).toHaveTextContent(/Lead.*still be running.*interrupt refused/i);
     expect(posts).toHaveLength(1);
 
     // Act: lose confirmation of the already mounted parent chat.
@@ -167,7 +169,9 @@ describe('Managed workbench', () => {
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     await screen.findByText('Parent temporarily unavailable');
     // Assert the retained warning remains visible but cannot authorize another stop.
-    expect(restored.getByText(/may still be running/)).toBeVisible();
+    await waitFor(() => expect(screen.getByText(/may still be running/)).toBeVisible());
+    fireEvent.click(warning);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
     const retry = restored.getByRole('button', { name: 'Retry stop' });
     expect(retry).toBeDisabled();
     fireEvent.click(retry);
@@ -179,7 +183,7 @@ describe('Managed workbench', () => {
     fireEvent.click(restoredInspector.getByRole('button', { name: /Sibling/ }));
     // Assert the sibling does not inherit the retained warning.
     await restored.findByText('Sibling', { selector: 'strong' });
-    expect(restored.queryByText(/may still be running/)).toBeNull();
+    expect(restored.queryByRole('button', { name: 'Stop issues' })).toBeNull();
 
     // Act: recover the parent snapshot and return to the original leaf to retry explicitly.
     parentUnavailable = false;
@@ -191,11 +195,8 @@ describe('Managed workbench', () => {
     fireEvent.click(
       within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Stop' }),
     );
-    // Assert the retry creates a fresh operation and the final feedback stays below the header.
-    const feedback = await restored.findByText(/ · Stopped$/);
-    expect(feedback.closest('.sf-stop-status')?.previousElementSibling).toHaveClass(
-      'sf-detail-head',
-    );
+    // Assert the retry creates a fresh operation and clears the stop notification.
+    await waitFor(() => expect(restored.queryByRole('button', { name: 'Stop issues' })).toBeNull());
     await waitFor(() => expect(restored.queryByRole('button', { name: /^Stop/ })).toBeNull());
     expect(posts).toHaveLength(2);
     expect(posts[1]?.operation_id).not.toEqual(posts[0]?.operation_id);
@@ -336,32 +337,40 @@ describe('Managed workbench', () => {
     expect(stopping).toHaveAttribute('title', 'Stopping…');
     // Act: complete the scope read and let the existing receipt settle.
     releaseScope();
-    await screen.findByText(/Review.*stopping/);
+    const warning = await screen.findByRole('button', { name: 'Stop issues' });
+    expect(screen.getByRole('button', { name: 'Stopping…' })).toBeDisabled();
     finished = true;
-    await screen.findByText(/Review.*completed/, {}, { timeout: 3000 });
+    // Assert only the unresolved member needs attention after settlement.
+    const retry = await screen.findByRole('button', { name: 'Retry stop' }, { timeout: 3000 });
+    expect(retry).toBeEnabled();
+    // Act: review the retry scope without submitting a new operation.
+    fireEvent.click(retry);
+    // Assert a branch retry still needs explicit confirmation.
+    expect(await screen.findByRole('button', { name: 'Stop chat' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Act: open the warning in the chat header.
+    fireEvent.click(warning);
+    const issues = await screen.findByRole('tooltip');
+    // Assert the warning identifies the failed member and the chat retains its own status.
+    expect(issues).toHaveTextContent(/Lead.*still be running.*cannot cancel/);
     expect(screen.queryByText(/\bstopped\s+by\b/i)).toBeNull();
     const header = screen.getByRole('main').querySelector('header') as HTMLElement;
     expect(within(header).getByRole('img', { name: 'Stopped' })).toBeVisible();
     expect(screen.queryByText('released')).toBeNull();
-    const retry = await screen.findByRole('button', { name: 'Retry stop' });
-    expect(retry).toBeEnabled();
-    fireEvent.click(retry);
-    expect(await screen.findByRole('button', { name: 'Stop chat' })).toBeEnabled();
+    // Assert the issue provides direct access to the affected subagent.
     expect(screen.getByRole('button', { name: 'Review subagent Lead' })).toBeEnabled();
-    expect(screen.getByText(/cannot cancel/)).toHaveTextContent('still be running');
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     // Another tab cleaned up the resource. The original failure is still historical fact.
     cleaned = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    await waitFor(() =>
-      expect(screen.getByText(/cannot cancel/)).not.toHaveTextContent('still be running'),
-    );
+    await waitFor(() => expect(issues).not.toHaveTextContent('still be running'));
+    expect(issues).toHaveTextContent('cannot cancel');
+    fireEvent.click(warning);
     expect(posts).toHaveLength(0);
     restarted = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
-    expect(screen.queryByText(/cannot cancel/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop issues' })).toBeNull();
   });
 
   // Verifies header Stop stays unavailable during content-free startup while still covering active descendants and turns.

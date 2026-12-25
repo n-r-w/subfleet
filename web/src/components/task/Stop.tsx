@@ -1,7 +1,7 @@
-import { LoadingOutlined } from '@ant-design/icons';
+import { LoadingOutlined, WarningOutlined } from '@ant-design/icons';
 import { type Query, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Modal, Popconfirm, type TooltipRef } from 'antd';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Modal, Popconfirm, Popover, type TooltipRef } from 'antd';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, fetchReceipt, fetchStopScope } from '../../api/client';
 import type { Chat, Receipt, StopScope } from '../../api/types';
 import { stopKey, type Workbench } from '../../state/useWorkbench';
@@ -13,6 +13,7 @@ import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 
 // Action labels shared by chat and branch stop controls.
 const stopLabel = 'Stop';
+const stopIssuesLabel = 'Stop issues';
 const stoppingLabel = 'Stopping…';
 const retryStopLabel = 'Retry stop';
 const leafStopTitle = 'Stop this subagent?';
@@ -184,88 +185,106 @@ export function useStop(
     ) : (
       control
     ));
-  const status = (
-    <>
-      {dialog && (
-        <Modal
-          open
-          title={session ? 'Stop subagent?' : 'Stop chat?'}
-          onCancel={close}
-          footer={null}
-        >
-          {updated && <div role="alert">{error?.message}</div>}
-          <p>
-            {dialog.name} · {dialog.descendants} active subagent
-            {dialog.descendants === 1 ? '' : 's'}.{' '}
-            {!session && !!chat?.controls?.queue.length && 'Queued messages will be paused.'}{' '}
-            Changes will not be undone.
-          </p>
-          <div className="sf-row">
-            <Button size="small" onClick={close}>
-              Cancel
-            </Button>
-            <Button size="small" danger disabled={blocked} onClick={() => submit(dialog)}>
-              {session ? 'Stop subagent' : 'Stop chat'}
-            </Button>
-          </div>
-        </Modal>
+  const problems = results
+    .map((r, i) => ({
+      id: ids[i],
+      r,
+      members:
+        r.data?.members?.filter((m) => m.retained || m.error || m.disposition === 'failed') ?? [],
+    }))
+    .filter(({ r, members }) => r.error || r.data?.error || members.length);
+  const hasIssues = !!(scope.error || (error && !dialog) || pending?.error || problems.length);
+  const issues = (
+    <div className="sf-stop-issues">
+      {scope.error && (
+        <div role="alert">
+          {scope.error.message}{' '}
+          <Button size="small" disabled={!work.live} onClick={() => void scope.refetch()}>
+            Try again
+          </Button>
+        </div>
       )}
-      <div className="sf-stop-status" aria-live="polite">
-        {scope.error && (
-          <div role="alert">
-            {scope.error.message}{' '}
-            <Button size="small" disabled={!work.live} onClick={() => void scope.refetch()}>
-              Try again
-            </Button>
-          </div>
-        )}
-        {error && !dialog && <div role="alert">{error.message}</div>}
-        {pending && (
-          <div>
-            Confirming stop…{' '}
-            {pending.error && (
-              <details>
-                <DisclosureSummary>Technical details</DisclosureSummary>
-                {pending.error}
-              </details>
-            )}{' '}
-            {pending.error && (
-              <Button
-                size="small"
-                disabled={!canMutate}
-                onClick={() => void work.run(pending.intent, pending)}
-              >
-                Retry original request
-              </Button>
-            )}
-          </div>
-        )}
-        {results.map((r, i) => (
-          <div key={ids[i]}>
-            {r.error && <div role="alert">{r.error.message}</div>}
-            {r.data?.error && <div role="alert">{r.data.error}</div>}
-            {r.data?.members?.map((m) => (
-              <div key={m.id} data-state={m.disposition}>
-                {m.name} · {outcomeLabel(m.disposition)}
-                {m.retained && ' · may still be running'} {m.error}
-                {m.id !== task &&
-                  m.id !== session &&
-                  (m.disposition === 'failed' || m.retained) && (
-                    <Button size="small" onClick={() => onSelect(m.id)}>
-                      Review subagent {m.name}
-                    </Button>
-                  )}
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-    </>
+      {error && !dialog && <div role="alert">{error.message}</div>}
+      {pending?.error && (
+        <div>
+          <details>
+            <DisclosureSummary>Technical details</DisclosureSummary>
+            {pending.error}
+          </details>
+          <Button
+            size="small"
+            disabled={!canMutate}
+            onClick={() => void work.run(pending.intent, pending)}
+          >
+            Retry original request
+          </Button>
+        </div>
+      )}
+      {problems.map(({ r, members, id }) => (
+        <Fragment key={id}>
+          {r.error && <div role="alert">{r.error.message}</div>}
+          {r.data?.error && <div role="alert">{r.data.error}</div>}
+          {members.map((m) => (
+            <div key={m.id} data-state={m.disposition}>
+              {m.name} · {outcomeLabel(m.disposition)}
+              {m.retained && ' · may still be running'}
+              {m.error && <div>{m.error}</div>}
+              {m.id !== task && m.id !== session && (
+                <Button size="small" onClick={() => onSelect(m.id)}>
+                  Review subagent {m.name}
+                </Button>
+              )}
+            </div>
+          ))}
+        </Fragment>
+      ))}
+    </div>
   );
   return {
-    button,
+    button:
+      button || hasIssues || dialog ? (
+        <>
+          {hasIssues && (
+            <Popover trigger="click" placement="bottomRight" destroyOnHidden content={issues}>
+              <Button
+                className="sf-icon-btn"
+                data-tone="danger"
+                type="text"
+                size="small"
+                aria-label={stopIssuesLabel}
+                title={stopIssuesLabel}
+                icon={<WarningOutlined />}
+              />
+            </Popover>
+          )}
+          {button}
+          {dialog && (
+            <Modal
+              open
+              title={session ? 'Stop subagent?' : 'Stop chat?'}
+              onCancel={close}
+              footer={null}
+            >
+              {updated && <div role="alert">{error?.message}</div>}
+              <p>
+                {dialog.name} · {dialog.descendants} active subagent
+                {dialog.descendants === 1 ? '' : 's'}.{' '}
+                {!session && !!chat?.controls?.queue.length && 'Queued messages will be paused.'}{' '}
+                Changes will not be undone.
+              </p>
+              <div className="sf-row">
+                <Button size="small" onClick={close}>
+                  Cancel
+                </Button>
+                <Button size="small" danger disabled={blocked} onClick={() => submit(dialog)}>
+                  {session ? 'Stop subagent' : 'Stop chat'}
+                </Button>
+              </div>
+            </Modal>
+          )}
+        </>
+      ) : null,
     descendants: preview?.descendants,
-    status,
     intent,
     disabled,
     request,
