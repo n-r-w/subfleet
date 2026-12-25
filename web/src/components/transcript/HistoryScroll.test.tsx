@@ -54,13 +54,26 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
     fireEvent.scroll(el);
     // Assert layout clamp does not cancel follow.
     expect(setFollowing).not.toHaveBeenCalledWith(false);
-    // Act scroll away and resize again.
+    // Act: the footer disappears and its replacement grows before the clamp's scroll event.
+    height = 820;
+    el.scrollTop = height - viewportHeight;
+    height = 980;
+    callbacks.get(el)?.();
+    fireEvent.scroll(el);
+    // Assert: the queued follow still brings the replacement into view.
+    await waitFor(() => expect(el.scrollTop).toBe(420));
+    expect(setFollowing).not.toHaveBeenCalledWith(false);
+    // Act: scroll away while another pin is pending, then resize again.
+    viewportHeight = 540;
+    callbacks.get(el)?.();
+    fireEvent.wheel(el, { deltaY: -320 });
     el.scrollTop = 100;
     fireEvent.scroll(el);
     viewportHeight = 600;
     height = 1100;
     callbacks.get(el)?.();
-    // Assert the passage is preserved.
+    // Assert the passage is preserved past the scheduled frame.
+    await new Promise(requestAnimationFrame);
     expect(setFollowing).toHaveBeenLastCalledWith(false);
     expect(el.scrollTop).toBe(100);
     // Act return to the bottom.

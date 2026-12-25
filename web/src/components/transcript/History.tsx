@@ -636,6 +636,7 @@ export function History({
   const pauseFollow = useCallback(() => {
     tailJump.cancel();
     cancelAnimationFrame(frame.current);
+    frame.current = 0;
     followingRef.current = false;
     setFollowing(false);
   }, [setFollowing, tailJump]);
@@ -690,6 +691,7 @@ export function History({
     if (!followingRef.current) return;
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
       const el = viewport.current;
       if (!el || !followingRef.current) return;
       const max = Math.max(0, el.scrollHeight - el.clientHeight);
@@ -755,6 +757,9 @@ export function History({
         return;
       }
       if (jumpAction === 'ignore') return;
+      // A clamp and subsequent growth can share one scroll event before the pending pin.
+      // During that frame useStreamScroll handles actual upward input and cancels the pin.
+      if (frame.current && followingRef.current && !snapshot.has_after) return;
       const transition = nextStreamFollow({
         following: followingRef.current,
         hasAfter: !!snapshot.has_after,
@@ -796,6 +801,7 @@ export function History({
     el.addEventListener('scroll', remember);
     return () => {
       cancelAnimationFrame(frame.current);
+      frame.current = 0;
       resize.disconnect();
       el.removeEventListener('scroll', remember);
     };

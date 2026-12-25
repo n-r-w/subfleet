@@ -1157,6 +1157,10 @@ details[open] > summary > .sf-chevron,
 .sf-changes summary {
   font-weight: 600;
 }
+.sf-changes .sf-changes-directory {
+  color: var(--sf-text-muted);
+  font-weight: 400;
+}
 .sf-changes h4 {
   margin: 12px 0 3px;
 }

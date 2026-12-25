@@ -4,8 +4,8 @@
 
 ## Implemented solution
 
-Preserved auto-follow across footer pending/progress transitions when the operator is already at the bottom of the chat, while keeping the reading position unchanged on direct `Send` when scrolled up (`web/src/components/History.tsx`).
+[History](../../../../web/src/components/transcript/History.tsx) schedules a scroll to the latest activity when the live tail changes or the viewport resizes while following. A shrinking list can move the viewport up, then grow again before the browser delivers the scroll event. While that frame is pending, the offset alone cannot distinguish this sequence from an operator scrolling up. [Stream input handling](../../../../web/src/components/stream/useStreamScroll.ts) still cancels the scheduled scroll on upward input. Sending from history does not force a return to the bottom.
 
 ## Verification
 
-Covered by `web/src/components/Workbench.test.tsx`.
+[HistoryScroll tests](../../../../web/src/components/transcript/HistoryScroll.test.tsx) simulate shrink and regrowth before one scroll event, and verify that an upward wheel gesture still interrupts a pending scroll. The exact sequence during a live Send has not been captured.

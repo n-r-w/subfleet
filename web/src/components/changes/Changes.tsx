@@ -257,7 +257,7 @@ export function ChangeList({
           {!data.files.length && !data.restricted && <div>No local changes.</div>}
           {[...dirs].map(([dir, files]) => (
             <details open key={dir}>
-              <DisclosureSummary>
+              <DisclosureSummary className="sf-changes-directory">
                 {dir}
                 {files.length > 1 && <span className="sf-count">{files.length}</span>}
               </DisclosureSummary>

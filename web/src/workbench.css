@@ -199,7 +199,7 @@
   stroke: var(--sf-hl-keyword);
 }
 .sf-ic-badge-stop {
-  color: var(--sf-text-muted);
+  color: var(--sf-hl-warning);
 }
 .sf-ic-pulse-dot {
   fill: var(--sf-hl-value);
