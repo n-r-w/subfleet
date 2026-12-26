@@ -9,7 +9,9 @@ import { IconButton } from '../ui/ViewHeader';
 import { StagePickerPopover } from '../workstages/StagePickerPopover';
 import { SET_STAGE_LABEL } from '../workstages/workStageMeta';
 import { checkoutLaunchLabel, checkoutLaunchPreset } from './checkoutLaunchPreset';
+import { DeleteTaskWorktreeModal } from './DeleteTaskWorktreeModal';
 import {
+  canOfferWorktreeRemoval,
   itemHasActiveWork,
   type LifecycleProject,
   managedWorktreesBlock,
@@ -17,6 +19,7 @@ import {
   requiresEmptyProject,
   requiresStop,
   type TaskLifecycle,
+  taskRemovableWorktree,
 } from './useTaskLifecycle';
 
 // Shared destructive action label for all lifecycle surfaces.
@@ -162,7 +165,8 @@ export function TaskLifecycleMenu({
                 else if (key === 'lifecycle') {
                   if (task.archived) void lifecycle.restore(task);
                   else void lifecycle.item('archiveTask', task);
-                } else if (itemHasActiveWork(task)) void lifecycle.item('deleteTask', task);
+                } else if (itemHasActiveWork(task) || canOfferWorktreeRemoval(task))
+                  void lifecycle.item('deleteTask', task);
                 else setDeleting(true);
               },
             }}
@@ -277,11 +281,23 @@ export function ProjectLifecycleMenu({
 }
 
 // Shell-owned modal: removing or collapsing its originating row doesn't lose confirmation state.
-export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
+export function LifecycleModal({
+  lifecycle,
+  homePath,
+}: {
+  lifecycle: TaskLifecycle;
+  /** Home directory for abbreviating worktree paths in delete confirmations. */
+  homePath?: string;
+}) {
   const { confirmation: action, busy, cancel, confirm } = lifecycle;
   if (!action) return null;
   const archived = action.kind === 'archiveTask' || action.kind === 'archiveProject';
-  const counts = action.kind === 'empty' ? undefined : action.counts;
+  const counts =
+    action.kind === 'empty' ||
+    action.kind === 'worktreeRemovalFailed' ||
+    action.kind === 'worktreeBranchWarning'
+      ? undefined
+      : action.counts;
   const stopping = requiresStop(action);
   const activeSubagents =
     counts?.active_subagents ?? ('task' in action ? action.task.active_count : 0);
@@ -294,6 +310,24 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
   const external =
     counts?.external_active_sessions ??
     (stopping && 'task' in action && action.task.kind === 'external' ? 1 : 0);
+  const removableWorktree =
+    action.kind === 'deleteTask' ? taskRemovableWorktree(action.task) : undefined;
+  if (
+    action.kind === 'worktreeRemovalFailed' ||
+    action.kind === 'worktreeBranchWarning' ||
+    removableWorktree
+  ) {
+    return (
+      <DeleteTaskWorktreeModal
+        lifecycle={lifecycle}
+        worktree={removableWorktree}
+        stopping={stopping}
+        stopMessage={formatStopFirstMessage(stopCounts)}
+        externalCount={external}
+        homePath={homePath}
+      />
+    );
+  }
   const name =
     'task' in action ? action.task.title : 'summary' in action ? action.summary.project.name : '';
   let button = stopping ? (archived ? 'Stop & Archive' : 'Stop & Delete') : deletePermanently;
@@ -337,7 +371,7 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
       keyboard={!busy}
       mask={{ closable: !busy }}
       onCancel={cancel}
-      onOk={confirm}
+      onOk={() => confirm()}
     >
       {scope && <p>{scope}</p>}
       {blocked > 0 && <p>{managedWorktreesBlock(blocked)}</p>}

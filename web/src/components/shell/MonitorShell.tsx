@@ -201,6 +201,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     dismiss,
     reconcileDeleted,
     reconcileProjectDeleted,
+    onWorkspaceChanged: refreshWorkspace,
   });
   const removedPositions = useRef(new Set<string>());
 
@@ -446,7 +447,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
 
   const shell = (
     <div className="sf-app-shell">
-      <LifecycleModal lifecycle={lifecycle} />
+      <LifecycleModal lifecycle={lifecycle} homePath={homePath} />
       <ProjectDialogs
         dialog={projectDialog}
         projectName={

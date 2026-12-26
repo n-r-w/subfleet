@@ -1708,3 +1708,91 @@ body .ant-message .ant-message-notice-title {
 .ant-dropdown-menu .sf-project-menu-detail > small {
   color: var(--sf-text-muted);
 }
+.sf-wt-delete-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-block: 8px;
+  border: 1px solid var(--sf-border);
+  border-radius: 8px;
+  background: var(--sf-bg);
+}
+.sf-wt-delete-section[data-checked="true"] {
+  border-color: color-mix(in srgb, var(--sf-hl-keyword) 38%, var(--sf-border));
+}
+.sf-wt-check-row {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 7px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.sf-wt-check-row input[type="checkbox"] {
+  margin-top: 3px;
+  flex: none;
+}
+.sf-wt-check-primary {
+  font-weight: 500;
+}
+.sf-wt-delete-indent {
+  padding-inline-start: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.sf-wt-delete-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sf-wt-branch-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--sf-font-mono);
+  font-size: 12px;
+}
+.sf-wt-branch-icon {
+  color: var(--sf-text-muted);
+  flex: none;
+}
+.sf-wt-delete-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--sf-border) 65%, transparent);
+}
+.sf-wt-delete-details p {
+  margin: 0;
+}
+.sf-wt-delete-hint {
+  color: var(--sf-text-muted);
+  font-size: 12px;
+}
+.sf-wt-delete-error {
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--sf-hl-keyword) 38%, var(--sf-border));
+  background: color-mix(in srgb, var(--sf-hl-keyword) 10%, transparent);
+  color: var(--sf-hl-keyword);
+  font-size: 12px;
+}
+.sf-branch-code {
+  display: inline-block;
+  font-family: var(--sf-font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  padding: 1px 6px;
+  margin-inline-start: 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sf-text) 7%, var(--sf-code-bg));
+  border: 1px solid var(--sf-border);
+  color: var(--sf-text);
+  overflow-wrap: anywhere;
+}

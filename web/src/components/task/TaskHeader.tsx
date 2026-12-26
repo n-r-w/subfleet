@@ -12,7 +12,11 @@ import {
 } from '../../utils/format';
 import { checkoutLaunchLabel, checkoutLaunchPreset } from '../chats/checkoutLaunchPreset';
 import { ConfirmItemDelete, deletePermanently } from '../chats/TaskLifecycleMenu';
-import { itemHasActiveWork, type TaskLifecycle } from '../chats/useTaskLifecycle';
+import {
+  canOfferWorktreeRemoval,
+  itemHasActiveWork,
+  type TaskLifecycle,
+} from '../chats/useTaskLifecycle';
 import { RenameChat } from '../composer/ManagedControls';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
@@ -78,13 +82,13 @@ function HeaderLifecycle({
   /** Optional workflow picker trigger rendered alongside lifecycle actions for managed chats. */
   workflowButton?: ReactNode;
 }) {
-  const active = itemHasActiveWork(task);
+  const needsModal = itemHasActiveWork(task) || canOfferWorktreeRemoval(task);
   const deleting = (
     <IconButton
       tone="quiet-danger"
       icon={<DeleteOutlined />}
       label={deletePermanently}
-      onClick={active ? () => void lifecycle.item('deleteTask', task) : undefined}
+      onClick={needsModal ? () => void lifecycle.item('deleteTask', task) : undefined}
     />
   );
   return (
@@ -120,7 +124,7 @@ function HeaderLifecycle({
           onClick={() => void lifecycle.item('archiveTask', task)}
         />
       )}
-      {active ? (
+      {needsModal ? (
         deleting
       ) : (
         <ConfirmItemDelete task={task} lifecycle={lifecycle} placement="bottomRight">

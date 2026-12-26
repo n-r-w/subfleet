@@ -10,6 +10,7 @@ import {
   deleteTask,
   emptyArchive,
   fetchProjectSummary,
+  removeManagedWorktree,
   restoreProject,
   restoreTask,
   WorkspaceApiError,
@@ -19,6 +20,7 @@ import type {
   ProjectDeleteScope,
   ProjectSummary,
   TaskCard,
+  WorktreeRemoveOptions,
 } from '../../api/types';
 import { taskPath } from '../../state/useReview';
 import type { useChatList } from './useChatList';
@@ -36,11 +38,35 @@ export function managedWorktreesBlock(count: number) {
   return `Remove ${count} managed ${count === 1 ? 'worktree' : 'worktrees'} in Project settings → Worktrees first.`;
 }
 
+/** Registered managed worktree eligible for removal alongside its last chat. */
+export interface RemovableWorktree {
+  /** Immutable registered worktree identifier. */
+  id: string;
+  /** Canonical directory path on disk. */
+  path: string;
+  /** Live branch label, when attached. */
+  branch?: string;
+}
+
+/** Returns the managed worktree when deleting this chat leaves zero chats in it. */
+export function taskRemovableWorktree(task: TaskCard): RemovableWorktree | undefined {
+  const tree = task.worktree;
+  if (!tree?.is_linked || tree.ownership !== 'managed' || !tree.id || tree.removed)
+    return undefined;
+  if (tree.chat_count !== 1) return undefined;
+  return { id: tree.id, path: tree.path, branch: tree.branch };
+}
+
+/** Whether permanent deletion of this chat should offer managed worktree removal. */
+export function canOfferWorktreeRemoval(task: TaskCard): boolean {
+  return !!taskRemovableWorktree(task);
+}
+
 // Work counts shared by the authoritative preview and the conflict response.
 type WorkCounts = Omit<ActiveWorkConflict, 'error'>;
 
 // What a confirmation authorizes and what its preview can say about the scope.
-type LifecycleConfirmation =
+export type LifecycleConfirmation =
   | { kind: 'archiveTask' | 'deleteTask'; task: TaskCard; counts?: WorkCounts }
   | {
       kind: 'archiveProject' | 'deleteProject';
@@ -48,7 +74,22 @@ type LifecycleConfirmation =
       scope: ProjectDeleteScope;
       counts: WorkCounts;
     }
-  | { kind: 'empty'; count: number };
+  | { kind: 'empty'; count: number }
+  | {
+      kind: 'worktreeRemovalFailed';
+      task: TaskCard;
+      worktree: RemovableWorktree;
+      error: unknown;
+      options: WorktreeRemoveOptions;
+      attempt: number;
+    }
+  | {
+      kind: 'worktreeBranchWarning';
+      task: TaskCard;
+      worktree: RemovableWorktree;
+      branchDeleted: boolean;
+      error: string;
+    };
 
 /** An empty-project confirmation cannot authorize permanent deletion of chat history. */
 export function requiresEmptyProject(action: LifecycleConfirmation) {
@@ -104,7 +145,12 @@ function hasWork(counts: WorkCounts) {
 
 // A live conflict supersedes the earlier item or project preview.
 export function requiresStop(action: LifecycleConfirmation) {
-  if (action.kind === 'empty') return false;
+  if (
+    action.kind === 'empty' ||
+    action.kind === 'worktreeRemovalFailed' ||
+    action.kind === 'worktreeBranchWarning'
+  )
+    return false;
   if (action.counts) return hasWork(action.counts);
   return 'task' in action && itemHasActiveWork(action.task);
 }
@@ -118,6 +164,7 @@ export function useTaskLifecycle({
   dismiss,
   reconcileDeleted,
   reconcileProjectDeleted,
+  onWorkspaceChanged,
 }: {
   chatList: ReturnType<typeof useChatList>;
   selected?: string;
@@ -127,6 +174,8 @@ export function useTaskLifecycle({
   reconcileDeleted: (ids: string[], previous?: SidebarView) => void;
   /** Refreshes project/navigation state even when there were no chats. */
   reconcileProjectDeleted: (key: string, ids: string[], previous: SidebarView) => void;
+  /** Refreshes workspace and project worktree state after disk changes. */
+  onWorkspaceChanged?: () => void;
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -140,6 +189,7 @@ export function useTaskLifecycle({
     chatList,
     reconcileDeleted,
     reconcileProjectDeleted,
+    onWorkspaceChanged,
     dismiss,
     locationKey: location.key,
   });
@@ -186,6 +236,7 @@ export function useTaskLifecycle({
       chatList,
       reconcileDeleted,
       reconcileProjectDeleted,
+      onWorkspaceChanged,
       dismiss,
       locationKey: location.key,
     };
@@ -325,8 +376,53 @@ export function useTaskLifecycle({
     refresh();
   }
 
-  async function run(action: LifecycleConfirmation, stopActive: boolean) {
+  function notifyWorktreeChange(projectKey: string) {
+    void client.invalidateQueries({ queryKey: ['worktrees'] });
+    void client.invalidateQueries({ queryKey: ['worktreeCounts'] });
+    void client.invalidateQueries(projectSummaryQuery(projectKey));
+    latest.current.onWorkspaceChanged?.();
+  }
+
+  async function removeWorktreeAfterDelete(
+    task: TaskCard,
+    worktree: RemovableWorktree,
+    options: WorktreeRemoveOptions,
+    attempt: number,
+  ) {
+    try {
+      const removed = await removeManagedWorktree(task.project.key, worktree.id, options);
+      notifyWorktreeChange(task.project.key);
+      if (removed.branch_delete_error) {
+        setConfirmation({
+          kind: 'worktreeBranchWarning',
+          task,
+          worktree,
+          branchDeleted: removed.branch_deleted,
+          error: removed.branch_delete_error,
+        });
+        return;
+      }
+      setConfirmation(undefined);
+    } catch (error) {
+      notifyWorktreeChange(task.project.key);
+      setConfirmation({
+        kind: 'worktreeRemovalFailed',
+        task,
+        worktree,
+        error,
+        options,
+        attempt,
+      });
+    }
+  }
+
+  async function run(
+    action: LifecycleConfirmation,
+    stopActive: boolean,
+    worktreeOptions?: WorktreeRemoveOptions,
+  ) {
     if (busyRef.current) return;
+    if (action.kind === 'worktreeRemovalFailed' || action.kind === 'worktreeBranchWarning') return;
     const previous = view.current;
     busyRef.current = true;
     setBusy(true);
@@ -365,6 +461,13 @@ export function useTaskLifecycle({
               previous,
             );
           else latest.current.reconcileDeleted(result.deleted_ids, previous);
+          if (action.kind === 'deleteTask' && worktreeOptions) {
+            const worktree = taskRemovableWorktree(action.task);
+            if (worktree) {
+              await removeWorktreeAfterDelete(action.task, worktree, worktreeOptions, 1);
+              return;
+            }
+          }
           break;
         }
       }
@@ -431,9 +534,27 @@ export function useTaskLifecycle({
     }
   }
 
+  async function retryWorktreeRemoval(options: WorktreeRemoveOptions) {
+    if (busyRef.current || confirmation?.kind !== 'worktreeRemovalFailed') return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await removeWorktreeAfterDelete(
+        confirmation.task,
+        confirmation.worktree,
+        options,
+        confirmation.attempt + 1,
+      );
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
   async function item(kind: 'archiveTask' | 'deleteTask', task: TaskCard) {
     const action = { kind, task } as const;
-    if (requiresStop(action)) setConfirmation(action);
+    if (requiresStop(action) || (kind === 'deleteTask' && canOfferWorktreeRemoval(task)))
+      setConfirmation(action);
     else await run(action, false);
   }
 
@@ -481,8 +602,9 @@ export function useTaskLifecycle({
     cancel: () => {
       if (!busyRef.current) setConfirmation(undefined);
     },
-    confirm: () => {
-      if (confirmation) void run(confirmation, requiresStop(confirmation));
+    confirm: (worktreeOptions?: WorktreeRemoveOptions) => {
+      if (confirmation) void run(confirmation, requiresStop(confirmation), worktreeOptions);
     },
+    retryWorktreeRemoval,
   };
 }

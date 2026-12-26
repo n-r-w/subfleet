@@ -5,31 +5,14 @@ import { forgetExternalWorktree, removeManagedWorktree, WorkspaceApiError } from
 import type { Worktree, WorktreeRemoveOptions } from '../../api/types';
 import { abbreviateHomePath } from '../../utils/format';
 import { ProjectDialog } from './ProjectDialog';
-import { checkoutBranchLabel, hasDirtyChanges, uncommittedChanges } from './worktreeLabels';
-
-/** A branch-deletion opt-in binds to the branch and exact reviewed tip. */
-interface BranchConsent {
-  /** Local branch offered for deletion. */
-  branch: string;
-  /** Reviewed tip checked again by the daemon. */
-  oid: string;
-}
-
-/** Removal diagnostics shown when a preview is pending or unavailable. */
-const checkingGit = 'Checking Git status…';
-const unverifiedRisks =
-  'Could not verify local risks, including ignored files and unpushed or unreferenced commits. Check the directory before removing it.';
-const retryLabel = 'Retry';
-
-/** Worktree removal succeeded; the branch outcome and Git diagnostic are separate. */
-const branchCleanupWarning =
-  'The worktree was removed and the local branch was deleted, but its tracking configuration could not be cleaned up.';
-const branchDeleteWarning =
-  'The worktree was removed, but the local branch was kept because deletion failed.';
-const unpushedWarning = (count: number) =>
-  count === 1
-    ? '1 unpushed commit. Push the branch if you need it remotely.'
-    : `${count} unpushed commits. Push the branch if you need them remotely.`;
+import {
+  type BranchConsent,
+  branchCleanupWarning,
+  branchDeleteWarning,
+  retryStatusLabel,
+  WorktreeRemovalChecks,
+  worktreeRemovalPlan,
+} from './WorktreeRemovalChecks';
 
 /** Confirms disk removal or a registry-only external forget without moving settings. */
 export function RemoveWorktreeDialog({
@@ -64,7 +47,6 @@ export function RemoveWorktreeDialog({
   const inspecting = !external && !tree.missing_on_disk;
   const waitingForStatus = inspecting && checkingStatus;
   const status = inspecting && !checkingStatus ? tree.status : undefined;
-  const branch = checkoutBranchLabel(tree.branch);
   const action = external ? 'Forget worktree' : 'Remove worktree';
   const forget = useMutation({
     mutationFn: () => forgetExternalWorktree(projectKey, tree.id),
@@ -95,18 +77,13 @@ export function RemoveWorktreeDialog({
   const activeConflict = conflict?.code === 'worktree_active_work';
   const active = !external && (tree.running_count > 0 || activeConflict);
   const runningChats = `${tree.running_count} running ${tree.running_count === 1 ? 'chat' : 'chats'}`;
-  const dirtyStatus = dirtyConflict
-    ? {
-        modified_count: dirtyConflict.modified_count ?? 0,
-        untracked_count: dirtyConflict.untracked_count ?? 0,
-        dirty_submodules: dirtyConflict.dirty_submodules ?? false,
-      }
-    : status;
-  const dirty = uncommittedChanges(dirtyStatus);
-  const needsDiscard = !external && (hasDirtyChanges(dirtyStatus) || !!dirtyConflict);
-  const oid =
-    status?.can_delete_branch && status.head_oid && tree.branch ? status.head_oid : undefined;
-  const deleteBranch = !!oid && branchConsent?.branch === branch && branchConsent.oid === oid;
+  const plan = worktreeRemovalPlan({
+    rawBranch: tree.branch,
+    status,
+    dirtyConflict,
+    branchConsent,
+  });
+  const needsDiscard = !external && plan.needsDiscard;
   const busy = remove.isPending || forget.isPending;
   const result = remove.data;
   const branchWarning = result?.removed ? result.branch_delete_error : undefined;
@@ -116,8 +93,8 @@ export function RemoveWorktreeDialog({
     else
       remove.mutate({
         force_discard_uncommitted: needsDiscard && discard ? true : undefined,
-        delete_branch_name: deleteBranch ? branch : undefined,
-        expected_branch_oid: deleteBranch ? oid : undefined,
+        delete_branch_name: plan.deleteBranch ? plan.branch : undefined,
+        expected_branch_oid: plan.deleteBranch ? plan.deleteBranchOid : undefined,
       });
   }
 
@@ -147,8 +124,8 @@ export function RemoveWorktreeDialog({
       }
     >
       <div className="sf-project-removal-details">
-        <strong className="sf-project-ellipsis" title={branch}>
-          {branch}
+        <strong className="sf-project-ellipsis" title={plan.branch}>
+          {plan.branch}
         </strong>
         <small className="sf-checkout-path-wrap" title={tree.path}>
           {abbreviateHomePath(tree.path, homePath)}
@@ -171,63 +148,24 @@ export function RemoveWorktreeDialog({
             </p>
             {activeConflict && tree.running_count === 0 && (
               <Button size="small" onClick={() => remove.reset()}>
-                {retryLabel}
+                {retryStatusLabel}
               </Button>
             )}
           </>
         ) : (
           <>
             <p>Remove this directory from disk. Existing chats remain readable.</p>
-            {waitingForStatus && <p role="status">{checkingGit}</p>}
-            {inspecting && !checkingStatus && !status && (
-              <div className="sf-project-removal-warning">
-                <p>{unverifiedRisks}</p>
-                <Button size="small" onClick={onRetryStatus} disabled={busy}>
-                  {retryLabel}
-                </Button>
-              </div>
-            )}
-            {status?.locked && <p>This checkout is locked. Unlock it in Git before removing it.</p>}
-            {(needsDiscard ||
-              status?.detached_unreferenced_commits ||
-              !!status?.unpushed_count) && (
-              <div className="sf-project-removal-warning">
-                {needsDiscard && (
-                  <p>Uncommitted changes will be lost{dirty ? `: ${dirty}` : ''}.</p>
-                )}
-                {!!status?.unpushed_count && <p>{unpushedWarning(status.unpushed_count)}</p>}
-                {status?.detached_unreferenced_commits && (
-                  <p>Unreferenced commits may be lost. Save them on a branch first if needed.</p>
-                )}
-              </div>
-            )}
-            {(dirtyConflict?.ignored_present ?? status?.ignored_present) && (
-              <small>Ignored files will also be removed with the directory.</small>
-            )}
-            {needsDiscard && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={discard}
-                  disabled={busy}
-                  onChange={(event) => setDiscard(event.target.checked)}
-                />{' '}
-                Discard uncommitted files
-              </label>
-            )}
-            {oid && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={deleteBranch}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setBranchConsent(event.target.checked ? { branch, oid } : undefined)
-                  }
-                />{' '}
-                Delete local branch {branch}
-              </label>
-            )}
+            <WorktreeRemovalChecks
+              inspecting={inspecting}
+              checkingStatus={checkingStatus}
+              status={status}
+              plan={plan}
+              busy={busy}
+              discard={discard}
+              onDiscardChange={setDiscard}
+              onBranchConsentChange={setBranchConsent}
+              onRetryStatus={onRetryStatus}
+            />
           </>
         )}
         {error && (
