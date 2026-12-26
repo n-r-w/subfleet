@@ -14,9 +14,15 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
 </p>
 
 <details>
-<summary><strong>More Web Workbench views: Git worktrees, subagent activity, and diffs</strong></summary>
+<summary><strong>More Web Workbench views: Workspace board, Git worktrees, files, diffs, and subagents</strong></summary>
 
 <br />
+
+**Track parallel work across projects and custom work stages** on the **Workspace board**, while keeping waiting and on-hold chats neatly folded in the sidebar:
+
+<p align="center">
+  <img src="docs/assets/workbench-board.png" alt="Subfleet Workspace board organizing chats across checkout-service, edge-gateway, and docs-portal by Research, Active, Waiting, and On hold stages" />
+</p>
 
 **Launch parallel tasks in isolated Git worktrees** straight from **New chat**, with automatic base-branch refresh and optional project setup scripts:
 
@@ -30,16 +36,22 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
   <img src="docs/assets/workbench-worktrees.png" alt="Project settings listing the main checkout, managed worktrees, and an imported external worktree, with a Setup script tab" />
 </p>
 
+**Browse project and host files and inspect code in the right-side drawer** with multi-line selection and one-click relative or absolute path copying:
+
+<p align="center">
+  <img src="docs/assets/workbench-files.png" alt="Subfleet Web Workbench right-side file viewer drawer displaying retry.go with lines 26-32 selected and relative/absolute path copy controls" />
+</p>
+
+**Review Git changes across worktrees** directly inside Web Workbench with staged, unstaged, and untracked file lists and syntax-highlighted diffs in the same drawer:
+
+<p align="center">
+  <img src="docs/assets/workbench-changes.png" alt="Subfleet Web Workbench unified diff drawer displaying syntax-highlighted Git changes for internal/webhook/retry.go" />
+</p>
+
 **Drill into any delegated subagent** to inspect its backend, model, active workflow transitions, structured tool calls, and nested delegations live:
 
 <p align="center">
   <img src="docs/assets/workbench-subagent.png" alt="Subfleet Web Workbench subagent detail view showing Codex reviewer session, workflow transitions, structured test execution output, and nested delegation" />
-</p>
-
-**Review Git changes across worktrees** directly inside Web Workbench with staged, unstaged, and untracked file lists and syntax-highlighted diffs:
-
-<p align="center">
-  <img src="docs/assets/workbench-changes.png" alt="Subfleet Web Workbench Git Changes and syntax-highlighted diff view for modified repository files" />
 </p>
 
 </details>
@@ -58,7 +70,7 @@ Subfleet solves this by separating **how you interact** from **the agents and wo
 1. **Mix agents and modes freely:** launch managed orchestrator chats straight from **Web Workbench** (locally or over a trusted LAN), or work from **Claude Code, Codex CLI, Antigravity, Pi, or VS Code** while Subfleet observes them in the same workspace.
 2. **Compose a heterogeneous fleet:** assign each role its own backend (`pi`, `codex`, `acp` for Antigravity or any ACP-compatible CLI), model, thinking level, instructions, sandbox, and delegation grants, including multi-level nested delegation.
 3. **Enforce real engineering workflows:** define reusable YAML state machines that feed an agent one stage at a time, validate transitions and rework loops, attach automatically to subagent roles, and survive context compaction and daemon restarts.
-4. **Stay in full control from one cockpit:** watch live transcripts, queue or steer follow-ups while agents work, stop an entire run or a single delegated branch, run parallel chats in isolated Git worktrees, inspect referenced files and diffs across checkouts, and reload configuration without restarting.
+4. **Stay in full control from one cockpit:** watch live transcripts, track chats across projects and custom work stages on the **Workspace board**, monitor context usage and run compaction, queue or steer follow-ups while agents work, stop an entire run or a single delegated branch, run parallel chats in isolated Git worktrees, browse files and review diffs in a unified side drawer, and reload configuration without restarting.
 
 ## How it works
 
@@ -88,11 +100,11 @@ See [docs/examples/workflows/review.yaml](docs/examples/workflows/review.yaml) f
 
 Open `http://127.0.0.1:7337/` whenever `subfleet serve` is running. Web Workbench brings managed chats and external CLI orchestrators together in one browser workspace:
 
-- **Projects and isolated Git worktrees:** organize chats by project, launch parallel work in fresh or shared Git worktrees with optional per-project setup scripts, import existing external worktrees, and clean up finished worktrees safely without losing chat history.
-- **Managed chats:** launch named orchestrator profiles (`orchestrator.managed`) on Pi, Codex, Antigravity, or any ACP CLI with an optional workflow, switch models and thinking levels, attach images where supported, and use `@` file mentions or `/` commands.
+- **Projects, work stages, and isolated Git worktrees:** organize chats by project and customizable work stages (`Research`, `Active`, `Waiting`, `On hold`) in the sidebar and **Workspace board**, launch parallel work in fresh or shared Git worktrees with optional per-project setup scripts, import existing external worktrees, and clean up finished worktrees safely without losing chat history.
+- **Managed chats and context compaction:** launch named orchestrator profiles (`orchestrator.managed`) on Pi, Codex, Antigravity, or any ACP CLI with an optional workflow, switch models and thinking levels, monitor context window usage and trigger compaction (`/compact`), attach images where supported, and use `@` file mentions or `/` commands.
 - **Queue and Steer:** queue follow-up turns while a chat is busy (with inline editing, pausing, and withdrawal) or steer an in-flight reply when supported.
 - **External sessions side by side:** follow workflows and delegated subagents launched from Claude Code, Codex CLI, Antigravity, Pi, or VS Code in the same project tree without taking control of the external client.
-- **Nested Activity and Changes:** inspect hierarchical subagent trees, expand structured tool arguments and outputs, open referenced files in the built-in File Viewer, and review Git diffs by checkout/worktree.
+- **Activity, Changes, and Files:** inspect hierarchical subagent trees and structured tool outputs, browse project or host files, select line ranges and copy relative or absolute paths, and view referenced files, Markdown/HTML previews, and Git diffs across checkouts in one unified right-side drawer.
 - **Archive, live reload, and optional LAN access:** archive or restore chats and whole projects, reload `config.yaml` with one click, and optionally expose Workbench to trusted devices on your LAN (see [Trusted LAN access](docs/operation.md#trusted-lan-access)).
 
 ## Quick start

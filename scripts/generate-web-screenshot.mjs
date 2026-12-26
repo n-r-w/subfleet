@@ -5,7 +5,7 @@
  * synthetic Operator API fixtures and headless Chrome/Chromium.
  *
  * Usage:
- *   node scripts/generate-web-screenshot.mjs [--view all|main|subagent|changes] [--theme dark|light]
+ *   node scripts/generate-web-screenshot.mjs [--view all|main|board|files|changes|subagent|new-worktree|worktrees] [--theme dark|light]
  *   node scripts/generate-web-screenshot.mjs [--out-dir docs/assets] [--width 1520] [--height 880] [--scale 1]
  *
  * Environment variables:
@@ -36,7 +36,18 @@ const MIME_TYPES = {
   '.woff': 'font/woff',
 };
 
-const VALID_VIEWS = new Set(['all', 'main', 'subagent', 'changes']);
+const VALID_VIEWS = new Set([
+  'all',
+  'main',
+  'board',
+  'files',
+  'files-panel',
+  'changes',
+  'changes-panel',
+  'subagent',
+  'new-worktree',
+  'worktrees',
+]);
 
 function parseArgs(argv) {
   const opts = {
@@ -64,7 +75,9 @@ function parseArgs(argv) {
     }
   }
   if (!VALID_VIEWS.has(opts.view)) {
-    throw new Error(`Invalid --view "${opts.view}". Expected one of: all, main, subagent, changes.`);
+    throw new Error(
+      `Invalid --view "${opts.view}". Expected one of: ${[...VALID_VIEWS].join(', ')}.`,
+    );
   }
   return opts;
 }
@@ -104,24 +117,71 @@ function secondsAgoIso(secondsAgo) {
 function buildFixtures() {
   const homePath = '/home/dev';
   const checkoutRoot = '/home/dev/workspace/checkout-service';
+  const webhookWorktreeRoot = '/home/dev/workspace/wt/webhook-retries';
   const gatewayRoot = '/home/dev/workspace/edge-gateway';
   const docsRoot = '/home/dev/workspace/docs-portal';
+  const paymentsRoot = '/home/dev/workspace/payments-api';
 
   const projectCheckout = {
     key: 'git:/home/dev/workspace/checkout-service',
     name: 'checkout-service',
     path: checkoutRoot,
+    is_git: true,
   };
   const projectGateway = {
     key: 'git:/home/dev/workspace/edge-gateway',
     name: 'edge-gateway',
     path: gatewayRoot,
+    is_git: true,
   };
   const projectDocs = {
     key: 'git:/home/dev/workspace/docs-portal',
     name: 'docs-portal',
     path: docsRoot,
+    is_git: true,
   };
+  const projectPayments = {
+    key: 'git:/home/dev/workspace/payments-api',
+    name: 'payments-api',
+    path: paymentsRoot,
+    is_git: true,
+  };
+
+  const workStages = [
+    {
+      id: 'stage-research',
+      name: 'Research',
+      category: 'research',
+      sort_order: 0,
+      active_task_count: 1,
+      archived_task_count: 2,
+    },
+    {
+      id: 'stage-in-progress',
+      name: 'In progress',
+      category: 'active',
+      sort_order: 0,
+      active_task_count: 2,
+      archived_task_count: 8,
+    },
+    {
+      id: 'stage-waiting-review',
+      name: 'Waiting review',
+      category: 'waiting',
+      sort_order: 0,
+      active_task_count: 2,
+      archived_task_count: 3,
+    },
+    {
+      id: 'stage-on-hold',
+      name: 'On hold',
+      category: 'on_hold',
+      sort_order: 0,
+      active_task_count: 1,
+      archived_task_count: 1,
+    },
+  ];
+  const [stageResearch, stageActive, stageWaiting, stageOnHold] = workStages;
 
   const mainTaskId = 'orch-webhook-retry';
   const reviewerSessionId = 'sf-104';
@@ -134,8 +194,8 @@ function buildFixtures() {
     stage_summary: 'Independent behavior and code-quality review',
     status: 'active',
     description: 'Idempotent webhook retry queue',
-    cwd: checkoutRoot,
-    physical_cwd: checkoutRoot,
+    cwd: webhookWorktreeRoot,
+    physical_cwd: webhookWorktreeRoot,
   };
 
   const reviewerWorkflow = {
@@ -147,8 +207,8 @@ function buildFixtures() {
     status: 'active',
     description: 'Independent webhook retry verification',
     session_id: reviewerSessionId,
-    cwd: checkoutRoot,
-    physical_cwd: checkoutRoot,
+    cwd: webhookWorktreeRoot,
+    physical_cwd: webhookWorktreeRoot,
   };
 
   const mainTask = {
@@ -159,9 +219,15 @@ function buildFixtures() {
     title: 'Add idempotent retry queue for outbound webhooks',
     configuration: 'architect',
     origin: 'registered',
-    cwd: checkoutRoot,
-    physical_cwd: checkoutRoot,
+    cwd: webhookWorktreeRoot,
+    physical_cwd: webhookWorktreeRoot,
     project: projectCheckout,
+    worktree: {
+      is_linked: true,
+      branch: 'feat/webhook-retries',
+      path: webhookWorktreeRoot,
+    },
+    work_stage: stageActive,
     status: 'working',
     active_count: 2,
     created_at: secondsAgoIso(18 * 60),
@@ -180,6 +246,7 @@ function buildFixtures() {
     cwd: checkoutRoot,
     physical_cwd: checkoutRoot,
     project: projectCheckout,
+    work_stage: stageResearch,
     status: 'external',
     active_count: 0,
     created_at: secondsAgoIso(74 * 60),
@@ -207,6 +274,7 @@ function buildFixtures() {
     cwd: checkoutRoot,
     physical_cwd: checkoutRoot,
     project: projectCheckout,
+    work_stage: stageWaiting,
     status: 'finished',
     outcome: 'completed',
     active_count: 0,
@@ -225,6 +293,12 @@ function buildFixtures() {
     cwd: gatewayRoot,
     physical_cwd: gatewayRoot,
     project: projectGateway,
+    worktree: {
+      is_linked: true,
+      branch: 'feat/rate-limiter',
+      path: '/home/dev/workspace/wt/rate-limiter',
+    },
+    work_stage: stageActive,
     status: 'external',
     active_count: 1,
     created_at: secondsAgoIso(25 * 60),
@@ -252,6 +326,7 @@ function buildFixtures() {
     cwd: gatewayRoot,
     physical_cwd: gatewayRoot,
     project: projectGateway,
+    work_stage: stageOnHold,
     status: 'finished',
     outcome: 'completed',
     active_count: 0,
@@ -270,6 +345,7 @@ function buildFixtures() {
     cwd: docsRoot,
     physical_cwd: docsRoot,
     project: projectDocs,
+    work_stage: stageWaiting,
     status: 'finished',
     outcome: 'completed',
     active_count: 0,
@@ -584,6 +660,10 @@ function buildFixtures() {
     attempt_id: 1,
     can_send: false,
     can_open: false,
+    context_usage: {
+      used_tokens: 84200,
+      limit_tokens: 200000,
+    },
     controls: {
       queue: [
         {
@@ -599,15 +679,15 @@ function buildFixtures() {
       can_queue: true,
       can_steer: true,
       steer: true,
+      compact: true,
+      can_compact: false,
       can_select_workflow: false,
       capability_revision: 2,
       models: [
         { model: 'gpt-6.3-astra', thinking: ['low', 'medium', 'high', 'xhigh'], images: true },
         { model: 'gpt-6.3-mini', thinking: ['low', 'medium', 'high'], images: true },
       ],
-      commands: [
-        { name: '/compact', description: 'Compact conversation context', kind: 'standalone', source: 'native' },
-      ],
+      commands: [],
       effective: { model: 'gpt-6.3-astra', thinking: 'high' },
       pending: false,
       settings_revision: 1,
@@ -863,15 +943,22 @@ function buildFixtures() {
 
   // Git Changes + Unified Diff fixtures for checkout-service.
   const changes = {
-    root: checkoutRoot,
+    root: webhookWorktreeRoot,
     branch: 'feat/webhook-retries',
     unborn: false,
     restricted: false,
     workspaces: [
       {
-        physical_cwd: checkoutRoot,
-        root: checkoutRoot,
+        physical_cwd: webhookWorktreeRoot,
+        root: webhookWorktreeRoot,
         shared: true,
+      },
+      {
+        physical_cwd: '/home/dev/workspace/wt/retry-review',
+        root: '/home/dev/workspace/wt/retry-review',
+        session_id: reviewerSessionId,
+        branch: 'verify/webhook-retries',
+        session_count: 2,
       },
     ],
     files: [
@@ -958,12 +1045,271 @@ function buildFixtures() {
     },
   };
 
+  const retrySource = [
+    'package webhook',
+    '',
+    'import (',
+    '\t"context"',
+    '\t"fmt"',
+    '\t"hash/fnv"',
+    '\t"net/http"',
+    '\t"time"',
+    ')',
+    '',
+    'const (',
+    '\tdefaultBaseDelay   = 2 * time.Second',
+    '\tdefaultMaxDelay    = 15 * time.Minute',
+    '\tdefaultMaxAttempts = 6',
+    '\tidempotencyHeader  = "Idempotency-Key"',
+    ')',
+    '',
+    '// RetryScheduler dispatches claimed outbox rows with bounded exponential backoff.',
+    'type RetryScheduler struct {',
+    '\tclient    *http.Client',
+    '\tstore     DeliveryStore',
+    '\tbaseDelay time.Duration',
+    '\tmaxDelay  time.Duration',
+    '}',
+    '',
+    '// NextDelay computes bounded exponential backoff with deterministic per-delivery jitter.',
+    'func (s *RetryScheduler) NextDelay(eventID string, attempt int) time.Duration {',
+    '\tdelay := min(s.baseDelay<<min(max(attempt-1, 0), 10), s.maxDelay)',
+    '\th := fnv.New32a()',
+    '\t_, _ = h.Write([]byte(fmt.Sprintf("%s:%d", eventID, attempt)))',
+    '\treturn delay + time.Duration(h.Sum32()%250)*time.Millisecond',
+    '}',
+    '',
+    '// DeliverAttempt dispatches one claimed outbox row and records retry or dead-letter state.',
+    'func (s *RetryScheduler) DeliverAttempt(ctx context.Context, d Delivery) error {',
+    '\treq, err := http.NewRequestWithContext(ctx, http.MethodPost, d.EndpointURL, d.BodyReader())',
+    '\tif err != nil {',
+    '\t\treturn fmt.Errorf("build webhook request: %w", err)',
+    '\t}',
+    '\treq.Header.Set(idempotencyHeader, d.IdempotencyKey())',
+    '\tresp, err := s.client.Do(req)',
+    '\tif err != nil || retryable(resp.StatusCode) {',
+    '\t\treturn s.scheduleOrDeadLetter(ctx, d, err, resp)',
+    '\t}',
+    '\tdefer resp.Body.Close()',
+    '\treturn s.store.MarkDelivered(ctx, d.ID, time.Now().UTC())',
+    '}',
+  ].join('\n');
+
+  const fileTreeByPath = {
+    '': [
+      { kind: 'dir', name: '.github', path: '.github', abs_path: `${webhookWorktreeRoot}/.github` },
+      { kind: 'dir', name: 'api', path: 'api', abs_path: `${webhookWorktreeRoot}/api` },
+      { kind: 'dir', name: 'docs', path: 'docs', abs_path: `${webhookWorktreeRoot}/docs` },
+      { kind: 'dir', name: 'internal', path: 'internal', abs_path: `${webhookWorktreeRoot}/internal` },
+      { kind: 'dir', name: 'migrations', path: 'migrations', abs_path: `${webhookWorktreeRoot}/migrations` },
+      { kind: 'file', name: '.gitignore', path: '.gitignore', abs_path: `${webhookWorktreeRoot}/.gitignore` },
+      { kind: 'file', name: '.golangci.yml', path: '.golangci.yml', abs_path: `${webhookWorktreeRoot}/.golangci.yml` },
+      { kind: 'file', name: 'Dockerfile', path: 'Dockerfile', abs_path: `${webhookWorktreeRoot}/Dockerfile` },
+      { kind: 'file', name: 'go.mod', path: 'go.mod', abs_path: `${webhookWorktreeRoot}/go.mod` },
+      { kind: 'file', name: 'go.sum', path: 'go.sum', abs_path: `${webhookWorktreeRoot}/go.sum` },
+      { kind: 'file', name: 'README.md', path: 'README.md', abs_path: `${webhookWorktreeRoot}/README.md` },
+      { kind: 'file', name: 'Taskfile.yml', path: 'Taskfile.yml', abs_path: `${webhookWorktreeRoot}/Taskfile.yml` },
+    ],
+    internal: [
+      { kind: 'dir', name: 'webhook', path: 'internal/webhook', abs_path: `${webhookWorktreeRoot}/internal/webhook` },
+      { kind: 'dir', name: 'checkout', path: 'internal/checkout', abs_path: `${webhookWorktreeRoot}/internal/checkout` },
+    ],
+    'internal/webhook': [
+      { kind: 'file', name: 'dispatcher.go', path: 'internal/webhook/dispatcher.go', abs_path: `${webhookWorktreeRoot}/internal/webhook/dispatcher.go` },
+      { kind: 'file', name: 'retry.go', path: 'internal/webhook/retry.go', abs_path: `${webhookWorktreeRoot}/internal/webhook/retry.go` },
+      { kind: 'file', name: 'retry_test.go', path: 'internal/webhook/retry_test.go', abs_path: `${webhookWorktreeRoot}/internal/webhook/retry_test.go` },
+      { kind: 'file', name: 'store.go', path: 'internal/webhook/store.go', abs_path: `${webhookWorktreeRoot}/internal/webhook/store.go` },
+    ],
+    docs: [
+      { kind: 'file', name: 'webhooks.md', path: 'docs/webhooks.md', abs_path: `${webhookWorktreeRoot}/docs/webhooks.md` },
+    ],
+  };
+
+  const openFileResponses = {
+    'internal/webhook/retry.go': {
+      token: fileTokens.retryGo,
+      origin: { kind: 'task', id: mainTaskId },
+      name: 'retry.go',
+      path: `${webhookWorktreeRoot}/internal/webhook/retry.go`,
+      home_path: homePath,
+      size: Buffer.byteLength(retrySource, 'utf8'),
+      media_type: 'text/plain; charset=utf-8',
+      preview_kind: 'text',
+      language: 'go',
+      text: retrySource,
+    },
+  };
+
+  const boardResponse = {
+    lanes: [
+      {
+        project: projectCheckout,
+        unstaged: { tasks: [], total: 0, has_more: false },
+        research: { tasks: [externalAuditTask], total: 1, has_more: false },
+        active: { tasks: [mainTask], total: 1, has_more: false },
+        waiting: { tasks: [finishedPdfTask], total: 1, has_more: false },
+        on_hold: { tasks: [], total: 0, has_more: false },
+        counts: { unstaged: 0, research: 1, active: 1, waiting: 1, on_hold: 0 },
+      },
+      {
+        project: projectGateway,
+        unstaged: { tasks: [], total: 0, has_more: false },
+        research: { tasks: [], total: 0, has_more: false },
+        active: { tasks: [gatewayRateLimitTask], total: 1, has_more: false },
+        waiting: { tasks: [], total: 0, has_more: false },
+        on_hold: { tasks: [gatewayPoolTask], total: 1, has_more: false },
+        counts: { unstaged: 0, research: 0, active: 1, waiting: 0, on_hold: 1 },
+      },
+      {
+        project: projectDocs,
+        unstaged: { tasks: [], total: 0, has_more: false },
+        research: { tasks: [], total: 0, has_more: false },
+        active: { tasks: [], total: 0, has_more: false },
+        waiting: { tasks: [docsTypespecTask], total: 1, has_more: false },
+        on_hold: { tasks: [], total: 0, has_more: false },
+        counts: { unstaged: 0, research: 0, active: 0, waiting: 1, on_hold: 0 },
+      },
+    ],
+    counts: { unstaged: 0, research: 1, active: 2, waiting: 2, on_hold: 1 },
+    projects: [projectCheckout, projectGateway, projectDocs, projectPayments],
+    total_lanes: 3,
+    has_more_lanes: false,
+  };
+
+  const registeredProjects = [
+    {
+      key: projectCheckout.key,
+      name: projectCheckout.name,
+      root_path: checkoutRoot,
+      is_git: true,
+      has_setup_script: true,
+      setup_script: 'go mod download && task generate',
+      worktree_count: 3,
+    },
+    {
+      key: projectGateway.key,
+      name: projectGateway.name,
+      root_path: gatewayRoot,
+      is_git: true,
+      has_setup_script: false,
+      worktree_count: 1,
+    },
+    {
+      key: projectDocs.key,
+      name: projectDocs.name,
+      root_path: docsRoot,
+      is_git: true,
+      has_setup_script: false,
+      worktree_count: 0,
+    },
+    {
+      key: projectPayments.key,
+      name: projectPayments.name,
+      root_path: paymentsRoot,
+      is_git: true,
+      has_setup_script: false,
+      worktree_count: 0,
+    },
+  ];
+
+  const checkoutWorktrees = {
+    main_checkout: {
+      branch: 'main',
+      path: checkoutRoot,
+      chat_count: 2,
+      running_count: 0,
+    },
+    worktrees: [
+      {
+        id: 'wt-webhook-retries',
+        branch: 'feat/webhook-retries',
+        path: webhookWorktreeRoot,
+        ownership: 'managed',
+        chat_count: 2,
+        running_count: 1,
+        status: {
+          modified_count: 4,
+          untracked_count: 1,
+          dirty_submodules: false,
+          ignored_present: false,
+          unpushed_count: 2,
+          detached_unreferenced_commits: false,
+          locked: false,
+          head_oid: 'f3a91c2',
+          merged: false,
+          can_delete_branch: true,
+        },
+      },
+      {
+        id: 'wt-clean-merged',
+        branch: 'feat/clean-merged',
+        path: '/home/dev/workspace/wt/clean-merged',
+        ownership: 'managed',
+        chat_count: 0,
+        running_count: 0,
+        status: {
+          modified_count: 0,
+          untracked_count: 0,
+          dirty_submodules: false,
+          ignored_present: false,
+          unpushed_count: 0,
+          detached_unreferenced_commits: false,
+          locked: false,
+          head_oid: '91b4c0d',
+          merged: true,
+          can_delete_branch: true,
+        },
+      },
+      {
+        id: 'wt-hotfix-auth',
+        branch: 'hotfix/auth-token',
+        path: '/home/dev/workspace/checkout-hotfix',
+        ownership: 'external',
+        chat_count: 0,
+        running_count: 0,
+        status: {
+          modified_count: 0,
+          untracked_count: 0,
+          dirty_submodules: false,
+          ignored_present: false,
+          unpushed_count: 0,
+          detached_unreferenced_commits: false,
+          locked: false,
+          head_oid: '44d8e1a',
+          merged: false,
+          can_delete_branch: false,
+        },
+      },
+    ],
+  };
+
+  const checkoutGitRefs = {
+    local_branches: [
+      { ref: 'refs/heads/main', name: 'main', oid: '81a2b3c', has_local: true },
+      { ref: 'refs/heads/feat/webhook-retries', name: 'feat/webhook-retries', oid: 'f3a91c2', has_local: true },
+    ],
+    remote_branches: [
+      { ref: 'refs/remotes/origin/main', name: 'origin/main', oid: '81a2b3c', has_local: true },
+    ],
+    default_ref: 'refs/remotes/origin/main',
+    has_remote: true,
+    occupancy: {},
+  };
+
   return {
     homePath,
     mainTaskId,
     reviewerSessionId,
     checkoutRoot,
-    projects: [projectCheckout, projectGateway, projectDocs],
+    webhookWorktreeRoot,
+    projectCheckout,
+    projectGateway,
+    projects: [projectCheckout, projectGateway, projectDocs, projectPayments],
+    registeredProjects,
+    checkoutWorktrees,
+    checkoutGitRefs,
+    workStages,
+    boardResponse,
     tasks: allTasks,
     taskSnapshots: {
       [mainTaskId]: {
@@ -983,22 +1329,29 @@ function buildFixtures() {
     changes,
     diffsByPath,
     fileTokens,
+    fileTreeByPath,
+    openFileResponses,
   };
 }
 
 function buildTasksResponse(fixtures, searchParams) {
   const archived = searchParams.get('archived') === 'true';
-  const grouping = searchParams.get('grouping') || 'project';
   const tasks = archived ? [] : fixtures.tasks;
-
-  const groupCounts = new Map();
+  const stats = new Map();
+  for (const project of fixtures.projects) {
+    stats.set(project.key, { count: 0, waiting_count: 0, on_hold_count: 0 });
+  }
   const cards = tasks.map((task) => {
-    const groupKey = grouping === 'project' ? task.project.key : grouping === 'activity' ? task.status : 'feed';
-    groupCounts.set(groupKey, (groupCounts.get(groupKey) || 0) + 1);
+    const groupKey = task.project.key;
+    const entry = stats.get(groupKey) || { count: 0, waiting_count: 0, on_hold_count: 0 };
+    entry.count += 1;
+    if (task.work_stage?.category === 'waiting') entry.waiting_count += 1;
+    if (task.work_stage?.category === 'on_hold') entry.on_hold_count += 1;
+    stats.set(groupKey, entry);
     return { group_key: groupKey, task };
   });
 
-  const groups = [...groupCounts.entries()].map(([key, count]) => ({ key, count }));
+  const groups = [...stats.entries()].map(([key, counts]) => ({ key, ...counts }));
 
   return {
     archived_count: 14,
@@ -1047,6 +1400,103 @@ function startMockServer(fixtures, theme) {
           workflows: ['coding', 'review', 'tech-solution'],
         }),
       );
+      return;
+    }
+
+    if (pathname === '/api/v1/web/work-stages') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ stages: fixtures.workStages }));
+      return;
+    }
+
+    if (pathname === '/api/v1/web/board') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(fixtures.boardResponse));
+      return;
+    }
+
+    if (pathname === '/api/v1/web/projects') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(fixtures.registeredProjects));
+      return;
+    }
+
+    const projectSummaryMatch = pathname.match(/^\/api\/v1\/web\/projects\/([^/]+)\/summary$/);
+    if (projectSummaryMatch) {
+      const key = decodeURIComponent(projectSummaryMatch[1]);
+      const proj = fixtures.projects.find((p) => p.key === key) || fixtures.projectCheckout;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          project: proj,
+          active_count: 3,
+          archived_count: 4,
+          managed_worktrees_count: 2,
+        }),
+      );
+      return;
+    }
+
+    const projectWorktreesMatch = pathname.match(/^\/api\/v1\/web\/projects\/([^/]+)\/worktrees$/);
+    if (projectWorktreesMatch) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(fixtures.checkoutWorktrees));
+      return;
+    }
+
+    const projectRefsMatch = pathname.match(/^\/api\/v1\/web\/projects\/([^/]+)\/git-refs$/);
+    if (projectRefsMatch) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(fixtures.checkoutGitRefs));
+      return;
+    }
+
+    const projectMatch = pathname.match(/^\/api\/v1\/web\/projects\/([^/]+)$/);
+    if (projectMatch) {
+      const key = decodeURIComponent(projectMatch[1]);
+      const proj =
+        fixtures.registeredProjects.find((p) => p.key === key) || fixtures.registeredProjects[0];
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(proj));
+      return;
+    }
+
+    const filesTreeMatch = pathname.match(/^\/api\/v1\/web\/tasks\/([^/]+)\/files\/tree$/);
+    if (filesTreeMatch) {
+      const relPath = url.searchParams.get('path') || '';
+      const entries = fixtures.fileTreeByPath[relPath] || [];
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          root_path: fixtures.webhookWorktreeRoot,
+          path: relPath,
+          entries,
+          truncated: false,
+        }),
+      );
+      return;
+    }
+
+    if (pathname === '/api/v1/web/files/open' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+      });
+      req.on('end', () => {
+        const parsed = body ? JSON.parse(body) : {};
+        const fileResp =
+          fixtures.openFileResponses[parsed.path] || Object.values(fixtures.openFileResponses)[0];
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(fileResp));
+      });
+      return;
+    }
+
+    const webFileMatch = pathname.match(/^\/api\/v1\/web\/files\/([^/]+)$/);
+    if (webFileMatch) {
+      const fileResp = Object.values(fixtures.openFileResponses)[0];
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(fileResp));
       return;
     }
 
@@ -1160,6 +1610,7 @@ html, body { background: transparent !important; margin: 0 !important; padding: 
         localStorage.setItem('subfleet:chats-width','286');
         localStorage.setItem('subfleet:activity-width','336');
         localStorage.setItem('subfleet:collapsed-projects','[]');
+        localStorage.setItem('subfleet:expanded-parked-projects',${JSON.stringify(JSON.stringify([fixtures.projectGateway.key]))});
       }catch(e){}</script>`;
       html = html.replace('</head>', `${initScript}${frameStyle}</head>`);
       res.writeHead(200, { 'Content-Type': contentType });
@@ -1414,8 +1865,109 @@ async function main() {
       })`,
     },
     {
+      name: 'board',
+      url: `${baseUrl}/tasks/${encodeURIComponent(fixtures.mainTaskId)}`,
+      out: path.join(opts.outDir, 'workbench-board.png'),
+      readyExpr: `(() => {
+        const text = document.body.innerText;
+        return text.includes('Live') && !!document.querySelector('button[aria-label="Workspace board"]');
+      })()`,
+      prepareExpr: `new Promise((resolve) => {
+        const btn = document.querySelector('button[aria-label="Workspace board"]');
+        if (btn) btn.click();
+        const deadline = Date.now() + 5000;
+        const wait = () => {
+          const text = document.body.innerText;
+          if (text.includes('Workspace board') && text.includes('Waiting review') && text.includes('checkout-service')) {
+            setTimeout(resolve, 400);
+          } else if (Date.now() < deadline) {
+            setTimeout(wait, 100);
+          } else {
+            resolve();
+          }
+        };
+        wait();
+      })`,
+    },
+    {
+      name: 'files',
+      url: `${baseUrl}/tasks/${encodeURIComponent(fixtures.mainTaskId)}?panel=files`,
+      out: path.join(opts.outDir, 'workbench-files.png'),
+      readyExpr: `(() => {
+        const text = document.body.innerText;
+        return text.includes('Live') && !!document.querySelector('button[aria-label="Taskfile.yml"]') && !!document.querySelector('button[aria-label="internal"]');
+      })()`,
+      prepareExpr: `new Promise((resolve) => {
+        const clickBtn = (name) => {
+          const btn = [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.textContent || '').trim() === name);
+          if (btn) btn.click();
+          return btn;
+        };
+        clickBtn('internal');
+        const waitWebhook = () => {
+          const wh = clickBtn('webhook');
+          if (!wh) {
+            setTimeout(waitWebhook, 100);
+            return;
+          }
+          const waitRetry = () => {
+            const retry = clickBtn('retry.go');
+            if (!retry) {
+              setTimeout(waitRetry, 100);
+              return;
+            }
+            const waitSource = () => {
+              const l26 = document.querySelector('button.sf-line-select[data-line="26"]');
+              const l32 = document.querySelector('button.sf-line-select[data-line="32"]');
+              if (!l26 || !l32) {
+                setTimeout(waitSource, 100);
+                return;
+              }
+              l26.click();
+              setTimeout(() => {
+                const l32Fresh = document.querySelector('button.sf-line-select[data-line="32"]');
+                if (l32Fresh) {
+                  l32Fresh.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+                }
+                setTimeout(resolve, 450);
+              }, 150);
+            };
+            waitSource();
+          };
+          waitRetry();
+        };
+        waitWebhook();
+      })`,
+    },
+    {
+      name: 'files-panel',
+      readme: false,
+      url: `${baseUrl}/tasks/${encodeURIComponent(fixtures.mainTaskId)}?panel=files`,
+      out: path.join(opts.outDir, 'workbench-files-panel.png'),
+      readyExpr: `(() => {
+        const text = document.body.innerText;
+        return text.includes('Live') && !!document.querySelector('button[aria-label="Taskfile.yml"]') && !!document.querySelector('button[aria-label="internal"]');
+      })()`,
+      prepareExpr: `new Promise((resolve) => {
+        const clickBtn = (name) => {
+          const btn = [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.textContent || '').trim() === name);
+          if (btn) btn.click();
+          return btn;
+        };
+        clickBtn('internal');
+        const waitWebhook = () => {
+          if (!clickBtn('webhook')) {
+            setTimeout(waitWebhook, 100);
+            return;
+          }
+          setTimeout(resolve, 450);
+        };
+        waitWebhook();
+      })`,
+    },
+    {
       name: 'changes',
-      url: `${baseUrl}/tasks/${encodeURIComponent(fixtures.mainTaskId)}?panel=changes&root=${encodeURIComponent(fixtures.checkoutRoot)}&diff=${encodeURIComponent('internal/webhook/retry.go')}`,
+      url: `${baseUrl}/tasks/${encodeURIComponent(fixtures.mainTaskId)}?panel=changes&root=${encodeURIComponent(fixtures.webhookWorktreeRoot)}&diff=${encodeURIComponent('internal/webhook/retry.go')}`,
       out: path.join(opts.outDir, 'workbench-changes.png'),
       readyExpr: `(() => {
         const text = document.body.innerText;
@@ -1425,9 +1977,101 @@ async function main() {
       })()`,
       prepareExpr: `new Promise((resolve) => setTimeout(resolve, 700))`,
     },
+    {
+      name: 'changes-panel',
+      readme: false,
+      url: `${baseUrl}/tasks/${encodeURIComponent(fixtures.mainTaskId)}?panel=changes`,
+      out: path.join(opts.outDir, 'workbench-changes-panel.png'),
+      readyExpr: `(() => {
+        const text = document.body.innerText;
+        return text.includes('Live') && text.includes('retry_test.go') && text.includes('webhooks.md');
+      })()`,
+      prepareExpr: `new Promise((resolve) => setTimeout(resolve, 450))`,
+    },
+    {
+      name: 'new-worktree',
+      url: `${baseUrl}/tasks/${encodeURIComponent(fixtures.mainTaskId)}`,
+      out: path.join(opts.outDir, 'workbench-new-worktree.png'),
+      readyExpr: `(() => {
+        const text = document.body.innerText;
+        return text.includes('Live') && !!document.querySelector('button[aria-label="New chat in checkout-service"]');
+      })()`,
+      prepareExpr: `new Promise((resolve) => {
+        const btn = document.querySelector('button[aria-label="New chat in checkout-service"]');
+        if (btn) btn.click();
+        const deadline = Date.now() + 5000;
+        const waitDialog = () => {
+          const newWt = [...document.querySelectorAll('label, button, span')].find((el) => el.textContent?.trim() === 'New worktree');
+          if (newWt) {
+            newWt.click();
+            setTimeout(() => {
+              const dialog = document.querySelector('[role="dialog"]');
+              const branchInput = dialog?.querySelector('input[placeholder*="branch" i], input[aria-label*="branch" i], input[type="text"]:not([role="combobox"])');
+              if (branchInput) {
+                branchInput.focus();
+                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                setter.call(branchInput, 'feat/dead-letter-replay');
+                branchInput.dispatchEvent(new Event('input', { bubbles: true }));
+              }
+              setTimeout(() => {
+                // Dismiss any open base-branch popup without closing the modal.
+                const header = dialog?.querySelector('header, .ant-modal-title, strong');
+                if (header) header.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+                if (header) header.click();
+                setTimeout(resolve, 450);
+              }, 200);
+            }, 400);
+          } else if (Date.now() < deadline) {
+            setTimeout(waitDialog, 100);
+          } else {
+            resolve();
+          }
+        };
+        waitDialog();
+      })`,
+    },
+    {
+      name: 'worktrees',
+      url: `${baseUrl}/tasks/${encodeURIComponent(fixtures.mainTaskId)}`,
+      out: path.join(opts.outDir, 'workbench-worktrees.png'),
+      readyExpr: `(() => {
+        const text = document.body.innerText;
+        return text.includes('Live') && !!document.querySelector('button[aria-label="Actions for checkout-service"]');
+      })()`,
+      prepareExpr: `new Promise((resolve) => {
+        const menuBtn = document.querySelector('button[aria-label="Actions for checkout-service"]');
+        if (menuBtn) menuBtn.click();
+        const deadline = Date.now() + 5000;
+        const waitMenu = () => {
+          const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.includes('Settings') || el.textContent?.includes('Project settings'));
+          if (item) {
+            item.click();
+            const waitModal = () => {
+              const text = document.body.innerText;
+              if (text.includes('Main checkout') && text.includes('hotfix/auth-token')) {
+                setTimeout(resolve, 400);
+              } else if (Date.now() < deadline) {
+                setTimeout(waitModal, 100);
+              } else {
+                resolve();
+              }
+            };
+            waitModal();
+          } else if (Date.now() < deadline) {
+            setTimeout(waitMenu, 100);
+          } else {
+            resolve();
+          }
+        };
+        waitMenu();
+      })`,
+    },
   ];
 
-  const selectedShots = opts.view === 'all' ? allShots : allShots.filter((s) => s.name === opts.view);
+  const selectedShots =
+    opts.view === 'all'
+      ? allShots.filter((s) => s.readme !== false)
+      : allShots.filter((s) => s.name === opts.view);
 
   try {
     await captureShotsWithChrome(chromeBin, selectedShots, opts);
