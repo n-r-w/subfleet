@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,6 +23,16 @@ import (
 //
 //go:embed managed_extension.js
 var extensionSource string
+
+// coordinatorSource is the pinned, standalone Pi background coordinator.
+//
+//go:embed rpc_coordinator.js
+var coordinatorSource string
+
+// delegationSource adapts the built-in Pi MCP tool registrations.
+//
+//go:embed managed_delegation.js
+var delegationSource string
 
 // Managed Pi CLI flags, builtin extension names, and private bootstrap file names.
 const (
@@ -37,6 +48,9 @@ const (
 	argContinue          = "--continue"
 	shortContinue        = "-c"
 	extensionFile        = "subfleet.js"
+	coordinatorFile      = "rpc_coordinator.js"
+	delegationFile       = "managed_delegation.js"
+	wakeCommandPrefix    = "subfleet-wake-"
 	guidanceFile         = "guidance"
 	privateFileMode      = 0o600
 	ManagedBridgeTimeout = 3600 * time.Second
@@ -46,6 +60,7 @@ const (
 type Extension struct {
 	ID           string // Provisional native session UUID until accepted.
 	Nonce        string // Per-launch readiness nonce echoed by the extension.
+	WakeCommand  string // Reserved invocation name for this launch.
 	dir          string // Temporary directory containing bootstrap and guidance files.
 	instructions string // Frozen role instructions prepended during guidance refreshes.
 }
@@ -101,6 +116,7 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 	ext := Extension{
 		ID:           id,
 		Nonce:        rand.Text(),
+		WakeCommand:  wakeCommandPrefix + strings.ToLower(rand.Text()),
 		dir:          dir,
 		instructions: snapshot.Instructions,
 	}
@@ -169,9 +185,15 @@ func (e Extension) install(open uc.ManagedOpen, restoreBranch bool) error {
 	if writeErr := os.WriteFile(path, []byte(open.Guidance), privateFileMode); writeErr != nil {
 		return writeErr
 	}
+	for name, source := range map[string]string{coordinatorFile: coordinatorSource, delegationFile: delegationSource} {
+		if writeErr := os.WriteFile(filepath.Join(e.dir, name), []byte(source), privateFileMode); writeErr != nil {
+			return writeErr
+		}
+	}
 	config, err := json.Marshal(map[string]any{
 		"command": exe, "args": args,
 		"proofEnv": env.ManagedProofEnv, "nonce": e.Nonce, "guidance": path,
+		"wakeCommand":   e.WakeCommand,
 		"restoreBranch": restoreBranch,
 		"timeout":       ManagedBridgeTimeout.Seconds(),
 	})

@@ -4,6 +4,12 @@ import { findPackageJSON } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createMcpExtension, getAgentDir, CONFIG_DIR_NAME, getPackageDir } from '@earendil-works/pi-coding-agent';
+import { managedDelegation } from './managed_delegation.js';
+import { getOrCreateRpcBackgroundCoordinator } from './rpc_coordinator.js';
+
+// Private extension UI records are distinct from each other and ordinary notifications.
+const readiness = 'readiness';
+const progress = 'progress';
 
 // Pi aliases its SDK for temporary extensions, but not pi-mcp. Resolve the public
 // ESM entry from Pi's installation, never a package in the user's project.
@@ -11,7 +17,7 @@ async function mcpConfigLoader() {
     const manifest = findPackageJSON('@earendil-works/pi-mcp', join(getPackageDir(), 'package.json'));
     const entry = JSON.parse(readFileSync(manifest, 'utf8')).exports['.'].import;
     const sdk = await import(new URL(entry, pathToFileURL(manifest)).href);
-    const { mcpNamespace, isMcpServerOverride, validateMcpServerConfig } = sdk;
+    const { mcpNamespace, isMcpServerOverride, validateMcpServerConfig, MCP_OUTPUT_MAX_BYTES } = sdk;
     const reserved = mcpNamespace('subfleet');
     const overrideKeys = ['enabled', 'exposure', 'toolExposure'];
 
@@ -87,9 +93,10 @@ async function mcpConfigLoader() {
         const managed = new Set(pi.getAllTools().filter(tool => tool.namespace?.name === reserved).map(tool => tool.name));
         return active.filter(name => managed.has(name));
     }
-    return {loadConfig, activeManagedTools};
+    return {loadConfig, activeManagedTools, reserved, maxBytes: MCP_OUTPUT_MAX_BYTES};
 }
 
+// Config dictionaries cannot be null or arrays.
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -141,7 +148,15 @@ function branchSelection(ctx) {
     }
 }
 
+// Bind managed scheduling, delegation and guidance before Pi starts accepting input.
 export default async function (pi) {
+    const coordinator = getOrCreateRpcBackgroundCoordinator(pi);
+    coordinator.selectManagedPolicy();
+    const wakeName = config.wakeCommand;
+    pi.registerCommand(wakeName, {
+        description: 'Cancel the current background observation',
+        handler: async () => { coordinator.cancel(); },
+    });
     const proof = process.env[config.proofEnv];
     // Pi inherits process.env for every stdio server. An empty binding rejects
     // inherited Subfleet aliases instead of letting them register external owners.
@@ -154,23 +169,54 @@ export default async function (pi) {
         exposure: 'direct',
     });
 
-    const {loadConfig, activeManagedTools} = await mcpConfigLoader();
-    await createMcpExtension({ loadConfig })(pi);
+    const {loadConfig, activeManagedTools, reserved, maxBytes} = await mcpConfigLoader();
+    let reportReady;
+    let readinessQueued = false;
+    const delegation = managedDelegation(pi, coordinator.attach('subagent'), reserved, maxBytes, () => {
+        if (!reportReady || readinessQueued) return;
+        // The MCP factory registers all definitions in one synchronous batch.
+        readinessQueued = true;
+        queueMicrotask(() => {
+            readinessQueued = false;
+            reportReady?.();
+        });
+    });
+    await createMcpExtension({ loadConfig })(delegation.api);
 
-    // MCP connects asynchronously, including after its first-prompt wait expires.
-    let poll;
+    let active = false;
+    let snapshot;
+    let notify;
+    const publishProgress = () => notify(progress, snapshot);
+    const unsubscribe = coordinator.subscribe(next => {
+        snapshot = next;
+        if (active) publishProgress();
+    });
     pi.on('session_start', (_, ctx) => {
         if (ctx.mode !== 'rpc') throw new Error('Subfleet requires RPC mode');
         readFileSync(config.guidance, 'utf8');
+        notify = (type, fields) => ctx.ui.notify(JSON.stringify({ nonce: config.nonce, type, ...fields }), 'info');
         const selection = config.restoreBranch ? branchSelection(ctx) : undefined;
-        poll = setInterval(() => {
+
+        // An empty startup report qualifies only if the first bound tools/list
+        // confirms zero tools. A later registration supplies the final partition.
+        reportReady = () => {
             const tools = activeManagedTools(pi);
-            if (!tools.length) return;
-            clearInterval(poll);
-            ctx.ui.notify(JSON.stringify({ nonce: config.nonce, tools, selection }), 'info');
-        }, 25);
+            const privateWait = delegation.hasPrivateWait();
+            if (tools.length || privateWait) reportReady = undefined;
+            notify(readiness, { tools, private_wait: privateWait, wake_command: wakeName, selection });
+        };
+        reportReady();
     });
-    pi.on('session_shutdown', () => clearInterval(poll));
+    pi.on('agent_start', () => {
+        if (active) return;
+        active = true;
+        publishProgress();
+    });
+    pi.on('agent_settled', () => { active = false; });
+    pi.on('session_shutdown', () => {
+        reportReady = undefined;
+        unsubscribe();
+    });
     pi.on('before_agent_start', event => {
         event.systemPromptOptions.appendSystemPrompt += '\n\n' + readFileSync(config.guidance, 'utf8');
     });

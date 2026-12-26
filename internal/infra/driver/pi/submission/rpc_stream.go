@@ -71,17 +71,29 @@ func (s *Stream) Consume(
 	record framing.Envelope,
 	observeRecord func(context.Context, *Stream, framing.Envelope) error,
 ) error {
+	err := s.consume(ctx, t, line, record, observeRecord)
+	if err != nil && t.managed != nil {
+		return t.routeLoss(ctx, executionuc.NewObservationLostEvent(t.epoch, err))
+	}
+	return err
+}
+
+// consume routes a record in reader order; its caller retains any terminal reader cause.
+func (s *Stream) consume(ctx context.Context, t *Transport, line []byte, record framing.Envelope,
+	observeRecord func(context.Context, *Stream, framing.Envelope) error,
+) error {
 	if t.managed != nil && managedUI(record) {
-		if err := t.managed.observeUI(ctx, record); err != nil {
-			err = t.managed.startup.readerFailure(err)
-			_ = executionuc.NewObservationLostEvent(t.epoch, err).Publish(ctx, t.events)
+		if handled, err := s.observeBackground(ctx, t, record); handled {
 			return err
 		}
-		return nil
+		return t.managed.observeUI(ctx, record)
 	}
 	call := t.pending.Load()
 	if call != nil && call.command.Type == framing.CommandAbort {
 		s.abort = call
+		if call.wake != nil && call.wake.route(record, line) {
+			return nil
+		}
 	}
 	if err := s.trackSteering(ctx, t, call, record); err != nil {
 		return err
@@ -211,7 +223,15 @@ func (s *Stream) acknowledge(ctx context.Context, t *Transport, id string, line 
 	case commandSteer:
 		call.reply <- call.steer.ack(ctx, t, call, line, err)
 	case framing.CommandAbort:
+		if call.wake != nil {
+			call.wake.record(err)
+		}
 		s.abortAcked = err == nil
+		if s.abortAcked {
+			call.mu.Lock()
+			call.unconfirmedAbort = nil
+			call.mu.Unlock()
+		}
 		if err != nil || !s.active {
 			call.reply <- err
 		}

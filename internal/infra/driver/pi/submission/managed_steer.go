@@ -23,6 +23,9 @@ const maxSteerDimension = 2000
 
 // Steer keeps command ownership through native consumption or cleanup, not just insertion.
 func (t *Transport) Steer(ctx context.Context, action chat.Action, images []chat.ImageInput) error {
+	if t.managed.privateWake(action.Text) {
+		return uc.RefusalError{Cause: errPrivateWakeCommand}
+	}
 	preflight, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
 	call, err := t.prepareSteer(preflight, action, images)
@@ -59,7 +62,7 @@ func (t *Transport) steeringSkill(ctx context.Context, action chat.Action) (nati
 		return nativeCommand{}, nil
 	}
 	var registry nativeRegistry
-	if err := t.query(ctx, framing.CommandGetCommands, &registry); err != nil {
+	if err := t.discoverCommands(ctx, &registry); err != nil {
 		return nativeCommand{}, err
 	}
 	skill, err := registry.checkPrompt(action.Text, false)

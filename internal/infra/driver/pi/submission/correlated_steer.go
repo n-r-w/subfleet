@@ -37,6 +37,7 @@ var (
 
 // rpcCall shares one outstanding command with the ordered reader.
 type rpcCall struct {
+	wake             *interruptWake            // Private companion for a qualified managed abort.
 	steer            *managedSteer             // Reader-owned delivery tracker for a managed steer only.
 	attemptID        int64                     // Caller attempt associated with the command.
 	command          framing.Command           // Wire command sent to Pi.
@@ -84,19 +85,29 @@ func NewTransport(
 
 // PublishLoss routes a process exit or stream fault to an active abort drain or the session event channel.
 func (t *Transport) PublishLoss(ctx context.Context, scanErr error) {
-	loss := t.classifyLoss(t.process.ExitCause(ctx, scanErr))
+	_ = t.routeLoss(ctx, t.classifyLoss(t.process.ExitCause(ctx, scanErr)))
+}
+
+// routeLoss delivers reader failure independently of acknowledgments during managed Stop.
+func (t *Transport) routeLoss(ctx context.Context, loss executionuc.DriverEvent) error {
 	if t.managed != nil {
 		loss.Cause = t.managed.startup.readerFailure(loss.Cause)
 	}
 	if call := t.pending.Load(); call != nil && call.command.Type == framing.CommandAbort {
+		failure := &readerLossError{event: loss}
+		if call.wake != nil {
+			call.wake.lose(failure)
+			return loss.Cause
+		}
 		// This reader may already own the ordered interrupt drain.
 		select {
-		case call.reply <- &readerLossError{event: loss}:
+		case call.reply <- failure:
 		default:
 		}
-		return
+		return loss.Cause
 	}
 	_ = loss.Publish(ctx, t.events)
+	return loss.Cause
 }
 
 // SubmitPrompt implements Pi's prompt and steering RPC submission.
@@ -216,6 +227,7 @@ func newRPCCall(kind, message, steering, source string) (*rpcCall, error) {
 		text = &message
 	}
 	return &rpcCall{
+		wake:      nil,
 		steer:     nil,
 		attemptID: 0,
 		command: framing.Command{
@@ -244,6 +256,16 @@ func (t *Transport) request(ctx context.Context, call *rpcCall) error {
 		defer t.managed.rpc.Unlock()
 	}
 	defer t.pending.CompareAndSwap(call, nil)
+	if t.managed != nil && call.command.Type == framing.CommandAbort {
+		if !t.managed.wakeVerified.Load() || t.managed.extension.WakeCommand == "" {
+			return errors.Join(t.exchange(ctx, call), errors.New("managed Pi wake command is not verified"))
+		}
+		var err error
+		call.wake, err = newInterruptWake(t.managed.extension.WakeCommand)
+		if err != nil {
+			return errors.Join(err, t.exchange(ctx, call))
+		}
+	}
 	if call.steer == nil {
 		return t.exchange(ctx, call)
 	}
@@ -272,6 +294,14 @@ func (t *Transport) exchange(ctx context.Context, call *rpcCall) error {
 	if err != nil {
 		return fmt.Errorf("encode Pi %s: %w", call.command.Type, err)
 	}
+	data = append(data, '\n')
+	if call.wake != nil {
+		companion, encodeErr := json.Marshal(call.wake.command)
+		if encodeErr != nil {
+			return fmt.Errorf("encode private Pi wake command: %w", encodeErr)
+		}
+		data = append(append(data, companion...), '\n')
+	}
 	// Encode large images before taking the final durable attempt and action fence.
 	if call.steer != nil {
 		intent := executionuc.NewBarrierEvent(executionuc.TurnEffect, t.epoch).ForAttempt(call.steer.delivery.attemptID)
@@ -285,11 +315,11 @@ func (t *Transport) exchange(ctx context.Context, call *rpcCall) error {
 		return fmt.Errorf("set Pi %s write deadline: %w", call.command.Type, deadlineErr)
 	}
 	t.pending.Store(call)
-	if writeErr := t.writeCommand(ctx, call.command.Type, append(data, '\n')); writeErr != nil {
-		if call.command.Type == framing.CommandAbort && errors.Is(writeErr, syscall.EPIPE) {
-			return t.abortWriteFailure(ctx, call, writeErr)
-		}
-		return writeErr
+	if writeErr := t.writeCommand(ctx, call.command.Type, data); writeErr != nil {
+		return t.commandWriteFailure(ctx, call, writeErr)
+	}
+	if call.wake != nil {
+		return call.wake.await(ctx, call.reply)
 	}
 	select {
 	case replyErr := <-call.reply:
@@ -297,6 +327,25 @@ func (t *Transport) exchange(ctx context.Context, call *rpcCall) error {
 	case <-ctx.Done():
 		return fmt.Errorf("wait for Pi %s acknowledgment or drain: %w", call.command.Type, ctx.Err())
 	}
+}
+
+// commandWriteFailure retains reader evidence without replaying a possibly partial write.
+func (t *Transport) commandWriteFailure(ctx context.Context, call *rpcCall, err error) error {
+	brokenPipe := errors.Is(err, syscall.EPIPE)
+	if w := call.wake; w != nil {
+		if brokenPipe {
+			select {
+			case <-w.lost:
+			case <-t.readerDone:
+			case <-ctx.Done():
+			}
+		}
+		return errors.Join(w.cause(), err)
+	}
+	if call.command.Type == framing.CommandAbort && brokenPipe {
+		return t.abortWriteFailure(ctx, call, err)
+	}
+	return err
 }
 
 // abortWriteFailure retains a pending stdout diagnostic alongside the abort write error.

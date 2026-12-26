@@ -29,6 +29,9 @@ const (
 	setThinking     = "set_thinking_level"
 	clearQueue      = "clear_queue"
 	subfleetPrefix  = "mcp__subfleet__"
+	subagentWait    = "subagent_wait"
+	subagentStart   = "subagent_start"
+	subagentSend    = "subagent_send"
 	extensionSource = "extension"
 	mcpCommand      = "mcp"
 	imageBlock      = "image"
@@ -37,9 +40,42 @@ const (
 
 // readiness carries the extension bootstrap handshake report echoed with the launch nonce.
 type readiness struct {
-	Nonce     string                 `json:"nonce"`     // Launch-scoped nonce authenticating the report.
-	Tools     []string               `json:"tools"`     // Active Subfleet tool names exposed by Pi.
-	Selection mo.Option[nativeState] `json:"selection"` // Saved branch selection for inline-key restores.
+	Type        string                 `json:"type"`         // Distinguishes typed readiness reports.
+	Nonce       string                 `json:"nonce"`        // Launch-scoped nonce authenticating the report.
+	Tools       []string               `json:"tools"`        // Active Subfleet tool names exposed by Pi.
+	PrivateWait bool                   `json:"private_wait"` // Whether the bridge retained the wait executor.
+	WakeCommand string                 `json:"wake_command"` // Reserved invocation registered by the bridge.
+	Selection   mo.Option[nativeState] `json:"selection"`    // Saved branch selection for inline-key restores.
+}
+
+// checkTools confirms the extension exposed the exact Subfleet tool inventory listed by the bridge.
+func (r readiness) checkTools(listed []string) error {
+	remaining := make(map[string]bool, len(r.Tools))
+	for _, tool := range r.Tools {
+		if remaining[tool] || tool == subfleetPrefix+subagentWait {
+			return fmt.Errorf("unexpected visible managed Pi tool %s", tool)
+		}
+		remaining[tool] = true
+	}
+	for _, name := range listed {
+		switch name {
+		case subagentWait:
+			continue
+		case subagentStart, subagentSend:
+			if !r.PrivateWait {
+				return fmt.Errorf("managed Pi tool %s requires private wait", name)
+			}
+		}
+		visible := subfleetPrefix + name
+		if !remaining[visible] {
+			return fmt.Errorf("missing managed Pi tool %s", name)
+		}
+		delete(remaining, visible)
+	}
+	if len(remaining) != 0 || r.PrivateWait != slices.Contains(listed, subagentWait) {
+		return fmt.Errorf("unexpected Pi Subfleet inventory: tools=%v private_wait=%t", r.Tools, r.PrivateWait)
+	}
+	return nil
 }
 
 // startupDiagnostics collects redacted startup notices and terminal failure evidence.
@@ -102,25 +138,28 @@ func (d *startupDiagnostics) finish(err error) error {
 // managedSession holds per-handle readiness, diagnostics, and live capabilities.
 // Only the serialized command worker updates capabilities.
 type managedSession struct {
-	window    atomic.Int64       // Active model capacity shared with the event reader.
-	registry  nativeRegistry     // Last refreshed inventory, including non-publishable entries.
-	rpc       sync.Mutex         // Serializes command ownership when Stop cancels a pending write.
-	steering  bool               // The selected route supports managed queue correlation.
-	extension launch.Extension   // Private bootstrap files and launch nonce.
-	ready     chan readiness     // Receives the validated startup readiness report once.
-	startup   startupDiagnostics // Redacted startup notices shared with the reader path.
-	caps      chat.Capabilities  // Latest published model, image, and command capabilities.
+	window       atomic.Int64       // Active model capacity shared with the event reader.
+	registry     nativeRegistry     // Last refreshed inventory, including non-publishable entries.
+	rpc          sync.Mutex         // Serializes command ownership when Stop cancels a pending write.
+	wakeVerified atomic.Bool        // Whether the current native registry verified the reserved command.
+	steering     bool               // The selected route supports managed queue correlation.
+	extension    launch.Extension   // Private bootstrap files and launch nonce.
+	ready        chan readiness     // Carries the initial report and any tools registered asynchronously.
+	startup      startupDiagnostics // Redacted startup notices shared with the reader path.
+	caps         chat.Capabilities  // Latest published model, image, and command capabilities.
 }
 
 // Attach installs the extension rendezvous before starting the stdout reader.
 func (t *Transport) Attach(ext launch.Extension, proof string, steering bool) {
+	const startupReports = 2 // Possible empty snapshot, followed by the registered inventory.
 	t.managed = &managedSession{
-		window:    atomic.Int64{},
-		registry:  nativeRegistry{},
-		rpc:       sync.Mutex{},
-		steering:  steering,
-		extension: ext,
-		ready:     make(chan readiness, 1),
+		window:       atomic.Int64{},
+		registry:     nativeRegistry{},
+		rpc:          sync.Mutex{},
+		wakeVerified: atomic.Bool{},
+		steering:     steering,
+		extension:    ext,
+		ready:        make(chan readiness, startupReports),
 		startup: startupDiagnostics{
 			mu:       sync.Mutex{},
 			proof:    proof,
@@ -141,15 +180,8 @@ func (t *Transport) Qualify(ctx context.Context, snapshot launch.Snapshot, open 
 func (t *Transport) qualify(ctx context.Context, snapshot launch.Snapshot, open uc.ManagedOpen) error {
 	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
-	var report readiness
-	select {
-	case report = <-t.managed.ready:
-	case <-t.readerDone:
-		return errors.New("backend Pi closed before managed startup")
-	case <-ctx.Done():
-		return fmt.Errorf("wait for Pi extension and active Subfleet tools: %w", ctx.Err())
-	}
-	if err := report.checkTools(ctx, open); err != nil {
+	report, err := t.awaitReadiness(ctx, open)
+	if err != nil {
 		return err
 	}
 	state, err := t.idle(ctx)
@@ -176,22 +208,43 @@ func (t *Transport) qualify(ctx context.Context, snapshot launch.Snapshot, open 
 	return err
 }
 
-// checkTools confirms the extension exposed the exact Subfleet tool inventory listed by the bridge.
-func (r readiness) checkTools(ctx context.Context, open uc.ManagedOpen) error {
-	tools := r.Tools
+// awaitReadiness checks the extension's initial inventory against the first bound tools/list response.
+func (t *Transport) awaitReadiness(ctx context.Context, open uc.ManagedOpen) (readiness, error) {
+	report, err := t.readinessReport(ctx)
+	if err != nil {
+		return readiness{}, err
+	}
 	listed, err := open.ListedTools(ctx)
 	if err != nil {
-		return fmt.Errorf("verify bound Pi bridge: %w", err)
+		return readiness{}, fmt.Errorf("verify bound Pi bridge: %w", err)
 	}
-	for _, name := range listed {
-		if !slices.Contains(tools, subfleetPrefix+name) {
-			return fmt.Errorf("missing managed Pi tool %s", name)
+	// The first report can be empty while MCP registers authorized tools asynchronously.
+	if report.Type == noticeReadiness && len(listed) != 0 && len(report.Tools) == 0 && !report.PrivateWait {
+		next, readErr := t.readinessReport(ctx)
+		if readErr != nil {
+			return readiness{}, errors.Join(report.checkTools(listed), readErr)
 		}
+		report = next
 	}
-	if len(tools) == 0 || len(tools) != len(listed) {
-		return fmt.Errorf("unexpected Pi Subfleet inventory: %v", tools)
+	if inventoryErr := report.checkTools(listed); inventoryErr != nil {
+		return readiness{}, inventoryErr
 	}
-	return nil
+	if report.WakeCommand == "" || report.WakeCommand != t.managed.extension.WakeCommand {
+		return readiness{}, errors.New("managed Pi readiness did not confirm the launch wake command")
+	}
+	return report, nil
+}
+
+// readinessReport waits for a verified launch notice or termination of startup.
+func (t *Transport) readinessReport(ctx context.Context) (readiness, error) {
+	select {
+	case report := <-t.managed.ready:
+		return report, nil
+	case <-t.readerDone:
+		return readiness{}, errors.New("backend Pi closed before managed startup")
+	case <-ctx.Done():
+		return readiness{}, fmt.Errorf("wait for Pi extension and active Subfleet tools: %w", ctx.Err())
+	}
 }
 
 // selection extracts the qualified model and thinking pair from native state.
@@ -322,12 +375,15 @@ func (m nativeModel) imageCount() int {
 func (t *Transport) discover(ctx context.Context, state nativeState) error {
 	var registry nativeRegistry
 	// The three replies populate distinct fields of one live inventory.
-	for _, kind := range []string{getModels, getLevels, framing.CommandGetCommands} {
+	for _, kind := range []string{getModels, getLevels} {
 		if err := t.query(ctx, kind, &registry); err != nil {
 			if _, unsupported := errors.AsType[uc.RefusalError](err); !unsupported {
 				return err
 			}
 		}
+	}
+	if err := t.discoverCommands(ctx, &registry); err != nil {
+		return err
 	}
 	if registry.Models != nil && !slices.ContainsFunc(registry.Models, func(m nativeModel) bool {
 		return m.name() == state.Model.name()
@@ -335,10 +391,20 @@ func (t *Transport) discover(ctx context.Context, state nativeState) error {
 		return fmt.Errorf("selected Pi model %s is unavailable", state.Model.name())
 	}
 	t.managed.registry = registry
-	caps := registry.capabilities(state, t.managed.caps.Revision+1)
+	caps := registry.capabilities(state, t.managed.caps.Revision+1, t.managed.extension.WakeCommand)
 	caps.Steer = t.managed.steering
 	caps.SteerImages = caps.Steer && caps.ImageCounts[state.Model.name()] > 0
 	return t.replace(ctx, caps)
+}
+
+// discoverCommands verifies the only native command that the driver may invoke privately.
+func (t *Transport) discoverCommands(ctx context.Context, registry *nativeRegistry) error {
+	err := t.query(ctx, framing.CommandGetCommands, registry)
+	if err == nil {
+		err = registry.verifyWake(t.managed.extension.WakeCommand)
+	}
+	t.managed.wakeVerified.Store(err == nil)
+	return err
 }
 
 // replace publishes a CapabilitiesChanged event only when effective capabilities differ.

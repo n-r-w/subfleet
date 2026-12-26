@@ -19,6 +19,15 @@ const (
 	skillPrefix = "/skill:"
 )
 
+// errPrivateWakeCommand identifies user input that targets the driver's cancel command.
+var errPrivateWakeCommand = errors.New("cannot invoke the private Pi wake command")
+
+// privateWake reports whether the first slash token targets the launch-private invocation.
+func (m *managedSession) privateWake(text string) bool {
+	return m.extension.WakeCommand != "" && strings.HasPrefix(text, "/") &&
+		strings.Fields(text)[0][1:] == m.extension.WakeCommand
+}
+
 // nativeCommand describes one entry in the live get_commands inventory.
 type nativeCommand struct {
 	Name        string `json:"name"`        // Token without the slash.
@@ -41,8 +50,26 @@ type nativeRegistry struct {
 	Commands []nativeCommand `json:"commands"` // Includes templates and guarded extensions.
 }
 
+// verifyWake confirms that the reserved invocation belongs to exactly one extension entry.
+func (r nativeRegistry) verifyWake(wake string) error {
+	found := false
+	for _, cmd := range r.Commands {
+		if cmd.Name != wake || wake == "" {
+			continue
+		}
+		if found || cmd.Source != extensionSource {
+			return fmt.Errorf("conflicting private Pi wake command %q", wake)
+		}
+		found = true
+	}
+	if !found {
+		return errors.New("private Pi wake command is missing")
+	}
+	return nil
+}
+
 // capabilities converts the discovered native inventory into a versioned chat capability snapshot.
-func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Capabilities {
+func (r nativeRegistry) capabilities(state nativeState, revision int64, wake string) chat.Capabilities {
 	// Pi echoes the user message, including base64 blocks, in its bounded output stream.
 	const reservedBytes = 2 << 20
 	const maxImageBytes = (framing.MaxFrameBytes - reservedBytes) / 4 * 3
@@ -85,7 +112,7 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Cap
 		counts[cmd.Name]++
 	}
 	for _, cmd := range r.Commands {
-		if cmd.Name == "" || cmd.Name == mcpCommand || counts[cmd.Name] != 1 {
+		if cmd.Name == "" || cmd.Name == wake || cmd.Name == mcpCommand || counts[cmd.Name] != 1 {
 			continue
 		}
 		kind := chat.Standalone

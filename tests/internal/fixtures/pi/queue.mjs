@@ -26,10 +26,12 @@ async function call(id,method,params) {
 }
 await call(1,'initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'pi',version:'1.10.0'}});
 bridge.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-const tools = (await call(2,'tools/list',{})).tools.map(t=>'mcp__subfleet__'+t.name);
+const listed = (await call(2,'tools/list',{})).tools;
+const privateWait = listed.some(t=>t.name==='subagent_wait');
+const tools = listed.filter(t=>t.name!=='subagent_wait').map(t=>'mcp__subfleet__'+t.name);
 const line = obj => console.log(JSON.stringify(obj));
 line({type:'extension_ui_request',method:'notify',id:'ready',notifyType:'info',
-  message:JSON.stringify({nonce:config.nonce,tools})});
+  message:JSON.stringify({nonce:config.nonce,type:'readiness',tools,private_wait:privateWait,wake_command:config.wakeCommand})});
 const sessionId = process.argv[process.argv.indexOf('--session-id')+1];
 const attachments = existsSync('workbench-attachments');
 const model = {contextWindow:32000,provider:'local',id:'fixture',input:['text','image'],
@@ -113,6 +115,7 @@ for await (const input of createInterface({input:process.stdin})) {
     case 'set_thinking_level': thinkingLevel = req.level; reply(); break;
     case 'get_commands': reply({commands:[
       {source:'extension',name:'fixture',description:'Run fixture'},
+      {source:'extension',name:config.wakeCommand},
       {source:'prompt',name:'template'},
       ...(writes.at(-1)?.text!=='C'?[{source:'skill',name:'skill:review',description:'Review changes'}]:[])
     ]}); break;
@@ -125,6 +128,10 @@ for await (const input of createInterface({input:process.stdin})) {
       break;
     }
     case 'prompt': {
+      if (req.message === '/'+config.wakeCommand) {
+        reply({disposition:'handled'});
+        break;
+      }
       // Persist the native session header for a later content-free or direct reopen.
       if (!resumed && !writes.length) writeFileSync('history', JSON.stringify({
         type:'session',id:sessionId,cwd:process.cwd(),timestamp:new Date().toISOString()

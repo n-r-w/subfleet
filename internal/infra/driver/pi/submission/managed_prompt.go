@@ -35,6 +35,14 @@ func piGroup(input uc.Input) (string, []chat.ImageInput) {
 // SubmitManaged never sets streamingBehavior. A queued acknowledgement cannot
 // identify a new turn and must not be used to accept or replay a task.
 func (t *Transport) SubmitManaged(ctx context.Context, input uc.Input) error {
+	if t.managed.privateWake(input.Text) {
+		return uc.RefusalError{Cause: errPrivateWakeCommand}
+	}
+	for _, prompt := range input.Trailing {
+		if t.managed.privateWake(prompt.Text) {
+			return uc.RefusalError{Cause: errPrivateWakeCommand}
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
 	state, err := t.idle(ctx)
@@ -121,6 +129,9 @@ func (call *rpcCall) attach(images []chat.ImageInput, caps chat.Capabilities, mo
 
 // Command runs only live, advertised extension commands.
 func (t *Transport) Command(ctx context.Context, action chat.Action) error {
+	if t.managed.privateWake(action.Text) {
+		return uc.RefusalError{Cause: errPrivateWakeCommand}
+	}
 	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
 	state, err := t.idle(ctx)

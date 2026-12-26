@@ -58,16 +58,20 @@ type Service struct {
 
 // Service supplies Pi prerequisite checks to the catalog.
 var (
-	_ discovery.AvailabilityChecker = (*Service)(nil)
-	_ executionuc.Driver            = (*Service)(nil)
-	_ executionuc.ManagedDriver     = (*Service)(nil)
-	_ executionuc.WaitLimitedDriver = (*Service)(nil)
+	_ discovery.AvailabilityChecker       = (*Service)(nil)
+	_ executionuc.Driver                  = (*Service)(nil)
+	_ executionuc.ManagedDriver           = (*Service)(nil)
+	_ executionuc.WaitLimitedDriver       = (*Service)(nil)
+	_ executionuc.AutomaticDeliveryDriver = (*Service)(nil)
 )
 
 // ManagedWaitLimit leaves one minute for overhead before the managed bridge deadline.
 func (*Service) ManagedWaitLimit(executionuc.PreparedLaunch) mo.Option[time.Duration] {
 	return mo.Some(launch.ManagedBridgeTimeout - time.Minute)
 }
+
+// AutomaticManagedDelivery reports whether managed launches deliver answers automatically.
+func (*Service) AutomaticManagedDelivery(executionuc.PreparedLaunch) bool { return true }
 
 // New constructs the Pi adapter with its production CLI compatibility routes.
 func New() *Service { return newWithCompatibility(defaultCompatibility()) }

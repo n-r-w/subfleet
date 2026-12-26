@@ -19,8 +19,11 @@ func TestManagedWaitLimit(t *testing.T) {
 	driver := New()
 
 	// Act by querying the wait capability.
-	limit := driver.ManagedWaitLimit(executionuc.PreparedLaunch{})
+	prepared := executionuc.PreparedLaunch{}
+	limit := driver.ManagedWaitLimit(prepared)
+	automatic := driver.AutomaticManagedDelivery(prepared)
 
 	// Assert the expected host policy.
 	require.Equal(t, mo.Some(3540*time.Second), limit)
+	require.True(t, automatic)
 }

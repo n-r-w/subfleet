@@ -8,6 +8,9 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -15,16 +18,18 @@ import (
 
 // UI request methods, notification severities, redaction marker, and delta event names.
 const (
-	uiConfirm     = "confirm"
-	uiSelect      = "select"
-	uiInput       = "input"
-	uiEditor      = "editor"
-	uiNotify      = "notify"
-	notifyWarning = "warning"
-	notifyError   = "error"
-	redactedProof = "[redacted]"
-	textDelta     = "text_delta"
-	thinkingDelta = "thinking_delta"
+	uiConfirm       = "confirm"
+	uiSelect        = "select"
+	uiInput         = "input"
+	uiEditor        = "editor"
+	uiNotify        = "notify"
+	noticeReadiness = "readiness"
+	noticeProgress  = "progress"
+	notifyWarning   = "warning"
+	notifyError     = "error"
+	redactedProof   = "[redacted]"
+	textDelta       = "text_delta"
+	thinkingDelta   = "thinking_delta"
 )
 
 // managedUI reports whether a record belongs to the managed extension UI or lifecycle error path.
@@ -44,6 +49,51 @@ func (d *startupDiagnostics) record(ctx context.Context, severity, message strin
 	d.mu.Unlock()
 
 	slog.WarnContext(ctx, "Pi startup notification", "severity", severity, "message", message)
+}
+
+// progressNotice is the launch-scoped coordinator snapshot carried in a UI notification.
+type progressNotice struct {
+	Type      string           `json:"type"`      // Distinguishes progress from readiness and ordinary UI notices.
+	Nonce     string           `json:"nonce"`     // Launch scope.
+	Waiting   mo.Option[bool]  `json:"waiting"`   // Whether the native request is parked for results.
+	Subagents mo.Option[int32] `json:"subagents"` // Outstanding direct subagent observations.
+	Commands  mo.Option[int32] `json:"commands"`  // Outstanding background shell commands.
+}
+
+// decodeProgressNotice reads typed telemetry without attributing unrelated notifications to a turn.
+func decodeProgressNotice(message []byte) progressNotice {
+	var text string
+	var report progressNotice
+	if json.Unmarshal(message, &text) != nil || json.Unmarshal([]byte(text), &report) != nil {
+		return progressNotice{}
+	}
+	return report
+}
+
+// observeBackground consumes typed progress before any readiness handling.
+func (s *Stream) observeBackground(ctx context.Context, t *Transport, record framing.Envelope) (bool, error) {
+	if record.Type != framing.EventUI || record.Method != uiNotify {
+		return false, nil
+	}
+	report := decodeProgressNotice(record.Message)
+	if report.Type != noticeProgress {
+		return false, nil
+	}
+	if !s.active || report.Nonce != t.managed.extension.Nonce || report.Nonce == "" {
+		return true, nil
+	}
+	waiting, hasWaiting := report.Waiting.Get()
+	subagents, hasSubagents := report.Subagents.Get()
+	commands, hasCommands := report.Commands.Get()
+	if !hasWaiting || !hasSubagents || !hasCommands || subagents < 0 || commands < 0 {
+		return true, nil
+	}
+	progress := chat.BackgroundProgress{
+		Waiting:   waiting,
+		Subagents: subagents,
+		Commands:  commands,
+	}
+	return true, s.emit(ctx, t, uc.NewBackgroundProgressEvent(t.epoch, s.turn.attempt, progress))
 }
 
 // observeUI accepts only a launch-scoped readiness report. Unrelated notices
@@ -72,7 +122,8 @@ func (m *managedSession) observeUI(ctx context.Context, record framing.Envelope)
 // observeNotice validates readiness reports by nonce and records warning/error notifications.
 func (m *managedSession) observeNotice(ctx context.Context, severity, text string) error {
 	var report readiness
-	isReadiness := json.Unmarshal([]byte(text), &report) == nil && report.Nonce != ""
+	isReadiness := json.Unmarshal([]byte(text), &report) == nil && report.Nonce != "" &&
+		(report.Type == "" || report.Type == noticeReadiness)
 	if isReadiness && report.Nonce != m.extension.Nonce {
 		return errors.New("wrong Pi extension readiness nonce")
 	}

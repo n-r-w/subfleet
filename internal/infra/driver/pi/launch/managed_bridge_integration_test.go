@@ -5,6 +5,7 @@ package launch
 import (
 	"encoding/json/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,6 +23,7 @@ func TestExtensionInstallWritesManagedBridgeTimeout(t *testing.T) {
 	ext := Extension{
 		ID:           "session-1",
 		Nonce:        "nonce-1",
+		WakeCommand:  "wake-private",
 		dir:          dir,
 		instructions: "",
 	}
@@ -44,9 +46,29 @@ func TestExtensionInstallWritesManagedBridgeTimeout(t *testing.T) {
 	var cfg struct {
 		// Timeout is the injected per-call bridge deadline in seconds.
 		Timeout float64 `json:"timeout"`
+		// WakeCommand is the exact launch-private invocation name.
+		WakeCommand string `json:"wakeCommand"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(payload), &cfg))
 
 	// Assert the extension config matches the driver's bridge deadline constant.
 	require.InDelta(t, ManagedBridgeTimeout.Seconds(), cfg.Timeout, 0)
+	require.Equal(t, ext.WakeCommand, cfg.WakeCommand)
+	coordinator, err := os.ReadFile(filepath.Join(dir, coordinatorFile))
+	require.NoError(t, err)
+	require.Equal(t, coordinatorSource, string(coordinator))
+}
+
+// TestManagedDelegationNode exercises the production adapter and coordinator in an isolated runtime.
+func TestManagedDelegationNode(t *testing.T) {
+	t.Parallel()
+	// Arrange a local Node runtime for the Pi extension's ESM.
+	node, err := exec.LookPath("node")
+	require.NoError(t, err)
+
+	// Act by running the registration and wait scenarios.
+	out, err := exec.CommandContext(t.Context(), node, "--test", "managed_delegation.test.mjs").CombinedOutput()
+
+	// Assert the runtime interpreted the artifact without dependencies or a provider.
+	require.NoError(t, err, "%s", out)
 }

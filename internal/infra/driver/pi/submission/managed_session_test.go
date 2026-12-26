@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"log/slog"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func TestPiGroup(t *testing.T) {
 // TestPiGroupCommands checks the managed preflight before any input barrier or prompt write.
 func TestPiGroupCommands(t *testing.T) {
 	t.Parallel()
-	// Arrange a mixed registry, including a hidden extension and a template.
+	// Arrange a mixed registry, including the reserved wake extension and a template.
 	var registry nativeRegistry
 	require.NoError(
 		t,
@@ -50,20 +51,23 @@ func TestPiGroupCommands(t *testing.T) {
 			[]byte(
 				`{"commands":[{"name":"fixture","source":"extension"},
  {"name":"skill:review","source":"skill","description":"Review code"},
- {"name":"template","source":"prompt"},{"name":"mcp","source":"extension"}]}`,
+ {"name":"template","source":"prompt"},{"name":"mcp","source":"extension"},
+ {"name":"wake-private","source":"extension"}]}`,
 			),
 			&registry,
 		),
 	)
 	// Act on original messages, including each member of a group.
-	caps := registry.capabilities(nativeState{}, 1)
+	require.NoError(t, registry.verifyWake("wake-private"))
+	caps := registry.capabilities(nativeState{}, 1, "wake-private")
 	// Assert only explicit extensions can run standalone.
 	require.Len(t, caps.Commands, 2)
 	require.Equal(t, "Review code", caps.Commands[1].Description)
 	require.True(t, caps.Advertises("/fixture args", "/fixture"))
 	require.False(t, caps.Advertises("/skill:review args", "/skill:review"))
+	require.False(t, caps.Advertises("/wake-private", "/wake-private"))
 	for _, text := range []string{
-		"/fixture args", "/template body", "/mcp", "/skill:removed task", "/skill:review\ntask",
+		"/fixture args", "/template body", "/mcp", "/skill:removed task", "/skill:review\ntask", "/wake-private",
 	} {
 		_, err := registry.checkPrompt(text, false)
 		require.Error(t, err)
@@ -137,6 +141,166 @@ func TestManagedSteeringRevision(t *testing.T) {
 	}
 }
 
+// TestManagedProgressNotification checks that working zero counts are active-attempt telemetry only.
+func TestManagedProgressNotification(t *testing.T) {
+	t.Parallel()
+	// Arrange a managed stream with no prompt admitted.
+	events := make(chan uc.DriverEvent, 2)
+	transport := NewTransport(nil, make(chan struct{}), 41, events)
+	transport.Attach(launch.Extension{
+		ID:          "",
+		Nonce:       "nonce",
+		WakeCommand: "private",
+	}, "", false)
+	stream := NewStream(SettlementCallbacks{})
+	send := func(message string) {
+		t.Helper()
+		const notification = `{"type":"extension_ui_request","method":"notify","notifyType":"info","message":%q}`
+		line := []byte(fmt.Sprintf(notification, message))
+		record, ok := framing.DecodeEnvelope(line)
+		require.True(t, ok)
+		require.NoError(t, stream.Consume(t.Context(), transport, line, record, nil))
+	}
+	const zero = `{"type":"progress","nonce":"nonce","waiting":false,"subagents":0,"commands":0}`
+
+	// Act and assert neither progress nor invalid progress qualifies an idle process.
+	send(zero)
+	require.Empty(t, events)
+	require.Empty(t, transport.managed.ready)
+
+	// Act once a turn owns the stream.
+	stream.active = true
+	stream.turn.attempt = 9
+	send(`{"type":"progress","nonce":"foreign","waiting":true,"subagents":1,"commands":0}`)
+	send(`{"type":"progress","nonce":"nonce","waiting":true,"subagents":-1,"commands":0}`)
+	send(`{"type":"progress","nonce":"nonce","waiting":true,"subagents":1}`)
+	send(zero)
+
+	// Assert the snapshot is scoped, authoritative and not an acknowledgment or output.
+	require.Len(t, events, 1)
+	require.Equal(t, uc.NewBackgroundProgressEvent(41, 9, chat.BackgroundProgress{}), <-events)
+	require.Empty(t, transport.managed.ready)
+}
+
+// TestPrivateWakeUserInput rejects the reserved invocation before any RPC side effects.
+func TestPrivateWakeUserInput(t *testing.T) {
+	t.Parallel()
+	// Arrange a managed handle without a running process and each supported user input shape.
+	transport := NewTransport(nil, nil, 1, nil)
+	transport.Attach(launch.Extension{
+		ID:          "",
+		Nonce:       "nonce",
+		WakeCommand: "private",
+	}, "", true)
+	var input uc.Input
+	input.Text = "ordinary input"
+	input.Trailing = []uc.Prompt{{Text: "/private", Images: nil}}
+	var action chat.Action
+	action.Text = "/private args"
+
+	// Act through the managed submit, steer and command entry points.
+	submit := transport.SubmitManaged(t.Context(), input)
+	steer := transport.Steer(t.Context(), action, nil)
+	command := transport.Command(t.Context(), action)
+
+	// Assert each path refuses the same reserved command without waiting on the native transport.
+	require.ErrorIs(t, submit, errPrivateWakeCommand)
+	require.ErrorIs(t, steer, errPrivateWakeCommand)
+	require.ErrorIs(t, command, errPrivateWakeCommand)
+}
+
+// TestManagedWakeInventory requires exactly one extension invocation, including after registry changes.
+func TestManagedWakeInventory(t *testing.T) {
+	t.Parallel()
+	for _, commands := range []string{
+		`[]`,
+		`[{"name":"wake-private-2","source":"extension"}]`,
+		`[{"name":"wake-private","source":"skill"}]`,
+		`[{"name":"wake-private","source":"extension"},{"name":"wake-private","source":"extension"}]`,
+		`[{"name":"wake-private","source":"extension"},{"name":"wake-private","source":"prompt"}]`,
+	} {
+		// Arrange a refreshed registry with no unique extension invocation.
+		var registry nativeRegistry
+		require.NoError(t, json.Unmarshal([]byte(`{"commands":`+commands+`}`), &registry))
+
+		// Act and assert none can qualify or replace the verified wake command.
+		require.Error(t, registry.verifyWake("wake-private"))
+	}
+}
+
+// TestManagedReadinessPartitionsTools checks private wait and visible tool admission.
+func TestManagedReadinessPartitionsTools(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		listed    []string
+		visible   []string
+		wait      bool
+		wantError bool
+	}{
+		{"empty grants", nil, nil, false, false},
+		{"workflow only", []string{"workflow_find"}, []string{"mcp__subfleet__workflow_find"}, false, false},
+		{"start", []string{"subagent_start", "subagent_wait"}, []string{"mcp__subfleet__subagent_start"}, true, false},
+		{"continuation", []string{"subagent_send", "subagent_wait"}, []string{"mcp__subfleet__subagent_send"}, true, false},
+		{"start missing wait", []string{"subagent_start"}, []string{"mcp__subfleet__subagent_start"}, false, true},
+		{"continuation missing wait", []string{"subagent_send"}, []string{"mcp__subfleet__subagent_send"}, false, true},
+		{"wait exposed", []string{"subagent_wait"}, []string{"mcp__subfleet__subagent_wait"}, true, true},
+		{"wait not granted", nil, nil, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange the first bound listing and extension inventory.
+			var report readiness
+			report.Tools, report.PrivateWait = tc.visible, tc.wait
+
+			// Act by checking the inventory partition.
+			err := report.checkTools(tc.listed)
+
+			// Assert qualification reflects the actual grant set.
+			if tc.wantError {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+// TestManagedReadinessReports binds asynchronous tool registration and the wake invocation to startup.
+func TestManagedReadinessReports(t *testing.T) {
+	t.Parallel()
+	for _, reportedWake := range []string{"private", "foreign", ""} {
+		// Arrange an initial empty snapshot followed by continuation-only access.
+		transport := NewTransport(nil, make(chan struct{}), 41, nil)
+		transport.Attach(launch.Extension{
+			ID:          "",
+			Nonce:       "nonce",
+			WakeCommand: "private",
+		}, "", false)
+		var empty, ready readiness
+		empty.Type, empty.Nonce, empty.WakeCommand = noticeReadiness, "nonce", "private"
+		ready.Type, ready.Nonce, ready.WakeCommand = noticeReadiness, "nonce", reportedWake
+		ready.Tools, ready.PrivateWait = []string{"mcp__subfleet__subagent_send"}, true
+		transport.managed.ready <- empty
+		transport.managed.ready <- ready
+		var open uc.ManagedOpen
+		open.ListedTools = func(context.Context) ([]string, error) {
+			return []string{"subagent_send", "subagent_wait"}, nil
+		}
+
+		// Act without accepting the first, not-yet-complete snapshot.
+		qualified, err := transport.awaitReadiness(t.Context(), open)
+
+		// Assert qualification requires the exact wake command alongside the authorized partition.
+		if reportedWake == "private" {
+			require.NoError(t, err)
+			require.Equal(t, ready, qualified)
+		} else {
+			require.Error(t, err)
+		}
+	}
+}
+
 // TestManagedPiStartupDiagnostics keeps redacted notices alongside each qualification failure.
 func TestManagedPiStartupDiagnostics(t *testing.T) {
 	t.Parallel()
@@ -148,8 +312,9 @@ func TestManagedPiStartupDiagnostics(t *testing.T) {
 			done := make(chan struct{})
 			transport := NewTransport(nil, done, 1, nil)
 			ext := launch.Extension{
-				ID:    "",
-				Nonce: "launch",
+				ID:          "",
+				Nonce:       "launch",
+				WakeCommand: "wake-private",
 			}
 			transport.Attach(ext, "test-proof", false)
 			stream := NewStream(SettlementCallbacks{})

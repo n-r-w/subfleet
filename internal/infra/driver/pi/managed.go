@@ -96,7 +96,8 @@ func (h *managedHandle) Command(ctx context.Context, action chat.Action) error {
 	return h.transport.Command(ctx, action)
 }
 
-// Interrupt clears queued native input before aborting the active run.
+// Interrupt clears native queued input before the transport drains abort and its private wake reply.
+// The managed actor retires the handle after the bounded drain, including on transport failure.
 func (h *managedHandle) Interrupt(ctx context.Context) ([]uc.DriverEvent, error) {
 	clearErr := h.transport.ClearQueue(ctx)
 	drained, err := h.handle.Interrupt(ctx)

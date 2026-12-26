@@ -10,8 +10,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/settlement"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -268,7 +270,11 @@ func TestManagedSteerIgnoresBackgroundEntry(t *testing.T) {
 	stream.turn.attempt = 9
 	events := make(chan uc.DriverEvent, 4)
 	transport := NewTransport(nil, nil, 1, events)
-	transport.managed = &managedSession{}
+	transport.Attach(launch.Extension{
+		ID:          "",
+		Nonce:       "test-nonce",
+		WakeCommand: "private",
+	}, "", true)
 	call, err := newRPCCall(commandSteer, "continue", "", "")
 	require.NoError(t, err)
 	call.steer = &managedSteer{
@@ -303,6 +309,27 @@ func TestManagedSteerIgnoresBackgroundEntry(t *testing.T) {
 	require.Equal(t, execution.ToolResult, result.Progress.MustGet().Kind)
 	require.Equal(t, first.AttemptID, result.AttemptID)
 	require.Equal(t, first.ItemID, (<-events).ItemID)
+	require.Empty(t, call.steer.done)
+
+	// Act by receiving coordinator progress and the separately attributed delegation draft.
+	progress, ok := framing.DecodeEnvelope([]byte(`{"type":"extension_ui_request","method":"notify",` +
+		`"message":"{\"type\":\"progress\",\"nonce\":\"test-nonce\",\"waiting\":false,\"subagents\":1,\"commands\":0}"}`))
+	require.True(t, ok)
+	require.NoError(t, consumeToolStreamRecord(t.Context(), stream, transport, progress))
+	delegation, ok := framing.DecodeEnvelope([]byte(`{"type":"entry_appended","entry":` +
+		`{"type":"custom_message","customType":"subfleet-subagent-result","content":"delegated answer",` +
+		`"details":{"sessionId":"sf-1","outcome":"completed"}}}`))
+	require.True(t, ok)
+	require.NoError(t, consumeToolStreamRecord(t.Context(), stream, transport, delegation))
+
+	// Assert telemetry stays in the same attempt and neither notification proves Steer or a Bash result.
+	require.Len(t, events, 1)
+	want := chat.BackgroundProgress{
+		Waiting:   false,
+		Subagents: 1,
+		Commands:  0,
+	}
+	require.Equal(t, uc.NewBackgroundProgressEvent(1, first.AttemptID, want), <-events)
 	require.Empty(t, call.steer.done)
 
 	// Act by delivering the real user message and assert only this delivery confirms Steer.
