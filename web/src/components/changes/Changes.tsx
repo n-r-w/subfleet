@@ -1,5 +1,5 @@
 import { ArrowLeftOutlined, LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { hashKey, keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Spin } from 'antd';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 import { ApiError, fetchChanges, fetchDiff } from '../../api/client';
@@ -49,9 +49,11 @@ export function useCheckout(
   outcomeCursor: number | undefined,
 ) {
   const task = snapshot?.task.id;
+  const queryKey = ['changes', task, session, snapshot?.sessions.map((member) => member.id)];
+  const activeKey = enabled && task ? hashKey(queryKey) : undefined;
   const query = useQuery({
-    queryKey: ['changes', task, session, snapshot?.sessions.map((member) => member.id)],
-    enabled: enabled && !!task,
+    queryKey,
+    enabled: activeKey !== undefined,
     queryFn: ({ signal }) => fetchChanges(task as string, session, signal),
     gcTime: 0,
     retry: false,
@@ -64,11 +66,19 @@ export function useCheckout(
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [enabled, task, refetch]);
-  const last = useRef(outcomeCursor);
+  const waitingForInitialRead = query.data === undefined && query.fetchStatus !== 'idle';
+  const last = useRef({ key: activeKey, cursor: outcomeCursor });
   useEffect(() => {
-    if (enabled && task && last.current !== outcomeCursor) void refetch();
-    last.current = outcomeCursor;
-  }, [outcomeCursor, refetch, enabled, task]);
+    // Opening or switching checkouts starts its own read; only refresh a continuing observation.
+    const needsRefresh =
+      activeKey !== undefined &&
+      last.current.key === activeKey &&
+      last.current.cursor !== outcomeCursor;
+    // TanStack reuses an in-flight read without cached data. Keep the cursor pending until it ends.
+    if (needsRefresh && waitingForInitialRead) return;
+    last.current = { key: activeKey, cursor: outcomeCursor };
+    if (needsRefresh) void refetch();
+  }, [activeKey, outcomeCursor, refetch, waitingForInitialRead]);
   return query;
 }
 

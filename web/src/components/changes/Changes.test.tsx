@@ -3,6 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { expect, it, vi } from 'vitest';
 import { fetchChanges, fetchOutcomes } from '../../api/client';
+import type { Changes } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import { useOutcomes } from '../../state/useOutcomes';
 import { useCheckout } from './Changes';
@@ -10,51 +11,85 @@ import { useCheckout } from './Changes';
 vi.mock('../../api/client', () => ({ fetchChanges: vi.fn(), fetchOutcomes: vi.fn() }));
 
 // Only a settlement refreshes Changes, even if a reply becomes unread in a detached timeline.
-it('refreshes checkout on settlement but not on the first reply', async () => {
-  // Arrange a historical task window with no prior outcome.
-  const client = new QueryClient();
-  const snapshot = {
-    task: { id: 'detached' },
-    sessions: [],
-    snapshotCursor: 120,
-    transportCursor: 120,
-    has_after: true,
-    history: { settlement: 3 },
-  } as unknown as TaskState;
-  vi.mocked(fetchOutcomes).mockResolvedValue({ outcomes: [] });
-  vi.mocked(fetchChanges).mockClear();
-  vi.mocked(fetchChanges).mockImplementation(async () => {
-    throw new Error('test checkout');
-  });
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  );
-  const { result } = renderHook(
-    () => {
-      const outcomes = useOutcomes(snapshot);
-      useCheckout(snapshot, undefined, true, outcomes.outcomeCursor);
-      return outcomes.unseen;
-    },
-    { wrapper },
-  );
-  await waitFor(() => expect(fetchChanges).toHaveBeenCalledTimes(1));
+it.each(['ready', 'pending success', 'pending failure'] as const)(
+  'refreshes checkout on settlement but not on the first reply (initial read: %s)',
+  async (initial) => {
+    // Arrange a historical task window with no prior outcome.
+    const client = new QueryClient();
+    const snapshot = {
+      task: { id: 'detached' },
+      sessions: [],
+      snapshotCursor: 120,
+      transportCursor: 120,
+      has_after: true,
+      history: { settlement: 3 },
+    } as unknown as TaskState;
+    vi.mocked(fetchOutcomes).mockResolvedValue({ outcomes: [] });
+    const stale: Changes = {
+      root: '/repo',
+      unborn: false,
+      restricted: false,
+      files: [],
+      workspaces: [],
+    };
+    const fresh: Changes = {
+      ...stale,
+      files: [
+        { path: 'result.txt', index: { status: '' }, worktree: { status: 'M' }, preview: 'text' },
+      ],
+    };
+    let finishInitial!: (value: Changes | PromiseLike<Changes>) => void;
+    const initialRead = new Promise<Changes>((resolve) => {
+      finishInitial = resolve;
+    });
+    if (initial === 'ready') finishInitial(stale);
+    vi.mocked(fetchChanges).mockReset().mockReturnValueOnce(initialRead).mockResolvedValue(fresh);
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () => {
+        const outcomes = useOutcomes(snapshot);
+        const checkout = useCheckout(snapshot, undefined, true, outcomes.outcomeCursor);
+        return { ...outcomes, changes: checkout.data };
+      },
+      { wrapper },
+    );
+    await waitFor(() => expect(fetchChanges).toHaveBeenCalledTimes(1));
+    if (initial === 'ready') await waitFor(() => expect(result.current.changes).toEqual(stale));
 
-  // Act: publish the first reply without changing the historical window.
-  vi.mocked(fetchOutcomes).mockResolvedValue({
-    outcomes: [{ id: 'detached', cursor: 0, attention_cursor: 123 }],
-  });
-  await client.invalidateQueries({ queryKey: ['outcomes'] });
+    // Act: publish the first reply without changing the historical window.
+    vi.mocked(fetchOutcomes).mockResolvedValue({
+      outcomes: [{ id: 'detached', cursor: 0, attention_cursor: 123 }],
+    });
+    await client.invalidateQueries({ queryKey: ['outcomes'] });
 
-  // Assert the reply is unread without triggering a checkout read.
-  await waitFor(() => expect(result.current.get('detached')).toBe('Updated'));
-  expect(fetchChanges).toHaveBeenCalledTimes(1);
+    // Assert the reply is unread without triggering a checkout read.
+    await waitFor(() => expect(result.current.unseen.get('detached')).toBe('Updated'));
+    expect(fetchChanges).toHaveBeenCalledTimes(1);
 
-  // Act: a delegated agent settles without adding operator-facing attention.
-  vi.mocked(fetchOutcomes).mockResolvedValue({
-    outcomes: [{ id: 'detached', cursor: 124, attention_cursor: 123 }],
-  });
-  await client.invalidateQueries({ queryKey: ['outcomes'] });
+    // Act: a delegated agent settles without adding operator-facing attention.
+    vi.mocked(fetchOutcomes).mockResolvedValue({
+      outcomes: [{ id: 'detached', cursor: 124, attention_cursor: 123 }],
+    });
+    await client.invalidateQueries({ queryKey: ['outcomes'] });
 
-  // Assert Changes reads again without a timeline change.
-  await waitFor(() => expect(fetchChanges).toHaveBeenCalledTimes(2));
-});
+    // Assert the settlement arrived without changing the existing attention marker.
+    await waitFor(() => expect(result.current.outcomeCursor).toBe(124));
+    expect(result.current.unseen.get('detached')).toBe('Updated');
+
+    if (initial !== 'ready') {
+      // Assert a cold read is still in flight, then release its stale result or failure.
+      expect(fetchChanges).toHaveBeenCalledTimes(1);
+      finishInitial(
+        initial === 'pending failure' ? Promise.reject(new Error('initial read failed')) : stale,
+      );
+    }
+
+    // Assert exactly one refresh delivers the new file without a timeline change.
+    await waitFor(() =>
+      expect(result.current.changes?.files.map(({ path }) => path)).toEqual(['result.txt']),
+    );
+    expect(fetchChanges).toHaveBeenCalledTimes(2);
+  },
+);
