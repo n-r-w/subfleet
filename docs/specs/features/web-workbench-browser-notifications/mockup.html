@@ -1,0 +1,380 @@
+<!doctype html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>UI Mockup</title>
+<link id="favicon" rel="icon">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* Reviewer chrome: always dark neutral slate, strictly outside .rv-frame */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 7px 14px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 12px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12.5px; white-space: nowrap; }
+  .rv-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 4px 8px;
+    border-radius: 5px;
+    font-size:12px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 12px 14px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%;
+    max-width: 1280px;
+    min-height: 520px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    transition: max-width 150ms ease;
+
+    color-scheme: dark;
+    --ui-bg: #0d1117;
+    --ui-surface: #161b22;
+    --ui-border: #30363d;
+    --ui-text: #e6edf3;
+    --ui-text-muted: #8b949e;
+    --ui-accent: #1677ff;
+    background: var(--ui-bg);
+    color: var(--ui-text);
+  }
+  .rv-frame[data-theme="light"] {
+    color-scheme: light;
+    --ui-bg: #f6f8fa;
+    --ui-surface: #ffffff;
+    --ui-border: #d0d7de;
+    --ui-text: #1f2328;
+    --ui-text-muted: #59636e;
+    --ui-accent: #0969da;
+  }
+  .rv-frame[data-viewport="narrow"] { max-width: 720px; }
+  .rv-frame[data-viewport="mobile"] { max-width: 390px; }
+
+  .rv-callout {
+    flex: none;
+    padding: 7px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* Simulated product styles go below */
+  .ui-root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+[hidden]{display:none!important}
+.ui-root{--edge:1px solid var(--ui-border);--panel:var(--ui-surface);--muted:var(--ui-text-muted);position:relative;accent-color:#1677ff}
+.row,nav,.tab,header.top{display:flex;align-items:center;gap:9px}
+nav{background:var(--ui-border);padding:5px 12px 0}
+.tab{background:var(--panel);padding:6px 12px;border-radius:8px 8px 0 0;width:230px;font-size:12px}
+.push{margin-left:auto}
+.top,.heading,.chat,.composer{padding:10px 14px;border-bottom:var(--edge)}
+.top,.composer,aside,form{background:var(--panel)}
+.top{height:46px}
+.ui-root button,input{font:inherit;color:inherit;cursor:pointer}
+.ui-root button{background:none;border:0;border-radius:5px;font-size:19px;width:30px;height:30px}
+.ui-root button:hover,#gear[aria-expanded=true],.active{background:color-mix(in srgb,#1677ff 15%,transparent)}
+.workspace{flex:1;display:grid;grid-template-columns:24% 1fr 22%;min-height:0}
+aside{border-right:var(--edge);overflow:auto}
+aside:last-child{border-left:var(--edge);border-right:none}
+small,.muted,time{color:var(--muted);font-size:12px}
+.chat{overflow-wrap:anywhere}
+.rv-frame{--updated:#7ee787;--failed:#ff7b72;--selected:#1c2430}
+.rv-frame[data-theme=light]{--updated:#116329;--failed:#cf222e;--selected:#e6f4ff}
+aside:first-child{background:var(--ui-bg)}
+.project{background:var(--panel);padding:6px 10px;gap:6px}
+.project svg,.card svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.project svg{color:#d29922}
+.card{margin-left:16px;padding:5px 10px;font-size:12px;border-bottom:var(--edge)}
+.card.active{background:var(--selected);box-shadow:inset 3px 0 #1677ff}
+.card .row{gap:5px}
+.card strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card time{display:block;margin:4px 0 0 21px;font:11px/1.45 monospace}
+.dot{flex:0 0 7px;height:7px;border-radius:50%}
+.chat small,form small{display:block;margin-top:5px}
+article{display:flex;flex-direction:column;overflow:auto}
+.entry{margin:14px 18px;padding:12px;border:var(--edge);border-radius:8px;background:var(--panel)}
+.entry p{margin:7px 0}
+.prompt{background:color-mix(in srgb,#1677ff 7%,var(--panel))}
+.composer{margin:auto 14px 12px;padding:12px;border:var(--edge);border-radius:8px}
+form{position:absolute;right:53px;top:80px;width:257px;border:var(--edge);border-radius:9px;padding:15px;box-shadow:0 6px 24px #0004}
+fieldset{padding:0;margin:0;border:0}
+legend{font-weight:600;margin-bottom:6px;padding:0}
+input{margin:0;vertical-align:middle}
+label{cursor:pointer}
+#prefs{border-top:var(--edge);padding-top:12px;margin-top:12px}
+#prefs .row{margin-top:9px}
+#on{appearance:none;width:32px;height:18px;border-radius:12px;background:#777f89;padding:3px}
+#on:checked{background:#1677ff}
+#on:before{content:'';display:block;width:12px;height:12px;background:white;border-radius:50%}
+#on:checked:before{margin-left:14px}
+#gap{background:var(--ui-bg);border:var(--edge);border-radius:5px;padding:4px;width:68px;cursor:text}
+label:has(:disabled){color:var(--muted)}
+[data-viewport=narrow] .workspace{grid-template-columns:30% 1fr}
+[data-viewport=narrow] aside:last-child{display:none}
+@media(max-width:850px){.workspace{grid-template-columns:30% 1fr}aside:last-child{display:none}}
+@media(max-width:560px){.workspace,[data-viewport=narrow] .workspace{grid-template-columns:1fr}aside,nav .muted,.top .muted{display:none}form{right:10px;max-width:95%}}
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">RM45 · Notifications</span>
+
+
+    <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">State</span>
+      <div class="rv-seg" data-rv-group="state">
+        <button class="rv-btn" data-value="0">Idle</button>
+        <button class="rv-btn" data-value="1">Updated</button>
+        <button class="rv-btn" data-value="2">Failed</button>
+        <button class="rv-btn" data-value="3">Mixed</button>
+        <button class="rv-btn" data-value="4">Burst ×10</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+
+      <div class="rv-group">
+        <span class="rv-label">Viewport</span>
+        <div class="rv-seg" data-rv-group="viewport">
+          <button class="rv-btn" type="button" data-value="desktop" aria-pressed="true">Desktop</button>
+          <button class="rv-btn" type="button" data-value="narrow" aria-pressed="false">Narrow</button>
+        </div>
+      </div>
+
+
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" data-version="proposed" data-state="default" aria-label="Simulated interface">
+      <div class="ui-root" id="sim-root">
+<nav><div class="tab"><img id="mark" width="17" height="17" alt=""><span id="caption"></span><span class="push">×</span></div><span class="muted">Pull requests · api</span></nav>
+<header class="top"><img id="logo" width="21" alt=""><strong>Subfleet</strong><span class="muted">Connected</span><span class="push">▦　↻</span><button id="gear" aria-label="Settings" aria-expanded="true">⚙</button><button id="theme" aria-label="Toggle theme">☼</button></header>
+<div class="workspace">
+<aside><div class="heading row"><b>Chats</b><span class="push">＋</span></div><div class="heading row project">⌄ <svg viewBox="0 0 20 20"><path d="M2 5Q2 3 4 3H8L10 5H16Q18 5 18 7V15Q18 17 16 17H4Q2 17 2 15Z"/></svg><b>api</b><span class="push muted">＋　⋮</span></div>
+<div id="list"></div></aside>
+<article><div class="heading"><b>Review retry policy</b>　<small>main</small></div>
+<div class="entry prompt"><b>You</b>　<time>10:23</time><p>Check how the client handles rate limits.</p></div>
+<div class="entry"><b>Orchestrator</b>　<time>10:24</time><p>The client retries on 429. I’ll check whether it respects Retry-After.</p><small>▸　Read client.go</small></div>
+<div class="composer"><span class="muted">Message the orchestrator…</span><br><br><div class="row">＋　Codex　<small>High</small><span class="push">↑</span></div></div></article>
+<aside><div class="heading">Activity　 Changes　 Files</div><div class="chat">Subagents<small>Test coverage · Working</small></div></aside></div>
+<form id="settings"><fieldset><legend>Sending while working</legend>
+<label><input name="mode" type="radio" checked> Queue</label>　　 <label><input name="mode" type="radio"> Steer</label>
+<small>Steer guides the current reply when supported. Otherwise, messages queue.</small></fieldset>
+<div id="prefs"><strong>Notifications</strong><label class="row">Enable notifications<input class="push" id="on" type="checkbox" role="switch"></label>
+<small>Show alerts in the tab and play a short sound.</small>
+<label class="row">Sound interval<input id="gap" class="push" type="number" min="1" value="30"> sec</label><small>Minimum time between sounds across all chats.</small></div></form>
+</div></section>
+  </main>
+
+  <footer class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <span class="rv-callout-scope">Conceptual mockup: fixes flows, hierarchy, and key states; concrete widgets and styling follow the target stack.</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const frame = document.getElementById('sim-frame');
+  const calloutText = document.getElementById('rv-callout-text');
+
+  const controls = {
+    version: 'proposed',
+    state: '0',
+    viewport: 'desktop',
+    theme: 'dark',
+  };
+
+  // Reviewer scenarios share the same simulated clock and settings.
+  const get = id => document.getElementById(id);
+  const icon = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" width=\"64\" height=\"64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#0c1b33\" />\n  <rect x=\"1\" y=\"1\" width=\"62\" height=\"62\" rx=\"13\" fill=\"none\" stroke=\"#1e3a5f\" stroke-width=\"2\" />\n  <path\n    d=\"M 33 19 A 12 12 0 0 1 45 31\"\n    fill=\"none\"\n    stroke=\"#38bdf8\"\n    stroke-width=\"4.5\"\n    stroke-linecap=\"round\"\n  />\n  <path\n    d=\"M 33 10 A 21 21 0 0 1 54 31\"\n    fill=\"none\"\n    stroke=\"#4ade80\"\n    stroke-width=\"4.5\"\n    stroke-linecap=\"round\"\n  />\n  <path\n    d=\"M 10 36 L 14 36 L 19 40 L 24 39 L 25 31 C 25.3 29 26.8 28 28.8 28 L 34.2 28 C 36.2 28 37.7 29 38 31 L 39 38 L 46 38 C 50.8 38 54 41.1 54 45.5 C 54 49.9 50.8 53 46 53 L 24 53 C 20 53 17.8 52 16 50 L 14 54 L 10 54 L 12.2 47.2 L 9.5 46.2 C 8.5 45.8 8.5 44.2 9.5 43.8 L 12.2 42.8 Z\"\n    fill=\"#eef6ff\"\n  />\n</svg>\n";
+  const image = svg => 'data:image/svg+xml,' + encodeURIComponent(svg);
+  get('logo').src = image(icon);
+  const names = ['Fix pagination','Update API schema','Run migration tests','Index project files','Trace timeouts','Review access logs','Check cache keys','Build CLI','Verify exports','Compare benchmarks'];
+  // Each scenario supplies only the existing unread markers, one per affected chat.
+  const scenarios = [[], ['Updated'], ['Failed'], ['Updated','Failed'], names.map(() => 'Updated')];
+  const chatIcon = '<svg viewBox="0 0 20 20"><path d="M3 17V4Q3 2 5 2H15Q17 2 17 4V12Q17 14 15 14H6Z"/></svg>';
+  let last = -Infinity, audio, interval = 30;
+  // Only deliberate scenario clicks can trigger a preview sound.
+  function signal() {
+    if (performance.now() - last < interval * 1000) return 'Sound suppressed by interval.';
+    try {
+      audio ??= new AudioContext();
+      audio.resume();
+      const tone = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime;
+      tone.frequency.value = 660;
+      gain.gain.setValueAtTime(0,t);
+      gain.gain.linearRampToValueAtTime(.065,t+.012);
+      gain.gain.exponentialRampToValueAtTime(.0001,t+.25);
+      tone.connect(gain).connect(audio.destination);
+      tone.start(); tone.stop(t+.26);
+      last = performance.now();
+      return 'One sound triggered.';
+    } catch { return 'Sound unavailable.'; }
+  }
+
+  // Keep the simulated tab and the browser tab in sync.
+  function sync(preview = false) {
+    frame.dataset.theme = controls.theme;
+    frame.dataset.viewport = controls.viewport;
+    frame.dataset.version = controls.version;
+    frame.dataset.state = controls.state;
+
+    document.querySelectorAll('[data-rv-group]').forEach((group) => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === controls[key]));
+      });
+    });
+
+    const current = controls.version === 'current', state = Number(controls.state);
+    const enabled = !current && get('on').checked;
+    const unseen = scenarios[state];
+    const count = unseen.length;
+    const palette = getComputedStyle(frame);
+    const color = outcome => palette.getPropertyValue('--' + outcome.toLowerCase()).trim();
+    get('prefs').hidden = current;
+    get('gap').disabled = !enabled;
+    get('theme').textContent = controls.theme === 'dark' ? '☼' : '☾';
+    get('list').innerHTML = ['Review retry policy', ...names].map((name,i) => {
+      const outcome = unseen[i-1];
+      const dot = outcome ? `<span class="dot" role="img" aria-label="${outcome}" title="${outcome}" style="background:${color(outcome)}"></span>` : '';
+      return `<div class="card${i ? '' : ' active'}">
+        <div class="row">${chatIcon}<strong title="${name}">${name}</strong>${dot}</div>
+        <time>Dec 26, 10:${23-i}</time>
+      </div>`;
+    }).join('');
+    const priority = unseen.includes('Failed') ? 'Failed' : 'Updated';
+    const badge = enabled && count ? `<circle cx="47" cy="17" r="16" stroke="#0c1b33" stroke-width="4" fill="${color(priority)}"/>` : '';
+    get('favicon').href = get('mark').src = image(icon.replace('</svg>',badge+'</svg>'));
+    document.title = get('caption').textContent = (badge ? '('+count+') ' : '') + 'Subfleet Monitor';
+    const note = current ? 'Current: sending mode only. Static tab, no sound.' :
+      'Sending unchanged. ' + (!enabled ? 'Notifications off. Enable them in Settings to preview alerts.' :
+      !count ? 'No alerts. Choose a state to simulate events with sound.' :
+      `The tab mirrors ${count} unread ${count === 1 ? 'chat' : 'chats'}. ` +
+      (state === 3 ? 'Red takes priority. ' : '') + (preview ? signal() : ''));
+    calloutText.textContent = note;
+  }
+
+  document.querySelectorAll('[data-rv-group]').forEach((group) => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (event) => {
+      const btn = event.target.closest('.rv-btn');
+      if (!btn) return;
+      controls[key] = btn.dataset.value;
+      sync(key === 'state');
+    });
+  });
+
+  // The settings popover can be dismissed without losing edits.
+  function openSettings(open) {
+    get('settings').hidden = !open;
+    get('gear').setAttribute('aria-expanded', String(open));
+  }
+  get('gear').onclick = () => openSettings(get('settings').hidden);
+  frame.addEventListener('click', e => {
+    if (!e.target.closest('form,#gear,#theme')) openSettings(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { openSettings(false); get('gear').focus(); }
+  });
+  get('settings').onsubmit = e => { e.preventDefault(); get('gap').blur(); };
+  get('on').onchange = () => sync();
+  get('gap').onchange = e => {
+    if (e.target.validity.valid && e.target.value) interval = e.target.valueAsNumber;
+    e.target.value = interval;
+    sync();
+  };
+  get('theme').onclick = () => {
+    controls.theme = controls.theme === 'dark' ? 'light' : 'dark';
+    sync();
+  };
+  sync();
+})();
+</script>
+</body>
+</html>
