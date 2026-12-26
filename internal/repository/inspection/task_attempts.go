@@ -14,13 +14,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
-// nativeStartJoin finds the preceding tool call for a result within its owning attempt.
+// nativeStartJoin finds the original call before a result, ignoring later background confirmations.
 const nativeStartJoin = `
  LEFT JOIN managed_events started ON started.id=(
  SELECT s.id FROM managed_events s WHERE m.kind='tool_result' AND m.tool_id IS NOT NULL
  AND s.id < m.id
  AND s.owner=m.owner AND s.attempt_id=m.attempt_id AND s.kind='tool_call' AND s.tool_id=m.tool_id
- ORDER BY s.id DESC LIMIT 1)`
+ ORDER BY s.id ASC LIMIT 1)`
 
 // workflowEffectPosition relates a workflow event to its effect immediately before it in the writer transaction.
 const workflowEffectPosition = `a.cursor=eff.cursor+1 AND a.task_id=eff.task_id`
@@ -82,7 +82,7 @@ func readNativeAttempts(
 ) (err error) {
 	const query = `SELECT a.cursor,m.kind,m.attempt_id,coalesce(m.tool_id,''),
  coalesce(m.tool,started.tool,''),coalesce(m.tool_server,started.tool_server,''),
- coalesce(m.tool_failed,0),coalesce(m.tool_args,started.tool_args),coalesce(m.body,''),
+ coalesce(m.tool_failed,0),coalesce(m.tool_background,0),coalesce(m.tool_args,started.tool_args),coalesce(m.body,''),
  coalesce(m.tool_output,''),coalesce(m.diagnostic,'')
  FROM managed_events m JOIN session_activity a ON a.managed_event=m.id` + nativeStartJoin + `
  WHERE m.owner=? AND m.attempt_id IN (SELECT value FROM json_each(?))
@@ -97,8 +97,20 @@ func readNativeAttempts(
 		var fact webmonitor.AttemptNativeTool
 		var args []byte
 		item := &fact.Item
-		if scanErr := rows.Scan(&fact.Cursor, &fact.Kind, &item.AttemptID, &item.ToolID, &item.Tool, &item.ToolServer,
-			&item.ToolFailed, &args, &item.Text, &item.ToolOutput, &item.Diagnostic); scanErr != nil {
+		if scanErr := rows.Scan(
+			&fact.Cursor,
+			&fact.Kind,
+			&item.AttemptID,
+			&item.ToolID,
+			&item.Tool,
+			&item.ToolServer,
+			&item.ToolFailed,
+			&item.ToolBackground,
+			&args,
+			&item.Text,
+			&item.ToolOutput,
+			&item.Diagnostic,
+		); scanErr != nil {
 			return fmt.Errorf("scan native attempt evidence: %w", scanErr)
 		}
 		if len(args) > 0 {

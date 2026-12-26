@@ -74,6 +74,7 @@ func makeHistoryFacts(
 	toolArgs map[string]any,
 ) execution.HistoryFacts {
 	return execution.HistoryFacts{
+		ToolBackground:   mo.None[bool](),
 		ToolServer:       mo.TupleToOption("subfleet", toolName.OrEmpty() == "subagent_status"),
 		ToolOutput:       mo.None[string](),
 		StoppedBy:        mo.None[string](),
@@ -291,6 +292,14 @@ func TestWebTranscriptRestoresSoleToolOutput(t *testing.T) {
 	require.Equal(t, entry.Detail, mapped.Detail)
 	require.Empty(t, mapped.Subject)
 	require.Empty(t, entry.Result)
+
+	// Act by projecting a confirmation while a tool is still pending.
+	entry = fileEntry(transcript.Tool, "", nil)
+	entry.ToolState, entry.ToolBackground = transcript.ToolPending, true
+	mapped = monitor.mapTranscriptEntry(&entry, "session", "/app")
+	// Assert the marker reaches the Web contract independently of completion.
+	require.Equal(t, string(transcript.ToolPending), mapped.ToolState)
+	require.True(t, mapped.ToolBackground)
 }
 
 // TestMapTranscriptEntryPreservesAllSubagentAndToolFields verifies full mapping of tool args and 24 subagent fields.
@@ -299,26 +308,27 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 	// Arrange a transcript.Entry with tool args and all SubagentCall collections populated.
 	now := time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC)
 	src := transcript.Entry{
-		Index:        4,
-		Kind:         transcript.Subagent,
-		Hidden:       false,
-		TurnNumber:   2,
-		CreatedAt:    now,
-		CompletedAt:  mo.Some(now.Add(time.Second)),
-		Settlement:   transcript.SettlementInterrupted,
-		EventKind:    execution.Output,
-		Outcome:      execution.Stopped,
-		ToolName:     "subagent_wait",
-		ToolServer:   "",
-		WorkflowCall: mo.None[subfleetmcp.WorkflowCall](),
-		ToolState:    transcript.ToolSucceeded,
-		Text:         "text",
-		Detail:       "detail",
-		Subject:      "first\n  second",
-		SoleResult:   false,
-		Result:       "result",
-		ToolArgs:     []transcript.ToolArgument{{Key: "mode", Value: "all"}},
-		Workflow:     mo.None[workflow.Event](),
+		ToolBackground: false,
+		Index:          4,
+		Kind:           transcript.Subagent,
+		Hidden:         false,
+		TurnNumber:     2,
+		CreatedAt:      now,
+		CompletedAt:    mo.Some(now.Add(time.Second)),
+		Settlement:     transcript.SettlementInterrupted,
+		EventKind:      execution.Output,
+		Outcome:        execution.Stopped,
+		ToolName:       "subagent_wait",
+		ToolServer:     "",
+		WorkflowCall:   mo.None[subfleetmcp.WorkflowCall](),
+		ToolState:      transcript.ToolSucceeded,
+		Text:           "text",
+		Detail:         "detail",
+		Subject:        "first\n  second",
+		SoleResult:     false,
+		Result:         "result",
+		ToolArgs:       []transcript.ToolArgument{{Key: "mode", Value: "all"}},
+		Workflow:       mo.None[workflow.Event](),
 		Subagent: mo.Some(transcript.SubagentCall{
 			Op:              transcript.SubagentOpWait,
 			State:           transcript.SubagentSucceeded,

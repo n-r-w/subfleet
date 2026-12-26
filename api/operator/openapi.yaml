@@ -3651,6 +3651,9 @@ components:
           type: string
         tool_state:
           $ref: '#/components/schemas/TranscriptToolState'
+        tool_background:
+          type: boolean
+          description: The tool invocation moved to the background.
         text:
           type: string
         detail:
@@ -3725,6 +3728,9 @@ components:
           type: string
         tool_state:
           $ref: '#/components/schemas/TranscriptToolState'
+        tool_background:
+          type: boolean
+          description: The tool invocation moved to the background.
         text:
           type: string
         detail:
@@ -4312,6 +4318,9 @@ components:
           x-go-type-skip-optional-pointer: true
         tool_failed:
           type: boolean
+        tool_background:
+          type: boolean
+          description: This observation marks a tool invocation as running in the background.
         images:
           type: array
           items:
@@ -5715,7 +5724,11 @@ components:
           format: date-time
         waiting:
           type: boolean
-          description: An outstanding wait by this task's current turn, independent of active_count.
+          description: Actual waiting for managed Pi tasks, not merely pending background work. For other tasks, an outstanding wait by the current turn. Independent of active_count.
+        background:
+          allOf:
+            - $ref: '#/components/schemas/WebTaskBackground'
+          description: Pending direct work, when available for a managed Pi task.
         id:
           type: string
         kind:
@@ -5811,6 +5824,23 @@ components:
         hidden:
           type: boolean
           description: Server-side visibility decision; hidden items retain their cursor for pagination.
+    WebTaskBackground:
+      type: object
+      required:
+        - subagents
+        - commands
+      properties:
+        subagents:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Pending direct subagents.
+        commands:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Pending background commands.
+      description: Pending direct work for a managed Pi task.
     WebTaskCard:
       type: object
       required:

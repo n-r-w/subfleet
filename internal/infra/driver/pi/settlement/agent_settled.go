@@ -33,38 +33,68 @@ type Result struct {
 
 // Observation keeps response candidates until Pi emits its settlement marker.
 type Observation struct {
-	text         string                      // Latest non-empty assistant answer text.
-	failure      error                       // Non-abort assistant failure retained until recovery.
-	cancellation error                       // Assistant-reported abort cause retained until recovery.
-	calls        map[string]toolState        // Tool identity and whether a turn has emitted its final result.
-	results      map[string]framing.Envelope // Delegated MCP execution results retained until the final message.
+	text            string                      // Latest non-empty assistant answer text.
+	failure         error                       // Non-abort assistant failure retained until recovery.
+	cancellation    error                       // Assistant-reported abort cause retained until recovery.
+	calls           map[string]toolState        // Tool identity and whether a turn has emitted its final result.
+	results         map[string]framing.Envelope // Delegated MCP execution results retained until the final message.
+	backgroundTasks map[string]backgroundTask   // Running commands keyed by native task ID.
 }
 
-// Reset clears the turn observation state for a newly accepted or steered turn.
+// Reset clears all observation state for a newly accepted native run.
 func (o *Observation) Reset() {
 	*o = Observation{}
 }
 
-// Observe normalizes tool execution boundaries and final messages without settling partial updates.
-func (o *Observation) Observe(record framing.Envelope, managed bool) []execution.Progress {
+// AdvanceTurn clears delegated turn-local state but retains commands that can complete after steering.
+func (o *Observation) AdvanceTurn() {
+	o.text, o.failure, o.cancellation, o.results = "", nil, nil, nil
+	for id, state := range o.calls {
+		if !state.background || state.settled {
+			delete(o.calls, id)
+		}
+	}
+	for id, task := range o.backgroundTasks {
+		task.priorTurns++
+		o.backgroundTasks[id] = task
+	}
+}
+
+// Observe normalizes a wire record and reports how many steering boundaries precede its originating turn.
+func (o *Observation) Observe(record framing.Envelope, managed bool) (progress []execution.Progress, priorTurns int64) {
 	switch record.Type {
 	case framing.EventToolStart:
-		return o.startTool(record.ToolCallID, record.ToolName, record.Args)
+		return o.startTool(record.ToolCallID, record.ToolName, record.Args), 0
 	case framing.EventToolEnd:
-		if !managed {
-			o.retainExecutionResult(record)
-			return nil
-		}
-		var result toolOutput
-		if json.Unmarshal(record.Result, &result) != nil {
-			result = toolOutput{}
-		}
-		return o.finishTool(record.ToolCallID, record.ToolName, string(record.Result), result, record.IsError)
+		return o.observeToolEnd(record, managed), 0
+	case framing.EventEntryAppended:
+		return o.finishBackground(record.Entry)
 	case framing.EventMessageEnd:
 		var m message
 		if json.Unmarshal(record.Message, &m) == nil {
-			return o.observeMessage(m, string(record.Message), managed)
+			return o.observeMessage(m, string(record.Message), managed), 0
 		}
+	}
+	return nil, 0
+}
+
+// observeToolEnd distinguishes native launch receipts from foreground tool results in either stream mode.
+func (o *Observation) observeToolEnd(record framing.Envelope, managed bool) []execution.Progress {
+	var result toolOutput
+	decodeErr := json.Unmarshal(record.Result, &result)
+	if decodeErr != nil {
+		result = toolOutput{}
+	}
+	id := record.ToolCallID
+	taskID := decodeBackgroundID(result.StructuredContent)
+	if id != "" && taskID != "" && !record.IsError && !result.IsError {
+		return o.launchBackground(id, record.ToolName, taskID, result)
+	}
+	if managed || taskID != "" {
+		return o.finishTool(id, record.ToolName, string(record.Result), result, record.IsError)
+	}
+	if decodeErr == nil {
+		o.retainExecutionResult(record, result)
 	}
 	return nil
 }
@@ -96,8 +126,8 @@ func (o *Observation) observeMessage(m message, raw string, managed bool) []exec
 	switch m.Role {
 	case roleToolResult:
 		id := m.toolID()
-		if _, tracked := o.calls[id]; managed && tracked {
-			// The execution stream owns a managed invocation once its start or end has arrived.
+		if state, tracked := o.calls[id]; tracked && (managed || state.background) {
+			// Managed invocations and background receipts use the execution stream, not the model-facing result.
 			return nil
 		}
 		return o.finishTool(id, m.ToolName, raw, m.toolOutput, false)
@@ -123,6 +153,7 @@ func (o *Observation) observeAssistant(m message, managed bool) []execution.Prog
 			progress = append(
 				progress,
 				execution.Progress{
+					Background: false,
 					ToolServer: "",
 					ToolOutput: "",
 					Kind:       execution.Text,
@@ -139,6 +170,7 @@ func (o *Observation) observeAssistant(m message, managed bool) []execution.Prog
 			progress = append(
 				progress,
 				execution.Progress{
+					Background: false,
 					ToolServer: "",
 					ToolOutput: "",
 					Kind:       execution.Thinking,
@@ -168,6 +200,7 @@ func (o *Observation) observeAssistant(m message, managed bool) []execution.Prog
 		progress = append(
 			progress,
 			execution.Progress{
+				Background: false,
 				ToolServer: "",
 				ToolOutput: "",
 				Kind:       execution.Diagnostic,
@@ -214,16 +247,16 @@ func (o *Observation) startTool(id, name string, rawArgs jsontext.Value) []execu
 	o.rememberTool(id, state)
 	args := common.ToolArguments(rawArgs)
 	return []execution.Progress{{
-		Kind: execution.ToolCall, ToolID: id, ToolServer: state.server, Tool: state.tool,
+		Background: false,
+		Kind:       execution.ToolCall, ToolID: id, ToolServer: state.server, Tool: state.tool,
 		Args: args, Subject: common.DefaultToolSubject(args), Text: "", ToolOutput: "", Failed: false,
 	}}
 }
 
 // retainExecutionResult keeps the full MCP result before Pi emits its model-facing message.
-func (o *Observation) retainExecutionResult(record framing.Envelope) {
+func (o *Observation) retainExecutionResult(record framing.Envelope, result toolOutput) {
 	id := record.ToolCallID
-	var result toolOutput
-	if id == "" || o.calls[id].settled || json.Unmarshal(record.Result, &result) != nil {
+	if id == "" || o.calls[id].settled {
 		return
 	}
 	if o.calls[id].resolve(record.ToolName, result.decodeDetails()).server == "" {
@@ -262,7 +295,8 @@ func (o *Observation) finishTool(id, name, raw string, result toolOutput, failed
 		output = ""
 	}
 	return []execution.Progress{{
-		Kind: execution.ToolResult, ToolID: id, ToolServer: state.server, Tool: state.tool,
+		Background: false,
+		Kind:       execution.ToolResult, ToolID: id, ToolServer: state.server, Tool: state.tool,
 		Text: raw, ToolOutput: output, Failed: failed || resultFailed, Subject: "", Args: nil,
 	}}
 }
@@ -276,6 +310,68 @@ func (o *Observation) rememberTool(id string, state toolState) {
 		o.calls = make(map[string]toolState)
 	}
 	o.calls[id] = state
+}
+
+// launchBackground records a pending launch and publishes only the change in execution state.
+func (o *Observation) launchBackground(id, name, taskID string, result toolOutput) []execution.Progress {
+	state := o.calls[id]
+	if state.settled || state.background {
+		return nil
+	}
+	state = state.resolve(name, result.decodeDetails())
+	state.background = true
+	o.rememberTool(id, state)
+	if o.backgroundTasks == nil {
+		o.backgroundTasks = make(map[string]backgroundTask)
+	}
+	o.backgroundTasks[taskID] = backgroundTask{
+		toolCallID: id,
+		server:     state.server,
+		tool:       state.tool,
+		priorTurns: 0,
+	}
+	return []execution.Progress{{
+		Kind: execution.ToolCall, ToolID: id, ToolServer: state.server, Tool: state.tool,
+		Background: true, Text: "", ToolOutput: "", Failed: false, Subject: "", Args: nil,
+	}}
+}
+
+// finishBackground emits one terminal observation for a committed command result entry.
+func (o *Observation) finishBackground(raw jsontext.Value) (progress []execution.Progress, priorTurns int64) {
+	var entry backgroundEntry
+	if json.Unmarshal(raw, &entry) != nil || entry.Type != customMessageType ||
+		entry.CustomType != backgroundResultType || entry.Details.TaskID == "" {
+		return nil, 0
+	}
+	taskID := entry.Details.TaskID
+	task, found := o.backgroundTasks[taskID]
+	if found {
+		delete(o.backgroundTasks, taskID)
+		state := o.calls[task.toolCallID]
+		state.settled = true
+		o.rememberTool(task.toolCallID, state)
+	} else {
+		task = backgroundTask{
+			toolCallID: backgroundOrphanPrefix + taskID,
+			server:     "",
+			tool:       cmp.Or(entry.Details.ToolName, backgroundDefaultTool),
+			priorTurns: 0,
+		}
+	}
+	return []execution.Progress{
+		{
+			Kind:       execution.ToolResult,
+			ToolID:     task.toolCallID,
+			ToolServer: task.server,
+			Tool:       task.tool,
+			Background: false,
+			Text:       string(raw),
+			ToolOutput: entry.output(),
+			Failed:     entry.Details.Status != backgroundCompleted,
+			Subject:    "",
+			Args:       nil,
+		},
+	}, task.priorTurns
 }
 
 // message contains the final assistant or tool-result fields used by the adapter.

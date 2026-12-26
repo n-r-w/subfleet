@@ -1060,12 +1060,24 @@ model WebTaskWorkflow {
   reason?: string;
 }
 
+/** Pending direct work for a managed Pi task. */
+model WebTaskBackground {
+  /** Pending direct subagents. */
+  @minValue(0)
+  subagents: int32;
+  /** Pending background commands. */
+  @minValue(0)
+  commands: int32;
+}
+
 /** External means observation only, never a claim about the external client's availability or completion. */
 model WebTask {
   archived: boolean;
   archived_at?: utcDateTime;
-  /** An outstanding wait by this task's current turn, independent of active_count. */
+  /** Actual waiting for managed Pi tasks, not merely pending background work. For other tasks, an outstanding wait by the current turn. Independent of active_count. */
   waiting: boolean;
+  /** Pending direct work, when available for a managed Pi task. */
+  background?: WebTaskBackground;
   id: string;
   kind: WebTaskKind;
   title: string;
@@ -1526,6 +1538,8 @@ model WebChatItem {
   @extension("x-omitzero", true)
   tool_args?: Record<unknown>;
   tool_failed?: boolean;
+  /** This observation marks a tool invocation as running in the background. */
+  tool_background?: boolean;
   images?: WebImage[];
   attempt_id: int64;
   /** Stable identity of the original direct or queued instruction. */
@@ -2138,6 +2152,8 @@ model SessionTranscriptEntry {
   tool_name?: string;
   tool_server?: string;
   tool_state?: TranscriptToolState;
+  /** The tool invocation moved to the background. */
+  tool_background?: boolean;
   text?: string;
   detail?: string;
   subject?: string;

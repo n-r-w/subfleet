@@ -117,8 +117,9 @@ func defaultOperations() operations {
 		newSettlement: func() submission.SettlementCallbacks {
 			var turn settlement.Observation
 			return submission.SettlementCallbacks{
-				Reset:   turn.Reset,
-				Observe: turn.Observe,
+				Reset:       turn.Reset,
+				AdvanceTurn: turn.AdvanceTurn,
+				Observe:     turn.Observe,
 				Settle: func(aborted *bool) submission.SettlementResult {
 					res := turn.Settle(aborted)
 					return submission.SettlementResult{

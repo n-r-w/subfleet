@@ -3,6 +3,8 @@
 package submission
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -21,9 +23,10 @@ func TestManagedToolStream(t *testing.T) {
 	// Arrange a managed attempt and a Pi MCP result whose structured identity overrides the wire name.
 	var observation settlement.Observation
 	stream := NewStream(SettlementCallbacks{
-		Observe: observation.Observe,
-		Reset:   observation.Reset,
-		Settle:  nil,
+		Observe:     observation.Observe,
+		Reset:       observation.Reset,
+		AdvanceTurn: observation.AdvanceTurn,
+		Settle:      nil,
 	})
 	stream.turn.attempt = 9
 	events := make(chan uc.DriverEvent, 8)
@@ -110,9 +113,10 @@ func TestDelegatedToolStream(t *testing.T) {
 	// Arrange a delegated stream and a normal MCP call with a native result message.
 	var observation settlement.Observation
 	stream := NewStream(SettlementCallbacks{
-		Observe: observation.Observe,
-		Reset:   observation.Reset,
-		Settle:  nil,
+		Observe:     observation.Observe,
+		Reset:       observation.Reset,
+		AdvanceTurn: observation.AdvanceTurn,
+		Settle:      nil,
 	})
 	events := make(chan uc.DriverEvent, 4)
 	feed := toolRecordFeeder(t, stream, NewTransport(nil, nil, 1, events))
@@ -164,6 +168,178 @@ func TestDelegatedToolStream(t *testing.T) {
 	call := subfleetmcp.ParseWorkflowCall("workflow_inspect", subfleetmcp.Succeeded, nil, large.ToolOutput)
 	require.Equal(t, "plan", call.StageID)
 	require.Contains(t, call.StageSummary, "middle-sentinel")
+}
+
+// TestBackgroundToolStream correlates identical launches by native task ID in both stream modes.
+func TestBackgroundToolStream(t *testing.T) {
+	t.Parallel()
+	for _, managed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("managed=%t", managed), func(t *testing.T) {
+			t.Parallel()
+			// Arrange a stream with two calls that used the same command line.
+			var observation settlement.Observation
+			stream := NewStream(SettlementCallbacks{
+				Observe:     observation.Observe,
+				Reset:       observation.Reset,
+				AdvanceTurn: observation.AdvanceTurn,
+				Settle:      nil,
+			})
+			stream.active = true
+			stream.turn.attempt = 9
+			events := make(chan uc.DriverEvent, 8)
+			transport := NewTransport(nil, nil, 1, events)
+			if managed {
+				transport.managed = &managedSession{}
+			}
+			feed := toolRecordFeeder(t, stream, transport)
+			for _, id := range []string{"first", "second"} {
+				// Act by observing a start, a background receipt, and its model-facing duplicate.
+				const tool = `"id":"%s","name":"bash","arguments":{"command":"same command"}`
+				if managed {
+					feed(fmt.Sprintf(`{"type":"tool_execution_start","toolCallId":"%s","toolName":"bash",`+
+						`"args":{"command":"same command"}}`, id))
+				} else {
+					feed(fmt.Sprintf(`{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse",`+
+						`"content":[{"type":"toolCall",`+tool+`}]}}`, id))
+				}
+				feed(fmt.Sprintf(`{"type":"tool_execution_end","toolCallId":"%s","toolName":"bash",`+
+					`"result":{"structuredContent":{"backgrounded":true,"task_id":"task-%s"}}}`, id, id))
+				feed(fmt.Sprintf(`{"type":"message_end","message":{"role":"toolResult","toolCallId":"%s"}}`, id))
+
+				// Assert one invocation and one non-terminal update, with no receipt treated as completion.
+				require.Len(t, events, 2)
+				start := (<-events).Progress.MustGet()
+				pending := (<-events).Progress.MustGet()
+				require.Equal(t, execution.ToolCall, start.Kind)
+				require.Equal(t, execution.ToolCall, pending.Kind)
+				require.Equal(t, start.ToolID, pending.ToolID)
+				require.True(t, pending.Background)
+			}
+
+			var priorTurns int64
+			if !managed {
+				// Act by transferring a delegated turn before either native completion arrives.
+				stream.steering = steeringDelivery{
+					attemptID:    10,
+					id:           "steer",
+					text:         "continue",
+					phase:        queueRemoved,
+					acknowledged: true,
+				}
+				delivered := deliverToolStreamSteer(t, stream, transport, events)
+				require.Equal(t, int64(10), delivered.AttemptID)
+				priorTurns = 1
+			}
+
+			// Act by delivering the second command result ahead of the first command result.
+			for _, id := range []string{"second", "first"} {
+				entry := fmt.Sprintf(`{"type":"custom_message","customType":"background-task-result",`+
+					`"details":{"taskId":"task-%s","summary":"finished %s","status":"completed"}}`, id, id)
+				feed(`{"type":"entry_appended","entry":` + entry + `}`)
+				// Assert each completion retains its own original call and turn, not its delivery order.
+				require.Len(t, events, 1)
+				event := <-events
+				p := event.Progress.MustGet()
+				require.Equal(t, execution.ToolResult, p.Kind)
+				require.Equal(t, id, p.ToolID)
+				require.Equal(t, "finished "+id, p.ToolOutput)
+				require.Equal(t, entry, p.Text)
+				require.Equal(t, priorTurns, event.PriorTurns)
+				if managed {
+					require.Equal(t, int64(9), event.AttemptID)
+				}
+			}
+		})
+	}
+}
+
+// TestManagedSteerIgnoresBackgroundEntry checks completion leaves Steer and the answer item open.
+func TestManagedSteerIgnoresBackgroundEntry(t *testing.T) {
+	t.Parallel()
+	// Arrange a managed attempt whose steer awaits the matching user delivery, with an open text item.
+	var observation settlement.Observation
+	stream := NewStream(SettlementCallbacks{
+		Observe:     observation.Observe,
+		Reset:       observation.Reset,
+		AdvanceTurn: observation.AdvanceTurn,
+		Settle:      nil,
+	})
+	stream.active = true
+	stream.turn.attempt = 9
+	events := make(chan uc.DriverEvent, 4)
+	transport := NewTransport(nil, nil, 1, events)
+	transport.managed = &managedSession{}
+	call, err := newRPCCall(commandSteer, "continue", "", "")
+	require.NoError(t, err)
+	call.steer = &managedSteer{
+		operation: "steer",
+		skill:     nativeCommand{},
+		done:      make(chan error, 1),
+		delivery: steeringDelivery{
+			attemptID:    9,
+			id:           call.command.ID,
+			text:         "continue",
+			phase:        queueRemoved,
+			acknowledged: true,
+		},
+	}
+	transport.pending.Store(call)
+	feed := toolRecordFeeder(t, stream, transport)
+	const delta = `{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"chunk"}}`
+	feed(delta)
+	first := <-events
+
+	// Act by consuming a command completion while the Steer has not yet been delivered.
+	completion, ok := framing.DecodeEnvelope([]byte(`{"type":"entry_appended","entry":` +
+		`{"type":"custom_message","customType":"background-task-result","content":"continue",` +
+		`"details":{"taskId":"orphan","status":"completed"}}}`))
+	require.True(t, ok)
+	require.NoError(t, consumeToolStreamRecord(t.Context(), stream, transport, completion))
+	feed(delta)
+
+	// Assert the command result stays in the attempt, without closing the text item or resolving the Steer.
+	require.Len(t, events, 2)
+	result := <-events
+	require.Equal(t, execution.ToolResult, result.Progress.MustGet().Kind)
+	require.Equal(t, first.AttemptID, result.AttemptID)
+	require.Equal(t, first.ItemID, (<-events).ItemID)
+	require.Empty(t, call.steer.done)
+
+	// Act by delivering the real user message and assert only this delivery confirms Steer.
+	delivered := deliverToolStreamSteer(t, stream, transport, events)
+	require.Equal(t, first.AttemptID, delivered.AttemptID)
+	require.Equal(t, "steer", delivered.ItemID)
+	require.NoError(t, <-call.steer.done)
+}
+
+// deliverToolStreamSteer drives a user delivery with the barrier acknowledged by the test consumer.
+func deliverToolStreamSteer(
+	t *testing.T, stream *Stream, transport *Transport, events <-chan uc.DriverEvent,
+) uc.DriverEvent {
+	t.Helper()
+	boundary, ok := framing.DecodeEnvelope([]byte(`{"type":"message_start","message":` +
+		`{"role":"user","content":[{"type":"text","text":"continue"}]}}`))
+	require.True(t, ok)
+	steered := make(chan error, 1)
+	go func() { steered <- consumeToolStreamRecord(t.Context(), stream, transport, boundary) }()
+	var delivered uc.DriverEvent
+	select {
+	case delivered = <-events:
+		require.NotNil(t, delivered.Ack)
+		delivered.Ack <- nil
+		require.Equal(t, uc.SteeringDelivered, delivered.Kind)
+	case err := <-steered:
+		t.Fatalf("delivery returned without its barrier: %v", err)
+	}
+	require.NoError(t, <-steered)
+	return delivered
+}
+
+// consumeToolStreamRecord dispatches a native frame through active-turn and steering routing.
+func consumeToolStreamRecord(ctx context.Context, stream *Stream, transport *Transport, record framing.Envelope) error {
+	return stream.Consume(ctx, transport, nil, record, func(ctx context.Context, s *Stream, r framing.Envelope) error {
+		return s.ObserveRecord(ctx, transport, r)
+	})
 }
 
 // toolRecordFeeder passes complete records through the framing decoder and driver dispatch.

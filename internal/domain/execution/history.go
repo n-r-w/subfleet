@@ -55,6 +55,8 @@ type HistoryFacts struct {
 	// ToolSubject holds a concise target or summary for the tool call.
 	ToolSubject mo.Option[string]
 	ToolArgs    map[string]any // ToolArgs is nil when no argument object was recorded.
+	// ToolBackground marks an observation that moved a running tool to the background.
+	ToolBackground mo.Option[bool]
 	// Failed reports whether the tool call or operation failed.
 	Failed mo.Option[bool]
 	// Outcome holds the terminal outcome recorded on turn completion.

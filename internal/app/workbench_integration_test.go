@@ -161,6 +161,7 @@ func TestWorkbenchDirectories(t *testing.T) {
 
 func replyDelta(text string) uc.DriverEvent {
 	event := uc.NewOutputEvent(1, execution.Progress{
+		Background: false,
 		ToolServer: "",
 		ToolOutput: "",
 		Kind:       execution.Text,
@@ -1152,6 +1153,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		inject(`DROP TRIGGER reject_controls`)
 		// Act with a failed native tool whose name resembles a verified delegation action.
 		native := execution.Progress{
+			Background: false,
 			ToolServer: "foreign",
 			ToolOutput: "validation detail\n ",
 			Kind:       execution.ToolResult,

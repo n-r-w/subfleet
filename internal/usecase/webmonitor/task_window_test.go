@@ -204,6 +204,7 @@ func lifecycleActivity(cursor int64, kind execution.EventKind) ActivityRow {
 // fileActivity represents one complete standalone answer in the task projection test.
 func fileActivity(cursor int64, text string) ActivityRow {
 	fact := chat.Item{
+		ToolBackground:      false,
 		InterruptedAnswerID: mo.None[string](),
 		ToolID:              "",
 		ToolSubject:         "",

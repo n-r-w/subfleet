@@ -130,6 +130,7 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	output.View.Version.Revision++
 	output.Event = execution.Output
 	output.Progress = execution.Progress{
+		Background: false,
 		Kind:       execution.ToolResult,
 		Text:       `{"raw":"tool failed"}`,
 		Tool:       "workflow_inspect",
@@ -159,6 +160,27 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	require.Equal(t, mo.Some(output.Progress.ToolOutput), tail[0].Facts.ToolOutput)
 	require.Equal(t, mo.Some(output.Progress.Text), tail[0].Facts.Text)
 	require.Equal(t, mo.Some(true), tail[0].Facts.Failed)
+	require.True(t, tail[0].Facts.ToolBackground.IsNone())
+
+	// Act by committing a background confirmation and reading it back from history.
+	output.View.Version.Revision++
+	output.Progress.Kind = execution.ToolCall
+	output.Progress.Background = true
+	output.Progress.Text, output.Progress.ToolOutput, output.Progress.Failed = "", "", false
+	confirmed, err := repo.CommitTurn(t.Context(), output)
+	require.NoError(t, err)
+	tail, err = queries.ReadWebEventPage(t.Context(), webmonitor.WebEventQuery{
+		ID:    view.ID,
+		After: upper,
+		Upper: confirmed,
+		Limit: 10,
+	})
+
+	// Assert the marker survives persistence without producing a terminal result.
+	require.NoError(t, err)
+	require.Len(t, tail, 1)
+	require.Equal(t, mo.Some(execution.ToolCall), tail[0].Facts.OutputKind)
+	require.Equal(t, mo.Some(true), tail[0].Facts.ToolBackground)
 }
 
 // TestStaleExecutionRejectsCurrentCursor verifies an up-to-date cursor cannot authorize an old execution.

@@ -113,6 +113,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Context:   "",
 		}, false))
 		st.NoteOutputs([]execution.Progress{{
+			Background: false,
 			Kind:       execution.Thinking,
 			ToolServer: "",
 			ToolOutput: "",
@@ -146,6 +147,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 
 		// Act: observe concrete tool progress during attempt 2, fail again, dispatch retry 2 (id=3), then succeed.
 		st.NoteOutputs([]execution.Progress{{
+			Background: false,
 			Kind:       execution.ToolCall,
 			ToolServer: "",
 			ToolOutput: "",

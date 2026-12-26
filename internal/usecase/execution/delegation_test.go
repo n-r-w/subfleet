@@ -73,6 +73,7 @@ func TestToolObservations(t *testing.T) {
 	credential := "sfo_" + strings.Repeat("a", 64)
 	owner := "sfo_" + strings.Repeat("b", 64)
 	progress := execution.Progress{
+		Background: false,
 		ToolServer: "",
 		ToolOutput: "",
 		Kind:       execution.ToolCall,

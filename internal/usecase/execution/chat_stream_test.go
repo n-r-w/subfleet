@@ -203,6 +203,7 @@ func TestActorThinkingNormalization(t *testing.T) {
 
 	thinkingProgress := func(text string) execution.Progress {
 		return execution.Progress{
+			Background: false,
 			Kind:       execution.Thinking,
 			Text:       text,
 			Tool:       "",
@@ -216,6 +217,7 @@ func TestActorThinkingNormalization(t *testing.T) {
 	}
 	textProgress := func(text string) execution.Progress {
 		return execution.Progress{
+			Background: false,
 			Kind:       execution.Text,
 			Text:       text,
 			Tool:       "",

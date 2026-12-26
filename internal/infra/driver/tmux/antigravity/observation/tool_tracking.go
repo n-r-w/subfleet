@@ -67,6 +67,7 @@ type backgroundTask struct {
 // result closes the tracked tool invocation with its original identity.
 func (task backgroundTask) result(text string, failed bool) execution.Progress {
 	return execution.Progress{
+		Background: false,
 		ToolServer: task.ToolServer,
 		ToolOutput: "",
 		Kind:       execution.ToolResult,
@@ -112,6 +113,18 @@ func (c *checkpoint) applyGeneric(r recordBody, progress *[]execution.Progress) 
 			ToolServer: matched.ToolServer,
 			Tool:       matched.Tool,
 		})
+		*progress = append(*progress, execution.Progress{
+			Kind:       execution.ToolCall,
+			ToolID:     matched.ToolID,
+			ToolServer: matched.ToolServer,
+			Tool:       matched.Tool,
+			Background: true,
+			Text:       "",
+			ToolOutput: "",
+			Failed:     false,
+			Subject:    "",
+			Args:       nil,
+		})
 		return
 	}
 
@@ -136,6 +149,7 @@ func (c *checkpoint) applyGeneric(r recordBody, progress *[]execution.Progress) 
 		}
 	}
 	*progress = append(*progress, execution.Progress{
+		Background: false,
 		ToolServer: matched.ToolServer,
 		ToolOutput: output,
 		Kind:       execution.ToolResult,

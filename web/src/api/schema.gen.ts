@@ -1265,6 +1265,8 @@ export interface components {
             tool_name?: string;
             tool_server?: string;
             tool_state?: components["schemas"]["TranscriptToolState"];
+            /** @description The tool invocation moved to the background. */
+            tool_background?: boolean;
             text?: string;
             detail?: string;
             subject?: string;
@@ -1301,6 +1303,8 @@ export interface components {
             tool_name?: string;
             tool_server?: string;
             tool_state?: components["schemas"]["TranscriptToolState"];
+            /** @description The tool invocation moved to the background. */
+            tool_background?: boolean;
             text?: string;
             detail?: string;
             subject?: string;
@@ -1548,6 +1552,8 @@ export interface components {
                 [key: string]: unknown;
             };
             tool_failed?: boolean;
+            /** @description This observation marks a tool invocation as running in the background. */
+            tool_background?: boolean;
             images?: components["schemas"]["WebImage"][];
             /** Format: int64 */
             attempt_id: number;
@@ -2148,8 +2154,10 @@ export interface components {
             archived: boolean;
             /** Format: date-time */
             archived_at?: string;
-            /** @description An outstanding wait by this task's current turn, independent of active_count. */
+            /** @description Actual waiting for managed Pi tasks, not merely pending background work. For other tasks, an outstanding wait by the current turn. Independent of active_count. */
             waiting: boolean;
+            /** @description Pending direct work, when available for a managed Pi task. */
+            background?: components["schemas"]["WebTaskBackground"];
             id: string;
             kind: components["schemas"]["WebTaskKind"];
             title: string;
@@ -2204,6 +2212,19 @@ export interface components {
             subagent?: components["schemas"]["TranscriptSubagentCall"];
             /** @description Server-side visibility decision; hidden items retain their cursor for pagination. */
             hidden?: boolean;
+        };
+        /** @description Pending direct work for a managed Pi task. */
+        WebTaskBackground: {
+            /**
+             * Format: int32
+             * @description Pending direct subagents.
+             */
+            subagents: number;
+            /**
+             * Format: int32
+             * @description Pending background commands.
+             */
+            commands: number;
         };
         WebTaskCard: {
             /** @description Canonical project key, assigned before pagination. */

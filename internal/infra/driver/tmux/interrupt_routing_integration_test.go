@@ -233,6 +233,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 	gomock.InOrder(
 		obs.EXPECT().Observe(gomock.Any(), false).Return(Observation{
 			Progress: []execution.Progress{{
+				Background: false,
 				Kind:       execution.Diagnostic,
 				Text:       "API error (attempt 1): HTTP 503",
 				ToolServer: "", ToolOutput: "",
@@ -248,6 +249,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 				Stopped:      false,
 				NonResumable: false,
 				Progress: []execution.Progress{{
+					Background: false,
 					Kind:       execution.ToolResult,
 					Text:       "settled while busy",
 					ToolServer: "", ToolOutput: "",
@@ -269,6 +271,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 				Stopped:      false,
 				NonResumable: false,
 				Progress: []execution.Progress{{
+					Background: false,
 					Kind:       execution.ToolResult,
 					Text:       "closed on settlement",
 					ToolServer: "", ToolOutput: "",

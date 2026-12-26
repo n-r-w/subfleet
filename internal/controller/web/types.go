@@ -340,6 +340,8 @@ type TranscriptEntry struct {
 	ToolServer string
 	// ToolState is the current lifecycle state for tool entries.
 	ToolState string
+	// ToolBackground marks an invocation that moved to the background.
+	ToolBackground bool
 	// Text is the primary display text.
 	Text string
 	// Detail carries secondary detail text.

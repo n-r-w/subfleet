@@ -39,7 +39,7 @@ func TestToolResultContent(t *testing.T) {
 			record := finalMessage(`{"role":"toolResult","toolCallId":17` + tc.fields + "}")
 
 			// Act on its final message.
-			progress := turn.Observe(record, false)
+			progress, _ := turn.Observe(record, false)
 
 			// Assert the result belongs to that call, not the turn answer.
 			require.Len(t, progress, 1)
@@ -70,7 +70,7 @@ func TestObservationDiscardsFailedAttemptText(t *testing.T) {
 	require.EqualError(t, turn.failure, "original failure\nmore")
 
 	// Act on the later successful attempt.
-	progress := turn.Observe(recovered, false)
+	progress, _ := turn.Observe(recovered, false)
 	// Assert old text does not survive recovery and block order is retained.
 	require.NoError(t, turn.failure)
 	require.Empty(t, turn.text)
@@ -101,11 +101,11 @@ func TestDelegatedToolLifecycle(t *testing.T) {
 			)
 
 			// Act and assert that both phases share the same identity and are emitted once.
-			started := turn.Observe(call, false)
+			started, _ := turn.Observe(call, false)
 			require.Len(t, started, 1)
 			require.Equal(t, execution.ToolCall, started[0].Kind)
 			require.Equal(t, "notes.md", started[0].Subject)
-			finished := turn.Observe(result, false)
+			finished, _ := turn.Observe(result, false)
 			require.Len(t, finished, 1)
 			require.Equal(t, execution.ToolResult, finished[0].Kind)
 			for _, p := range []execution.Progress{started[0], finished[0]} {
@@ -113,11 +113,12 @@ func TestDelegatedToolLifecycle(t *testing.T) {
 				require.Equal(t, tc.server, p.ToolServer)
 				require.Equal(t, tc.tool, p.Tool)
 			}
-			require.Empty(t, turn.Observe(result, false))
+			duplicate, _ := turn.Observe(result, false)
+			require.Empty(t, duplicate)
 
 			// Act after a turn reset without repeating the original call.
 			turn.Reset()
-			finished = turn.Observe(result, false)
+			finished, _ = turn.Observe(result, false)
 			// Assert neither previous identity nor settled state was retained.
 			require.Len(t, finished, 1)
 			require.Empty(t, finished[0].ToolServer)
@@ -138,7 +139,7 @@ func TestFailedAssistantToolClosure(t *testing.T) {
 				`"content":[{"type":"toolCall","id":"call","name":"mcp__subfleet__workflow_find"}]}`)
 
 			// Act on the failed assistant message.
-			progress := turn.Observe(record, false)
+			progress, _ := turn.Observe(record, false)
 
 			// Assert the synthetic failure closes the canonical pending call.
 			require.Len(t, progress, 3)
@@ -157,6 +158,7 @@ func TestFailedAssistantToolClosure(t *testing.T) {
 // finalMessage wraps an assistant or tool result in Pi's final message event.
 func finalMessage(body string) framing.Envelope {
 	return framing.Envelope{
+		Entry:         nil,
 		Type:          "message_end",
 		ID:            "",
 		Aborted:       nil,

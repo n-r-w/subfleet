@@ -8,9 +8,10 @@ import (
 
 // toolState tracks a tool invocation's canonical identity and finality within one turn.
 type toolState struct {
-	server  string // Canonical MCP server, empty without unambiguous identity.
-	tool    string // Canonical name, or the original wire name when not qualified.
-	settled bool   // Whether the terminal progress event has been emitted.
+	server     string // Canonical MCP server, empty without unambiguous identity.
+	tool       string // Canonical name, or the original wire name when not qualified.
+	settled    bool   // Whether the terminal progress event has been emitted.
+	background bool   // Whether a native receipt moved the invocation to the background.
 }
 
 // resolve prefers explicit extension identity over an already known or wire-derived identity.
@@ -36,17 +37,19 @@ func toolStateFromName(name string) toolState {
 		if at := strings.Index(rest, separator); at > 0 && at == strings.LastIndex(rest, separator) {
 			if tool := rest[at+len(separator):]; tool != "" {
 				return toolState{
-					server:  rest[:at],
-					tool:    tool,
-					settled: false,
+					server:     rest[:at],
+					tool:       tool,
+					settled:    false,
+					background: false,
 				}
 			}
 		}
 	}
 	return toolState{
-		server:  "",
-		tool:    name,
-		settled: false,
+		server:     "",
+		tool:       name,
+		settled:    false,
+		background: false,
 	}
 }
 
@@ -119,11 +122,16 @@ func (r toolOutput) payload(details toolDetails) string {
 			return text
 		}
 	}
+	return toolContentText(r.Content)
+}
+
+// toolContentText joins the text blocks of native tool output in wire order.
+func toolContentText(raw jsontext.Value) string {
 	var blocks []struct {
 		Type string `json:"type"` // Pi content block kind.
 		Text string `json:"text"` // Payload of a text block.
 	}
-	if json.Unmarshal(r.Content, &blocks) != nil {
+	if json.Unmarshal(raw, &blocks) != nil {
 		return ""
 	}
 	parts := make([]string, 0, len(blocks))

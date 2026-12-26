@@ -45,6 +45,8 @@ const (
 	EventToolUpdate = "tool_execution_update"
 	// EventToolEnd carries the final tool result.
 	EventToolEnd = "tool_execution_end"
+	// EventEntryAppended reports a committed native session entry.
+	EventEntryAppended = "entry_appended"
 	// EventCompactionEnd reports the outcome of a context rewrite.
 	EventCompactionEnd = "compaction_end"
 	// EventSettled denotes the terminal outcome.
@@ -109,6 +111,7 @@ type Envelope struct {
 	ToolName      string          `json:"toolName"`              // Invoked tool name for execution events.
 	Args          jsontext.Value  `json:"args"`                  // Tool arguments on execution start.
 	Result        jsontext.Value  `json:"result"`                // Tool or compaction result JSON.
+	Entry         jsontext.Value  `json:"entry,omitempty"`       // Raw committed native session entry.
 	IsError       bool            `json:"isError"`               // Whether the tool execution ended in error.
 }
 

@@ -170,6 +170,7 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]execution.
 		*progress = append(
 			*progress,
 			execution.Progress{
+				Background: false,
 				ToolServer: "",
 				ToolOutput: "",
 				Kind:       execution.Thinking,
@@ -206,6 +207,7 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]execution.
 			MCP:        mcp,
 		})
 		*progress = append(*progress, execution.Progress{
+			Background: false,
 			ToolServer: server,
 			ToolOutput: "",
 			Kind:       execution.ToolCall,
@@ -221,6 +223,7 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]execution.
 		*progress = append(
 			*progress,
 			execution.Progress{
+				Background: false,
 				ToolServer: "",
 				ToolOutput: "",
 				Kind:       execution.Text,
@@ -270,6 +273,7 @@ func (c *checkpoint) applySystemError(r recordBody, progress *[]execution.Progre
 		*progress = append(
 			*progress,
 			execution.Progress{
+				Background: false,
 				ToolServer: "",
 				ToolOutput: "",
 				Kind:       execution.Diagnostic,

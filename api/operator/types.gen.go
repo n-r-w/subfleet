@@ -1328,12 +1328,15 @@ type SessionTranscriptEntry struct {
 	Status TranscriptEntryStatus `json:"status"`
 
 	// Subagent Structured arguments and parsed results for one subagent_* or init MCP tool call.
-	Subagent   *TranscriptSubagentCall   `json:"subagent,omitempty"`
-	Subject    *string                   `json:"subject,omitempty"`
-	Text       *string                   `json:"text,omitempty"`
-	ToolArgs   *[]TranscriptToolArgument `json:"tool_args,omitempty"`
-	ToolName   *string                   `json:"tool_name,omitempty"`
-	ToolServer *string                   `json:"tool_server,omitempty"`
+	Subagent *TranscriptSubagentCall   `json:"subagent,omitempty"`
+	Subject  *string                   `json:"subject,omitempty"`
+	Text     *string                   `json:"text,omitempty"`
+	ToolArgs *[]TranscriptToolArgument `json:"tool_args,omitempty"`
+
+	// ToolBackground The tool invocation moved to the background.
+	ToolBackground *bool   `json:"tool_background,omitempty"`
+	ToolName       *string `json:"tool_name,omitempty"`
+	ToolServer     *string `json:"tool_server,omitempty"`
 
 	// ToolState Execution lifecycle state of a projected generic tool entry.
 	ToolState  *TranscriptToolState `json:"tool_state,omitempty"`
@@ -1376,12 +1379,15 @@ type TranscriptEntry struct {
 	Status TranscriptEntryStatus `json:"status"`
 
 	// Subagent Structured arguments and parsed results for one subagent_* or init MCP tool call.
-	Subagent   *TranscriptSubagentCall   `json:"subagent,omitempty"`
-	Subject    *string                   `json:"subject,omitempty"`
-	Text       *string                   `json:"text,omitempty"`
-	ToolArgs   *[]TranscriptToolArgument `json:"tool_args,omitempty"`
-	ToolName   *string                   `json:"tool_name,omitempty"`
-	ToolServer *string                   `json:"tool_server,omitempty"`
+	Subagent *TranscriptSubagentCall   `json:"subagent,omitempty"`
+	Subject  *string                   `json:"subject,omitempty"`
+	Text     *string                   `json:"text,omitempty"`
+	ToolArgs *[]TranscriptToolArgument `json:"tool_args,omitempty"`
+
+	// ToolBackground The tool invocation moved to the background.
+	ToolBackground *bool   `json:"tool_background,omitempty"`
+	ToolName       *string `json:"tool_name,omitempty"`
+	ToolServer     *string `json:"tool_server,omitempty"`
 
 	// ToolState Execution lifecycle state of a projected generic tool entry.
 	ToolState  *TranscriptToolState `json:"tool_state,omitempty"`
@@ -1659,10 +1665,13 @@ type WebChatItem struct {
 	Tool         *string                          `json:"tool,omitempty"`
 	ToolArgLinks *map[string][]TranscriptFileLink `json:"tool_arg_links,omitempty"`
 	ToolArgs     map[string]any                   `json:"tool_args,omitzero"`
-	ToolFailed   *bool                            `json:"tool_failed,omitempty"`
-	ToolId       *string                          `json:"tool_id,omitempty"`
-	ToolServer   *string                          `json:"tool_server,omitempty"`
-	ToolSubject  *string                          `json:"tool_subject,omitempty"`
+
+	// ToolBackground This observation marks a tool invocation as running in the background.
+	ToolBackground *bool   `json:"tool_background,omitempty"`
+	ToolFailed     *bool   `json:"tool_failed,omitempty"`
+	ToolId         *string `json:"tool_id,omitempty"`
+	ToolServer     *string `json:"tool_server,omitempty"`
+	ToolSubject    *string `json:"tool_subject,omitempty"`
 }
 
 // WebChildSettlement Terminal execution facts for an immediate child of the timeline owner.
@@ -2375,10 +2384,13 @@ type WebStreamWorkspaceChanged struct {
 
 // WebTask External means observation only, never a claim about the external client's availability or completion.
 type WebTask struct {
-	ActiveCount   int        `json:"active_count"`
-	Archived      bool       `json:"archived"`
-	ArchivedAt    *time.Time `json:"archived_at,omitempty"`
-	Configuration *string    `json:"configuration,omitempty"`
+	ActiveCount int        `json:"active_count"`
+	Archived    bool       `json:"archived"`
+	ArchivedAt  *time.Time `json:"archived_at,omitempty"`
+
+	// Background Pending direct work, when available for a managed Pi task.
+	Background    *WebTaskBackground `json:"background,omitempty"`
+	Configuration *string            `json:"configuration,omitempty"`
 
 	// CreatedAt When the chat or standalone workflow run was created.
 	CreatedAt        time.Time     `json:"created_at"`
@@ -2396,7 +2408,7 @@ type WebTask struct {
 	Status      WebTaskStatus      `json:"status"`
 	Title       string             `json:"title"`
 
-	// Waiting An outstanding wait by this task's current turn, independent of active_count.
+	// Waiting Actual waiting for managed Pi tasks, not merely pending background work. For other tasks, an outstanding wait by the current turn. Independent of active_count.
 	Waiting  bool             `json:"waiting"`
 	Workflow *WebTaskWorkflow `json:"workflow,omitempty"`
 	Worktree *WebTaskWorktree `json:"worktree,omitempty"`
@@ -2445,6 +2457,15 @@ type WebTaskActivity struct {
 
 	// WorkflowCall Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
 	WorkflowCall *WorkflowCall `json:"workflow_call,omitempty"`
+}
+
+// WebTaskBackground Pending direct work for a managed Pi task.
+type WebTaskBackground struct {
+	// Commands Pending background commands.
+	Commands int32 `json:"commands"`
+
+	// Subagents Pending direct subagents.
+	Subagents int32 `json:"subagents"`
 }
 
 // WebTaskCard defines model for WebTaskCard.

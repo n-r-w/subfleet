@@ -123,6 +123,40 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 	require.Contains(t, string(snapshot), `"completed_at":"1970-01-01T00:00:02Z"`)
 	require.Contains(t, string(snapshot), `"init_subagents":[{"description":"Writes code","name":"coder"}]`)
 	require.NotContains(t, string(snapshot), "fixture-secret")
+
+	// Arrange a command moving to the background instead of a structured setup result.
+	item.Chat = mo.Some(chat.Item{
+		ID:                  "shell",
+		AttemptID:           1,
+		ToolID:              "shell",
+		Tool:                "bash",
+		ToolBackground:      true,
+		InterruptedAnswerID: mo.None[string](),
+		ToolArgs:            nil,
+		ToolFailed:          false,
+		Images:              nil,
+		MessageID:           0,
+		Text:                "",
+		CallID:              "",
+		TargetID:            "",
+		Diagnostic:          "",
+		Delivery:            "",
+		Delta:               false,
+		ToolServer:          "",
+		ToolSubject:         "",
+		ToolOutput:          "",
+	})
+	item.Subagent, item.Kind = mo.None[TranscriptSubagentCall](), execution.EventKind(execution.ToolCall)
+	event.Activity = mo.Some(item)
+
+	// Act by encoding both managed activity surfaces.
+	frame, err = encodeStreamEvent(&event)
+	require.NoError(t, err)
+	snapshot, err = json.Marshal(mapTaskActivity(&item))
+	require.NoError(t, err)
+	// Assert the same background marker travels in the snapshot and live payload.
+	require.Contains(t, string(snapshot), `"tool_background":true`)
+	require.Contains(t, string(frame), "data: "+string(snapshot))
 }
 
 // TestWebStreamHeadAcceptAndQueryValidation checks HEAD fast path, 406 Accept negotiation, and parameter errors.

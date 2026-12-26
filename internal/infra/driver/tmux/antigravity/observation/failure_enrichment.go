@@ -68,6 +68,7 @@ func (o *Observer) finalizeFailure(
 	res.Failure = errors.New(enriched)
 	res.NonResumable = nonResumable
 	res.Progress = append(res.Progress, execution.Progress{
+		Background: false,
 		ToolServer: "",
 		ToolOutput: "",
 		Kind:       execution.Diagnostic,

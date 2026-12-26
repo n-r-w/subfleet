@@ -36,3 +36,23 @@ func TestArchiveMigration(t *testing.T) {
 		require.Equal(t, 1, count)
 	}
 }
+
+// TestToolBackgroundMigration verifies existing-style managed inserts default to a foreground observation.
+func TestToolBackgroundMigration(t *testing.T) {
+	t.Parallel()
+	// Arrange a migrated daemon database.
+	ctx := t.Context()
+	db, err := sqlite.New(ctx, t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	// Act by inspecting the migrated column contract.
+	var defaultValue string
+	const query = `SELECT dflt_value FROM pragma_table_info('managed_events')
+ WHERE name='tool_background' AND type='INTEGER' AND "notnull"=1`
+	err = db.Reader.QueryRowContext(ctx, query).Scan(&defaultValue)
+
+	// Assert callers which omit the column retain the original foreground behavior.
+	require.NoError(t, err)
+	require.Equal(t, "0", defaultValue)
+}

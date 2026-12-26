@@ -136,6 +136,9 @@ func (m *managedSteer) matchesInsertion(sent, queued string) bool {
 
 // observe rejects competing queue changes and any delivery outside the original turn.
 func (m *managedSteer) observe(ctx context.Context, t *Transport, s *Stream, call *rpcCall, r framing.Envelope) {
+	if r.Type == framing.EventEntryAppended {
+		return
+	}
 	d := &m.delivery
 	if !s.active || s.turn.attempt != d.attemptID {
 		d.phase = queueAmbiguous

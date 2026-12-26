@@ -14,7 +14,9 @@ import (
 
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/repository/activity"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
@@ -56,6 +58,22 @@ func TestManagedToolProjection(t *testing.T) {
 	require.Equal(t, "native", first.Chat.MustGet().ToolID)
 	require.False(t, first.Hidden)
 
+	// Act by recording the move to background before a verified effect exists.
+	const confirming = `INSERT INTO managed_events(
+ id,owner,attempt_id,kind,item_id,tool_id,tool_server,tool,tool_background)
+ VALUES(5,'managed',1,'tool_call','native','native','subfleet','workflow_activate',1);
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',2,5);`
+	_, err = writer.ExecContext(ctx, confirming)
+	require.NoError(t, err)
+	source.CallCommitted("managed")
+	confirmed := nextManagedActivity(t, ctx, stream)
+
+	// Assert the confirmation shares the same logical invocation but advances the live cursor.
+	require.Equal(t, first.Chat.MustGet().ToolID, confirmed.Chat.MustGet().ToolID)
+	require.Greater(t, confirmed.Cursor, first.Cursor)
+	require.False(t, confirmed.Hidden)
+	require.True(t, confirmed.Chat.MustGet().ToolBackground)
+
 	// Act by committing the workflow event together with its effect, without a native result.
 	const effect = `INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,
  definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms,orchestrator_id)
@@ -73,8 +91,9 @@ func TestManagedToolProjection(t *testing.T) {
 	// Assert the old position retracts and the next durable row is the workflow event.
 	require.True(t, correction.Hidden)
 	require.True(t, correction.Update)
-	require.Equal(t, first.Cursor, correction.Cursor)
+	require.Equal(t, confirmed.Cursor, correction.Cursor)
 	require.Equal(t, "native", correction.Chat.MustGet().ToolID)
+	require.True(t, correction.Chat.MustGet().ToolBackground)
 	require.Equal(t, execution.WorkflowEvent, card.Kind)
 
 	// Act by paging back from the workflow card with a limit of one.
@@ -241,23 +260,74 @@ func TestManagedToolProjection(t *testing.T) {
 	require.Equal(t, "delayed operator rejection", updated.Chat.MustGet().Diagnostic)
 	require.True(t, nextManagedActivity(t, ctx, stream).Hidden)
 
-	// Arrange a regular tool with no Subfleet identity and a result on its own page.
-	const regular = `INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool,tool_args)
- VALUES(13,'managed',1,'tool_call','shell','shell','bash','{}'),
- (14,'managed',1,'tool_result','shell','shell','bash','{}');
- INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',15,13),('managed',16,14);`
+	// Arrange a regular shell invocation observed before it moves to the background.
+	const regular = `INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool,tool_subject,tool_args)
+ VALUES(13,'managed',1,'tool_call','shell','shell','bash','original command','{"command":"run"}');
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',15,13);`
 	_, err = writer.ExecContext(ctx, regular)
 	require.NoError(t, err)
 	source.CallCommitted("managed")
-	// Act by reading both stream phases.
 	call := nextManagedActivity(t, ctx, stream)
+
+	// Act by writing the background confirmation through the managed event writer.
+	tx, err := writer.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	marker := chat.Item{
+		ID:                  "shell",
+		AttemptID:           1,
+		ToolID:              "shell",
+		Tool:                "bash",
+		ToolBackground:      true,
+		InterruptedAnswerID: mo.None[string](),
+		ToolArgs:            nil,
+		ToolFailed:          false,
+		Images:              nil,
+		MessageID:           0,
+		Text:                "",
+		CallID:              "",
+		TargetID:            "",
+		Diagnostic:          "",
+		Delivery:            "",
+		Delta:               false,
+		ToolServer:          "",
+		ToolSubject:         "",
+		ToolOutput:          "",
+	}
+	err = activity.Managed(ctx, tx, "managed", execution.EventKind(execution.ToolCall), marker, "")
+	require.NoError(t, err)
+	_, err = tx.ExecContext(ctx, `UPDATE session_activity SET created_at_ms=16 WHERE managed_event=14`)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	source.CallCommitted("managed")
+	background := nextManagedActivity(t, ctx, stream)
+
+	// Assert the second row is a non-terminal observation of the original invocation.
+	require.Equal(t, execution.EventKind(execution.ToolCall), background.Kind)
+	require.Equal(t, call.Chat.MustGet().ToolID, background.Chat.MustGet().ToolID)
+	require.True(t, background.Chat.MustGet().ToolBackground)
+	require.False(t, background.Hidden)
+	require.True(t, background.CompletedAt.IsNone())
+
+	// Act by delivering a late result without repeated arguments and subject.
+	const lateResult = `INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool_output)
+ VALUES(15,'managed',1,'tool_result','shell','shell','done');
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',17,15);`
+	_, err = writer.ExecContext(ctx, lateResult)
+	require.NoError(t, err)
+	source.CallCommitted("managed")
 	settled := nextManagedActivity(t, ctx, stream)
-	// Assert the result supplies both ends of the span and the invocation has no completion time.
-	require.Equal(t, "bash", call.Chat.MustGet().Tool)
+
+	// Assert the late result uses the original call's context and starts at the original call's timestamp.
+	require.Equal(t, "bash", settled.Chat.MustGet().Tool)
+	require.Equal(t, "original command", settled.Chat.MustGet().ToolSubject)
+	require.Equal(t, map[string]any{"command": "run"}, settled.Chat.MustGet().ToolArgs)
+	require.Equal(t, "done", settled.Chat.MustGet().Text)
+	require.False(t, settled.Hidden)
 	require.True(t, call.CompletedAt.IsNone())
 	require.Equal(t, call.CreatedAt, settled.CreatedAt)
 	require.Equal(t, time.UnixMilli(15).UTC(), settled.CreatedAt)
-	require.Equal(t, mo.Some(time.UnixMilli(16).UTC()), settled.CompletedAt)
+	require.Equal(t, mo.Some(time.UnixMilli(17).UTC()), settled.CompletedAt)
 	for _, limit := range []int{1, 2} {
 		// Act by paging the result with its invocation at both logical limits.
 		page, pageErr := monitor.GetTask(ctx, web.TaskQuery{
@@ -270,8 +340,9 @@ func TestManagedToolProjection(t *testing.T) {
 		})
 		// Assert the snapshot is identical to the streamed result regardless of page size.
 		require.NoError(t, pageErr)
-		require.Len(t, page.Timeline, limit+1)
-		require.Equal(t, call, page.Timeline[len(page.Timeline)-2])
+		require.Len(t, page.Timeline, limit+2)
+		require.Equal(t, call, page.Timeline[len(page.Timeline)-3])
+		require.Equal(t, background, page.Timeline[len(page.Timeline)-2])
 		require.Equal(t, settled, page.Timeline[len(page.Timeline)-1])
 	}
 

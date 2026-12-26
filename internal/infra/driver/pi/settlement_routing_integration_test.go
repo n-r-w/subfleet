@@ -48,13 +48,15 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 		inst := factories.Add(1)
 		var resets, obs int
 		return submission.SettlementCallbacks{
-			Reset: func() { resets++ },
-			Observe: func(framing.Envelope, bool) []execution.Progress {
+			Reset:       func() { resets++ },
+			AdvanceTurn: func() { resets++ },
+			Observe: func(framing.Envelope, bool) ([]execution.Progress, int64) {
 				obs++
 				return []execution.Progress{{
-					Kind: execution.Text, Text: fmt.Sprintf("h%d-r%d-o%d", inst, resets, obs),
+					Background: false,
+					Kind:       execution.Text, Text: fmt.Sprintf("h%d-r%d-o%d", inst, resets, obs),
 					Tool: "", ToolID: "", Subject: "", Args: nil, Failed: false, ToolServer: "", ToolOutput: "",
-				}}
+				}}, 0
 			},
 			Settle: func(*bool) submission.SettlementResult {
 				return submission.SettlementResult{

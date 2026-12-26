@@ -15,6 +15,7 @@ import (
 
 func emptyFacts() execution.HistoryFacts {
 	return execution.HistoryFacts{
+		ToolBackground:   mo.None[bool](),
 		ToolServer:       mo.None[string](),
 		ToolOutput:       mo.None[string](),
 		StoppedBy:        mo.None[string](),
@@ -362,6 +363,7 @@ func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
 	c1.ToolName = mo.Some("first")
 	c1.ToolCallID = mo.Some("shared-id")
 	c1.ToolSubject = mo.Some("cmd-1\r\n  continued")
+	c1.ToolArgs = map[string]any{"command": "run"}
 	// Act by observing the first call before any result.
 	r1 := p.Apply(makeEvent(1, 1, execution.Output, ts, c1))
 	// Assert the pending entry has no completion time.
@@ -369,6 +371,22 @@ func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
 	require.True(t, r1.Patches[0].Entry.CompletedAt.IsNone())
 	require.Equal(t, ToolPending, r1.Patches[0].Entry.ToolState)
 	require.Equal(t, "first", r1.Patches[0].Entry.ToolName)
+
+	// Act by confirming the first call moved to the background without repeating its inputs.
+	background := emptyFacts()
+	background.OutputKind = mo.Some(execution.ToolCall)
+	background.ToolCallID = c1.ToolCallID
+	background.ToolBackground = mo.Some(true)
+	confirmation := p.Apply(makeEvent(2, 1, execution.Output, ts.Add(time.Second), background))
+	// Assert the same pending row retains its original start and inputs.
+	require.Len(t, confirmation.Patches, 1)
+	require.Equal(t, PatchUpdate, confirmation.Patches[0].Op)
+	require.Equal(t, r1.Patches[0].Entry.Index, confirmation.Patches[0].Entry.Index)
+	require.Equal(t, ts, confirmation.Patches[0].Entry.CreatedAt)
+	require.Equal(t, "cmd-1\n  continued", confirmation.Patches[0].Entry.Subject)
+	require.Equal(t, r1.Patches[0].Entry.ToolArgs, confirmation.Patches[0].Entry.ToolArgs)
+	require.True(t, confirmation.Patches[0].Entry.ToolBackground)
+	require.True(t, confirmation.Patches[0].Entry.CompletedAt.IsNone())
 
 	c2 := emptyFacts()
 	c2.OutputKind = mo.Some(execution.ToolCall)
@@ -429,4 +447,9 @@ func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
 	require.Equal(t, PatchUpdate, orphanCorrection.Patches[0].Op)
 	require.Equal(t, completed, orphanCorrection.Patches[0].Entry.CreatedAt)
 	require.True(t, orphanCorrection.Patches[0].Entry.CompletedAt.IsNone())
+
+	// Act by replaying a confirmation after the first result is already settled.
+	late := p.Apply(makeEvent(8, 1, execution.Output, corrected, background))
+	// Assert the replay does not add a row or overwrite the settled call.
+	require.Empty(t, late.Patches)
 }

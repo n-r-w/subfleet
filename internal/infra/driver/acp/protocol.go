@@ -488,6 +488,7 @@ func (p *protocol) dispatchRequest(ctx, effectsCtx context.Context, frame framin
 	}
 	if diag != "" {
 		_ = p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, execution.Progress{
+			Background: false,
 			ToolServer: "",
 			ToolOutput: "",
 			Kind:       execution.Diagnostic,

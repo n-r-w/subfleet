@@ -54,28 +54,29 @@ func makeSessionSummary(id string, now time.Time) SessionSummary {
 
 func makeTranscriptEntry(index int, kind, status string, now time.Time) TranscriptEntry {
 	return TranscriptEntry{
-		Index:        index,
-		Kind:         kind,
-		Hidden:       false,
-		TurnNumber:   1,
-		CreatedAt:    now,
-		CompletedAt:  mo.None[time.Time](),
-		Settlement:   "",
-		EventKind:    "",
-		Outcome:      "",
-		ToolName:     "",
-		ToolServer:   "",
-		WorkflowCall: mo.None[WorkflowCall](),
-		ToolState:    "",
-		Text:         "",
-		Detail:       "",
-		Subject:      "",
-		Result:       "",
-		ToolArgs:     nil,
-		FileLinks:    nil,
-		Workflow:     mo.None[workflow.Event](),
-		Subagent:     mo.None[TranscriptSubagentCall](),
-		Status:       status,
+		Index:          index,
+		Kind:           kind,
+		Hidden:         false,
+		TurnNumber:     1,
+		CreatedAt:      now,
+		CompletedAt:    mo.None[time.Time](),
+		Settlement:     "",
+		EventKind:      "",
+		Outcome:        "",
+		ToolName:       "",
+		ToolServer:     "",
+		WorkflowCall:   mo.None[WorkflowCall](),
+		ToolState:      "",
+		ToolBackground: false,
+		Text:           "",
+		Detail:         "",
+		Subject:        "",
+		Result:         "",
+		ToolArgs:       nil,
+		FileLinks:      nil,
+		Workflow:       mo.None[workflow.Event](),
+		Subagent:       mo.None[TranscriptSubagentCall](),
+		Status:         status,
 	}
 }
 
@@ -105,6 +106,28 @@ func makeSubagentCall(op, callState string) TranscriptSubagentCall {
 		InitSubagents:          nil,
 		ListItems:              nil,
 		AvailableWorkflows:     nil,
+	}
+}
+
+// TestTranscriptBackgroundWire verifies that both transcript wire shapes expose only a true background marker.
+func TestTranscriptBackgroundWire(t *testing.T) {
+	t.Parallel()
+	// Arrange the same pending tool in foreground and background states.
+	entry := makeTranscriptEntry(0, "tool", "info", time.Unix(1, 0).UTC())
+	entry.ToolState = "pending"
+	for _, background := range []bool{false, true} {
+		entry.ToolBackground = background
+		// Act by encoding the session history and direct transcript projections.
+		for _, wire := range []any{mapSessionTranscriptEntry(&entry), mapTranscriptEntry(&entry)} {
+			encoded, err := json.Marshal(wire)
+			require.NoError(t, err)
+			// Assert an unset marker is omitted rather than encoded as false.
+			if background {
+				require.Contains(t, string(encoded), `"tool_background":true`)
+			} else {
+				require.NotContains(t, string(encoded), `"tool_background"`)
+			}
+		}
 	}
 }
 

@@ -172,6 +172,8 @@ type Item struct {
 	ToolOutput string
 	// ToolArgs holds decoded native tool call arguments when present.
 	ToolArgs map[string]any
+	// ToolBackground marks a running tool call that has moved to the background.
+	ToolBackground bool
 	// ToolFailed reports whether the tool invocation returned an error.
 	ToolFailed bool
 	// Images holds metadata for images attached to the message item.

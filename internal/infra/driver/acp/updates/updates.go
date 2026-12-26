@@ -231,6 +231,7 @@ func (c *Coalescer) Flush() []execution.Progress {
 // chunk wraps one text or thinking output slice in a single-element progress slice.
 func chunk(kind execution.OutputKind, text string) []execution.Progress {
 	return []execution.Progress{{
+		Background: false,
 		Kind:       kind,
 		ToolServer: "",
 		ToolOutput: "",
@@ -405,6 +406,7 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 	var out []execution.Progress
 	if body.SessionUpdate == KindToolCall {
 		out = append(c.Flush(), execution.Progress{
+			Background: false,
 			ToolServer: payload.ToolServer,
 			ToolOutput: "",
 			Kind:       execution.ToolCall,
@@ -434,6 +436,7 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 		output = ""
 	}
 	return append(out, execution.Progress{
+		Background: false,
 		ToolServer: st.toolServer,
 		ToolOutput: output,
 		Kind:       execution.ToolResult,

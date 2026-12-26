@@ -152,28 +152,29 @@ type SubagentCall struct {
 
 // Entry represents one projected semantic transcript item with stable index and consumer-neutral fields.
 type Entry struct {
-	Index        int                                 // Index is the entry's stable zero-based position in the transcript.
-	Kind         EntryKind                           // Kind identifies the semantic category of this entry.
-	Hidden       bool                                // Hidden hides redundant tool rows suppressed by a workflow card.
-	TurnNumber   int64                               // Containing prompt number.
-	CreatedAt    time.Time                           // CreatedAt is the timestamp of the originating history event.
-	CompletedAt  mo.Option[time.Time]                // CompletedAt is the result time when the tool call start is known.
-	Settlement   string                              // Settlement annotates stopped prompts (interrupted or canceled).
-	EventKind    execution.EventKind                 // EventKind preserves the originating history event kind.
-	Outcome      execution.Outcome                   // Outcome records the turn outcome on TurnFinished entries.
-	ToolName     string                              // ToolName is the tool's unqualified display name.
-	ToolServer   string                              // ToolServer is the canonical MCP server when known.
-	ToolState    ToolState                           // ToolState tracks pending, succeeded, or failed generic tool calls.
-	Text         string                              // Text holds primary prompt, answer, thinking, or diagnostic text.
-	Detail       string                              // Detail holds secondary summary or failure diagnostic text.
-	Result       string                              // Result holds the body of a generic tool result when not promoted.
-	Subject      string                              // Subject is the original subject distinct from argument summary.
-	SoleResult   bool                                // SoleResult marks output promoted to Detail for preview.
-	ToolArgs     []ToolArgument                      // ToolArgs holds formatted arguments for generic tool calls.
-	Workflow     mo.Option[workflow.Event]           // Workflow holds the structured lifecycle event.
-	WorkflowCall mo.Option[subfleetmcp.WorkflowCall] // Read-only workflow invocation.
-	Subagent     mo.Option[SubagentCall]             // Subagent holds the structured payload for Subagent entries.
-	Status       EntryStatus                         // Status conveys consumer-neutral severity or actor role.
+	Index          int                                 // Index is the stable zero-based transcript position.
+	Kind           EntryKind                           // Kind identifies the semantic category of this entry.
+	Hidden         bool                                // Hidden hides redundant tool rows suppressed by a workflow card.
+	TurnNumber     int64                               // Containing prompt number.
+	CreatedAt      time.Time                           // CreatedAt is the timestamp of the originating history event.
+	CompletedAt    mo.Option[time.Time]                // CompletedAt is the result time when the tool call start is known.
+	Settlement     string                              // Settlement annotates stopped prompts (interrupted or canceled).
+	EventKind      execution.EventKind                 // EventKind preserves the originating history event kind.
+	Outcome        execution.Outcome                   // Outcome records the turn outcome on TurnFinished entries.
+	ToolName       string                              // ToolName is the tool's unqualified display name.
+	ToolServer     string                              // ToolServer is the canonical MCP server when known.
+	ToolState      ToolState                           // ToolState describes the generic tool lifecycle.
+	ToolBackground bool                                // ToolBackground marks an invocation that moved to the background.
+	Text           string                              // Text holds primary prompt, answer, thinking, or diagnostic text.
+	Detail         string                              // Detail holds secondary summary or failure diagnostic text.
+	Result         string                              // Result holds the body of a generic tool result when not promoted.
+	Subject        string                              // Subject is the original subject distinct from argument summary.
+	SoleResult     bool                                // SoleResult marks output promoted to Detail for preview.
+	ToolArgs       []ToolArgument                      // ToolArgs holds formatted arguments for generic tool calls.
+	Workflow       mo.Option[workflow.Event]           // Workflow holds the structured lifecycle event.
+	WorkflowCall   mo.Option[subfleetmcp.WorkflowCall] // Read-only workflow invocation.
+	Subagent       mo.Option[SubagentCall]             // Subagent holds the structured payload for Subagent entries.
+	Status         EntryStatus                         // Status conveys consumer-neutral severity or actor role.
 }
 
 // PatchOp identifies whether a transcript patch appends a new entry or updates an existing one in place.

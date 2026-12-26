@@ -57,12 +57,18 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	require.Len(t, c.BackgroundTasks, 1)
 	require.Equal(t, "conv-1/task-37", c.BackgroundTasks[0].TaskID)
 	require.Equal(t, "100:0", c.BackgroundTasks[0].ToolID)
-	require.Len(t, progress, 1)
+	require.Len(t, progress, 2)
 	require.Equal(t, execution.ToolCall, progress[0].Kind)
 	require.Equal(t, "subfleet", progress[0].ToolServer)
 	require.Equal(t, "workflow_inspect", progress[0].Tool)
 	require.Equal(t, map[string]any{"toolSummary": "Inspect workflow"}, progress[0].Args)
 	require.Equal(t, "Inspect workflow", progress[0].Subject)
+	require.Equal(t, execution.ToolCall, progress[1].Kind)
+	require.True(t, progress[1].Background)
+	require.Equal(t, progress[0].ToolID, progress[1].ToolID)
+	require.Equal(t, progress[0].ToolServer, progress[1].ToolServer)
+	require.Equal(t, progress[0].Tool, progress[1].Tool)
+	require.Empty(t, progress[1].Text)
 
 	// Act by emitting two parallel foreground calls at step 38 whose GENERIC records arrive out of order (40 before 39).
 	progress = nil

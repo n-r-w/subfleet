@@ -32,6 +32,8 @@ type savedHistoryRecord struct {
 	ToolSubject *string `json:"tool_subject"`
 	// ToolArgs stores decoded JSON arguments passed to the tool.
 	ToolArgs map[string]any `json:"tool_args"`
+	// Background marks a tool invocation that moved to the background, when recorded.
+	Background *bool `json:"background"`
 	// Failed reports whether the event or tool call ended in error.
 	Failed *bool `json:"is_error"`
 	// StoppedBy identifies the actor or mechanism that terminated the turn or session.
@@ -81,6 +83,7 @@ func decodeHistoryFacts(data []byte) (execution.HistoryFacts, error) {
 	}
 
 	return execution.HistoryFacts{
+		ToolBackground:   mo.PointerToOption(record.Background),
 		BackendID:        mo.PointerToOption(record.BackendID),
 		Prompt:           mo.PointerToOption(record.Prompt),
 		OutputKind:       mo.PointerToOption(record.Kind),

@@ -110,8 +110,9 @@ func (s *Stream) managedProgress(r framing.Envelope) []execution.Progress {
 		}
 		p.Text = r.Update.Delta
 		return []execution.Progress{p}
-	case framing.EventToolStart, framing.EventToolEnd, framing.EventMessageEnd:
-		return s.settlement.Observe(r, true)
+	case framing.EventToolStart, framing.EventToolEnd, framing.EventMessageEnd, framing.EventEntryAppended:
+		progress, _ := s.settlement.Observe(r, true)
+		return progress
 	default:
 		return nil
 	}

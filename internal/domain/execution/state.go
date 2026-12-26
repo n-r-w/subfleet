@@ -166,6 +166,8 @@ type Progress struct {
 	// Subject holds a concise target or summary for the tool call.
 	Subject string
 	Args    map[string]any // Args is nil when the call supplied no argument object.
+	// Background marks a running tool call that has moved to the background.
+	Background bool
 	// Failed reports whether the tool invocation returned an error.
 	Failed bool
 }

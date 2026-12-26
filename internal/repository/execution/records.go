@@ -41,6 +41,8 @@ type eventRecord struct {
 	ToolSubject string `json:"tool_subject,omitempty"`
 	// ToolArgs stores decoded JSON arguments passed to the tool.
 	ToolArgs map[string]any `json:"tool_args,omitzero"`
+	// Background marks a running invocation that moved to the background.
+	Background bool `json:"background,omitempty,omitzero"`
 	// Failed reports whether the event or tool call ended in error.
 	Failed bool `json:"is_error,omitempty"`
 	// Outcome records the terminal outcome of a turn or session.
@@ -82,6 +84,7 @@ func encodeEvent(update executionuc.TurnUpdate) (string, error) {
 		row.ToolSubject = update.Progress.Subject
 		row.ToolArgs = update.Progress.Args
 		row.Failed = update.Progress.Failed
+		row.Background = update.Progress.Background
 	case execution.TurnFinished, execution.SteeringFailed:
 		row.Outcome = update.View.Outcome.OrEmpty()
 		row.StoppedBy = update.View.StoppedBy.ToPointer()

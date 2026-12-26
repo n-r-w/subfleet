@@ -28,7 +28,9 @@ func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled
 		id:     facts.ToolCallID.OrEmpty(),
 	}
 	index, update := p.calls[key]
-	update = settled && update
+	if update && !settled {
+		return p.updatePendingTool(index, facts.ToolBackground.OrEmpty())
+	}
 	entry := newEntry(Tool, ev.PromptNumber, ev.CreatedAt, ev.Kind, "", "", StatusInfo)
 	meta := entryMeta{}
 	if update {
@@ -51,6 +53,7 @@ func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled
 	switch {
 	case !settled:
 		entry.ToolState = ToolPending
+		entry.ToolBackground = facts.ToolBackground.OrEmpty()
 	case facts.Failed.OrEmpty():
 		entry.ToolState = ToolFailed
 	default:
@@ -82,6 +85,19 @@ func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled
 	return ApplyResult{
 		Patches:      patches,
 		RolesChanged: rolesChanged,
+	}
+}
+
+// updatePendingTool marks the original pending invocation without replacing its input or correlation data.
+func (p *Projector) updatePendingTool(index int, background bool) ApplyResult {
+	entry := &p.entries[index]
+	if entry.ToolState != ToolPending || !background || entry.ToolBackground {
+		return ApplyResult{}
+	}
+	entry.ToolBackground = true
+	return ApplyResult{
+		Patches:      []Patch{{Op: PatchUpdate, Entry: *entry}},
+		RolesChanged: false,
 	}
 }
 

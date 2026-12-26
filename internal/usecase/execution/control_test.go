@@ -209,6 +209,7 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 		handoff:         nil,
 	}
 	progress := execution.Progress{
+		Background: false,
 		ToolServer: "",
 		ToolOutput: "",
 		Kind:       execution.Text,

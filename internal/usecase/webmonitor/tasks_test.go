@@ -189,6 +189,7 @@ func TestManagedSetupProjection(t *testing.T) {
 	// Arrange a pending setup and its settled result carrying an issued credential.
 	const raw = `{"orchestrator_token":"fixture-secret","subagents":[{"name":"coder"}]}`
 	item := chat.Item{
+		ToolBackground:      false,
 		InterruptedAnswerID: mo.None[string](),
 		ToolID:              "setup",
 		ToolSubject:         "",

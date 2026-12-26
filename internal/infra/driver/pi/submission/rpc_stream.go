@@ -23,9 +23,14 @@ type SettlementResult struct {
 
 // SettlementCallbacks decouples RPC stream dispatch from the selected settlement implementation.
 type SettlementCallbacks struct {
-	Reset   func()                                                           // Clears per-turn state on acceptance.
-	Observe func(record framing.Envelope, managed bool) []execution.Progress // Extracts progress for the stream mode.
-	Settle  func(aborted *bool) SettlementResult                             // Computes final turn outcome.
+	// Reset clears turn state on acceptance of a fresh native run.
+	Reset func()
+	// AdvanceTurn clears delegated turn-local state while retaining background commands.
+	AdvanceTurn func()
+	// Observe normalizes a wire record and reports how far back its owning turn is.
+	Observe func(record framing.Envelope, managed bool) (progress []execution.Progress, priorTurns int64)
+	// Settle computes the final turn outcome.
+	Settle func(aborted *bool) SettlementResult
 }
 
 // Stream owns observation state and orders acknowledgments before progress.
@@ -143,10 +148,12 @@ func (s *Stream) ObserveRecord(ctx context.Context, t *Transport, record framing
 		return s.observeManaged(ctx, t, record)
 	}
 	switch record.Type {
-	case framing.EventMessageEnd, framing.EventToolEnd:
-		outputs := s.settlement.Observe(record, false)
+	case framing.EventMessageEnd, framing.EventToolEnd, framing.EventEntryAppended:
+		outputs, priorTurns := s.settlement.Observe(record, false)
 		for i := range outputs {
-			if err := s.emit(ctx, t, executionuc.NewOutputEvent(t.epoch, outputs[i])); err != nil {
+			event := executionuc.NewOutputEvent(t.epoch, outputs[i])
+			event.PriorTurns = priorTurns
+			if err := s.emit(ctx, t, event); err != nil {
 				return err
 			}
 		}
@@ -342,7 +349,7 @@ func (s *Stream) applySteeringBoundary(ctx context.Context, t *Transport) error 
 	switch s.steering.phase {
 	case queueDelivered:
 		s.steering = steeringDelivery{}
-		s.settlement.Reset()
+		s.settlement.AdvanceTurn()
 		return s.emit(ctx, t, executionuc.NewBarrierEvent(executionuc.SteeringDelivered, t.epoch).ForAttempt(attemptID))
 	case queueAmbiguous:
 		s.steering = steeringDelivery{}
