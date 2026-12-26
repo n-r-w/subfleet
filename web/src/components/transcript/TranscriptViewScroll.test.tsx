@@ -33,6 +33,49 @@ it.each([false, true])(
   },
 );
 
+// A detached transcript opens at its saved member or physical fallback, then leaves the reader in control.
+it.each(['50', 'missing', '', undefined])(
+  'restores a detached transcript only on opening (saved member: %s)',
+  async (anchor) => {
+    // Arrange a saved position and a cut with a different marker at every row.
+    const entries = Array.from({ length: 80 }, (_, index) =>
+      makeEntry(index + 1, { kind: 'answer', text: `Passage ${index + 1}` }),
+    );
+    const positions = new Map<string, TranscriptPosition>([
+      ['detached', { anchor, top: 2000, offset: 0, autoFollow: false, overrides: {} }],
+    ]);
+    const pane = (cut: TranscriptEntry[]) => (
+      <TranscriptView sessionId="detached" entries={cut} subagentRoles={{}} positions={positions} />
+    );
+
+    // Act by reopening the transcript.
+    const { rerender } = render(pane(entries));
+    const viewport = screen.getByTestId('transcript-scroll-container');
+
+    // Assert a resolvable member is shown; without one the saved physical offset is restored.
+    if (anchor === '50') {
+      const restored = await screen.findByText('Passage 50');
+      await waitFor(() => expect(restored).toBeVisible());
+      expect(screen.queryByText('Passage 1')).not.toBeInTheDocument();
+    } else {
+      expect(viewport.scrollTop).toBe(2000);
+    }
+
+    // Act by reading an earlier passage while a later member is withdrawn from the loaded cut.
+    mockScrollMetrics(viewport, { scrollHeight: 3200, clientHeight: 600, scrollTop: 2000 });
+    fireEvent.wheel(viewport, { deltaY: -800 });
+    viewport.scrollTop = 1200;
+    fireEvent.scroll(viewport);
+    expect(await screen.findByText('Passage 34')).toBeVisible();
+    rerender(pane(entries.filter((entry) => entry.index !== 50)));
+
+    // Assert the saved offset was not replayed, then report the resulting scroll position to Virtuoso.
+    expect(viewport.scrollTop).not.toBe(2000);
+    fireEvent.scroll(viewport);
+    expect(await screen.findByText('Passage 34')).toBeVisible();
+  },
+);
+
 // A long transcript renders a viewport-sized subset and separates forward paging from jumping to latest.
 it('virtualizes both cuts and routes head, adjacent, and live-tail navigation independently', async () => {
   // Arrange distant pages of collapsed thinking rows in a measured viewport.

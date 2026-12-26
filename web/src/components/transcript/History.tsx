@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import type { Activity } from '../../api/types';
 import { type FileRequest, useTaskFiles } from '../../state/sourceFiles';
@@ -28,7 +28,7 @@ import { DiagnosticRow } from '../stream/DiagnosticRow';
 import { FloatingScrollNav } from '../stream/FloatingScrollNav';
 import { StepGroupRow } from '../stream/StepGroupRow';
 import { useStepGroups } from '../stream/useStepGroups';
-import { useStreamIndex } from '../stream/useStreamIndex';
+import { useStreamIndex, useStreamInitialTarget } from '../stream/useStreamIndex';
 import { STREAM_DEFAULT_ITEM_HEIGHT, useStreamScroll } from '../stream/useStreamScroll';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
 import { CopyButton } from '../ui/CopyButton';
@@ -652,10 +652,12 @@ export function History({
   );
   const { placement, listChanged, restoreOffset } = nav;
   const { origin: firstItemIndex, indices } = useStreamIndex(rendered, placement.version);
-  const reading = placement.version === 0 && !placement.atTail ? saved : undefined;
-  const anchor = reading?.key === undefined ? -1 : (indices.get(reading.key) ?? -1);
-  const fallbackTop = anchor < 0 ? reading?.top : undefined;
-  useLayoutEffect(() => restoreOffset(fallbackTop), [restoreOffset, fallbackTop]);
+  const initialTarget = useStreamInitialTarget(
+    placement,
+    indices,
+    saved && { anchor: saved.key, offset: saved.offset, top: saved.top },
+    restoreOffset,
+  );
   const at = (index: number) => rendered[index - firstItemIndex];
 
   return (
@@ -679,13 +681,7 @@ export function History({
         defaultItemHeight={STREAM_DEFAULT_ITEM_HEIGHT}
         computeItemKey={(index) => at(index)?.key ?? index}
         firstItemIndex={firstItemIndex}
-        initialTopMostItemIndex={
-          placement.atTail
-            ? { index: 'LAST', align: 'end' }
-            : anchor >= 0
-              ? { index: anchor, align: 'start', offset: reading?.offset }
-              : undefined
-        }
+        initialTopMostItemIndex={initialTarget}
         itemsRendered={listChanged}
         totalListHeightChanged={listChanged}
         itemContent={(index) => {

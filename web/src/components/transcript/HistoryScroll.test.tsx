@@ -4,7 +4,7 @@ import type { Activity } from '../../api/types';
 import { history } from './historyTestUtils';
 import { mockScrollMetrics } from './transcriptTestUtils';
 
-// A reader returns to the same answer or opened step even if new answers arrived while away.
+// A reader returns to the saved passage, then can move on without a correction taking them back.
 it.each(['text', 'thinking'] as const)(
   'restores a saved %s passage after reopening the timeline',
   async (kind) => {
@@ -48,6 +48,21 @@ it.each(['text', 'thinking'] as const)(
     await waitFor(() => expect(restored).toBeVisible());
     expect(screen.queryByText('Passage 0')).not.toBeInTheDocument();
     expect(screen.queryByText('Passage 80')).not.toBeInTheDocument();
+
+    // Act by reading an earlier passage before an activity correction retracts the saved member.
+    const reopened = container.querySelector<HTMLElement>('.sf-timeline');
+    if (!reopened) throw new Error('Missing reopened timeline');
+    mockScrollMetrics(reopened, { scrollHeight: 3240, clientHeight: 600, scrollTop: 2000 });
+    fireEvent.wheel(reopened, { deltaY: -800 });
+    reopened.scrollTop = 1200;
+    fireEvent.scroll(reopened);
+    expect(await screen.findByText('Passage 34')).toBeVisible();
+    update(rows.filter((row) => row.cursor !== 50));
+
+    // Assert the saved offset was not replayed, then report the resulting scroll position to Virtuoso.
+    expect(reopened.scrollTop).not.toBe(2000);
+    fireEvent.scroll(reopened);
+    expect(await screen.findByText('Passage 34')).toBeVisible();
   },
 );
 

@@ -25,7 +25,7 @@ import { DiagnosticRow } from '../stream/DiagnosticRow';
 import { FloatingScrollNav } from '../stream/FloatingScrollNav';
 import { StepGroupRow } from '../stream/StepGroupRow';
 import { useStepGroups } from '../stream/useStepGroups';
-import { useStreamIndex } from '../stream/useStreamIndex';
+import { useStreamIndex, useStreamInitialTarget } from '../stream/useStreamIndex';
 import {
   STREAM_DEFAULT_ITEM_HEIGHT,
   type StreamPages,
@@ -323,10 +323,7 @@ export function TranscriptView({
   );
   const { measure, listChanged, placement, isFollowing, restoreOffset } = nav;
   const { origin, indices } = useStreamIndex(rendered, placement.version);
-  const savedReading = placement.version === 0 && !placement.atTail ? saved : undefined;
-  const savedIndex = savedReading?.anchor ? (indices.get(savedReading.anchor) ?? -1) : -1;
-  const fallbackTop = savedIndex < 0 ? savedReading?.top : undefined;
-  useLayoutEffect(() => restoreOffset(fallbackTop), [restoreOffset, fallbackTop]);
+  const initialTarget = useStreamInitialTarget(placement, indices, saved, restoreOffset);
   const latestOverrides = useRef(overrides);
   latestOverrides.current = overrides;
   useLayoutEffect(
@@ -562,13 +559,7 @@ export function TranscriptView({
         defaultItemHeight={STREAM_DEFAULT_ITEM_HEIGHT}
         firstItemIndex={origin}
         computeItemKey={(index) => rendered[index - origin]?.key ?? index}
-        initialTopMostItemIndex={
-          placement.atTail
-            ? { index: 'LAST', align: 'end' }
-            : savedIndex >= 0
-              ? { index: savedIndex, align: 'start', offset: savedReading?.offset }
-              : undefined
-        }
+        initialTopMostItemIndex={initialTarget}
         scrollerRef={nav.scrollerRef}
         rangeChanged={measure}
         itemsRendered={listChanged}
