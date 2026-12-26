@@ -2459,12 +2459,8 @@ button.sf-parent-chip:hover {
   text-underline-offset: 2px;
 }
 
-.sf-viewer,
-.sf-viewer-recovery {
-  container-type: inline-size;
-}
-
 .sf-viewer {
+  container-type: inline-size;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -2478,24 +2474,6 @@ button.sf-parent-chip:hover {
   padding: 8px 12px;
   background: var(--sf-surface);
   border-bottom: 1px solid var(--sf-border);
-}
-
-.sf-viewer-row,
-.sf-viewer-actions,
-.sf-viewer-return {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.sf-viewer-actions {
-  margin-left: auto;
-}
-
-/* Match the loaded header's small controls when only the return link is available. */
-.sf-viewer-recovery .sf-viewer-row {
-  min-height: 24px;
 }
 
 .sf-viewer-mode.ant-segmented {
@@ -2576,10 +2554,6 @@ button.sf-parent-chip:hover {
 
 .sf-viewer-size {
   color: var(--sf-text-muted);
-  font-size: 12px;
-}
-
-.sf-viewer-return {
   font-size: 12px;
 }
 
@@ -2723,22 +2697,8 @@ button.sf-parent-chip:hover {
 
   .sf-viewer-header .sf-view-header-row,
   .sf-viewer-header .sf-view-header-actions,
-  .sf-viewer-header .sf-view-header-group,
-  .sf-viewer-return {
+  .sf-viewer-header .sf-view-header-group {
     gap: 3px;
-  }
-
-  .sf-viewer-return {
-    max-width: 12cqw;
-  }
-
-  .sf-viewer-return > :first-child {
-    flex-shrink: 0;
-  }
-
-  .sf-viewer-return > :last-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .sf-viewer-header .sf-line-chip,

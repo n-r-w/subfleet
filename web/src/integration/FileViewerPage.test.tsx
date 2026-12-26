@@ -52,9 +52,11 @@ describe('standalone viewer', () => {
     vi.restoreAllMocks();
     window.history.replaceState({}, '', '/');
   });
-  it('renders safe Markdown by default and offers raw source, copy, download and session navigation', async () => {
+  it('renders safe Markdown by default and offers raw source, copy, and download', async () => {
+    // Arrange a Markdown file response with active clipboard permissions.
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    // Act by opening the standalone route and re-rendering its parent.
     const { rerender } = open(Response.json({ ...file, home_path: '/tmp' }));
     const title = await screen.findByRole('heading', { name: 'Title' });
     const copyPath = screen.getByRole('button', { name: 'Copy absolute path' });
@@ -63,13 +65,11 @@ describe('standalone viewer', () => {
     // Unrelated parent renders must not replace selected preview content.
     window.getSelection()?.selectAllChildren(title);
     rerender(<App />);
+    // Assert sanitized Markdown output, download link, and stable copy actions across modes.
     expect(window.getSelection()?.toString()).toBe('Title');
     expect(screen.getByText('secret')).not.toHaveAttribute('href');
     expect(screen.getByAltText('image')).not.toHaveAttribute('src');
     expect(document.querySelector('script')).toBeNull();
-    const exit = screen.getByRole('link', { name: 'Return to workbench' });
-    expect(exit).toHaveAttribute('href', '/sessions/s1');
-    expect(exit.closest('header')).toBeInTheDocument();
     const download = screen.getByRole('link', { name: 'Download' });
     expect(download).toHaveAttribute('href', '/api/v1/web/files/grant/content?download=true');
     expect(download).toHaveAttribute('download');
@@ -116,8 +116,8 @@ describe('standalone viewer', () => {
     });
   });
 
-  it('preserves the managed task return link across nested documents and browser Back', async () => {
-    // Arrange a managed answer linking to Markdown with another document and a line range.
+  it('follows nested Markdown links and preserves scroll position across browser Back', async () => {
+    // Arrange a Markdown document linking to another document, a local image, and a missing file.
     const managed = { ...file, origin: { kind: 'task', id: 'task one' } };
     const { fetcher } = open(
       Response.json({
@@ -137,11 +137,7 @@ describe('standalone viewer', () => {
       '/api/v1/web/files/img/content',
     );
     expect(link).toHaveAttribute('href', '/files/next#L1-L2');
-    expect(screen.getByRole('link', { name: 'Return to workbench' })).toHaveAttribute(
-      'href',
-      '/tasks/task%20one',
-    );
-    // Act by following the nested link in the standalone viewer.
+    // Act by following the nested link in the standalone viewer and navigating Back.
     fetcher.mockResolvedValueOnce(
       Response.json({ ...managed, token: 'next', name: 'next.md', text: 'one\ntwo' }),
     );
@@ -149,11 +145,7 @@ describe('standalone viewer', () => {
     viewer().scrollTop = 210;
     fireEvent.click(screen.getByText('next'));
     expect(await screen.findByText('next.md')).toBeInTheDocument();
-    // Assert the nested viewer still links to the task, not a session with its ID.
-    expect(screen.getByRole('link', { name: 'Return to workbench' })).toHaveAttribute(
-      'href',
-      '/tasks/task%20one',
-    );
+    // Assert the nested document highlights its target line and Back restores the prior scroll offset.
     expect(window.location.pathname + window.location.hash).toBe('/files/next#L1-L2');
     expect(screen.getAllByRole('row')[1]).toHaveClass('sf-line-target');
     window.history.back();
@@ -471,38 +463,36 @@ describe('standalone viewer', () => {
     ['permission_denied', 403],
     ['file_not_found', 404],
     ['non_regular_file', 422],
-  ])(
-    'preserves %s diagnostics and only links valid grants to their origin',
-    async (code, status) => {
-      // Arrange host failures for both types of grant and an invalid grant without context.
-      const valid = code !== 'grant_invalid';
-      const origin = code === 'file_not_found' ? { kind: 'task', id: 'chat' } : file.origin;
-      const { fetcher } = open(
-        Response.json(
-          {
-            code,
-            error: 'original detail',
-            ...(valid ? { origin, path: file.path } : {}),
-          },
-          { status },
-        ),
+  ])('preserves %s diagnostics and keeps path copy for valid grants', async (code, status) => {
+    // Arrange host failures for valid grants and an invalid grant without file context.
+    const valid = code !== 'grant_invalid';
+    const origin = code === 'file_not_found' ? { kind: 'task', id: 'chat' } : file.origin;
+    // Act by opening the standalone route with the error response.
+    const { fetcher } = open(
+      Response.json(
+        {
+          code,
+          error: 'original detail',
+          ...(valid ? { origin, path: file.path } : {}),
+        },
+        { status },
+      ),
+    );
+    // Assert the diagnostic code, message, and applicable recovery/copy controls.
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('original detail');
+    expect(error).toHaveAttribute('data-code', code);
+    if (valid)
+      expect(screen.getByRole('button', { name: 'Copy absolute path' })).toHaveAttribute(
+        'title',
+        `Copy absolute path: ${file.path}`,
       );
-      const error = await screen.findByRole('alert');
-      expect(error).toHaveTextContent('original detail');
-      expect(error).toHaveAttribute('data-code', code);
-      expect(document.querySelector('header a')).toHaveAttribute(
-        'href',
-        !valid ? '/' : code === 'file_not_found' ? '/tasks/chat' : '/sessions/s1',
+    else
+      expect(error).toHaveTextContent(
+        'Return to the original conversation and reopen the file link.',
       );
-      if (valid)
-        expect(screen.getByRole('button', { name: 'Copy absolute path' })).toHaveAttribute(
-          'title',
-          `Copy absolute path: ${file.path}`,
-        );
-      else expect(error.querySelector('a')).toHaveAttribute('href', '/');
-      expect(fetcher).toHaveBeenCalledTimes(1);
-    },
-  );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
 
   it('distinguishes an unreachable daemon', async () => {
     window.history.replaceState({}, '', '/files/grant');

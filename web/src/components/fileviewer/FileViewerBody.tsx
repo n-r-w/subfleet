@@ -1,18 +1,12 @@
 import { Button, Spin } from 'antd';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { buildFileContentUrl, WebFileApiError } from '../../api/client';
 import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { renderSafeMarkdown } from '../../markdown/render';
 import type { FileTarget } from '../../state/sourceFiles';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
 import { CodeViewer, type LineRange } from './CodeViewer';
-import {
-  Download,
-  formatSize,
-  type PreviewMode,
-  type ViewerPresentation,
-} from './FileViewerHeader';
+import { Download, formatSize, type PreviewMode } from './FileViewerHeader';
 import { HtmlPreviewFrame } from './HtmlPreview';
 import { isPlainClick, parseFileViewerRoute } from './linkText';
 
@@ -43,8 +37,6 @@ interface BodyProps {
   file?: WebFileResponse;
   // Current inspection failure, which takes precedence over stale data.
   error: Error | null;
-  /** Surface that owns navigation and recovery. */
-  presentation: ViewerPresentation;
   /** Whether the document was opened directly from the Files browser rather than a transcript grant. */
   isBrowserOpen?: boolean;
   /** Interactive selection, separate from a file locator. */
@@ -139,7 +131,6 @@ export function showsSource(kind: WebFileResponse['preview_kind'], mode: Preview
 export function FileViewerBody({
   file,
   error,
-  presentation,
   isBrowserOpen,
   selectedRange,
   highlightLocator,
@@ -169,13 +160,7 @@ export function FileViewerBody({
             {retryLabel}
           </Button>
         ) : code === 'grant_invalid' ? (
-          <>
-            <p>Return to the original conversation and reopen the file link.</p>
-            {presentation === 'standalone' &&
-            !(error instanceof WebFileApiError && error.origin) ? (
-              <Link to="/">Open Web Monitor</Link>
-            ) : null}
-          </>
+          <p>Return to the original conversation and reopen the file link.</p>
         ) : null}
       </section>
     );

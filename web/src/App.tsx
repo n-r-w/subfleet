@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { theme as antdTheme, ConfigProvider } from 'antd';
 import { lazy, Suspense, useMemo } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
-import { FileViewerReturn } from './components/fileviewer/FileViewerReturn';
 import { MonitorShell } from './components/shell/MonitorShell';
 import { ChunkErrorBoundary, ChunkLoading } from './components/ui/ChunkErrorBoundary';
 import { FeedbackProvider } from './components/ui/FeedbackProvider';
@@ -20,22 +19,11 @@ const FileViewerPage = lazy(() =>
   })),
 );
 
-// Keeps an exit to the workbench available even before the viewer chunk arrives.
+// Isolates standalone viewer chunk loading and failures from the rest of the router.
 function LazyFileViewerRoute() {
-  const navigation = (
-    <div className="sf-viewer-recovery">
-      <header className="sf-viewer-header">
-        <div className="sf-viewer-row">
-          <div className="sf-viewer-actions">
-            <FileViewerReturn />
-          </div>
-        </div>
-      </header>
-    </div>
-  );
   return (
-    <ChunkErrorBoundary navigation={navigation}>
-      <Suspense fallback={<ChunkLoading navigation={navigation} />}>
+    <ChunkErrorBoundary>
+      <Suspense fallback={<ChunkLoading />}>
         <FileViewerPage />
       </Suspense>
     </ChunkErrorBoundary>

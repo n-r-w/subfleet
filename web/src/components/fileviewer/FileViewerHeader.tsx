@@ -8,7 +8,6 @@ import { PathCopyButtons } from '../files/PathCopyButtons';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import type { LineRange } from './CodeViewer';
-import { FileViewerReturn } from './FileViewerReturn';
 import { buildFilePreviewUrl } from './HtmlPreview';
 import './FileViewerHeader.css';
 import { isPlainClick } from './linkText';
@@ -130,7 +129,6 @@ export function FileViewerHeader({
     if (await copy(value)) void message.success({ key: copyNotice, content: copiedContents });
   };
   const path = file?.path ?? error?.path;
-  const origin = file?.origin ?? error?.origin;
   const html = file?.preview_kind === 'html';
   const pdf = file?.preview_kind === 'pdf';
   const switchable = file?.preview_kind === 'markdown' || html;
@@ -234,11 +232,6 @@ export function FileViewerHeader({
               ) : null}
             </>
           )
-        }
-        lifecycle={
-          presentation === 'standalone' && !onBack && !onClose ? (
-            <FileViewerReturn origin={origin} />
-          ) : undefined
         }
       />
     </>

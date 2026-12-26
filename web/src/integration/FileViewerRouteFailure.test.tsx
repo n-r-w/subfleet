@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
 
@@ -7,22 +7,18 @@ vi.mock('../components/fileviewer/FileViewerPage', () => ({
     throw new Error('viewer unavailable');
   },
 }));
-vi.mock('../components/shell/MonitorShell', () => ({ MonitorShell: () => <main>Workbench</main> }));
 
 afterEach(() => window.history.replaceState({}, '', '/'));
 
-// A viewer route failure leaves an in-app path back to the workbench.
-it('keeps Back available when the standalone viewer fails', async () => {
-  // Arrange a direct deep link and a viewer that cannot render.
+// A standalone viewer route failure stays contained with an inline reload prompt.
+it('renders an inline reload recovery alert when the standalone viewer fails', async () => {
+  // Arrange a direct file viewer link and a viewer module that fails to render.
   window.history.replaceState({}, '', '/files/grant');
 
-  // Act by opening the standalone route and leaving the failed viewer.
+  // Act by rendering the standalone route.
   render(<App />);
-  expect(await screen.findByRole('alert')).toBeVisible();
-  const exit = screen.getByRole('link', { name: 'Return to workbench' });
-  expect(exit.closest('.sf-viewer-actions')).toBeInTheDocument();
-  fireEvent.click(exit);
 
-  // Assert the workbench is available without a document reload.
-  expect(screen.getByRole('main')).toHaveTextContent('Workbench');
+  // Assert the chunk boundary shows the error alert and reload action.
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Reload page' })).toBeVisible();
 });

@@ -294,7 +294,6 @@ export function FileViewer({
           file={data}
           onDownloadFailure={recoverDownload}
           error={error}
-          presentation={surface}
           isBrowserOpen={isBrowserOpen}
           onRetry={() => void refetch()}
           selectedRange={selectedRange}
