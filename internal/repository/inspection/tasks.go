@@ -44,7 +44,9 @@ const taskNavigation = `, ` + taskroot.NavigationCTE + `,
         coalesce(p.revision,0),coalesce(c.status,''),coalesce(c.revision,0),coalesce(c.attempt_id,0),
  coalesce(c.diagnostic,''),coalesce(a1.delivery,''),a1.outcome,
  coalesce(o.managed_epoch,0),o.worktree_id,EXISTS(SELECT 1 FROM managed_calls w
- WHERE w.owner=t.id AND w.attempt_id=c.attempt_id AND ` + outstandingWait + `)
+ WHERE w.owner=t.id AND w.attempt_id=c.attempt_id AND ` + outstandingWait + `),
+ (SELECT op.id FROM managed_operations op WHERE op.owner=t.id
+ AND op.disposition='` + chat.Admitted + `' AND op.kind='` + chat.Compact + `' LIMIT 1)
  FROM navigation_roots t LEFT JOIN members m ON m.task_id=t.id
  LEFT JOIN orchestrators o ON o.id=t.id
  LEFT JOIN managed_conversations c ON c.owner=t.id
@@ -118,7 +120,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			&state.Diagnostic,
 			&state.Delivery,
 			&state.Outcome,
-			&state.Epoch, &row.WorktreeID, &row.Waiting,
+			&state.Epoch, &row.WorktreeID, &row.Waiting, &state.Compaction,
 		); err != nil {
 			return nil, fmt.Errorf("scan task: %w", err)
 		}

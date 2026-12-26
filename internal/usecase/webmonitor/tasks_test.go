@@ -248,6 +248,25 @@ func TestManagedSetupProjection(t *testing.T) {
 	require.JSONEq(t, raw, item.Text)
 }
 
+// TestTaskCompactionStatus verifies active compaction takes precedence over historical outcomes.
+func TestTaskCompactionStatus(t *testing.T) {
+	t.Parallel()
+	for _, outcome := range []execution.Outcome{execution.Failed, execution.Stopped} {
+		// Arrange a ready managed chat with a prior terminal outcome.
+		row := navigationRow("chat", "/project", chat.Ready, 1, 1, mo.Some(outcome))
+		state := row.Chat.OrEmpty()
+		state.Compaction = mo.Some("compaction")
+		row.Chat = mo.Some(state)
+
+		// Act by projecting the navigation card.
+		card := taskCard(&row)
+
+		// Assert the active status takes priority without replacing the outcome.
+		require.Equal(t, workingStatus, card.Status)
+		require.Equal(t, mo.Some(outcome), card.Outcome)
+	}
+}
+
 // navigationRow supplies a task record with independently controlled timestamps and chat outcome.
 func navigationRow(
 	id, path, status string, created, latest int64, outcome mo.Option[execution.Outcome],
@@ -266,6 +285,7 @@ func navigationRow(
 		Blocked:      false,
 		Controls:     chat.Controls{},
 		Queue:        nil,
+		Compaction:   mo.None[string](),
 		Active:       mo.None[chat.Action](),
 	}
 	return TaskRow{

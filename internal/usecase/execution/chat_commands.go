@@ -28,7 +28,7 @@ func requiresActor(kind, status string) bool {
 	switch kind {
 	case chat.Edit, chat.CancelEdit, chat.Withdraw, chat.Pause:
 		return false
-	case chat.Send, chat.Resume, chat.Settings, chat.Workflow:
+	case chat.Send, chat.Resume, chat.Settings, chat.Workflow, chat.Compact:
 		return status != chat.Released
 	default:
 		return true
@@ -58,7 +58,7 @@ func (m *managedRuntime) admit(
 		return rejected(v, "images", err)
 	}
 	c, err := m.admitControl(r, i, req, images)
-	if err == nil && c.Record.State.InFlight() && v.Status == chat.Released {
+	if err == nil && v.Status == chat.Released && (c.Record.State.InFlight() || c.Record.State.Compaction.IsSome()) {
 		c, *proof = m.openChat(c)
 	}
 	return c, err
@@ -84,6 +84,12 @@ func (m *managedRuntime) admitControl(
 		if !r.State.Select(req) {
 			return rejected(r.State, "settings", errors.New("stale or unsupported model and thinking selection"))
 		}
+		return change(r), nil
+	case chat.Compact:
+		if !r.State.Current(req) || !r.State.CanCompact() {
+			return rejected(r.State, "capabilities", chat.ErrUnavailable)
+		}
+		r.State.Compaction = mo.Some(i.ID)
 		return change(r), nil
 	case chat.Native, chat.Steer:
 		return admitAction(r, i, req, images)
@@ -252,6 +258,70 @@ func (a *chatActor) settleAction(ctx context.Context, id string, err error) {
 	})
 	if commitErr == nil && prepared {
 		a.wake()
+	}
+}
+
+// unavailableCompaction diagnoses loss of native support on the current handle.
+const unavailableCompaction = "native context compaction is unavailable on this session"
+
+// runCompaction uses only the native capability of the current handle.
+func (a *chatActor) runCompaction(ctx context.Context, r ManagedRecord, h AgentHandle) error {
+	if _, err := a.manager.chatCheckout(ctx, r); err != nil {
+		return err
+	}
+	if compactor, ok := h.(ManagedCompactor); ok && r.State.Controls.Capabilities.Compact {
+		return compactor.Compact(ctx)
+	}
+	return RefusalError{Cause: errors.New(unavailableCompaction)}
+}
+
+// settleCompaction records native completion under the same writer fence as any resulting queue claim.
+func (a *chatActor) settleCompaction(ctx context.Context, id string, result error) {
+	var wake bool
+	if err := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
+		if r.State.Compaction.OrEmpty() != id {
+			return ManagedChange{}, nil
+		}
+		c := change(r)
+		if result == nil {
+			finishCompaction(&c, chat.Done, "", false)
+			if group, ok := c.Record.State.Claim(false); ok {
+				c.Record = begin(c.Record, group, true)
+			}
+			state := c.Record.State
+			wake = state.InFlight() || (state.ReadyIdle() && state.Controls.Pending())
+		} else if _, refused := errors.AsType[RefusalError](result); refused {
+			finishCompaction(&c, chat.Failed, result.Error(), true)
+		} else if r.State.Stopping {
+			// Cancellation can make the native outcome indeterminate; Stop owns this settlement.
+			return ManagedChange{}, nil
+		} else {
+			finishCompaction(&c, chat.Uncertain, result.Error(), true)
+		}
+		return c, nil
+	}); err == nil && wake {
+		a.wake()
+	}
+}
+
+// finishCompaction removes the admitted identity and records its terminal disposition.
+func finishCompaction(c *ManagedChange, disposition, diagnostic string, hold bool) {
+	c.Record.State.Compaction = mo.None[string]()
+	c.CompactionResult, c.CompactionError = disposition, diagnostic
+	if hold {
+		c.Record.State.Hold(nil)
+	}
+}
+
+// abandonCompaction distinguishes an unstarted compaction from uncertain native execution.
+func abandonCompaction(c *ManagedChange, prev chat.State, hold bool) {
+	if prev.Compaction.IsNone() {
+		return
+	}
+	if prev.Status == chat.Starting || prev.InFlight() {
+		finishCompaction(c, chat.Failed, "conversation stopped or failed before compaction started", hold)
+	} else {
+		finishCompaction(c, chat.Uncertain, "lost session before context compaction was confirmed", hold)
 	}
 }
 

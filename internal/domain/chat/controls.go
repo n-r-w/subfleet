@@ -133,6 +133,8 @@ type Capabilities struct {
 	Commands []Command
 	// Steer reports whether the live handle supports mid-turn steering.
 	Steer bool
+	// Compact reports support for dedicated native context compaction.
+	Compact bool
 }
 
 // Controls holds chat-specific choices independent of individual attempts.
@@ -281,6 +283,9 @@ func (s State) BindPrompt(kind string, r *Request) bool {
 // CheckPrompts fences a frozen group against changes before the first native write.
 func (s State) CheckPrompts(messages []Message) error {
 	for _, m := range messages {
+		if HasCompactPrefix(m.Text) {
+			return ErrReservedCompact
+		}
 		// Reopening or changing settings can rotate guards without changing the invocation.
 		old, had := m.Binding.Get()
 		now, has := s.Prompt(m.Text).Get()
@@ -291,8 +296,10 @@ func (s State) CheckPrompts(messages []Message) error {
 	return nil
 }
 
-// CanQueue allows follow-ups only when a direct turn is pending or active.
-func (s State) CanQueue() bool { return !s.Stopping && (s.InFlight() || s.pendingStart()) }
+// CanQueue allows follow-ups behind an admitted turn or compaction.
+func (s State) CanQueue() bool {
+	return !s.Stopping && (s.InFlight() || s.pendingStart() || s.Compaction.IsSome())
+}
 
 // CanSteer requires an acknowledged running turn with no other native action in progress.
 func (s State) CanSteer() bool {

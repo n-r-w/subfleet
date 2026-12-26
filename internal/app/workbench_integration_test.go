@@ -197,6 +197,11 @@ func TestManagedFirstTurn(t *testing.T) {
 		"stop-command", "stop-command-failed", "stop-command-restart", "stop-command-failed-restart",
 		"stop-command-failed-completed", "stop-command-refused",
 		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting", "stop-images",
+		"compact-idle", "compact-busy", "compact-refused", "compact-uncertain", "compact-stop",
+		"compact-pending-stop", "compact-pending-drain", "compact-reopen-success", "compact-reopen-lost",
+		"compact-reopen-removed", "compact-reopen-recover", "compact-reopen-recover-removed", "compact-recover-ready",
+		"compact-steer", "compact-stop-natural", "compact-stop-refused", "compact-turn-failed",
+		"compact-archive", "compact-delete",
 		"stop-followup", "stop-fault", "stop-retained", "stop-tool", "stop-tool-observed",
 		"stop-unproven", "provisional-ok", "non-resumable",
 		"archive-stopped", "archive-drain", "archive-idle", "archive-idle-close-error", "archive-interrupt-error",
@@ -217,6 +222,9 @@ func checkManagedTurn(t *testing.T, scenario string) {
 	load := func() (cfg config.Config, err error) { return LoadConfig(cfgPath) }
 	cfg, err := load()
 	require.NoError(t, err)
+	if scenario == "compact-reopen-recover-removed" {
+		dir = t.TempDir()
+	}
 	stateSeed.Copy(t, cfg.StateDir)
 	var peer *MockManagedDriver
 	var opened chan fixtureOpen
@@ -394,15 +402,29 @@ func checkManagedTurn(t *testing.T, scenario string) {
 			}
 		}
 	}
+	restart := func() {
+		crashDir := t.TempDir()
+		saveCrashImage(t, ctx, cfg.StateDir, crashDir)
+		stop()
+		cfg.StateDir = crashDir
+		stop = nil
+		daemon, client, stop = start()
+	}
+	if strings.HasPrefix(scenario, "compact-reopen-") {
+		open := connect()
+		watch(0, chat.Ready)
+		checkWorkbenchCompactionReopen(t, ctx, daemon, id, dir, scenario, open, snapshot, receiveOpen, listTools, watch,
+			func() *operator.ClientWithResponses { return client }, restart, submitted, submittedDone)
+		return
+	}
+	if strings.HasPrefix(scenario, "compact-") {
+		open := connect()
+		watch(0, chat.Ready)
+		checkWorkbenchCompaction(t, ctx, daemon, client, id, scenario, open, snapshot, submitted, submittedDone,
+			func() *operator.ClientWithResponses { restart(); return client })
+		return
+	}
 	if strings.HasPrefix(scenario, "starting-") {
-		restart := func() {
-			crashDir := t.TempDir()
-			saveCrashImage(t, ctx, cfg.StateDir, crashDir)
-			stop()
-			cfg.StateDir = crashDir
-			stop = nil
-			daemon, client, stop = start()
-		}
 		checkStartingUpload(t, ctx, scenario, id, message, func() *operator.ClientWithResponses { return client },
 			snapshot, receiveOpen, listTools, watch, restart, submitted, submittedDone)
 		return

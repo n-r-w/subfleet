@@ -75,7 +75,7 @@ func changeTx(
 		switch i.Kind {
 		case branch.Stop:
 			receipt.Disposition = branch.Stopping
-		case chat.Create, chat.Open:
+		case chat.Create, chat.Open, chat.Compact:
 			receipt.Disposition = chat.Admitted
 		case chat.Send, chat.Resume:
 			if i.Kind == chat.Resume {

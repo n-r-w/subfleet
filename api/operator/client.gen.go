@@ -332,6 +332,14 @@ type ClientInterface interface {
 	// GetChanges performs a GET /api/v1/web/tasks/{id}/changes (the `GetChanges` operationId) request.
 	GetChanges(ctx context.Context, id string, params *GetChangesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CompactTaskWithBody performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request,
+	// with any type of body and a specified content type.
+	CompactTaskWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CompactTask performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CompactTask(ctx context.Context, id string, body CompactTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetDiff performs a GET /api/v1/web/tasks/{id}/diff (the `GetDiff` operationId) request.
 	GetDiff(ctx context.Context, id string, params *GetDiffParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1286,6 +1294,34 @@ func (c *Client) ArchiveTask(ctx context.Context, id string, body ArchiveTaskJSO
 // GetChanges performs a GET /api/v1/web/tasks/{id}/changes (the `GetChanges` operationId) request.
 func (c *Client) GetChanges(ctx context.Context, id string, params *GetChangesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetChangesRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CompactTaskWithBody performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CompactTaskWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCompactTaskRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CompactTask performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CompactTask(ctx context.Context, id string, body CompactTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCompactTaskRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4021,6 +4057,53 @@ func NewGetChangesRequest(server string, id string, params *GetChangesParams) (*
 	return req, nil
 }
 
+// NewCompactTaskRequest calls the generic CompactTask builder with application/json body
+func NewCompactTaskRequest(server string, id string, body CompactTaskJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCompactTaskRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewCompactTaskRequestWithBody constructs an http.Request for the CompactTask method, with any body, and a specified content type
+func NewCompactTaskRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/compact"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetDiffRequest constructs an http.Request for the GetDiff method
 func NewGetDiffRequest(server string, id string, params *GetDiffParams) (*http.Request, error) {
 	var err error
@@ -5543,6 +5626,16 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetChangesWithResponse(ctx context.Context, id string, params *GetChangesParams, reqEditors ...RequestEditorFn) (*GetChangesResponse, error)
+
+	// CompactTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CompactTaskWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CompactTaskResponse, error)
+
+	// CompactTaskWithResponse performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CompactTaskWithResponse(ctx context.Context, id string, body CompactTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*CompactTaskResponse, error)
 
 	// GetDiffWithResponse performs a GET /api/v1/web/tasks/{id}/diff (the `GetDiff` operationId) request.
 	//
@@ -8503,6 +8596,68 @@ func (r GetChangesResponse) ContentType() string {
 	return ""
 }
 
+type CompactTaskResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *CompactTask409JSONResponseBody
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r CompactTaskResponse) GetJSON202() *WebReceipt {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CompactTaskResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CompactTaskResponse) GetJSON409() *CompactTask409JSONResponseBody {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CompactTaskResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CompactTaskResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CompactTaskResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CompactTaskResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CompactTaskResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetDiffResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -10681,6 +10836,28 @@ func (c *ClientWithResponses) GetChangesWithResponse(ctx context.Context, id str
 		return nil, err
 	}
 	return ParseGetChangesResponse(rsp)
+}
+
+// CompactTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CompactTaskWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CompactTaskResponse, error) {
+	rsp, err := c.CompactTaskWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCompactTaskResponse(rsp)
+}
+
+// CompactTaskWithResponse performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CompactTaskWithResponse(ctx context.Context, id string, body CompactTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*CompactTaskResponse, error) {
+	rsp, err := c.CompactTask(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCompactTaskResponse(rsp)
 }
 
 // GetDiffWithResponse performs a GET /api/v1/web/tasks/{id}/diff (the `GetDiff` operationId) request.
@@ -13167,6 +13344,53 @@ func ParseGetChangesResponse(rsp *http.Response) (*GetChangesResponse, error) {
 			return nil, err
 		}
 		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCompactTaskResponse parses an HTTP response from a CompactTaskWithResponse call
+func ParseCompactTaskResponse(rsp *http.Response) (*CompactTaskResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CompactTaskResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest CompactTask409JSONResponseBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	}
 

@@ -22,6 +22,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -30,6 +31,7 @@ type fixtureOpen struct {
 	request        uc.ManagedOpen
 	events         chan<- uc.DriverEvent
 	commandStarted <-chan struct{}
+	steerStarted   <-chan struct{}
 }
 
 // saveCrashImage takes a transactionally consistent database snapshot, including the WAL.
@@ -119,6 +121,50 @@ func managedPeer(
 		}
 	}
 	commandStarted := make(chan struct{})
+	steerStarted := make(chan struct{})
+	if strings.HasPrefix(scenario, "compact-") {
+		compactor := NewMockManagedCompactor(ctrl)
+		live = struct {
+			*MockAgentHandle
+			*MockManagedCompactor
+		}{
+			MockAgentHandle:      handle,
+			MockManagedCompactor: compactor,
+		}
+		if scenario == "compact-steer" {
+			steerer := NewMockManagedSteerer(ctrl)
+			steerer.EXPECT().Steer(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+				func(context.Context, chat.Action, []chat.ImageInput) error {
+					close(steerStarted)
+					return nil
+				},
+			)
+			live = struct {
+				*MockAgentHandle
+				*MockManagedCompactor
+				*MockManagedSteerer
+			}{
+				MockAgentHandle:      handle,
+				MockManagedCompactor: compactor,
+				MockManagedSteerer:   steerer,
+			}
+		}
+		switch scenario {
+		case "compact-pending-stop", "compact-pending-drain", "compact-reopen-lost", "compact-reopen-removed",
+			"compact-reopen-recover-removed", "compact-turn-failed":
+			// These operations must never reach the native compactor.
+		default:
+			compactor.EXPECT().Compact(gomock.Any()).DoAndReturn(func(ctx context.Context) error {
+				close(commandStarted)
+				select {
+				case err := <-submittedDone:
+					return err
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			})
+		}
+	}
 	if scenario == "commands" || scenario == "pause" || strings.HasPrefix(scenario, "stop-command") {
 		native := NewMockManagedCommander(ctrl)
 		live = struct {
@@ -185,9 +231,18 @@ func managedPeer(
 				request:        r,
 				events:         events,
 				commandStarted: commandStarted,
+				steerStarted:   steerStarted,
 			}:
 			case <-ctx.Done():
 				return nil, ctx.Err()
+			}
+			if scenario == "compact-reopen-removed" && r.Request.Epoch > 1 {
+				select {
+				case <-submittedDone:
+					return nil, workspace.ErrWorktreeRemoved
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
 			}
 			if r.Request.BackendID == "" && !provisionalTarget(scenario) {
 				if err := uc.NewBackendBoundEvent(r.Request.Epoch, "native").Publish(ctx, events); err != nil {
@@ -206,7 +261,7 @@ func managedPeer(
 		handle.EXPECT().Close().Return(nil).AnyTimes()
 	}
 	switch scenario {
-	case "stop", "stop-images":
+	case "stop", "stop-images", "compact-pending-stop":
 		handle.EXPECT().Interrupt(gomock.Any()).Return(nil, nil)
 	case "archive-stopped":
 		event := uc.NewSettlementEvent(1, execution.Settlement{
@@ -216,7 +271,7 @@ func managedPeer(
 			NonResumable: false,
 		}).ForAttempt(1)
 		handle.EXPECT().Interrupt(gomock.Any()).Return([]uc.DriverEvent{event}, nil)
-	case "drain", "archive-drain":
+	case "drain", "archive-drain", "compact-pending-drain":
 		event := uc.NewSettlementEvent(1, execution.Settlement{
 			Response:     "natural",
 			Failure:      nil,
@@ -228,8 +283,14 @@ func managedPeer(
 		handle.EXPECT().Interrupt(gomock.Any()).Return(nil, errors.New("interrupt refused"))
 	}
 	submissions := 1
-	if scenario == "stop-starting" {
+	if scenario == "stop-starting" || strings.HasPrefix(scenario, "compact-stop") ||
+		scenario == "compact-archive" || scenario == "compact-delete" {
 		submissions = 0
+	}
+	if scenario == "compact-idle" || scenario == "compact-busy" || scenario == "compact-steer" ||
+		scenario == "compact-reopen-success" ||
+		scenario == "compact-reopen-recover" {
+		submissions = 2
 	}
 	if scenario == "fifo" {
 		submissions = 5
@@ -258,6 +319,17 @@ func managedPeer(
 		}).
 		Times(submissions)
 
+	if strings.HasPrefix(scenario, "compact-reopen-") {
+		resumes := 1
+		if scenario == "compact-reopen-recover" {
+			resumes++
+		}
+		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(resumes)
+		peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(resumes)
+		if scenario != "compact-reopen-removed" {
+			handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any()).Return(nil).Times(resumes)
+		}
+	}
 	if scenario == "auto-resume" {
 		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(2)
 		peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(2)

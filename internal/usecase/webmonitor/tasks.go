@@ -213,7 +213,11 @@ func taskCard(row *TaskRow) web.Task {
 		state := row.Chat.OrEmpty()
 		outcome = state.Outcome
 		switch {
-		case state.Status == chat.Failed || state.Outcome.OrEmpty() == execution.Failed:
+		case state.Status == chat.Failed:
+			status = chat.Failed
+		case state.Compaction.IsSome():
+			status = workingStatus
+		case state.Outcome.OrEmpty() == execution.Failed:
 			status = chat.Failed
 		case row.ActiveCount > 0 || state.Status == chat.Working || state.Status == chat.Starting:
 			status = workingStatus

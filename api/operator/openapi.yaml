@@ -1979,6 +1979,50 @@ paths:
                 $ref: '#/components/schemas/WebReviewError'
       tags:
         - web
+  /api/v1/web/tasks/{id}/compact:
+    post:
+      operationId: CompactTask
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/WebCommandError'
+                  - $ref: '#/components/schemas/WebWorkspaceError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebCompact'
   /api/v1/web/tasks/{id}/diff:
     get:
       operationId: GetDiff
@@ -4390,6 +4434,21 @@ components:
           type: string
         current:
           $ref: '#/components/schemas/WebChat'
+    WebCompact:
+      type: object
+      required:
+        - epoch
+        - capability_revision
+      properties:
+        epoch:
+          type: integer
+          format: int64
+        capability_revision:
+          type: integer
+          format: int64
+      allOf:
+        - $ref: '#/components/schemas/WebIntent'
+      description: Request native context compaction against the observed capability snapshot.
     WebContextUsage:
       type: object
       required:
@@ -4413,6 +4472,8 @@ components:
         - can_queue
         - can_steer
         - steer
+        - compact
+        - can_compact
         - can_select_workflow
         - capability_revision
         - models
@@ -4449,6 +4510,15 @@ components:
           type: boolean
         steer:
           type: boolean
+        compact:
+          type: boolean
+          description: Whether the native session supports manual compaction.
+        can_compact:
+          type: boolean
+          description: Whether a new compaction can be admitted now.
+        compacting:
+          type: boolean
+          description: True while compaction occupies the ready handle.
         can_select_workflow:
           type: boolean
         capability_revision:

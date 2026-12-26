@@ -75,6 +75,7 @@ func (s *Service) ReserveChat(
 			Blocked:    false,
 			Controls:   chat.Controls{},
 			Queue:      nil,
+			Compaction: mo.None[string](),
 			Active:     mo.None[chat.Action](),
 		}, bindErr
 	})

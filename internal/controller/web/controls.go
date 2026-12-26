@@ -58,6 +58,9 @@ func mapControls(s chat.State, removed bool) *webapi.WebControls {
 		Images:             imageLimits(s.ImageBudget(false)),
 		SteerImages:        imageLimits(s.ImageBudget(true)),
 		ActiveOperation:    mo.EmptyableToOption(s.Active.OrEmpty().ID).ToPointer(),
+		Compact:            caps.Compact,
+		CanCompact:         !removed && s.CanCompact(),
+		Compacting:         mo.TupleToOption(true, s.Compacting()).ToPointer(),
 		CanQueue:           !removed && s.CanQueue(),
 		CanResume:          !removed && s.CanResume(),
 		CanSelectWorkflow:  !removed && s.CanSelectWorkflow(),
@@ -255,6 +258,30 @@ func (s *Service) ResumeQueue(
 		return commandConflict[webapi.ResumeQueue409JSONResponse](err, detail)
 	default:
 		return webapi.ResumeQueue500JSONResponse(detail), nil
+	}
+}
+
+// CompactTask admits native context compaction against the observed handle snapshot.
+func (s *Service) CompactTask(
+	ctx context.Context,
+	req webapi.CompactTaskRequestObject,
+) (webapi.CompactTaskResponseObject, error) {
+	b := req.Body
+	cmd := taskCommand(chat.Compact, b.OperationId, req.Id, "")
+	cmd.Epoch = b.Epoch
+	cmd.CapabilityRevision = b.CapabilityRevision
+	receipt, err := s.workbench.Execute(ctx, cmd)
+	if err == nil {
+		return webapi.CompactTask202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.CompactTask400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return commandConflict[webapi.CompactTask409JSONResponse](err, detail)
+	default:
+		return webapi.CompactTask500JSONResponse(detail), nil
 	}
 }
 

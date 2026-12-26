@@ -32,6 +32,7 @@ func (p *protocol) capabilities() chat.Capabilities {
 	}
 	steer := p.profile.SupportsSteering(p.caps)
 	caps := chat.Capabilities{
+		Compact:     false,
 		Revision:    p.revision,
 		Effective:   mo.TupleToOption(actual, model.CurrentValue != ""),
 		Models:      nil,

@@ -36,6 +36,8 @@ func checkCommands(
 	view := snapshot()
 	require.Equal(t, before.Cursor, view.Cursor)
 	require.False(t, view.Chat.Controls.Steer)
+	require.False(t, view.Chat.Controls.Compact)
+	require.False(t, view.Chat.Controls.CanCompact)
 	require.Empty(t, view.Chat.Controls.Models)
 	// Assert suppressing an unavailable picker does not discard the current model's input support.
 	require.NotNil(t, view.Chat.Controls.Images)
@@ -139,6 +141,7 @@ func publishModel(t *testing.T, ctx context.Context, open fixtureOpen, revision 
 	t.Helper()
 	changed := uc.NewBarrierEvent(uc.CapabilitiesChanged, open.request.Request.Epoch)
 	changed.Capabilities = chat.Capabilities{
+		Compact:     false,
 		Revision:    revision,
 		SteerImages: false,
 		ImageCounts: map[string]int{model: count},
@@ -158,6 +161,7 @@ func advertiseCommands(t *testing.T, ctx context.Context, open fixtureOpen) uc.D
 	t.Helper()
 	event := uc.NewBarrierEvent(uc.CapabilitiesChanged, open.request.Request.Epoch)
 	event.Capabilities = chat.Capabilities{
+		Compact:     true,
 		Revision:    2,
 		SteerImages: false,
 		ImageCounts: map[string]int{"unavailable": chat.MaxImages},

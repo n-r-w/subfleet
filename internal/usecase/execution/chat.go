@@ -101,22 +101,24 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 // change constructs a no-op ManagedChange initialized with the current record snapshot.
 func change(r ManagedRecord) ManagedChange {
 	return ManagedChange{
-		Record:       r,
-		Uploads:      nil,
-		Bind:         "",
-		Title:        "",
-		Revoke:       false,
-		Event:        "",
-		Item:         chat.Item{},
-		FinishOpen:   "",
-		FinishInput:  "",
-		Following:    mo.None[ManagedRecord](),
-		Pending:      mo.None[chat.Message](),
-		Restored:     nil,
-		Remove:       false,
-		ActionResult: "",
-		ActionError:  "",
-		Workflow:     mo.None[workflow.Run](),
+		Record:           r,
+		Uploads:          nil,
+		Bind:             "",
+		Title:            "",
+		Revoke:           false,
+		Event:            "",
+		Item:             chat.Item{},
+		FinishOpen:       "",
+		FinishInput:      "",
+		Following:        mo.None[ManagedRecord](),
+		Pending:          mo.None[chat.Message](),
+		Restored:         nil,
+		Remove:           false,
+		ActionResult:     "",
+		ActionError:      "",
+		CompactionResult: "",
+		CompactionError:  "",
+		Workflow:         mo.None[workflow.Run](),
 	}
 }
 
@@ -134,7 +136,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 	}
 	a := m.handles[i.Target]
 	var proof ManagedProof
-	var prepared bool
+	var prepared, dispatch bool
 	receipt, replayed, err := m.services.Store.ChangeChat(
 		ctx,
 		i.Target,
@@ -159,6 +161,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 			default:
 				admitted, err := m.admit(r, a, i, req, &proof)
 				prepared = admitted.Record.State.Version.AttemptID > r.State.Version.AttemptID
+				dispatch = i.Kind == chat.Compact && admitted.Record.State.ReadyForCompaction()
 				admitted.Uploads = req.Images
 				return admitted, err
 			}
@@ -175,7 +178,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 		s.startChat(ctx, i.Target, receipt.Epoch, proof)
 	} else {
 		s.live.ExecutionCommitted(i.Target)
-		wakeChat(a, receipt, prepared)
+		wakeChat(a, receipt, prepared || dispatch)
 	}
 	return receipt, nil
 }
@@ -271,11 +274,15 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 
 // Generation identifies the same managed work for Stop review and deferred recovery.
 func (r ManagedRecord) Generation() branch.Generation {
+	action := r.State.Active.OrEmpty().ID
+	if action == "" && r.State.Compacting() {
+		action = r.State.Compaction.OrEmpty()
+	}
 	return branch.Generation{
 		ID:      r.State.ID,
 		Epoch:   r.State.Epoch,
 		Attempt: r.State.Version.AttemptID,
-		Action:  r.State.Active.OrEmpty().ID,
+		Action:  action,
 	}
 }
 
@@ -301,14 +308,17 @@ func (s *Service) restoreChats(ctx context.Context) error {
 		if inspectErr != nil {
 			return inspectErr
 		}
-		if removed {
-			continue
-		}
 		_, _, err = m.services.Store.ChangeChat(
 			ctx,
 			id,
 			mo.None[chat.Intent](),
 			func(r ManagedRecord) (ManagedChange, error) {
+				if removed {
+					if r.State.Compaction.IsSome() {
+						return releaseUnavailableChat(r)
+					}
+					return ManagedChange{}, nil
+				}
 				if r.State.Stopping && r.State.HasWork() {
 					return stopChat(r, nil, mo.None[string]()), nil
 				}
@@ -319,7 +329,9 @@ func (s *Service) restoreChats(ctx context.Context) error {
 				if r.State.InFlight() {
 					return failChat(r, errors.New(stdioLost)), nil
 				}
-				return releaseChat(r), nil
+				c := releaseChat(r)
+				abandonCompaction(&c, r.State, true)
+				return c, nil
 			},
 		)
 		if err != nil {

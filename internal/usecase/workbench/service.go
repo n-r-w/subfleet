@@ -267,6 +267,12 @@ func (s *Service) Execute(ctx context.Context, c web.Command) (chat.Receipt, err
 
 // command validates a new task intent after receipt reconciliation, before execution admission.
 func (s *Service) command(ctx context.Context, i chat.Intent, c web.Command) (chat.Receipt, error) {
+	switch c.Kind {
+	case chat.Queue, chat.Edit, chat.Send, chat.Native, chat.Steer:
+		if chat.HasCompactPrefix(c.Text) || (c.Kind == chat.Native && chat.HasCompactPrefix(c.Command)) {
+			return chat.Receipt{}, reject("text", chat.ErrReservedCompact, invalid)
+		}
+	}
 	if chat.MayExecute(c.Kind) {
 		removed, err := s.workspaces.WorktreeRemovedForTask(ctx, c.Target)
 		if err != nil {

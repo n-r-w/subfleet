@@ -90,6 +90,7 @@ func (t *Transport) discover(
 	const reservedBytes = 2 << 20
 	const maxImageBytes = (framing.MaxRPCFrame - reservedBytes) / 4 * 3
 	caps := chat.Capabilities{
+		Compact:     false,
 		ImageCounts: imageCounts,
 		ImageBytes:  maxImageBytes,
 		SteerImages: true,

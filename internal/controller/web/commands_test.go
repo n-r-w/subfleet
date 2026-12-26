@@ -36,23 +36,37 @@ func TestRemovedCheckoutCommands(t *testing.T) {
 		Blocked:      false,
 		Controls:     chat.Controls{},
 		Queue:        nil,
+		Compaction:   mo.None[string](),
 		Active:       mo.None[chat.Action](),
 	}
 	wb.EXPECT().
 		Execute(gomock.Any(), taskCommand(chat.Open, "reopen", "history", "")).
 		Return(chat.Receipt{}, workspace.ErrWorktreeRemoved)
 
-	// Act and assert normal readiness does not carry execution capabilities into removed checkout history.
+	ready.Controls.Capabilities.Compact = true
+	compact := taskCommand(chat.Compact, "compact", "history", "")
+	compact.Epoch, compact.CapabilityRevision = 1, 2
+	wb.EXPECT().Execute(gomock.Any(), compact).Return(chat.Receipt{}, workspace.ErrWorktreeRemoved)
+
+	// Act and assert normal readiness does not carry execution permissions into removed checkout history.
 	require.True(t, mapChat(mo.Some(ready), false).CanSend)
+	require.True(t, mapChat(mo.Some(ready), false).Controls.CanCompact)
 	view := mapChat(mo.Some(ready), true)
 	require.False(t, view.CanSend)
 	require.False(t, view.CanOpen)
 	require.False(t, view.Controls.CanQueue)
 	require.False(t, view.Controls.CanSteer)
+	require.False(t, view.Controls.CanCompact)
 	require.False(t, view.Controls.CanSelectWorkflow)
 
 	// Act and assert the live route classifies the rejected command as a structured checkout conflict.
 	rejected := workspaceHTTP(t, svc, http.MethodPost, "/api/v1/web/tasks/history/open", `{"operation_id":"reopen"}`)
+	require.Equal(t, 409, rejected.Code)
+	require.JSONEq(t, `{"code":"worktree_removed","error":"worktree was removed"}`, rejected.Body.String())
+
+	// Act and assert the dedicated compact route preserves the same checkout error.
+	rejected = workspaceHTTP(t, svc, http.MethodPost, "/api/v1/web/tasks/history/compact",
+		`{"operation_id":"compact","epoch":1,"capability_revision":2}`)
 	require.Equal(t, 409, rejected.Code)
 	require.JSONEq(t, `{"code":"worktree_removed","error":"worktree was removed"}`, rejected.Body.String())
 }

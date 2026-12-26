@@ -51,6 +51,7 @@ type chatActor struct {
 // chatJob reports the outcome of one background managed actor operation.
 type chatJob struct {
 	model    string      // Model used to encode the submitted prompt, before any concurrent selection.
+	compact  string      // Operation ID for a native compaction job.
 	action   string      // Action ID for steer or native command jobs.
 	attempt  int64       // Attempt ID for prompt submission jobs.
 	settings int64       // Settings revision for idle selection updates.
@@ -131,6 +132,7 @@ func (a *chatActor) run(ctx context.Context) {
 		h, err := a.open(lifetime, r)
 		a.jobs <- chatJob{
 			handle:   h,
+			compact:  "",
 			action:   "",
 			model:    "",
 			attempt:  0,
@@ -232,7 +234,7 @@ func (a *chatActor) checkReady(ctx context.Context, listing <-chan struct{}) err
 	}
 	a.pendingCaps = mo.None[chat.Capabilities]()
 	a.appliedSettings = a.record.State.Controls.SettingsRevision
-	if a.record.State.Status == chat.Working {
+	if a.record.State.InFlight() || a.record.State.ReadyForCompaction() {
 		a.wake()
 	}
 	return nil
@@ -281,8 +283,24 @@ func (a *chatActor) dispatch(ctx context.Context) {
 				model:    "",
 				attempt:  0,
 				settings: 0,
+				compact:  "",
 				action:   action.ID,
 				err:      a.runAction(ctx, r, h, action),
+			}
+		}(a.record, a.handle)
+		return
+	}
+	if a.record.State.ReadyForCompaction() {
+		a.busy = true
+		go func(r ManagedRecord, h AgentHandle) {
+			a.jobs <- chatJob{
+				model:    "",
+				compact:  r.State.Compaction.OrEmpty(),
+				action:   "",
+				attempt:  0,
+				settings: 0,
+				handle:   nil,
+				err:      a.runCompaction(ctx, r, h),
 			}
 		}(a.record, a.handle)
 		return
@@ -297,6 +315,7 @@ func (a *chatActor) dispatch(ctx context.Context) {
 		a.jobs <- chatJob{
 			model:    choice.Model,
 			handle:   nil,
+			compact:  "",
 			action:   "",
 			attempt:  r.State.Version.AttemptID,
 			settings: 0,
@@ -329,6 +348,7 @@ func (a *chatActor) dispatchIdleSettings(ctx context.Context) {
 			model:    "",
 			attempt:  0,
 			settings: revision,
+			compact:  "",
 			action:   "",
 			err:      h.SelectSettings(ctx, sel),
 		}
@@ -343,9 +363,7 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) bool {
 		a.cancelWork = nil
 	}
 	if job.checkoutUnavailable() {
-		if job.attempt != 0 || job.action != "" {
-			_ = a.apply(ctx, releaseUnavailableChat)
-		}
+		a.retireUnavailableJob(ctx, job)
 		return false
 	}
 	if job.handle != nil {
@@ -358,30 +376,47 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) bool {
 		a.wake()
 		return true
 	}
-	if job.err == nil && job.action == "" {
+	if job.err == nil && job.action == "" && job.compact == "" {
 		return true
 	}
 	if a.flush(ctx) != nil {
+		return true
+	}
+	if job.compact != "" {
+		a.settleCompaction(ctx, job.compact, job.err)
 		return true
 	}
 	if job.action != "" {
 		a.settleAction(ctx, job.action, job.err)
 		return true
 	}
+	a.failInputJob(ctx, job)
+	return true
+}
+
+// failInputJob reconciles a failed open or submission unless Stop owns the generation.
+func (a *chatActor) failInputJob(ctx context.Context, job chatJob) {
 	if err := a.apply(ctx, observeChat); err != nil || a.record.State.Stopping {
-		return true
+		return
 	}
 	if job.attempt == 0 {
 		a.fail(ctx, job.err)
-		return true
+		return
 	}
 	_ = a.apply(ctx, job.failedSubmission)
-	return true
+}
+
+// retireUnavailableJob settles an admitted operation before retiring its handle.
+func (a *chatActor) retireUnavailableJob(ctx context.Context, job chatJob) {
+	if job.attempt != 0 || job.action != "" || job.compact != "" || a.record.State.Compaction.IsSome() {
+		_ = a.apply(ctx, releaseUnavailableChat)
+	}
 }
 
 // releaseUnavailableChat restores any undispatched claim without emitting a fabricated assistant turn.
 func releaseUnavailableChat(r ManagedRecord) (ManagedChange, error) {
 	c := releaseChat(r)
+	abandonCompaction(&c, r.State, false)
 	c.holdQueue()
 	if r.State.Delivery == execution.Preparing {
 		c.Record.State.Delivery = execution.Canceled
@@ -404,7 +439,9 @@ func shutdownChat(r ManagedRecord) (ManagedChange, error) {
 		return stopChat(r, nil, mo.None[string]()), nil
 	}
 	if r.State.Status == chat.Ready {
-		return releaseChat(r), nil
+		c := releaseChat(r)
+		abandonCompaction(&c, r.State, true)
+		return c, nil
 	}
 	if r.State.Status == chat.Starting || r.State.Delivery == execution.Preparing {
 		c := change(r)
@@ -453,6 +490,9 @@ func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 		c.Record.State.Controls.Capabilities = chat.Capabilities{}
 	}
 	c.Record.State.Status = chat.Ready
+	if r.State.Compaction.IsSome() && !c.Record.State.Controls.Capabilities.Compact {
+		finishCompaction(&c, chat.Failed, unavailableCompaction, true)
+	}
 	c.Record.State.PauseOnOverflow()
 	if r.NativeID == "" {
 		c.Record.ProvisionalID = mo.None[string]()
