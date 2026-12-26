@@ -246,7 +246,46 @@ pre {
   box-shadow: 0 4px 25px #0005;
   outline: none;
 }
-.sf-float:last-child {
+/* The cover must obscure the workspace before the board stylesheet arrives. */
+.sf-board-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: var(--sf-bg);
+}
+
+.sf-board-frame:focus-visible {
+  outline: 1px solid var(--sf-hl-value);
+  outline-offset: -1px;
+}
+
+.sf-board-header {
+  display: flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--sf-border);
+  gap: 8px;
+}
+
+.sf-board-header > h1 {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--sf-text);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-topbar .sf-board-toggle.sf-icon-btn.ant-btn[aria-pressed="true"] {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+
+.sf-panel-right.sf-float {
   right: 0;
   left: auto;
 }

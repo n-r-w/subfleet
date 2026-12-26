@@ -1,6 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useLocation, useParams } from 'react-router';
 import { ApiError, postReload } from '../../api/client';
 import type { Chat, SessionDetailCache, TasksDeleted } from '../../api/types';
@@ -29,8 +39,14 @@ import { useStop } from '../task/Stop';
 import { Inspector, Timeline } from '../task/TaskActivity';
 import type { HistoryPositions } from '../transcript/History';
 import { type TranscriptPosition, TranscriptView } from '../transcript/TranscriptView';
+import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
+import { BoardHeader, WORKSPACE_BOARD } from './BoardHeader';
 import { Panel } from './Panel';
 import { TopBar } from './TopBar';
+
+/** The board and its CSS stay outside the cold workspace entry. */
+const WorkspaceBoardOverlay = lazy(() => import('../workstages/WorkspaceBoardOverlay'));
+const BOARD_LOAD_ERROR = 'The workspace board could not be loaded.';
 
 // Owns scope review and receipt state for a single session route.
 function BranchHeader({
@@ -88,6 +104,11 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const [leavingDeleted, setLeavingDeleted] = useState<string>();
   const [projectDialog, setProjectDialog] = useState<OpenProjectDialog>();
   const panels = usePanels();
+  const [boardOpen, setBoardOpen] = useState(false);
+  const boardButtonRef = useRef<HTMLButtonElement>(null);
+  const focusBoardFrame = useCallback((frame: HTMLElement | null) => {
+    frame?.focus({ preventScroll: true });
+  }, []);
   const [positions] = useState(() => new Map<string, TranscriptPosition>());
   const review = useRef<HTMLElement>(null);
   const inspectorButton = useRef<HTMLButtonElement>(null);
@@ -149,7 +170,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   });
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
   const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
-  const { unseen, error, outcomeCursor } = useOutcomes(snapshot);
+  const { unseen, error, outcomeCursor } = useOutcomes(snapshot, { covered: boardOpen });
   const { chats, activity, overlay, dismiss } = panels;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
   const lifecycle = useTaskLifecycle({
@@ -257,19 +278,26 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         inspectorButton.current?.focus({ preventScroll: true });
     }
   }, [reviewing, sessionId]);
+  function closeBoard() {
+    setBoardOpen(false);
+    boardButtonRef.current?.focus({ preventScroll: true });
+  }
+
   useEffect(() => {
     function handleEscape(event: KeyboardEvent) {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
-        route.files.length ||
         Array.from(document.querySelectorAll('[role="dialog"], [role="menu"]')).some(
           (dialog) =>
-            dialog.checkVisibility?.({ visibilityProperty: true }) ?? !dialog.closest('[hidden]'),
+            !dialog.closest('[inert]') &&
+            (dialog.checkVisibility?.({ visibilityProperty: true }) ?? !dialog.closest('[hidden]')),
         )
       )
         return;
-      if (overlay) closeOverlay();
+      if (boardOpen) closeBoard();
+      else if (route.files.length) return;
+      else if (overlay) closeOverlay();
       else if (reviewing) route.close();
     }
     window.addEventListener('keydown', handleEscape);
@@ -407,6 +435,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           active: snapshot?.task.active_count ?? 0,
         }}
         sending={work.sending}
+        boardOpen={boardOpen}
+        boardButtonRef={boardButtonRef}
+        onToggleBoard={() => (boardOpen ? closeBoard() : setBoardOpen(true))}
       />
       <FileViewerDrawer review={route} taskId={id} sessionId={sessionId} />
 
@@ -416,10 +447,11 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             type="button"
             aria-label="Dismiss panel"
             className="sf-shade"
+            inert={boardOpen}
             onClick={closeOverlay}
           />
         )}
-        <Panel panel={chats} inert={overlay === 'Activity'}>
+        <Panel panel={chats} inert={boardOpen || overlay === 'Activity'}>
           <Chats
             chatList={chatList}
             lifecycle={lifecycle}
@@ -440,7 +472,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             showNotice={!chatList.archived}
           />
         </Panel>
-        <main inert={!!overlay}>
+        <main inert={boardOpen || !!overlay}>
           <section className="sf-task" inert={reviewing} key={id}>
             {readError && (
               <div role="alert">
@@ -459,7 +491,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             ) : (
               snapshot && (
                 <Timeline
-                  visible={!reviewing && !overlay && route.files.length === 0}
+                  visible={!boardOpen && !reviewing && !overlay && route.files.length === 0}
                   homePath={homePath}
                   snapshot={snapshot}
                   work={work}
@@ -521,7 +553,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         </main>
         <Panel
           panel={activity}
-          inert={overlay === 'Chats'}
+          inert={boardOpen || overlay === 'Chats'}
           title={
             snapshot && (
               <span className="sf-tabs">
@@ -584,6 +616,35 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             <div className="sf-center-pad">No activity available</div>
           ) : null}
         </Panel>
+        {boardOpen && (
+          <section
+            className="sf-board-frame"
+            aria-label={WORKSPACE_BOARD}
+            tabIndex={-1}
+            ref={focusBoardFrame}
+          >
+            <ChunkErrorBoundary
+              navigation={<BoardHeader onClose={closeBoard} />}
+              errorTitle={BOARD_LOAD_ERROR}
+            >
+              <Suspense
+                fallback={<ChunkLoading navigation={<BoardHeader onClose={closeBoard} />} />}
+              >
+                <WorkspaceBoardOverlay
+                  onClose={closeBoard}
+                  onSelect={() => {
+                    // Route selection is not a cancel; do not restore the former review's focus.
+                    returnFocus.current = null;
+                    dismiss();
+                    setBoardOpen(false);
+                  }}
+                  unseen={unseen}
+                  projectSort={chatList.projectSort}
+                />
+              </Suspense>
+            </ChunkErrorBoundary>
+          </section>
+        )}
       </div>
     </div>
   );

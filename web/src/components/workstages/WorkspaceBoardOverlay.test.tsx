@@ -1,0 +1,270 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { TaskCard } from '../../api/types';
+import {
+  board,
+  boardTask,
+  cell,
+  lane,
+  otherProject,
+  qa,
+  research,
+  stages,
+  taskRows,
+  waiting,
+} from '../../test/board';
+import { registerMonitorShellHooks } from '../../test/monitorShell';
+import { browse, page, StubEventSource, task } from '../../test/shell';
+
+/** Opens the normal application route and returns the accessible cover. */
+async function openBoard() {
+  browse();
+  fireEvent.click(screen.getByRole('button', { name: 'Workspace board', pressed: false }));
+  return within(await screen.findByRole('region', { name: 'Workspace board' }));
+}
+
+/** Minimal native transfer payload as supplied by the browser. */
+function transfer() {
+  return { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+}
+
+describe('Workspace board', () => {
+  registerMonitorShellHooks();
+
+  // Initial discovery, lane disclosure, paging and focus all use the bounded board projection.
+  it('auto-reveals Unstaged without a second read, pages lanes, and keeps focus through a zero-match search', async () => {
+    // Arrange two scoped lanes with identically named projects.
+    const queries = vi.fn();
+    const first = lane(boardTask, { counts: { ...board().counts, unstaged: 1 } });
+    const second = lane({
+      ...boardTask,
+      id: 'other-chat',
+      title: 'Other chat',
+      project: otherProject,
+    });
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      const q = url.searchParams;
+      if (url.pathname.endsWith('/board')) {
+        queries(Object.fromEntries(q));
+        if (q.get('q')) return Response.json(board([], { projects: [] }));
+        if (q.get('project')) return Response.json(board([second]));
+        if (q.get('lane_offset') === '1') return Response.json(board([second]));
+        return Response.json(board([first], { counts: first.counts, has_more_lanes: true }));
+      }
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      return Response.json({ ...page, outcomes: [] });
+    });
+
+    // Act and assert: one initial read reveals the populated column.
+    const scope = await openBoard();
+    const unstage = await scope.findByRole('button', { name: 'Unstaged 1', pressed: true });
+    expect(queries).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ include_unstaged: 'true', cell_limit: '20' }),
+    );
+    expect(scope.getByRole('link', { name: task.title })).toBeVisible();
+    const collapse = scope.getByRole('button', {
+      name: new RegExp(task.project.name),
+      expanded: true,
+    });
+    fireEvent.click(collapse);
+    expect(scope.queryByRole('link', { name: task.title })).toBeNull();
+    fireEvent.click(collapse);
+    fireEvent.click(await scope.findByRole('button', { name: 'Load more projects' }));
+    expect(await scope.findByRole('link', { name: 'Other chat' })).toBeVisible();
+    expect(queries).toHaveBeenCalledWith(expect.objectContaining({ lane_offset: '1' }));
+
+    // Act and assert: an explicit hide sends false; the selector distinguishes duplicate names by path.
+    fireEvent.click(unstage);
+    await waitFor(() =>
+      expect(queries).toHaveBeenCalledWith(expect.objectContaining({ include_unstaged: 'false' })),
+    );
+    fireEvent.mouseDown(scope.getByRole('combobox', { name: 'Project scope' }));
+    const option = await screen.findByRole('option', { name: /\/work\/other/ });
+    fireEvent.click(option);
+    await waitFor(() =>
+      expect(queries).toHaveBeenCalledWith(
+        expect.objectContaining({ project: 'other', cell_limit: '100' }),
+      ),
+    );
+    const input = scope.getByRole('textbox', { name: 'Search board' });
+    fireEvent.change(input, { target: { value: 'absent' } });
+    await waitFor(() =>
+      expect(queries).toHaveBeenCalledWith(
+        expect.objectContaining({ q: 'absent', project: 'other' }),
+      ),
+    );
+    expect(scope.getByRole('heading', { name: otherProject.name })).toBeVisible();
+  });
+
+  // Focus paging advances by raw rows and never mixes pages from different board searches.
+  it('switches to a focused lane and loads clean column continuations', async () => {
+    // Arrange a capped Waiting cell and two continuation pages with a duplicate across the boundary.
+    const initial: TaskCard = { ...boardTask, work_stage: waiting };
+    const loaded = { ...initial, id: 'tail', title: 'First tail card' };
+    const last = { ...initial, id: 'last', title: 'Last tail card' };
+    const first = lane(initial, { waiting: cell([initial], 4) });
+    const tasks = vi.fn();
+    let catalog = stages;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: catalog });
+      if (url.pathname.endsWith('/board'))
+        return Response.json(board(url.searchParams.get('q') ? [] : [first]));
+      const tokens = url.searchParams.getAll('stage');
+      if (tokens.length) {
+        tasks(Object.fromEntries(url.searchParams), tokens);
+        return Response.json(
+          url.searchParams.get('offset') === '1'
+            ? taskRows([initial, loaded], true)
+            : taskRows([last]),
+        );
+      }
+      return Response.json({ ...page, outcomes: [] });
+    });
+
+    // Act and assert: cell disclosure switches to focus, where the next clicks load raw pages.
+    const scope = await openBoard();
+    fireEvent.click(await scope.findByRole('button', { name: '+3 more' }));
+    expect(await scope.findByRole('heading', { name: task.project.name })).toBeVisible();
+    fireEvent.click(await scope.findByRole('button', { name: '+3 more' }));
+    expect(await scope.findByRole('link', { name: loaded.title })).toBeVisible();
+    expect(scope.getAllByRole('link', { name: initial.title })).toHaveLength(1);
+    expect(tasks).toHaveBeenCalledWith(
+      expect.objectContaining({
+        offset: '1',
+        limit: '50',
+        project: task.project.key,
+        task_sort: 'stage',
+      }),
+      [qa.id, waiting.id],
+    );
+    fireEvent.click(scope.getByRole('button', { name: '+2 more' }));
+    expect(await scope.findByRole('link', { name: last.title })).toBeVisible();
+    expect(tasks).toHaveBeenLastCalledWith(expect.objectContaining({ offset: '3' }), [
+      qa.id,
+      waiting.id,
+    ]);
+
+    // Act and assert: a live catalog change invalidates the old tail and changes the stage filter.
+    catalog = stages.filter(({ id }) => id !== qa.id).concat({ ...qa, category: 'research' });
+    const stream = StubEventSource.instances[0];
+    if (!stream) throw new Error('Missing workbench stream');
+    act(() => stream.emitEvent('fleet_changed', { rev: 9 }));
+    await waitFor(() => expect(scope.queryByRole('link', { name: loaded.title })).toBeNull());
+    fireEvent.click(await scope.findByRole('button', { name: '+3 more' }));
+    await waitFor(() =>
+      expect(tasks).toHaveBeenLastCalledWith(expect.objectContaining({ offset: '1' }), [
+        waiting.id,
+      ]),
+    );
+    expect(await scope.findByRole('link', { name: loaded.title })).toBeVisible();
+
+    // Act and assert: a new search discards the old tail instead of appending to it.
+    fireEvent.change(scope.getByRole('textbox', { name: 'Search board' }), {
+      target: { value: 'nothing' },
+    });
+    await waitFor(() => expect(scope.queryByRole('link', { name: loaded.title })).toBeNull());
+    expect(scope.queryByRole('link', { name: last.title })).toBeNull();
+    expect(tasks).not.toHaveBeenCalledWith(
+      expect.objectContaining({ q: 'nothing' }),
+      expect.anything(),
+    );
+  });
+
+  // Direct stage edits and drops share the normal assignment API but not the chat link.
+  it('rejects invalid targets and adapts valid drops without adding targets to the lane', async () => {
+    // Arrange one staged card and another project to reject.
+    let assignment: TaskCard['work_stage'] = research;
+    const mutations = vi.fn();
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      if (url.pathname.endsWith('/work-stage')) {
+        const { stage_id } = JSON.parse(String(init?.body));
+        mutations(stage_id);
+        assignment = stages.find((stage) => stage.id === stage_id);
+        return Response.json({ task_id: task.id, work_stage: assignment });
+      }
+      if (url.pathname.endsWith('/board'))
+        return Response.json(
+          board([
+            lane({ ...boardTask, work_stage: assignment }),
+            lane({
+              ...boardTask,
+              id: 'other-chat',
+              title: 'Other chat',
+              project: otherProject,
+              work_stage: waiting,
+            }),
+          ]),
+        );
+      return Response.json({ ...page, outcomes: [] });
+    });
+
+    // Act and assert: the quiet edit trigger is always present, and reveal Unstaged even at zero.
+    const scope = await openBoard();
+    const change = await scope.findByRole('button', { name: 'Change stage' });
+    fireEvent.click(change);
+    expect(await screen.findByRole('dialog', { name: 'Set stage' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter stages' }), { key: 'Escape' });
+    expect(change).toHaveFocus();
+    fireEvent.click(scope.getByRole('button', { name: 'Unstaged', pressed: false }));
+    const lanes = scope.getAllByRole('group');
+    const [firstLane, secondLane] = lanes;
+    if (!firstLane || !secondLane) throw new Error('Missing fixture lanes');
+    const first = within(firstLane);
+    const second = within(secondLane);
+    const waitingCell = first.getByRole('region', { name: 'Waiting' });
+    const empty = first.getByRole('region', { name: 'Active' });
+    const cross = second.getByRole('region', { name: 'Waiting' });
+    const columns = first.getAllByRole('region');
+
+    function drag(link: HTMLElement, target: HTMLElement) {
+      const dataTransfer = transfer();
+      fireEvent.dragStart(link, { dataTransfer });
+      fireEvent.dragOver(target, { dataTransfer });
+      fireEvent.drop(target, { dataTransfer, clientX: 120, clientY: 130 });
+    }
+
+    // Act and assert: reject wrong project and empty catalog category, then cancel a targeted picker.
+    const link = first.getByRole('link', { name: task.title });
+    drag(link, cross);
+    drag(link, empty);
+    expect(mutations).not.toHaveBeenCalled();
+    drag(link, waitingCell);
+    const picker = await screen.findByRole('dialog', { name: 'Waiting' });
+    expect(first.getAllByRole('region')).toEqual(columns);
+    expect(within(picker).getAllByRole('option')).toHaveLength(2);
+    const search = within(picker).getByRole('combobox', { name: 'Filter stages' });
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(picker).not.toBeInTheDocument();
+    expect(mutations).not.toHaveBeenCalled();
+
+    // Act and assert: filter and assign, clear on Unstaged, and assign immediately to a single stage.
+    drag(link, waitingCell);
+    const filter = await screen.findByRole('combobox', { name: 'Filter stages' });
+    fireEvent.change(filter, { target: { value: 'QA' } });
+    fireEvent.keyDown(filter, { key: 'Enter' });
+    await waitFor(() => expect(mutations).toHaveBeenCalledWith(qa.id));
+    const moved = await within(waitingCell).findByRole('link', { name: task.title });
+    const unstaged = first.getByRole('region', { name: 'Unstaged' });
+    drag(moved, unstaged);
+    await waitFor(() => expect(mutations).toHaveBeenCalledWith(undefined));
+    drag(
+      await within(unstaged).findByRole('link', { name: task.title }),
+      first.getByRole('region', { name: 'Research' }),
+    );
+    await waitFor(() => expect(mutations).toHaveBeenLastCalledWith(research.id));
+    expect(screen.queryByRole('dialog', { name: 'Research' })).toBeNull();
+
+    // Act and assert: a one-click card stage edit removes the old trigger and hands focus to the frame.
+    const researchCell = within(first.getByRole('region', { name: 'Research' }));
+    const edit = await researchCell.findByRole('button', { name: 'Change stage' });
+    expect(researchCell.queryByText('Research')).toBeNull();
+    fireEvent.click(edit);
+    fireEvent.click(await screen.findByRole('option', { name: waiting.name }));
+    await within(waitingCell).findByRole('link', { name: task.title });
+    expect(screen.getByRole('region', { name: 'Workspace board' })).toHaveFocus();
+  });
+});

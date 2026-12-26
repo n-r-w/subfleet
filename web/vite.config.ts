@@ -29,7 +29,13 @@ const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
   minCompressBytes: MIN_COMPRESS_BYTES,
   maxEntryBrotliBytes: 140 * 1024,
   maxTotalStartupBrotliBytes: 550 * 1024,
+  deferredCssSelectors: ['.sf-board-grid', '.sf-swimlane', '.sf-board-card', '.sf-manage-stages'],
   deferredModules: [
+    {
+      label: 'Workspace board and stage manager',
+      pattern:
+        /(^|\/)src\/components\/workstages\/(WorkspaceBoardOverlay|BoardCard|DropStagePicker|ManageStagesModal)\.tsx(\?|$)/,
+    },
     { label: 'highlight.js', pattern: /(^|\/)node_modules\/highlight\.js\// },
     { label: '@pierre/diffs', pattern: /(^|\/)node_modules\/@pierre\/diffs\// },
     { label: 'shiki', pattern: /(^|\/)node_modules\/(@shikijs|shiki)\// },
@@ -104,7 +110,11 @@ function compressedAssets(): Plugin {
           });
         }),
       );
-      verifyStartupBundle(bundle, assetSizes, STARTUP_BUNDLE_POLICY);
+      const report = verifyStartupBundle(bundle, assetSizes, STARTUP_BUNDLE_POLICY);
+      const entryKiB = Math.max(...Object.values(report.entryWireBytes)) / 1024;
+      this.info(
+        `Startup: ${entryKiB.toFixed(1)} KiB entry, ${(report.totalWireBytes / 1024).toFixed(1)} KiB total (Brotli); lazy CSS isolation passed.`,
+      );
     },
   };
 }

@@ -103,14 +103,16 @@ export function SearchSelect({
     selectRef.current?.focus();
   };
 
-  const choose = (opt: SearchSelectOption, returnFocus = false) => {
+  const choose = (opt: SearchSelectOption) => {
     setQuery('');
     setOpen(false);
     onChange?.(opt.value, opt);
-    if (returnFocus) restoreFocus();
+    // The portaled search may still be mounted during its closing animation.
+    restoreFocus();
   };
 
   const handleKeyDown = (event: KeyboardEvent) => {
+    if (!open) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       event.stopPropagation();
@@ -123,13 +125,13 @@ export function SearchSelect({
       event.preventDefault();
       event.stopPropagation();
       const target = filtered[highlighted];
-      if (target) choose(target, true);
+      if (target) choose(target);
     } else if (event.key === 'Tab' && !event.shiftKey) {
       const target = filtered[highlighted];
       if (target) {
         event.preventDefault();
         event.stopPropagation();
-        choose(target, true);
+        choose(target);
       } else {
         setOpen(false);
       }
@@ -152,7 +154,7 @@ export function SearchSelect({
       onOpenChange={setOpen}
       onKeyDown={(event) => {
         rest.onKeyDown?.(event);
-        if (open) handleKeyDown(event);
+        handleKeyDown(event);
       }}
       onChange={(next, option) => {
         setQuery('');

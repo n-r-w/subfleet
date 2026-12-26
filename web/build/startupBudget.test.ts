@@ -11,6 +11,7 @@ const TEST_POLICY: StartupBundlePolicy = {
   minCompressBytes: 1024,
   maxEntryBrotliBytes: 140 * 1024,
   maxTotalStartupBrotliBytes: 550 * 1024,
+  deferredCssSelectors: ['.sf-board-grid', '.sf-swimlane'],
   deferredModules: [
     { label: 'highlight.js', pattern: /(^|\/)node_modules\/highlight\.js\// },
     { label: 'FileViewer', pattern: /(^|\/)src\/components\/fileviewer\/FileViewer\.tsx(\?|$)/ },
@@ -90,6 +91,22 @@ describe('verifyStartupBundle', () => {
       'assets/index-entry.css',
       'assets/runtime.js',
     ]);
+  });
+
+  // Emitted lazy CSS is allowed until it is statically linked from startup.
+  it('rejects board selectors only in emitted startup CSS', () => {
+    // Arrange CSS in a deferred chunk.
+    const { bundle, sizes } = createValidFixture();
+    const fileName = 'assets/board.css';
+    bundle[fileName] = { type: 'asset', fileName, source: '.sf-board-grid{display:grid}' };
+    sizes.set(fileName, { rawBytes: 32 });
+
+    // Act and assert: the same style is safe until attached to the startup graph.
+    expect(() => verifyStartupBundle(bundle, sizes, TEST_POLICY)).not.toThrow();
+    const entry = bundle['assets/index-entry.js'];
+    if (entry?.type !== 'chunk') throw new Error('Missing fixture entry');
+    bundle[entry.fileName] = { ...entry, viteMetadata: { importedCss: new Set([fileName]) } };
+    expect(() => verifyStartupBundle(bundle, sizes, TEST_POLICY)).toThrow(/\.sf-board-grid/);
   });
 
   // Statically importing a deferred dependency anywhere in the startup graph fails the build.

@@ -1,0 +1,131 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { board, boardTask, lane, otherProject, stages } from '../test/board';
+import { registerMonitorShellHooks } from '../test/monitorShell';
+import { browse, detail, page, task } from '../test/shell';
+
+describe('Workspace board shell', () => {
+  registerMonitorShellHooks();
+  beforeEach(() => localStorage.clear());
+
+  // The overlay covers and preserves its workspace while nested controls get Escape first.
+  it('covers the workspace and restores focus only after the nested control closes', async () => {
+    // Arrange an idle workspace.
+    globalThis.fetch = vi.fn(async () => Response.json({ ...page, outcomes: [] }));
+    const { container } = browse();
+    const workspace = container.querySelector('.sf-work');
+    if (!workspace) throw new Error('Missing workspace');
+
+    // Act by opening the board and its settings popover.
+    const trigger = screen.getByRole('button', { name: 'Workspace board', pressed: false });
+    fireEvent.click(trigger);
+    const frame = workspace.querySelector('.sf-board-frame');
+    expect(frame).toHaveFocus();
+    expect(trigger).toHaveAttribute('aria-pressed', 'true');
+    for (const pane of [...workspace.children].filter((child) => child !== frame))
+      expect(pane).toHaveAttribute('inert');
+    const settings = screen.getByRole('button', { name: 'Settings' });
+    fireEvent.click(settings);
+    const radio = await screen.findByRole('radio', { name: 'Queue' });
+    fireEvent.keyDown(radio, { key: 'Escape' });
+
+    // Assert a second Escape closes just the board and keeps the original workspace.
+    expect(settings).toHaveFocus();
+    expect(frame).toBeInTheDocument();
+    fireEvent.keyDown(settings, { key: 'Escape' });
+    expect(frame).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute('aria-pressed', 'false');
+    expect(within(workspace as HTMLElement).getByRole('main')).not.toHaveAttribute('inert');
+  });
+
+  // Covered chats retain unread outcomes, but external acknowledgements remain live.
+  it('pauses only local acknowledgement while the active chat is covered', async () => {
+    // Arrange unread outcomes for the selected chat and another project.
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const other = { ...boardTask, id: 'other', project: otherProject, title: 'Other unread chat' };
+    const seenKey = `subfleet:viewed:${task.id}`;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/board'))
+        return Response.json(
+          board([lane(boardTask), lane(other)], {
+            counts: { ...board().counts, unstaged: 2 },
+          }),
+        );
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({
+          outcomes: [
+            { id: task.id, cursor: detail.cursor, failure_cursor: detail.cursor },
+            { id: other.id, cursor: 1 },
+          ],
+        });
+      return Response.json(url.pathname.endsWith(task.id) ? detail : page);
+    });
+    browse(`/tasks/${task.id}`);
+    const timeline = await screen.findByTitle('Check dependencies');
+
+    // Act and assert: revealing the browser tab acknowledges nothing underneath the board.
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace board' }));
+    const scope = within(await screen.findByRole('region', { name: 'Workspace board' }));
+    const card = within(await scope.findByRole('link', { name: new RegExp(task.title) }));
+    expect(card.getByRole('img', { name: 'Failed' })).toBeVisible();
+    visibility.mockReturnValue('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(localStorage.getItem(seenKey)).toBeNull();
+    expect(card.getByRole('img', { name: 'Failed' })).toBeVisible();
+
+    // Act and assert: another tab can acknowledge its chat; then closing resumes the active chat.
+    const otherCard = within(scope.getByRole('link', { name: /Other unread chat/ }));
+    expect(otherCard.getByRole('img', { name: 'Updated' })).toBeVisible();
+    fireEvent(window, new StorageEvent('storage', { key: 'subfleet:viewed:other', newValue: '1' }));
+    expect(otherCard.queryByRole('img', { name: 'Updated' })).toBeNull();
+    fireEvent.click(scope.getByRole('button', { name: 'Close workspace board' }));
+    await waitFor(() => expect(localStorage.getItem(seenKey)).toBe(String(detail.cursor)));
+    expect(screen.getByTitle('Check dependencies')).toBe(timeline);
+  });
+
+  // Escape preserves a floating inspector, and a card route dismisses it without changing dock preferences.
+  it('gives the board Escape precedence over narrow Activity and preserves its dock preference on navigation', async () => {
+    // Arrange a narrow workspace, an open inspector, and a board card for a second task.
+    vi.stubGlobal('innerWidth', 800);
+    const target = { ...boardTask, id: 'target', title: 'Target chat' };
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/board'))
+        return Response.json(
+          board([lane(target)], {
+            counts: { ...board().counts, unstaged: 1 },
+          }),
+        );
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/target')) return Response.json({ ...detail, task: target });
+      return Response.json(page);
+    });
+    browse();
+    const inspector = screen.getByRole('button', { name: 'Activity' });
+    fireEvent.click(inspector);
+    const trigger = screen.getByRole('button', { name: 'Workspace board' });
+    fireEvent.click(trigger);
+
+    // Act and assert: Escape restores just the board trigger; Activity stays open.
+    const frame = screen.getByRole('region', { name: 'Workspace board' });
+    expect(frame).toHaveFocus();
+    expect(screen.getByLabelText('Dismiss panel')).toHaveAttribute('inert');
+    fireEvent.keyDown(frame, { key: 'Escape' });
+    expect(trigger).toHaveFocus();
+    expect(inspector).toHaveAttribute('aria-expanded', 'true');
+
+    // Act and assert: open the alternate task from the board without restoring trigger focus.
+    fireEvent.click(trigger);
+    const covered = within(screen.getByRole('region', { name: 'Workspace board' }));
+    fireEvent.click(await covered.findByRole('link', { name: target.title }));
+    expect(await screen.findByRole('main')).toHaveTextContent(target.title);
+    expect(screen.queryByRole('region', { name: 'Workspace board' })).toBeNull();
+    expect(trigger).not.toHaveFocus();
+    expect(inspector).toHaveAttribute('aria-expanded', 'false');
+    expect(localStorage.getItem('subfleet:activity')).toBe('open');
+  });
+});

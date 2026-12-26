@@ -9,6 +9,7 @@ import type { usePanels } from '../../state/usePanels';
 import type { StreamConnectionState } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
 import { IconButton } from '../ui/ViewHeader';
+import { BoardIcon, CLOSE_WORKSPACE_BOARD, WORKSPACE_BOARD } from './BoardHeader';
 
 // Utility actions and accessible theme hints.
 const reloadLabel = 'Reload config';
@@ -98,7 +99,7 @@ function SendingSettings({ sending: [mode, update] }: Pick<TopBarProps, 'sending
   useEffect(() => {
     if (!open) return;
     function close(e: KeyboardEvent) {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
       setOpen(false);
       trigger.current?.focus();
@@ -159,6 +160,12 @@ export interface TopBarProps {
     /** Active sessions in the inspector. */
     active: number;
   } | null;
+  /** Whether the workspace board is covering the panes. */
+  boardOpen: boolean;
+  /** Trigger used when dismissing the board. */
+  boardButtonRef: React.Ref<HTMLButtonElement>;
+  /** Opens or dismisses the workspace board. */
+  onToggleBoard: () => void;
   /** Current submit operation, if any. */
   sending: Workbench['sending'];
   /** Active color theme. */
@@ -175,6 +182,9 @@ export interface TopBarProps {
 export function TopBar({
   connectionState,
   navigation,
+  boardOpen,
+  boardButtonRef,
+  onToggleBoard,
   sending,
   themeMode,
   onToggleTheme,
@@ -256,6 +266,16 @@ export function TopBar({
         </div>
 
         <div className="sf-topbar-right">
+          <IconButton
+            ref={boardButtonRef}
+            className="sf-board-toggle"
+            icon={<BoardIcon />}
+            label={WORKSPACE_BOARD}
+            title={boardOpen ? CLOSE_WORKSPACE_BOARD : WORKSPACE_BOARD}
+            aria-pressed={boardOpen}
+            onClick={onToggleBoard}
+          />
+          <span className="sf-view-header-divider" aria-hidden="true" />
           <IconButton
             icon={<ReloadOutlined />}
             label={reloadLabel}
