@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,7 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
-// TestAcknowledgmentWaitsForCompleteRecord observes a flushed but unterminated native input record.
+// TestAcknowledgmentWaitsForCompleteRecord observes an oversized input split across polls and the next record.
 func TestAcknowledgmentWaitsForCompleteRecord(t *testing.T) {
 	t.Parallel()
 	// Arrange an observer before the native writer adds any input.
@@ -32,8 +33,11 @@ func TestAcknowledgmentWaitsForCompleteRecord(t *testing.T) {
 	file, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, file.Close()) })
-	const record = `{"type":"USER_INPUT","source":"USER_EXPLICIT","content":"native input"}`
-	_, err = file.WriteString(record)
+	const blank = " \r\n"
+	const recordTerminator = "\r\n"
+	const following = `{"type":"PLANNER_RESPONSE","source":"MODEL","content":"next answer"}` + "\n"
+	record := `{"type":"USER_INPUT","source":"USER_EXPLICIT","content":"` + strings.Repeat("é", 8<<20) + `"}`
+	_, err = file.WriteString(blank + record)
 	require.NoError(t, err)
 
 	// Act by sampling the actual file before allowing the writer to append a newline.
@@ -42,16 +46,28 @@ func TestAcknowledgmentWaitsForCompleteRecord(t *testing.T) {
 	// Assert the complete JSON object alone did not acknowledge input.
 	require.Empty(t, before)
 
-	// Act by finishing the record and sampling the same observer again.
-	_, err = file.WriteString("\n")
+	// Act by finishing the record and publishing the next record before sampling again.
+	_, err = file.WriteString(recordTerminator + following)
 	require.NoError(t, err)
 	after, err := observer.Acknowledge(t.Context(), id)
 	require.NoError(t, err)
-	// Assert the acknowledged checkpoint spans the original bytes and terminator exactly once.
-	var saved checkpoint
-	require.NoError(t, json.Unmarshal([]byte(after), &saved))
-	require.Equal(t, id, saved.ID)
-	require.Equal(t, int64(len(record)+1), saved.Offset)
+	// Assert the checkpoint includes the blank line and CRLF but leaves the following record unread.
+	var accepted checkpoint
+	require.NoError(t, json.Unmarshal([]byte(after), &accepted))
+	require.Equal(t, id, accepted.ID)
+	require.Equal(t, int64(len(blank)+len(record)+len(recordTerminator)), accepted.Offset)
+	require.Equal(t, accepted.Offset+int64(len(following)), accepted.Size)
+
+	// Act by observing progress after acknowledgment.
+	sample, err := observer.Observe(t.Context(), false)
+	require.NoError(t, err)
+	// Assert the next answer is delivered and advances the cursor exactly to the end of the file.
+	require.Len(t, sample.Progress, 1)
+	require.Equal(t, execution.Text, sample.Progress[0].Kind)
+	require.Equal(t, "next answer", sample.Progress[0].Text)
+	var observed checkpoint
+	require.NoError(t, json.Unmarshal([]byte(sample.Checkpoint), &observed))
+	require.Equal(t, accepted.Size, observed.Offset)
 }
 
 // seedSummaryDB writes one Antigravity conversation_summaries.db row for observer integration tests.

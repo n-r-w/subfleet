@@ -4,6 +4,12 @@ resume_gate() {
   printf 1 > workflow-resume
   IFS= read -r signal < gate && [ "$signal" = accept ] || exit 18
 }
+# Reproduce a large assistant message whose size comes from opaque thinking metadata.
+large_assistant_failure() {
+  printf '{"type":"message_end","message":{"role":"assistant","stopReason":"%s","errorMessage":"%s","content":[{"type":"thinking","thinking":"","thinkingSignature":"' "$1" "$2"
+  /usr/bin/head -c 16777216 /dev/zero | /usr/bin/tr '\000' x || exit 17
+  printf '"}]}}\r\n'
+}
 if [ "$1" = --version ]; then
   version=1.7.0
   if [ -f before-ack ]; then
@@ -123,16 +129,20 @@ if [ -n "$action" ]; then
               exit-on-abort|no-ack-exit) printf 'independent exit!\nsecond line.\n' >&2; exit 24 ;;
               eof-on-abort|complete-eof-on-abort)
                 if [ "$message" = complete-eof-on-abort ]; then
-                  printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"natural answer"}]}}' '{"type":"agent_settled","aborted":false}'
+                  printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"natural answer"}]}}'
+                  printf '%s' '{"type":"agent_settled","aborted":false}'
                 fi
                 # Close stdout without exiting; keep stdin open until the daemon releases the peer.
                 exec 1>&-
                 while read_prompt; do :; done
                 exit 0 ;;
-              scanner-on-abort)
-                /usr/bin/head -c 16777217 /dev/zero || exit 17
-                while read_prompt; do :; done
-                exit 0 ;;
+              large-on-abort)
+                large_assistant_failure aborted 'Request aborted by caller!\nlarge provider cancellation.'
+                printf '%s\n' '{"type":"agent_settled","aborted":true}'
+                printf '{"type":"response","command":"abort","id":"%s","success":true}\n' "$id"
+                busy=false
+                read_prompt || exit 0
+                continue ;;
               fail-on-abort)
                 printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"provider failed!\nsecond line.","content":[]}}';;
             esac
@@ -217,11 +227,16 @@ if [ -n "$action" ]; then
                 '/template busy native turn')
                   busy=true
                   printf '%s\n' '{"type":"queue_update","steering":[],"followUp":["other work"]}' ;;
-                '/skill:review native turn'|'/template native turn'|hold|race|exit-on-abort|fail-on-abort|eof-on-abort|complete-eof-on-abort|scanner-on-abort) busy=true ;;
-                scanner-while-running)
-                  /usr/bin/head -c 16777217 /dev/zero || exit 17
-                  while read_prompt; do :; done
-                  exit 0 ;;
+                '/skill:review native turn'|'/template native turn'|hold|race|exit-on-abort|fail-on-abort|eof-on-abort|complete-eof-on-abort|large-on-abort) busy=true ;;
+                large-native-error)
+                  large_assistant_failure error 'provider failed'
+                  printf '%s\n' '{"type":"agent_settled","aborted":false}'
+                  busy=false ;;
+                large-retry)
+                  large_assistant_failure error 'WebSocket closed 1000'
+                  printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"recovered answer"}]}}'
+                  printf '%s\n' '{"type":"agent_settled","aborted":false}'
+                  busy=false ;;
                 *)
                   answer=$message
                   if [ "$action" = control-distinct-answer ]; then

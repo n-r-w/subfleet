@@ -399,6 +399,7 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 },
 ) (any, error) {
 	const token = "sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const oversizedToolResult = "oversized-tool-result"
 	path := agyTranscript(h.dir, in.ID)
 	switch in.Action {
 	case "ack":
@@ -478,6 +479,10 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 		return nil, appendAgyRecord(path, "\n")
 	case "answer":
 		return nil, appendAgyRecord(path, agyAnswer("controlled answer"))
+	case oversizedToolResult:
+		const prefix = `{"type":"GENERIC","source":"MODEL","status":"DONE","content":"`
+		const suffix = `"}` + "\n"
+		return nil, appendAgyRecord(path, prefix+strings.Repeat("x", 16<<20)+suffix)
 	case "combined":
 		const record = `{"type":"PLANNER_RESPONSE","source":"MODEL",` +
 			`"thinking":"fixture reasoning","content":"fixture answer"}`

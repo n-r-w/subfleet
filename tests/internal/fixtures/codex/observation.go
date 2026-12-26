@@ -4,6 +4,7 @@ package codex
 
 import (
 	"encoding/json/jsontext"
+	"strings"
 	"testing"
 
 	"github.com/n-r-w/subfleet/tests/internal/harness"
@@ -66,7 +67,17 @@ func codexPhases(t *testing.T, thread, id, scenario string) {
 		codexItem(t, end, thread, id, legacy)
 		codexItem(t, end, thread, id, codexMessage("partial", "partial answer", "partial_answer"))
 		codexItem(t, end, thread, id, codexMessage("comment", "last commentary", "commentary"))
-		codexSnapshot(t, thread, id, "summary", legacy)
+		// A terminal snapshot can carry a large user item alongside short assistant items.
+		const userTextBytes = 16 << 20
+		codexSnapshot(t, thread, id, "summary", legacy, map[string]any{
+			"type": "userMessage",
+			"id":   "large-user",
+			"content": []map[string]any{{
+				"type":          "text",
+				"text":          strings.Repeat("x", userTextBytes),
+				"text_elements": []any{},
+			}},
+		})
 	case "commentary-only":
 		codexItem(t, end, thread, id, codexMessage("comment", "still working", "commentary"))
 		codexSnapshot(t, thread, id, "notLoaded")

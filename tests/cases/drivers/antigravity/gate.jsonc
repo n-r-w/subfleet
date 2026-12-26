@@ -33,9 +33,11 @@
     {"id":"answer-pending","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.1}},
       // Assert that wait times out even though the saved summary is idle.
       "expect":{"is_error":false,"structured":{"timed_out":true,"results":[]}}},
-    // Act by recording the answer while the native summary is running.
+    // Act by recording an oversized tool result followed by the answer while the native summary is running.
     {"id":"busy","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"running"}},
+    {"id":"large-record","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"oversized-tool-result"}},
     {"id":"answer","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
+    // Assert that the answer following the oversized record reaches durable history.
     {"id":"observed-text","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.text') FROM session_events WHERE kind='output'","format":"column"},"expect":{"values":["controlled answer"]}},
     {"id":"not-idle","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.25}},
       // Assert that the saved answer output alone does not settle the turn.
@@ -57,7 +59,8 @@
     {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true,"remove_definition":false}},
     {"id":"history","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, kind FROM session_events WHERE session_id='sf-1' AND kind IN ('input_sent','turn_accepted','output','turn_finished','submission_failed') ORDER BY seq"},
       "expect":{"rows":[{"prompt_number":1,"kind":"input_sent"},{"prompt_number":1,"kind":"turn_accepted"},{"prompt_number":1,"kind":"output"},{"prompt_number":1,"kind":"turn_finished"}]}},
-    {"id":"retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT (runtime_json IS NULL)||':'||(json_extract(observation_json,'$.offset')>0) FROM sessions","format":"column"},"expect":{"values":["1:1"]}}
+    {"id":"retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT (runtime_json IS NULL)||':'||(json_extract(observation_json,'$.offset')>16777216)||':'||(json_extract(observation_json,'$.offset')=json_extract(observation_json,'$.size')) FROM sessions","format":"column"},"expect":{"values":["1:1:1"]}},
+    {"id":"saved-result","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, outcome, response FROM turn_results WHERE session_id='sf-1'"},"expect":{"rows":[{"prompt_number":1,"outcome":"completed","response":"controlled answer"}]}}
   ],
   // Assert that the pre-stop wait returns the attributable answer once the peer is fully idle.
   "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"controlled answer"}]}}}

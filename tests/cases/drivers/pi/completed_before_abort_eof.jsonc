@@ -2,7 +2,7 @@
 {
   "name": "Pi preserves natural settlement before an abort output fault",
   "steps": [
-    // Arrange a Pi turn that completes naturally before the abort response stream closes.
+    // Arrange a Pi turn whose final stdout record settles naturally without a newline before EOF.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
     {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
     {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},

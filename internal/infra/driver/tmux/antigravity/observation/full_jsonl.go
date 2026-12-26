@@ -15,7 +15,7 @@ import (
 	"syscall"
 )
 
-// Transcript directory name, user-input discriminators, and record size limit.
+// Transcript directory name and user-input discriminators.
 const (
 	// brainDir holds the conversation directories under Antigravity's data directory.
 	brainDir = "brain"
@@ -23,8 +23,6 @@ const (
 	explicitInput = "USER_EXPLICIT"
 	// userInput is the input record discriminator.
 	userInput = "USER_INPUT"
-
-	maxRecord = 16 << 20 // maxRecord bounds a single native transcript record.
 )
 
 // nativeID limits conversation identities to native filename components.
@@ -34,7 +32,7 @@ var nativeID = regexp.MustCompile(`^[0-9a-f-]+$`)
 type transcript struct {
 	path   string      // path is the absolute transcript_full.jsonl file path.
 	file   os.FileInfo // file records the opened file identity for replacement checks.
-	offset int64       // offset is the byte cursor past the last scanned record.
+	offset int64       // offset is the byte cursor past the last complete record.
 	size   int64       // size is the latest verified file size in bytes.
 }
 
@@ -168,13 +166,19 @@ func (t *transcript) scan(visit func(recordBody, int64) bool) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	scanner := bufio.NewScanner(io.NewSectionReader(file, t.offset, t.size-t.offset))
-	scanner.Buffer(nil, maxRecord)
-	scanner.Split(splitRecord)
-	for scanner.Scan() {
+	reader := bufio.NewReader(io.NewSectionReader(file, t.offset, t.size-t.offset))
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		// Bytes returned with EOF lack LF and must be reread on the next poll.
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return fmt.Errorf("read Antigravity transcript at byte %d: %w", t.offset, readErr)
+		}
 		at := t.offset
-		data := scanner.Bytes()
-		t.offset += int64(len(data)) + 1
+		t.offset += int64(len(line))
+		data := line[:len(line)-1]
 		if len(bytes.TrimSpace(data)) == 0 {
 			continue
 		}
@@ -188,9 +192,6 @@ func (t *transcript) scan(visit func(recordBody, int64) bool) (err error) {
 		if !visit(record, at) {
 			break
 		}
-	}
-	if scanErr := scanner.Err(); scanErr != nil {
-		return fmt.Errorf("read Antigravity transcript at byte %d: %w", t.offset, scanErr)
 	}
 	current, err := os.Stat(t.path)
 	if err != nil {
@@ -234,12 +235,4 @@ func (t *transcript) verify(info os.FileInfo) error {
 		return t.shrank(t.size)
 	}
 	return nil
-}
-
-// splitRecord leaves a nonterminated tail in the file for the next poll.
-func splitRecord(data []byte, _ bool) (advance int, record []byte, err error) {
-	if end := bytes.IndexByte(data, '\n'); end >= 0 {
-		return end + 1, data[:end], nil
-	}
-	return 0, nil, nil
 }

@@ -3,6 +3,7 @@ package pi
 import (
 	"context"
 
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
@@ -80,30 +81,33 @@ func (h *handle) Close() error {
 // readProtocol keeps reading an idle handle for later commands or process exit.
 func (h *handle) readProtocol(ctx context.Context) {
 	defer close(h.readerDone)
-	scanner := framing.NewScanner(h.process.Output)
 	stream := submission.NewStream(h.ops.newSettlement())
-	for scanner.Scan() {
+	var readErr error
+	for line, err := range common.StdoutLines(h.process.Output) {
 		if ctx.Err() != nil {
 			return
 		}
-		line := scanner.Bytes()
+		if err != nil {
+			readErr = err
+			break
+		}
 		record, ok := framing.DecodeEnvelope(line)
 		if !ok {
 			continue
 		}
-		err := stream.Consume(ctx, h.transport, line, record, func(
+		consumeErr := stream.Consume(ctx, h.transport, line, record, func(
 			ctx context.Context,
 			s *submission.Stream,
 			rec framing.Envelope,
 		) error {
 			return h.ops.observeRecord(ctx, s, h.transport, rec)
 		})
-		if err != nil {
+		if consumeErr != nil {
 			return
 		}
 	}
 	if ctx.Err() != nil {
 		return
 	}
-	h.transport.PublishLoss(ctx, scanner.Err())
+	h.transport.PublishLoss(ctx, readErr)
 }

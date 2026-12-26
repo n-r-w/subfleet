@@ -1,0 +1,25 @@
+// A large native cancellation is drained before the correlated abort reply.
+{
+  "name": "Pi drains a large record during abort",
+  "steps": [
+    // Arrange a Pi peer that emits a large assistant message with opaque thinking metadata.
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
+    {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
+    // Act by stopping an accepted turn while the peer is still working.
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "large record", "prompt": "large-on-abort", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
+      "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
+    // Assert stop consumes the cancellation, settlement, and reply without a transport fault.
+    {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
+      "expect": {"is_error": false, "structured": {"outcome": "stopped"}}},
+    {"id": "outcome", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT outcome||':'||coalesce(response,'<none>') FROM turn_results WHERE session_id='sf-1'", "format": "column"},
+      "expect": {"values": ["stopped:<none>"]}},
+    {"id": "native-diagnostic", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT json_extract(payload_json,'$.text') FROM session_events WHERE session_id='sf-1' AND kind='output' AND json_extract(payload_json,'$.kind')='diagnostic' ORDER BY seq", "format": "column"},
+      "expect": {"values": ["Request aborted by caller!\nlarge provider cancellation."]}},
+    {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true},
+      "expect": {"gone": true, "submissions": 1, "aborts": 1, "launches": 1}}
+  ]
+}

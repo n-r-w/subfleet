@@ -2,10 +2,8 @@
 package framing
 
 import (
-	"bufio"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"io"
 	"time"
 )
 
@@ -63,7 +61,7 @@ const (
 	DispositionHandled = "handled"
 	// AckTimeout bounds writes and acknowledgment waits.
 	AckTimeout = 30 * time.Second
-	// MaxFrameBytes bounds memory for one incoming JSONL record.
+	// MaxFrameBytes bounds one outbound JSONL request.
 	MaxFrameBytes = 16 * 1024 * 1024
 )
 
@@ -128,13 +126,6 @@ type Acknowledgment struct {
 // ResponseData holds Pi's reported delivery disposition.
 type ResponseData struct {
 	Disposition string `json:"disposition"` // Whether input started, queued, or was handled directly.
-}
-
-// NewScanner returns a line scanner bounded to Pi's maximum JSONL frame size.
-func NewScanner(r io.Reader) *bufio.Scanner {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(nil, MaxFrameBytes)
-	return scanner
 }
 
 // DecodeEnvelope parses one JSONL record into an Envelope.

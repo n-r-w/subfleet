@@ -13,7 +13,7 @@
     {"id":"wd-load","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"load-replay"}},
     {"id":"wd-cancel","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"hold-and-cancel"}},
 
-    // Act: Start standard generic ACP session (first-prompt instructions, model/thinking/mode, permissions, coalesced progress).
+    // Act: Start the standard session, whose completed tool update carries large vendor metadata.
     {"id":"start-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-std.response.cwd}}","description":"std","prompt":"hello acp"}}},
     {"id":"wait-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-std.response.structured.session_id}}"],"timeout_seconds":5}},
       // Assert completed response matches coalesced assistant text.

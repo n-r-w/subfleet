@@ -1,0 +1,38 @@
+// Pi settles one native failure, then recovers from a transient error within the next turn.
+{
+  "name": "Pi preserves a large native error and handles a follow-up",
+  "steps": [
+    // Arrange a Pi peer that emits a large assistant message with opaque thinking metadata.
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "pi"}},
+    {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
+    {"id": "init", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "peer", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
+    // Act by starting a turn that ends with the original provider error and a settlement frame.
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "large record", "prompt": "large-native-error", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
+      "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
+    // Assert the failed outcome and its exact native diagnostic, without delivery uncertainty.
+    {"id": "failed", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 5}},
+      "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}},
+    {"id": "native-diagnostic", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-1' AND prompt_number=1", "format": "column"},
+      "expect": {"values": ["turn_failed:0:provider failed"]}},
+    // Act on the same session: Pi retries after a large failed attempt before settling this prompt.
+    {"id": "send", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "large-retry"}},
+      "expect": {"is_error": false, "structured": {}}},
+    // Assert the retry completes the same turn and only the recovered answer is persisted as its result.
+    {"id": "completed", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 5}},
+      "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "recovered answer"}]}}},
+    {"id": "stored-answer", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT outcome||':'||response FROM turn_results WHERE session_id='sf-1' AND prompt_number=2", "format": "column"},
+      "expect": {"values": ["completed:recovered answer"]}},
+    // Assert the transient error remains diagnostic evidence, not the outcome of the second turn.
+    {"id": "retry-diagnostic", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT json_extract(payload_json,'$.text') FROM session_events WHERE session_id='sf-1' AND prompt_number=2 AND json_extract(payload_json,'$.kind')='diagnostic' ORDER BY seq", "format": "column"},
+      "expect": {"values": ["WebSocket closed 1000"]}},
+    // Act by releasing the completed session.
+    {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
+      "expect": {"is_error": false, "structured": {"outcome": "completed"}}},
+    // Assert both prompts reached a single launch and no abort was sent.
+    {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true},
+      "expect": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}
+  ]
+}

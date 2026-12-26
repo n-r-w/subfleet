@@ -28,7 +28,7 @@ type Transport struct {
 	Process *proc.Process
 	// Frames delivers decoded inbound JSON-RPC envelopes in wire order.
 	Frames <-chan framing.Envelope
-	// ReadScanErr returns any terminal stdout scanner error after Frames closes.
+	// ReadScanErr returns any terminal stdout read error after Frames closes.
 	ReadScanErr func() error
 	// AnswerRequest builds the reply payload for a server-initiated JSON-RPC request.
 	AnswerRequest func(method string) map[string]any

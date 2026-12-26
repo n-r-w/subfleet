@@ -1,7 +1,6 @@
 package acp
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json/v2"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -26,13 +26,13 @@ type handle struct {
 	proof mo.Option[string]
 	// commands serializes caller operations onto the protocol-owner goroutine.
 	commands chan command
-	// frames delivers decoded JSON-RPC envelopes from the stdout scanner goroutine.
+	// frames delivers decoded JSON-RPC envelopes from the stdout reader goroutine.
 	frames chan framing.Envelope
-	// scanDone is closed after the stdout scanner goroutine exits.
+	// scanDone is closed after the stdout reader goroutine exits.
 	scanDone chan struct{}
 	// done is closed after the protocol-owner goroutine exits.
 	done chan struct{}
-	// cancel terminates the protocol and scanner during Close.
+	// cancel terminates the protocol and reader during Close.
 	cancel context.CancelFunc
 	// cancelEffects stops pending grants and retries without ending observation during Interrupt.
 	cancelEffects context.CancelFunc
@@ -110,7 +110,7 @@ type commandResult struct {
 	err error
 }
 
-// startHandle starts the stdout scanner and protocol-owner goroutines for one ACP subprocess.
+// startHandle starts the stdout reader and protocol-owner goroutines for one ACP subprocess.
 func startHandle(
 	ctx context.Context,
 	process *proc.Process,
@@ -257,10 +257,11 @@ func (h *handle) safeError(err error) error {
 func (h *handle) scan(ctx context.Context) {
 	defer close(h.scanDone)
 	defer close(h.frames)
-	scanner := bufio.NewScanner(h.process.Output)
-	scanner.Buffer(nil, framing.MaxRPCFrame)
-	for scanner.Scan() {
-		line := scanner.Bytes()
+	for line, readErr := range common.StdoutLines(h.process.Output) {
+		if readErr != nil {
+			h.scanErr = readErr
+			return
+		}
 		if len(line) == 0 {
 			continue
 		}
@@ -283,5 +284,4 @@ func (h *handle) scan(ctx context.Context) {
 			return
 		}
 	}
-	h.scanErr = scanner.Err()
 }

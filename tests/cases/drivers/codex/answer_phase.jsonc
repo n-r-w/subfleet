@@ -2,7 +2,7 @@
 {
   "name": "Codex selects an answer for answer phase",
   "steps": [
-    // Arrange a Codex peer that emits final, unphased, partial, and commentary items in one turn.
+    // Arrange a Codex peer that emits mixed-phase items and a large terminal snapshot.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},

@@ -67,7 +67,7 @@ This document records implementation-level decisions made within the confirmed b
 - **Context**: Behavior assessment of `UNT.03` raised `FND.11` / `QST.01` (whether a steer RPC completing with `end_turn` before a `usage_update` step boundary confirms steering delivery) and `QST.02` (unbounded turn-output accumulation across multiple 16 MiB frames).
 - **Decision**:
   1. Keep `usage_update` as the step boundary for `SteeringDelivered` in `UNT.03` (`generic` disables concurrent steering); validate early steer-reply semantics against Antigravity's protocol behavior in `UNT.04`.
-  2. Keep the 16 MiB per-frame bound (`MaxRPCFrame`) without adding a separate total turn-output cap or truncation policy, matching `internal/driver/codex` and `internal/driver/pi`.
+  2. The original 16 MiB frame bound now applies only to outgoing managed ACP prompts. Read incoming stdout records through LF, as in Codex and Pi, without truncating records or imposing a total turn-output cap.
 
 ## DEC.12: Round 2 `UNT.03` behavior-assessment dispositions
 

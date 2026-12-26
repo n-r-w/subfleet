@@ -329,19 +329,22 @@ func handlePrompt(
 			},
 		},
 	})
+	completedTool := map[string]any{
+		"sessionUpdate": "tool_call_update",
+		"toolCallId":    "tc-1",
+		"status":        "completed",
+		"rawOutput":     "ok",
+		"content":       jsontext.Value(`[{"type":"content","content":{"type":"text","text":"preview"}}]`),
+	}
+	if userText == "hello acp" {
+		// Vendor metadata makes this tool update large without changing its visible result.
+		const metadataBytes = 16 << 20
+		completedTool["_meta"] = map[string]string{"fixture/trace": strings.Repeat("x", metadataBytes)}
+	}
 	send(framing.Notification{
 		Version: framing.RPCVersion,
 		Method:  framing.MethodSessionUpdate,
-		Params: map[string]any{
-			"sessionId": "acp-sess-1",
-			"update": map[string]any{
-				"sessionUpdate": "tool_call_update",
-				"toolCallId":    "tc-1",
-				"status":        "completed",
-				"rawOutput":     "ok",
-				"content":       jsontext.Value(`[{"type":"content","content":{"type":"text","text":"preview"}}]`),
-			},
-		},
+		Params:  map[string]any{"sessionId": "acp-sess-1", "update": completedTool},
 	})
 	// Interleave a delayed search query with an already completed patch replay.
 	for _, update := range []string{

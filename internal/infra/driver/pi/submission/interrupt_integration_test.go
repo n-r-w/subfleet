@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
@@ -37,10 +38,12 @@ func TestInterruptWire(t *testing.T) {
 			frames := make(chan framing.Command, 2)
 			go func() {
 				defer close(frames)
-				scanner := framing.NewScanner(process.Output)
-				for scanner.Scan() {
+				for line, readErr := range common.StdoutLines(process.Output) {
+					if readErr != nil {
+						return
+					}
 					var command framing.Command
-					if json.Unmarshal(scanner.Bytes(), &command) == nil {
+					if json.Unmarshal(line, &command) == nil {
 						frames <- command
 					}
 				}
@@ -208,16 +211,20 @@ func TestPairedInterruptPartialWrite(t *testing.T) {
 	written := make(chan []framing.Command, 1)
 	go func() {
 		defer close(readerDone)
-		scanner := framing.NewScanner(process.Output)
 		var frames []framing.Command
-		for scanner.Scan() {
+		var readErr error
+		for line, lineErr := range common.StdoutLines(process.Output) {
+			if lineErr != nil {
+				readErr = lineErr
+				break
+			}
 			var frame framing.Command
-			if json.Unmarshal(scanner.Bytes(), &frame) == nil {
+			if json.Unmarshal(line, &frame) == nil {
 				frames = append(frames, frame)
 			}
 		}
 		written <- frames
-		transport.PublishLoss(t.Context(), scanner.Err())
+		transport.PublishLoss(t.Context(), readErr)
 	}()
 
 	// Act by writing the pair into the peer's closing pipe.
