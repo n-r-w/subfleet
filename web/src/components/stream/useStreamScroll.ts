@@ -202,7 +202,10 @@ export function useStreamScroll(
       const next = visibleHistory(viewport, spans);
       setVisibleRanks((old) => (old?.start === next?.start && old?.end === next?.end ? old : next));
       const { before, within } = position;
-      const sameWindow = historyScale?.before === before && historyScale.within === within;
+      const sameWindow =
+        historyScale !== undefined &&
+        historyScale.before === before &&
+        historyScale.within === within;
       const rows = spans.length;
       if (next && within > 0 && (!sameWindow || rows !== historyScale?.rows)) {
         // A row-count change at unchanged ranks is a new display layout (e.g. group disclosure).
