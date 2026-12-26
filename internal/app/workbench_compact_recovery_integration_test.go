@@ -17,6 +17,62 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// compactTurnRecoverRemoved identifies the crash scenario with a missing checkout and an acknowledged reply.
+const compactTurnRecoverRemoved = "compact-turn-recover-removed"
+
+// checkCompactionTurnRecovery verifies both admitted receipts settle and no native work is replayed.
+func checkCompactionTurnRecovery(
+	t *testing.T, ctx context.Context, client *operator.ClientWithResponses, dir string,
+	queue []operator.WebPendingMessage, snapshot func() *operator.WebTaskResponse,
+	restart func() *operator.ClientWithResponses,
+) {
+	t.Helper()
+	readReceipt := func(c *operator.ClientWithResponses, id string) *operator.WebReceipt {
+		t.Helper()
+		reply, err := c.GetOperationWithResponse(ctx, id)
+		require.NoError(t, err)
+		require.NotNil(t, reply.JSON200)
+		return reply.JSON200
+	}
+
+	// Arrange an acknowledged Send with compaction still waiting behind its reply.
+	before := readReceipt(client, "prose")
+	require.Equal(t, new(string(execution.Acknowledged)), before.Delivery)
+	require.Equal(t, chat.Admitted, before.Disposition)
+	require.Equal(t, chat.Admitted, readReceipt(client, "compaction").Disposition)
+	parked := dir + ".parked"
+	require.NoError(t, os.Rename(dir, parked))
+	restored := false
+	t.Cleanup(func() {
+		if !restored {
+			require.NoError(t, os.Rename(parked, dir))
+		}
+	})
+
+	assertSettled := func(c *operator.ClientWithResponses) {
+		t.Helper()
+		// Assert recovery preserves delivery evidence and settles both receipts without dispatching the held queue.
+		send := readReceipt(c, "prose")
+		require.Equal(t, chat.Failed, send.Disposition)
+		require.Equal(t, before.AttemptId, send.AttemptId)
+		require.Equal(t, before.Delivery, send.Delivery)
+		require.Equal(t, chat.Failed, readReceipt(c, "compaction").Disposition)
+		view := snapshot()
+		require.Equal(t, chat.Failed, view.Chat.Status)
+		require.Equal(t, before.Epoch, view.Chat.Epoch)
+		require.True(t, view.Chat.Controls.Paused)
+		require.Equal(t, queue, view.Chat.Controls.Queue)
+	}
+
+	// Act by recovering with the checkout missing. The driver mock permits only the initial open.
+	assertSettled(restart())
+
+	// Act by restoring the checkout and recovering again; neither operation may revive.
+	require.NoError(t, os.Rename(parked, dir))
+	restored = true
+	assertSettled(restart())
+}
+
 // checkWorkbenchCompactionReopen covers a TTL-released conversation, fresh capability validation, and cold recovery.
 func checkWorkbenchCompactionReopen(
 	t *testing.T, ctx context.Context, daemon *Service, id, dir, scenario string, open fixtureOpen,

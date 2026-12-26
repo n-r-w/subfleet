@@ -49,7 +49,7 @@ func checkWorkbenchCompaction(
 	dispatchQueue := scenario == "compact-busy" || scenario == "compact-steer"
 	failedTurn := scenario == "compact-turn-failed"
 	lifecycle := scenario == "compact-archive" || scenario == "compact-delete"
-	busy := dispatchQueue || pendingStop || failedTurn
+	busy := dispatchQueue || pendingStop || failedTurn || scenario == compactTurnRecoverRemoved
 	acknowledge := func(attempt int64) {
 		t.Helper()
 		for _, kind := range []uc.DriverEventKind{uc.GuidedInputSent, uc.TurnAccepted} {
@@ -148,6 +148,12 @@ func checkWorkbenchCompaction(
 	require.NoError(t, err)
 	require.Equal(t, 409, conflict.StatusCode())
 
+	if scenario == compactTurnRecoverRemoved {
+		view := snapshot()
+		require.Len(t, view.Chat.Controls.Queue, 1)
+		checkCompactionTurnRecovery(t, ctx, client, *view.Task.PhysicalCwd, view.Chat.Controls.Queue, snapshot, restart)
+		return
+	}
 	if busy {
 		// Assert the pending compaction has not displaced the turn or consumed the queue.
 		view := snapshot()

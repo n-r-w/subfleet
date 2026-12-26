@@ -313,25 +313,7 @@ func (s *Service) restoreChats(ctx context.Context) error {
 			id,
 			mo.None[chat.Intent](),
 			func(r ManagedRecord) (ManagedChange, error) {
-				if removed {
-					if r.State.Compaction.IsSome() {
-						return releaseUnavailableChat(r)
-					}
-					return ManagedChange{}, nil
-				}
-				if r.State.Stopping && r.State.HasWork() {
-					return stopChat(r, nil, mo.None[string]()), nil
-				}
-				if r.canRecover() {
-					m.pending = append(m.pending, r.Generation())
-					return ManagedChange{}, nil
-				}
-				if r.State.InFlight() {
-					return failChat(r, errors.New(stdioLost)), nil
-				}
-				c := releaseChat(r)
-				abandonCompaction(&c, r.State, true)
-				return c, nil
+				return m.recoverChat(r, removed)
 			},
 		)
 		if err != nil {
@@ -339,6 +321,30 @@ func (s *Service) restoreChats(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// recoverChat reconciles interrupted work or schedules a safe reopen for the restored chat.
+func (m *managedRuntime) recoverChat(r ManagedRecord, removed bool) (ManagedChange, error) {
+	if removed && r.State.Compaction.IsNone() {
+		return ManagedChange{}, nil
+	}
+	if r.State.Stopping && r.State.HasWork() {
+		return stopChat(r, nil, mo.None[string]()), nil
+	}
+	if !removed && r.canRecover() {
+		m.pending = append(m.pending, r.Generation())
+		return ManagedChange{}, nil
+	}
+	// A missing checkout prevents reopening but does not undo earlier native delivery.
+	if r.State.InFlight() && (!removed || r.State.Delivery != execution.Preparing) {
+		return failChat(r, errors.New(stdioLost)), nil
+	}
+	if removed {
+		return releaseUnavailableChat(r)
+	}
+	c := releaseChat(r)
+	abandonCompaction(&c, r.State, true)
+	return c, nil
 }
 
 // removedDuringRecovery checks filesystem liveness outside the writer transaction.

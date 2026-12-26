@@ -151,7 +151,7 @@ func managedPeer(
 		}
 		switch scenario {
 		case "compact-pending-stop", "compact-pending-drain", "compact-reopen-lost", "compact-reopen-removed",
-			"compact-reopen-recover-removed", "compact-turn-failed":
+			"compact-reopen-recover-removed", "compact-turn-failed", compactTurnRecoverRemoved:
 			// These operations must never reach the native compactor.
 		default:
 			compactor.EXPECT().Compact(gomock.Any()).DoAndReturn(func(ctx context.Context) error {
@@ -218,7 +218,7 @@ func managedPeer(
 			Times(1)
 	}
 	peer.EXPECT().PrepareManaged(gomock.Any(), gomock.Any(), dir).Return(prepared, nil).Times(1)
-	peer.EXPECT().
+	openCall := peer.EXPECT().
 		OpenManaged(gomock.Any(), prepared, gomock.Any(), gomock.Any()).
 		DoAndReturn(func(ctx context.Context, _ uc.PreparedLaunch, r uc.ManagedOpen,
 			events chan<- uc.DriverEvent,
@@ -250,8 +250,12 @@ func managedPeer(
 				}
 			}
 			return live, nil
-		}).
-		AnyTimes()
+		})
+	if scenario == compactTurnRecoverRemoved {
+		openCall.Times(1)
+	} else {
+		openCall.AnyTimes()
+	}
 	switch {
 	case scenario == "archive-idle-close-error":
 		handle.EXPECT().Close().Return(errors.New("managed close failed")).Times(1)

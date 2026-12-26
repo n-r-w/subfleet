@@ -201,7 +201,7 @@ func TestManagedFirstTurn(t *testing.T) {
 		"compact-pending-stop", "compact-pending-drain", "compact-reopen-success", "compact-reopen-lost",
 		"compact-reopen-removed", "compact-reopen-recover", "compact-reopen-recover-removed", "compact-recover-ready",
 		"compact-steer", "compact-stop-natural", "compact-stop-refused", "compact-turn-failed",
-		"compact-archive", "compact-delete",
+		"compact-archive", "compact-delete", compactTurnRecoverRemoved,
 		"stop-followup", "stop-fault", "stop-retained", "stop-tool", "stop-tool-observed",
 		"stop-unproven", "provisional-ok", "non-resumable",
 		"archive-stopped", "archive-drain", "archive-idle", "archive-idle-close-error", "archive-interrupt-error",
@@ -222,7 +222,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 	load := func() (cfg config.Config, err error) { return LoadConfig(cfgPath) }
 	cfg, err := load()
 	require.NoError(t, err)
-	if scenario == "compact-reopen-recover-removed" {
+	if scenario == "compact-reopen-recover-removed" || scenario == compactTurnRecoverRemoved {
 		dir = t.TempDir()
 	}
 	stateSeed.Copy(t, cfg.StateDir)
