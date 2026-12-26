@@ -279,9 +279,9 @@ describe('Workspace board', () => {
       return Response.json({ ...page, outcomes: [] });
     });
 
-    // Act and assert: the quiet edit trigger is always present, and reveal Unstaged even at zero.
+    // Act and assert: the clickable stage chip is always visible, and reveal Unstaged even at zero.
     const scope = await openBoard();
-    const change = await scope.findByRole('button', { name: 'Change stage' });
+    const change = await scope.findByRole('button', { name: research.name });
     fireEvent.click(change);
     const assignmentPicker = await screen.findByRole('dialog', { name: 'Set stage' });
     const assignmentOptions = within(assignmentPicker);
@@ -352,8 +352,7 @@ describe('Workspace board', () => {
 
     // Act and assert: a one-click card stage edit removes the old trigger and hands focus to the frame.
     const researchCell = within(first.getByRole('region', { name: 'Research' }));
-    const edit = await researchCell.findByRole('button', { name: 'Change stage' });
-    expect(researchCell.queryByText('Research')).toBeNull();
+    const edit = await researchCell.findByRole('button', { name: research.name });
     fireEvent.click(edit);
     fireEvent.click(await screen.findByRole('option', { name: waiting.name }));
     await within(waitingCell).findByRole('link', { name: task.title });

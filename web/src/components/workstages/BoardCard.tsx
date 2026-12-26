@@ -1,4 +1,3 @@
-import { EditOutlined } from '@ant-design/icons';
 import { type DragEventHandler, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { TaskCard } from '../../api/types';
@@ -6,14 +5,10 @@ import { taskPath } from '../../state/useReview';
 import { taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
-import { IconButton } from '../ui/ViewHeader';
 import { WorkflowBadge } from '../ui/WorkflowBadge';
 import { StagePickerPopover } from './StagePickerPopover';
 import { WorkStageIcon } from './WorkStageIcon';
 import { SET_STAGE_LABEL } from './workStageMeta';
-
-/** Card labels shared across visual variants of its stage action. */
-const CHANGE_STAGE = 'Change stage';
 
 /** Stage edits and task navigation are independent actions within a draggable card. */
 interface BoardCardProps {
@@ -21,8 +16,6 @@ interface BoardCardProps {
   task: TaskCard;
   /** Status from the workspace's unread markers. */
   outcome?: string;
-  /** Whether the stage name is already expressed by the column header. */
-  redundantStage: boolean;
   /** Dims the source without changing the card layout. */
   dragging: boolean;
   /** Starts a drag in the surrounding project. */
@@ -37,7 +30,6 @@ interface BoardCardProps {
 export function BoardCard({
   task,
   outcome,
-  redundantStage,
   dragging,
   onDragStart,
   onDragEnd,
@@ -124,27 +116,16 @@ export function BoardCard({
           open={pickerOpen}
           onDismiss={() => setPickerOpen(false)}
         >
-          {redundantStage ? (
-            <IconButton
-              className="sf-board-quiet-stage"
-              data-open={pickerOpen || undefined}
-              aria-expanded={pickerOpen}
-              icon={<EditOutlined />}
-              label={CHANGE_STAGE}
-              onClick={() => setPickerOpen(!pickerOpen)}
-            />
-          ) : (
-            <button
-              type="button"
-              className="sf-board-card-stage"
-              aria-expanded={pickerOpen}
-              title={stage?.name ?? SET_STAGE_LABEL}
-              onClick={() => setPickerOpen(!pickerOpen)}
-            >
-              <WorkStageIcon category={stage?.category} size={12} />
-              <span>{stage?.name ?? SET_STAGE_LABEL}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className="sf-board-card-stage"
+            aria-expanded={pickerOpen}
+            title={stage?.name ?? SET_STAGE_LABEL}
+            onClick={() => setPickerOpen(!pickerOpen)}
+          >
+            <WorkStageIcon category={stage?.category} size={12} />
+            <span>{stage?.name ?? SET_STAGE_LABEL}</span>
+          </button>
         </StagePickerPopover>
       </div>
     </article>

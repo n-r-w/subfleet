@@ -90,6 +90,11 @@
   margin: 0;
   min-inline-size: 0;
 }
+.sf-stage-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--sf-border);
+}
 .sf-stage-group-title {
   display: flex;
   justify-content: space-between;

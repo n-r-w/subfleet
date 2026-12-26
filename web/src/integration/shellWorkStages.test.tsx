@@ -389,4 +389,80 @@ describe('Workbench stages', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear stages' }));
     expect(screen.getByRole('button', { name: 'Filters' })).toBeVisible();
   });
+
+  // Work-stage badges share the timing row so active workflows keep the full metadata line.
+  it('places the work-stage badge on the timing row alongside active count and leaves metadata for workflows', async () => {
+    // Arrange two staged active cards: one without an active workflow and one with both workflow and active subagents.
+    const activeStage = {
+      ...stage,
+      id: 'opaque-progress',
+      name: 'In progress',
+      category: 'active' as const,
+    };
+    const stagedOnly = {
+      ...task,
+      id: 'staged-only',
+      title: 'Staged without workflow',
+      work_stage: activeStage,
+      workflow: undefined,
+      active_count: 0,
+    };
+    const stagedWithWorkflow = {
+      ...task,
+      id: 'staged-with-workflow',
+      title: 'Staged with workflow',
+      work_stage: activeStage,
+      active_count: 2,
+      workflow: {
+        run_id: 'run-1',
+        workflow_id: 'subagent-coding',
+        stage_id: 'verify',
+        stage_summary: 'Verify changes',
+        description: 'Verify',
+        cwd: task.project.path,
+        status: 'active' as const,
+        revision: 1,
+      },
+    };
+    globalThis.fetch = vi.fn(async (input) => {
+      const path = new URL(String(input), location.origin).pathname;
+      if (path.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (path.endsWith(stagedOnly.id)) return Response.json({ ...detail, task: stagedOnly });
+      return Response.json({
+        ...page,
+        tasks: [stagedOnly, stagedWithWorkflow].map((item) => ({
+          group_key: item.project.key,
+          task: item,
+        })),
+        groups: [{ ...page.groups[0], count: 2 }],
+        matching: 2,
+        total: 2,
+      });
+    });
+
+    // Act by opening the sidebar with both cards visible.
+    browse(`/tasks/${stagedOnly.id}`);
+    const plainCard = await screen.findByRole('button', {
+      name: /^(?!Actions for).*Staged without workflow/,
+    });
+    const workflowCard = await screen.findByRole('button', {
+      name: /^(?!Actions for).*Staged with workflow/,
+    });
+
+    // Assert the card without a workflow omits .sf-card-meta and keeps the stage badge on .sf-card-time.
+    expect(plainCard.querySelector('.sf-card-meta')).toBeNull();
+    const plainTime = plainCard.querySelector('.sf-card-time') as HTMLElement;
+    expect(plainTime).not.toBeNull();
+    expect(within(plainTime).getByTitle(activeStage.name)).toBeVisible();
+
+    // Assert the card with a workflow keeps only the workflow in .sf-card-meta and puts stage plus active count in .sf-card-time.
+    const workflowMeta = workflowCard.querySelector('.sf-card-meta') as HTMLElement;
+    expect(workflowMeta).not.toBeNull();
+    expect(workflowMeta).toHaveTextContent('subagent-coding');
+    expect(within(workflowMeta).queryByTitle(activeStage.name)).toBeNull();
+    const workflowTime = workflowCard.querySelector('.sf-card-time') as HTMLElement;
+    expect(workflowTime).not.toBeNull();
+    expect(within(workflowTime).getByTitle(activeStage.name)).toBeVisible();
+    expect(within(workflowTime).getByRole('img', { name: '2 active' })).toHaveTextContent(/^2$/);
+  });
 });

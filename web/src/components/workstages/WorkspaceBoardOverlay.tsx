@@ -202,15 +202,11 @@ export default function WorkspaceBoardOverlay({
   }
 
   function renderCard(task: TaskCard, column: Column, projectKey: string) {
-    const stages = stagesFor(column);
     return (
       <BoardCard
         key={task.id}
         task={task}
         outcome={unseen.get(task.id)}
-        redundantStage={
-          stages.length === 1 && task.work_stage?.name.toLowerCase() === column.label.toLowerCase()
-        }
         dragging={dragged?.taskId === task.id}
         onSelect={onSelect}
         onDragStart={(event) => {

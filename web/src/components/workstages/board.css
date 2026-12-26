@@ -332,12 +332,9 @@
   white-space: nowrap;
 }
 
-.sf-board-card :is(.sf-board-card-stage, .sf-board-quiet-stage) {
+.sf-board-card-stage {
   position: relative;
   z-index: 2;
-}
-
-.sf-board-card-stage {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -357,17 +354,6 @@
 .sf-board :is(.sf-board-card-stage, .sf-board-lane-toggle):focus-visible {
   outline: 1px solid var(--sf-hl-value);
   outline-offset: 1px;
-}
-
-@media (hover: hover) {
-  .sf-board-quiet-stage:not([data-open]) {
-    opacity: 0;
-    pointer-events: none;
-  }
-  .sf-board-card:is(:hover, :focus-within) .sf-board-quiet-stage {
-    opacity: 1;
-    pointer-events: auto;
-  }
 }
 
 /* This picker floats above the board rather than participating in its grid. */

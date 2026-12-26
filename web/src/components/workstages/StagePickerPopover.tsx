@@ -63,6 +63,7 @@ export function StagePickerList({
   const listId = useId();
   const term = query.trim().toLowerCase();
   const groups = matchingStageGroups(stages, term);
+  const hasStages = groups.some((group) => group.stages.length > 0);
   const grouped =
     groupByCategory && matchingStageGroups(stages, '').some((group) => group.stages.length > 1);
   const noStage = includeUnstaged && matchesNoStage(term);
@@ -168,6 +169,7 @@ export function StagePickerList({
             options
           );
         })}
+        {noStage && hasStages && <div className="sf-stage-divider" aria-hidden="true" />}
         {noStage && option(UNSTAGED_STAGE_TOKEN, NO_STAGE_LABEL)}
       </div>
       {!active && (

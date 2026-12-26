@@ -127,6 +127,9 @@ export function StageFilterControl({ catalog, selected, onChange }: StageFilterP
                     </fieldset>
                   );
                 })}
+                {noStage && groups.some((group) => group.stages.length > 0) && (
+                  <div className="sf-stage-divider" aria-hidden="true" />
+                )}
                 {noStage && option(UNSTAGED_STAGE_TOKEN, NO_STAGE_LABEL)}
                 {catalog.isPending && !catalog.error && (
                   <div className="sf-stage-feedback" role="status">

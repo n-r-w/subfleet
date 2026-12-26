@@ -1656,7 +1656,7 @@ details[open] > summary > .sf-chevron,
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Keep active subagent count pinned right on chat cards while reserving its pill height. */
+/* Keep trailing work-stage and active-subagent signals right-aligned on chat cards while reserving pill height. */
 .sf-card > .sf-card-time {
   display: flex;
   align-items: center;
@@ -1665,9 +1665,21 @@ details[open] > summary > .sf-chevron,
   min-height: 19px;
 }
 .sf-card-time-text {
+  flex: none;
+  white-space: nowrap;
+}
+.sf-card-time-signals {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: 0 1 auto;
+}
+.sf-card-time-signals > .sf-stage-badge {
+  font-family: var(--sf-font-sans);
+  font-size: 11px;
+  line-height: 17px;
 }
 .sf-card > .sf-card-time .sf-pill {
   flex: none;

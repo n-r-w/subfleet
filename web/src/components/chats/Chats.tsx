@@ -73,16 +73,13 @@ function Card({
           {checkout.removed ? <del>{checkoutLabel}</del> : checkoutLabel}
         </div>
       )}
-      {(task.work_stage || workflow) && (
+      {workflow && (
         <div className="sf-card-meta">
-          {task.work_stage && <WorkStageBadge stage={task.work_stage} />}
-          {workflow && (
-            <WorkflowBadge
-              workflow={workflow.workflow_id}
-              stage={workflow.stage_id}
-              title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
-            />
-          )}
+          <WorkflowBadge
+            workflow={workflow.workflow_id}
+            stage={workflow.stage_id}
+            title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
+          />
         </div>
       )}
       <div className="sf-card-time">
@@ -91,7 +88,12 @@ function Card({
             {formatDateTime(task.created_at)}
           </time>
         </span>
-        {task.active_count > 0 && <ActiveSubagentCount count={task.active_count} />}
+        {(task.work_stage || task.active_count > 0) && (
+          <span className="sf-card-time-signals">
+            {task.work_stage && <WorkStageBadge stage={task.work_stage} />}
+            {task.active_count > 0 && <ActiveSubagentCount count={task.active_count} />}
+          </span>
+        )}
       </div>
     </>
   );
