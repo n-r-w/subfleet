@@ -350,8 +350,9 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 				queries[param.Name] = param.Schema
 			}
 		}
-		require.Len(t, queries, 3)
-		for name, minValue := range map[string]int{"after": 0, "before": 1, "limit": 1} {
+		require.Len(t, queries, 4)
+		require.Equal(t, "int64", queries["seek"].Format)
+		for name, minValue := range map[string]int{"after": 0, "before": 1, "limit": 1, "seek": 0} {
 			require.NotNil(t, queries[name].Minimum, name)
 			require.Equal(t, minValue, *queries[name].Minimum, name)
 		}
@@ -432,7 +433,9 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.Contains(t, schemas[name].Required, "waiting")
 	}
 	for _, name := range []string{"SessionDetailResponse", "WebTaskResponse"} {
-		require.Subset(t, schemas[name].Required, []string{"cursor", "has_before", "has_after"})
+		require.Subset(t, schemas[name].Required, []string{
+			"cursor", "has_before", "has_after", "count_before", "count_within", "count_after", "history_indices",
+		})
 		require.NotContains(t, schemas[name].Properties, "has_more")
 	}
 	require.Contains(t, schemas["WebTasksResponse"].Required, "has_more")
