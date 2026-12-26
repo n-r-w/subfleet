@@ -157,10 +157,15 @@ func (s *State) runNativePrompt(
 		return true, outcome.Failure
 	}
 	if err != nil {
-		if refused("", err) {
-			return false, executionuc.RefusalError{Cause: err}
+		// Use the original RPC code for disposition, but preserve the profile's diagnostic.
+		cause := err
+		if outcome.Failure != nil {
+			cause = outcome.Failure
 		}
-		return false, err
+		if refused("", err) {
+			return false, executionuc.RefusalError{Cause: cause}
+		}
+		return false, cause
 	}
 	if outcome.Failure != nil {
 		return false, executionuc.RefusalError{Cause: outcome.Failure}

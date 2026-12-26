@@ -39,6 +39,8 @@ func TestCompactPrompt(t *testing.T) {
 		Message: "test internal error",
 		Data:    nil,
 	}
+	// Keep the classified diagnostic independent of the wire error's refusal code.
+	enriched := errors.New("test enriched compaction diagnostic")
 	for _, tc := range []struct {
 		name, stop        string
 		rpcError, failure error
@@ -59,6 +61,14 @@ func TestCompactPrompt(t *testing.T) {
 		},
 		{name: "RPC refusal", stop: "", rpcError: rpcRefusal, failure: nil, poisoned: false, refusal: true},
 		{name: "invalid params refusal", stop: "", rpcError: invalidParamsRPC, failure: nil, poisoned: false, refusal: true},
+		{
+			name: "enriched invalid params refusal", stop: "", rpcError: invalidParamsRPC,
+			failure: enriched, poisoned: false, refusal: true,
+		},
+		{
+			name: "enriched internal error", stop: "", rpcError: internalRPC,
+			failure: enriched, poisoned: false, refusal: false,
+		},
 		{
 			name: "poisoned invalid params", stop: "", rpcError: invalidParamsRPC,
 			failure: failure, poisoned: true, refusal: false,
@@ -126,7 +136,7 @@ func TestCompactPrompt(t *testing.T) {
 			require.Equal(t, tc.refusal, refusal)
 			if tc.failure != nil {
 				require.ErrorIs(t, err, tc.failure)
-				if tc.poisoned {
+				if !tc.refusal {
 					require.Equal(t, tc.failure, err)
 				}
 			} else if tc.rpcError != nil {

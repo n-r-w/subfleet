@@ -37,21 +37,38 @@ func TestManagedCompactionLifecycle(t *testing.T) {
 // assertPoisonedCompaction exercises the same lifecycle for each terminal poison signal.
 func assertPoisonedCompaction(t *testing.T, poisonReply, cause string) {
 	t.Helper()
-	// Arrange a native peer that reports the old footprint, then succeeds, refuses, and finally loses continuity.
+	// Arrange a peer that reports the old footprint, rejects compaction, then succeeds before losing continuity.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	compactor, observed := openCompactionPeer(t, ctx, driver.Antigravity, poisonReply)
 
-	// Act and assert: empty end_turn succeeds, a filtered warning refuses without retiring, and poison retires.
-	require.NoError(t, compactor.Compact(ctx))
+	// Act by compacting when the peer sends a quota warning and ends the turn.
 	err := compactor.Compact(ctx)
+
+	// Assert the filtered warning is a refusal.
 	_, refused := errors.AsType[executionuc.RefusalError](err)
 	require.True(t, refused, "%v", err)
 	require.ErrorContains(t, err, "⚠ Individual quota reached.")
-	err = compactor.Compact(ctx)
-	_, refused = errors.AsType[executionuc.RefusalError](err)
-	require.True(t, refused, "%v", err)
-	require.ErrorContains(t, err, "test invalid params")
+
+	for _, tc := range []struct {
+		diagnostic string
+		refusal    bool
+	}{
+		{diagnostic: "JSON-RPC error -32602: test invalid params", refusal: true},
+		{diagnostic: "JSON-RPC error -32603: test internal error", refusal: false},
+	} {
+		// Act by compacting when a verification notice precedes the correlated RPC error.
+		err = compactor.Compact(ctx)
+
+		// Assert the RPC disposition and both parts of the diagnostic survive.
+		_, refused = errors.AsType[executionuc.RefusalError](err)
+		require.Equal(t, tc.refusal, refused, "%v", err)
+		require.ErrorContains(t, err, tc.diagnostic)
+		require.ErrorContains(t, err, "Verification URL: https://example.invalid/verify")
+	}
+
+	// Act and assert: the same handle can still compact when the peer returns an empty end_turn.
+	require.NoError(t, compactor.Compact(ctx))
 
 	// Act by requesting compaction when the peer can no longer rebuild the session.
 	err = compactor.Compact(ctx)
@@ -134,9 +151,16 @@ while IFS= read -r line; do
       round=$((round + 1))
       update '{"sessionUpdate":"usage_update","size":1000,"used":850}'
       case "$round" in
-        2) notice '⚠ Individual quota reached.' ;;
-        3) rpc_error -32602 'test invalid params'; continue ;;
-        4) ` + poisonReply + ` ;;
+        1) notice '⚠ Individual quota reached.' ;;
+        2|3)
+          notice '⚠ Verification Required: VALIDATION_REQUIRED please open https://example.invalid/verify'
+          if [ "$round" -eq 2 ]; then
+            rpc_error -32602 'test invalid params'
+          else
+            rpc_error -32603 'test internal error'
+          fi
+          continue ;;
+        5) ` + poisonReply + ` ;;
       esac
       reply '{"stopReason":"end_turn"}' ;;
   esac
