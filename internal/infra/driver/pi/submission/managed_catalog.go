@@ -47,7 +47,7 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Cap
 	const reservedBytes = 2 << 20
 	const maxImageBytes = (framing.MaxFrameBytes - reservedBytes) / 4 * 3
 	caps := chat.Capabilities{
-		Compact:     false,
+		Compact:     true,
 		ImageCounts: map[string]int{state.Model.name(): state.Model.imageCount()},
 		ImageBytes:  maxImageBytes,
 		Revision:    revision,

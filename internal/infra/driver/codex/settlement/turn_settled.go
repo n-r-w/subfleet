@@ -20,15 +20,15 @@ import (
 )
 
 const (
-	completed        = "completed"    // completed identifies native completion.
-	interrupted      = "interrupted"  // interrupted identifies native cancellation.
-	failed           = "failed"       // failed identifies native failure.
-	declined         = "declined"     // declined identifies a rejected tool operation.
-	agentMessage     = "agentMessage" // agentMessage identifies assistant text items.
-	finalAnswer      = "final_answer" // finalAnswer identifies the explicit terminal assistant answer.
-	asyncDelivery    = "async"        // asyncDelivery identifies async user-messaging assistant items.
-	answerPartJoiner = "\n\n"         // answerPartJoiner separates preserved async items and regular answer text.
-	itemsUnloaded    = "notLoaded"    // itemsUnloaded identifies a terminal without loaded items.
+	completed        = framing.TurnStatusCompleted   // completed identifies native completion.
+	interrupted      = framing.TurnStatusInterrupted // interrupted identifies native cancellation.
+	failed           = framing.TurnStatusFailed      // failed identifies native failure.
+	declined         = "declined"                    // declined identifies a rejected tool operation.
+	agentMessage     = "agentMessage"                // agentMessage identifies assistant text items.
+	finalAnswer      = "final_answer"                // finalAnswer identifies the explicit terminal assistant answer.
+	asyncDelivery    = "async"                       // asyncDelivery identifies async user-messaging assistant items.
+	answerPartJoiner = "\n\n"                        // answerPartJoiner separates preserved async items from the answer.
+	itemsUnloaded    = "notLoaded"                   // itemsUnloaded identifies a terminal without loaded items.
 )
 
 // ObservedTurn tracks observations across local prompts that share one native turn.

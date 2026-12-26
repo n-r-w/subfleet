@@ -31,8 +31,9 @@ func (p *protocol) capabilities() chat.Capabilities {
 		Thinking: thinking.CurrentValue,
 	}
 	steer := p.profile.SupportsSteering(p.caps)
+	_, compact := p.compactionCommand()
 	caps := chat.Capabilities{
-		Compact:     false,
+		Compact:     compact != "",
 		Revision:    p.revision,
 		Effective:   mo.TupleToOption(actual, model.CurrentValue != ""),
 		Models:      nil,
@@ -131,7 +132,9 @@ func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
 	switch params.Update.Kind {
 	case updates.KindUsageUpdate:
 		// Even malformed usage must reach the coalescer as a step boundary.
-		p.observeUsage(ctx, params.Session, raw)
+		if !p.suppressUsage {
+			p.observeUsage(ctx, params.Session, raw)
+		}
 		return false
 	case updates.KindCommands:
 		p.coalescer.Handle(raw, false)

@@ -40,6 +40,8 @@ type protocol struct {
 	pendingUsage map[string]chat.ContextUsage // Latest report per candidate before session binding.
 	// commandActive suppresses ordinary event emission while a native slash command runs.
 	commandActive bool
+	// suppressUsage drops known-stale usage snapshots during compaction.
+	suppressUsage bool
 	// items tracks contiguous output block IDs for managed sessions.
 	items managedItems
 	// options stores the latest advertised ACP session configOptions.
@@ -94,24 +96,7 @@ func (h *handle) run(
 			}
 			p.reportLoss(ctx)
 		case cmd := <-h.commands:
-			var err error
-			switch cmd.kind {
-			case openCommand:
-				err = p.openManaged(cmd.ctx, cmd.open)
-			case nativeCommand:
-				err = p.command(cmd.ctx, cmd.action)
-			case selectCommand:
-				err = p.selectSettings(cmd.ctx, cmd.choice)
-			case steerCommand:
-				err = p.steer(cmd.ctx, cmd.action, cmd.input.Images)
-			case resumeCommand:
-				err = p.confirmResume(cmd.ctx, cmd.backendID)
-			case submitCommand:
-				err = p.submit(ctx, cmd.ctx, cmd.input)
-			case interruptCommand:
-				p.draining = true
-				err = p.interrupt(cmd.ctx)
-			}
+			err := p.runCommand(ctx, cmd)
 			p.reportLoss(ctx)
 			cmd.result <- commandResult{
 				drained: p.drained,
@@ -121,6 +106,36 @@ func (h *handle) run(
 		}
 	}
 	h.endErr = h.safeError(errors.Join(p.loss, ctx.Err()))
+}
+
+// runCommand dispatches a caller operation on the sole protocol owner.
+func (p *protocol) runCommand(ctx context.Context, cmd command) error {
+	switch cmd.kind {
+	case openCommand:
+		return p.openManaged(cmd.ctx, cmd.open)
+	case nativeCommand:
+		return p.command(cmd.ctx, cmd.action)
+	case compactCommand:
+		// Stop cancels the caller; Close also unblocks compaction while the handle is retiring.
+		compactCtx, cancel := context.WithCancel(cmd.ctx)
+		defer cancel()
+		stop := context.AfterFunc(ctx, cancel)
+		defer stop()
+		return p.compact(compactCtx)
+	case selectCommand:
+		return p.selectSettings(cmd.ctx, cmd.choice)
+	case steerCommand:
+		return p.steer(cmd.ctx, cmd.action, cmd.input.Images)
+	case resumeCommand:
+		return p.confirmResume(cmd.ctx, cmd.backendID)
+	case submitCommand:
+		return p.submit(ctx, cmd.ctx, cmd.input)
+	case interruptCommand:
+		p.draining = true
+		return p.interrupt(cmd.ctx)
+	default:
+		return nil
+	}
 }
 
 // newProtocol initializes protocol state and binds coalescer and submission callbacks.
@@ -154,6 +169,7 @@ func newProtocol(
 		modelThinking:  nil,
 		revision:       0,
 		commandActive:  false,
+		suppressUsage:  false,
 		items:          managedItems{},
 		suppressReplay: false,
 		coalescer:      coalescer,

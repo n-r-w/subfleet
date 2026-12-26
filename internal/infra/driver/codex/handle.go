@@ -39,9 +39,10 @@ type handle struct {
 }
 
 var (
-	_ executionuc.AgentHandle     = (*handle)(nil)
-	_ executionuc.ManagedSteerer  = (*handle)(nil)
-	_ executionuc.ManagedSelector = (*handle)(nil)
+	_ executionuc.AgentHandle      = (*handle)(nil)
+	_ executionuc.ManagedSteerer   = (*handle)(nil)
+	_ executionuc.ManagedSelector  = (*handle)(nil)
+	_ executionuc.ManagedCompactor = (*handle)(nil)
 )
 
 // command holds one worker operation and an ordered reply after its observations.
@@ -71,6 +72,7 @@ const (
 	steerCommand                        // steerCommand submits guidance into the active turn.
 	settingsCommand                     // settingsCommand updates model and thinking on an idle thread.
 	interruptCommand                    // interruptCommand drains an identified active turn.
+	compactCommand                      // compactCommand rewrites context without a user turn.
 )
 
 // commandResult carries the final drain and original cause back to the worker.
@@ -170,6 +172,11 @@ func (h *handle) SelectSettings(ctx context.Context, choice chat.Selection) erro
 	}).err
 }
 
+// Compact serializes a native context rewrite on the acquired thread.
+func (h *handle) Compact(ctx context.Context) error {
+	return h.execute(ctx, compactCommand, "", executionuc.Input{}).err
+}
+
 // Interrupt drains final observations separately from its control acknowledgment.
 func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, error) {
 	result := h.execute(ctx, interruptCommand, "", executionuc.Input{})
@@ -203,10 +210,13 @@ func (h *handle) execute(
 	})
 }
 
-// runCommand dispatches cmd to the protocol loop with an RPC timeout and returns its result.
+// runCommand dispatches a command and waits for ordered observations before returning.
 func (h *handle) runCommand(ctx context.Context, cmd command) commandResult {
-	ctx, cancel := context.WithTimeout(ctx, framing.RPCTimeout)
-	defer cancel()
+	if cmd.kind != compactCommand {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, framing.RPCTimeout)
+		defer cancel()
+	}
 	cmd.ctx = ctx
 	cmd.result = make(chan commandResult, 1)
 	select {
@@ -310,25 +320,7 @@ func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 			}
 			s.reportLoss(ctx)
 		case cmd := <-h.commands:
-			var err error
-			switch cmd.kind {
-			case resumeCommand:
-				if s.thread == "" {
-					err = s.ops.acquire(&s, cmd.ctx, cmd.backendID)
-					s.plan.Proof = "" // Discovery no longer needs to redact the launch proof.
-				} else if s.thread != cmd.backendID {
-					err = errors.New("managed Codex resume does not match the acquired thread")
-				}
-			case submitCommand:
-				err = s.ops.submit(&s, ctx, cmd.ctx, cmd.input)
-			case steerCommand:
-				err = s.submission.Steer(ctx, cmd.ctx, cmd.action, cmd.input.Images, s.active.Attempt())
-			case settingsCommand:
-				err = s.selectSettings(cmd.ctx, cmd.selection)
-			case interruptCommand:
-				s.draining = true
-				err = s.ops.interrupt(&s, cmd.ctx)
-			}
+			err := s.execute(ctx, cmd)
 			s.reportLoss(ctx)
 			cmd.result <- commandResult{
 				drained: s.drained,
@@ -338,6 +330,33 @@ func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 		}
 	}
 	h.endErr = errors.Join(s.loss, ctx.Err())
+}
+
+// execute runs one command on the sole owner of the app-server connection.
+func (s *protocol) execute(handleCtx context.Context, cmd command) error {
+	switch cmd.kind {
+	case resumeCommand:
+		if s.thread == "" {
+			err := s.ops.acquire(s, cmd.ctx, cmd.backendID)
+			s.plan.Proof = "" // Discovery no longer needs to redact the launch proof.
+			return err
+		}
+		if s.thread != cmd.backendID {
+			return errors.New("managed Codex resume does not match the acquired thread")
+		}
+	case submitCommand:
+		return s.ops.submit(s, handleCtx, cmd.ctx, cmd.input)
+	case steerCommand:
+		return s.submission.Steer(handleCtx, cmd.ctx, cmd.action, cmd.input.Images, s.active.Attempt())
+	case settingsCommand:
+		return s.selectSettings(cmd.ctx, cmd.selection)
+	case interruptCommand:
+		s.draining = true
+		return s.ops.interrupt(s, cmd.ctx)
+	case compactCommand:
+		return s.submission.Compact(handleCtx, cmd.ctx)
+	}
+	return nil
 }
 
 // selectSettings applies a model and effort change only while no native turn is active.
@@ -362,7 +381,7 @@ func (s *protocol) dispatchIdle(ctx context.Context, frame framing.Envelope) {
 
 // reportLoss publishes a stream fault after the command has processed its earlier frames.
 func (s *protocol) reportLoss(ctx context.Context) {
-	if s.loss == nil {
+	if s.loss == nil || ctx.Err() != nil {
 		return
 	}
 	event := executionuc.NewObservationLostEvent(s.handle.request.Epoch, s.loss)

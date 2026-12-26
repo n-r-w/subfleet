@@ -1,0 +1,26 @@
+{
+  "name": "pi manual compact refusal retains usage and holds queue",
+  "steps": [
+    // Arrange an opted-in peer that refuses native compaction and a managed chat.
+    {"id":"peer","kind":"prepare","handler":"PrepareQueuePeer","request":{}},
+    {"id":"enable","kind":"prepare","handler":"WriteReloadFile","request":{"path":"manual-compact","content":""}},
+    {"id":"refusal","kind":"prepare","handler":"WriteReloadFile","request":{"path":"refuse-compact","content":""}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream"}}},
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},"expect_mode":"partial","expect":{"status":200}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":202}},
+    // Assert native compaction is exposed when the chat becomes ready.
+    {"id":"ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","controls":{"compact":true,"can_compact":true}}}},"timeout_ms":5000}},
+    // Act by holding a reply open, queuing a follow-up and scheduling compaction.
+    {"id":"hold","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"hold","text":"hold reply"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"working","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"working","attempt_id":1,"delivery":"acknowledged"}}},"timeout_ms":5000}},
+    {"id":"queued","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue","body":{"operation_id":"queued","text":"held by refusal"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"busy-compact","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/compact","path_params":{"task":"{{steps.create.response.body.task_id}}"},"body":{"operation_id":"busy-compact","epoch":"{{steps.working.response.body.chat.epoch}}","capability_revision":"{{steps.working.response.body.chat.controls.capability_revision}}"},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":202,"body":{"kind":"compact","disposition":"admitted"}}},
+    {"id":"finish","kind":"publish","handler":"WriteReloadFile","request":{"path":"finish","content":"go"}},
+    // Assert the original native diagnostic, unchanged usage and healthy handle, and no queued dispatch.
+    {"id":"failed","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/operations/busy-compact"},"expect":{"status":200,"body":{"disposition":"failed","error":{"$contains":"Already compacted"}}},"timeout_ms":5000}},
+    {"id":"held","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","event":"fleet_changed","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect":{"status":200,"body":{"chat":{"status":"ready","epoch":"{{steps.ready.response.body.chat.epoch}}","attempt_id":1,"context_usage":{"used_tokens":456,"limit_tokens":32000},"controls":{"compact":true,"paused":true,"queue":[{"text":"held by refusal"}]}}}},"timeout_ms":5000}},
+    {"id":"native","kind":"verify","handler":"QueueWrites","request":{},"expect":[{"text":"hold reply","images":0,"workflow":false},{"command":"compact"}]},
+    {"id":"persisted","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT disposition FROM managed_operations WHERE kind='compact'","format":"column"},"expect":{"values":["failed"]}}
+  ]
+}

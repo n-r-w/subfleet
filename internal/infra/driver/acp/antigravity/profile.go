@@ -33,6 +33,8 @@ const (
 	fallbackThinkingID       = "thinking_level"
 	minimumCLIVersion        = "1.5.15"
 	verifiedCLIVersion       = "1.5.25"
+	// compactCommand is the exact native prompt recognized by Antigravity.
+	compactCommand = "/compact"
 )
 
 // compatibility returns the supported Antigravity CLI version-routing table for ACP mode.
@@ -80,7 +82,9 @@ type profile struct {
 	logsDir string
 }
 
+// Optional and required ACP profile contracts implemented by Antigravity.
 var (
+	_ acp.CompactionProfile          = (*profile)(nil)
 	_ acp.CommandProfile             = (*profile)(nil)
 	_ acp.Profile                    = (*profile)(nil)
 	_ acp.WaitLimitedProfile         = (*profile)(nil)
@@ -286,8 +290,17 @@ func hasSystemPromptAppend(raw jsontext.Value) bool {
 	return meta.Antigravity.SystemPrompt.Append
 }
 
+// CompactionCommand returns Antigravity's bare native compaction command.
+func (*profile) CompactionCommand() string {
+	return compactCommand
+}
+
+// SuppressCompactionUsage reports that usage during Antigravity compaction describes the old context.
+func (*profile) SuppressCompactionUsage() bool {
+	return true
+}
+
 // IsCommand preserves bare compaction even before the first command notification.
 func (*profile) IsCommand(text string) bool {
-	const compact = "/compact"
-	return strings.TrimSpace(text) == compact
+	return strings.TrimSpace(text) == compactCommand
 }

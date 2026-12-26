@@ -113,6 +113,55 @@ func TestClassifyUpstreamFailurePrefixes(t *testing.T) {
 	}
 }
 
+// TestClassifyCompaction checks that only compaction treats retained text on end_turn as a refusal.
+func TestClassifyCompaction(t *testing.T) {
+	t.Parallel()
+	const rejection = "Conversation is too short to compact."
+	const quota = "⚠ Individual quota reached for this model."
+	const poison = "⚠ agent executor error: INVALID_THINKING_SIGNATURE"
+	for _, tc := range []struct {
+		name, text, failure string
+		poisoned            bool
+	}{
+		{name: "empty success", text: "", failure: "", poisoned: false},
+		{name: "text refusal", text: "  " + rejection + "  ", failure: rejection, poisoned: false},
+		{name: "filtered quota", text: quota, failure: quota, poisoned: false},
+		{name: "poisoned session", text: poison, failure: poison, poisoned: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a completed exchange after applying the session's text filter.
+			session := &launchSession{}
+			kept, _ := session.NewBlockFilter()(execution.Text, tc.text)
+			in := submission.TurnInput{
+				StopReason:      submission.StopReasonEndTurn,
+				RPCError:        nil,
+				AccumulatedText: kept,
+			}
+
+			// Act through the compaction-specific classifier.
+			out := session.ClassifyCompaction(in)
+
+			// Assert resumability and diagnostics, including messages hidden from ordinary output.
+			if tc.failure == "" {
+				require.NoError(t, out.Failure)
+			} else {
+				require.ErrorContains(t, out.Failure, tc.failure)
+			}
+			require.Equal(t, tc.poisoned, out.NonResumable)
+			if tc.text == quota || tc.text == poison {
+				require.Empty(t, kept)
+			}
+			if tc.text != "" && tc.failure == rejection {
+				// Act and assert that the same retained text stays valid in an ordinary turn.
+				ordinary := session.ClassifyTurn(in)
+				require.NoError(t, ordinary.Failure)
+				require.Equal(t, kept, ordinary.Response)
+			}
+		})
+	}
+}
+
 // TestClassifyPoisonedSessions verifies every poisoned-session signature marks NonResumable true.
 func TestClassifyPoisonedSessions(t *testing.T) {
 	t.Parallel()

@@ -81,11 +81,15 @@ func RunAntigravityPeer(t *testing.T) {
 	placeholderPending := false
 	var bridge *mcp.ClientSession
 	workbench := agyWorkbench{
-		proof:    "",
-		model:    agyDefaultModel,
-		thinking: agyLowThinking,
-		active:   nil,
-		resumed:  false,
+		proof:       "",
+		compaction:  scenario == managedCompactionScenario,
+		bridge:      nil,
+		workflowRun: "",
+		compactions: 0,
+		model:       agyDefaultModel,
+		thinking:    agyLowThinking,
+		active:      nil,
+		resumed:     false,
 	}
 
 	scanner := bufio.NewScanner(os.Stdin)
@@ -108,7 +112,7 @@ func RunAntigravityPeer(t *testing.T) {
 		}
 		if env.Method == framing.MethodSessionCancel {
 			recordLine(requestsFile, framing.MethodSessionCancel)
-			if scenario == agyWorkbenchScenario {
+			if scenario == agyWorkbenchScenario || workbench.compaction {
 				workbench.cancel(send)
 				continue
 			}
@@ -132,7 +136,7 @@ func RunAntigravityPeer(t *testing.T) {
 			handleAgyInitialize(send, env.ID, env.Params, scenario)
 		case framing.MethodSessionNew:
 			openAttempts++
-			if scenario == agyWorkbenchScenario {
+			if scenario == agyWorkbenchScenario || workbench.compaction {
 				workbench.open(t, send, env, openAttempts == 1)
 				continue
 			}
@@ -157,7 +161,7 @@ func RunAntigravityPeer(t *testing.T) {
 				select {}
 			}
 			resumeAttempts++
-			if scenario == agyWorkbenchScenario {
+			if scenario == agyWorkbenchScenario || workbench.compaction {
 				workbench.open(t, send, env, resumeAttempts == 1)
 				continue
 			}
@@ -179,13 +183,13 @@ func RunAntigravityPeer(t *testing.T) {
 				bridge = connectAgyBridge(t, env.Params)
 			}
 		case framing.MethodSessionSetConfigOpt:
-			if scenario == agyWorkbenchScenario {
+			if scenario == agyWorkbenchScenario || workbench.compaction {
 				workbench.setting(t, send, env)
 				continue
 			}
 			handleSetConfigOpt(send, env.ID, env.Params)
 		case framing.MethodSessionPrompt:
-			if scenario == agyWorkbenchScenario {
+			if scenario == agyWorkbenchScenario || workbench.compaction {
 				workbench.prompt(t, send, env)
 				continue
 			}

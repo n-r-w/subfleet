@@ -23,6 +23,7 @@ var (
 	_ uc.ManagedSteerer   = (*managedHandle)(nil)
 	_ uc.ManagedSelector  = (*managedHandle)(nil)
 	_ uc.ManagedCommander = (*managedHandle)(nil)
+	_ uc.ManagedCompactor = (*managedHandle)(nil)
 )
 
 // OpenManaged waits for both the bound SDK inventory and the extension's active tools before Send.
@@ -94,6 +95,11 @@ func (h *managedHandle) SelectSettings(ctx context.Context, choice chat.Selectio
 // Command invokes a live advertised extension command through the transport.
 func (h *managedHandle) Command(ctx context.Context, action chat.Action) error {
 	return h.transport.Command(ctx, action)
+}
+
+// Compact invokes the native context rewrite on the managed conversation.
+func (h *managedHandle) Compact(ctx context.Context) error {
+	return h.transport.Compact(ctx)
 }
 
 // Interrupt clears queued native input before aborting the active run.

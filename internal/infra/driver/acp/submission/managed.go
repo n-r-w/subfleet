@@ -115,6 +115,24 @@ func appendImageBlocks(blocks []promptBlock, images []chat.ImageInput) []promptB
 
 // Command keeps an advertised native command outside ordinary input and workflow delivery.
 func (s *State) Command(ctx context.Context, call handshake.CallFunc, sessionID, text string) error {
+	nonResumable, err := s.runNativePrompt(ctx, call, sessionID, text, s.Classify)
+	if nonResumable {
+		return executionuc.RefusalError{Cause: err}
+	}
+	return err
+}
+
+// Compact runs a native compaction exchange, distinguishing non-resumable failures from refusals.
+func (s *State) Compact(
+	ctx context.Context, call handshake.CallFunc, sessionID, text string, classify func(TurnInput) TurnOutcome,
+) (nonResumable bool, err error) {
+	return s.runNativePrompt(ctx, call, sessionID, text, classify)
+}
+
+// runNativePrompt sends only the native command and classifies its correlated response.
+func (s *State) runNativePrompt(
+	ctx context.Context, call handshake.CallFunc, sessionID, text string, classify func(TurnInput) TurnOutcome,
+) (nonResumable bool, err error) {
 	s.BeforeTurn()
 	s.Coalescer.Reset()
 	params := promptParams{
@@ -124,24 +142,27 @@ func (s *State) Command(ctx context.Context, call handshake.CallFunc, sessionID,
 	raw, err := call(ctx, framing.MethodSessionPrompt, params)
 	if err != nil {
 		if refused("", err) {
-			return executionuc.RefusalError{Cause: err}
+			return false, executionuc.RefusalError{Cause: err}
 		}
-		return err
+		return false, err
 	}
 	s.Coalescer.Flush()
 	stop := decodeStopReason(raw)
-	outcome := s.Classify(TurnInput{
+	outcome := classify(TurnInput{
 		StopReason:      stop,
 		RPCError:        incompleteTurn(stop),
 		AccumulatedText: s.Coalescer.AccumulatedText(),
 	})
 	if outcome.Failure != nil {
-		return executionuc.RefusalError{Cause: outcome.Failure}
+		if outcome.NonResumable {
+			return true, outcome.Failure
+		}
+		return false, executionuc.RefusalError{Cause: outcome.Failure}
 	}
 	if stop != StopReasonEndTurn {
-		return executionuc.RefusalError{Cause: fmt.Errorf("ACP command stopped: %s", stop)}
+		return false, executionuc.RefusalError{Cause: fmt.Errorf("ACP command stopped: %s", stop)}
 	}
-	return nil
+	return false, nil
 }
 
 // Only end_turn is success. In particular, output truncated at a token or

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -29,6 +30,9 @@ const (
 	agyManagedAlias = "subfleet_f5e7b250"
 )
 
+// managedCompactionScenario starts a managed peer for compaction capability checks.
+const managedCompactionScenario = "managed-compaction"
+
 // Workbench scenario identifiers and advertised ACP values.
 const (
 	agyWorkbenchScenario = "managed-workbench"
@@ -41,6 +45,15 @@ const (
 	agyWorkbenchImage    = "image-and-steer"
 	agyWorkbenchHold     = "hold"
 	agyWorkbenchQueued   = "keep this paused"
+	agyCompactPrompt     = "/compact"
+	agyCompactSetup      = "begin workflow"
+	agyCompactFollow     = "after idle compaction"
+	agyCompactBusy       = "busy reply"
+	agyCompactQueued     = "after busy compaction"
+	agyCompactLimit      = 100000
+	agyCompactPrior      = 72000
+	agyCompactStale      = 81000
+	agyCompactFresh      = 39000
 )
 
 // agyWorkbench scripts startup retries and prompts on a single managed peer process.
@@ -53,6 +66,14 @@ type agyWorkbench struct {
 	active jsontext.Value
 	// resumed identifies a peer that completed the native resume handshake.
 	resumed bool
+	// compaction enables the managed native compaction scenario.
+	compaction bool
+	// bridge is the MCP session used to activate a real workflow.
+	bridge *mcp.ClientSession
+	// workflowRun identifies guidance that must survive native compaction.
+	workflowRun string
+	// compactions counts wire requests so the second request can model a refusal.
+	compactions int
 }
 
 // options advertises the current configuration; failed opens omit the model.
@@ -98,7 +119,7 @@ func (w *agyWorkbench) open(t *testing.T, send func(any), req framing.Envelope, 
 	w.proof = proof
 	// Do not block the new handshake on shutdown of the revoked bridge subprocess.
 	// The fixture process owns both connections and cleans them up on exit.
-	connectAgyBridge(t, req.Params)
+	w.bridge = connectAgyBridge(t, req.Params)
 	const bridgeBound = "bridge-bound:"
 	recordLine(metaFile, bridgeBound+req.Method)
 	if !empty {
@@ -147,15 +168,20 @@ func (w *agyWorkbench) prompt(t *testing.T, send func(any), req framing.Envelope
 	}
 	require.NoError(t, json.Unmarshal(req.Params, &params))
 	var text string
+	var textBlocks []string
 	images := []harness.ImageDigest{}
 	for _, block := range params.Prompt {
 		switch block.Type {
 		case "text":
 			text = harness.Task(block.Text)
+			textBlocks = append(textBlocks, block.Text)
 		case "image":
 			require.NotEmpty(t, block.Data)
 			images = append(images, harness.DigestImage(block.MIME, block.Data))
 		}
+	}
+	if w.compaction && w.compactionPrompt(t, send, req.ID, text, textBlocks, len(params.Prompt)) {
+		return
 	}
 	if len(w.active) != 0 {
 		const steerAnswer = "steered: "
@@ -184,6 +210,78 @@ func (w *agyWorkbench) prompt(t *testing.T, send func(any), req framing.Envelope
 	default:
 		t.Fatalf("unexpected Workbench prompt %q", text)
 	}
+}
+
+// compactionPrompt enforces bare command delivery and records native ordering and workflow continuity.
+func (w *agyWorkbench) compactionPrompt(
+	t *testing.T, send func(any), id jsontext.Value, text string, blocks []string, blockCount int,
+) bool {
+	t.Helper()
+	switch text {
+	case agyCompactPrompt:
+		require.Empty(t, w.active, "compaction reached the peer before the current reply settled")
+		require.Equal(t, []string{agyCompactPrompt}, blocks)
+		require.Equal(t, 1, blockCount)
+		w.compactions++
+		recordLine(metaFile, "bare-compact")
+		agyCompactionUsage(send, agyCompactStale)
+		if w.compactions == 2 {
+			const rejection = "Conversation is too short to compact."
+			sendAgyChunk(send, agySessionID, agyAssistantChunk, rejection)
+		}
+	case agyCompactSetup:
+		w.workflowRun = activateCompactionWorkflow(t, w.bridge)
+		agyCompactionUsage(send, agyCompactPrior)
+		sendAgyChunk(send, agySessionID, agyAssistantChunk, "workflow started")
+	case agyCompactFollow, agyCompactQueued:
+		require.NotEmpty(t, w.workflowRun)
+		require.True(t, slices.ContainsFunc(blocks, func(block string) bool {
+			return harness.FindRunID(block) == w.workflowRun
+		}), "the ordinary turn must carry current workflow guidance")
+		if text == agyCompactQueued {
+			require.Equal(t, 3, w.compactions, "queue reached the peer before busy compaction")
+		}
+		recordLine(metaFile, "guidance-continued")
+		agyCompactionUsage(send, agyCompactFresh)
+		sendAgyChunk(send, agySessionID, agyAssistantChunk, "continued: "+text)
+	case agyCompactBusy:
+		w.active = id.Clone()
+		sendAgyChunk(send, agySessionID, agyAssistantChunk, "busy reply started")
+		return true
+	default:
+		return false
+	}
+	sendEndTurn(send, id, submission.StopReasonEndTurn)
+	return true
+}
+
+// agyCompactionUsage publishes a scripted footprint for native compaction verification.
+func agyCompactionUsage(send func(any), used int) {
+	agyManagedToolUpdate(send, map[string]any{
+		"sessionUpdate": "usage_update", "used": used, "size": agyCompactLimit,
+	})
+}
+
+// activateCompactionWorkflow binds a real workflow to the managed test session.
+func activateCompactionWorkflow(t *testing.T, bridge *mcp.ClientSession) string {
+	t.Helper()
+	call := func(name string, args map[string]any) map[string]any {
+		result, err := bridge.CallTool(t.Context(), &mcp.CallToolParams{
+			Meta: mcp.Meta{}, Name: name, Arguments: args, InputResponses: nil, RequestState: "",
+		})
+		require.NoError(t, err)
+		require.False(t, result.IsError, "%v", result.GetError())
+		out, ok := result.StructuredContent.(map[string]any)
+		require.True(t, ok)
+		return out
+	}
+	init := call("init", map[string]any{})
+	run := call("workflow_activate", map[string]any{
+		"orchestrator_token": init["orchestrator_token"], "workflow_id": "sample",
+	})
+	id, ok := run["run_id"].(string)
+	require.True(t, ok)
+	return id
 }
 
 // cancel concludes the active prompt without closing the fixture process.

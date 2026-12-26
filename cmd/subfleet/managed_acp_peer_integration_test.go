@@ -255,7 +255,7 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			}
 			update(map[string]any{
 				"sessionUpdate":     "available_commands_update",
-				"availableCommands": []any{map[string]string{"name": "compact"}, map[string]string{"name": "stop"}},
+				"availableCommands": []any{map[string]string{"name": "review"}, map[string]string{"name": "stop"}},
 			})
 			reply(map[string]any{"sessionId": id, "configOptions": options()})
 		case "session/set_config_option":
@@ -295,10 +295,10 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			// Assert native command isolation and the exact ordinary text and image, once per attempt.
 			require.Equal(t, "native", p["sessionId"])
 			parts := p["prompt"].([]any)
-			standaloneCompact := parts[0].(map[string]any)["text"] == "/compact"
-			promptBoundCompact := len(parts) == 2 && parts[1].(map[string]any)["text"] == "/compact"
-			if standaloneCompact || promptBoundCompact {
-				if standaloneCompact {
+			standaloneReview := parts[0].(map[string]any)["text"] == "/review"
+			promptBoundReview := len(parts) == 2 && parts[1].(map[string]any)["text"] == "/review"
+			if standaloneReview || promptBoundReview {
+				if standaloneReview {
 					require.Len(t, parts, 1)
 				}
 				require.Len(t, managedCall(t, t.Context(), client, "workflow_find", map[string]any{})["runs"], 1)

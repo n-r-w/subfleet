@@ -92,6 +92,9 @@ func RunPeer(t *testing.T) {
 				_, _ = fmt.Fprintln(os.Stderr, "upstream unreachable during session/new")
 				select {}
 			}
+			if scenario == managedCompactionScenario {
+				discoverGenericManaged(t, env.Params)
+			}
 			handleSessionNew(send, env.ID, env.Params)
 		case framing.MethodSessionResume:
 			if scenario == "stall-resume" {

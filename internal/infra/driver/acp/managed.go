@@ -265,6 +265,42 @@ func (p *protocol) command(ctx context.Context, action chat.Action) error {
 	return p.sub.Command(cmd, p.rpc, p.sessionID, action.Text)
 }
 
+// compactionCommand resolves the optional native command shared by discovery and execution.
+func (p *protocol) compactionCommand() (profile CompactionProfile, command string) {
+	cp, ok := p.profile.(CompactionProfile)
+	if !ok {
+		return nil, ""
+	}
+	return cp, cp.CompactionCommand()
+}
+
+// compact runs native compaction without ordinary turn output or workflow guidance.
+func (p *protocol) compact(ctx context.Context) error {
+	cp, command := p.compactionCommand()
+	if !p.sub.Managed || p.sub.Active() || p.sessionID == "" || command == "" {
+		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
+	}
+	p.commandActive = true
+	p.suppressUsage = cp.SuppressCompactionUsage()
+	defer func() {
+		p.commandActive = false
+		p.suppressUsage = false
+	}()
+	classify := p.session.ClassifyTurn
+	if cs, ok := p.session.(CompactionSession); ok {
+		classify = cs.ClassifyCompaction
+	}
+	nonResumable, err := p.sub.Compact(ctx, p.rpc, p.sessionID, command, classify)
+	// The RPC pump already records write failures and stream loss.
+	if nonResumable {
+		p.loss = p.withStderr(err)
+	}
+	if err == nil && p.suppressUsage {
+		_ = p.emit(ctx, executionuc.NewContextUsageEvent(p.handle.request.Epoch, mo.None[chat.ContextUsage]()))
+	}
+	return err
+}
+
 // steer validates capability revision and dispatches concurrent managed mid-turn guidance.
 func (p *protocol) steer(ctx context.Context, action chat.Action, images []chat.ImageInput) error {
 	if !p.sub.Managed || !p.sub.SupportsSteering || action.CapabilityRevision != p.revision {

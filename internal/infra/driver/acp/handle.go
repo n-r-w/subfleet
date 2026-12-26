@@ -54,6 +54,7 @@ type handle struct {
 // Managed handle capabilities implemented by the ACP protocol loop.
 var (
 	_ executionuc.AgentHandle      = (*handle)(nil)
+	_ executionuc.ManagedCompactor = (*handle)(nil)
 	_ executionuc.ManagedCommander = (*handle)(nil)
 	_ executionuc.ManagedSelector  = (*handle)(nil)
 	_ executionuc.ManagedSteerer   = (*handle)(nil)
@@ -73,6 +74,8 @@ const (
 	openCommand
 	// nativeCommand dispatches an advertised native slash command.
 	nativeCommand
+	// compactCommand requests native context compaction outside ordinary turn delivery.
+	compactCommand
 	// selectCommand updates managed model or thinking selection and republishes capabilities.
 	selectCommand
 	// steerCommand sends concurrent mid-turn guidance with optional images.
@@ -164,6 +167,11 @@ func (h *handle) Command(ctx context.Context, action chat.Action) error {
 	cmd := newCommand(ctx, nativeCommand)
 	cmd.action = action
 	return h.execute(cmd).err
+}
+
+// Compact requests native compaction on the bound managed session.
+func (h *handle) Compact(ctx context.Context) error {
+	return h.execute(newCommand(ctx, compactCommand)).err
 }
 
 // SelectSettings waits for native readback before ordinary submission.

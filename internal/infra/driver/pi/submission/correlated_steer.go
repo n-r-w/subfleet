@@ -63,6 +63,7 @@ var (
 	_ executionuc.ManagedSteerer   = (*Transport)(nil)
 	_ executionuc.ManagedSelector  = (*Transport)(nil)
 	_ executionuc.ManagedCommander = (*Transport)(nil)
+	_ executionuc.ManagedCompactor = (*Transport)(nil)
 )
 
 // NewTransport constructs an RPC transport for a launched Pi process.

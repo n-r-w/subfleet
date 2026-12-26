@@ -18,6 +18,8 @@ const (
 	ThreadStart = "thread/start"
 	// ThreadResume reopens a saved conversation.
 	ThreadResume = "thread/resume"
+	// ThreadCompactStart begins a native context rewrite on an acquired thread.
+	ThreadCompactStart = "thread/compact/start"
 	// TurnStart submits to an idle conversation.
 	TurnStart = "turn/start"
 	// TurnSteer submits to the identified active turn.
@@ -34,6 +36,8 @@ const (
 	ItemStarted = "item/started"
 	// ItemCompleted reports completed assistant and tool output.
 	ItemCompleted = "item/completed"
+	// TurnStarted identifies a newly executing turn.
+	TurnStarted = "turn/started"
 	// TurnCompleted carries the authoritative native terminal result.
 	TurnCompleted = "turn/completed"
 	// TurnDiagnostic reports a turn fault that may be retried.
@@ -134,6 +138,13 @@ type Notification struct {
 	// WillRetry reports whether Codex intends to retry after a diagnostic error.
 	WillRetry bool `json:"willRetry"`
 }
+
+// Native turn statuses shared by observation and submission.
+const (
+	TurnStatusCompleted   = "completed"   // The native turn succeeded.
+	TurnStatusInterrupted = "interrupted" // The native turn was interrupted.
+	TurnStatusFailed      = "failed"      // The native turn failed.
+)
 
 // NativeTurn describes the relevant fields of a terminal turn snapshot.
 type NativeTurn struct {

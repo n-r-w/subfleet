@@ -54,7 +54,9 @@ if [ "$#" -ge 1 ] && [ "$1" = "--version" ]; then
   echo "custom-acp-cli build 99"
   exit 0
 fi
-[ -n "${SUBFLEET_CALLER:-}" ] && [ -n "${SUBFLEET_DEPTH:-}" ] && [ -n "${SUBFLEET_SESSION_ID:-}" ]
+if [ "${SUBFLEET_MANAGED_PROOF+x}" != x ]; then
+  [ -n "${SUBFLEET_CALLER:-}" ] && [ -n "${SUBFLEET_DEPTH:-}" ] && [ -n "${SUBFLEET_SESSION_ID:-}" ]
+fi
 printf '%%s\n' "$$" >> acp-pids
 GORACE=atexit_sleep_ms=0 ACP_FIXTURE_PEER=1 ACP_FIXTURE_EXE=%s exec %s -test.run='^TestACPFixturePeer$'
 `

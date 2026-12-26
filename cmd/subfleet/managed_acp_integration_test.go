@@ -89,13 +89,13 @@ func checkACPCommand(
 	c := v.Chat.Controls
 	if generic {
 		native := msg
-		native.OperationId, native.Text, native.Command = "compact", "/compact", new("/compact")
+		native.OperationId, native.Text, native.Command = "review", "/review", new("/review")
 		native.Epoch, native.CapabilityRevision = &v.Chat.Epoch, &c.CapabilityRevision
 		r, e := upload.SendMessage(ctx, t, client, id, native)
 		require.NoError(t, e)
 		require.NotNil(t, r.JSON202, string(r.Body))
 		v = wait(settled)
-		operation, e := client.GetOperationWithResponse(ctx, "compact")
+		operation, e := client.GetOperationWithResponse(ctx, "review")
 		require.NoError(t, e)
 		if scenario == "command-failure" {
 			require.Equal(t, "failed", operation.JSON200.Disposition)
@@ -109,16 +109,16 @@ func checkACPCommand(
 	}
 	require.Equal(t, operator.WebNativeCommandKindPromptBound, c.Commands[0].Kind)
 	denied := msg
-	denied.OperationId, denied.Text, denied.Command = "compact-denied", "/compact", new("/compact")
+	denied.OperationId, denied.Text, denied.Command = "review-denied", "/review", new("/review")
 	denied.Epoch, denied.CapabilityRevision = &v.Chat.Epoch, &c.CapabilityRevision
 	rejected, e := upload.SendMessage(ctx, t, client, id, denied)
 	require.NoError(t, e)
 	require.NotNil(t, rejected.JSON409, string(rejected.Body))
 
 	skill := msg
-	skill.OperationId, skill.Text = "compact", "/compact"
+	skill.OperationId, skill.Text = "review", "/review"
 	skill.Binding = &operator.WebPromptBinding{
-		Token:              "/compact",
+		Token:              "/review",
 		Kind:               operator.WebPromptBindingKindPromptBound,
 		Epoch:              v.Chat.Epoch,
 		CapabilityRevision: c.CapabilityRevision,
@@ -452,9 +452,10 @@ orchestrator:
 	require.Len(t, v.Workflows, 1)
 	c := v.Chat.Controls
 	require.Equal(t, !generic, c.Steer)
+	require.Equal(t, !generic, c.Compact)
 	require.Equal(t, "high", c.Effective.Thinking)
 	require.Len(t, c.Commands, 2)
-	require.Equal(t, "/compact", c.Commands[0].Name)
+	require.Equal(t, "/review", c.Commands[0].Name)
 	require.Equal(t, "/stop", c.Commands[1].Name)
 	msg := operator.WebMessage{
 		Binding:            nil,
@@ -604,7 +605,7 @@ orchestrator:
 		}
 	}
 	if !generic && (scenario == "controls" || scenario == "clamp" || scenario == "fixed") {
-		require.Equal(t, []string{"/compact", "message"}, inputs)
+		require.Equal(t, []string{"/review", "message"}, inputs)
 	} else {
 		require.Equal(t, []string{"message"}, inputs)
 	}
