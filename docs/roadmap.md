@@ -110,3 +110,13 @@ Let users free up context in the current managed chat on every backend that supp
 - **Result:** update the ring when fresh usage is available without opening or reopening either popover.
 
 Approved design: [dark](artefacts/manual-compaction/dark.png) · [light](artefacts/manual-compaction/light.png).
+
+## RM43[planned]: Subagent context window usage in Web Workbench
+
+Collect, persist, and display context window utilization for delegated subagents across backends that report structured context telemetry (ACP, Codex, and Pi), exposing optional `context_usage` on `WebSessionSummary` and `WebSessionDetail` and updating open Web Workbench views live without creating synthetic transcript entries.
+
+- **Subagent Detail header:** render a compact mini-ring + rounded integer percentage inline in the `SessionHeader` metadata strip after entity timing (`· ○ 42%`) inside the non-truncating timing slot so the working directory path shrinks first on narrow viewports.
+- **Subagents panel cards:** render the same compact mini-ring + percentage right-aligned on the bottom timing row (`.sf-card-time`) of each card in the right `Subagents` list without changing card height.
+- **Popover & states:** hovering over or tapping the indicator opens a read-only `Context window` popover (`<used>/<limit> (<pct>%)` + progress bar, without manual compaction actions), using the same thresholds as managed chats (`<70%` accent, `70-89%` warning, `>=90%` danger; visual arc and label clamped to `100%` on overshoot while preserving exact figures in the popover). Persist the latest snapshot in SQLite so completed and reopened subagents retain their last known usage across reloads and daemon restarts, and omit the indicator completely without placeholders when telemetry is unavailable (for example, `tmux`, newly started subagents before their first report, or explicit post-compaction clears).
+
+See [problem.md](specs/features/web-workbench-subagent-context-usage/problem.md) and approved design: [interactive mockup](specs/features/web-workbench-subagent-context-usage/mockup.html) · [dark](specs/features/web-workbench-subagent-context-usage/dark.png) · [light](specs/features/web-workbench-subagent-context-usage/light.png).

@@ -1,0 +1,1205 @@
+<!doctype html>
+<!--
+  Conceptual interactive mockup for RM43 (Subagent context window usage in Web Workbench).
+  Fixes user flows, approved placement (inline mini-ring + percentage in SessionHeader metadata
+  and right-aligned on each Subagents list card), information hierarchy, and key states;
+  concrete widget implementation and styling belong to Ant Design and existing Web Workbench primitives.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet Web Workbench - Subagent Context Usage (RM43)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%231677ff'/%3E%3Ctext x='12' y='17' text-anchor='middle' font-family='sans-serif' font-size='14' font-weight='700' fill='%23fff'%3ES%3C/text%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #080b10; color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px; line-height: 1.5;
+  }
+
+  /* =====================================================================
+     REVIEWER CHROME (strictly outside simulated Web Workbench UI)
+     ===================================================================== */
+  .rv-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 7px 14px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 12px;
+  }
+  .rv-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .rv-label {
+    font-weight: 600;
+    color: #9fb1c8;
+    font-size: 11px;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #9fb1c8;
+    font: 500 11.5px/1.2 inherit;
+    padding: 4px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .rv-btn:hover { color: #e6edf3; background: rgba(255,255,255,0.06); }
+  .rv-btn[aria-pressed="true"] {
+    background: #1677ff;
+    color: #ffffff;
+  }
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    padding: 14px;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%;
+    max-width: 1240px;
+    min-height: 540px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+    transition: max-width 160ms ease;
+  }
+  .rv-frame.narrow {
+    max-width: 700px;
+  }
+  .rv-note {
+    flex: none;
+    padding: 7px 14px;
+    background: #0e131b;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    align-items: center;
+  }
+  .rv-note strong { color: #d6e2f0; }
+
+  /* =====================================================================
+     SIMULATED WEB WORKBENCH TOKENS (matching web/src/styles.css)
+     ===================================================================== */
+  .wb-root {
+    --sf-entity-workflow: #2dd4bf;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-text-secondary: color-mix(in srgb, var(--sf-text) 45%, var(--sf-text-muted));
+    --sf-accent: #1677ff;
+    --sf-link: #79c0ff;
+    --sf-prompt-bg: #171f29;
+    --sf-answer-accent: color-mix(in srgb, #7ee787 55%, #30363d);
+    --sf-err-border: #f5222d;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-tag-purple-bg: rgba(183, 127, 255, 0.14);
+    --sf-tag-purple-border: rgba(210, 168, 255, 0.35);
+    --sf-tag-purple-text: #d2a8ff;
+    --sf-tag-filled-bg: rgba(255, 255, 255, 0.06);
+    --sf-popover-bg: #1c2128;
+    --sf-popover-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .wb-root[data-theme="light"] {
+    --sf-entity-workflow: #0d9488;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-text-secondary: color-mix(in srgb, var(--sf-text) 45%, var(--sf-text-muted));
+    --sf-accent: #1677ff;
+    --sf-link: #0550ae;
+    --sf-prompt-bg: #eaeff6;
+    --sf-answer-accent: color-mix(in srgb, #116329 48%, #d0d7de);
+    --sf-err-border: #cf1322;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-tag-purple-bg: #f9f0ff;
+    --sf-tag-purple-border: #d3adf7;
+    --sf-tag-purple-text: #531dab;
+    --sf-tag-filled-bg: rgba(31, 35, 40, 0.05);
+    --sf-popover-bg: #ffffff;
+    --sf-popover-shadow: 0 8px 24px rgba(31, 35, 40, 0.16);
+  }
+
+  /* TopBar */
+  .sf-topbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 34px;
+    padding: 0 10px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    font-size: 12px;
+  }
+  .sf-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 600;
+    color: var(--sf-text);
+  }
+  .sf-brand-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--sf-hl-addition);
+  }
+  .sf-topbar-right {
+    display: flex; align-items: center; gap: 4px; color: var(--sf-text-muted);
+  }
+
+  /* Main Split Workspace */
+  .sf-workspace {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 296px;
+  }
+  .rv-frame.narrow .sf-workspace {
+    grid-template-columns: minmax(0, 1fr) 228px;
+  }
+
+  /* Center Pane: Subagent Detail */
+  .sf-review {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--sf-bg);
+    border-right: 1px solid var(--sf-border);
+  }
+  .sf-view-header {
+    flex: none;
+    min-width: 0;
+    padding: 8px 12px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    position: relative;
+  }
+  .sf-view-header-row,
+  .sf-view-header-actions,
+  .sf-view-header-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+  }
+  .sf-view-header-title {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 14px;
+  }
+  .sf-view-header-title > strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .sf-view-header-actions,
+  .sf-view-header-group {
+    flex: none;
+  }
+  .sf-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 26px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+  }
+  .sf-icon-btn:hover {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-icon-btn[data-tone="danger"] {
+    color: var(--sf-hl-keyword);
+  }
+  .sf-icon-btn[data-tone="danger"]:hover {
+    background: color-mix(in srgb, var(--sf-hl-keyword) 12%, transparent);
+    color: var(--sf-hl-keyword);
+  }
+
+  /* Entity Icon */
+  .sf-ic {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+  .sf-ic-12 { width: 12px; height: 12px; }
+  .sf-ic-subagent { color: var(--sf-hl-symbol); }
+  .sf-ic-workflow { color: var(--sf-entity-workflow); }
+  .sf-ic-tool { color: var(--sf-text-muted); }
+
+  /* Metadata strip (single-line non-wrapping layout; directory shrinks before timing & context) */
+  .sf-detail-content {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-top: 4px;
+  }
+  .sf-detail-meta-strip,
+  .sf-detail-location {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .sf-detail-meta-strip {
+    gap: 6px;
+    font-size: 11.5px;
+    line-height: 1.35;
+    min-width: 0;
+  }
+  .sf-tag-purple {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 5px;
+    height: 20px;
+    border-radius: 4px;
+    font-size: 11.5px;
+    background: var(--sf-tag-purple-bg);
+    border: 1px solid var(--sf-tag-purple-border);
+    color: var(--sf-tag-purple-text);
+    flex: none;
+  }
+  .sf-tag-wf {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    height: 20px;
+    border-radius: 4px;
+    font-size: 11.5px;
+    background: var(--sf-tag-filled-bg);
+    color: var(--sf-text-secondary);
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+  .sf-wf-prefix {
+    flex: 0 1000 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-wf-sep { flex: none; }
+  .sf-wf-detail {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-parent-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    height: 20px;
+    border: 1px solid var(--sf-border);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--sf-link);
+    font: 500 11.5px/1.2 inherit;
+    cursor: pointer;
+    flex: none;
+  }
+  .sf-parent-chip:hover {
+    background: var(--sf-surface-hover);
+    border-color: var(--sf-link);
+  }
+  .sf-detail-facts {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) max-content;
+    align-items: center;
+    flex: 1 1 0;
+    min-width: min-content;
+    color: var(--sf-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .sf-detail-location {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .sf-detail-runtime {
+    flex: 0 0 auto;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sf-detail-directory {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+  .sf-detail-timing {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .sf-meta-sep {
+    flex: none;
+    padding-inline: 5px;
+    color: var(--sf-text-muted);
+    line-height: 1;
+  }
+
+  /* Compact context indicator (shared between SessionHeader metadata and Subagents cards) */
+  .sf-context-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+  }
+  .sf-context-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+    cursor: default;
+    flex: none;
+    white-space: nowrap;
+    color: var(--sf-text-secondary);
+    line-height: 1;
+  }
+  .sf-context-inline[data-tone="warn"] { color: var(--sf-hl-warning); font-weight: 600; }
+  .sf-context-inline[data-tone="danger"] { color: var(--sf-err-border); font-weight: 600; }
+
+  .sf-card-ctx-ring {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    display: block;
+  }
+
+  /* Read-only Context window Popover */
+  .sf-popover {
+    position: absolute;
+    top: calc(100% + 9px);
+    right: -6px;
+    z-index: 40;
+    min-width: 196px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--sf-popover-bg);
+    border: 1px solid var(--sf-border);
+    box-shadow: var(--sf-popover-shadow);
+    color: var(--sf-text);
+    font-size: 12.5px;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .sf-popover::before {
+    content: "";
+    position: absolute;
+    top: -5px;
+    right: 18px;
+    width: 8px;
+    height: 8px;
+    background: var(--sf-popover-bg);
+    border-left: 1px solid var(--sf-border);
+    border-top: 1px solid var(--sf-border);
+    transform: rotate(45deg);
+  }
+  .sf-popover-title {
+    font-weight: 600;
+    font-size: 13px;
+    margin-bottom: 6px;
+    color: var(--sf-text);
+  }
+  .sf-popover-value {
+    font-variant-numeric: tabular-nums;
+    color: var(--sf-text);
+  }
+  .sf-context-track {
+    margin-top: 6px;
+    background: var(--sf-border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .sf-context-track > div {
+    height: 5px;
+    border-radius: 3px;
+  }
+
+  /* Transcript Stream */
+  .sf-transcript {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sf-prompt-bubble {
+    background: var(--sf-prompt-bg);
+    border-radius: 8px;
+    padding: 9px 12px;
+  }
+  .sf-row-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    margin-bottom: 4px;
+  }
+  .sf-row-time {
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--sf-text-muted);
+    flex: none;
+  }
+  .sf-step-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    color: var(--sf-text-secondary);
+    padding: 2px 0;
+  }
+  .sf-step-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-step-dur {
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    flex: none;
+  }
+  .sf-answer {
+    border-left: 2px solid var(--sf-answer-accent);
+    padding: 2px 0 2px 12px;
+  }
+  .sf-answer p { margin: 0 0 6px; }
+  .sf-answer p:last-child { margin-bottom: 0; }
+  .sf-answer code {
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+  }
+
+  /* Right Panel: Subagents List */
+  .sf-side {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--sf-surface);
+  }
+  .sf-side-tabs {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 36px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--sf-border);
+    font-size: 12.5px;
+    color: var(--sf-text-muted);
+  }
+  .sf-side-tab-active {
+    color: var(--sf-text);
+    font-weight: 600;
+    height: 100%;
+    display: inline-flex;
+    align-items: center;
+    border-bottom: 2px solid var(--sf-accent);
+  }
+  .sf-session-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    flex: 1 1 auto;
+  }
+  .sf-session-list li + li {
+    border-top: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent);
+  }
+  .sf-session-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+    padding: 7px 10px;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    position: relative;
+  }
+  .sf-session-card:hover { background: var(--sf-surface-hover); }
+  .sf-session-card[data-selected="true"] { background: var(--sf-surface-active); }
+  .sf-session-card[data-active="true"] { color: var(--sf-text); }
+  .sf-session-row1 {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sf-session-row1 .sf-ic { margin-top: 2px; }
+  .sf-sess-desc {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sf-text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.35;
+  }
+  .sf-session-meta,
+  .sf-card-time {
+    padding-left: 22px;
+  }
+  .sf-session-meta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+  .sf-card-time {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    color: var(--sf-text-muted);
+    font: 11px var(--sf-font-mono);
+    font-variant-numeric: tabular-nums;
+    min-height: 18px;
+  }
+  .sf-card-time-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-card-ctx {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font: 500 11px/1.2 var(--sf-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--sf-text-muted);
+    cursor: default;
+  }
+  .sf-card-ctx[data-tone="warn"] { color: var(--sf-hl-warning); font-weight: 600; }
+  .sf-card-ctx[data-tone="danger"] { color: var(--sf-err-border); font-weight: 600; }
+  .sf-nested {
+    margin-left: 16px;
+    border-left: 1px solid color-mix(in srgb, var(--sf-border) 65%, transparent);
+  }
+  .sf-card-popover {
+    position: fixed;
+    z-index: 60;
+    min-width: 186px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: var(--sf-popover-bg);
+    border: 1px solid var(--sf-border);
+    box-shadow: var(--sf-popover-shadow);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <!-- REVIEWER CONTROLS (strictly outside simulated UI) -->
+  <div class="rv-bar" role="region" aria-label="Mockup reviewer controls">
+    <div class="rv-group">
+      <span class="rv-label">Theme</span>
+      <div class="rv-seg" data-control="theme">
+        <button class="rv-btn" data-val="dark" aria-pressed="true">Dark</button>
+        <button class="rv-btn" data-val="light" aria-pressed="false">Light</button>
+      </div>
+    </div>
+    <div class="rv-group">
+      <span class="rv-label">Popover</span>
+      <div class="rv-seg" data-control="popover">
+        <button class="rv-btn" data-val="closed" aria-pressed="true">Closed</button>
+        <button class="rv-btn" data-val="open" aria-pressed="false">Open</button>
+      </div>
+    </div>
+    <div class="rv-group">
+      <span class="rv-label">Width</span>
+      <div class="rv-seg" data-control="width">
+        <button class="rv-btn" data-val="desktop" aria-pressed="true">Desktop</button>
+        <button class="rv-btn" data-val="narrow" aria-pressed="false">Narrow</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SIMULATED WEB WORKBENCH -->
+  <div class="rv-stage">
+    <div class="rv-frame" id="rv-frame">
+      <div class="wb-root" id="wb-root" data-theme="dark">
+        <div class="sf-topbar">
+          <div class="sf-brand">
+            <span class="sf-brand-dot" aria-hidden="true"></span>
+            <span>Subfleet</span>
+          </div>
+          <div class="sf-topbar-right">
+            <span>subfleet-go</span>
+          </div>
+        </div>
+
+        <div class="sf-workspace">
+          <!-- CENTER: SUBAGENT DETAIL -->
+          <section class="sf-review" aria-label="Subagent detail">
+            <header class="sf-view-header" id="session-header"></header>
+            <div class="sf-transcript" id="transcript"></div>
+          </section>
+
+          <!-- RIGHT: SUBAGENTS LIST -->
+          <aside class="sf-side" aria-label="Subagents panel">
+            <div class="sf-side-tabs">
+              <span class="sf-side-tab-active">Subagents (6)</span>
+              <span>Changes</span>
+            </div>
+            <ul class="sf-session-list" id="session-list"></ul>
+          </aside>
+        </div>
+        <div class="sf-card-popover" id="card-popover" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- REVIEWER NOTES (strictly outside simulated UI) -->
+  <div class="rv-note">
+    <span><strong>Approved design (RM43):</strong> Compact mini-ring + percentage inline in <code>SessionHeader</code> metadata (after timing, non-truncating) and right-aligned on each <code>Subagents</code> card timing row, with read-only <code>Context window</code> popover on hover/tap. Omitted cleanly when telemetry is absent.</span>
+    <span><strong>Interactive:</strong> Click any subagent on the right to inspect all states (42% running, 78% warning, 94% danger, 100%/102% overshoot, 61% completed, tmux without telemetry).</span>
+  </div>
+</div>
+
+<script>
+  const counts = new Intl.NumberFormat('en-US');
+
+  const SESSIONS = [
+    {
+      id: 's1',
+      title: 'Implement delegated context usage collection across ACP, Codex, and Pi',
+      agent: 'coder',
+      status: 'running',
+      workflow: { id: 'coding', stage: 'implement' },
+      parent: 'analyst',
+      backend: 'codex',
+      model: 'gpt-5.4',
+      thinking: 'high',
+      dir: '~/dev/nrw/subfleet-go',
+      timing: 'Dec 26, 10:12, 4m',
+      usage: { used: 84200, limit: 200000 },
+      nested: false,
+      prompt: 'Wire ContextUsageUpdated through delegated execution actor and persist context_used_tokens / context_limit_tokens on sessions.',
+      steps: [
+        { tool: 'read · internal/usecase/execution/transitions.go', dur: '1s', time: '10:12' },
+        { tool: 'read · internal/infra/driver/codex/handle.go', dur: '1s', time: '10:13' },
+        { tool: 'bash · go test ./internal/usecase/execution/...', dur: '6s', time: '10:15' }
+      ],
+      answer: 'Updated <code>actor.applyCurrent</code> to validate, deduplicate, and persist context snapshots without adding synthetic transcript entries.'
+    },
+    {
+      id: 's2',
+      title: 'Verify narrow-viewport header truncation and live SSE updates',
+      agent: 'behavior-assessor',
+      status: 'running',
+      workflow: { id: 'coding', stage: 'verify' },
+      parent: 'coder',
+      backend: 'pi',
+      model: 'claude-sonnet-4-6',
+      thinking: 'medium',
+      dir: '~/dev/nrw/subfleet-go',
+      timing: 'Dec 26, 10:14, 2m',
+      usage: { used: 156400, limit: 200000 },
+      nested: true,
+      prompt: 'Inspect SessionHeader across 700px and 1240px viewports in dark and light themes.',
+      steps: [
+        { tool: 'read · web/src/components/sessions/SessionHeader.tsx', dur: '1s', time: '10:14' },
+        { tool: 'bash · npm test -- SessionHeader.test.tsx', dur: '4s', time: '10:15' }
+      ],
+      answer: 'Confirmed directory shrinks cleanly before timing and the inline context indicator on narrow viewports.'
+    },
+    {
+      id: 's3',
+      title: 'Audit SQLite migrations and Operator API schema contracts',
+      agent: 'arch-assessor',
+      status: 'running',
+      workflow: null,
+      parent: null,
+      backend: 'antigravity',
+      model: 'gemini-4-neon',
+      thinking: 'high',
+      dir: '~/dev/nrw/subfleet-go',
+      timing: 'Dec 26, 10:05, 11m',
+      usage: { used: 188200, limit: 200000 },
+      nested: false,
+      prompt: 'Check Clean Architecture boundaries and TypeSpec contract additions for WebSessionSummary and WebSessionDetail.',
+      steps: [
+        { tool: 'read · api/operator/main.tsp', dur: '1s', time: '10:06' },
+        { tool: 'read · internal/repository/inspection/sessions.go', dur: '2s', time: '10:10' }
+      ],
+      answer: 'Both <code>WebSessionSummary</code> and <code>WebSessionDetail</code> expose optional <code>context_usage</code> via shared TypeSpec model.'
+    },
+    {
+      id: 's4',
+      title: 'Full integration test suite run after schema update',
+      agent: 'coder',
+      status: 'running',
+      workflow: null,
+      parent: null,
+      backend: 'codex',
+      model: 'gpt-5.4',
+      thinking: 'high',
+      dir: '~/dev/nrw/subfleet-go',
+      timing: 'Dec 26, 09:58, 18m',
+      usage: { used: 204120, limit: 200000 },
+      nested: false,
+      prompt: 'Run task check and inspect any regressions before compaction kicks in.',
+      steps: [
+        { tool: 'bash · task check', dur: '1m', time: '10:14' }
+      ],
+      answer: 'Backend reported pre-compaction overshoot (<code>204,120/200,000</code>). Mini-ring clamps arc and label at 100% while popover preserves exact figures (102%).'
+    },
+    {
+      id: 's5',
+      title: 'Investigate ACP usage_update delivery in delegated mode',
+      agent: 'researcher',
+      status: 'completed',
+      workflow: null,
+      parent: null,
+      backend: 'antigravity',
+      model: 'gemini-4-neon',
+      thinking: 'medium',
+      dir: '~/dev/nrw/subfleet-go',
+      timing: 'Dec 26, 09:40, 3m',
+      usage: { used: 122400, limit: 200000 },
+      nested: false,
+      prompt: 'Confirm whether ACP emits usage_update frames during delegated subagent sessions.',
+      steps: [
+        { tool: 'read · internal/infra/driver/acp/protocol.go', dur: '1s', time: '09:41' },
+        { tool: 'read · internal/infra/driver/acp/controls.go', dur: '1s', time: '09:42' }
+      ],
+      answer: 'Confirmed: <code>usage_update</code> frames arrive on the same protocol loop and persist on the completed session.'
+    },
+    {
+      id: 's6',
+      title: 'Run interactive tmux terminal session (no context telemetry)',
+      agent: 'terminal',
+      status: 'running',
+      workflow: null,
+      parent: null,
+      backend: 'tmux',
+      model: 'claude-code',
+      thinking: null,
+      dir: '~/dev/nrw/subfleet-go',
+      timing: 'Dec 26, 10:11, 5m',
+      usage: null,
+      nested: false,
+      prompt: 'Inspect local build environment inside tmux backend.',
+      steps: [
+        { tool: 'bash · go version', dur: '1s', time: '10:11' }
+      ],
+      answer: 'No structured context usage telemetry is reported by tmux, so the indicator is omitted completely with no placeholder.'
+    }
+  ];
+
+  const state = {
+    theme: 'dark',
+    selectedId: 's2',
+    popoverOpen: true,
+    width: 'desktop'
+  };
+
+  function metrics(usage) {
+    const actual = Math.round((100 * usage.used) / usage.limit);
+    const percent = Math.min(100, Math.max(0, actual));
+    const toneName = percent >= 90 ? 'danger' : percent >= 70 ? 'warn' : 'normal';
+    const color =
+      toneName === 'danger'
+        ? 'var(--sf-err-border)'
+        : toneName === 'warn'
+          ? 'var(--sf-hl-warning)'
+          : 'var(--sf-accent)';
+    const detail = `${counts.format(usage.used)}/${counts.format(usage.limit)} (${actual}%)`;
+    return { actual, percent, toneName, color, detail };
+  }
+
+  function subagentIcon(status) {
+    const badge = status === 'running'
+      ? `<circle cx="18.5" cy="18.5" r="4" fill="var(--sf-hl-value)" stroke="var(--sf-surface)" stroke-width="1.5"/>`
+      : '';
+    return `
+      <span class="sf-ic sf-ic-subagent" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.5" y="6.5" width="19" height="14.5" rx="3.5" />
+          <path d="M12 6.5V3" />
+          <circle cx="12" cy="2.6" r="0.8" fill="currentColor" />
+          <circle cx="8.5" cy="13.5" r="1.25" fill="currentColor" stroke="none" />
+          <circle cx="15.5" cy="13.5" r="1.25" fill="currentColor" stroke="none" />
+          ${badge}
+        </svg>
+      </span>
+    `;
+  }
+
+  function workflowIcon() {
+    return `
+      <span class="sf-ic sf-ic-12 sf-ic-workflow" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="13.5" width="6.5" height="6" rx="1.4" />
+          <rect x="13.5" y="3" width="6.5" height="6" rx="1.4" />
+          <path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25" />
+        </svg>
+      </span>
+    `;
+  }
+
+  function parentIcon() {
+    return `
+      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m14 9-5-5-5 5M20 20h-7a4 4 0 0 1-4-4V4" />
+      </svg>
+    `;
+  }
+
+  function toolIcon() {
+    return `
+      <span class="sf-ic sf-ic-tool" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z" />
+        </svg>
+      </span>
+    `;
+  }
+
+  function miniRingSvg(m) {
+    return `
+      <svg class="sf-card-ctx-ring" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke-width="1.8">
+        <circle cx="7" cy="7" r="5.5" stroke="var(--sf-border)" />
+        <circle cx="7" cy="7" r="5.5" stroke="${m.color}" pathLength="100" stroke-dasharray="${m.percent} 100" transform="rotate(-90 7 7)" />
+      </svg>
+    `;
+  }
+
+  function popoverMarkup(m) {
+    return `
+      <div class="sf-popover" role="tooltip">
+        <div class="sf-popover-title">Context window</div>
+        <div class="sf-popover-value">${m.detail}</div>
+        <div class="sf-context-track" aria-hidden="true">
+          <div style="background:${m.color};width:${m.percent}%"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderHeader(session) {
+    const header = document.getElementById('session-header');
+    const isRunning = session.status === 'running';
+    const m = session.usage ? metrics(session.usage) : null;
+    const runtime = [session.backend, session.model, session.thinking].filter(Boolean).join(' · ');
+
+    const stopHtml = isRunning ? `
+      <div class="sf-view-header-actions">
+        <div class="sf-view-header-group">
+          <button type="button" class="sf-icon-btn" data-tone="danger" aria-label="Stop subagent" title="Stop subagent">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9">
+              <circle cx="12" cy="12" r="9" />
+              <rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    ` : '';
+
+    const inlineCtxHtml = m ? `
+      <span class="sf-meta-sep" aria-hidden="true">·</span>
+      <span class="sf-context-wrap" id="ctx-trigger">
+        <span class="sf-context-inline" data-tone="${m.toneName}" role="meter" aria-label="Context window" aria-valuenow="${m.percent}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="${m.detail}">
+          ${miniRingSvg(m)}
+          <span>${m.percent}%</span>
+        </span>
+        ${state.popoverOpen ? popoverMarkup(m) : ''}
+      </span>
+    ` : '';
+
+    header.innerHTML = `
+      <div class="sf-view-header-row">
+        <button type="button" class="sf-icon-btn" aria-label="Back" title="Back">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 12H5M12 19l-7-7 7-7" />
+          </svg>
+        </button>
+        ${subagentIcon(session.status)}
+        <div class="sf-view-header-title">
+          <strong title="${session.title}">${session.title}</strong>
+        </div>
+        ${stopHtml}
+      </div>
+      <div class="sf-detail-content">
+        <div class="sf-detail-meta-strip">
+          <span class="sf-tag-purple">${session.agent}</span>
+          ${session.workflow && isRunning ? `<span class="sf-tag-wf">${workflowIcon()}<span class="sf-wf-prefix">${session.workflow.id}</span><span class="sf-wf-sep">·</span><span class="sf-wf-detail">${session.workflow.stage}</span></span>` : ''}
+          ${session.parent ? `<button type="button" class="sf-parent-chip">${parentIcon()}<span>${session.parent}</span></button>` : ''}
+          <span class="sf-detail-facts">
+            <span class="sf-detail-location">
+              <span class="sf-detail-runtime" title="${runtime}">${runtime}</span>
+              <span class="sf-detail-directory" title="${session.dir}"> · ${session.dir}</span>
+            </span>
+            <span class="sf-detail-timing"><span class="sf-meta-sep" aria-hidden="true">·</span><time>${session.timing}</time>${inlineCtxHtml}</span>
+          </span>
+        </div>
+      </div>
+    `;
+
+    const trigger = document.getElementById('ctx-trigger');
+    if (trigger) {
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.popoverOpen = !state.popoverOpen;
+        syncControls();
+        render();
+      });
+    }
+  }
+
+  function renderTranscript(session) {
+    const el = document.getElementById('transcript');
+    const stepsHtml = session.steps.map(st => `
+      <div class="sf-step-row">
+        ${toolIcon()}
+        <span class="sf-step-label">${st.tool}</span>
+        <span class="sf-step-dur">${st.dur}</span>
+        <span class="sf-row-time">${st.time}</span>
+      </div>
+    `).join('');
+
+    el.innerHTML = `
+      <div class="sf-prompt-bubble">
+        <div class="sf-row-head">
+          <span>Prompt</span>
+          <span class="sf-row-time">${session.steps[0]?.time || '10:12'}</span>
+        </div>
+        <div>${session.prompt}</div>
+      </div>
+      ${stepsHtml}
+      <div class="sf-answer">
+        <div class="sf-row-head">
+          <span>Answer</span>
+          <span class="sf-row-time">${session.steps[session.steps.length - 1]?.time || '10:15'}</span>
+        </div>
+        <p>${session.answer}</p>
+      </div>
+    `;
+  }
+
+  function renderList() {
+    const list = document.getElementById('session-list');
+    const cardPop = document.getElementById('card-popover');
+    cardPop.hidden = true;
+
+    list.innerHTML = SESSIONS.map(s => {
+      const active = s.status === 'running';
+      const selected = s.id === state.selectedId;
+      const m = s.usage ? metrics(s.usage) : null;
+
+      const cardCtxHtml = m ? `
+        <span class="sf-card-ctx" data-tone="${m.toneName}" data-session-id="${s.id}" role="meter" aria-label="Context window" aria-valuenow="${m.percent}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="${m.detail}">
+          ${miniRingSvg(m)}
+          <span>${m.percent}%</span>
+        </span>
+      ` : '';
+
+      return `
+        <li class="${s.nested ? 'sf-nested' : ''}">
+          <div class="sf-session-card" data-id="${s.id}" data-active="${active}" data-selected="${selected}">
+            <div class="sf-session-row1">
+              ${subagentIcon(s.status)}
+              <strong class="sf-sess-desc">${s.title}</strong>
+            </div>
+            <div class="sf-session-meta">
+              <span class="sf-tag-purple">${s.agent}</span>
+              ${s.workflow && active ? `<span class="sf-tag-wf">${workflowIcon()}<span class="sf-wf-prefix">${s.workflow.id}</span><span class="sf-wf-sep">·</span><span class="sf-wf-detail">${s.workflow.stage}</span></span>` : ''}
+            </div>
+            <div class="sf-card-time">
+              <span class="sf-card-time-text">${s.timing}</span>
+              ${cardCtxHtml}
+            </div>
+          </div>
+        </li>
+      `;
+    }).join('');
+
+    list.querySelectorAll('.sf-session-card').forEach(card => {
+      card.addEventListener('click', () => {
+        state.selectedId = card.dataset.id;
+        render();
+      });
+    });
+
+    list.querySelectorAll('.sf-card-ctx').forEach(badge => {
+      badge.addEventListener('mouseenter', () => {
+        const s = SESSIONS.find(x => x.id === badge.dataset.sessionId);
+        if (!s || !s.usage) return;
+        const m = metrics(s.usage);
+        const rect = badge.getBoundingClientRect();
+        cardPop.innerHTML = `
+          <div class="sf-popover-title">Context window</div>
+          <div class="sf-popover-value">${m.detail}</div>
+          <div class="sf-context-track"><div style="background:${m.color};width:${m.percent}%"></div></div>
+        `;
+        cardPop.hidden = false;
+        cardPop.style.top = `${Math.max(8, rect.top - 78)}px`;
+        cardPop.style.left = `${Math.max(8, rect.right - 190)}px`;
+      });
+      badge.addEventListener('mouseleave', () => {
+        cardPop.hidden = true;
+      });
+    });
+  }
+
+  function syncControls() {
+    const map = {
+      theme: state.theme,
+      popover: state.popoverOpen ? 'open' : 'closed',
+      width: state.width
+    };
+    Object.entries(map).forEach(([ctrl, val]) => {
+      document.querySelectorAll(`[data-control="${ctrl}"] .rv-btn`).forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.val === val));
+      });
+    });
+  }
+
+  function render() {
+    document.getElementById('wb-root').setAttribute('data-theme', state.theme);
+    document.getElementById('rv-frame').classList.toggle('narrow', state.width === 'narrow');
+    const session = SESSIONS.find(s => s.id === state.selectedId) || SESSIONS[0];
+    renderHeader(session);
+    renderTranscript(session);
+    renderList();
+  }
+
+  document.querySelectorAll('.rv-seg').forEach(seg => {
+    const ctrl = seg.dataset.control;
+    seg.querySelectorAll('.rv-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const val = btn.dataset.val;
+        if (ctrl === 'theme') state.theme = val;
+        if (ctrl === 'popover') state.popoverOpen = val === 'open';
+        if (ctrl === 'width') state.width = val;
+        syncControls();
+        render();
+      });
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (e.target instanceof Element && e.target.closest('.rv-bar, .sf-session-card')) return;
+    if (state.popoverOpen) {
+      state.popoverOpen = false;
+      syncControls();
+      render();
+    }
+  });
+
+  syncControls();
+  render();
+</script>
+</body>
+</html>
