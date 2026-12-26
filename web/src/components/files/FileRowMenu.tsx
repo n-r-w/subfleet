@@ -1,6 +1,5 @@
 import { MoreOutlined } from '@ant-design/icons';
-import { Dropdown } from 'antd';
-import { useState } from 'react';
+import { RowDropdown, useRowMenu } from '../ui/ActionRow';
 import { IconButton } from '../ui/ViewHeader';
 import { type ReferenceActionsProps, useReferenceActions } from './ReferenceActions';
 
@@ -10,16 +9,10 @@ const actionsLabel = 'File actions';
 /** Offers reference actions without activating the adjacent file or directory. */
 export function FileRowMenu(props: ReferenceActionsProps) {
   const { items, manualDialog } = useReferenceActions(props);
-  const [open, setOpen] = useState(false);
+  const { open, setOpen } = useRowMenu();
   return (
     <>
-      <Dropdown
-        menu={{ items }}
-        trigger={['click']}
-        placement="bottomRight"
-        open={open}
-        onOpenChange={setOpen}
-      >
+      <RowDropdown menu={{ items }} placement="bottomRight" onOpenChange={setOpen}>
         <IconButton
           className="sf-files-row-menu"
           data-open={open}
@@ -27,7 +20,7 @@ export function FileRowMenu(props: ReferenceActionsProps) {
           icon={<MoreOutlined />}
           onClick={(event) => event.stopPropagation()}
         />
-      </Dropdown>
+      </RowDropdown>
       {manualDialog}
     </>
   );
