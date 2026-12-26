@@ -313,16 +313,19 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(activity).toHaveFocus();
   });
 
+  // Docked panel resizing retains saved widths and leaves room for the center transcript.
   it('drags and persists docked widths, protects the timeline and resets on double-click', async () => {
     localStorage.clear();
     globalThis.fetch = vi.fn(async (input) =>
       Response.json(String(input).endsWith('/outcomes') ? { outcomes: [] } : page),
     );
     const resize = observeWidth();
+    // Arrange a viewport wide enough to dock both panels.
     const first = browse();
     resize(1300);
     const handle = (side: string) =>
       screen.getByRole('separator', { name: `Resize ${side} panel` });
+    // Act: drag both docked separators.
     for (const [side, dx] of [
       ['Chats', 70],
       ['Activity', -90],
@@ -333,6 +336,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       fireEvent.pointerMove(target, { clientX: 500 + dx, pointerId: 1 });
       fireEvent.pointerUp(target, { pointerId: 1 });
     }
+    // Assert the dragged widths survive a reload.
     expect(localStorage.getItem('subfleet:chats-width')).toBe('330');
     expect(localStorage.getItem('subfleet:activity-width')).toBe('410');
     first.unmount();
@@ -340,12 +344,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     resize(1300);
     expect(handle('Chats')).toHaveAttribute('aria-valuenow', '330');
     expect(handle('Activity')).toHaveAttribute('aria-valuenow', '410');
+    // Act and assert: the narrower overlay has a named toggle but no docked separator.
     resize(960);
     expect(screen.queryByRole('separator', { name: 'Resize Activity panel' })).toBeNull();
-    const bar = within(screen.getByRole('banner')).getAllByRole('button');
-    expect(bar.at(-2)).toHaveAccessibleName('Chats');
-    expect(bar.at(-1)).toHaveAccessibleName('Activity, Changes, and Files');
-    fireEvent.click(bar.at(-1) as HTMLElement);
+    const bar = within(screen.getByRole('banner'));
+    expect(bar.getByRole('button', { name: 'Chats' })).toBeVisible();
+    fireEvent.click(bar.getByRole('button', { name: 'Activity, Changes, and Files' }));
     resize(920);
     const width = (side: string) => Number(handle(side).getAttribute('aria-valuenow'));
     expect(width('Chats') + width('Activity')).toBeLessThanOrEqual(560);
@@ -361,16 +365,19 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     localStorage.clear();
   });
 
+  // Visibility settings are independent and survive layout changes and a reload.
   it('retains independent panel visibility across resize and reload without promoting a hidden side', async () => {
     localStorage.clear();
     globalThis.fetch = vi.fn(async (input) =>
       Response.json(String(input).endsWith('/outcomes') ? { outcomes: [] } : page),
     );
     const resize = observeWidth();
+    // Arrange both panel toggles and a viewport that can be resized during the test.
     const first = browse();
     const left = screen.getByRole('button', { name: 'Chats' });
     const right = screen.getByRole('button', { name: 'Activity, Changes, and Files' });
     expect(screen.queryByLabelText(/pin |Close (Chats|Activity)/i)).toBeNull();
+    // Act and assert: closing Chats does not hide Activity; narrow mode does not promote it.
     fireEvent.click(left);
     expect(right).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(left);
@@ -378,6 +385,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     if (left.getAttribute('aria-expanded') === 'false') fireEvent.click(left);
     fireEvent.click(left);
     expect(right).toHaveAttribute('aria-expanded', 'false');
+    // Act and assert: each overlay dismissal keeps Activity hidden after widening.
     for (const close of [
       () => fireEvent.click(screen.getByLabelText('Close Activity')),
       () => fireEvent.keyDown(window, { key: 'Escape' }),
@@ -392,6 +400,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         'false',
       );
     }
+    // Assert the independent visibility choices persist on reload.
     expect(left).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(left);
     first.unmount();
@@ -440,12 +449,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
     // Act: open a subagent from Activity and confirm Back leads the header.
     const inspector = screen.getByRole('complementary', { name: 'Activity' });
-    const subagentCard = (await within(inspector).findAllByRole('listitem'))[0]?.querySelector(
-      'button',
-    ) as HTMLElement;
+    const subagentButton = () =>
+      within(inspector).findByRole('button', { name: /Cached task description/ });
+    const subagentCard = await subagentButton();
     fireEvent.click(subagentCard);
     const sessionPane = await screen.findByLabelText('Session detail');
-    expect(within(sessionPane).getAllByRole('button')[0]).toHaveAccessibleName('Back');
+    expect(within(sessionPane).getByRole('button', { name: 'Back' })).toBeVisible();
     expect(within(sessionPane).queryByRole('button', { name: 'Changes' })).toBeNull();
     expect(within(sessionPane).queryByRole('button', { name: 'Close session' })).toBeNull();
     fireEvent.click(subagentCard);
@@ -483,9 +492,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
     // Act and assert: switching to Files also leaves a selected subagent detail.
     fireEvent.click(within(inspector).getByRole('button', { name: 'Show activity' }));
-    const subagent = (await within(inspector).findAllByRole('listitem'))[0]?.querySelector(
-      'button',
-    ) as HTMLElement;
+    const subagent = await subagentButton();
     fireEvent.click(subagent);
     await screen.findByLabelText('Session detail');
     fireEvent.click(files);

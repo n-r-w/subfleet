@@ -80,6 +80,23 @@ describe('file references', () => {
     expect(result).toMatchObject({ text: expected, rawPath: path });
   });
 
+  // Reserved leading components are disambiguated only in relative references.
+  it.each([
+    ['/repo/~/README.md', false, './~/README.md#L12'],
+    ['/repo/data:notes.txt', false, './data:notes.txt#L12'],
+    ['/repo/~', true, './~/'],
+  ] as const)('keeps %s relative to the project', (absPath, isDir, text) => {
+    // Act against the registered root with a locator for files.
+    const result = buildFileReference({
+      absPath,
+      isDir,
+      baseDir: '/repo',
+      lineRange: { start: 12, end: 12 },
+    });
+    // Assert the reference cannot be interpreted as home-relative or as a URI.
+    expect(result.text).toBe(text);
+  });
+
   // Directories keep a trailing slash and never carry a line locator.
   it.each([
     ['internal//', 'internal/', 'internal/'],

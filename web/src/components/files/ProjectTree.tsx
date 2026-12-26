@@ -17,6 +17,7 @@ import {
 /** Project browser copy and checkout errors that require switching scope. */
 const labels = {
   search: 'Search project files',
+  region: 'Project files',
   switchMode: 'Switch to File system',
   unavailable: 'This chat has no registered working directory.',
   truncated: 'Showing part of this folder',
@@ -197,7 +198,7 @@ export function ProjectTree(project: ProjectProps) {
         />
       )}
       <FileScroll
-        label="Project files"
+        label={labels.region}
         identity={input ? `search:${query}` : 'tree'}
         ready={!error && (input ? searchReady : treeReady)}
         position={input ? state.searchScrollTop : state.treeScrollTop}
@@ -242,10 +243,14 @@ export function ProjectTree(project: ProjectProps) {
                   />
                 ))
               ) : (
-                <div className="sf-files-notice">{browserLabels.noMatches}</div>
+                <div className="sf-files-notice" role="status">
+                  {browserLabels.noMatches}
+                </div>
               )}
               {search.data?.truncated && (
-                <div className="sf-files-notice">{browserLabels.matchesTruncated}</div>
+                <div className="sf-files-notice" role="status">
+                  {browserLabels.matchesTruncated}
+                </div>
               )}
             </>
           )

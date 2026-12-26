@@ -16,13 +16,17 @@ import {
 import { HtmlPreviewFrame } from './HtmlPreview';
 import { isPlainClick, parseFileViewerRoute } from './linkText';
 
+// Shared viewer failure and recovery labels.
+const openFailureTitle = 'Unable to open file';
+const retryLabel = 'Retry';
+
 // Titles for the inspection and browser-open failure categories.
 const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
   grant_invalid: 'Expired or invalid file link',
   file_not_found: 'File not found on the host',
   permission_denied: 'Permission denied on the host',
   non_regular_file: 'Not a regular file',
-  internal_error: 'Unable to open file',
+  internal_error: openFailureTitle,
   unknown_task: 'Chat not found',
   no_working_directory: 'No working directory',
   missing_directory: 'Working directory not found',
@@ -30,7 +34,7 @@ const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
   unreachable: 'Daemon unreachable',
 };
 
-// Minimum wait before an HTML refresh shows a spinner, in milliseconds.
+// Avoid flashing a spinner on quick center opens and HTML preview refreshes.
 const previewSpinnerDelay = 150;
 
 // Inspection state and navigation inputs for the viewer body.
@@ -162,13 +166,13 @@ export function FileViewerBody({
       <section className="sf-file-card" role="alert" data-code={code}>
         <h3>
           {presentation === 'center' && code === 'grant_invalid'
-            ? 'Unable to open file'
+            ? openFailureTitle
             : errorTitles[code]}
         </h3>
         <p>{error.message}</p>
         {presentation === 'center' ? (
           <Button size="small" onClick={onRetry}>
-            Retry
+            {retryLabel}
           </Button>
         ) : code === 'grant_invalid' ? (
           <>

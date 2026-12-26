@@ -37,7 +37,7 @@ export default function CenterFilePreview({
             requestId: entry.requestId,
           },
         }
-      : { target: entry };
+      : { token: entry.token, lineStart: entry.lineStart, lineEnd: entry.lineEnd };
   return (
     <FileViewer
       {...source}

@@ -163,7 +163,7 @@ describe('Managed composer', () => {
     }
     // Assert the trigger remains intact and no trailing space from row acceptance is added.
     expect(field.textContent).toBe('See @~/notes/research/');
-    expect(await screen.findByText('results.md', { selector: '.sf-mention-name' })).toBeVisible();
+    expect(await screen.findByRole('option', { name: /results\.md/ })).toBeVisible();
   });
 
   // Names containing another @ are still insertable, and explicit empty paths stay empty.
@@ -195,12 +195,22 @@ describe('Managed composer', () => {
     // Act on the explicit empty folder and wait for the lookup to settle.
     const view = EditorView.findFromDOM(field);
     if (!view) throw new Error('Editor view missing');
+    field.focus();
     typeText(field, '@empty/');
     await waitFor(() => expect(queries).toContain('empty/'));
     await waitFor(() => expect(completionStatus(view.state)).toBeNull());
-    // Assert there is no workspace fallback and the current token has not been replaced.
+    // Assert the result is informational, with no fallback suggestions.
+    const notice = await screen.findByRole('status', { name: 'No entries' });
+    expect(notice).toBeVisible();
     expect(queries).toEqual(['scope', 'empty/']);
     expect(screen.queryByRole('option')).toBeNull();
+    // Act on the notice, then dismiss it from the editor.
+    fireEvent.click(notice);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(field.textContent).toBe('@empty/');
+    fireEvent.keyDown(field, { key: 'Escape' });
+    // Assert dismissal neither accepts a suggestion nor changes the query.
+    await waitFor(() => expect(notice).not.toBeInTheDocument());
     expect(field.textContent).toBe('@empty/');
   });
 
@@ -238,7 +248,7 @@ describe('Managed composer', () => {
 
     // Act: resolve the mention list and accept with Tab.
     resolveMentions(mentionResults([app]));
-    await screen.findByText('app.ts');
+    await screen.findByRole('option', { name: /app\.ts/ });
     const openTab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
     fireEvent(field, openTab);
 

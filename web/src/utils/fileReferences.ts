@@ -26,6 +26,8 @@ const tokenSeparator = /[\s\u0085'"`<>]/u;
 // Locator forms recognized by the daemon for literal references.
 const fragmentLocator = /#L\d+(?:C\d+)?(?:[-–—]L?\d+(?:C\d+)?)?$/i;
 const colonLocator = /:\d+(?::\d+|[-–—]\d+)?$/;
+// These relative spellings otherwise look like home paths or URI schemes.
+const reservedRelativePrefix = /^(?:~(?:\/|$)|[A-Za-z][A-Za-z0-9+.-]*:)/;
 // The daemon measures its 4096-byte literal candidate limit in UTF-8.
 const maxReferenceBytes = 4096;
 
@@ -53,7 +55,7 @@ export function relativeFilePath(absPath: string, baseDir: string, isDir = false
 }
 
 /** Formats an inclusive 1-based line range in ascending order. */
-export function formatLineLocator(range?: ReferenceOptions['lineRange']): string {
+function formatLineLocator(range?: ReferenceOptions['lineRange']): string {
   if (!range) return '';
   const start = Math.min(range.start, range.end);
   const end = Math.max(range.start, range.end);
@@ -61,7 +63,7 @@ export function formatLineLocator(range?: ReferenceOptions['lineRange']): string
 }
 
 /** Reports whether the daemon recognizes a literal file reference without delimiters. */
-export function isBareLiteralFileRef(ref: string): boolean {
+function isBareLiteralFileRef(ref: string): boolean {
   if (
     !ref ||
     ref.startsWith('#') ||
@@ -85,7 +87,7 @@ export function isBareLiteralFileRef(ref: string): boolean {
 }
 
 /** Quotes literal references that cannot be represented as one bare token. */
-export function quoteFileReference(ref: string, isDir = ref.endsWith('/')): string {
+function quoteFileReference(ref: string, isDir = ref.endsWith('/')): string {
   // The plain-text scanner strips leading parentheses before checking the bare grammar.
   const bare = isDir
     ? !tokenSeparator.test(ref)
@@ -106,12 +108,14 @@ export function buildFileReference({
   const isInsideBase = !!baseDir && isInsideDirectory(absPath, baseDir);
   const relative = baseDir && (mode === 'relative' || (mode === 'default' && isInsideBase));
   const absolute = normalizePosixPath(absPath);
-  const rawPath = relative
+  const path = relative
     ? relativeFilePath(absolute, baseDir, isDir)
     : isDir && absolute !== '/'
       ? `${absolute}/`
       : absolute;
-  const text = quoteFileReference(rawPath + (isDir ? '' : formatLineLocator(lineRange)), isDir);
+  const rawPath = relative && reservedRelativePrefix.test(path) ? `./${path}` : path;
+  const locator = isDir ? '' : formatLineLocator(lineRange);
+  const text = quoteFileReference(rawPath + locator, isDir);
   return {
     text,
     rawPath,

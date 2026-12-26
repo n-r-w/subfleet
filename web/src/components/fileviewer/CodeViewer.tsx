@@ -5,6 +5,9 @@ import { highlightCodeLines, MAX_VISIBLE_LINES } from './highlight';
 const PREVIOUS = 'Previous';
 const NEXT = 'Next';
 
+/** Accessible identity for a selectable source line. */
+const lineLabel = (number: number) => `Line ${number}`;
+
 /** Inclusive source line range, independent of incoming navigation locators. */
 export interface LineRange {
   /** First source line. */
@@ -136,7 +139,7 @@ export function CodeViewer({
                     type="button"
                     className="sf-line-select"
                     data-line={number}
-                    aria-label={`Line ${number}`}
+                    aria-label={lineLabel(number)}
                     aria-pressed={selected}
                     onClick={(event) => selectLine(number, event.shiftKey)}
                   >

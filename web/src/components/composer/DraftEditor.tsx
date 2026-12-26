@@ -26,6 +26,8 @@ import {
   EditorView,
   keymap,
   placeholder,
+  showTooltip,
+  type Tooltip,
   tooltips,
 } from '@codemirror/view';
 import { type Ref, type RefObject, useImperativeHandle, useLayoutEffect, useRef } from 'react';
@@ -43,8 +45,39 @@ import {
 
 // Header and footer guidance for bounded mention results.
 const moreMentionsHint = 'More matches · keep typing';
+const noMentionEntries = 'No entries';
 const completionTooltipClass = 'sf-completion-tooltip';
 const drillTooltipClass = 'sf-mention-hint';
+
+// An informational result is deliberately not a selectable CodeMirror completion.
+const showEmptyMention = StateEffect.define<Tooltip | null>();
+const emptyMention = StateField.define<Tooltip | null>({
+  create: () => null,
+  update(current, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(showEmptyMention)) return effect.value;
+    }
+    return transaction.docChanged || transaction.selection ? null : current;
+  },
+  provide: (field) => showTooltip.from(field),
+});
+
+// Anchors directory feedback in the same position as populated completion results.
+function emptyMentionTooltip(pos: number): Tooltip {
+  return {
+    pos,
+    above: true,
+    create() {
+      const dom = document.createElement('div');
+      dom.className = 'cm-tooltip-autocomplete sf-mention-empty';
+      dom.setAttribute('role', 'status');
+      dom.setAttribute('aria-label', noMentionEntries);
+      dom.textContent = noMentionEntries;
+      dom.addEventListener('mousedown', (event) => event.preventDefault());
+      return { dom };
+    },
+  };
+}
 
 interface CommandMeta {
   name: string;
@@ -304,6 +337,13 @@ export function DraftEditor(props: Props) {
           const query = match.text.slice(1);
           const result = await fetchMentions(task, query, request.signal);
           if (context.aborted) return null;
+          if (query.endsWith('/') && result.items.length === 0) {
+            if (context.view?.hasFocus)
+              context.view.dispatch({
+                effects: showEmptyMention.of(emptyMentionTooltip(match.from)),
+              });
+            return null;
+          }
           const section = result.truncated
             ? {
                 name: 'more-matches',
@@ -390,6 +430,13 @@ export function DraftEditor(props: Props) {
           ? []
           : [
               tooltips({ parent: document.body }),
+              emptyMention,
+              EditorView.domEventHandlers({
+                blur(_event, view) {
+                  if (view.state.field(emptyMention))
+                    view.dispatch({ effects: showEmptyMention.of(null) });
+                },
+              }),
               // Run the draft's Enter and Escape rules before the standard completion bindings.
               keymap.of(completionKeymap),
               autocompletion({
@@ -474,6 +521,7 @@ export function DraftEditor(props: Props) {
             {
               key: 'Enter',
               run(view) {
+                if (view.state.field(emptyMention, false)) return true;
                 if (handlingCompletion(view)) acceptCompletion(view);
                 else latest.current.submit();
                 return true;
@@ -490,6 +538,10 @@ export function DraftEditor(props: Props) {
             {
               key: 'Escape',
               run(view) {
+                if (view.state.field(emptyMention, false)) {
+                  view.dispatch({ effects: showEmptyMention.of(null) });
+                  return true;
+                }
                 if (handlingCompletion(view) && closeCompletion(view)) return true;
                 latest.current.cancel?.();
                 return !!latest.current.cancel;

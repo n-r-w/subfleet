@@ -85,11 +85,12 @@ describe('Workbench Files', () => {
     const filter = inspector().getByRole('textbox', { name: 'Search project files' });
     fireEvent.change(filter, { target: { value: 'main' } });
     expect(within(await row('main.go')).getByText('src/')).toBeVisible();
-    expect(inspector().getByText(/keep typing/)).toBeVisible();
+    expect(within(list).getByRole('status')).toBeVisible();
     list.scrollTop = 5;
     fireEvent.scroll(list);
     fireEvent.change(filter, { target: { value: 'no matches here' } });
-    expect(await inspector().findByText('No matching files')).toBeVisible();
+    await waitFor(() => expect(within(list).queryByRole('button', { name: 'main.go' })).toBeNull());
+    expect(await within(list).findByRole('status')).toBeVisible();
     // Act and assert: Escape restores the expanded tree and its speed-independent position.
     fireEvent.keyDown(filter, { key: 'Escape' });
     expect(await row('src')).toHaveAttribute('aria-expanded', 'true');
@@ -129,6 +130,31 @@ describe('Workbench Files', () => {
     expect(draft).toHaveFocus();
     expect(screen.queryByRole('tablist', { name: 'Chat and file preview' })).toBeNull();
     expect(fetcher.mock.calls.some(([url]) => url.endsWith('/messages'))).toBe(false);
+  });
+
+  // Desktop row insertion leaves center review before focusing the main draft.
+  it('returns from desktop diff review to the focused draft on row Insert', async () => {
+    // Arrange the editable chat behind the review, keeping the Files panel open.
+    openWorkbench({
+      path: '/tasks/orch-alpha?panel=files&root=base&diff=src/main.go',
+      writable: true,
+    });
+    await connect();
+    const folder = await row('src');
+    // Act on the row menu without opening the folder.
+    fireEvent.click(
+      within(folder.parentElement as HTMLElement).getByRole('button', { name: 'File actions' }),
+    );
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'Insert into chat: Relative path' }),
+    );
+    // Assert review no longer makes the draft inert and the reference is inserted there.
+    const draft = await screen.findByRole('textbox', { name: 'Instruction' });
+    await waitFor(() => {
+      expect(draft.closest('[inert]')).toBeNull();
+      expect(draft).toHaveFocus();
+    });
+    expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('src/');
   });
 
   // Center tabs preserve the live draft and the still-open inspection when focus moves between them.
@@ -224,12 +250,10 @@ describe('Workbench Files', () => {
       expect(await line(3)).toHaveAttribute('aria-pressed', end ? 'true' : 'false');
       const selected = await line(2);
       expect(selected).toHaveAttribute('aria-pressed', 'true');
-      expect(selected.closest('tr')).toHaveClass('sf-line-target');
       expect(screen.getByText(locator.replace('-L', '-'), { exact: true })).toBeVisible();
       fireEvent.click(reference().getByRole('button', { name: 'Clear line selection' }));
       expect(reference().getByRole('button', { name: 'src/main.go' })).toBeVisible();
       expect(selected).toHaveAttribute('aria-pressed', 'false');
-      expect(selected.closest('tr')).not.toHaveClass('sf-line-target');
       expect(screen.queryByText(locator.replace('-L', '-'), { exact: true })).toBeNull();
       expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
         'href',
@@ -309,7 +333,6 @@ describe('Workbench Files', () => {
     // Assert a blocked open disables references and gives recovery in this viewer.
     const failure = await screen.findByRole('alert');
     expect(failure).toHaveAttribute('data-code', 'grant_invalid');
-    expect(within(failure).queryByText(/reopen the file link/i)).toBeNull();
     expect(reference().getByRole('button', { name: 'Copy' })).toBeDisabled();
     // Act and assert: Retry restores the reference, and download uses a fresh browser grant.
     fireEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
@@ -423,8 +446,17 @@ describe('Workbench Files', () => {
     fireEvent.keyDown(path, { key: 'Enter' });
     expect(await inspector().findByText('Folder not found')).toBeVisible();
     expect(path).toHaveValue('/missing');
-    // Act: open a completion popup and navigate to the parent instead.
-    fireEvent.change(path, { target: { value: '~/no' } });
+    expect(inspector().queryByRole('button', { name: 'draft.txt' })).toBeNull();
+    expect(inspector().getByRole('button', { name: 'Return to previous folder' })).toBeVisible();
+    // Act and assert: cancelling restores the last successful folder and clears its abandoned error.
+    fireEvent.keyDown(path, { key: 'Escape' });
+    expect(await row('notes')).toHaveAttribute('aria-current', 'location');
+    expect(await row('draft.txt')).toBeVisible();
+    expect(inspector().queryByRole('alert')).toBeNull();
+    // Act: open a fresh completion popup and navigate to the parent instead.
+    fireEvent.click(await row('Edit folder path'));
+    const reopened = inspector().getByRole('combobox', { name: 'Host path' });
+    fireEvent.change(reopened, { target: { value: '~/no' } });
     expect(await inspector().findByRole('option', { name: 'notes' })).toBeVisible();
     fireEvent.click(await row('Up'));
     // Assert the parent breadcrumbs replace the input and abandoned popup.

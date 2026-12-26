@@ -26,30 +26,22 @@ interface BrowserRequest {
   requestId: number;
 }
 
-/** An inspection comes from a browser open, a nested token, or an existing token caller. */
+/** An inspection comes from a browser open or a granted token. */
 type ViewerSource =
   | {
       browserRequest: BrowserRequest;
-      target?: never;
       token?: never;
       lineStart?: never;
       lineEnd?: never;
     }
-  | {
-      target: FileTarget;
-      browserRequest?: never;
-      token?: never;
-      lineStart?: never;
-      lineEnd?: never;
-    }
-  | (FileTarget & { browserRequest?: never; target?: never });
+  | (FileTarget & { browserRequest?: never });
 
 /** Navigation and optional center controls shared by all viewer surfaces. */
 type ViewerProps = ViewerSource & {
   /** Saved Markdown reading offsets. */
   positions: Map<string, number>;
   /** Surface owning navigation and reference actions. */
-  presentation?: ViewerPresentation;
+  presentation: ViewerPresentation;
   /** Independent position identity for this preview stack entry. */
   scrollKey?: string;
   /** Chat directory for shortening the displayed path. */
@@ -91,13 +83,12 @@ function initialSourceRange(
 
 // Coordinates inspection, source navigation, and download recovery for one file reference.
 export function FileViewer({
-  token: legacyToken,
+  token = '',
   positions,
-  lineStart: legacyLineStart,
-  lineEnd: legacyLineEnd,
-  presentation,
+  lineStart,
+  lineEnd,
+  presentation: surface,
   browserRequest,
-  target,
   scrollKey,
   registeredBase,
   onLoadedPath,
@@ -107,10 +98,6 @@ export function FileViewer({
   onNavigateFile,
   recoverGrant,
 }: ViewerProps) {
-  const token = target?.token ?? legacyToken ?? '';
-  const lineStart = target?.lineStart ?? legacyLineStart;
-  const lineEnd = target?.lineEnd ?? legacyLineEnd;
-  const surface = presentation ?? (onClose ? 'drawer' : 'standalone');
   const [selection, setSelection] = useState<SourceSelection>();
   const [mode, setMode] = useState<PreviewMode>(lineStart ? 'raw' : 'preview');
   const [refreshingPreview, setRefreshingPreview] = useState(false);

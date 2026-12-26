@@ -14,7 +14,7 @@ export function taskPath(id: string) {
 }
 
 /** Right inspector views, independent of the active review and source links. */
-export type InspectorTab = 'activity' | 'changes' | 'files';
+type InspectorTab = 'activity' | 'changes' | 'files';
 
 // Only semantic opens push. The depth records how far back the original
 // task is, so dismissing a nested review never traps Back at a direct URL.

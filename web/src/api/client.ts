@@ -11,7 +11,6 @@ import type {
   Changes,
   Diff,
   FileBrowserErrorCode,
-  FileResponse,
   HostEntriesResponse,
   Intent,
   LaunchOptions,
@@ -178,7 +177,10 @@ export function fetchHostEntries(
 }
 
 /** Opens a file and returns its inspected content and grant. */
-export function openWebFile(request: OpenFileRequest, signal?: AbortSignal): Promise<FileResponse> {
+export function openWebFile(
+  request: OpenFileRequest,
+  signal?: AbortSignal,
+): Promise<WebFileResponse> {
   return readWebFile(`${webUrl}/files/open`, { ...jsonBody(request), signal, cache: 'no-store' });
 }
 
@@ -393,7 +395,6 @@ export class WebFileApiError extends ApiError {
 }
 
 /** Shared error type for browser opens and existing grant inspections. */
-export { WebFileApiError as FileApiError };
 
 export function fetchAvailableFiles(tokens: string[], signal: AbortSignal) {
   const params = new URLSearchParams();

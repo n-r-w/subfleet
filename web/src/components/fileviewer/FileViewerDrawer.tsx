@@ -106,6 +106,7 @@ export function FileViewerDrawer({
           <ChunkErrorBoundary key={key} navigation={fallbackNavigation}>
             <Suspense fallback={<ChunkLoading navigation={fallbackNavigation} />}>
               <FileViewer
+                presentation="drawer"
                 positions={positions}
                 token={data.token}
                 lineStart={data.line_start}

@@ -123,10 +123,6 @@ export type TranscriptSubagentWorkflowItem =
 export type TranscriptToolArgument = components['schemas']['TranscriptToolArgument'];
 export type TranscriptToolState = components['schemas']['TranscriptToolState'];
 export type TranscriptFileLink = components['schemas']['TranscriptFileLink'];
-/** Entry category shared by listings and mentions. */
-export type FileEntryKind = components['schemas']['WebFileEntryKind'];
-/** Boundary under which a new file grant is issued. */
-export type OpenFileScope = components['schemas']['WebOpenFileScope'];
 /** A file or directory row returned by a browser listing. */
 export type FileBrowserEntry = components['schemas']['WebFileBrowserEntry'];
 /** Bounded children of one project directory. */
@@ -137,23 +133,15 @@ export type ProjectSearchResponse = components['schemas']['WebProjectSearchRespo
 export type HostEntriesResponse = components['schemas']['WebHostEntriesResponse'];
 /** Explicit request to open a project or host file. */
 export type OpenFileRequest = components['schemas']['WebOpenFileRequest'];
-/** Structured diagnostic for a listing or search failure. */
-export type FileBrowserError = components['schemas']['WebFileBrowserError'];
 /** Machine-readable category of a listing or search failure. */
 export type FileBrowserErrorCode = components['schemas']['WebFileBrowserErrorCode'];
 /** Inspected file and its grant. */
-export type FileResponse = components['schemas']['WebFileResponse'];
-/** Viewer-facing name for the same inspected-file contract. */
-export type WebFileResponse = FileResponse;
+export type WebFileResponse = components['schemas']['WebFileResponse'];
 export type WebFilePreviewKind = components['schemas']['WebFilePreviewKind'];
 /** Structured diagnostic for an open or inspection failure. */
-export type FileErrorDetail = components['schemas']['WebFileErrorDetail'];
+export type WebFileErrorDetail = components['schemas']['WebFileErrorDetail'];
 /** Machine-readable category of an open or inspection failure. */
-export type FileErrorCode = components['schemas']['WebFileErrorCode'];
-/** Viewer-facing name for the shared file error detail. */
-export type WebFileErrorDetail = FileErrorDetail;
-/** Viewer-facing name for the shared file error category. */
-export type WebFileErrorCode = FileErrorCode;
+export type WebFileErrorCode = components['schemas']['WebFileErrorCode'];
 export type WebSessionDetail = components['schemas']['WebSessionDetail'];
 export type WebSessionOutcome = components['schemas']['WebSessionOutcome'];
 export type WebSessionStatus = components['schemas']['WebSessionStatus'];

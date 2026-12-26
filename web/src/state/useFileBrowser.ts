@@ -117,6 +117,8 @@ const initialFiles: ChatFilesState = {
 /** Storage identity and size bound for host navigation shortcuts. */
 const recentKey = 'subfleet:recent-fs-folders';
 const maxRecent = 12;
+// Title shown when a nested link has no usable filename.
+const fallbackPreviewName = 'File preview';
 
 /** Reads valid unique absolute host folders from a persisted shortcut list. */
 function readRecent(raw: string): string[] {
@@ -158,9 +160,10 @@ export function useFileBrowser(taskId?: string) {
       return next === current ? old : new Map(old).set(taskId, next);
     });
   }
-  function pruneTasks(activeIds: ReadonlySet<string>) {
+  // Removes deleted chats from the current navigation state.
+  function removeTasks(deletedIds: Set<string>) {
     setTasks((old) => {
-      const next = new Map([...old].filter(([id]) => activeIds.has(id)));
+      const next = new Map([...old].filter(([id]) => !deletedIds.has(id)));
       return next.size === old.size ? old : next;
     });
   }
@@ -185,7 +188,7 @@ export function useFileBrowser(taskId?: string) {
       target.rawTarget
         ?.split('/')
         .at(-1)
-        ?.replace(/#L\d+(?:-L?\d+)?$/, '') || 'File preview';
+        ?.replace(/#L\d+(?:-L?\d+)?$/, '') || fallbackPreviewName;
     const location = newLocation(name);
     update((old) => ({
       ...old,
@@ -211,8 +214,7 @@ export function useFileBrowser(taskId?: string) {
     remember,
     open,
     openNested,
-    pruneTasks,
-    taskIds: tasks.keys(),
+    removeTasks,
     selectTab: (centerTab: CenterTab) => update((old) => ({ ...old, centerTab })),
     close: () => update((old) => ({ ...old, previewStack: [], centerTab: 'chat' })),
     back: () =>

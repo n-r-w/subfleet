@@ -261,7 +261,7 @@ export function Timeline({
         >
           <button
             type="button"
-            className="sf-workbench-tab"
+            className="sf-workbench-tab sf-center-chat-tab"
             role="tab"
             id={`${tabsId}-chat`}
             aria-controls={`${tabsId}-chat-panel`}

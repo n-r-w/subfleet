@@ -25,7 +25,12 @@
   align-items: center;
   flex: 0 0 40px;
   min-width: 0;
-  background: var(--sf-bg);
+  background: var(--sf-surface);
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--sf-border);
+  padding: 0 8px;
+  gap: 4px;
 }
 
 .sf-center-tabs {
@@ -50,6 +55,11 @@
   align-items: center;
   height: 100%;
   min-width: 0;
+}
+
+.sf-center-tabs .sf-center-chat-tab,
+.sf-center-preview-tab > .sf-icon-btn {
+  flex: none;
 }
 
 .sf-files-toolbar,
@@ -154,7 +164,6 @@
   color: var(--sf-text-muted);
 }
 
-.sf-files-name,
 .sf-files-parent {
   min-width: 0;
   overflow: hidden;
@@ -275,15 +284,6 @@
 .sf-path-matches button:is(:hover, [aria-selected="true"]) {
   background: var(--sf-surface-hover);
   color: var(--sf-text);
-}
-
-.sf-reference-bar {
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--sf-border);
-  padding: 0 8px;
-  gap: 4px;
-  background: var(--sf-surface);
 }
 
 .sf-reference-text {

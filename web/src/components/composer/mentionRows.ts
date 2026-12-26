@@ -1,4 +1,5 @@
 import type { MentionItem } from '../../api/types';
+import { fileNameParts } from '../../utils/fileName';
 import { matchRanges, mentionHighlightQueries } from '../../utils/mentions';
 
 // Daemon suggestion and the query whose matches the popup highlights.
@@ -15,11 +16,19 @@ const drillTitle = 'Browse into folder (→)';
 const drillLabel = (name: string) => `Browse into ${name}`;
 
 /** Renders matching parts of a completion label as highlighted text. */
-export function renderHighlighted(text: string, query: string): DocumentFragment {
+export function renderHighlighted(
+  text: string,
+  query: string,
+  from = 0,
+  to = text.length,
+): DocumentFragment {
   const frag = document.createDocumentFragment();
   const ranges = matchRanges(text, query);
-  let pos = 0;
-  for (const [start, end] of ranges) {
+  let pos = from;
+  for (const [rangeStart, rangeEnd] of ranges) {
+    const start = Math.max(from, rangeStart);
+    const end = Math.min(to, rangeEnd);
+    if (start >= end) continue;
     if (start > pos) frag.append(text.slice(pos, start));
     const mark = document.createElement('mark');
     mark.className = 'sf-mention-match';
@@ -27,7 +36,7 @@ export function renderHighlighted(text: string, query: string): DocumentFragment
     frag.append(mark);
     pos = end;
   }
-  if (pos < text.length) frag.append(text.slice(pos));
+  if (pos < to) frag.append(text.slice(pos, to));
   return frag;
 }
 
@@ -65,9 +74,19 @@ export function renderMentionBody({ item, query }: MentionMeta): HTMLElement {
   const row = document.createElement('span');
   row.className = 'sf-mention-item';
   const nameEl = document.createElement('span');
-  nameEl.className = 'sf-mention-name';
-  nameEl.append(renderHighlighted(name, fragments.name));
-  if (kind === 'dir' && !name.endsWith('/')) nameEl.append('/');
+  const displayedName = kind === 'dir' && !name.endsWith('/') ? `${name}/` : name;
+  const [head] = fileNameParts(displayedName);
+  nameEl.className = 'sf-mention-name sf-file-name-parts';
+  nameEl.title = displayedName;
+  const leading = document.createElement('span');
+  leading.className = 'sf-file-name-head';
+  leading.append(renderHighlighted(displayedName, fragments.name, 0, head.length));
+  const trailing = document.createElement('span');
+  trailing.className = 'sf-file-name-tail';
+  const ending = document.createElement('bdi');
+  ending.append(renderHighlighted(displayedName, fragments.name, head.length));
+  trailing.append(ending);
+  nameEl.append(leading, trailing);
   row.append(nameEl);
   if (parent) {
     const parentEl = document.createElement('span');

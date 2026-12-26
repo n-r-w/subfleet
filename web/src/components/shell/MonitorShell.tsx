@@ -133,6 +133,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   );
   const [inserter, setInserter] = useState<ActiveInserter>();
   const liveInserter = useRef<ActiveInserter>(undefined);
+  const pendingReference = useRef<{ id: ActiveInserter['id']; value: string }>(undefined);
   const registerInserter = useCallback(
     (insert?: ActiveInserter['insert']) => {
       const next = insert ? { id, insert } : undefined;
@@ -219,9 +220,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       lifecycle.redirectRemoved(ids, previous);
     }
     work.purgeTasks(ids);
-    fileBrowser.pruneTasks(
-      new Set([...fileBrowser.taskIds].filter((taskId) => !deleted.has(taskId))),
-    );
+    fileBrowser.removeTasks(deleted);
     const sessions = new Set<string>(ids);
     if (sessionId && id && deleted.has(id)) sessions.add(sessionId);
     for (const task of ids) {
@@ -294,15 +293,13 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const insertReference =
     inserter && inserter.id === id
       ? (value: string) => {
-          if (activity.fixed) {
+          if (activity.fixed && !reviewing) {
             liveInserter.current?.insert(value);
             return;
           }
+          pendingReference.current = { id: inserter.id, value };
           if (reviewing) route.tab('files');
-          dismiss();
-          requestAnimationFrame(() => {
-            if (liveInserter.current?.id === id) liveInserter.current?.insert(value);
-          });
+          if (!activity.fixed) dismiss();
         }
       : undefined;
 
@@ -333,6 +330,22 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         inspectorButton.current?.focus({ preventScroll: true });
     }
   }, [reviewing, sessionId]);
+  useLayoutEffect(() => {
+    const pending = pendingReference.current;
+    if (!pending) return;
+    if (pending.id !== id) {
+      pendingReference.current = undefined;
+      return;
+    }
+    if (reviewing || overlay) return;
+    // Schedule after React has removed inertness and restored review/overlay focus.
+    const frame = requestAnimationFrame(() => {
+      pendingReference.current = undefined;
+      const current = liveInserter.current;
+      if (current && current.id === pending.id) current.insert(pending.value);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [id, reviewing, overlay]);
   useEffect(() => {
     function handleEscape(event: KeyboardEvent) {
       if (

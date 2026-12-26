@@ -18,6 +18,8 @@ export function ReferenceBar({
     props,
     true,
   );
+  const path = defaultRef?.rawPath ?? '';
+  const pathStart = defaultRef?.text.indexOf(path) ?? 0;
   return (
     <fieldset className="sf-reference-bar" aria-label={referenceLabel}>
       {defaultRef ? (
@@ -34,7 +36,11 @@ export function ReferenceBar({
             title={defaultRef.text}
             aria-label={defaultRef.text}
           >
-            <PathLabel text={defaultRef.text} />
+            <PathLabel
+              path={path}
+              before={defaultRef.text.slice(0, pathStart)}
+              after={defaultRef.text.slice(pathStart + path.length)}
+            />
           </button>
         </Popover>
       ) : (

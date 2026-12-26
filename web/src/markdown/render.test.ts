@@ -16,7 +16,9 @@ describe('renderSafeMarkdown', () => {
     ];
     const box = document.createElement('div');
     box.innerHTML = renderSafeMarkdown(markdown, { fileLinks });
-    expect([...box.querySelectorAll('a.sf-file-link')].map((a) => a.getAttribute('href'))).toEqual([
+    expect(
+      [...box.querySelectorAll('a[href^="/files/"]')].map((a) => a.getAttribute('href')),
+    ).toEqual([
       '/files/a%2Fb',
       '/files/one',
       '/files/two',
@@ -74,10 +76,10 @@ describe('renderSafeMarkdown', () => {
       ['README.md', '/files/0'],
       ['service.go', '/files/2'],
     ]);
-    expect(box.querySelector('code > a.sf-file-link')?.parentElement?.textContent).toBe(
+    expect(box.querySelector('code > a[href="/files/2"]')?.parentElement?.textContent).toBe(
       'cat service.go',
     );
-    expect(box.querySelectorAll('a.sf-file-link > code')).toHaveLength(3);
+    expect(box.querySelectorAll('a[href^="/files/"] > code')).toHaveLength(3);
     expect(box.querySelectorAll('pre code')).toHaveLength(2);
     expect(box.querySelector('pre a, a a, script, [onerror]')).toBeNull();
     expect(box.textContent).toContain('<script>');
@@ -110,7 +112,9 @@ describe('renderSafeMarkdown', () => {
     const box = document.createElement('div');
     box.innerHTML = renderSafeMarkdown(source, { fileLinks });
     // Assert complete links take precedence and inner links do not alter the code text.
-    expect([...box.querySelectorAll('a.sf-file-link')].map((a) => a.getAttribute('href'))).toEqual([
+    expect(
+      [...box.querySelectorAll('a[href^="/files/"]')].map((a) => a.getAttribute('href')),
+    ).toEqual([
       '/files/notes#L12-L15',
       '/files/apostrophe#L4',
       '/files/env',

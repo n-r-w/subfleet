@@ -30,6 +30,9 @@ export function splitHostPath(value: string) {
 export function PathBar({
   path,
   showHidden,
+  editing,
+  onEdit,
+  onCancel,
   onNavigate,
   onSubmit,
 }: {
@@ -37,10 +40,13 @@ export function PathBar({
   path: string;
   /** Whether completion includes hidden directories. */
   showHidden: boolean;
+  /** Whether the editable address is open. */
+  editing: boolean;
+  onEdit: () => void;
+  onCancel: () => void;
   onNavigate: (path: string) => void;
-  onSubmit: (path: string) => Promise<boolean>;
+  onSubmit: (path: string) => void;
 }) {
-  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(path);
   const [highlight, setHighlight] = useState(-1);
   const [suppressed, setSuppressed] = useState(false);
@@ -54,17 +60,15 @@ export function PathBar({
   const parent = last === -1 ? '~' : filtered.slice(0, last) || '/';
   const prefix = filtered === '~' ? '' : filtered.slice(last + 1);
   const eligible = filtered.startsWith('/') || filtered.startsWith('~/') || filtered === '~';
+  const completionEnabled = editing && eligible && !suppressed && draft === filtered;
   const suggestions = useQuery({
     queryKey: ['hostPathCompletion', parent, prefix, showHidden],
     queryFn: ({ signal }) =>
       fetchHostEntries({ path: parent, dirsOnly: true, prefix, showHidden }, signal),
-    enabled: editing && eligible && !suppressed && draft === filtered,
+    enabled: completionEnabled,
     retry: false,
   });
-  const entries =
-    editing && eligible && !suppressed && draft === filtered
-      ? (suggestions.data?.entries ?? [])
-      : [];
+  const entries = completionEnabled ? (suggestions.data?.entries ?? []) : [];
   const selected = entries[highlight];
   useLayoutEffect(() => {
     const nav = crumbs.current;
@@ -91,9 +95,9 @@ export function PathBar({
     setSuppressed(false);
   }
 
-  async function submit(value: string) {
+  function submit(value: string) {
     setSuppressed(true);
-    if (await onSubmit(value)) setEditing(false);
+    onSubmit(value);
   }
 
   const parts = path.split('/').filter(Boolean);
@@ -120,10 +124,10 @@ export function PathBar({
           const { key } = event;
           if (key === 'Escape') {
             event.stopPropagation();
-            setEditing(false);
+            onCancel();
           } else if (key === 'Enter') {
             event.preventDefault();
-            void submit(selected?.abs_path ?? draft);
+            submit(selected?.abs_path ?? draft);
           } else if (entries.length && (key === 'ArrowDown' || key === 'ArrowUp')) {
             event.preventDefault();
             setHighlight((old) =>
@@ -152,7 +156,7 @@ export function PathBar({
               key={entry.path}
               title={entry.abs_path}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => void submit(entry.abs_path)}
+              onClick={() => submit(entry.abs_path)}
             >
               {entry.name}
             </button>
@@ -186,6 +190,7 @@ export function PathBar({
               <Dropdown
                 trigger={['click']}
                 menu={{
+                  style: { maxHeight: 'min(260px, 45vh)', overflowY: 'auto' },
                   items: parents.map(({ name, destination }) => ({
                     key: destination,
                     label: name,
@@ -223,7 +228,7 @@ export function PathBar({
         icon={<EditOutlined />}
         onClick={() => {
           edit(path);
-          setEditing(true);
+          onEdit();
         }}
       />
     </div>

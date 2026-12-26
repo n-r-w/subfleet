@@ -152,7 +152,7 @@ export function FileViewerHeader({
         heading={
           <>
             <strong title={center ? path : name} className="sf-viewer-name">
-              {center ? <PathLabel text={displayPath ?? name} /> : name}
+              {center ? <PathLabel path={displayPath ?? name} /> : name}
             </strong>
             {label &&
               copyable &&

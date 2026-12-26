@@ -2,6 +2,7 @@ import { FileOutlined, FolderOutlined } from '@ant-design/icons';
 import { Button, Input, Spin } from 'antd';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FileBrowserEntry } from '../../api/types';
+import { fileNameParts } from '../../utils/fileName';
 import { FileRowMenu } from './FileRowMenu';
 
 /** Read state copy shared by the two browser views. */
@@ -15,7 +16,7 @@ export const browserLabels = {
 } as const;
 
 /** Shared request and filter delay in milliseconds. */
-export const browserDelay = 150;
+const browserDelay = 150;
 
 /** Delays a remote search until typing pauses; empty input clears immediately. */
 export function useFileFilter(value: string) {
@@ -169,14 +170,18 @@ export function FileRow({
   onInsertReference,
 }: FileRowProps) {
   const directory = entry.kind === 'dir';
+  const [head, tail] = fileNameParts(entry.name);
   const content = (
     <>
       <span className="sf-files-chevron" aria-hidden="true">
         {expanded === undefined ? '' : expanded ? '⌄' : '›'}
       </span>
       {directory ? <FolderOutlined /> : <FileOutlined />}
-      <span title={entry.abs_path} className="sf-files-name">
-        {entry.name}
+      <span title={entry.name} className="sf-files-name sf-file-name-parts">
+        <span className="sf-file-name-head">{head}</span>
+        <span className="sf-file-name-tail">
+          <bdi>{tail}</bdi>
+        </span>
       </span>
       {parent && (
         <span className="sf-files-parent" title={parent}>

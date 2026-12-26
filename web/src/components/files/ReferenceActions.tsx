@@ -12,8 +12,6 @@ export interface ReferenceActionsProps {
   registeredBase?: string;
   /** Live main draft insertion capability, when available. */
   onInsertReference?: (reference: string) => void;
-  /** Optional notification after a successful copy. */
-  onCopyFeedback?: () => void;
   /** Inclusive source selection for preview references. */
   lineRange?: { start: number; end: number };
 }
@@ -30,14 +28,7 @@ const labels = {
 
 /** Builds menu choices and the primary action from the same reference formatter. */
 export function useReferenceActions(
-  {
-    absPath,
-    isDir,
-    registeredBase,
-    onInsertReference,
-    onCopyFeedback,
-    lineRange,
-  }: ReferenceActionsProps,
+  { absPath, isDir, registeredBase, onInsertReference, lineRange }: ReferenceActionsProps,
   markDefault = false,
 ) {
   const { message } = App.useApp();
@@ -54,8 +45,7 @@ export function useReferenceActions(
     if (action === 'insert') {
       onInsertReference?.(text);
     } else if (await copy(text)) {
-      if (onCopyFeedback) onCopyFeedback();
-      else void message.success(labels.copied);
+      void message.success(labels.copied);
     }
   }
 

@@ -32,6 +32,8 @@ const labels = {
   recent: 'Recent',
   workingDirectory: 'Chat working directory',
   filter: 'Filter this folder',
+  region: 'Host files',
+  returnToFolder: 'Return to previous folder',
 };
 
 /** Host navigation state and browser callbacks for one chat. */
@@ -59,6 +61,18 @@ const folderKey = (state: HostFilesState, path?: string, prefix?: string) =>
 /** History handling for ordinary navigation and traversal of existing entries. */
 type VisitKind = 'new' | 'back' | 'forward' | 'initial';
 
+/** Destination and intent to replay with the latest browser settings. */
+interface FailedVisit {
+  /** Original diagnostic for the failed request. */
+  error: Error;
+  /** Requested destination (undefined means the daemon default). */
+  path: string | undefined;
+  /** History behavior to apply on success. */
+  kind: VisitKind;
+  /** Whether an explicitly typed path may open a file. */
+  allowFile: boolean;
+}
+
 /** Browses one host directory, committing only successfully resolved paths to history. */
 export function HostBrowser({
   registeredBase,
@@ -74,7 +88,8 @@ export function HostBrowser({
   const client = useQueryClient();
   const request = useRef<AbortController>(undefined);
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<{ error: Error; retry: () => void }>();
+  const [failure, setFailure] = useState<FailedVisit>();
+  const [editingPath, setEditingPath] = useState(false);
   const initialPath = state.path ?? registeredBase;
   const listing = useQuery({
     queryKey: folderKey(state, initialPath),
@@ -84,6 +99,7 @@ export function HostBrowser({
       try {
         return await read(initialPath);
       } catch (error) {
+        // Only first use may fall back to the daemon default if the registered folder is gone.
         if (signal.aborted || state.path || !registeredBase) throw error;
         return read();
       }
@@ -150,20 +166,31 @@ export function HostBrowser({
         data = await read(parent);
         file = { path: `${data.path === '/' ? '' : data.path}/${name}`, name };
       }
-      if (controller.signal.aborted) return false;
+      if (controller.signal.aborted) return;
       commit(data, kind);
+      setEditingPath(false);
       if (file) onOpen(file.path, file.name);
-      return true;
     } catch (error) {
       if (!controller.signal.aborted)
         setFailure({
           error: error instanceof Error ? error : new Error(String(error)),
-          retry: () => void visit(path, kind, allowFile),
+          path,
+          kind,
+          allowFile,
         });
-      return false;
     } finally {
       if (!controller.signal.aborted) setPending(false);
     }
+  }
+
+  // Discard the failed address and keep the last successfully committed folder.
+  function cancelPath() {
+    if (editingPath) {
+      request.current?.abort();
+      setPending(false);
+    }
+    setEditingPath(false);
+    setFailure(undefined);
   }
 
   const goToWorkingDirectory = useEffectEvent(() => {
@@ -247,13 +274,16 @@ export function HostBrowser({
           key={folder}
           path={folder}
           showHidden={state.showHidden}
+          editing={editingPath}
+          onEdit={() => setEditingPath(true)}
+          onCancel={cancelPath}
           onNavigate={(path) => {
             if (path !== folder) void visit(path);
           }}
-          onSubmit={(path) => visit(path, 'new', true)}
+          onSubmit={(path) => void visit(path, 'new', true)}
         />
       )}
-      {state.searchOpen && (
+      {!failure && state.searchOpen && (
         <FileFilter
           label={labels.filter}
           value={state.searchQuery}
@@ -263,16 +293,28 @@ export function HostBrowser({
           }
         />
       )}
-      {failure && <ListingError error={failure.error} retry={failure.retry} />}
-      {pending && <ListingLoading />}
+      {pending && !editingPath && <ListingLoading />}
       <FileScroll
-        label="Host files"
+        label={labels.region}
         identity={`${folder ?? ''}:${filter}`}
-        ready={!!result && !waitingForFilter}
+        ready={!!result && !waitingForFilter && !failure && !(pending && editingPath)}
         position={state.scrollTop}
         onScroll={(scrollTop) => update((old) => ({ ...old, scrollTop }))}
       >
-        {listing.error ? (
+        {failure ? (
+          <ListingError
+            error={failure.error}
+            retry={() => void visit(failure.path, failure.kind, failure.allowFile)}
+          >
+            {folder && (
+              <Button size="small" onClick={cancelPath}>
+                {labels.returnToFolder}
+              </Button>
+            )}
+          </ListingError>
+        ) : pending && editingPath ? (
+          <ListingLoading />
+        ) : listing.error ? (
           <ListingError error={listing.error} retry={() => void listing.refetch()} />
         ) : filter && filtered.error && directory?.truncated ? (
           <ListingError error={filtered.error} retry={() => void filtered.refetch()} />
@@ -302,7 +344,7 @@ export function HostBrowser({
               )),
           )
         )}
-        {result?.truncated && (
+        {!failure && !(pending && editingPath) && result?.truncated && (
           <div className="sf-files-notice">
             {filter ? browserLabels.matchesTruncated : browserLabels.listingTruncated}
           </div>

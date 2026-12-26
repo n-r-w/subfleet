@@ -12,6 +12,7 @@ export function FileViewerPage() {
   const target = parseFileViewerRoute(pathname + hash) ?? { token };
   return (
     <FileViewer
+      presentation="standalone"
       key={pathname + hash}
       positions={positions}
       {...target}

@@ -1124,13 +1124,10 @@ details[open] > summary > .sf-chevron,
 .sf-mention-name {
   font-weight: 500;
   color: var(--sf-text);
-  flex-shrink: 0;
-  max-width: 60%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 0 1 auto;
 }
 .sf-mention-parent {
+  flex: 1 1 0;
   font-size: 12px;
   color: var(--sf-text-muted);
   min-width: 0;
@@ -1170,8 +1167,21 @@ details[open] > summary > .sf-chevron,
   border-radius: 0;
   pointer-events: none;
 }
-.sf-mention-hint > ul > li:where(:has(.sf-mention-item)) {
-  min-height: 28px;
+.cm-tooltip.cm-tooltip-autocomplete.sf-completion-tooltip {
+  --sf-mention-row-height: 28px;
+}
+.cm-tooltip.cm-tooltip-autocomplete.sf-completion-tooltip > ul:has(.sf-mention-item) {
+  max-height: calc(round(down, min(280px, 55vh), var(--sf-mention-row-height)) + 8px);
+}
+.cm-tooltip-autocomplete > ul > li:has(:where(.sf-mention-item)) {
+  box-sizing: border-box;
+  height: var(--sf-mention-row-height);
+  padding-block: 1px;
+}
+.cm-tooltip.cm-tooltip-autocomplete.sf-mention-empty {
+  padding: 6px 12px;
+  color: var(--sf-text-muted);
+  font: 12px var(--sf-font-sans);
 }
 .sf-mention-drill {
   display: inline-grid;
@@ -2340,20 +2350,45 @@ button.sf-parent-chip:hover {
   font-family: var(--sf-font-mono);
 }
 
-.sf-path-label-prefix,
-.sf-path-label-suffix {
+.sf-path-label,
+.sf-file-name-parts {
+  display: flex;
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sf-path-label-prefix {
-  flex: 0 1 auto;
-  min-width: 1ch;
+.sf-path-label {
+  position: relative;
+  flex: 1;
 }
 
-.sf-path-label-suffix {
+/* The measurement copy stays out of both the visible layout and accessibility tree. */
+.sf-path-label-measure {
+  position: absolute;
+  visibility: hidden;
+  width: max-content;
+}
+
+.sf-path-label-fixed {
   flex: none;
+}
+
+.sf-file-name-head,
+.sf-file-name-tail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sf-file-name-head {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.sf-file-name-tail {
+  flex: none;
+  max-width: 100%;
+  direction: rtl;
 }
 
 .sf-viewer-size,
