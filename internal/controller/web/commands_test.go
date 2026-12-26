@@ -3,6 +3,7 @@
 package web
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -67,8 +69,11 @@ func TestRemovedCheckoutCommands(t *testing.T) {
 	// Act and assert the dedicated compact route preserves the same checkout error.
 	rejected = workspaceHTTP(t, svc, http.MethodPost, "/api/v1/web/tasks/history/compact",
 		`{"operation_id":"compact","epoch":1,"capability_revision":2}`)
-	require.Equal(t, 409, rejected.Code)
-	require.JSONEq(t, `{"code":"worktree_removed","error":"worktree was removed"}`, rejected.Body.String())
+	require.Equal(t, http.StatusConflict, rejected.Code)
+	var body webapi.WebWorkspaceError
+	require.NoError(t, json.Unmarshal(rejected.Body.Bytes(), &body))
+	require.Equal(t, "worktree_removed", body.Code)
+	require.Equal(t, workspace.ErrWorktreeRemoved.Error(), body.Error)
 }
 
 // TestCommandError verifies that only errors with actionable recovery include it.

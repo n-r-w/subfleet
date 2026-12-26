@@ -6,7 +6,7 @@ See [terms.md](terms.md), the [Subfleet glossary](../../../terms.md), and the [W
 
 ## Context and Problem
 
-See [problem.md](problem.md) and [docs/roadmap.md](../../../roadmap.md#rm42planned-manual-context-compaction-in-web-workbench). Operators need to manually free up context in the current managed chat across every backend that supports native compaction without losing chat history, active workflows, or subagent links, and without `/compact` ever falling through as an ordinary prompt.
+See [problem.md](problem.md) and [docs/roadmap.md](../../../roadmap.md#rm42implemented-manual-context-compaction-in-web-workbench). Operators need to manually free up context in the current managed chat across every backend that supports native compaction without losing chat history, active workflows, or subagent links, and without `/compact` ever falling through as an ordinary prompt.
 
 ## Goal
 
@@ -108,6 +108,6 @@ None. Implementation architecture, wire contracts, and UI details are specified 
 - [problem.md](problem.md) - Problem statement.
 - [terms.md](terms.md) - Feature terminology.
 - [solution.md](solution.md) - Technical solution.
-- [docs/roadmap.md](../../../roadmap.md#rm42planned-manual-context-compaction-in-web-workbench) - Roadmap item `RM42`.
+- [docs/roadmap.md](../../../roadmap.md#rm42implemented-manual-context-compaction-in-web-workbench) - Roadmap item `RM42`.
 - [docs/artefacts/manual-compaction/dark.png](../../../artefacts/manual-compaction/dark.png) and [light.png](../../../artefacts/manual-compaction/light.png) - Approved UI designs.
 - [docs/guidelines/ui-controls-and-navigation.md](../../../guidelines/ui-controls-and-navigation.md) - UI controls and confirmation placement guidelines.

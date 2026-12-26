@@ -24,7 +24,7 @@ Operators use Web Workbench to run extended multi-turn engineering sessions acro
 
 ## Evidence
 
-- [docs/roadmap.md](../../../roadmap.md#rm42planned-manual-context-compaction-in-web-workbench) defines `RM42` along with approved dark and light UI previews ([dark](../../../artefacts/manual-compaction/dark.png), [light](../../../artefacts/manual-compaction/light.png)).
+- [docs/roadmap.md](../../../roadmap.md#rm42implemented-manual-context-compaction-in-web-workbench) defines `RM42` along with approved dark and light UI previews ([dark](../../../artefacts/manual-compaction/dark.png), [light](../../../artefacts/manual-compaction/light.png)).
 - Installed managed backends expose native in-place compaction mechanisms: Pi RPC provides `compact`, Codex app-server provides `thread/compact/start`, and Antigravity ACP provides native bare `/compact`.
 - Current Web Workbench controls only support idle-only generic standalone commands, immediately claim queued messages upon turn settlement, and provide no compaction affordance in the slash menu or `Context window` popover.
 

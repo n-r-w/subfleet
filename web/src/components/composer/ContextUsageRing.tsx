@@ -118,10 +118,7 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
       open={popoverOpen || confirmOpen}
       onOpenChange={(open) => {
         // Ignore hover dismissal during confirmation or while pinned after touch or Cancel.
-        if (!open) {
-          if (confirmOpen || keepOpenOnLeave.current) return;
-          keepOpenOnLeave.current = false;
-        }
+        if (!open && (confirmOpen || keepOpenOnLeave.current)) return;
         setPopoverOpen(open);
       }}
       title={

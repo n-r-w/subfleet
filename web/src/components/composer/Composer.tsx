@@ -73,10 +73,7 @@ export function Composer({
   const compactSupported = !!controls?.compact;
   // DraftEditor treats a new catalog reference as a reason to close autocomplete.
   const commands = useMemo(
-    () =>
-      compactSupported && !nativeCommands?.some((entry) => entry.name === compactCommandOption.name)
-        ? [...(nativeCommands ?? []), compactCommandOption]
-        : nativeCommands,
+    () => (compactSupported ? [...(nativeCommands ?? []), compactCommandOption] : nativeCommands),
     [compactSupported, nativeCommands],
   );
   const images = useImages(id, draft.images, (next) => work.draft(id, { ...draft, images: next }));

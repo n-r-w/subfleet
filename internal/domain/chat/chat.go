@@ -40,13 +40,13 @@ var (
 // ErrReservedCompact directs ordinary prompt callers to the dedicated operation.
 var ErrReservedCompact = errors.New("use the compact action instead of sending /compact as a prompt")
 
-// CompactCommand is the reserved leading command token.
-const CompactCommand = "/compact"
+// compactCommand is the reserved leading command token.
+const compactCommand = "/compact"
 
 // HasCompactPrefix reports whether the first token is the reserved command.
 func HasCompactPrefix(text string) bool {
 	fields := strings.Fields(text)
-	return len(fields) != 0 && strings.EqualFold(fields[0], CompactCommand)
+	return len(fields) != 0 && strings.EqualFold(fields[0], compactCommand)
 }
 
 // ContextUsage estimates the current footprint, not cumulative session cost.

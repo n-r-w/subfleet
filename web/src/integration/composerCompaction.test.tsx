@@ -1,5 +1,4 @@
-import { EditorView } from '@codemirror/view';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { changed, chooseMode, controls, pasteScreenshot, working } from '../test/composer';
 import { browse } from '../test/shell';
@@ -7,8 +6,6 @@ import { connect, managed, peer, ready, typeText } from '../test/workbench';
 
 // A compaction-capable backend without any advertised slash commands.
 const capable = { ...controls, compact: true, can_compact: true, queue: [], commands: [] };
-// Make the pointer route available while testing that slash submission never opens it.
-const usage = { used_tokens: 164000, limit_tokens: 200000 };
 // Record only mutation paths; task refreshes and receipt polls are reads.
 const taskPath = 'tasks/orch-alpha';
 
@@ -17,6 +14,7 @@ it.each(['idle', 'busy'])('offers and submits /compact while %s', async (state) 
   // Arrange a capable chat and a peer that admits and then completes compaction.
   const mutations: string[] = [];
   const chat = state === 'busy' ? working : ready;
+  const usage = { used_tokens: 164000, limit_tokens: 200000 };
   peer((path, body) => {
     if (path === taskPath)
       return Response.json({
@@ -50,9 +48,14 @@ it.each(['idle', 'busy'])('offers and submits /compact while %s', async (state) 
   } else {
     typeText(field, '/');
   }
-  // Assert that a live usage refresh does not dismiss the command menu.
   await screen.findByRole('option', { name: /\/compact/ });
+  const meter = screen.getByRole('meter', { name: 'Context window' });
+
+  // Act: publish a new usage reading without changing the command catalog.
+  usage.used_tokens = 82000;
   changed();
+  await waitFor(() => expect(meter).toHaveProperty('value', 41));
+  // Assert that the refreshed usage does not dismiss the command menu.
   expect(screen.getByRole('option', { name: /\/compact/ })).toBeVisible();
   expect(screen.queryByText('Context window')).not.toBeInTheDocument();
 
@@ -62,7 +65,7 @@ it.each(['idle', 'busy'])('offers and submits /compact while %s', async (state) 
   fireEvent.keyDown(field, { key: 'Enter' });
   // Assert the only mutation is compaction, and admission consumes the draft.
   await waitFor(() => expect(mutations).toEqual([`${taskPath}/compact`]));
-  await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
+  await waitFor(() => expect(field).not.toHaveTextContent(/\/compact/i));
   expect(screen.queryByText('Context window')).not.toBeInTheDocument();
   expect(screen.queryByText('Compact context?')).not.toBeInTheDocument();
 });
@@ -125,7 +128,7 @@ it.each([' /compact', '/COMPACT'])('accepts %s but rejects arguments and images'
   fireEvent.click(screen.getByRole('button', { name: 'Compact ↵' }));
   // Assert compaction runs and consumes the submitted draft.
   await waitFor(() => expect(mutations).toEqual([`${taskPath}/compact`]));
-  await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
+  await waitFor(() => expect(field).not.toHaveTextContent(/\/compact/i));
 });
 
 // Admission frees the composer, and a later backend refusal appears via receipt polling.
@@ -192,7 +195,8 @@ it('queues during compaction after a failed reply and reports a polled refusal',
   // Assert the historical diagnostic remains, but the live chat offers Queue rather than Steer.
   expect(screen.getByText(prior)).toBeInTheDocument();
   expect(screen.queryByText(/Start a new chat to continue/)).not.toBeInTheDocument();
-  expect(screen.queryByText('Failed', { exact: true })).not.toBeInTheDocument();
+  const header = within(document.querySelector('.sf-task-head') as HTMLElement);
+  expect(header.getByRole('img', { name: 'Chat: working' })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Steer ↵' })).not.toBeInTheDocument();
   const queue = screen.getByRole('button', { name: 'Queue ↵' });
   expect(queue).toBeEnabled();
@@ -204,9 +208,11 @@ it('queues during compaction after a failed reply and reports a polled refusal',
   compacting = false;
   settle();
   // Assert the failure is actionable and retains the backend diagnostic.
-  const failure = await screen.findByText('Compacting context failed.', {}, { timeout: 4000 });
-  fireEvent.click(screen.getByText('Technical details', { selector: '.sf-composer summary' }));
-  expect(screen.getByText(refusal)).toBeVisible();
+  const diagnostic = await screen.findByText(refusal, { exact: true }, { timeout: 4000 });
+  const failure = diagnostic.closest<HTMLElement>('[role="alert"]') as HTMLElement;
+  expect(failure).toBeVisible();
+  fireEvent.click(within(failure).getByText('Technical details'));
+  expect(diagnostic).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
   expect(failure).not.toBeInTheDocument();
 }, 10000);

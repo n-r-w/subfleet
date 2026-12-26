@@ -2,7 +2,7 @@
 
 ## Problem Statement
 
-See [problem.md](problem.md), [prd.md](prd.md), and [docs/roadmap.md](../../../roadmap.md#rm42planned-manual-context-compaction-in-web-workbench) (`RM42`), including the approved dark and light UI designs ([dark](../../../artefacts/manual-compaction/dark.png), [light](../../../artefacts/manual-compaction/light.png)).
+See [problem.md](problem.md), [prd.md](prd.md), and [docs/roadmap.md](../../../roadmap.md#rm42implemented-manual-context-compaction-in-web-workbench) (`RM42`), including the approved dark and light UI designs ([dark](../../../artefacts/manual-compaction/dark.png), [light](../../../artefacts/manual-compaction/light.png)).
 
 Managed Web Workbench chats need an end-to-end manual context compaction capability across every managed backend that supports native compaction (Pi RPC, Codex app-server, and Antigravity ACP) with strict busy-chat ordering (current reply -> compaction -> queued messages), preserved history/workflow/subagent links, a hard guarantee that `/compact` is never sent as an ordinary prompt, and both slash-menu and confirmed `Context window` pointer entry points.
 
@@ -10,7 +10,7 @@ Managed Web Workbench chats need an end-to-end manual context compaction capabil
 
 Model manual compaction as a dedicated managed chat operation (`chat.Compact`) backed by a consumer-owned optional driver capability (`execution.ManagedCompactor`), an identity-only durable `Compaction` slot on `chat.State` (stored in the existing `managed_operations` table with zero schema migrations), a dedicated JSON endpoint `POST /api/v1/web/tasks/{id}/compact` defined in TypeSpec, and explicit capability flags (`compact`, `can_compact`, `compacting`) on `WebControls`.
 
-Separating `State.Compaction` from `State.Active` (which owns mid-turn `Steer` and idle `Native` commands) lets a compaction request be admitted while the orchestrator is busy—even alongside an active `Steer`—without interfering with the running turn. Because `State.CanSend()` requires `Compaction.IsNone()`, every queue-claim boundary (`settlementChange`, `readyChat`, queue edit/cancel-edit, and explicit resume) automatically yields to pending compaction before claiming queued messages. When compaction finishes successfully, `finishCompaction` clears the slot and immediately claims the waiting queue in the same SQLite transaction; every unsuccessful exit clears the slot and holds queued messages for explicit recovery.
+Separating `State.Compaction` from `State.Active` (which owns mid-turn `Steer` and idle `Native` commands) lets a compaction request be admitted while the orchestrator is busy—even alongside an active `Steer`—without interfering with the running turn. Because `State.CanSend()` requires `Compaction.IsNone()`, every queue-claim boundary (`settlementChange`, `readyChat`, queue edit/cancel-edit, and explicit resume) automatically yields to pending compaction before claiming queued messages. When compaction finishes successfully, `settleCompaction` clears the slot through `finishCompaction` and claims eligible queued work in the same SQLite transaction; every unsuccessful exit clears the slot and holds queued messages for explicit recovery.
 
 ```mermaid
 ---
@@ -39,8 +39,8 @@ openChat then readyChat`"]
     OPEN --> RUN
     RUN --> DRV["`**Native Driver**
 Pi / Codex / Antigravity ACP`"]
-    DRV --> SETTLE["`**finishCompaction**
-update receipt + claim or hold queue`"]
+    DRV --> SETTLE["`**settleCompaction**
+update receipt + claim eligible work or hold queue`"]
     SETTLE --> LIVE["`**SSE task_changed**
 refresh controls + usage ring`"]
 ```
@@ -95,15 +95,15 @@ web/src/
 
 - Constants and errors:
   - `Compact = "compact"` (operation kind, included in `MayExecute`).
-  - `CompactCommand = "/compact"` (reserved command token).
+  - `compactCommand = "/compact"` (reserved command token).
   - `ErrReservedCompact = errors.New("use the compact action instead of sending /compact as a prompt")`.
 - Pure helper `HasCompactPrefix(text string) bool`:
-  - Splits `text` with `strings.Fields(text)` and returns `len(fields) > 0 && strings.EqualFold(fields[0], CompactCommand)`.
+  - Splits `text` with `strings.Fields(text)` and returns `len(fields) > 0 && strings.EqualFold(fields[0], compactCommand)`.
   - Permits ordinary prose mentioning `/compact` later in a sentence while catching `/compact`, leading-whitespace `/compact`, `/compact <args>`, and case variants.
 - `Capabilities` additions:
   - `Compact bool` — whether the live handle supports native context compaction.
 - `State` additions and guard updates:
-  - `Compaction mo.Option[string]` — identity-only operation ID of the pending or actively executing compaction (`None` when no compaction is admitted). The original `epoch` and `capability_revision` remain validated at admission (`Current(req)`) and stored immutably on the receipt row; runtime readiness and dispatch check live `Controls.Capabilities.Compact` instead of tracking a second mutable revision.
+  - `Compaction mo.Option[string]` — identity-only operation ID of the pending or actively executing compaction (`None` when no compaction is admitted). The receipt digest covers the observed `epoch` and `capability_revision` validated at admission (`Current(req)`), while the receipt stores the assigned epoch as described under SQLite storage below. Runtime readiness and dispatch check live `Controls.Capabilities.Compact` instead of tracking a second mutable revision.
   - `CanSend()`: adds `s.Compaction.IsNone()`. This single invariant prevents direct `Send`, `settlementChange`, `readyChat`, queue `Edit`/`CancelEdit`, and explicit `Resume` from claiming queued messages ahead of compaction.
   - `ReadyIdle()`: adds `s.Compaction.IsNone()`. Keeps idle TTL, idle settings dispatch, and generic `Native` standalone commands from interfering with active compaction.
   - `CanQueue()`: becomes `!s.Stopping && (s.InFlight() || s.pendingStart() || s.Compaction.IsSome())` so operators can queue follow-up messages even while compaction is running or reopening.
@@ -196,7 +196,7 @@ web/src/
 
 - **Admission & Wake Binding (`chat.go`, `chat_commands.go`):**
   - `requiresActor(chat.Compact, status)` returns `status != chat.Released`.
-  - `admitCompact` requires `v.Current(req)` and `v.CanCompact()`. It sets `v.Compaction = mo.Some(i.ID)`.
+  - The `chat.Compact` branch of `admitControl` requires `r.State.Current(req)` and `r.State.CanCompact()`, then sets `r.State.Compaction = mo.Some(i.ID)`.
   - If `v.Status == chat.Released`, `admit` calls `m.openChat(c)` and `CommandChat` starts the actor.
   - Immediate wake is computed directly inside the writer callback from the admitted state: `dispatch = admitted.Record.State.ReadyForCompaction()` (passed to `wakeChat` alongside `prepared`). `chat.Compact` is **not** added to `needsDispatch(receipt)`. Thus:
     - When `Ready`: `ReadyForCompaction()` is `true` -> wakes actor immediately.
@@ -214,7 +214,7 @@ web/src/
 - **Execution & Settlement (`chat_commands.go:runCompaction`, `settleCompaction`, `finishCompaction`):**
   - `runCompaction` checks live checkout liveness (`chatCheckout`), verifies `r.State.Controls.Capabilities.Compact` and `h.(ManagedCompactor)`, and calls `compactor.Compact(ctx)`.
   - `settleCompaction`:
-    - `err == nil`: clears `Compaction`, sets `CompactionResult = chat.Done`, calls `Claim(false)` -> `begin(...)` to dispatch waiting queued messages (preserving any existing `Paused` or `EditOwner` hold), and wakes the actor if a queued turn was prepared or idle settings are pending.
+    - `err == nil`: uses `finishCompaction` to clear `Compaction` and record `chat.Done`, then calls `Claim(false)` -> `begin(...)` to prepare eligible queued messages (preserving any existing `Paused` or `EditOwner` hold), and wakes the actor if a queued turn was prepared or idle settings are pending.
     - `RefusalError`: clears `Compaction`, sets `CompactionResult = chat.Failed` with `err.Error()`, calls `Hold(nil)` to pause queued messages for explicit recovery, and leaves the live handle healthy in `Ready`.
     - Non-refusal error: ignored if `r.State.Stopping` (Stop drain settles it); otherwise clears `Compaction`, sets `CompactionResult = chat.Uncertain` with `err.Error()`, and calls `Hold(nil)`.
     - `workspace.ErrWorktreeRemoved`: `finishJob`'s `checkoutUnavailable()` branch routes both `job.compact != ""` and open jobs with `a.record.State.Compaction.IsSome()` through `releaseUnavailableChat` (which settles compaction via `abandonCompaction` and holds queued work).
@@ -265,8 +265,8 @@ web/src/
     2. Sets `p.commandActive = true` and `p.suppressUsage = cp.SuppressCompactionUsage()` (both reset via `defer`). While `p.suppressUsage` is true, `controlUpdate` skips `observeUsage` (while still returning `false` so step boundaries reach the coalescer) so stale pre-compaction `usage_update` notifications are never published.
     3. Selects `classify := p.session.ClassifyTurn` (upgraded to `cs.ClassifyCompaction` when `p.session` implements `CompactionSession`) and calls `p.sub.Compact(ctx, p.rpc, p.sessionID, cp.CompactionCommand(), classify)` (sharing the bare `session/prompt` exchange with `State.Command`):
        - If `outcome.Failure != nil` and `outcome.NonResumable`: returns the raw failure and records `p.loss` (retiring the poisoned handle instead of keeping it as a healthy refusal).
-       - If `outcome.Failure != nil` (resumable) or `stop != StopReasonEndTurn`: returns `RefusalError` with the diagnostic text.
-       - On a correlated `framing.RPCError`, flushes buffered text and classifies the error before the refusal-code fallback. A non-resumable failure follows the retirement path above; otherwise `refused("", err)` yields `RefusalError`, and all other call errors are returned unchanged.
+       - On a correlated `framing.RPCError`, flushes buffered text and classifies the error. A non-resumable failure takes precedence; otherwise, the returned cause is `outcome.Failure` when present, or the original `err`. Only `refused("", err)`, evaluated against the original RPC error, wraps that cause in `RefusalError`. Non-correlated call errors are returned unchanged.
+       - Without an RPC error, a resumable `outcome.Failure` or a stop other than `StopReasonEndTurn` yields `RefusalError`.
     4. On confirmed success, when `cp.SuppressCompactionUsage()` is true, emits `NewContextUsageEvent(epoch, mo.None[chat.ContextUsage]())` so known-stale pre-compaction usage is cleared until the next turn reports fresh usage (failed compaction retains prior usage).
 
 #### 3. Web Workbench UI (`web/src/`)
@@ -298,7 +298,7 @@ web/src/
     - Outer `Popover`: uses `trigger={['hover', 'click']}` on `(hover: hover)` devices and `trigger="click"` on non-hover touch devices, `open={popoverOpen || confirmOpen}`, and pins hover-leave dismissal while `confirmOpen` is active, right after `Cancel`/`Escape` dismisses the portaled `Popconfirm` under the pointer, or after a hybrid touch tap until non-touch re-entry, ring re-tap, or click-away.
     - Title: `<div className="sf-context-header" ref={headerRef}><span>Context window</span>{compactSupported && <Popconfirm ...><IconButton label="Compact context" icon={<CompressOutlined />} disabled={!canCompact} data-open={confirmOpen || undefined} /></Popconfirm>}</div>`.
     - Inner `Popconfirm`: `placement="topRight"`, `title="Compact context?"`, `description="The assistant may forget some details."`, `okText="Compact"`, `cancelText="Cancel"` (primary blue `Compact` button, default AntD warning icon, matching `dark.png` and `light.png`), `afterOpenChange` focusing `Cancel`, `usePopconfirmEscape` closing only `Popconfirm` and returning focus to the icon button.
-    - `Popconfirm.onOpenChange(next, event)`: when `next` is `false`, closes `confirmOpen`; if `event?.target` is a `Node` outside `.ant-popconfirm`, outside the usage `.ant-popover`, and outside the trigger ring (genuine click-away), also closes `popoverOpen`. Clicking `Cancel` or pressing `Escape` closes only `Popconfirm`.
+    - AntD v6 `Popconfirm.onOpenChange(next)` receives only a boolean and updates `confirmOpen`. While either overlay is open, a capture-phase document `pointerdown` listener closes both only when the target is outside `.ant-popconfirm`, the usage `.ant-popover`, and the trigger ring. Clicking `Cancel` or pressing `Escape` closes only `Popconfirm`.
     - `Popconfirm.onConfirm`: immediately closes both `confirmOpen` and `popoverOpen`, then calls `onCompact()` (running `kind: 'compact'` with `fromDraft: false`).
   - Usage prop updates never mutate `popoverOpen` or `confirmOpen`, ensuring fresh usage updates the ring without opening or reopening either popover.
 
@@ -341,7 +341,7 @@ No open questions.
 - [problem.md](problem.md) - Problem statement.
 - [prd.md](prd.md) - Requirements and critical scenarios.
 - [terms.md](terms.md) - Feature terminology.
-- [docs/roadmap.md](../../../roadmap.md#rm42planned-manual-context-compaction-in-web-workbench) - Roadmap item `RM42`.
+- [docs/roadmap.md](../../../roadmap.md#rm42implemented-manual-context-compaction-in-web-workbench) - Roadmap item `RM42`.
 - [docs/artefacts/manual-compaction/dark.png](../../../artefacts/manual-compaction/dark.png) and [light.png](../../../artefacts/manual-compaction/light.png) - Approved UI designs.
 - [docs/guidelines/ui-controls-and-navigation.md](../../../guidelines/ui-controls-and-navigation.md) - UI control and nested confirmation guidelines.
 - [docs/specs/features/web-workbench-context-usage/solution.md](../web-workbench-context-usage/solution.md) - Existing context usage architecture (`RM25`).

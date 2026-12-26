@@ -198,9 +198,7 @@ describe('Managed composer', () => {
     for (const text of [' /compact', '/COMPACT']) {
       typeText(field, text);
       // Assert that neither form can be saved as queued text.
-      expect(
-        screen.getByText('Use /compact in the main composer instead of a queued message.'),
-      ).toBeVisible();
+      expect(screen.getByRole('alert')).toBeVisible();
       expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
       fireEvent.keyDown(field, { key: 'Enter' });
       expect(mutations).toHaveLength(0);

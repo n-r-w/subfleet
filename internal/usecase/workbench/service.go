@@ -69,6 +69,9 @@ const (
 	conflict = "Refresh this task and check the previous submission."
 )
 
+// textField identifies the submitted instruction in validation errors.
+const textField = "text"
+
 // reject wraps a cause in a web.CommandError carrying the offending field and recovery action.
 func reject(field string, cause error, action string) error {
 	return web.CommandError{
@@ -270,7 +273,7 @@ func (s *Service) command(ctx context.Context, i chat.Intent, c web.Command) (ch
 	switch c.Kind {
 	case chat.Queue, chat.Edit, chat.Send, chat.Native, chat.Steer:
 		if chat.HasCompactPrefix(c.Text) || (c.Kind == chat.Native && chat.HasCompactPrefix(c.Command)) {
-			return chat.Receipt{}, reject("text", chat.ErrReservedCompact, invalid)
+			return chat.Receipt{}, reject(textField, chat.ErrReservedCompact, invalid)
 		}
 	}
 	if chat.MayExecute(c.Kind) {
@@ -289,7 +292,7 @@ func (s *Service) command(ctx context.Context, i chat.Intent, c web.Command) (ch
 	switch c.Kind {
 	case chat.Queue, chat.Edit, chat.Send, chat.Native, chat.Steer:
 		if text == "" && len(c.Images) == 0 {
-			return chat.Receipt{}, reject("text", errors.New("enter an ordinary instruction"), invalid)
+			return chat.Receipt{}, reject(textField, errors.New("enter an ordinary instruction"), invalid)
 		}
 	}
 	return s.executor.CommandChat(ctx, i, c.Request)

@@ -123,28 +123,48 @@ func checkWorkbenchCompaction(
 		require.NotNil(t, steer.JSON202, string(steer.Body))
 		receiveStarting(t, ctx, open.steerStarted)
 	}
-	// Act by admitting compaction and reject a different request for the same slot.
+	// Arrange a compact request bound to the current snapshot.
 	request := operator.WebCompact{
 		OperationId:        "compaction",
 		Epoch:              before.Chat.Epoch,
 		CapabilityRevision: 2,
 	}
+
+	// Act by requesting compaction.
 	res, err := client.CompactTaskWithResponse(ctx, id, request)
+
+	// Assert admission has no ordinary attempt.
 	require.NoError(t, err)
 	require.NotNil(t, res.JSON202, string(res.Body))
 	require.Equal(t, chat.Admitted, res.JSON202.Disposition)
 	require.Nil(t, res.JSON202.AttemptId)
+
+	// Act by replaying the same request.
 	replay, err := client.CompactTaskWithResponse(ctx, id, request)
+
+	// Assert replay returns the original admission.
 	require.NoError(t, err)
 	require.Equal(t, res.JSON202, replay.JSON202)
+
+	// Arrange the same operation ID with a changed guard.
 	stale := request
 	stale.CapabilityRevision--
+
+	// Act by submitting the altered request.
 	changed, err := client.CompactTaskWithResponse(ctx, id, stale)
+
+	// Assert the operation ID cannot be reused with different guards.
 	require.NoError(t, err)
 	require.Equal(t, 409, changed.StatusCode())
+
+	// Arrange a distinct operation targeting the occupied slot.
 	duplicate := request
 	duplicate.OperationId = "duplicate"
+
+	// Act by submitting the competing operation.
 	conflict, err := client.CompactTaskWithResponse(ctx, id, duplicate)
+
+	// Assert the second operation conflicts with the admitted compaction.
 	require.NoError(t, err)
 	require.Equal(t, 409, conflict.StatusCode())
 
@@ -276,7 +296,7 @@ func checkWorkbenchCompaction(
 		require.Equal(t, before.Timeline, view.Timeline)
 		require.Len(t, before.Sessions, 1)
 		require.Equal(t, before.Sessions, view.Sessions)
-		// Act with a new turn and verify it still receives active workflow guidance.
+		// Act by submitting an ordinary follow-up.
 		follow, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
 			OperationId:        "after-compaction",
 			Text:               "continue the review",
@@ -289,6 +309,8 @@ func checkWorkbenchCompaction(
 		require.NoError(t, err)
 		require.NotNil(t, follow.JSON202)
 		next := receiveStarting(t, ctx, submitted)
+
+		// Assert the follow-up still receives active workflow guidance.
 		require.NotEmpty(t, next.Context)
 		acknowledge(next.AttemptID)
 		done <- nil

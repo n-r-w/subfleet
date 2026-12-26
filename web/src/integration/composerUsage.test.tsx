@@ -59,10 +59,11 @@ function tap(target: Element) {
 }
 
 // Let the popover's delayed hover action settle before checking that it stayed open.
-async function compatibilityLeave(ring: Element) {
+async function settleHoverLeave(target: Element, enter?: Element) {
   vi.useFakeTimers();
   try {
-    fireEvent.mouseLeave(ring);
+    fireEvent.mouseLeave(target);
+    if (enter) fireEvent.mouseEnter(enter);
     await act(() => vi.advanceTimersByTimeAsync(200));
   } finally {
     vi.useRealTimers();
@@ -78,7 +79,7 @@ it('keeps touch-only usage open after a compatibility leave and Cancel', async (
   // Act and assert: tap once, then allow the compatibility leave to settle.
   tap(ring);
   const trigger = await screen.findByRole('button', { name: 'Compact context' });
-  await compatibilityLeave(ring);
+  await settleHoverLeave(ring);
   await waitFor(() => expect(trigger).toBeVisible());
 
   // Act and assert: Cancel closes only the confirmation without submitting.
@@ -109,7 +110,7 @@ it('pins hybrid touch taps until a deliberate dismissal or mouse re-entry', asyn
   tap(ring);
   const trigger = await screen.findByRole('button', { name: 'Compact context' });
   fireEvent.pointerOver(ring, { pointerType: 'touch' });
-  await compatibilityLeave(ring);
+  await settleHoverLeave(ring);
   await waitFor(() => expect(trigger).toBeVisible());
 
   // Act and assert: tapping the ring again toggles it closed.
@@ -276,8 +277,8 @@ it.each(['idle', 'busy'])(
     await waitFor(() => expect(cancel).toHaveFocus());
     expect(warning).toBeVisible();
     expect(confirm).toBeVisible();
-    fireEvent.mouseLeave(detail.closest('.ant-popover') ?? detail);
-    fireEvent.mouseEnter(cancel);
+    const popup = detail.closest('.ant-popover') ?? detail;
+    await settleHoverLeave(popup, cancel);
     for (const inside of [ring, detail, cancel]) {
       fireEvent.pointerDown(inside, { pointerType: 'mouse' });
     }
@@ -289,13 +290,13 @@ it.each(['idle', 'busy'])(
     fireEvent.pointerDown(cancel.firstChild ?? cancel, { pointerType: 'mouse' });
     fireEvent.click(cancel);
     await waitFor(() => expect(confirmation).not.toBeVisible());
-    fireEvent.mouseLeave(detail.closest('.ant-popover') ?? detail);
+    await settleHoverLeave(popup);
     expect(detail).toBeVisible();
     fireEvent.click(trigger);
     await waitFor(() => expect(cancel).toHaveFocus());
     fireEvent.keyDown(cancel, { key: 'Escape' });
     await waitFor(() => expect(confirmation).not.toBeVisible());
-    fireEvent.mouseLeave(detail.closest('.ant-popover') ?? detail);
+    await settleHoverLeave(popup);
     expect(trigger).toHaveFocus();
     expect(detail).toBeVisible();
     expect(mutations).toEqual([]);

@@ -38,6 +38,7 @@ type handle struct {
 	endErr  error // endErr is published by closing done.
 }
 
+// Verify the handle satisfies the execution contracts for managed sessions.
 var (
 	_ executionuc.AgentHandle      = (*handle)(nil)
 	_ executionuc.ManagedSteerer   = (*handle)(nil)

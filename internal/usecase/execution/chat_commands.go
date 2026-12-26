@@ -14,6 +14,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
+// capabilitiesField identifies the capability snapshot in command conflicts.
+const capabilitiesField = "capabilities"
+
 // rejected returns a conflict error carrying the current state and offending field.
 func rejected(v chat.State, field string, cause error) (ManagedChange, error) {
 	return ManagedChange{}, workbench.ConflictError{
@@ -87,7 +90,7 @@ func (m *managedRuntime) admitControl(
 		return change(r), nil
 	case chat.Compact:
 		if !r.State.Current(req) || !r.State.CanCompact() {
-			return rejected(r.State, "capabilities", chat.ErrUnavailable)
+			return rejected(r.State, capabilitiesField, chat.ErrUnavailable)
 		}
 		r.State.Compaction = mo.Some(i.ID)
 		return change(r), nil
@@ -330,7 +333,7 @@ func admitAction(r ManagedRecord, i chat.Intent, req chat.Request, images []chat
 	c := change(r)
 	v := &c.Record.State
 	if !v.Current(req) {
-		return rejected(*v, "capabilities", chat.ErrUnavailable)
+		return rejected(*v, capabilitiesField, chat.ErrUnavailable)
 	}
 	if i.Kind == chat.Steer {
 		if !v.CanSteer() || req.AttemptID != v.Version.AttemptID {
