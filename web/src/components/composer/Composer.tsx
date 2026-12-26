@@ -79,6 +79,12 @@ export function Composer({
   const images = useImages(id, draft.images, (next) => work.draft(id, { ...draft, images: next }));
   const working = !!controls?.can_queue;
   const disabled = !current || !work.enabled || !!work.pending(id);
+  // Restore is a one-time selection, not permission to follow future catalog changes.
+  useLayoutEffect(() => {
+    if (disabled || (!can_send && !working) || !command?.restoring || !promptBinding(draft)) return;
+    const selected = commandIntent(draft, text, chat, true);
+    if (selected?.kind === 'prompt_bound') work.draft(id, { ...draft, command: selected });
+  }, [disabled, can_send, working, command, draft, text, chat, work, id]);
   const canCompact = !disabled && !!controls?.can_compact;
   const failed = chat.status === 'failed' && !can_send && !working;
   useLayoutEffect(() => {

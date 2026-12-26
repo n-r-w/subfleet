@@ -11,7 +11,14 @@ export type Draft = {
   /** Images in display and submission order. */
   images: Attachment[];
   /** Prompt selection retained across persistence and retry. */
-  command?: { command: string; epoch: number; capability_revision: number; kind?: 'prompt_bound' };
+  command?: {
+    command: string;
+    epoch: number;
+    capability_revision: number;
+    kind?: 'prompt_bound';
+    /** Explicit recovery may select the same skill once when discovery finishes. */
+    restoring?: boolean;
+  };
 };
 
 // Local draft bound to a single saved revision under a queue-wide hold.

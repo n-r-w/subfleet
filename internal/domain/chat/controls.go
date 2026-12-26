@@ -103,7 +103,9 @@ func (b PromptBinding) matches(text string) bool {
 }
 
 // ErrStalePrompt prevents a removed invocation from becoming plain text.
-var ErrStalePrompt = errors.New("skill unavailable or changed; select it again or remove the invocation")
+var ErrStalePrompt = errors.New(
+	"could not verify the skill in this session. After reconnecting, wait for the skill list to load before retrying",
+)
 
 // Command identifies an advertised slash command and its origin.
 type Command struct {

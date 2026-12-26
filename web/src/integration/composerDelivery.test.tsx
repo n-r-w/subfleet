@@ -13,6 +13,102 @@ import { browse, PRIOR_DAY_ISO, StubEventSource, task } from '../test/shell';
 import { connect, managed, managedTask, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed composer', () => {
+  // An explicit restore selects the same skill once, even if discovery finishes later.
+  it.each(['ready', 'missing', 'standalone'])(
+    'recovers a refused skill with a %s catalog entry after reconnect',
+    async (entry) => {
+      // Arrange a skill sent before the session reopens.
+      const skill = {
+        name: '/review',
+        kind: 'prompt_bound',
+        description: 'Review',
+        source: 'peer',
+      };
+      const sent: unknown[] = [];
+      let revision = 4;
+      peer((path, body) => {
+        if (path === 'tasks/orch-alpha') {
+          const commands =
+            revision !== 5 || entry === 'ready'
+              ? [skill]
+              : entry === 'missing'
+                ? []
+                : [{ ...skill, kind: 'standalone' }];
+          return Response.json({
+            ...managed,
+            chat: {
+              ...ready,
+              epoch: revision === 4 ? 1 : 2,
+              controls: {
+                ...controls,
+                queue: [],
+                can_queue: false,
+                commands,
+                capability_revision: revision,
+              },
+            },
+          });
+        }
+        if (path.endsWith('/messages')) {
+          sent.push(body);
+          revision = 5;
+          return Response.json({
+            task_id: task.id,
+            operation_id: body.operation_id,
+            kind: 'send',
+            disposition: 'admitted',
+            delivery: 'preparing',
+            attempt_id: 12,
+          });
+        }
+        if (path.startsWith('operations/'))
+          return Response.json({
+            task_id: task.id,
+            operation_id: path.split('/')[1],
+            kind: 'send',
+            disposition: 'failed',
+            delivery: 'refused',
+            attempt_id: 12,
+          });
+      });
+      browse('/tasks/orch-alpha');
+      await connect();
+      const field = await screen.findByLabelText('Instruction');
+      const send = () => screen.getByRole('button', { name: 'Send ↵' });
+      typeText(field, '/review changes');
+      await waitFor(() => expect(send()).toBeEnabled());
+      fireEvent.click(send());
+      const restore = await screen.findByRole('button', { name: 'Restore draft' });
+
+      // Act: restore without manually selecting the skill again.
+      fireEvent.click(restore);
+
+      // Assert no implicit retry or conversion to prose or a standalone command.
+      expect(field).toHaveTextContent('/review changes');
+      expect(sent).toHaveLength(1);
+      if (entry !== 'ready') {
+        expect(send()).toBeDisabled();
+        // Act: the current session finally advertises the skill.
+        revision = 6;
+        changed();
+      }
+      // Assert explicit retry uses the current session and preserves the arguments.
+      await waitFor(() => expect(send()).toBeEnabled());
+      fireEvent.click(send());
+      await waitFor(() =>
+        expect(sent[1]).toMatchObject({
+          text: '/review changes',
+          binding: {
+            token: '/review',
+            kind: 'prompt_bound',
+            epoch: 2,
+            capability_revision: entry === 'ready' ? 5 : 6,
+          },
+        }),
+      );
+    },
+  );
+
   it.each(['acknowledged', 'uncertain'])(
     'does not present %s delivery as refusal when a turn fails',
     async (delivery) => {

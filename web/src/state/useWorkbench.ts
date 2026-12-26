@@ -437,10 +437,15 @@ export function useWorkbench(
   function consume(id: string, op: Operation, restore: boolean) {
     const state = current.current;
     const remaining = state.failed?.[id]?.filter((item) => item.id !== op.id) ?? [];
-    const drafts =
-      restore && op.source && !state.drafts[id]
-        ? { ...state.drafts, [id]: op.source }
-        : state.drafts;
+    let drafts = state.drafts;
+    if (restore && op.source && !drafts[id]) {
+      const { source } = op;
+      const restored =
+        source.command?.kind === 'prompt_bound'
+          ? { ...source, command: { ...source.command, restoring: true } }
+          : source;
+      drafts = { ...drafts, [id]: restored };
+    }
     void save({ ...state, drafts, failed: { ...state.failed, [id]: remaining } });
   }
 

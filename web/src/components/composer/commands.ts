@@ -146,6 +146,8 @@ export function promptBinding({ text, command }: Draft) {
 export function skillIssue(draft: Draft, chat: Chat) {
   const binding = promptBinding(draft);
   if (!binding) return;
+  if (draft.command?.restoring)
+    return `This session hasn't confirmed ${binding.token} as a skill. Wait for it to appear or remove it.`;
   if (
     binding.epoch !== chat.epoch ||
     binding.capability_revision !== chat.controls?.capability_revision ||
