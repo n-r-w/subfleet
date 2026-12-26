@@ -1,7 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, fetchSessionDetail } from '../api/client';
-import type { SessionDetailCache } from '../api/types';
+import {
+  emptyHistoryPosition,
+  type HistoryLanding,
+  mergeHistoryWindow,
+  readHistoryWindow,
+} from './historyPosition';
 import { nextReadSequence } from './readSequence';
 import {
   applySessionDetail,
@@ -9,6 +14,7 @@ import {
   overlaySession,
   reconcileSessionTail,
   revalidateSessionRange,
+  type SessionDetailCache,
 } from './sessionCache';
 import type { TaskState } from './taskHistory';
 import { sessionDetailQueryKey } from './useWebStream';
@@ -32,6 +38,7 @@ export function useSessionDetail(sessionId?: string) {
   const [paging, setPaging] = useState(false);
   const working = useRef<object | undefined>(undefined);
   const [pagingError, setPagingError] = useState<Error>();
+  const [landing, setLanding] = useState<HistoryLanding>();
   const viewport = useRef<SessionViewport | undefined>(undefined);
   const checkedViewport = useRef<SessionViewport | undefined>(undefined);
   const intent = useRef<'live' | 'dirty' | undefined>(undefined);
@@ -44,6 +51,7 @@ export function useSessionDetail(sessionId?: string) {
     intent.current = undefined;
     setPaging(false);
     setPagingError(undefined);
+    setLanding(undefined);
     return () => {
       void queryClient.cancelQueries({ queryKey: ['sessionPage', sessionId] });
     };
@@ -76,7 +84,7 @@ export function useSessionDetail(sessionId?: string) {
         signal,
       );
       const cached = current();
-      if (!cached) return { ...createSessionDetailCache(page), metadataSeq: seq };
+      if (!cached) return createSessionDetailCache(page, seq);
       if (
         started &&
         (cached.windowGen !== started.windowGen ||
@@ -134,37 +142,42 @@ export function useSessionDetail(sessionId?: string) {
     if (sessionDetail && !isFetching && !paging) checkViewport(true);
   }, [checkViewport, isFetching, paging, sessionDetail]);
 
-  async function navigate(mode: 'older' | 'newer' | 'top' | 'latest') {
+  // Explicit jumps supersede other page reads; adjacent reads must still match their original edge.
+  async function navigate(mode: 'older' | 'newer' | 'top' | 'latest' | 'seek', index?: number) {
     const base = current();
     if (!sessionId || !base) return;
     const first = base.history[0]?.cursor;
     const last = base.history.at(-1)?.cursor;
     const older = mode === 'older';
     const newer = mode === 'newer';
+    const jumping = !older && !newer;
     if (
-      ((older || newer) && working.current) ||
+      (!jumping && working.current) ||
       (older && (!base.has_before || first === undefined)) ||
       (newer && (!base.has_after || last === undefined))
     )
       return;
-    const gen = base.windowGen + Number(!older && !newer);
+    const gen = base.windowGen + Number(jumping);
     const ticket = {};
     working.current = ticket;
     setPaging(true);
     setPagingError(undefined);
+    if (jumping) setLanding(undefined);
     const seq = nextReadSequence();
     queryClient.setQueryData(queryKey, { ...base, windowGen: gen });
     try {
       const page = await queryClient.fetchQuery({
-        queryKey: ['sessionPage', sessionId, gen, mode, first, last],
+        queryKey: ['sessionPage', sessionId, gen, mode, index, first, last],
         queryFn: ({ signal }) =>
           fetchSessionDetail(
             sessionId,
-            {
-              before: older ? first : undefined,
-              after: newer ? last : mode === 'top' ? 0 : undefined,
-              limit: PAGE_SIZE,
-            },
+            index !== undefined
+              ? { seek: index, limit: PAGE_SIZE }
+              : {
+                  before: older ? first : undefined,
+                  after: newer ? last : mode === 'top' ? 0 : undefined,
+                  limit: PAGE_SIZE,
+                },
             signal,
           ),
         gcTime: 0,
@@ -179,10 +192,16 @@ export function useSessionDetail(sessionId?: string) {
       )
         return;
       const metadata = applySessionDetail(cached, page, seq);
-      if (!older && !newer) {
+      const observed = readHistoryWindow(page, page.history, seq);
+      if (jumping) {
+        // A refresh begun while the jump was pending must not reattach the new window.
+        if (index !== undefined && viewport.current)
+          viewport.current = { ...viewport.current, following: false };
         queryClient.setQueryData<SessionDetailCache>(queryKey, {
           ...metadata,
+          windowGen: gen + 1,
           history: page.history,
+          historyWindow: observed,
           has_before: page.has_before,
           has_after: page.has_after,
           reconciledCursor: page.session.transcript_cursor,
@@ -197,6 +216,12 @@ export function useSessionDetail(sessionId?: string) {
         const state = {
           ...metadata,
           history,
+          historyWindow: mergeHistoryWindow(
+            cached.historyWindow,
+            observed,
+            history,
+            older ? 'left' : 'right',
+          ),
           has_before: older ? page.has_before : cached.has_before,
           has_after: newer ? page.has_after : cached.has_after,
         };
@@ -226,9 +251,12 @@ export function useSessionDetail(sessionId?: string) {
           );
         } else queryClient.setQueryData(queryKey, state);
       }
+      if (index !== undefined)
+        setLanding({ id: sessionId, generation: gen + 1, target: { index, version: seq } });
       return true;
     } catch (error) {
-      if (working.current === ticket) setPagingError(error as Error);
+      if (working.current === ticket && current()?.windowGen === gen)
+        setPagingError(error as Error);
     } finally {
       if (working.current === ticket) {
         working.current = undefined;
@@ -250,6 +278,12 @@ export function useSessionDetail(sessionId?: string) {
     loadNewer: () => navigate('newer'),
     jumpToTop: () => navigate('top'),
     jumpToLatest: () => navigate('latest'),
+    seekHistory: async (index: number) => (await navigate('seek', index)) === true,
+    historyPosition: sessionDetail?.historyWindow.position ?? emptyHistoryPosition,
+    historyTarget:
+      landing && landing.id === sessionId && landing.generation === sessionDetail?.windowGen
+        ? landing.target
+        : null,
   };
 }
 
@@ -318,7 +352,17 @@ export function useRefreshSessionDetail(
   const taskCursor = snapshot?.snapshotCursor ?? 0;
   const streamHint = sessionId ? (snapshot?.history.sessionCursors.get(sessionId) ?? 0) : 0;
   const { isFetching } = sessionDetailQuery;
-  const requested = useRef<{ id: string; cursor: number } | undefined>(undefined);
+  const requested = useRef<
+    | {
+        /** Session owning the attempted refresh. */
+        id: string;
+        /** Window in which the refresh can be applied. */
+        generation: number;
+        /** Latest transcript hint already requested for that window. */
+        cursor: number;
+      }
+    | undefined
+  >(undefined);
   useEffect(() => {
     if (!sessionId || !summary || !sessionDetail || owner !== id || detailNotFound) return;
     const key = sessionDetailQueryKey(sessionId);
@@ -329,12 +373,18 @@ export function useRefreshSessionDetail(
     const newer =
       changeCursor > state.reconciledCursor && changeCursor >= state.session.transcript_cursor;
     const changed =
-      newer && !(requested.current?.id === sessionId && requested.current.cursor >= changeCursor);
+      newer &&
+      !(
+        requested.current?.id === sessionId &&
+        requested.current.generation === state.windowGen &&
+        requested.current.cursor >= changeCursor
+      );
     if (!changed || isFetching) {
       if (overlaid !== state) client.setQueryData(key, overlaid);
       return;
     }
-    requested.current = { id: sessionId, cursor: changeCursor };
+    // A replacement may retire the previous read without reconciling its transcript hint.
+    requested.current = { id: sessionId, generation: state.windowGen, cursor: changeCursor };
     if (!state.has_after) {
       if (overlaid !== state) client.setQueryData(key, overlaid);
       void request('live').then(({ data }) => {

@@ -1,5 +1,5 @@
 import { Empty, Tag } from 'antd';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../../api/types';
 import { sessionEntryKey } from '../../state/sessionCache';
@@ -23,7 +23,9 @@ import {
 } from '../../utils/format';
 import { DiagnosticRow } from '../stream/DiagnosticRow';
 import { FloatingScrollNav } from '../stream/FloatingScrollNav';
+import { displayCursors, type HistoryNavigation, historySpans } from '../stream/historyCoordinates';
 import { StepGroupRow } from '../stream/StepGroupRow';
+import { useHistorySeek } from '../stream/useHistorySeek';
 import { useStepGroups } from '../stream/useStepGroups';
 import { useStreamIndex } from '../stream/useStreamIndex';
 import {
@@ -107,7 +109,7 @@ function TranscriptFooter() {
 }
 
 // TranscriptView accepts both a bounded history and its current paging controls.
-export interface TranscriptViewProps {
+export interface TranscriptViewProps extends HistoryNavigation {
   /** Per-session reader state retained by the shell. */
   positions?: Map<string, TranscriptPosition>;
   /** Session that owns the transcript and its file grants. */
@@ -154,7 +156,11 @@ export function TranscriptView({
   setViewport,
   activeTurn,
   expandedMembers,
+  historyPosition,
+  seekHistory,
+  historyTarget,
 }: TranscriptViewProps) {
+  const viewportId = useId();
   const [saved] = useState(() => positions?.get(sessionId));
   const [overrides, setOverrides] = useState<Record<string, boolean>>(saved?.overrides ?? {});
   const [autoFollow, setAutoFollow] = useState(saved?.autoFollow ?? !pages?.after);
@@ -309,17 +315,43 @@ export function TranscriptView({
     [isPendingPanel, subagentRoles],
   );
   const { rows: rendered, toggle: toggleGroup } = useStepGroups(panels, classify, expandedMembers);
-  const { origin, indices } = useStreamIndex(rendered, jump.version);
-  const navigate = async (top: boolean) => {
-    if (!top && !pages?.after) {
+  const spans = useMemo(
+    () =>
+      historyPosition
+        ? historySpans(
+            historyPosition,
+            displayCursors(rendered, (item) => item.row?.cursor ?? item.entry?.index ?? -1),
+          )
+        : [],
+    [historyPosition, rendered],
+  );
+  const recordScrollPosition = (el: HTMLElement) => {
+    priorTop.current = el.scrollTop;
+    priorMax.current = Math.max(0, el.scrollHeight - el.clientHeight);
+  };
+  const seek = useHistorySeek(
+    historyTarget,
+    seekHistory,
+    spans,
+    jump.version,
+    () => {
       anchor.current = undefined;
-      resumeFollow();
-      tailJump.start();
-      // Pin physically without starting Virtuoso's un-cancellable scrollToIndex retry timer.
-      followTailRef.current();
-      scheduleFollowTailRef.current();
-      return;
-    }
+      pauseFollow();
+    },
+    recordScrollPosition,
+  );
+  if (seek.landing?.pending) following.current = false;
+  const virtualKey = `${jump.version}:${seek.landing?.version ?? ''}`;
+  const { origin, indices } = useStreamIndex(rendered, virtualKey);
+  const pinLatest = () => {
+    anchor.current = undefined;
+    resumeFollow();
+    tailJump.start();
+    // Pin physically without starting Virtuoso's un-cancellable scrollToIndex retry timer.
+    followTailRef.current();
+    scheduleFollowTailRef.current();
+  };
+  const navigate = async (top: boolean) => {
     const action = top ? pages?.top : pages?.latest;
     if (action) {
       const moved = await action();
@@ -353,7 +385,11 @@ export function TranscriptView({
       newer: pages?.newer,
       top: () => navigate(true),
       latest: () => navigate(false),
-      onUserScrollUp: pauseFollow,
+      pinLatest: !pages?.busy && !historyTarget ? pinLatest : undefined,
+      onUserScrollUp: () => {
+        seek.interrupt();
+        pauseFollow();
+      },
       onUserScrollBottom: () => {
         if (following.current) return;
         resumeFollow();
@@ -363,6 +399,15 @@ export function TranscriptView({
     },
     rendered,
     pagingError,
+    {
+      position: historyPosition,
+      spans,
+      seek: seek.seek,
+      isPlacing: seek.isPlacing,
+      pausedSeek: Boolean(seek.landing && !autoFollow),
+      place: seek.place,
+      onLocalScroll: recordScrollPosition,
+    },
   );
   const report = useCallback(() => {
     const el = scroll.current;
@@ -425,12 +470,19 @@ export function TranscriptView({
     if (jump.version > 0 && jump.tail && following.current) scheduleFollowTail();
   }, [rendered, jump, followTail, scheduleFollowTail]);
   useLayoutEffect(() => {
-    if (saved && !saved.autoFollow && !saved.anchor && scroll.current) {
+    if (
+      !seek.landing &&
+      jump.version === 0 &&
+      saved &&
+      !saved.autoFollow &&
+      !saved.anchor &&
+      scroll.current
+    ) {
       scroll.current.scrollTop = saved.top;
       priorTop.current = saved.top;
       measure();
     }
-  }, [measure, saved]);
+  }, [measure, saved, jump.version, seek.landing]);
   const latestPosition = useRef({ overrides, autoFollow });
   latestPosition.current = { overrides, autoFollow };
   useLayoutEffect(
@@ -655,12 +707,20 @@ export function TranscriptView({
       ) : null,
     };
   }
-  const savedIndex = jump.version === 0 && saved?.anchor ? (indices.get(saved.anchor) ?? -1) : -1;
+  const savedIndex =
+    !seek.landing && jump.version === 0 && saved?.anchor ? (indices.get(saved.anchor) ?? -1) : -1;
   return (
-    <div className="sf-transcript-wrapper sf-stream-viewport">
+    <FloatingScrollNav
+      className="sf-transcript-wrapper"
+      nav={nav}
+      busy={pages?.busy ?? false}
+      error={pagingError}
+      viewportId={viewportId}
+    >
       <Virtuoso
         ref={list}
-        key={jump.version}
+        key={virtualKey}
+        id={viewportId}
         components={{ Footer: TranscriptFooter }}
         className="sf-transcript-scroll"
         data-testid="transcript-scroll-container"
@@ -670,11 +730,13 @@ export function TranscriptView({
         firstItemIndex={origin}
         computeItemKey={(index) => rendered[index - origin]?.key ?? index}
         initialTopMostItemIndex={
-          savedIndex >= 0
-            ? { index: savedIndex, align: 'start', offset: saved?.offset }
-            : following.current && !jump.tail
-              ? { index: 'LAST', align: 'end' }
-              : 0
+          seek.landing
+            ? (seek.landing.row?.index ?? 0)
+            : savedIndex >= 0
+              ? { index: savedIndex, align: 'start', offset: saved?.offset }
+              : following.current && !jump.tail
+                ? { index: 'LAST', align: 'end' }
+                : 0
         }
         scrollerRef={setScrollerRef}
         onScroll={() => {
@@ -686,6 +748,10 @@ export function TranscriptView({
           const prevMax = priorMax.current;
           priorTop.current = top;
           priorMax.current = max;
+          if (seek.landing?.pending) {
+            report();
+            return;
+          }
           const jumpAction = tailJump.handleScroll({ top, max, prevTop, prevMax });
           if (jumpAction === 'repin') {
             scheduleFollowTail();
@@ -705,10 +771,13 @@ export function TranscriptView({
             prevMax,
           });
           if (transition === 'pause') pauseFollow();
-          else if (transition === 'resume') resumeFollow();
+          else if (transition === 'resume' && !seek.landing) resumeFollow();
           report();
         }}
-        rangeChanged={report}
+        rangeChanged={() => {
+          report();
+          listChanged();
+        }}
         itemsRendered={() => {
           listChanged();
           if (tailJump.active.current) scheduleFollowTail();
@@ -763,7 +832,6 @@ export function TranscriptView({
           <Empty description="No transcript entries recorded yet." />
         </div>
       )}
-      <FloatingScrollNav nav={nav} busy={pages?.busy ?? false} error={pagingError} />
-    </div>
+    </FloatingScrollNav>
   );
 }

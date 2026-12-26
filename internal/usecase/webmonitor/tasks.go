@@ -454,6 +454,7 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 		Sessions:  sessions,
 		Workflows: lo.Map(record.Workflows, func(r RunRow, _ int) web.TaskWorkflow { return taskWorkflow(&r) }),
 		Timeline:  timeline,
+		Position:  page.position,
 		HasBefore: page.hasBefore,
 		HasAfter:  page.hasAfter,
 	}, nil

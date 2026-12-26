@@ -31,6 +31,10 @@ function page(rows: Activity[], cursor: number, before = false, after = false): 
     has_before: before,
     has_after: after,
     timeline: rows,
+    count_before: Number(before),
+    count_within: rows.length,
+    count_after: Number(after),
+    history_indices: rows.map((_, index) => Number(before) + index),
   } as TaskSnapshot;
 }
 
@@ -41,7 +45,11 @@ function harness() {
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   const key = ['task', detail.task.id];
-  const view = renderHook(() => useTask(detail.task.id), { wrapper });
+  const initialProps: { active: boolean; id?: string } = { active: true };
+  const view = renderHook(({ active, id }) => useTask(id ?? detail.task.id, active), {
+    wrapper,
+    initialProps,
+  });
   const current = () => client.getQueryData<TaskState>(key);
   return { ...view, client, key, current };
 }
@@ -67,7 +75,8 @@ it('fences older paging across a disjoint jump and preserves live handoff frames
   vi.mocked(fetchTask).mockImplementation(async (_id, params) => {
     if (params.before === 10) return older.promise;
     if (params.after === 0) return page([fact(1)], 20, false, true);
-    if (params.limit === 1) return page([fact(30)], 30);
+    if (params.limit === 1)
+      return { ...page([fact(30)], 30, true), count_before: 12, history_indices: [12] };
     if (params.limit === 50) return tail.promise;
     return page([fact(10), fact(20)], 20, true);
   });
@@ -97,6 +106,14 @@ it('fences older paging across a disjoint jump and preserves live handoff frames
   ).toEqual([1]);
   expect(current()).toMatchObject({ transportCursor: 20, snapshotCursor: 30, has_after: true });
   expect(fetchTask).toHaveBeenLastCalledWith(detail.task.id, { limit: 1 }, expect.any(AbortSignal));
+  await waitFor(() =>
+    expect(result.current.historyPosition).toMatchObject({
+      before: 0,
+      within: 1,
+      after: 12,
+    }),
+  );
+  expect([...result.current.historyPosition.indices]).toEqual([[1, 0]]);
 
   // Act by jumping to the newest page and delivering a live frame after its pinned cut.
   act(() => {
@@ -117,6 +134,167 @@ it('fences older paging across a disjoint jump and preserves live handoff frames
     ).toEqual([40, 41]),
   );
   expect(current()).toMatchObject({ has_after: false, snapshotCursor: 40, transportCursor: 41 });
+});
+
+// Only the latest successful seek replaces the cut; a failed move can be retried in place.
+it('seeks disjoint task history and updates ranks across reads and live additions', async () => {
+  // Arrange sparse cursors, a held seek, and a transient failure at the next target.
+  const slow = deferred<TaskSnapshot>();
+  let attempts = 0;
+  vi.mocked(fetchTask).mockImplementation(async (_id, params) => {
+    if (params.seek === 2) return slow.promise;
+    if (params.seek === 5) {
+      if (++attempts === 1) throw new Error('temporarily unavailable');
+      return {
+        ...page([fact(30), fact(35)], 100, true, true),
+        count_before: 4,
+        count_within: 2,
+        count_after: 4,
+        history_indices: [4, 5],
+      };
+    }
+    if (params.before === 30)
+      return {
+        ...page([fact(4), fact(12)], 100, true, true),
+        count_before: 1,
+        count_within: 3,
+        count_after: 6,
+        history_indices: [1, 3],
+      };
+    if (params.after === 35)
+      return {
+        ...page([fact(50), fact(100)], 100, true),
+        count_before: 6,
+        count_within: 4,
+        count_after: 0,
+        history_indices: [6, 9],
+      };
+    return {
+      ...page([fact(90), fact(100)], 100, true),
+      count_before: 8,
+      count_within: 2,
+      count_after: 0,
+      history_indices: [8, 9],
+    };
+  });
+  const { result, client, key } = harness();
+  await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
+
+  // Act by superseding the unresolved jump with a failed seek.
+  let pending!: Promise<boolean>;
+  act(() => {
+    pending = result.current.seekHistory(2);
+  });
+  await act(async () => expect(await result.current.seekHistory(5)).toBe(false));
+  await act(async () => {
+    slow.resolve(page([fact(4)], 100, false, true));
+    expect(await pending).toBe(false);
+  });
+
+  // Assert that neither request moved or replaced the original view.
+  expect(result.current.olderError).toBeInstanceOf(Error);
+  expect(result.current.historyTarget).toBeNull();
+  expect([...result.current.historyPosition.indices]).toEqual([
+    [90, 8],
+    [100, 9],
+  ]);
+
+  // Act by retrying the same destination.
+  await act(async () => expect(await result.current.seekHistory(5)).toBe(true));
+
+  // Assert that the response replaces rather than merges the old page.
+  expect(result.current.olderError).toBeUndefined();
+  expect(result.current.historyTarget).toMatchObject({ index: 5, version: expect.any(Number) });
+  expect(result.current.historyPosition).toMatchObject({ before: 4, within: 2, after: 4 });
+  expect([...result.current.historyPosition.indices]).toEqual([
+    [30, 4],
+    [35, 5],
+  ]);
+
+  // Act by moving backward, then filling the tail and receiving a sparse live cursor.
+  await act(async () => {
+    await result.current.loadOlder();
+  });
+  expect(result.current.historyPosition).toMatchObject({ before: 1, within: 5, after: 4 });
+  await act(async () => {
+    await result.current.loadNewer();
+  });
+  act(() => client.setQueryData<TaskState>(key, (cached) => appendActivity(cached, fact(1000))));
+
+  // Assert that both adjacent reads retained absolute ranks and live append added just one rank.
+  await waitFor(() => expect(result.current.historyPosition.indices.get(1000)).toBe(10));
+  expect(result.current.historyPosition).toMatchObject({ before: 1, within: 10, after: 0 });
+  expect(result.current.historyPosition.indices.get(35)).toBe(5);
+
+  // Act and assert that another explicit jump retires the seek landing.
+  await act(async () => {
+    await result.current.jumpToLatest();
+  });
+  expect(result.current.historyTarget).toBeNull();
+});
+
+// Opening a session hides the task stream without changing the selected task ID.
+it.each(['seek', 'top', 'latest'] as const)(
+  'discards a pending task %s when the same task stream is hidden',
+  async (mode) => {
+    // Arrange a pending replacement of the task tail.
+    const slow = deferred<TaskSnapshot>();
+    vi.mocked(fetchTask).mockResolvedValue(page([fact(90)], 100, true));
+    const { current, rerender, result } = harness();
+    await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
+    let signal: AbortSignal | undefined;
+    vi.mocked(fetchTask).mockImplementationOnce((_id, _params, requestSignal) => {
+      signal = requestSignal;
+      return slow.promise;
+    });
+    let pending!: Promise<boolean | undefined>;
+    act(() => {
+      pending = {
+        seek: () => result.current.seekHistory(5),
+        top: result.current.jumpToTop,
+        latest: result.current.jumpToLatest,
+      }[mode]();
+    });
+
+    // Act by selecting a session and returning before the task replacement arrives.
+    rerender({ active: false });
+    rerender({ active: true });
+    let moved: boolean | undefined;
+    await act(async () => {
+      slow.resolve(page([fact(30)], 100, true, true));
+      moved = await pending;
+    });
+
+    // Assert the read was cancelled and the task reopens without a stale landing.
+    expect(signal?.aborted).toBe(true);
+    expect(moved).not.toBe(true);
+    expect(current()?.timeline.first()?.cursor).toBe(90);
+    expect(result.current.historyTarget).toBeNull();
+    expect(result.current.olderError).toBeUndefined();
+  },
+);
+
+// Paging failures are only recoverable while the same task's stream is mounted.
+it('does not resurrect a paging failure after leaving and returning to a task', async () => {
+  // Arrange a failed seek on the first task.
+  const failure = new Error('Seek failed');
+  vi.mocked(fetchTask).mockImplementation(async (_id, params) => {
+    if (params.seek !== undefined) throw failure;
+    return page([fact(90)], 100, true);
+  });
+  const { rerender, result } = harness();
+  await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
+  await act(async () => {
+    await result.current.seekHistory(5);
+  });
+  expect(result.current.olderError).toBe(failure);
+
+  // Act by selecting another task and then returning without another paging action.
+  rerender({ active: true, id: 'other-task' });
+  rerender({ active: true });
+
+  // Assert that the old stream's error is no longer offered for retry.
+  expect(result.current.olderError).toBeUndefined();
 });
 
 // An attached refresh begun during a head jump cannot extend a detached window to the tail.

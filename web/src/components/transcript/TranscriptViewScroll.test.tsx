@@ -68,6 +68,224 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
   expect(older).not.toHaveBeenCalled();
 });
 
+// Relative rail keys move through the current cut and preserve live follow at its true end.
+it('scrolls the history rail monotonically across a collapsed group and follows appends at the end', async () => {
+  // Arrange an attached cut with a compact four-rank group and more than one visible rank.
+  const initial = [
+    makeEntry(1),
+    ...Array.from({ length: 4 }, (_, i) =>
+      makeEntry(i + 2, { kind: 'thinking', text: `Thought ${i + 1}` }),
+    ),
+    ...Array.from({ length: 5 }, (_, i) =>
+      makeEntry(i + 6, { kind: 'answer', text: `Answer ${i + 1}` }),
+    ),
+  ];
+  const seekHistory = vi.fn(async () => true);
+  const older = vi.fn();
+  const newer = vi.fn();
+  const pane = (entries: TranscriptEntry[], after = false) => (
+    <TranscriptView
+      sessionId="rail-keys"
+      entries={entries}
+      subagentRoles={{}}
+      pages={{ before: true, after, busy: false, older, newer }}
+      historyPosition={{
+        before: 10,
+        within: entries.length,
+        after: after ? 10 : 0,
+        indices: new Map(entries.map(({ index }, i) => [index, 10 + i])),
+      }}
+      seekHistory={seekHistory}
+    />
+  );
+  const { rerender } = render(pane(initial));
+  const bar = await screen.findByRole('scrollbar');
+  const viewport = screen.getByTestId('transcript-scroll-container');
+  const group = await screen.findByRole('button', { name: /4 thoughts/ });
+  const rows = [...viewport.querySelectorAll('[data-index]')];
+  const offsets = [0, 100, 132, 700, 780, 860, 940, 1000];
+  expect(rows).toHaveLength(offsets.length - 1);
+  expect(rows[1]).toContainElement(group);
+  for (const [i, row] of rows.entries()) {
+    const top = offsets[i] ?? 0;
+    const bottom = offsets[i + 1] ?? top;
+    vi.spyOn(row, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, top - viewport.scrollTop, 400, bottom - top),
+    );
+  }
+  mockScrollMetrics(viewport, { scrollHeight: 1000, clientHeight: 200, scrollTop: 800 });
+  fireEvent.scroll(viewport);
+  viewport.scrollTop = 100;
+  fireEvent.scroll(viewport);
+
+  // Act and assert each key goes in the requested direction without replacing the cut.
+  for (const [key, sign] of [
+    ['ArrowDown', 1],
+    ['PageDown', 1],
+    ['ArrowUp', -1],
+    ['PageUp', -1],
+    ['PageUp', -1],
+  ] as const) {
+    const priorTop = viewport.scrollTop;
+    await act(async () => fireEvent.keyDown(bar, { key }));
+    expect((viewport.scrollTop - priorTop) * sign).toBeGreaterThan(0);
+  }
+  expect(older).toHaveBeenCalledOnce();
+  expect(seekHistory).not.toHaveBeenCalled();
+
+  // Act at the physical bottom, then append while following.
+  viewport.scrollTop = 800;
+  fireEvent.scroll(viewport);
+  await act(async () => {
+    fireEvent.keyDown(bar, { key: 'ArrowDown' });
+    fireEvent.keyDown(bar, { key: 'PageDown' });
+  });
+  expect(viewport.scrollTop).toBe(800);
+  expect(seekHistory).not.toHaveBeenCalled();
+  const appended = [...initial, makeEntry(11, { kind: 'answer', text: 'Latest' })];
+  Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1200 });
+  rerender(pane(appended));
+  // Assert follow stayed active when the new row arrived.
+  expect(viewport.scrollTop).toBeGreaterThanOrEqual(1000);
+
+  // Act at the same physical edge with unloaded newer history.
+  rerender(pane(appended, true));
+  viewport.scrollTop = 1000;
+  fireEvent.scroll(viewport);
+  await act(async () => fireEvent.keyDown(bar, { key: 'PageDown' }));
+  // Assert the key continues through adjacent paging rather than doing a disjoint seek.
+  expect(newer).toHaveBeenCalledOnce();
+  expect(seekHistory).not.toHaveBeenCalled();
+});
+
+// Exercises the history scrollbar through the same paging actions as the virtual transcript.
+it('seeks across unloaded history, retries in place, and uses the existing end actions', async () => {
+  // Arrange a short detached page in a much longer transcript.
+  const seekHistory = vi.fn(async () => false);
+  const top = vi.fn(async () => true);
+  const latest = vi.fn(async () => true);
+  const pane = (pagingError?: Error) => (
+    <TranscriptView
+      sessionId="seek"
+      entries={[makeEntry(100, { kind: 'answer', text: 'Current passage' })]}
+      subagentRoles={{}}
+      pages={{ before: true, after: true, busy: false, top, latest }}
+      historyPosition={{ before: 30, within: 1, after: 69, indices: new Map([[100, 30]]) }}
+      seekHistory={seekHistory}
+      pagingError={pagingError}
+    />
+  );
+  const { rerender } = render(pane());
+
+  // Act by clicking halfway along the track, not by walking adjacent pages.
+  const bar = await screen.findByRole('scrollbar');
+  expect(document.getElementById(bar.getAttribute('aria-controls') ?? '')).toBe(
+    screen.getByTestId('transcript-scroll-container'),
+  );
+  vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ height: 200 }));
+  await act(async () => {
+    fireEvent.pointerDown(bar, { pointerId: 1, button: 0, clientY: 100 });
+  });
+  expect(seekHistory).toHaveBeenLastCalledWith(50);
+
+  // Act on a failed seek while the old window remains available.
+  rerender(pane(new Error('Request timed out')));
+  expect(screen.getByText('Current passage')).toBeVisible();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  });
+  expect(seekHistory.mock.calls).toEqual([[50], [50]]);
+
+  // Assert keyboard access to the true ends routes through existing navigation.
+  await act(async () => {
+    fireEvent.keyDown(bar, { key: 'Home' });
+  });
+  expect(top).toHaveBeenCalledOnce();
+  await act(async () => {
+    fireEvent.keyDown(bar, { key: 'End' });
+  });
+  expect(latest).toHaveBeenCalledOnce();
+});
+
+// A scrub gestures across history without navigating until its captured pointer is released.
+it('previews thumb travel, discards pointer cancellation, and commits only on release', async () => {
+  // Arrange a captured thumb on a detached window partway through the committed stream.
+  const seekHistory = vi.fn(async () => true);
+  render(
+    <TranscriptView
+      sessionId="scrub"
+      entries={[makeEntry(100, { kind: 'answer', text: 'Current passage' })]}
+      subagentRoles={{}}
+      pages={{ before: true, after: true, busy: false }}
+      historyPosition={{ before: 30, within: 1, after: 69, indices: new Map([[100, 30]]) }}
+      seekHistory={seekHistory}
+    />,
+  );
+  const bar = await screen.findByRole('scrollbar');
+  const thumb = screen.getByTestId('history-scroll-thumb');
+  vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ height: 200 }));
+  vi.spyOn(thumb, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ y: 60, height: 20 }));
+  Object.defineProperty(bar, 'setPointerCapture', { value: vi.fn() });
+
+  // Act by dragging to a preview and cancelling before release.
+  fireEvent.pointerDown(thumb, { pointerId: 1, button: 0, clientY: 70 });
+  fireEvent.pointerMove(bar, { pointerId: 1, clientY: 55 });
+  expect(bar).toHaveAttribute('aria-valuenow', '25');
+  expect(seekHistory).not.toHaveBeenCalled();
+  fireEvent.pointerCancel(bar, { pointerId: 1 });
+  fireEvent.pointerUp(bar, { pointerId: 1, clientY: 55 });
+  expect(bar).toHaveAttribute('aria-valuenow', '30');
+  expect(seekHistory).not.toHaveBeenCalled();
+
+  // Act again, committing to the previewed region on release.
+  fireEvent.pointerDown(thumb, { pointerId: 2, button: 0, clientY: 70 });
+  fireEvent.pointerMove(bar, { pointerId: 2, clientY: 55 });
+  expect(seekHistory).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.pointerUp(bar, { pointerId: 2, clientY: 55 });
+  });
+  // Assert exactly one ordinal lookup, independent of the source cursor.
+  expect(seekHistory.mock.calls).toEqual([[24]]);
+});
+
+// A successful seek lands in its replacement window and does not reuse the previous saved anchor.
+it('restores a saved anchor but uses the resolved virtual row on a later seek', async () => {
+  // Arrange an older reading position and another destination in a long cut.
+  const entries = Array.from({ length: 80 }, (_, i) =>
+    makeEntry(i + 1, { kind: 'answer', text: `Passage ${i + 1}` }),
+  );
+  const positions = new Map([
+    ['anchor', { anchor: '25', offset: 0, top: 0, autoFollow: false, overrides: {} }],
+  ]);
+  const position = {
+    before: 25,
+    within: 80,
+    after: 95,
+    indices: new Map(entries.map(({ index }, i) => [index, 25 + i])),
+  };
+  const pane = (historyTarget?: { index: number; version: number }) => (
+    <TranscriptView
+      sessionId="anchor"
+      entries={entries}
+      positions={positions}
+      subagentRoles={{}}
+      pages={{ before: true, after: true, busy: false }}
+      historyPosition={position}
+      historyTarget={historyTarget}
+    />
+  );
+  // Act by returning to the session before any seek succeeds.
+  const { rerender } = render(pane());
+  const scroller = () => screen.getByTestId('transcript-scroll-container');
+  await waitFor(() => expect(scroller().querySelector('[data-cursor="25"]')).toBeVisible());
+
+  // Act by installing a later successful seek result.
+  rerender(pane({ index: 80, version: 1 }));
+  // Assert the result uses ordinal 80 (cursor 56) rather than the old anchor or the cut boundaries.
+  await waitFor(() => expect(scroller().querySelector('[data-cursor="56"]')).toBeVisible());
+  expect(scroller().querySelector('[data-cursor="25"]')).toBeNull();
+});
+
 describe('TranscriptView folding and auto-follow', () => {
   // Verifies auto-follow scrolls on arrival at bottom, pauses on user scroll-up, and resumes on Jump to live tail.
   it('auto-follows at bottom, pauses on user scroll-up, and resumes via Jump to live tail', () => {
@@ -428,36 +646,32 @@ describe('TranscriptView folding and auto-follow', () => {
     }
   });
 
-  // A small upward scrollbar drag pauses follow so subsequent appends preserve reading position.
-  it('pauses auto-follow on a small upward scrollbar drag', () => {
-    // Arrange a transcript following at the bottom.
-    const first = makeEntry(0, { kind: 'prompt', text: 'First' });
-    const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
-    const { rerender } = render(
-      <TranscriptView sessionId="sf-drag" entries={[first, second]} subagentRoles={{}} />,
-    );
-    const scroller = screen.getByTestId('transcript-scroll-container');
-    mockScrollMetrics(scroller, { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
-    fireEvent.scroll(scroller);
-
-    // Act with a 10px upward scrollbar drag.
-    fireEvent.mouseDown(scroller, { button: 0 });
-    scroller.scrollTop = 590;
-    fireEvent.scroll(scroller);
-    fireEvent.mouseUp(window);
-
-    // Act by appending new content.
-    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1200 });
-    rerender(
+  // A fully loaded tall entry supports continuous local navigation without a destination read.
+  it('only shows the scrollbar for a single entry when it overflows and scrolls that entry locally', async () => {
+    // Arrange a single committed entry that initially fits.
+    const seekHistory = vi.fn(async () => true);
+    render(
       <TranscriptView
-        sessionId="sf-drag"
-        entries={[first, second, makeEntry(2, { kind: 'answer', text: 'More' })]}
+        sessionId="tall"
+        entries={[makeEntry(1, { kind: 'answer', text: 'Tall answer' })]}
         subagentRoles={{}}
+        historyPosition={{ before: 0, within: 1, after: 0, indices: new Map([[1, 0]]) }}
+        seekHistory={seekHistory}
       />,
     );
+    const scroller = screen.getByTestId('transcript-scroll-container');
+    expect(screen.queryByRole('scrollbar')).not.toBeInTheDocument();
 
-    // Assert reading position stayed at 590.
-    expect(scroller.scrollTop).toBe(590);
+    // Act on the scrollbar after the same row grows beyond the viewport.
+    mockScrollMetrics(scroller, { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
+    fireEvent.scroll(scroller);
+    const bar = await screen.findByRole('scrollbar');
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ height: 200 }));
+    fireEvent.pointerDown(bar, { pointerId: 1, button: 0, clientY: 100 });
+
+    // Assert a mid-entry reading offset without replaying or reloading the only source record.
+    expect(scroller.scrollTop).toBe(300);
+    expect(seekHistory).not.toHaveBeenCalled();
   });
 
   // Single-click Jump to latest on an attached transcript settles through tail height growth and yields to user scroll up.

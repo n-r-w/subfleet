@@ -65,6 +65,10 @@ export function emptyProjectPage(project: {
 export const detail = {
   task,
   cursor: 9,
+  count_before: 0,
+  count_within: 1,
+  count_after: 0,
+  history_indices: [0],
   sessions: [],
   workflows: [],
   timeline: [

@@ -102,6 +102,7 @@ func TestManagedToolProjection(t *testing.T) {
 		Page: web.TimelinePage{
 			Before: mo.Some(card.Cursor),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  1,
 		},
 	})
@@ -140,6 +141,7 @@ func TestManagedToolProjection(t *testing.T) {
 			Page: web.TimelinePage{
 				Before: mo.None[int64](),
 				After:  mo.None[int64](),
+				Seek:   mo.None[int64](),
 				Limit:  limit,
 			},
 		})
@@ -165,6 +167,7 @@ func TestManagedToolProjection(t *testing.T) {
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  30,
 		},
 	})
@@ -335,6 +338,7 @@ func TestManagedToolProjection(t *testing.T) {
 			Page: web.TimelinePage{
 				Before: mo.None[int64](),
 				After:  mo.None[int64](),
+				Seek:   mo.None[int64](),
 				Limit:  limit,
 			},
 		})
@@ -358,6 +362,7 @@ func assertTaskPageReplay(t *testing.T, monitor *webmonitor.Service, id string) 
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.Some(int64(0)),
+			Seek:   mo.None[int64](),
 			Limit:  200,
 		},
 	}
@@ -369,6 +374,7 @@ func assertTaskPageReplay(t *testing.T, monitor *webmonitor.Service, id string) 
 			q.Page = web.TimelinePage{
 				Before: mo.None[int64](),
 				After:  mo.TupleToOption(int64(0), forward),
+				Seek:   mo.None[int64](),
 				Limit:  limit,
 			}
 			var all []web.TaskActivity

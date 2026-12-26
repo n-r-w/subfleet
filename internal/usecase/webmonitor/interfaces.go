@@ -196,6 +196,7 @@ type CursorSpan struct {
 type TaskBatch struct {
 	ID        string                    // Target task.
 	Boundary  int64                     // Exclusive read edge.
+	Through   int64                     // Inclusive upper cursor for forward reads.
 	Limit     int                       // Maximum raw rows to decode.
 	Direction ScanDirection             // Scan direction, not journal phase mode.
 	Evidence  map[int64]AttemptEvidence // Cache scoped to the current snapshot.
@@ -238,6 +239,7 @@ type SessionWindow struct {
 	Roles      map[string]string // Unambiguous caller-local child roles.
 	Prompts    []PromptSpan      // Native event bounds by prompt.
 	Points     []SessionPoint    // Independent verified invocations and settlements.
+	Cursors    []int64           // Ordered, unique eligible source cursors.
 }
 
 // TaskNavigation groups the task and registry facts read in one SQLite snapshot.
@@ -262,6 +264,10 @@ type CheckoutOrigin struct {
 type SessionReadSnapshot interface {
 	ReadTask(context.Context, TaskRead) (TaskRecord, bool, error)
 	ReadTaskBatch(context.Context, TaskBatch) (ActivityPage, error)
+	// ReadTaskCursors returns the ordered task candidate positions without projecting bodies.
+	ReadTaskCursors(context.Context, string) ([]int64, error)
+	// ReadTaskItemSpans lists multi-cursor managed items in ascending first-cursor order.
+	ReadTaskItemSpans(context.Context, string) ([]CursorSpan, error)
 	TaskItemSpan(ctx context.Context, task string, attempt int64, item string, tool bool) (CursorSpan, error)
 	ReadSessionWindow(context.Context, string) (SessionWindow, bool, error)
 	ReadWebEventPage(context.Context, WebEventQuery) ([]execution.HistoryEvent, error)

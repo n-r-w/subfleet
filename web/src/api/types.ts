@@ -124,7 +124,13 @@ export type WorktreeRemoveOptions = NonNullable<
 
 export type TaskCard = components['schemas']['WebTask'];
 export type TaskPage = components['schemas']['WebTasksResponse'];
+// Authoritative task window, including its whole-history coordinates.
 export type TaskSnapshot = components['schemas']['WebTaskResponse'];
+// Rank columns shared by the two snapshot endpoints, not part of their cached metadata.
+export type HistoryPageRanks = Pick<
+  TaskSnapshot,
+  'count_before' | 'count_within' | 'count_after' | 'history_indices'
+>;
 export type TaskOutcomes = components['schemas']['WebTaskOutcomesResponse'];
 
 // Generated lifecycle request, response, and event contracts.
@@ -196,7 +202,7 @@ export type WorkflowEventKind = components['schemas']['WorkflowEventKind'];
 export type WorkflowStage = components['schemas']['WorkflowStage'];
 
 // SessionDetailCache retains one paginated history window and its reconciliation cut.
-export type SessionDetailCache = SessionDetailResponse & {
+export type SessionDetailCache = Omit<SessionDetailResponse, keyof HistoryPageRanks> & {
   /** Identity of the loaded window. */
   windowGen: number;
   /** Highest transcript cursor processed by window reconciliation. */

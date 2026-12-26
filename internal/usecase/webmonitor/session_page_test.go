@@ -185,7 +185,8 @@ func TestSessionPagePreservesNonRoutineSuspensionDiagnostic(t *testing.T) {
 				Last:  12,
 			},
 		}},
-		Points: nil,
+		Points:  nil,
+		Cursors: []int64{10, 11, 12},
 	}
 	cases := []struct {
 		name       string
@@ -200,6 +201,7 @@ func TestSessionPagePreservesNonRoutineSuspensionDiagnostic(t *testing.T) {
 			page: web.TimelinePage{
 				Before: mo.None[int64](),
 				After:  mo.None[int64](),
+				Seek:   mo.None[int64](),
 				Limit:  1,
 			},
 			wantCursor: []int64{12},
@@ -212,6 +214,7 @@ func TestSessionPagePreservesNonRoutineSuspensionDiagnostic(t *testing.T) {
 			page: web.TimelinePage{
 				Before: mo.None[int64](),
 				After:  mo.Some(int64(0)),
+				Seek:   mo.None[int64](),
 				Limit:  1,
 			},
 			wantCursor: []int64{10},
@@ -224,6 +227,7 @@ func TestSessionPagePreservesNonRoutineSuspensionDiagnostic(t *testing.T) {
 			page: web.TimelinePage{
 				Before: mo.None[int64](),
 				After:  mo.Some(int64(10)),
+				Seek:   mo.None[int64](),
 				Limit:  1,
 			},
 			wantCursor: []int64{12},

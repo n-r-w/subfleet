@@ -142,6 +142,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     loadNewer,
     jumpToTop,
     jumpToLatest,
+    historyPosition,
+    seekHistory,
+    historyTarget,
     setVisibleEnd,
     olderError,
     resumeVersion,
@@ -150,7 +153,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     mounted,
     readError,
     onReconnect,
-  } = useTask(leavingDeleted === locationKey ? undefined : id);
+  } = useTask(leavingDeleted === locationKey ? undefined : id, !sessionId);
   const snapshot = task.data;
   const registeredBase =
     snapshot?.task.origin === 'registered' ? snapshot.task.physical_cwd : undefined;
@@ -437,6 +440,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             latest: detail.jumpToLatest,
           }}
           pagingError={detail.pagingError}
+          historyPosition={detail.historyPosition}
+          seekHistory={detail.seekHistory}
+          historyTarget={detail.historyTarget}
           setViewport={detail.setViewport}
           sessions={snapshot?.sessions}
           subagentRoles={sessionDetail.subagent_roles}
@@ -580,6 +586,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   loadNewer={loadNewer}
                   jumpToTop={jumpToTop}
                   jumpToLatest={jumpToLatest}
+                  historyPosition={historyPosition}
+                  seekHistory={seekHistory}
+                  historyTarget={historyTarget}
                   pagingError={olderError}
                   setVisibleEnd={setVisibleEnd}
                 />

@@ -3,6 +3,20 @@ import type { Activity, TaskSnapshot } from '../api/types';
 import { detail } from '../test/fixtures';
 import { appendActivity, taskState } from './taskHistory';
 
+// Build a small chronological task cut with a matching rank for each cursor.
+function cut(cursor: number, timeline: Activity[], hasAfter = false) {
+  return taskState({
+    ...detail,
+    cursor,
+    timeline,
+    has_after: hasAfter,
+    count_before: 0,
+    count_within: timeline.length,
+    count_after: Number(hasAfter),
+    history_indices: timeline.map((_, index) => index),
+  } as TaskSnapshot);
+}
+
 // A server correction updates saved activity without changing its resume cursor.
 it('retracts and restores the same visible invocation on live corrections', () => {
   // Arrange a pending invocation followed by a newer task fact.
@@ -13,20 +27,17 @@ it('retracts and restores the same visible invocation on live corrections', () =
     chat: { attempt_id: 1, item_id: 'invoke', tool_id: 'one', tool: 'workflow_transition' },
   };
   const newer = { ...call, chat: undefined, cursor: 2, kind: 'turn_started' };
-  const state = taskState({ ...detail, cursor: 2, timeline: [call, newer] } as TaskSnapshot);
+  const state = cut(2, [call, newer]);
   // Act on a same-cursor correction below the resume cursor.
   const retracted = appendActivity(state, { ...call, hidden: true });
   // Assert snapshot parity and that the raw cursor is still addressable.
-  expect(retracted?.history.rows.toArray()).toEqual([newer]);
+  const displayedNewer = { ...newer, firstDisplayCursor: newer.cursor };
+  expect(retracted?.history.rows.toArray()).toEqual([displayedNewer]);
   expect(retracted?.timeline.size).toBe(2);
   expect(retracted?.transportCursor).toBe(2);
-  expect(
-    taskState({
-      ...detail,
-      cursor: 2,
-      timeline: [{ ...call, hidden: true }, newer],
-    } as TaskSnapshot).history.rows.toArray(),
-  ).toEqual([newer]);
+  expect(cut(2, [{ ...call, hidden: true }, newer]).history.rows.toArray()).toEqual([
+    displayedNewer,
+  ]);
   // Act on a correction releasing the match.
   const restored = appendActivity(retracted, { ...call, hidden: false });
   // Assert it returns in the original order.
@@ -42,12 +53,7 @@ it('keeps keyed corrections in the window and advances transport past discarded 
     kind: 'tool_call',
     chat: { attempt_id: 1, item_id: 'invoke', tool_id: 'one' },
   };
-  const head = taskState({
-    ...detail,
-    cursor: 20,
-    has_after: true,
-    timeline: [row],
-  } as TaskSnapshot);
+  const head = cut(20, [row], true);
   // Act on a live append, then on a correction to the original row.
   const live = appendActivity(head, { ...row, cursor: 21, kind: 'turn_finished' });
   const amended = appendActivity(live, { ...row, hidden: true });
@@ -97,7 +103,7 @@ it('folds background confirmations and out-of-order results into the original to
     created_at: '2026-01-01T00:00:03Z',
     chat: { attempt_id: 1, item_id: 'confirmation-2', tool_id: 'two', tool_background: true },
   } satisfies Activity;
-  const started = taskState({ ...detail, cursor: 2, timeline: [first, second] } as TaskSnapshot);
+  const started = cut(2, [first, second]);
   const invocation = (call: Activity) => ({
     created_at: call.created_at,
     chat: {
@@ -146,9 +152,11 @@ it('folds background confirmations and out-of-order results into the original to
   };
   const fastDone = appendActivity(confirmed, fast);
   const allDone = appendActivity(fastDone, slow);
-  // Assert that the newer results settle only their matching rows, in the original order.
+  // Assert that the newer results settle only their matching rows and preserve their first display cursors.
   const fastResult = {
     ...invocation(second),
+    firstDisplayCursor: second.cursor,
+    cursor: fast.cursor,
     kind: 'tool_result',
     completed_at: fast.created_at,
     chat: { ...invocation(second).chat, tool_failed: true, text: 'fast error' },
@@ -157,6 +165,8 @@ it('folds background confirmations and out-of-order results into the original to
   expect(allDone?.history.rows.toArray()).toMatchObject([
     {
       ...invocation(first),
+      firstDisplayCursor: first.cursor,
+      cursor: slow.cursor,
       kind: 'tool_result',
       completed_at: slow.completed_at,
       chat: { ...invocation(first).chat, tool_failed: false, text: 'slow output' },
@@ -189,7 +199,7 @@ it('folds structured subagent outcomes without losing invocation input', () => {
       prompt: 'Investigate',
     },
   } satisfies Activity;
-  const state = taskState({ ...detail, cursor: 1, timeline: [call] } as TaskSnapshot);
+  const state = cut(1, [call]);
   const result = {
     ...call,
     cursor: 2,
@@ -239,7 +249,7 @@ it('does not inherit stale inactive IDs when a wait result changes', () => {
       wait_inactive_session_ids: ['sf-1'],
     },
   } satisfies Activity;
-  const state = taskState({ ...detail, cursor: 1, timeline: [result] } as TaskSnapshot);
+  const state = cut(1, [result]);
 
   // Act with a correction that supplies a result and no inactive sessions.
   const corrected = appendActivity(state, {
@@ -281,7 +291,7 @@ it('folds a read result and accepts a same-cursor outcome correction', () => {
     },
     workflow_call: { op: 'workflow_find', state: 'pending', cwd: '/repo' },
   };
-  const state = taskState({ ...detail, cursor: 1, timeline: [call] } as TaskSnapshot);
+  const state = cut(1, [call]);
   const result = {
     ...call,
     cursor: 2,
@@ -325,7 +335,7 @@ it('folds a read result and accepts a same-cursor outcome correction', () => {
   const replaced = appendActivity(state, replacement)?.history.rows.first();
   const corrected = appendActivity(failed, replacement)?.history.rows.first();
   // Assert settled context is the same with and without the older call, including after correction.
-  const terminalPage = taskState({ ...detail, cursor: 2, timeline: [replacement] } as TaskSnapshot);
+  const terminalPage = cut(2, [replacement]);
   expect(corrected).toEqual(replaced);
   expect(replaced?.workflow_call).toEqual(terminalPage.history.rows.first()?.workflow_call);
   expect(replaced?.chat?.tool_subject).toBeUndefined();
@@ -372,11 +382,7 @@ it('keeps direct-child settlement chronological when its action is corrected', (
     kind: 'tool_call',
     action: launchAction,
   };
-  const state = taskState({
-    ...detail,
-    cursor: 3,
-    timeline: [priorFinish, launch],
-  } as TaskSnapshot);
+  const state = cut(3, [priorFinish, launch]);
 
   // Act by streaming the matching failed child settlement and then an action update.
   const child = {

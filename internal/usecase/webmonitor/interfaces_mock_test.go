@@ -186,6 +186,36 @@ func (mr *MockSessionReadSnapshotMockRecorder) ReadTaskBatch(arg0, arg1 any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadTaskBatch", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadTaskBatch), arg0, arg1)
 }
 
+// ReadTaskCursors mocks base method.
+func (m *MockSessionReadSnapshot) ReadTaskCursors(arg0 context.Context, arg1 string) ([]int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadTaskCursors", arg0, arg1)
+	ret0, _ := ret[0].([]int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadTaskCursors indicates an expected call of ReadTaskCursors.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadTaskCursors(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadTaskCursors", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadTaskCursors), arg0, arg1)
+}
+
+// ReadTaskItemSpans mocks base method.
+func (m *MockSessionReadSnapshot) ReadTaskItemSpans(arg0 context.Context, arg1 string) ([]CursorSpan, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadTaskItemSpans", arg0, arg1)
+	ret0, _ := ret[0].([]CursorSpan)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadTaskItemSpans indicates an expected call of ReadTaskItemSpans.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadTaskItemSpans(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadTaskItemSpans", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadTaskItemSpans), arg0, arg1)
+}
+
 // ReadWebEventPage mocks base method.
 func (m *MockSessionReadSnapshot) ReadWebEventPage(arg0 context.Context, arg1 WebEventQuery) ([]execution.HistoryEvent, error) {
 	m.ctrl.T.Helper()

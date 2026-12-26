@@ -289,6 +289,8 @@ type TaskSnapshot struct {
 	Workflows []TaskWorkflow
 	// Timeline holds the requested page of task activity entries.
 	Timeline []TaskActivity
+	// Position locates the timeline among eligible source cursors.
+	Position HistoryPosition
 	// HasBefore reports whether older visible items exist.
 	HasBefore bool
 	// HasAfter reports whether newer visible items exist.

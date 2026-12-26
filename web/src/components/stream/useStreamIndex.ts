@@ -12,7 +12,7 @@ interface IndexedRow {
 }
 
 // Resolve a saved member to its visible child or, if folded, its group header.
-export function useStreamIndex(rows: readonly IndexedRow[], version = 0) {
+export function useStreamIndex(rows: readonly IndexedRow[], version: number | string = 0) {
   const indices = useMemo(() => {
     const result = new Map<string, number>();
     for (const [index, row] of rows.entries()) {

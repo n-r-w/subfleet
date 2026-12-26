@@ -332,6 +332,7 @@ func assertUnassociatedWait(t *testing.T, ctx context.Context, db *sqlite.Servic
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  1,
 		},
 	})
@@ -380,6 +381,7 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  1,
 		},
 	})
@@ -394,6 +396,7 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  100,
 		},
 	})
@@ -411,6 +414,7 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  50,
 		},
 	})

@@ -128,7 +128,8 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 			First: 1,
 			Last:  3,
 		}}},
-		Points: nil,
+		Points:  nil,
+		Cursors: []int64{1, 2, 3},
 		Record: SessionRecord{
 			TranscriptCursor: 3,
 			Waiting:          false,
@@ -237,6 +238,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	page := webcontroller.TimelinePage{
 		Before: mo.None[int64](),
 		After:  mo.None[int64](),
+		Seek:   mo.None[int64](),
 		Limit:  50,
 	}
 	_, missingErr := svc.GetSessionDetail(t.Context(), webcontroller.SessionQuery{

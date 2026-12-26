@@ -54,6 +54,10 @@ it('defers viewer code and keeps Close available on failure', async () => {
   const session = createSessionDetailCache({
     cursor: 1,
     has_before: false,
+    count_before: 0,
+    count_within: 1,
+    count_after: 0,
+    history_indices: [0],
     has_after: false,
     session: { id: 's1', status: 'running' } as WebSessionDetail,
     last_event_seq: 1,

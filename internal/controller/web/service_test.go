@@ -199,6 +199,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	page := TimelinePage{
 		Before: mo.None[int64](),
 		After:  mo.None[int64](),
+		Seek:   mo.None[int64](),
 		Limit:  50,
 	}
 	var history []SessionActivity
@@ -229,9 +230,15 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 		ID:   "sf-1",
 		Page: page,
 	}).Return(SessionDetailView{
-		HomePath:     mo.None[string](),
-		Cursor:       0,
-		History:      history,
+		HomePath: mo.None[string](),
+		Cursor:   0,
+		History:  history,
+		Position: HistoryPosition{
+			Before:  0,
+			Within:  5,
+			After:   0,
+			Indices: []int64{0, 1, 2, 3, 4},
+		},
 		ProjectKey:   "p_abc",
 		LastEventSeq: 4,
 		Session: SessionDetail{

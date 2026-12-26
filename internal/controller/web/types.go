@@ -414,6 +414,8 @@ type SessionDetailView struct {
 	Cursor int64
 	// History holds durable session activity entries.
 	History []SessionActivity
+	// Position locates the history among eligible source cursors.
+	Position HistoryPosition
 	// ProjectKey is the canonical project key containing the session.
 	ProjectKey string
 	// Session holds the full session metadata header.

@@ -63,8 +63,8 @@ func readPositions(
 	const positions = `SELECT a.seq,a.cursor,` + settlementOutcome + `
  FROM session_activity a
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
- WHERE a.session_id=? AND a.seq>? AND a.seq<=?`
-	rows, err := tx.QueryContext(ctx, positions, id, after, upper)
+ ` + sessionNativeScope + ` AND a.seq>?3`
+	rows, err := tx.QueryContext(ctx, positions, id, upper, after)
 	if err != nil {
 		return nil, err
 	}

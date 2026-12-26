@@ -105,11 +105,11 @@ it.each([false, true])(
     el.scrollTop = 600;
     fireEvent.scroll(el);
 
-    // Act pause follow with a small upward drag of 10px.
-    fireEvent.mouseDown(el, { button: 0 });
+    // Act by pausing follow with a small upward touch scroll.
+    fireEvent.touchMove(el);
     el.scrollTop = 590;
     fireEvent.scroll(el);
-    fireEvent.mouseUp(window);
+    fireEvent(el, new Event('scrollend'));
     expect(setFollowing).toHaveBeenLastCalledWith(false);
     setFollowing.mockClear();
 

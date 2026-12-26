@@ -121,7 +121,7 @@ func (s *Service) GetTaskOutcomes(
 
 // GetTask loads a direct link independently of the visible navigation page.
 func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) (webapi.GetTaskResponseObject, error) {
-	page, invalid := parseTimelinePage(req.Params.Before, req.Params.After, req.Params.Limit)
+	page, invalid := parseTimelinePage(req.Params.Before, req.Params.After, req.Params.Seek, req.Params.Limit)
 	if invalid != "" {
 		return webapi.GetTask400JSONResponse{Error: invalid}, nil
 	}
@@ -136,11 +136,15 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 		return webapi.GetTask500JSONResponse{Error: err.Error()}, nil
 	}
 	return webapi.GetTask200JSONResponse{
-		Task:      mapTask(&view.Task),
-		Chat:      mapChat(view.Chat, view.Task.Worktree.OrEmpty().Removed),
-		Cursor:    view.Cursor,
-		HasBefore: view.HasBefore,
-		HasAfter:  view.HasAfter,
+		Task:           mapTask(&view.Task),
+		Chat:           mapChat(view.Chat, view.Task.Worktree.OrEmpty().Removed),
+		Cursor:         view.Cursor,
+		CountBefore:    view.Position.Before,
+		CountWithin:    view.Position.Within,
+		CountAfter:     view.Position.After,
+		HistoryIndices: view.Position.Indices,
+		HasBefore:      view.HasBefore,
+		HasAfter:       view.HasAfter,
 		Sessions: lo.Map(
 			view.Sessions,
 			func(session SessionSummary, _ int) webapi.WebSessionSummary { return mapWebSessionSummary(&session) },

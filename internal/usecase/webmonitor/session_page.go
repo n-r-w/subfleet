@@ -16,9 +16,10 @@ import (
 
 // sessionPage carries the emitted window and exact visibility at both cursor edges.
 type sessionPage struct {
-	rows      []sessionWindowRow // Chronological rows after projection and hydration.
-	hasBefore bool               // Earlier visible items exist.
-	hasAfter  bool               // Later visible items exist.
+	rows      []sessionWindowRow  // Chronological rows after projection and hydration.
+	hasBefore bool                // Earlier visible items exist.
+	hasAfter  bool                // Later visible items exist.
+	position  web.HistoryPosition // Source positions of the emitted facts and edges.
 }
 
 // sessionPageReader reuses finalized intervals when probing both edges of one pinned read.
@@ -39,12 +40,36 @@ func readSessionPage(
 		intervals: buildReplayIntervals(window.Prompts, window.Points),
 		projected: make(map[int][]sessionWindowRow),
 	}
-	bound := query.Page.Before.OrElse(math.MaxInt64)
+	positions := historyPositions(window.Cursors)
+	var page sessionPage
+	var seed int64
+	var err error
+	if seek, ok := query.Page.Seek.Get(); ok {
+		var before, after int
+		seed, before, after = positions.seekHistory(seek, query.Page.Limit)
+		page, err = r.seek(ctx, positions, seed, before, after)
+	} else {
+		page, err = r.cursorPage(ctx, query.Page)
+	}
+	if err != nil {
+		return sessionPage{}, err
+	}
+	indices := make([]int64, len(page.rows))
+	for i := range page.rows {
+		indices[i] = int64(positions.rank(page.rows[i].activity.Cursor))
+	}
+	page.position = positions.position(query.Page, indices, seed, page.hasBefore, page.hasAfter)
+	return page, hydrateSessionPoints(ctx, read, page.rows)
+}
+
+// cursorPage selects a standard exclusive window and probes its opposite edge.
+func (r *sessionPageReader) cursorPage(ctx context.Context, query web.TimelinePage) (sessionPage, error) {
+	bound := query.Before.OrElse(math.MaxInt64)
 	direction := Backward
-	if after, ok := query.Page.After.Get(); ok {
+	if after, ok := query.After.Get(); ok {
 		direction, bound = Forward, after
 	}
-	rows, more, err := r.selectRows(ctx, bound, query.Page.Limit, direction)
+	rows, more, err := r.selectRows(ctx, bound, query.Limit, direction)
 	if err != nil {
 		return sessionPage{}, err
 	}
@@ -52,15 +77,16 @@ func readSessionPage(
 		rows:      rows,
 		hasBefore: direction == Backward && more,
 		hasAfter:  direction == Forward && more,
+		position:  web.HistoryPosition{},
 	}
 	switch {
-	case query.Page.Before.IsSome():
+	case query.Before.IsSome():
 		edge := bound - 1
 		if len(rows) != 0 {
 			edge = rows[len(rows)-1].activity.Cursor
 		}
 		_, page.hasAfter, err = r.selectRows(ctx, edge, 0, Forward)
-	case query.Page.After.OrEmpty() > 0:
+	case query.After.OrEmpty() > 0:
 		edge := bound
 		if bound != math.MaxInt64 {
 			edge++
@@ -70,10 +96,45 @@ func readSessionPage(
 		}
 		_, page.hasBefore, err = r.selectRows(ctx, edge, 0, Backward)
 	}
+	return page, err
+}
+
+// seek retains both sides of the inclusive seed and keeps all slots at each selected cursor.
+func (r *sessionPageReader) seek(
+	ctx context.Context, positions historyPositions, seed int64, before, after int,
+) (sessionPage, error) {
+	selectRows := func(bound int64, limit int, direction ScanDirection) ([]sessionWindowRow, bool, error) {
+		return r.selectRows(ctx, bound, limit, direction)
+	}
+	rows, err := seekRows(positions, seed, before, after, selectRows,
+		func(row sessionWindowRow) int64 { return row.activity.Cursor })
+	if err != nil || len(rows) == 0 {
+		return sessionPage{}, err
+	}
+	first, last := rows[0].activity.Cursor, rows[len(rows)-1].activity.Cursor
+	var hasAfter bool
+	if first < seed && last >= seed {
+		// Join the two cuts through the cached intervals to retain any hidden markers between them.
+		count := 0
+		for i := range rows {
+			if visibleSessionRow(&rows[i]) {
+				count++
+			}
+		}
+		rows, hasAfter, err = selectRows(first-1, count, Forward)
+	} else {
+		_, hasAfter, err = selectRows(last, 0, Forward)
+	}
 	if err != nil {
 		return sessionPage{}, err
 	}
-	return page, hydrateSessionPoints(ctx, read, page.rows)
+	_, hasBefore, err := selectRows(first, 0, Backward)
+	return sessionPage{
+		rows:      rows,
+		hasBefore: hasBefore,
+		hasAfter:  hasAfter,
+		position:  web.HistoryPosition{},
+	}, err
 }
 
 // sessionCut tracks the last visible cursor and retains its zero-based slots as one group.

@@ -95,6 +95,7 @@ All chronological streams — Main Chat, External Session, and Subagent Detail �
   - Do not render `↓ Latest` inside `TaskHeader` (or any view header).
   - Do not render a secondary `TRANSCRIPT (<N> ENTRIES)` toolbar (`Top`, `Latest`, `Expand all` / `Collapse all`) above the subagent transcript.
   - Do not render manual `Load earlier entries` / `Earlier activity` buttons; older and newer pages load automatically on scroll, reserving inline status UI strictly for a loading spinner or fetch-error retry.
+- **History scrollbar:** use the shared [history overlay](../specs/features/web-workbench-stream-scrollbar/prd.md) at the right edge of the stream, without changing nested scrollbars or reserving header space.
 - **Symmetrical floating `↑` (Jump to top) and `↓` (Jump to latest) controls:**
   - Render circular (`32×32px`) elevated floating buttons (`--sf-float-bg`, subtle border, soft shadow) centered inside the scroll viewport:
     - **Bottom-center `↓` (Jump to latest):** visible whenever the stream overflows (or newer unloaded pages exist) and the viewport is **not** at the bottom; clicking jumps directly to the live tail (reloading the tail page if detached at an earlier window) and resumes auto-follow.

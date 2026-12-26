@@ -383,12 +383,28 @@ export function emptyArchive() {
   return requestJson<TaskDeleteResult>('/api/v1/web/archive', { method: 'DELETE' });
 }
 
-// TimelinePage carries the exclusive page boundary and visible-item target.
-interface TimelinePage {
-  before?: number;
-  after?: number;
+// TimelinePage selects a cursor boundary or absolute history rank and a visible-item target.
+type TimelinePage = (
+  | {
+      /** Exclusive upper cursor boundary. */
+      before?: number;
+      /** Exclusive lower cursor boundary. */
+      after?: number;
+      /** Ordinal addressing is separate from cursor paging. */
+      seek?: never;
+    }
+  | {
+      /** Zero-based source rank for a disjoint window. */
+      seek: number;
+      /** A seek cannot have an upper cursor boundary. */
+      before?: never;
+      /** A seek cannot have a lower cursor boundary. */
+      after?: never;
+    }
+) & {
+  /** Target number of visible items. */
   limit?: number;
-}
+};
 
 // timelineQuery preserves zero as an explicit forward boundary.
 function timelineQuery(page: TimelinePage) {

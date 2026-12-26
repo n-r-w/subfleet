@@ -35,7 +35,15 @@
     {"id":"paired-snapshot","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
     // Assert the pending frame has no completion time and the settled frame matches the snapshot.
     {"id":"check-paired-replay","kind":"verify","handler":"Verify","request":{"actual":"{{steps.paired-replay.response}}","mode":"partial","expected":[{"id":"3","data":{"patches":[{"op":"append","entry":{"index":2,"tool_state":"pending","completed_at":{"$absent":true}}}]}},{"id":"4","data":{"patches":[{"op":"update","entry":"{{steps.paired-snapshot.response.body.history.3.entry}}"}]}}]}},
-    {"id":"check-paired-snapshot","kind":"verify","handler":"Verify","request":{"actual":"{{steps.paired-snapshot.response.body.history.3.entry}}","mode":"partial","expected":{"tool_name":"bash","tool_state":"succeeded","created_at":{"$same_instant":"1970-01-01T00:00:01Z"},"completed_at":{"$same_instant":"1970-01-01T00:00:03Z"}}}}
+    {"id":"check-paired-snapshot","kind":"verify","handler":"Verify","request":{"actual":"{{steps.paired-snapshot.response.body.history.3.entry}}","mode":"partial","expected":{"tool_name":"bash","tool_state":"succeeded","created_at":{"$same_instant":"1970-01-01T00:00:01Z"},"completed_at":{"$same_instant":"1970-01-01T00:00:03Z"}}}},
+    // Act by seeking to the committed invocation; assert that a hidden native echo still takes one rank, but a return phase does not.
+    {"id":"seek-action","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1","raw_query":"seek=2&limit=1"},"expect_mode":"partial","expect":{"status":200,"body":{"count_before":2,"count_within":1,"count_after":2,"history_indices":[2],"has_before":true,"has_after":true,"history":[{"action":{"id":"send-call"}}]}}},
+    // Act beyond the end; assert that the selected tool's result update has no separate displayed anchor.
+    {"id":"seek-past-end","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1","raw_query":"seek=999&limit=1"},"expect_mode":"partial","expect":{"status":200,"body":{"count_before":3,"count_within":2,"count_after":0,"history_indices":[3],"has_before":true,"has_after":false,"history":[{"entry":{"tool_name":"bash","tool_state":"succeeded"}}]}}},
+    // Act past the final cursor with ordinary exclusive paging; assert the empty cut preserves the source partition.
+    {"id":"empty-cut","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1","raw_query":"after=999&limit=1"},"expect_mode":"partial","expect":{"status":200,"body":{"count_before":5,"count_within":0,"count_after":0,"history_indices":[],"has_before":true,"has_after":false,"history":[]}}},
+    // Assert a negative seek is rejected independently of other bounds.
+    {"id":"negative-seek","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1","raw_query":"seek=-1"},"expect_mode":"partial","expect":{"status":400}}
   ],
   // Assert the raw Operator API retained all original arguments and the full failure text.
   "assert":{"code":"OK","response_from_step":"raw","response_mode":"partial","response":{"status":200,"body":[{"seq":1,"payload":{"args":{"run_id":"opaque","revision":4,"orchestrator_token":"fixture-token","to":"verify"},"text":"rejected opaque at revision 4"}},{"seq":2}]}}
