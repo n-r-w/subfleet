@@ -1,0 +1,10 @@
+# Terminology
+
+- **Project mode**: The `Files` tab view rooted at the active chat's canonical working directory (including its bound worktree), displaying a lazily expanded directory tree with filename/path search and an optional toggle to include Git-ignored entries.
+- **File system mode**: The `Files` tab view that browses folders one level at a time on the Subfleet daemon host using clickable breadcrumbs, an editable path bar with completion, navigation history (`Back`, `Forward`, `Up`, `Home`), and recent folders, without altering the chat's working directory.
+- **Reusable preview tab**: The single center-pane tab displayed beside `Chat` whenever a file is opened from `Files`; opening another file replaces its contents and clears any active line selection rather than opening additional tabs.
+- **Line selection / range locator**: An interactive 1-based inclusive line (`#L12`) or range (`#L31-L36`) selection available only on plain text/source files and `Raw` Markdown/HTML views, always using original file line numbers.
+- **Reference action**: Copying a formatted file, directory, or line-range reference to the clipboard or inserting it at the draft composer's saved caret without sending the message, offering both relative (resolved from the chat's working directory) and absolute path forms.
+- **Default path form**: Relative to the chat's working directory for targets inside it, and absolute for targets outside it (or when the chat has no working directory), applied consistently across `Project` mode, `File system` mode, the reusable preview tab, and `@` quick path insertion.
+- **Direct path navigation (`@`)**: Composer `@` completion triggered by explicit path prefixes (`@internal/`, `@./`, `@../`, `@~/`, `@/`) that lists immediate entries of the addressed directory and allows drilling into subdirectories without terminating completion.
+- **File grant**: An in-memory opaque token issued by the daemon's `webfile` service authorizing read-only metadata inspection, raw content streaming, download, and sandboxed HTML preview for one resolved host file path under a task or session origin.
