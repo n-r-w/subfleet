@@ -25,12 +25,17 @@ Only two compositions are used across the entire interface:
 
 ### A. Entities (Chats, Subagents, Session Headers)
 
-- **Orchestrator cards in Chats and Archive** show only creation date and time (`Dec 24, 21:55`), with seconds in the tooltip (`Dec 24, 21:55:38`). Within each project, cards are ordered by creation time descending, with descending chat ID for ties. Activity never moves a card.
+- **Orchestrator cards in Chats and Archive** show only creation date and time (`Dec 24, 21:55`), with seconds in the tooltip (`Dec 24, 21:55:38`). Archive remains strictly ordered by creation time descending, then chat ID descending. Live activity never moves a card.
+- **Active Chats ordering within each project**:
+  - **By work stage** (default): Active → Research → Unstaged → Waiting → On hold. Within each category, use stage catalog position, then creation time descending and chat ID descending.
+  - **Newest**: creation time descending, then chat ID descending. When parked folding is enabled and no search or stage filter is active, place parked chats (Waiting and On hold) after non-parked chats, keeping newest order within each partition.
+  - If no chats have assigned work stages, both modes give the same order.
 - **Subagent cards and SessionHeader** show creation date, time, and elapsed duration (`Dec 22, 01:21, 3m`). Measure elapsed time from `created_at` to `latest_activity_at`, or to the live clock while active.
 
 - **Navigation cards (both left Chats list and right Activity/Subagents list)**:
   - Render entity timing on a dedicated bottom row aligned under the title text (indented past the leading entity icon).
   - Place active workflow badges inline inside the metadata row on both left Chats cards and right Activity/Subagents cards with single-line ellipsis truncation (preserving full `title` tooltips) so workflow activation and exit never shift vertical card height.
+  - On chat cards, show at most one compact work-stage badge in `.sf-card-meta` alongside any active workflow badge. Use the four geometric stage-category icons independently of `EntityIcon` lifecycle marks.
   - On Chats and Archive cards, do not repeat the project name from the group heading. Keep the profile in the open chat's header, not on the card.
   - On Chats cards, place the active subagent count pill (purple `subagent` icon + `N`, via `ActiveSubagentCount`) right-aligned on the bottom timing row (`.sf-card-time`) rather than on the conditional metadata row, keeping card height stable across subagent starts and finishes. Keep unread/unseen chat markers visually distinct by both color and shape: static green dot (`--sf-hl-addition` for `Updated`) or red dot (`--sf-hl-keyword` for `Failed`) with a semibold card title (`600` vs `400` for read cards), never using the active blue dot. On desktop (`hover: hover`), reveal row action triggers (`⋮`) on hover, keyboard focus, or while the menu is open, reserving trailing clearance in the title row only while revealed so the unread dot stays visible and the title truncates cleanly with native ellipsis without gradient masking (keeping actions visible with trailing clearance at rest on `@media (hover: none)` touch devices).
   - Never place entity timestamps in the top-right title row of one panel and on the bottom row of another panel, and never hide timestamps behind hover action controls.

@@ -55,7 +55,7 @@ Situational icon actions bound to a specific title, row, or card must not stay p
 
 ## 2. Top Bar Sidebar Layout Toggles
 
-- Consolidate workspace panel toggles into one right-aligned layout group in `TopBar` after the utility divider (`Reload config`, `Settings`, `Toggle theme` `|` `Chats`, `Activity`; future bottom panels such as `Terminal` join the same right-aligned group).
+- In the right-aligned `TopBar` controls, place the Workspace board button to the left of the daemon utilities, separated by a vertical divider: `[Board] | [Reload config] [Settings] [Toggle theme] | [Chats] [Activity]`. Keep panel toggles together after the utility divider (including future bottom panels such as `Terminal`).
 - **Closed-only numeric badges:** render each sidebar toggle with a **filled pane icon and no numeric count badge** while its panel is open, and switch to an **outline pane icon with its unread/active count badge only while closed** (when count > 0).
 - Preserve existing responsive panel behavior: docked sidebars on desktop (`>= 920px`) and dismissible overlay drawers with backdrop/`Escape` dismissal on narrower viewports (`< 920px`).
 
