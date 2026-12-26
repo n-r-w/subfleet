@@ -64,10 +64,12 @@ describe('TopBar reload config and status indicators', () => {
       'Settings',
       'Toggle theme',
       'Chats',
-      'Activity · 2 active',
+      'Activity, Changes, and Files · 2 active',
     ]);
     const chats = screen.getByRole('button', { name: 'Chats' });
-    const activity = screen.getByRole('button', { name: 'Activity · 2 active' });
+    const activity = screen.getByRole('button', {
+      name: 'Activity, Changes, and Files · 2 active',
+    });
     expect(chats).toHaveAttribute('aria-expanded', 'true');
     expect(chats).not.toHaveTextContent('1');
     expect(activity).toHaveTextContent('2');

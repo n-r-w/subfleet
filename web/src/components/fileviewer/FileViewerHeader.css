@@ -33,4 +33,8 @@
   .sf-viewer-size {
     display: none;
   }
+
+  .sf-viewer-header-center .sf-viewer-size {
+    display: inline;
+  }
 }

@@ -1,6 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useLocation, useParams } from 'react-router';
 import { ApiError, postReload } from '../../api/client';
 import type { Chat, SessionDetailCache, TasksDeleted } from '../../api/types';
@@ -8,6 +16,7 @@ import { FileGrantEpoch } from '../../state/fileGrantEpoch';
 import { visibleTranscriptEntries } from '../../state/sessionCache';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
+import { useFileBrowser } from '../../state/useFileBrowser';
 import { useOutcomes } from '../../state/useOutcomes';
 import { usePanels } from '../../state/usePanels';
 import { useReview } from '../../state/useReview';
@@ -22,6 +31,7 @@ import { Launch } from '../chats/Launch';
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
 import { useChatList } from '../chats/useChatList';
 import { type SidebarView, useTaskLifecycle } from '../chats/useTaskLifecycle';
+import { FilesPane } from '../files/FilesPane';
 import { FileViewerDrawer } from '../fileviewer/FileViewerDrawer';
 import { type OpenProjectDialog, ProjectDialogs } from '../projects/ProjectDialogs';
 import { SessionHeader } from '../sessions/SessionHeader';
@@ -31,6 +41,16 @@ import type { HistoryPositions } from '../transcript/History';
 import { type TranscriptPosition, TranscriptView } from '../transcript/TranscriptView';
 import { Panel } from './Panel';
 import { TopBar } from './TopBar';
+
+/** Inspector label for the file browsing surface. */
+const filesTabLabel = 'Files';
+
+/** An insertion is usable only while the editor that registered it belongs to this task. */
+interface ActiveInserter {
+  /** Task whose main editor registered the callback. */
+  id?: string;
+  insert: (reference: string) => void;
+}
 
 // Owns scope review and receipt state for a single session route.
 function BranchHeader({
@@ -96,6 +116,26 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { sessionDetail, detailNotFound, sessionDetailQuery } = detail;
   const owner = sessionDetail?.session.root_orchestrator_id;
   const id = taskId || owner;
+  const fileBrowser = useFileBrowser(id);
+  const previewId = fileBrowser.state.previewStack.at(-1)?.requestId;
+  const [loadedPreview, setLoadedPreview] = useState<{ id?: number; path: string }>();
+  const previewPath = loadedPreview?.id === previewId ? loadedPreview?.path : undefined;
+  const reportPreviewPath = useCallback(
+    (path?: string) => {
+      setLoadedPreview(path === undefined ? undefined : { id: previewId, path });
+    },
+    [previewId],
+  );
+  const [inserter, setInserter] = useState<ActiveInserter>();
+  const liveInserter = useRef<ActiveInserter>(undefined);
+  const registerInserter = useCallback(
+    (insert?: ActiveInserter['insert']) => {
+      const next = insert ? { id, insert } : undefined;
+      liveInserter.current = next;
+      setInserter(next);
+    },
+    [id],
+  );
   const chatList = useChatList(id);
   const { homePath } = chatList;
   const {
@@ -115,6 +155,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     onReconnect,
   } = useTask(leavingDeleted === locationKey ? undefined : id);
   const snapshot = task.data;
+  const registeredBase =
+    snapshot?.task.origin === 'registered' ? snapshot.task.physical_cwd : undefined;
   const [historyPositions] = useState<HistoryPositions>(() => new Map());
   const [taskGroups] = useState(() => new Map<string, Set<string>>());
   const [sessionGroups] = useState(() => new Map<string, { root: string; members: Set<string> }>());
@@ -172,6 +214,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       lifecycle.redirectRemoved(ids, previous);
     }
     work.purgeTasks(ids);
+    fileBrowser.pruneTasks(
+      new Set([...fileBrowser.taskIds].filter((taskId) => !deleted.has(taskId))),
+    );
     const sessions = new Set<string>(ids);
     if (sessionId && id && deleted.has(id)) sessions.add(sessionId);
     for (const task of ids) {
@@ -195,7 +240,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       typeof key === 'string' &&
       (family === 'sessionDetail' || family === 'sessionPage'
         ? sessions.has(key)
-        : (family === 'task' || family === 'taskPage' || family === 'stopScope') &&
+        : (family === 'task' ||
+            family === 'taskPage' ||
+            family === 'stopScope' ||
+            family === 'projectFiles' ||
+            family === 'projectSearch' ||
+            family === 'centerFile') &&
           deleted.has(key));
     void queryClient.cancelQueries({ predicate });
     queryClient.removeQueries({ predicate });
@@ -233,9 +283,30 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const checkout = useCheckout(
     snapshot,
     route.worktree,
-    (activity.visible && route.panel) || !!route.path,
+    (activity.visible && route.panel === 'changes') || !!route.path,
     outcomeCursor,
   );
+  const insertReference =
+    inserter && inserter.id === id
+      ? (value: string) => {
+          if (activity.fixed) {
+            liveInserter.current?.insert(value);
+            return;
+          }
+          if (reviewing) route.tab('files');
+          dismiss();
+          requestAnimationFrame(() => {
+            if (liveInserter.current?.id === id) liveInserter.current?.insert(value);
+          });
+        }
+      : undefined;
+
+  function openBrowserFile(scope: 'project' | 'host', path: string, name: string) {
+    if (reviewing) route.tab('files');
+    if (!activity.fixed) dismiss();
+    fileBrowser.open(scope, path, name);
+  }
+
   const handleSelectSession = (target: string) => {
     dismiss();
     route.select(target);
@@ -471,6 +542,18 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   mounted={mounted}
                   onSelect={handleSelectSession}
                   busy={loading}
+                  previewStack={fileBrowser.state.previewStack}
+                  centerTab={fileBrowser.state.centerTab}
+                  registeredBase={registeredBase}
+                  previewPath={previewPath}
+                  previewPositions={fileBrowser.previewPositions}
+                  onSelectCenterTab={fileBrowser.selectTab}
+                  onClosePreview={fileBrowser.close}
+                  onBackPreview={fileBrowser.back}
+                  onOpenNestedFile={fileBrowser.openNested}
+                  onRegisterReferenceInserter={registerInserter}
+                  onInsertReference={insertReference}
+                  onLoadedPreviewPath={reportPreviewPath}
                   loadOlder={loadOlder}
                   loadNewer={loadNewer}
                   jumpToTop={jumpToTop}
@@ -528,27 +611,49 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 <Button
                   size="small"
                   aria-label="Show activity"
-                  aria-pressed={!route.panel}
+                  aria-pressed={route.panel === 'activity'}
                   className="sf-tab"
                   type="text"
-                  onClick={() => route.tab(false)}
+                  onClick={() => route.tab('activity')}
                 >
                   Activity
                 </Button>
                 <Button
                   size="small"
-                  aria-pressed={route.panel}
+                  aria-pressed={route.panel === 'changes'}
                   className="sf-tab"
                   type="text"
-                  onClick={() => route.tab(true)}
+                  onClick={() => route.tab('changes')}
                 >
                   Changes
+                </Button>
+                <Button
+                  size="small"
+                  aria-pressed={route.panel === 'files'}
+                  className="sf-tab"
+                  type="text"
+                  onClick={() => route.tab('files')}
+                >
+                  {filesTabLabel}
                 </Button>
               </span>
             )
           }
         >
-          {snapshot && route.panel ? (
+          {snapshot && route.panel === 'files' ? (
+            <FilesPane
+              key={snapshot.task.id}
+              taskId={snapshot.task.id}
+              registeredBase={registeredBase}
+              state={fileBrowser.state}
+              update={fileBrowser.update}
+              activePath={previewPath}
+              recent={fileBrowser.recent}
+              remember={fileBrowser.remember}
+              onOpen={openBrowserFile}
+              onInsertReference={insertReference}
+            />
+          ) : snapshot && route.panel === 'changes' ? (
             <ChangeList
               homePath={homePath}
               checkout={checkout}

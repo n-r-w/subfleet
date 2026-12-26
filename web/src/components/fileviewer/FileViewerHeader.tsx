@@ -3,9 +3,11 @@ import { App as AntApp, Button, Segmented } from 'antd';
 import { useId } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
+import { isInsideDirectory, relativeFilePath } from '../../utils/fileReferences';
 import { abbreviateHomePath } from '../../utils/format';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
+import type { LineRange } from './CodeViewer';
 import { FileViewerReturn } from './FileViewerReturn';
 import { buildFilePreviewUrl } from './HtmlPreview';
 import './FileViewerHeader.css';
@@ -14,6 +16,8 @@ import { isPlainClick } from './linkText';
 // Labels shared by file utilities and lightweight viewer states.
 const downloadLabel = 'Download';
 const copyLabel = 'Copy';
+const copyContentsLabel = 'Copy file contents';
+const copiedContents = 'Copied file contents';
 const openLabel = 'Open in new tab';
 const openRenderedLabel = 'Open rendered page in new tab';
 const previewLabel = 'Preview';
@@ -23,6 +27,9 @@ const fileTitle = 'File viewer';
 
 // Presentation modes for files with both rendered and raw views.
 export type PreviewMode = 'preview' | 'raw';
+
+/** Surface that owns the viewer toolbar and navigation. */
+export type ViewerPresentation = 'standalone' | 'drawer' | 'center';
 
 // File identity, rendering state, and actions for the viewer toolbar.
 interface HeaderProps {
@@ -34,8 +41,12 @@ interface HeaderProps {
   lineStart?: number;
   // Inclusive last line of the optional source range.
   lineEnd?: number;
-  // Whether this viewer is already open in its own tab.
-  standalone: boolean;
+  /** Surface owning the toolbar. */
+  presentation: ViewerPresentation;
+  /** Chat directory used to abbreviate paths within the checkout. */
+  registeredBase?: string;
+  /** User-selected location for opening in another tab. */
+  selectedRange?: LineRange;
   // Active presentation mode.
   mode: PreviewMode;
   onModeChange: (mode: PreviewMode) => void;
@@ -102,7 +113,9 @@ export function FileViewerHeader({
   error,
   lineStart,
   lineEnd,
-  standalone,
+  presentation,
+  registeredBase,
+  selectedRange,
   mode,
   onModeChange,
   onJump,
@@ -113,29 +126,36 @@ export function FileViewerHeader({
   const { message } = AntApp.useApp();
   const copyNotice = useId();
   const { copy, manualDialog } = useCopyText();
+  const center = presentation === 'center';
   const handleCopy = async (value: string) => {
     message.destroy(copyNotice);
-    if (await copy(value)) void message.success({ key: copyNotice, content: COPY_SUCCESS });
+    if (await copy(value))
+      void message.success({ key: copyNotice, content: center ? copiedContents : COPY_SUCCESS });
   };
   const path = file?.path ?? error?.path;
   const origin = file?.origin ?? error?.origin;
   const html = file?.preview_kind === 'html';
   const switchable = file?.preview_kind === 'markdown' || html;
   const copyable = file?.preview_kind === 'text' || switchable;
-  const openRendered = standalone && html;
+  const openRendered = html && (presentation === 'standalone' || (center && mode === 'preview'));
+  const displayPath =
+    path &&
+    (registeredBase && isInsideDirectory(path, registeredBase)
+      ? relativeFilePath(path, registeredBase)
+      : abbreviateHomePath(path, file?.home_path));
   const label = lineStart ? `L${lineStart}${lineEnd ? `-${lineEnd}` : ''}` : '';
   const name = file?.name ?? path?.split('/').pop() ?? fileTitle;
   return (
     <>
       {manualDialog}
       <ViewHeader
-        className="sf-viewer-header"
+        className={center ? 'sf-viewer-header sf-viewer-header-center' : 'sf-viewer-header'}
         onBack={onBack}
-        onClose={onClose}
+        onClose={center ? undefined : onClose}
         heading={
           <>
-            <strong title={name} className="sf-viewer-name">
-              {name}
+            <strong title={center ? path : name} className="sf-viewer-name">
+              {center ? (displayPath ?? name) : name}
             </strong>
             {label && copyable && (
               <Button
@@ -173,7 +193,7 @@ export function FileViewerHeader({
               {file && copyable ? (
                 <IconButton
                   icon={<CopyOutlined />}
-                  label={copyLabel}
+                  label={center ? copyContentsLabel : copyLabel}
                   disabled={!file.text}
                   onClick={() => handleCopy(file.text ?? '')}
                 />
@@ -183,7 +203,7 @@ export function FileViewerHeader({
                   <Download compact token={file.token} onFailure={onDownloadFailure} />
                   <IconButton
                     icon={openRendered ? <ExpandOutlined /> : <ExportOutlined />}
-                    label={openRendered ? openRenderedLabel : openLabel}
+                    label={openRendered && !center ? openRenderedLabel : openLabel}
                     target="_blank"
                     rel="noopener noreferrer"
                     href={
@@ -191,7 +211,15 @@ export function FileViewerHeader({
                         ? buildFileContentUrl(file.token, false)
                         : openRendered
                           ? buildFilePreviewUrl(file.token)
-                          : buildFileViewerRoute(file.token, lineStart, lineEnd)
+                          : buildFileViewerRoute(
+                              file.token,
+                              selectedRange?.start ?? lineStart,
+                              selectedRange
+                                ? selectedRange.end === selectedRange.start
+                                  ? undefined
+                                  : selectedRange.end
+                                : lineEnd,
+                            )
                     }
                   />
                 </>
@@ -199,9 +227,13 @@ export function FileViewerHeader({
             </>
           )
         }
-        lifecycle={!onBack && !onClose ? <FileViewerReturn origin={origin} /> : undefined}
+        lifecycle={
+          presentation === 'standalone' && !onBack && !onClose ? (
+            <FileViewerReturn origin={origin} />
+          ) : undefined
+        }
         metadata={
-          path ? (
+          path && !center ? (
             <button
               type="button"
               className="sf-viewer-path"

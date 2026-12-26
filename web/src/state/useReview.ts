@@ -13,19 +13,24 @@ export function taskPath(id: string) {
   return `/tasks/${encodeURIComponent(id)}`;
 }
 
+/** Right inspector views, independent of the active review and source links. */
+export type InspectorTab = 'activity' | 'changes' | 'files';
+
 // Only semantic opens push. The depth records how far back the original
 // task is, so dismissing a nested review never traps Back at a direct URL.
 export function useReview(task?: string, session?: string) {
   const location = useLocation();
   const navigate = useNavigate();
   const query = new URLSearchParams(location.search);
-  const panel = query.get('panel') === 'changes';
+  const requested = query.get('panel');
+  const panel: InspectorTab =
+    requested === 'changes' || requested === 'files' ? requested : 'activity';
   const worktree = query.get('worktree') || undefined;
   const base = task ? taskPath(task) : '/';
   const inspector = () => {
     const params = new URLSearchParams();
-    if (panel) params.set('panel', 'changes');
-    if (panel && worktree) params.set('worktree', worktree);
+    if (panel !== 'activity') params.set('panel', panel);
+    if (panel === 'changes' && worktree) params.set('worktree', worktree);
     return params;
   };
   const depth: number = location.state?.reviewDepth ?? 0;
@@ -49,17 +54,15 @@ export function useReview(task?: string, session?: string) {
     if (session === target && !path) return;
     visit(`${task ? base : ''}/sessions/${encodeURIComponent(target)}`, inspector());
   }
-  function tab(showChanges: boolean) {
-    if (!session && !path && showChanges === panel) return;
+  function tab(next: InspectorTab) {
+    if (!session && !path && next === panel) return;
     const params = new URLSearchParams();
-    if (showChanges) {
-      params.set('panel', 'changes');
-      if (worktree) params.set('worktree', worktree);
-    }
+    if (next !== 'activity') params.set('panel', next);
+    if (next === 'changes' && worktree) params.set('worktree', worktree);
     visit(base, params, false, 0);
   }
   function selectWorktree(target?: string) {
-    if (!session && !path && panel && worktree === target) return;
+    if (!session && !path && panel === 'changes' && worktree === target) return;
     const params = new URLSearchParams({ panel: 'changes' });
     if (target) params.set('worktree', target);
     visit(base, params, false, 0);

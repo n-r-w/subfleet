@@ -243,7 +243,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       </QueryClientProvider>,
     );
     resize(400);
-    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, and Files' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
     expect(await screen.findByText('/main')).toBeVisible();
     await act(() => router.navigate(-1));
@@ -252,16 +252,16 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(await screen.findByText('/main')).toBeVisible();
     fireEvent.click(screen.getByLabelText('Close Activity'));
     await act(() => router.navigate(-1));
-    expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Activity, Changes, and Files' })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
     resize(1200);
-    expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Activity, Changes, and Files' })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, and Files' }));
     expect(screen.getByText('No subagents yet')).toBeVisible();
     expect(screen.queryByLabelText('Dismiss panel')).toBeNull();
     localStorage.clear();
@@ -305,7 +305,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(chats).toHaveFocus();
 
     // Act and assert the other drawer still closes from the backdrop.
-    const activity = screen.getByRole('button', { name: 'Activity' });
+    const activity = screen.getByRole('button', { name: 'Activity, Changes, and Files' });
     activity.focus();
     fireEvent.click(activity);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss panel' }));
@@ -344,7 +344,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.queryByRole('separator', { name: 'Resize Activity panel' })).toBeNull();
     const bar = within(screen.getByRole('banner')).getAllByRole('button');
     expect(bar.at(-2)).toHaveAccessibleName('Chats');
-    expect(bar.at(-1)).toHaveAccessibleName('Activity');
+    expect(bar.at(-1)).toHaveAccessibleName('Activity, Changes, and Files');
     fireEvent.click(bar.at(-1) as HTMLElement);
     resize(920);
     const width = (side: string) => Number(handle(side).getAttribute('aria-valuenow'));
@@ -369,7 +369,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const resize = observeWidth();
     const first = browse();
     const left = screen.getByRole('button', { name: 'Chats' });
-    const right = screen.getByRole('button', { name: 'Activity' });
+    const right = screen.getByRole('button', { name: 'Activity, Changes, and Files' });
     expect(screen.queryByLabelText(/pin |Close (Chats|Activity)/i)).toBeNull();
     fireEvent.click(left);
     expect(right).toHaveAttribute('aria-expanded', 'true');
@@ -384,10 +384,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       () => fireEvent.click(screen.getByLabelText('Dismiss panel')),
     ]) {
       resize(700);
-      fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, and Files' }));
       close();
       resize(1200);
-      expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: 'Activity, Changes, and Files' })).toHaveAttribute(
         'aria-expanded',
         'false',
       );
@@ -397,7 +397,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     first.unmount();
     browse();
     expect(screen.getByRole('button', { name: 'Chats' })).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Activity, Changes, and Files' })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
@@ -431,12 +431,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           index: patch,
           worktree: patch,
         });
-      if (url.includes('/sessions/sf-cached-1'))
-        return Response.json({
-          cursor: 1,
-          session: SAMPLE_SESSIONS[0],
-          transcript: [],
-        });
+      if (url.includes('/sessions/sf-cached-1')) return Response.json(snapshot);
       return Response.json(
         url.includes('/tasks/orch-alpha') ? { ...detail, sessions: SAMPLE_SESSIONS } : page,
       );
@@ -477,5 +472,24 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     fireEvent.click(fileBtn);
     await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
+
+    // Act and assert: Files exits an active diff without leaving the center covered.
+    fireEvent.click(fileBtn);
+    await screen.findByLabelText('Diff');
+    const files = within(inspector).getByRole('button', { name: 'Files' });
+    fireEvent.click(files);
+    expect(files).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(screen.queryByLabelText('File review')).toBeNull());
+
+    // Act and assert: switching to Files also leaves a selected subagent detail.
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Show activity' }));
+    const subagent = (await within(inspector).findAllByRole('listitem'))[0]?.querySelector(
+      'button',
+    ) as HTMLElement;
+    fireEvent.click(subagent);
+    await screen.findByLabelText('Session detail');
+    fireEvent.click(files);
+    expect(files).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
   });
 });

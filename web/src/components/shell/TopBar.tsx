@@ -41,6 +41,7 @@ function SidebarToggle({
   toggleRef?: React.Ref<HTMLButtonElement>;
 }) {
   const left = panel.side === 'Chats';
+  const surface = left ? panel.side : inspectorSurfaces;
   const notice =
     !panel.visible && count
       ? ` · ${count} ${left ? 'new' : 'active'}${failures ? ` · ${failures} failure${failures === 1 ? '' : 's'}` : ''}`
@@ -76,10 +77,8 @@ function SidebarToggle({
           <path d={left ? 'M7.4 3v14' : 'M12.6 3v14'} />
         </svg>
       }
-      label={panel.side + notice}
-      title={
-        (panel.visible ? 'Hide ' : 'Show ') + (left ? 'chats' : 'activity and changes') + notice
-      }
+      label={surface + notice}
+      title={(panel.visible ? 'Hide ' : 'Show ') + (left ? 'chats' : surface) + notice}
       onClick={panel.toggle}
     >
       {!panel.visible && count > 0 && (
@@ -90,6 +89,9 @@ function SidebarToggle({
     </IconButton>
   );
 }
+
+/** Views controlled by the right inspector toggle. */
+const inspectorSurfaces = 'Activity, Changes, and Files';
 
 // Opens the sending preference without leaving the toolbar.
 function SendingSettings({ sending: [mode, update] }: Pick<TopBarProps, 'sending'>) {

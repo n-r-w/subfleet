@@ -6,8 +6,13 @@ import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { renderSafeMarkdown } from '../../markdown/render';
 import type { FileTarget } from '../../state/sourceFiles';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
-import { CodeViewer } from './CodeViewer';
-import { Download, formatSize, type PreviewMode } from './FileViewerHeader';
+import { CodeViewer, type LineRange } from './CodeViewer';
+import {
+  Download,
+  formatSize,
+  type PreviewMode,
+  type ViewerPresentation,
+} from './FileViewerHeader';
 import { HtmlPreviewFrame } from './HtmlPreview';
 import { isPlainClick, parseFileViewerRoute } from './linkText';
 
@@ -34,8 +39,12 @@ interface BodyProps {
   file?: WebFileResponse;
   // Current inspection failure, which takes precedence over stale data.
   error: Error | null;
-  // Whether the viewer is open in its own tab.
-  standalone: boolean;
+  /** Surface that owns navigation and recovery. */
+  presentation: ViewerPresentation;
+  /** Interactive selection, separate from a file locator. */
+  selectedRange?: LineRange;
+  onSelectRange?: (range?: LineRange) => void;
+  onRetry: () => void;
   // Active presentation mode.
   mode: PreviewMode;
   // Whether switching to HTML Preview is waiting for fresh inspection.
@@ -89,12 +98,27 @@ function MarkdownPreview({
   return <div className="sf-markdown sf-file-markdown" ref={ref} />;
 }
 
-function ImagePreview({ file }: { file: WebFileResponse }) {
+/** Recovery copy follows the surface that owns the open action. */
+const imageUnavailable = {
+  link: 'Image preview unavailable. Reopen the link or download the file.',
+  browser: 'Image preview unavailable. Open the file again from Files or download it.',
+};
+
+/** Displays the inline image and a recoverable fallback if its content request fails. */
+function ImagePreview({
+  file,
+  presentation,
+}: {
+  file: WebFileResponse;
+  presentation: ViewerPresentation;
+}) {
   const [failed, setFailed] = useState(false);
   return (
     <div className="sf-image-canvas">
       {failed ? (
-        <div role="alert">Image preview unavailable. Reopen the link or download the file.</div>
+        <div role="alert">
+          {presentation === 'center' ? imageUnavailable.browser : imageUnavailable.link}
+        </div>
       ) : (
         <img
           src={buildFileContentUrl(file.token, false)}
@@ -110,7 +134,10 @@ function ImagePreview({ file }: { file: WebFileResponse }) {
 export function FileViewerBody({
   file,
   error,
-  standalone,
+  presentation,
+  selectedRange,
+  onSelectRange,
+  onRetry,
   mode,
   refreshingPreview,
   lineStart,
@@ -128,12 +155,21 @@ export function FileViewerBody({
         : 'internal_error';
     return (
       <section className="sf-file-card" role="alert" data-code={code}>
-        <h3>{errorTitles[code]}</h3>
+        <h3>
+          {presentation === 'center' && code === 'grant_invalid'
+            ? 'Unable to open file'
+            : errorTitles[code]}
+        </h3>
         <p>{error.message}</p>
-        {code === 'grant_invalid' ? (
+        {presentation === 'center' ? (
+          <Button size="small" onClick={onRetry}>
+            Retry
+          </Button>
+        ) : code === 'grant_invalid' ? (
           <>
             <p>Return to the original conversation and reopen the file link.</p>
-            {standalone && !(error instanceof WebFileApiError && error.origin) ? (
+            {presentation === 'standalone' &&
+            !(error instanceof WebFileApiError && error.origin) ? (
               <Link to="/">Open Web Monitor</Link>
             ) : null}
           </>
@@ -144,7 +180,7 @@ export function FileViewerBody({
   if (!file)
     return (
       <div className="sf-empty-pad">
-        <Spin />
+        <Spin delay={presentation === 'center' ? previewSpinnerDelay : 0} />
       </div>
     );
   const kind = file.preview_kind;
@@ -169,10 +205,13 @@ export function FileViewerBody({
         lineStart={lineStart}
         lineEnd={lineEnd}
         scrollNonce={scrollNonce}
+        selectedRange={selectedRange}
+        onSelectRange={file.text ? onSelectRange : undefined}
       />
     );
   }
-  if (kind === 'image') return <ImagePreview file={file} />;
+  if (kind === 'image')
+    return <ImagePreview key={file.token} file={file} presentation={presentation} />;
   return (
     <section className="sf-file-card">
       <h3>{file.name}</h3>
