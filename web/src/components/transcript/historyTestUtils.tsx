@@ -85,6 +85,7 @@ export function history(rows?: Activity[], sessions?: TaskSnapshot['sessions']) 
     ...view,
     isFollowing: () => !positions.has(detail.task.id),
     onFile,
+    close: () => view.rerender(null),
     update: (activity: Activity[], visible = true) => view.rerender(timeline(activity, visible)),
   };
 }

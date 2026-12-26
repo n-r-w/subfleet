@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { Virtuoso } from 'react-virtuoso';
 import type { Activity } from '../../api/types';
 import { type FileRequest, useTaskFiles } from '../../state/sourceFiles';
 import {
@@ -437,10 +437,6 @@ interface HistoryPosition {
   offset: number;
   /** Physical viewport offset when no member can be restored. */
   top: number;
-  /** Virtualizer measurements and offset when the same window is reopened. */
-  state?: StateSnapshot;
-  /** Row index at which the measurements were captured. */
-  index?: number;
 }
 
 // Tasks absent from the map have no saved reading position.
@@ -608,7 +604,6 @@ export function History({
   );
   const { rows: rendered, toggle } = useStepGroups(items, classify, expandedMembers);
   const [saved] = useState(() => positions.get(id));
-  const list = useRef<VirtuosoHandle>(null);
   const nav = useStreamScroll(
     {
       initialFollowing: saved ? false : undefined,
@@ -656,30 +651,14 @@ export function History({
   const { origin: firstItemIndex, indices } = useStreamIndex(rendered, placement.version);
   const reading = placement.version === 0 && !placement.atTail ? saved : undefined;
   const anchor = reading?.key === undefined ? -1 : (indices.get(reading.key) ?? -1);
-  const restore = reading && anchor >= 0 && reading.index === anchor ? reading.state : undefined;
   const fallbackTop = anchor < 0 ? reading?.top : undefined;
   useLayoutEffect(() => restoreOffset(fallbackTop), [restoreOffset, fallbackTop]);
   const at = (index: number) => rendered[index - firstItemIndex];
-  const latestIndices = useRef(indices);
-  latestIndices.current = indices;
-  useLayoutEffect(
-    () => () => {
-      const reading = positions.get(id);
-      const key = reading?.key;
-      if (reading && key !== undefined)
-        list.current?.getState((state) => {
-          reading.state = state;
-          reading.index = latestIndices.current.get(key);
-        });
-    },
-    [positions, id],
-  );
 
   return (
     <div className="sf-history sf-stream-viewport">
       <Virtuoso
         key={placement.version}
-        ref={list}
         components={{ Footer: TimelineFooter }}
         context={{ taskId: id, pendingMessage: snapshot.has_after ? undefined : pendingMessage }}
         scrollerRef={nav.scrollerRef}
@@ -693,7 +672,6 @@ export function History({
             );
         }}
         className="sf-timeline"
-        restoreStateFrom={restore}
         totalCount={rendered.length}
         defaultItemHeight={STREAM_DEFAULT_ITEM_HEIGHT}
         computeItemKey={(index) => at(index)?.key ?? index}
@@ -701,7 +679,7 @@ export function History({
         initialTopMostItemIndex={
           placement.atTail
             ? { index: 'LAST', align: 'end' }
-            : !restore && anchor >= 0
+            : anchor >= 0
               ? { index: anchor, align: 'start', offset: reading?.offset }
               : undefined
         }

@@ -2,6 +2,39 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Activity } from '../../api/types';
 import { history } from './historyTestUtils';
+import { mockScrollMetrics } from './transcriptTestUtils';
+
+// A reader returns to the same part of a long timeline even if new answers arrived while away.
+it('restores a saved reading passage after reopening the timeline', async () => {
+  // Arrange equally sized virtual rows with a distinct marker for each answer.
+  const rows: Activity[] = Array.from({ length: 81 }, (_, cursor) => ({
+    cursor,
+    created_at: '2026-12-21T01:21:38Z',
+    kind: 'text',
+    chat: { attempt_id: 1, item_id: String(cursor), text: `Answer ${cursor}` },
+  }));
+  const { close, container, update } = history(rows.slice(0, -1));
+  await screen.findByText('Answer 79');
+  const viewport = container.querySelector<HTMLElement>('.sf-timeline');
+  if (!viewport) throw new Error('Missing timeline');
+  mockScrollMetrics(viewport, { scrollHeight: 3200, clientHeight: 600, scrollTop: 2600 });
+
+  // Act by scrolling up and giving the reading passage a measured offset.
+  fireEvent.wheel(viewport, { deltaY: -600 });
+  viewport.scrollTop = 2000;
+  fireEvent.scroll(viewport);
+  const passage = (await screen.findByText('Answer 50')).closest<HTMLElement>('[data-anchor]');
+  if (!passage) throw new Error('Missing reading anchor');
+  vi.spyOn(passage, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -7, 500, 50));
+  fireEvent.scroll(viewport);
+  close();
+  update(rows);
+
+  // Assert the reopened window contains the saved passage, not the head or new answer.
+  await waitFor(() => expect(screen.getByText('Answer 50')).toBeVisible());
+  expect(screen.queryByText('Answer 0')).not.toBeInTheDocument();
+  expect(screen.queryByText('Answer 80')).not.toBeInTheDocument();
+});
 
 // Only readers at the end should move when layout measurements change.
 it('follows resize until scrolling up and resumes at Latest', async () => {
