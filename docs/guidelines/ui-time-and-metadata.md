@@ -25,7 +25,7 @@ Only two compositions are used across the entire interface:
 
 ### A. Entities (Chats, Subagents, Session Headers)
 
-- **Orchestrator cards in Chats and Archive** show only creation date and time (`Dec 24, 21:55`), with seconds in the tooltip (`Dec 24, 21:55:38`). Archive remains strictly ordered by creation time descending, then chat ID descending. Live activity never moves a card.
+- **Orchestrator cards in Chats and Archive** show only creation date and time (`Dec 24, 21:55`), with seconds in the tooltip (`Dec 24, 21:55:38`). Within each project, Archive cards remain strictly ordered by creation time descending, then chat ID descending. Live activity never moves a card.
 - **Active Chats ordering within each project**:
   - **By work stage** (default): Active → Research → Unstaged → Waiting → On hold. Within each category, use stage catalog position, then creation time descending and chat ID descending.
   - **Newest**: creation time descending, then chat ID descending. When parked folding is enabled and no search or stage filter is active, place parked chats (Waiting and On hold) after non-parked chats, keeping newest order within each partition.

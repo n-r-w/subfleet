@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	modernsqlite "modernc.org/sqlite"
+	sqlitecode "modernc.org/sqlite/lib"
 
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 )
@@ -60,17 +62,21 @@ func TestWorkStagesMigration(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Act and assert each non-root assignment fails the CHECK rather than the foreign key.
+	// Arrange assignments targeting non-root rows.
 	for _, stmt := range []string{
 		`UPDATE orchestrators SET work_stage_id='research' WHERE id='child'`,
 		`UPDATE workflow_runs SET work_stage_id='research' WHERE id='owned-run'`,
 		`UPDATE workflow_runs SET work_stage_id='research' WHERE id='session-run'`,
 	} {
+		// Act by assigning a valid stage to a non-root row.
 		err = db.Transact(ctx, func(tx *sql.Tx) error {
 			_, writeErr := tx.ExecContext(ctx, stmt)
 			return writeErr
 		})
-		require.ErrorContains(t, err, "CHECK constraint failed")
+		// Assert the CHECK constraint, not the foreign key, rejects the assignment.
+		var constraint *modernsqlite.Error
+		require.ErrorAs(t, err, &constraint, "%s", stmt)
+		require.Equal(t, sqlitecode.SQLITE_CONSTRAINT_CHECK, constraint.Code(), "%s", stmt)
 	}
 
 	// Act by deleting the complete catalog and assert the two roots remain, unassigned.

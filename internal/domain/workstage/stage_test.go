@@ -30,17 +30,24 @@ func TestCategoryRules(t *testing.T) {
 // TestStageNames verifies Unicode whitespace, rune limits and case folding.
 func TestStageNames(t *testing.T) {
 	t.Parallel()
-	// Arrange a name at the rune limit and a catalog entry with a Unicode equivalent.
-	name := strings.Repeat("界", MaxNameRunes)
+	// Arrange names at and above the specified rune limit and a case-folding fixture.
+	atLimit := strings.Repeat("界", 64)
+	aboveLimit := strings.Repeat("界", 65)
 	catalog := []Stage{{ID: "one", Name: "Keep", Category: CategoryActive, SortOrder: 0}}
-	// Act and assert name normalization and uniqueness.
-	normalized, err := NormalizeName("\u2003" + name + "\t")
+
+	// Act by normalizing the name at the limit with surrounding whitespace.
+	normalized, err := NormalizeName("\u2003" + atLimit + "\t")
+	// Assert trimming happens before the length check.
 	require.NoError(t, err)
-	require.Equal(t, name, normalized)
+	require.Equal(t, atLimit, normalized)
+
+	// Act and assert that empty and over-limit names are rejected.
 	_, err = NormalizeName("\u2003\t")
 	require.ErrorIs(t, err, ErrInvalidName)
-	_, err = NormalizeName(name + "界")
+	_, err = NormalizeName(aboveLimit)
 	require.ErrorIs(t, err, ErrInvalidName)
+
+	// Act and assert that duplicate detection uses Unicode case folding and excludes the edited entry.
 	require.True(t, HasDuplicateName(catalog, " keep ", ""))
 	require.False(t, HasDuplicateName(catalog, " keep ", "one"))
 	require.False(t, HasDuplicateName(catalog, "other", ""))

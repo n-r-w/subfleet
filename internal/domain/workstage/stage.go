@@ -40,8 +40,8 @@ func ValidateCategory(c Category) error {
 	return nil
 }
 
-// MaxNameRunes is the maximum length of a normalized display name.
-const MaxNameRunes = 64
+// maxNameRunes limits normalized display names in Unicode code points.
+const maxNameRunes = 64
 
 // Stage is a named entry in the global work-stage catalog.
 type Stage struct {
@@ -58,7 +58,7 @@ type Stage struct {
 // NormalizeName trims and validates the stage's display name.
 func NormalizeName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
-	if name == "" || utf8.RuneCountInString(name) > MaxNameRunes {
+	if name == "" || utf8.RuneCountInString(name) > maxNameRunes {
 		return "", ErrInvalidName
 	}
 	return name, nil
