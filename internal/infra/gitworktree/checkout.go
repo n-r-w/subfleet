@@ -38,6 +38,10 @@ const (
 
 // ResolveMainCheckout finds the canonical main checkout even when called from a linked worktree.
 func (s *Service) ResolveMainCheckout(ctx context.Context, path string) (wsuc.MainCheckoutInfo, error) {
+	path, err := s.checkoutDirectory(path)
+	if err != nil {
+		return wsuc.MainCheckoutInfo{}, protectedCheckoutError(err)
+	}
 	out, err := gitAt(ctx, localTimeout, path, revParse, gitIsBareFlag)
 	if err != nil {
 		if outsideGit(err) {
@@ -50,11 +54,11 @@ func (s *Service) ResolveMainCheckout(ctx context.Context, path string) (wsuc.Ma
 	}
 	gitDir, common, err := s.checkoutGitDirs(ctx, path)
 	if err != nil {
-		return wsuc.MainCheckoutInfo{}, err
+		return wsuc.MainCheckoutInfo{}, protectedCheckoutError(err)
 	}
 	root, err := s.mainRoot(ctx, path, gitDir, common)
 	if err != nil {
-		return wsuc.MainCheckoutInfo{}, err
+		return wsuc.MainCheckoutInfo{}, protectedCheckoutError(err)
 	}
 	return wsuc.MainCheckoutInfo{
 		RootPath:     root,
@@ -70,7 +74,7 @@ func (s *Service) mainRoot(ctx context.Context, path, gitDir, common string) (st
 		if err != nil {
 			return "", err
 		}
-		return physicalDirectory(stripLineEnding(out))
+		return s.checkoutDirectory(stripLineEnding(out))
 	}
 	entries, err := s.ListLinkedWorktrees(ctx, path)
 	if err != nil {
@@ -82,7 +86,7 @@ func (s *Service) mainRoot(ctx context.Context, path, gitDir, common string) (st
 	if entries[0].Bare {
 		return "", workspace.ErrBareRepositoryUnsupported
 	}
-	root, err := physicalDirectory(entries[0].Path)
+	root, err := s.checkoutDirectory(entries[0].Path)
 	if err != nil || root != common {
 		return root, err
 	}
@@ -94,7 +98,7 @@ func (s *Service) mainRoot(ctx context.Context, path, gitDir, common string) (st
 	if err != nil {
 		return "", err
 	}
-	root, err = physicalDirectory(resolveRelative(common, stripLineEnding(out)))
+	root, err = s.checkoutDirectory(resolveRelative(common, stripLineEnding(out)))
 	if err == nil && root == common {
 		return "", errors.New("configured main checkout points to the Git metadata directory")
 	}
@@ -125,10 +129,18 @@ func (s *Service) InspectCheckout(
 	physicalCWD string,
 ) (workspace.CheckoutInfo, error) {
 	info, err := s.inspectCheckout(ctx, physicalCWD, nil)
-	if hostfile.IsProtected(err) {
-		return workspace.CheckoutInfo{}, errors.Join(wsuc.ErrWorkingDirectoryProtected, err)
+	if err != nil {
+		return workspace.CheckoutInfo{}, protectedCheckoutError(err)
 	}
-	return info, err
+	return info, nil
+}
+
+// protectedCheckoutError classifies policy refusals for workspace callers while preserving their cause.
+func protectedCheckoutError(err error) error {
+	if hostfile.IsProtected(err) {
+		return errors.Join(wsuc.ErrWorkingDirectoryProtected, err)
+	}
+	return err
 }
 
 // InspectCheckouts returns observations aligned with paths, sharing checkout metadata reads within the call.
@@ -289,7 +301,7 @@ func (s *Service) metadataFromMarker(root string, entry os.FileInfo) (gitDir, co
 	return gitDir, common, traversal, err
 }
 
-// checkoutDirectory resolves a Git metadata directory under the shared host policy.
+// checkoutDirectory resolves Git metadata and checkout directories under the shared host policy.
 func (s *Service) checkoutDirectory(path string) (string, error) {
 	physical, info, err := s.files.ResolvePath(path)
 	if err != nil {

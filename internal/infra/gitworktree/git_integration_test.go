@@ -109,6 +109,51 @@ func TestCheckouts(t *testing.T) {
 	require.True(t, missing.MissingOnDisk)
 }
 
+// TestResolveMainCheckoutProtectedPaths verifies policy applies to the input and every source of main roots.
+func TestResolveMainCheckoutProtectedPaths(t *testing.T) {
+	t.Parallel()
+	// Arrange a main checkout with an allowed child and a linked worktree.
+	root := repo(t)
+	sub := filepath.Join(root, "sub")
+	require.NoError(t, os.Mkdir(sub, 0o700))
+	storage, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	linked := filepath.Join(storage, "linked")
+	fixtureGit(t, root, "worktree", "add", "--detach", linked)
+
+	// Arrange a separate metadata layout whose configured main checkout does not exist.
+	metadata := filepath.Join(storage, "metadata")
+	separate := repo(t, "--separate-git-dir", metadata)
+	separateLinked := filepath.Join(storage, "separate-linked")
+	fixtureGit(t, separate, "worktree", "add", "--detach", separateLinked)
+	missing := filepath.Join(storage, "missing")
+	relativeMissing, err := filepath.Rel(metadata, missing)
+	require.NoError(t, err)
+	fixtureGit(t, separate, "config", "core.worktree", relativeMissing)
+
+	for name, paths := range map[string]struct{ input, denied string }{
+		"direct input":         {input: missing, denied: missing},
+		"top level from child": {input: sub, denied: root},
+		"main worktree entry":  {input: linked, denied: root},
+		"configured worktree":  {input: separateLinked, denied: missing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange an exact-match policy that leaves the other paths available.
+			s := New(hostfile.New(func(path string) bool { return path == paths.denied }), 0)
+
+			// Act on the selected input path.
+			_, err := s.ResolveMainCheckout(t.Context(), paths.input)
+
+			// Assert policy refusal takes precedence over Git discovery and missing-path errors.
+			require.ErrorIs(t, err, wsuc.ErrWorkingDirectoryProtected)
+			require.True(t, hostfile.IsProtected(err))
+			require.NotErrorIs(t, err, os.ErrNotExist)
+			require.NotErrorIs(t, err, workspace.ErrNotGitProject)
+		})
+	}
+}
+
 // TestInspectCheckouts keeps nested repositories and missing subdirectories distinct within a batch.
 func TestInspectCheckouts(t *testing.T) {
 	t.Parallel()
