@@ -117,6 +117,7 @@ test('single flight, recheck, timeout, and distinct command and subagent drafts'
     const { entries, continue: continues } = drain();
     assert.equal(continues, true);
     assert.deepEqual(entries.map(entry => entry.customType), ['background-task-result', 'subfleet-subagent-result']);
+    assert.equal(entries[1].type, 'custom_message');
     assert.deepEqual(entries[1].details, { sessionId: 'sf-1', outcome: 'completed' });
     assert.equal(waits.length, 3);
 });

@@ -11,6 +11,9 @@ const completed = 'completed';
 const outcomes = new Set([completed, 'failed', 'stopped']);
 const customType = 'subfleet-subagent-result';
 
+// Pi commits this boundary draft as model-visible custom input.
+const customMessage = 'custom_message';
+
 // Text blocks in the reserved wait reply pass through Pi's converter unchanged.
 function textOf(content) {
     return content.filter(block => block.type === 'text').map(block => block.text).join('\n');
@@ -52,6 +55,7 @@ function waitResult(result, sessionId, maxBytes) {
     }
     const attribution = `Subagent ${sessionId}: ${outcome}${stoppedBy ? ` (stopped by ${stoppedBy})` : ''}`;
     return { draft: {
+        type: customMessage,
         customType,
         display: true,
         content: [attribution, body, path && `Full output file: ${path}`].filter(Boolean).join('\n\n'),
