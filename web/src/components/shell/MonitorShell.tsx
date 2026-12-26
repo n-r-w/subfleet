@@ -124,7 +124,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const review = useRef<HTMLElement>(null);
   const inspectorButton = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
-  const detail = useSessionDetail(leavingDeleted === locationKey ? undefined : sessionId);
+  const detail = useSessionDetail(
+    leavingDeleted === locationKey ? undefined : sessionId,
+    sessionId ? positions.get(sessionId)?.autoFollow : undefined,
+  );
   const { sessionDetail, detailNotFound, sessionDetailQuery } = detail;
   const owner = sessionDetail?.session.root_orchestrator_id;
   const id = taskId || owner;
@@ -282,6 +285,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const route = useReview(id, sessionId);
   const viewingSession = !!sessionId;
   const drawerOpen = route.files.length > 0 || fileBrowser.previewStack.length > 0 || !!route.path;
+  const streamCovered = boardOpen || !!overlay || drawerOpen;
   const previewPath =
     route.files.length > 0 || fileBrowser.previewStack.length > 0 ? loadedPreviewPath : undefined;
   const checkout = useCheckout(
@@ -418,6 +422,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         <TranscriptView
           key={sessionId}
           positions={positions}
+          covered={streamCovered}
           onOpenFile={openTranscriptFile}
           onSelect={handleSelectSession}
           history={sessionDetail.history}
@@ -570,7 +575,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             ) : (
               snapshot && (
                 <Timeline
-                  visible={!boardOpen && !viewingSession && !overlay && !drawerOpen}
+                  visible={!streamCovered && !viewingSession}
                   homePath={homePath}
                   snapshot={snapshot}
                   work={work}

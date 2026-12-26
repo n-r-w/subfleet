@@ -46,14 +46,27 @@ export function useStreamIndex(rows: readonly IndexedRow[], version: number | st
   return { origin: previous.current.origin, indices };
 }
 
-// A detached stream's saved member and physical fallback, independent of the view.
-interface SavedReadingPosition {
-  /** First visible source member when known. */
+// A detached stream's saved row and physical fallback, independent of the view.
+export interface SavedReadingPosition {
+  /** First visible source member, or a member of its group if the header was visible. */
   anchor?: string;
-  /** Offset into that member. */
+  /** Exact virtual key of a group header, distinct from its first child. */
+  groupKey?: string;
+  /** Offset into the visible row. */
   offset: number;
-  /** Offset into the loaded window when the member cannot be resolved. */
+  /** Offset into the loaded window when the row cannot be resolved. */
   top: number;
+}
+
+// Prefer the exact header, but recover by member when older rows change the grouping.
+export function readingRowIndex(
+  indices: ReadonlyMap<string, number>,
+  saved: SavedReadingPosition | undefined,
+) {
+  return (
+    (saved?.groupKey === undefined ? undefined : indices.get(saved.groupKey)) ??
+    (saved?.anchor === undefined ? undefined : indices.get(saved.anchor))
+  );
 }
 
 // Align the final row with the viewport bottom on arrival at the live tail.
@@ -74,7 +87,7 @@ export function useStreamInitialTarget(
 ) {
   const [initialReading] = useState(() => {
     if (placement.atTail || !saved) return undefined;
-    const index = saved.anchor ? indices.get(saved.anchor) : undefined;
+    const index = readingRowIndex(indices, saved);
     return index === undefined
       ? { top: saved.top }
       : { item: { index, align: 'start' as const, offset: saved.offset } };

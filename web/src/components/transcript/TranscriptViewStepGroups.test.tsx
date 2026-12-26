@@ -77,6 +77,53 @@ it('restores a saved collapsed group when earlier members coalesce with it', asy
   expect(positions.get('scope')).toMatchObject({ anchor: '100', offset: 5 });
 });
 
+// Reopening an expanded group restores the same visible row and its partial offset.
+it.each(['header', 'first child'] as const)(
+  'restores an expanded transcript group at its %s',
+  async (row) => {
+    // Arrange an expanded group above a long transcript suffix.
+    const positions = new Map<string, TranscriptPosition>();
+    const expandedMembers = new Set<string>();
+    const thought = (n: number) => makeEntry(n, { kind: 'thinking', text: `Reasoning ${n}` });
+    const answers = (start: number) =>
+      Array.from({ length: 40 }, (_, i) =>
+        makeEntry(start + i, { kind: 'answer', text: `Answer ${start + i}` }),
+      );
+    const entries = [thought(100), thought(101), ...answers(102)];
+    const pane = (entries: TranscriptEntry[]) => (
+      <TranscriptView
+        sessionId="scope"
+        entries={entries}
+        positions={positions}
+        subagentRoles={{}}
+        expandedMembers={expandedMembers}
+        pages={{ before: false, after: true, busy: false }}
+      />
+    );
+    const mounted = render(pane(entries));
+    const group = await screen.findByRole('button', { name: /2 thoughts/ });
+    fireEvent.click(group);
+    const child = await screen.findByRole('button', { name: /Reasoning 100/ });
+    const anchor = (row === 'header' ? group : child).closest('[data-member]');
+    if (!anchor) throw new Error('Missing reading row');
+    const scroll = screen.getByTestId('transcript-scroll-container');
+    vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -7, 300, 50));
+    vi.spyOn(scroll, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 600));
+
+    // Act by recording the partial row, leaving, then returning with more earlier answers.
+    fireEvent.scroll(scroll);
+    mounted.unmount();
+    render(pane([...answers(1), ...entries]));
+
+    // Assert the restored viewport starts at the same virtual row.
+    const reopened = screen.getByTestId('transcript-scroll-container');
+    await waitFor(() => {
+      const first = reopened.querySelector<HTMLElement>('[data-item-index]');
+      expect(first?.textContent).toContain(row === 'header' ? '2 thoughts' : 'Reasoning 100');
+    });
+  },
+);
+
 // Starting and successfully settling an adjacent tool preserves the collapsed tail row.
 it('groups live calls immediately and pins failures and inactive calls outside the group', async () => {
   // Arrange an existing collapsed group and a tool about to start on its turn.

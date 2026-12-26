@@ -11,12 +11,14 @@ import { History, type HistoryPositions } from './History';
 // Render the task timeline with the same reading-position store as the shell.
 function Timeline({
   positions,
+  expandedMembers,
   rows,
   sessions,
   visible,
   onFile,
 }: {
   positions: HistoryPositions;
+  expandedMembers: Set<string>;
   rows?: Activity[];
   sessions?: TaskSnapshot['sessions'];
   visible?: boolean;
@@ -57,6 +59,7 @@ function Timeline({
       onFile={onFile}
       onSelect={vi.fn()}
       positions={positions}
+      expandedMembers={expandedMembers}
       hasMore={false}
       loadingOlder={false}
       loadOlder={vi.fn()}
@@ -67,6 +70,7 @@ function Timeline({
 // Mount a measured task timeline and expose controls for updating its rows.
 export function history(rows?: Activity[], sessions?: TaskSnapshot['sessions']) {
   const positions: HistoryPositions = new Map();
+  const expandedMembers = new Set<string>();
   const onFile = vi.fn();
   const client = new QueryClient();
   const timeline = (activity = rows, visible = true) => (
@@ -74,6 +78,7 @@ export function history(rows?: Activity[], sessions?: TaskSnapshot['sessions']) 
       <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 50 }}>
         <Timeline
           positions={positions}
+          expandedMembers={expandedMembers}
           rows={activity}
           sessions={sessions}
           visible={visible}

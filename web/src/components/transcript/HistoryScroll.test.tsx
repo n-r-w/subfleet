@@ -4,6 +4,46 @@ import type { Activity } from '../../api/types';
 import { history } from './historyTestUtils';
 import { mockScrollMetrics } from './transcriptTestUtils';
 
+// The timeline distinguishes an expanded group's header from its first child on reopening.
+it.each(['header', 'first child'] as const)(
+  'restores an expanded timeline group at its %s',
+  async (row) => {
+    // Arrange an expanded group near the middle of a measured timeline.
+    const rows: Activity[] = Array.from({ length: 60 }, (_, cursor) => ({
+      cursor,
+      created_at: '2026-12-21T01:21:38Z',
+      kind: cursor === 40 || cursor === 41 ? 'thinking' : 'text',
+      chat: { attempt_id: 1, item_id: String(cursor), text: `Passage ${cursor}` },
+    }));
+    const { close, container, update } = history(rows);
+    await screen.findByText('Passage 59');
+    const scroll = container.querySelector<HTMLElement>('.sf-timeline');
+    if (!scroll) throw new Error('Missing timeline');
+    mockScrollMetrics(scroll, { scrollHeight: 3000, clientHeight: 600, scrollTop: 2400 });
+    fireEvent.wheel(scroll, { deltaY: -800 });
+    scroll.scrollTop = 1600;
+    fireEvent.scroll(scroll);
+    const group = await screen.findByRole('button', { name: /2 thoughts/ });
+    fireEvent.click(group);
+    const child = await screen.findByText('Passage 40', { selector: 'pre' });
+    const anchor = (row === 'header' ? group : child).closest('[data-anchor]');
+    if (!anchor) throw new Error('Missing reading row');
+    vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -7, 300, 50));
+
+    // Act by recording the partial row before leaving the timeline and coming back.
+    fireEvent.scroll(scroll);
+    close();
+    update(rows);
+
+    // Assert the restored viewport starts at the same virtual row.
+    const reopened = container.querySelector<HTMLElement>('.sf-timeline');
+    await waitFor(() => {
+      const first = reopened?.querySelector<HTMLElement>('[data-item-index]');
+      expect(first?.textContent).toContain(row === 'header' ? '2 thoughts' : 'Passage 40');
+    });
+  },
+);
+
 // A reader returns to the saved passage, then can move on without a correction taking them back.
 it.each(['text', 'thinking'] as const)(
   'restores a saved %s passage after reopening the timeline',

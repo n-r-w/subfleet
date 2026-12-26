@@ -29,7 +29,12 @@ import { FloatingScrollNav } from '../stream/FloatingScrollNav';
 import { displayCursors, type HistoryNavigation, historySpans } from '../stream/historyCoordinates';
 import { StepGroupRow } from '../stream/StepGroupRow';
 import { useStepGroups } from '../stream/useStepGroups';
-import { useStreamIndex, useStreamInitialTarget } from '../stream/useStreamIndex';
+import {
+  readingRowIndex,
+  type SavedReadingPosition,
+  useStreamIndex,
+  useStreamInitialTarget,
+} from '../stream/useStreamIndex';
 import { STREAM_DEFAULT_ITEM_HEIGHT, useStreamScroll } from '../stream/useStreamScroll';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
 import { CopyButton } from '../ui/CopyButton';
@@ -431,13 +436,7 @@ function ActivityItem({
 }
 
 // A detached task's reading position, with a physical fallback for unmeasured rows.
-interface HistoryPosition {
-  /** First visible source member when known. */
-  key?: string;
-  /** Offset into that member. */
-  offset: number;
-  /** Physical viewport offset when no member can be restored. */
-  top: number;
+interface HistoryPosition extends SavedReadingPosition {
   /** Keys of open step disclosures, applied before measuring the restored passage. */
   openItems: Set<string>;
 }
@@ -647,7 +646,8 @@ export function History({
         );
         if (first?.dataset.anchor)
           positions.set(id, {
-            key: first.dataset.anchor,
+            anchor: first.dataset.anchor,
+            groupKey: first.dataset.groupKey,
             offset: rectTop - first.getBoundingClientRect().top,
             top: el.scrollTop,
             openItems,
@@ -657,10 +657,10 @@ export function History({
       onResize: (el, following) => {
         if (following) return;
         const reading = positions.get(id);
-        const index = reading?.key === undefined ? undefined : indices.get(reading.key);
-        const key = index === undefined ? undefined : rendered[index]?.item.key;
-        const row = [...el.querySelectorAll<HTMLElement>('[data-anchor]')].findLast(
-          (item) => item.dataset.anchor === key,
+        const index = readingRowIndex(indices, reading);
+        const key = index === undefined ? undefined : rendered[index]?.key;
+        const row = [...el.querySelectorAll<HTMLElement>('[data-anchor]')].find(
+          ({ dataset }) => (dataset.groupKey ?? dataset.anchor) === key,
         );
         // A docked column can rewrap the passage so the old offset no longer fits.
         if (row && reading && reading.offset >= row.offsetHeight)
@@ -678,13 +678,7 @@ export function History({
   );
   const { placement, virtualKey, seekIndex, listChanged, restoreOffset } = nav;
   const { origin: firstItemIndex, indices } = useStreamIndex(rendered, virtualKey);
-  const initialTarget = useStreamInitialTarget(
-    placement,
-    indices,
-    saved && { anchor: saved.key, offset: saved.offset, top: saved.top },
-    restoreOffset,
-    seekIndex,
-  );
+  const initialTarget = useStreamInitialTarget(placement, indices, saved, restoreOffset, seekIndex);
   const at = (index: number) => rendered[index - firstItemIndex];
 
   return (
@@ -725,7 +719,11 @@ export function History({
           if (!item) return null;
           if (item.kind === 'group-header')
             return (
-              <div className="sf-step-group-header" data-anchor={item.item.key}>
+              <div
+                className="sf-step-group-header"
+                data-anchor={item.item.key}
+                data-group-key={item.key}
+              >
                 <StepGroupRow
                   steps={item.steps}
                   expanded={item.expanded}

@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { board, stages } from '../test/board';
 import {
   advanceSession,
   availableResponse,
@@ -149,6 +150,132 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     fireEvent.scroll(restored);
     expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+  });
+
+  // A refresh arriving before the reopened transcript reports its viewport respects saved intent.
+  it.each(['detached', 'following'] as const)(
+    'reconciles an early disjoint refresh for a %s reader',
+    async (reader) => {
+      // Arrange two sessions and a tail that advances while the first is not selected.
+      const first = 'sf-cached-1';
+      const passage = (index: number, text: string) => ({ ...original, index, text });
+      const older = [passage(1, 'Cached reading passage'), passage(2, 'Cached tail')];
+      const cursor = detail.cursor + 100;
+      const latest = passage(cursor, 'Disjoint live tail');
+      const fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), location.origin);
+        if (!url.pathname.includes('/sessions/')) return Response.json({});
+        const id = url.pathname.split('/').at(-1);
+        const refresh = id === first && url.searchParams.has('limit');
+        const entries = refresh ? [latest] : id === first ? older : [passage(1, 'Other session')];
+        return Response.json({
+          ...snapshot,
+          cursor: refresh ? cursor : snapshot.cursor,
+          session: { ...snapshot.session, id, transcript_cursor: refresh ? cursor : 0 },
+          history: transcriptHistory(entries),
+          has_before: refresh,
+          count_before: refresh ? older.length : 0,
+          count_within: entries.length,
+          history_indices: entries.map((_, i) => i + (refresh ? older.length : 0)),
+        });
+      });
+      globalThis.fetch = fetch;
+      const client = renderSession();
+      await screen.findByText('Cached reading passage');
+      await taskStream();
+      if (reader === 'detached') {
+        const scroll = screen.getByTestId('transcript-scroll-container');
+        Object.defineProperties(scroll, {
+          scrollHeight: { value: 900 },
+          clientHeight: { value: 300 },
+        });
+        scroll.scrollTop = 600;
+        fireEvent.wheel(scroll, { deltaY: -582 });
+        scroll.scrollTop = 18;
+        fireEvent.scroll(scroll);
+      }
+
+      // Act by receiving live output from another view, then reopening without a measured span.
+      fireEvent.click(screen.getByText('switch session'));
+      await screen.findByText('Other session');
+      advanceSession(cursor);
+      fireEvent.click(screen.getByText('return to session'));
+      const key = ['sessionDetail', first];
+      await waitFor(() => {
+        expect(
+          fetch.mock.calls.some(([input]) => String(input).includes(`/sessions/${first}?limit=`)),
+        ).toBe(true);
+        expect(client.isFetching({ queryKey: key })).toBe(0);
+      });
+
+      // Assert a detached passage survives and can go Latest, while a following one reaches the new tail.
+      if (reader === 'detached') {
+        expect(await screen.findByText('Cached reading passage')).toBeInTheDocument();
+        expect(screen.queryByText('Disjoint live tail')).not.toBeInTheDocument();
+        expect(client.getQueryData(key)).toMatchObject({ has_after: true });
+        expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+      } else {
+        expect(await screen.findByText('Disjoint live tail')).toBeInTheDocument();
+        expect(screen.queryByText('Cached reading passage')).not.toBeInTheDocument();
+        expect(client.getQueryData(key)).toMatchObject({ has_after: false });
+      }
+    },
+  );
+
+  // A short transcript must not consume adjacent pages while the board covers it.
+  it('resumes detail underfill only after closing the workspace board', async () => {
+    // Arrange a pending initial detail read and one measured row below the board.
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const height = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')?.get;
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+      return this.getAttribute('data-testid') === 'transcript-scroll-container'
+        ? 600
+        : (height?.call(this) ?? 0);
+    });
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/board')) return Response.json(board());
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      if (!url.pathname.includes('/sessions/')) return Response.json({});
+      const older = url.searchParams.has('before');
+      if (!older) await pending;
+      const entry = older
+        ? { ...original, text: 'Older transcript answer' }
+        : { ...original, index: 2, text: 'Short transcript answer' };
+      return Response.json({
+        ...snapshot,
+        history: transcriptHistory([entry]),
+        has_before: !older,
+        count_before: older ? 0 : 1,
+        count_within: 1,
+        count_after: older ? 1 : 0,
+        history_indices: [older ? 0 : 1],
+      });
+    });
+    globalThis.fetch = fetch;
+    renderSession();
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace board', pressed: false }));
+    const overlay = await screen.findByRole('region', { name: 'Workspace board' });
+
+    // Act by finishing the initial read while the board still covers the transcript.
+    release();
+    await screen.findByText('Short transcript answer');
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
+    // Assert no preceding page was fetched while covered.
+    const preceding = () =>
+      fetch.mock.calls.filter(([input]) =>
+        new URL(String(input), location.origin).searchParams.has('before'),
+      );
+    expect(preceding()).toHaveLength(0);
+
+    // Act and assert: uncovering the viewport resumes its underfill read.
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Close workspace board' }));
+    expect(await screen.findByText('Older transcript answer')).toBeInTheDocument();
+    expect(preceding()).toHaveLength(1);
   });
 
   it('opens a delegated session from the flat list and returns to a paged timeline', async () => {

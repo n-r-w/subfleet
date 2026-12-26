@@ -33,7 +33,7 @@ interface SessionViewport {
 }
 
 // Read a bounded tail or revalidate a detached/dirty viewport without replacing its window.
-export function useSessionDetail(sessionId?: string) {
+export function useSessionDetail(sessionId?: string, savedFollowing?: boolean) {
   const queryClient = useQueryClient();
   const [paging, setPaging] = useState(false);
   const working = useRef<object | undefined>(undefined);
@@ -96,7 +96,13 @@ export function useSessionDetail(sessionId?: string) {
         return cached;
       if (inPlace && requestedEnd !== undefined)
         return revalidateSessionRange(cached, page, requestedEnd, seq);
-      return reconcileSessionTail(cached, page, seq, viewport.current?.following ?? true);
+      // A reopened transcript may not have measured any rows before the refresh finishes.
+      return reconcileSessionTail(
+        cached,
+        page,
+        seq,
+        viewport.current?.following ?? savedFollowing ?? true,
+      );
     },
   });
   const { refetch, isFetching, data: sessionDetail } = sessionDetailQuery;

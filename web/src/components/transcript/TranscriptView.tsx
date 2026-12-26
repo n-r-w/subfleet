@@ -26,7 +26,11 @@ import { FloatingScrollNav } from '../stream/FloatingScrollNav';
 import { displayCursors, type HistoryNavigation, historySpans } from '../stream/historyCoordinates';
 import { StepGroupRow } from '../stream/StepGroupRow';
 import { useStepGroups } from '../stream/useStepGroups';
-import { useStreamIndex, useStreamInitialTarget } from '../stream/useStreamIndex';
+import {
+  type SavedReadingPosition,
+  useStreamIndex,
+  useStreamInitialTarget,
+} from '../stream/useStreamIndex';
 import {
   STREAM_DEFAULT_ITEM_HEIGHT,
   type StreamPages,
@@ -77,17 +81,11 @@ function isTimedEntry(entry: TranscriptEntry) {
 }
 
 // Reader state retained when the transcript is unmounted.
-export interface TranscriptPosition {
+export interface TranscriptPosition extends SavedReadingPosition {
   /** Explicit row disclosure choices keyed by source member. */
   overrides: Record<string, boolean>;
   /** Whether to follow new output on return. */
   autoFollow: boolean;
-  /** Fallback scroll position when no member was measured. */
-  top: number;
-  /** First visible source member key, including collapsed groups. */
-  anchor?: string;
-  /** Vertical offset into the anchor row. */
-  offset: number;
 }
 
 // The entry owns its grant probes only while Virtuoso mounts its body.
@@ -127,6 +125,8 @@ export interface TranscriptViewProps extends HistoryNavigation {
   subagentRoles: Record<string, string>;
   /** Adjacent and direct-start/end navigation for the loaded window. */
   pages?: StreamPages;
+  /** Whether another pane covers this transcript. */
+  covered?: boolean;
   /** Latest navigation failure. */
   pagingError?: Error;
   /** Turn that can still contain native pending work. */
@@ -149,6 +149,7 @@ export function TranscriptView({
   onSelect,
   subagentRoles,
   pages,
+  covered,
   pagingError,
   setViewport,
   activeTurn,
@@ -299,9 +300,10 @@ export function TranscriptView({
         : [],
     [historyPosition, rendered],
   );
-  const reading = useRef({
+  const reading = useRef<SavedReadingPosition>({
     top: saved?.top ?? 0,
     anchor: saved?.anchor,
+    groupKey: saved?.groupKey,
     offset: saved?.offset ?? 0,
   });
   const nav = useStreamScroll(
@@ -310,6 +312,7 @@ export function TranscriptView({
       before: pages?.before ?? false,
       after: pages?.after ?? false,
       busy: pages?.busy ?? false,
+      covered,
       initialFollowing: saved?.autoFollow,
       onViewportChange: (el, following) => {
         const rect = el.getBoundingClientRect();
@@ -323,6 +326,7 @@ export function TranscriptView({
           reading.current = {
             top: el.scrollTop,
             anchor: first?.dataset.member,
+            groupKey: first?.dataset.groupKey,
             offset: first ? rect.top - first.getBoundingClientRect().top : 0,
           };
         if (first && last)
@@ -602,6 +606,7 @@ export function TranscriptView({
               <div
                 className="sf-step-group-header"
                 data-member={virtual.item.key}
+                data-group-key={virtual.key}
                 data-cursor={cursor(virtual.item)}
                 data-cursor-end={cursor(virtual.members.at(-1) ?? virtual.item)}
               >
