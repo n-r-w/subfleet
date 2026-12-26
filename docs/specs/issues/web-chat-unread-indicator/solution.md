@@ -10,6 +10,10 @@ Keep the existing task-wide settlement signal for Changes. Project a separate at
 
 In ListOutcomeRows, group the existing settlement and exit sources by activity task. Include only external failures from session events and external root exits (no session owner) in attention. Identify managed tasks by root membership in managed_chats. Preserve explicit managed outcomes, including a failed startup (the chat itself failed) and a stopped turn (settled, not failed). Add the latest nonblank managed text per owner using the existing activity order; avoid grouping all streamed chunks. Treat absent and zero settlement marks identically in the hook. Current failed-status counts are separate from unread and remain visible.
 
+For collapsed project indicators, ListTasks already owns filtered, ordered project membership. For a non-archived group at positions [g,h) and a page [start,end), emit optional WebTaskGroup.remaining_task_ids (string array) with the IDs at [end,h) only if start <= g < end < h. This is the one group that begins on this page and continues beyond it. Do not send the suffix again on continuation pages.
+
+Derive membership from field-bearing group summaries across the current list query's retained pages, separately from latest group totals. Only for a displayed closed section, include unread marks from those IDs not already loaded. Count a failed chat once, preserving existing failed-status counts. Use the same unseen map so viewing and cross-tab acknowledgement apply immediately. Do not create headers for unloaded projects or alter expanded sections, parked summaries, Archive or global counts.
+
 ### Folder structure
 
 Unchanged.
@@ -36,7 +40,7 @@ GET `/api/v1/web/tasks/outcomes` returns the following int64 marks per task:
 
 ## Performance and Resource Considerations
 
-Keep a single unfiltered summary request, not transcript fetches per card. One additional integer per row.
+Keep a single unfiltered summary request, not transcript fetches per card. One additional integer per row. The compact membership summary scales with the remainder of one project, not a fixed byte cap. This avoids extra requests, repeated tails and full-card downloads while preserving immediate accurate indicators.
 
 ## Rollout and Data Migration
 
