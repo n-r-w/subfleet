@@ -54,18 +54,18 @@ it('opens a tool argument grant from the timeline instead of inferring tool outp
   }
 });
 
-// Interrupted attempts stop showing live duration without suppressing a later call.
+// An interrupted background command keeps its start stamp without appearing active or completed.
 it('drops an interrupted call duration and pauses a covered timeline', () => {
   // Arrange an unmatched tool start on a controlled clock.
   vi.useFakeTimers();
   try {
-    const start = new Date('2026-01-01T00:00:00Z');
+    const start = new Date(2026, 0, 1, 1, 21);
     vi.setSystemTime(start);
     const call: Activity = {
       cursor: 1,
       kind: 'tool_call',
       created_at: start.toISOString(),
-      chat: { attempt_id: 1, item_id: 'tool', tool: 'read' },
+      chat: { attempt_id: 1, item_id: 'tool', tool: 'bash', tool_background: true },
     };
     const stopped: Activity = {
       ...call,
@@ -83,6 +83,10 @@ it('drops an interrupted call duration and pauses a covered timeline', () => {
     // Assert the unmatched call no longer shows elapsed time and the outcome has no actor tooltip.
     expect(container.querySelector('.sf-op-duration')).toBeNull();
     expect(screen.getByText('Stopped', { selector: 'span' })).not.toHaveAttribute('title');
+    const orphan = screen.getByText('No result').closest('summary');
+    if (!orphan) throw new Error('Missing unsettled tool row');
+    expect(within(orphan).getByRole('img', { name: 'Tool' })).toBeVisible();
+    expect(within(orphan).getByText('01:21')).toBeVisible();
     const next: Activity = {
       ...call,
       cursor: 3,
@@ -529,6 +533,106 @@ it('shows a live step group through a successful settlement and breaks out a fai
     // Assert the failure is a top-level row rather than a group member.
     expect(rows()).toHaveLength(2);
     expect(screen.getByRole('img', { name: 'Tool: failed' })).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Background results update their original disclosure while neighboring foreground tools still fold.
+it('shows individually timed background commands through out-of-order completion', () => {
+  // Arrange two background invocations followed by adjacent foreground results.
+  vi.useFakeTimers();
+  try {
+    const start = new Date(2026, 11, 21, 1, 21);
+    const stamp = (seconds: number) => new Date(+start + seconds * 1000).toISOString();
+    vi.setSystemTime(start);
+    const call = (cursor: number, tool: string, command: string) =>
+      ({
+        cursor,
+        kind: 'tool_call',
+        created_at: stamp(0),
+        chat: {
+          attempt_id: 1,
+          item_id: String(cursor),
+          tool_id: String(cursor),
+          tool,
+          tool_args: { command },
+          tool_background: tool === 'bash',
+        },
+      }) satisfies Activity;
+    const rows = [
+      call(1, 'bash', 'make test'),
+      call(2, 'bash', 'npm run lint'),
+      ...[call(3, 'read', 'read config'), call(4, 'edit', 'edit config')].map((row) => ({
+        ...row,
+        kind: 'tool_result',
+        completed_at: stamp(1),
+      })),
+    ];
+    const complete = (
+      cursor: number,
+      toolId: string,
+      seconds: number,
+      error?: string,
+    ): Activity => ({
+      cursor,
+      kind: 'tool_result',
+      created_at: stamp(seconds),
+      chat: {
+        attempt_id: 1,
+        item_id: String(cursor),
+        tool_id: toolId,
+        tool_failed: !!error,
+        error,
+      },
+    });
+
+    // Act by rendering the calls and letting their elapsed time tick.
+    const view = history(rows);
+    act(() => vi.advanceTimersByTime(2000));
+    // Assert only foreground calls collapse and both background calls remain live.
+    expect(screen.getByRole('button', { name: /read \(1\), edit \(1\)/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    const [first, second] = screen
+      .getAllByText('Background')
+      .map((label) => label.closest('summary'));
+    if (!first || !second) throw new Error('Missing background summaries');
+    for (const row of [first, second]) {
+      expect(within(row).getByRole('img', { name: 'Tool: running' })).toBeVisible();
+      expect(within(row).getByText('2s')).toBeVisible();
+    }
+
+    // Act by failing the second command first.
+    const failed = complete(5, '2', 2, 'Lint failed');
+    view.update([...rows, failed]);
+    // Assert only the second row changed.
+    expect(within(first).getByText('Background')).toBeVisible();
+    expect(within(second).getByRole('img', { name: 'Tool: failed' })).toBeVisible();
+    expect(within(second).queryByText('Background')).toBeNull();
+
+    // Act by completing the first command with no output and opening both disclosures.
+    view.update([...rows, failed, complete(6, '1', 3)]);
+    act(() => vi.advanceTimersByTime(5000));
+    fireEvent.click(first);
+    fireEvent.click(second);
+    // Assert the original positions and arguments survive, with their own frozen results.
+    expect(within(first).getByRole('img', { name: 'Tool: succeeded' })).toBeVisible();
+    expect(within(first).getByText('3s')).toBeVisible();
+    expect(within(second).getByText('2s')).toBeVisible();
+    expect(screen.queryByText('Background')).toBeNull();
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    if (!first.parentElement || !second.parentElement) throw new Error('Missing tool details');
+    const successBody = within(first.parentElement);
+    const failureBody = within(second.parentElement);
+    expect(successBody.getByText('command', { selector: 'dt code' })).toBeVisible();
+    expect(successBody.getByText('make test')).toBeVisible();
+    expect(successBody.getByText('Result')).toBeVisible();
+    expect(successBody.getByText('(no output)')).toBeVisible();
+    expect(failureBody.getByText('npm run lint')).toBeVisible();
+    expect(failureBody.getByText('Error')).toBeVisible();
+    expect(failureBody.getByText('Lint failed')).toBeVisible();
   } finally {
     vi.useRealTimers();
   }

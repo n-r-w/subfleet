@@ -12,6 +12,7 @@ import {
   renderTextWithFileLinks,
 } from '../fileviewer/linkText';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
+import { isSuccessfulBackgroundTool } from './backgroundTool';
 import { SubagentCallBody } from './SubagentCallBody';
 import { ToolPayload } from './ToolPayload';
 import { WorkflowCallBody } from './WorkflowCallBody';
@@ -157,6 +158,7 @@ export function TranscriptEntryBody({
         args={entry.tool_args}
         result={toolOutput(entry)}
         failed={entry.tool_state === 'failed'}
+        showEmptyResult={isSuccessfulBackgroundTool(entry.tool_background, entry.tool_state)}
         source={source}
         onOpenFile={onOpenFile}
       />

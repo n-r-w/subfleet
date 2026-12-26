@@ -3,6 +3,9 @@ import type { FileSource, OpenFile } from '../../state/sourceFiles';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
 import { ToolArgumentsList, toolArguments } from './ToolArgumentsList';
 
+// Text for a completed background command with no reported output.
+const EMPTY_TOOL_RESULT = '(no output)';
+
 // Both timelines display structured, independently available input and output exactly once.
 export function ToolPayload({
   args,
@@ -11,6 +14,7 @@ export function ToolPayload({
   onOpenFile,
   subject,
   result,
+  showEmptyResult,
   failed,
   error,
 }: {
@@ -20,9 +24,12 @@ export function ToolPayload({
   onOpenFile?: OpenFile;
   subject?: string;
   result?: string;
+  /** Distinguishes empty completed output from an invocation with no outcome. */
+  showEmptyResult?: boolean;
   failed?: boolean;
   error?: string;
 }) {
+  const output = result || (showEmptyResult && !error ? EMPTY_TOOL_RESULT : undefined);
   const normalized = toolArguments(args, links);
   const hasNonEmptyArgs = normalized.length > 0;
   const covered =
@@ -35,10 +42,10 @@ export function ToolPayload({
       {hasNonEmptyArgs && (
         <ToolArgumentsList args={normalized} source={source} onOpenFile={onOpenFile} />
       )}
-      {result && result !== error && (
+      {output && output !== error && (
         <BoundedPayloadBlock
           label={failed && !error ? 'Error' : 'Result'}
-          text={result}
+          text={output}
           error={failed && !error}
         />
       )}

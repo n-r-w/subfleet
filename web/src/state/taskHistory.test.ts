@@ -57,6 +57,114 @@ it('keeps keyed corrections in the window and advances transport past discarded 
   expect(amended?.transportCursor).toBe(21);
 });
 
+// Identical commands retain distinct invocation rows when their background results arrive in reverse order.
+it('folds background confirmations and out-of-order results into the original tools', () => {
+  // Arrange two calls with identical commands but different IDs and start stamps.
+  const args = { command: 'make check', background: true };
+  const first = {
+    cursor: 1,
+    kind: 'tool_call',
+    created_at: '2026-01-01T00:00:00Z',
+    chat: {
+      attempt_id: 1,
+      item_id: 'invoke-1',
+      tool_id: 'one',
+      tool: 'bash',
+      tool_args: args,
+      tool_subject: 'make check',
+    },
+  } satisfies Activity;
+  const second = {
+    ...first,
+    cursor: 2,
+    created_at: '2026-01-01T00:00:01Z',
+    chat: { ...first.chat, item_id: 'invoke-2', tool_id: 'two' },
+  } satisfies Activity;
+  const firstConfirmed: Activity = {
+    ...first,
+    cursor: 3,
+    created_at: '2026-01-01T00:00:02Z',
+    chat: {
+      ...first.chat,
+      tool_background: true,
+      tool_args: {},
+      tool_subject: '',
+    },
+  };
+  const secondConfirmed = {
+    ...second,
+    cursor: 4,
+    created_at: '2026-01-01T00:00:03Z',
+    chat: { attempt_id: 1, item_id: 'confirmation-2', tool_id: 'two', tool_background: true },
+  } satisfies Activity;
+  const started = taskState({ ...detail, cursor: 2, timeline: [first, second] } as TaskSnapshot);
+  const invocation = (call: Activity) => ({
+    created_at: call.created_at,
+    chat: {
+      tool_id: call.chat?.tool_id,
+      tool_args: args,
+      tool_subject: 'make check',
+      tool_background: true,
+    },
+  });
+
+  // Act by receiving both confirmations, with empty and omitted invocation input respectively.
+  const confirmed = appendActivity(appendActivity(started, firstConfirmed), secondConfirmed);
+  // Assert that neither confirmation creates another row or replaces the invocation input.
+  const firstPending = { ...invocation(first), kind: 'tool_call' };
+  expect(confirmed?.history.rows.toArray()).toMatchObject([
+    firstPending,
+    { ...invocation(second), kind: 'tool_call' },
+  ]);
+
+  // Act by finishing the second command first, followed by the first command.
+  const fast: Activity = {
+    ...secondConfirmed,
+    cursor: 5,
+    kind: 'tool_result',
+    created_at: '2026-01-01T00:00:04Z',
+    chat: {
+      ...secondConfirmed.chat,
+      tool_background: undefined,
+      tool_failed: true,
+      text: 'fast error',
+    },
+  };
+  const slow: Activity = {
+    ...firstConfirmed,
+    cursor: 6,
+    kind: 'tool_result',
+    created_at: '2026-01-01T00:00:06Z',
+    completed_at: '2026-01-01T00:00:05Z',
+    chat: {
+      attempt_id: 1,
+      item_id: 'result-1',
+      tool_id: 'one',
+      tool_failed: false,
+      text: 'slow output',
+    },
+  };
+  const fastDone = appendActivity(confirmed, fast);
+  const allDone = appendActivity(fastDone, slow);
+  // Assert that the newer results settle only their matching rows, in the original order.
+  const fastResult = {
+    ...invocation(second),
+    kind: 'tool_result',
+    completed_at: fast.created_at,
+    chat: { ...invocation(second).chat, tool_failed: true, text: 'fast error' },
+  };
+  expect(fastDone?.history.rows.toArray()).toMatchObject([firstPending, fastResult]);
+  expect(allDone?.history.rows.toArray()).toMatchObject([
+    {
+      ...invocation(first),
+      kind: 'tool_result',
+      completed_at: slow.completed_at,
+      chat: { ...invocation(first).chat, tool_failed: false, text: 'slow output' },
+    },
+    fastResult,
+  ]);
+});
+
 // A live subagent result retains omitted input and discards explicitly replaced input.
 it('folds structured subagent outcomes without losing invocation input', () => {
   // Arrange a pending start carrying typed arguments.

@@ -48,6 +48,7 @@ import { CopyButton } from '../ui/CopyButton';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { type CallIconState, EntityIcon } from '../ui/EntityIcon';
 import { OperationTiming } from '../ui/Timing';
+import { backgroundToolQualifier, isSuccessfulBackgroundTool } from './backgroundTool';
 import { ChildSettlement, Delegation } from './Delegation';
 import { nativeWait, SubagentCallBody } from './SubagentCallBody';
 import { ToolPayload } from './ToolPayload';
@@ -264,6 +265,8 @@ function ActivityItem({
       </article>
     );
   if (tool || kind === 'thinking') {
+    const background = chat?.tool_background;
+    const qualifier = backgroundToolQualifier(background, toolState, pending);
     const toolName = toolDisplayName(chat?.tool, chat?.tool_server);
     const context = tool && !expanded && toolContext(chat?.tool_subject, chat?.tool_args, text);
     const thinkingTitle = !tool ? singleLine(text) || undefined : undefined;
@@ -293,7 +296,8 @@ function ActivityItem({
                 {thinkingTitle}
               </span>
             )}
-            {tool && kind !== 'thinking' ? callTiming : timestamp}
+            {qualifier && <span className="sf-tool-qualifier">{qualifier}</span>}
+            {tool && kind !== 'thinking' && (!qualifier || pending) ? callTiming : timestamp}
           </DisclosureSummary>
           {tool ? (
             <ToolPayload
@@ -305,6 +309,7 @@ function ActivityItem({
               result={text}
               error={chat?.error}
               failed={chat?.tool_failed}
+              showEmptyResult={isSuccessfulBackgroundTool(background, toolState)}
             />
           ) : (
             text && (
@@ -606,6 +611,8 @@ export function History({
           : undefined;
         return { ...timing, name: row.subagent.op, pending: pending || undefined, activePreview };
       }
+      if (backgroundToolQualifier(row.chat?.tool_background, toolCallState(row), pending))
+        return undefined;
       const name = toolDisplayName(row.chat?.tool, row.chat?.tool_server) ?? 'Tool';
       const activePreview = pending
         ? [name, toolContext(row.chat?.tool_subject, row.chat?.tool_args, row.chat?.text)]

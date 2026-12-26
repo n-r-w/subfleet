@@ -83,19 +83,27 @@ function combineSubagentCall(
   };
 }
 
-// Explicit result arguments replace the invocation's subject, even when the new subject is absent.
+// Background updates preserve the start input; other results can supply a replacement snapshot.
 function combineChat(
   previous: NonNullable<Activity['chat']>,
   row: Activity,
   replacedInput: boolean,
 ) {
+  const background = previous.tool_background || row.chat?.tool_background;
   return {
     ...previous,
     ...row.chat,
-    ...(replacedInput && {
-      tool_subject: row.chat?.tool_subject,
-      tool_arg_links: row.chat?.tool_arg_links,
-    }),
+    ...(background
+      ? {
+          tool_background: background,
+          tool_args: previous.tool_args ?? row.chat?.tool_args,
+          tool_subject: previous.tool_subject || row.chat?.tool_subject,
+          tool_arg_links: previous.tool_arg_links ?? row.chat?.tool_arg_links,
+        }
+      : replacedInput && {
+          tool_subject: row.chat?.tool_subject,
+          tool_arg_links: row.chat?.tool_arg_links,
+        }),
     ...(row.kind !== 'turn_accepted' && !row.chat?.delta && { file_links: row.chat?.file_links }),
   };
 }

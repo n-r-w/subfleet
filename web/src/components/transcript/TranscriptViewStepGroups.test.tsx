@@ -145,6 +145,121 @@ it('groups live calls immediately and pins failures and inactive calls outside t
   }
 });
 
+// Background commands remain individually visible around a foreground group and keep their original disclosure on result.
+it('renders running, completed and unsettled background rows outside the foreground group', () => {
+  // Arrange two active background commands ahead of two settled foreground steps.
+  vi.useFakeTimers();
+  try {
+    const start = new Date(2026, 11, 21, 1, 21);
+    const stamp = (seconds: number) => new Date(+start + seconds * 1000).toISOString();
+    vi.setSystemTime(start);
+    const call = (index: number, command: string) =>
+      makeEntry(index, {
+        kind: 'tool',
+        tool_name: 'bash',
+        tool_state: 'pending',
+        tool_background: true,
+        created_at: stamp(0),
+        text: undefined,
+        tool_args: [{ key: 'command', value: command }],
+      });
+    const first = call(1, 'make test');
+    const second = call(2, 'npm run lint');
+    const foreground = ['read', 'edit'].map((tool_name, i) =>
+      makeEntry(i + 3, {
+        kind: 'tool',
+        tool_name,
+        tool_state: 'succeeded',
+        created_at: stamp(0),
+        completed_at: stamp(1),
+      }),
+    );
+    const view = (entries: TranscriptEntry[], sessionActive = true) => (
+      <TranscriptView
+        sessionId="background"
+        entries={[...entries, ...foreground]}
+        sessionActive={sessionActive}
+        activeTurn={1}
+        subagentRoles={{}}
+      />
+    );
+
+    // Act by mounting the live transcript and advancing its clock.
+    const { rerender } = render(view([first, second]));
+    act(() => vi.advanceTimersByTime(2000));
+    // Assert that foreground steps fold while the background calls show their own icons and timing.
+    expect(screen.getByRole('button', { name: /read \(1\), edit \(1\)/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    const [firstHeader, secondHeader] = screen
+      .getAllByText('Background')
+      .map((label) => label.closest<HTMLElement>('[data-entry]'));
+    if (!firstHeader || !secondHeader) throw new Error('Missing background headers');
+    for (const header of [firstHeader, secondHeader]) {
+      expect(within(header).getByRole('img', { name: 'Tool: running' })).toBeVisible();
+      expect(within(header).getByText('Background')).toBeVisible();
+      expect(within(header).getByText('2s')).toBeVisible();
+    }
+
+    // Act by applying the failure for the second command before the first reports a result.
+    const failed: TranscriptEntry = {
+      ...second,
+      tool_state: 'failed',
+      completed_at: stamp(2),
+      result: 'Lint failed',
+    };
+    rerender(view([first, failed]));
+    // Assert the second row changed without replacing or settling the first.
+    expect(within(firstHeader).getByText('Background')).toBeVisible();
+    expect(within(secondHeader).getByRole('img', { name: 'Tool: failed' })).toBeVisible();
+    expect(within(secondHeader).queryByText('Background')).toBeNull();
+
+    // Act by applying the empty success and opening both command rows.
+    const success: TranscriptEntry = {
+      ...first,
+      tool_state: 'succeeded',
+      completed_at: stamp(3),
+      result: '',
+    };
+    rerender(view([success, failed]));
+    act(() => vi.advanceTimersByTime(5000));
+    fireEvent.click(within(firstHeader).getByRole('button'));
+    fireEvent.click(within(secondHeader).getByRole('button'));
+    // Assert the existing rows preserve order, arguments and their own frozen results.
+    expect(within(firstHeader).getByRole('img', { name: 'Tool: succeeded' })).toBeVisible();
+    expect(within(firstHeader).getByText('3s')).toBeVisible();
+    expect(within(secondHeader).getByText('2s')).toBeVisible();
+    expect(
+      firstHeader.compareDocumentPosition(secondHeader) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByText('Background')).toBeNull();
+    expect(screen.getAllByText('command', { selector: 'dt code' })).toHaveLength(2);
+    expect(screen.getByText('make test')).toBeVisible();
+    expect(screen.getByText('npm run lint')).toBeVisible();
+    expect(screen.getByText('Result')).toBeVisible();
+    expect(screen.getByText('(no output)')).toBeVisible();
+    expect(screen.getByText('Error')).toBeVisible();
+    expect(screen.getByText('Lint failed')).toBeVisible();
+
+    // Act by viewing a different settled turn whose command never returned a result.
+    const unfinished = call(5, 'sleep 60');
+    rerender(view([failed, unfinished], false));
+    // Assert the row has only the neutral icon and start time, and remains outside the group.
+    const orphanHeader = screen.getByText('No result').closest<HTMLElement>('[data-entry]');
+    if (!orphanHeader) throw new Error('Missing unsettled header');
+    expect(within(orphanHeader).getByRole('img', { name: 'Tool' })).toBeVisible();
+    expect(within(orphanHeader).getByText('01:21')).toBeVisible();
+    expect(orphanHeader).not.toHaveTextContent(/\b\d+s\b/);
+    expect(screen.getByRole('button', { name: /read \(1\), edit \(1\)/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe('TranscriptView folding and auto-follow', () => {
   // Expanded live groups retain their child disclosures as calls settle and new answers arrive.
   it('shows messages in full, folds activity and preserves manual toggles across live patches', async () => {

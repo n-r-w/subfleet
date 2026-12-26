@@ -37,6 +37,7 @@ import { CopyButton } from '../ui/CopyButton';
 import { Chevron } from '../ui/Disclosure';
 import { EntityIcon } from '../ui/EntityIcon';
 import { OperationTiming } from '../ui/Timing';
+import { backgroundToolQualifier, isSuccessfulBackgroundTool } from './backgroundTool';
 import { ChildSettlement, Delegation, verifiedWait } from './Delegation';
 import { nativeWait } from './SubagentCallBody';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
@@ -206,7 +207,9 @@ export function TranscriptView({
         key: entryKey(entry),
         entry,
         row,
-        expandable: hasExpandableTranscriptBody(entry),
+        expandable:
+          hasExpandableTranscriptBody(entry) ||
+          isSuccessfulBackgroundTool(entry.tool_background, entry.tool_state),
       });
     }
     for (const row of history ?? []) {
@@ -290,7 +293,12 @@ export function TranscriptView({
           : undefined;
         return { ...timing, name: subagent.op, pending: pending || undefined, activePreview };
       }
-      if (entry.kind !== 'tool' || !isFoldableCall(entry.tool_state, pending)) return undefined;
+      if (
+        entry.kind !== 'tool' ||
+        !isFoldableCall(entry.tool_state, pending) ||
+        backgroundToolQualifier(entry.tool_background, entry.tool_state, pending)
+      )
+        return undefined;
       return {
         ...timing,
         name: toolDisplayName(entry.tool_name, entry.tool_server) ?? 'Tool',
@@ -530,23 +538,23 @@ export function TranscriptView({
     const entryClass = entry ? ` sf-entry-${entry.kind} sf-status-${entry.status}` : '';
     const waitClass = wait ? ' sf-entry-wait' : '';
     const timestamp = entry?.created_at ?? action?.invoked_at;
+    const pending = isPendingPanel(item);
+    const qualifier = backgroundToolQualifier(entry?.tool_background, entry?.tool_state, pending);
     const completedAt = entry
-      ? isTimedEntry(entry)
+      ? isTimedEntry(entry) && !qualifier
         ? entry.completed_at
         : undefined
       : action?.returned_at;
     const heading = (
       <span className="sf-entry-header-left">
         {workflowCall ? (
-          <WorkflowCallHeading call={workflowCall} pending={isPendingPanel(item)} />
+          <WorkflowCallHeading call={workflowCall} pending={pending} />
         ) : entry?.workflow ? (
           <WorkflowEventHeading event={entry.workflow} />
         ) : wait ? (
           <WaitHeading
             {...wait}
-            callState={
-              wait.callState === 'pending' && !isPendingPanel(item) ? 'succeeded' : wait.callState
-            }
+            callState={wait.callState === 'pending' && !pending ? 'succeeded' : wait.callState}
           />
         ) : (
           entry &&
@@ -558,9 +566,9 @@ export function TranscriptView({
                 callState={
                   entry.tool_state === 'failed' || entry.subagent?.state === 'failed'
                     ? 'failed'
-                    : isPendingPanel(item)
+                    : pending
                       ? 'pending'
-                      : entry.kind !== 'thinking'
+                      : entry.kind !== 'thinking' && !qualifier
                         ? 'succeeded'
                         : undefined
                 }
@@ -614,11 +622,12 @@ export function TranscriptView({
           ) : (
             heading
           )}
+          {qualifier && <span className="sf-tool-qualifier">{qualifier}</span>}
           <OperationTiming
             className="sf-entry-time"
             timestamp={timestamp}
             completedAt={completedAt}
-            pending={isPendingPanel(item)}
+            pending={pending}
             now={now}
             leading={
               copy?.trim() && <CopyButton message={message} text={copy} timestamp={timestamp} />

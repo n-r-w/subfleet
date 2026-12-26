@@ -497,6 +497,20 @@
   inline-size: 5ch;
   text-align: end;
 }
+/* Keep background status quiet and fixed immediately before operation timing. */
+.sf-tool-qualifier {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--sf-text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.sf-tool-qualifier + .sf-op-timing {
+  margin-inline-start: 0;
+}
+.sf-step > summary.sf-row > .sf-tool-qualifier {
+  order: 2;
+}
 /* Float message copy over the HH:MM slot on hover/focus/copied so zero width is reserved at rest. */
 .sf-op-timing > .sf-message-copy.ant-btn {
   position: absolute;
