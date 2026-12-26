@@ -472,6 +472,29 @@ func handleAgyLifecyclePrompt(send func(any), id jsontext.Value, promptText stri
 			},
 		},
 	})
+	if promptText == "hello agy" {
+		// Descriptive search titles and MCP-owned aliases travel through the same session.
+		for _, update := range []map[string]any{
+			{
+				"sessionUpdate": "tool_call", "toolCallId": "search", "kind": "search",
+				"title": `"\"repo\" rerank" on Web`, "rawInput": map[string]any{"query": `"repo" rerank`},
+			},
+			{"sessionUpdate": "tool_call_update", "toolCallId": "search", "title": "Done", "status": "completed"},
+			{
+				"sessionUpdate": "tool_call", "toolCallId": "foreign", "title": "MCP Tool find", "status": "completed",
+				"rawInput": map[string]any{
+					"ServerName": "foreign", "ToolName": "find",
+					"Arguments": map[string]any{"command": "A", "command_line": "B"},
+				},
+			},
+		} {
+			send(framing.Notification{
+				Version: framing.RPCVersion,
+				Method:  framing.MethodSessionUpdate,
+				Params:  map[string]any{"sessionId": "agy-sess-1", "update": update},
+			})
+		}
+	}
 	sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "agy: ")
 	sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", promptText)
 	sendEndTurn(send, id, submission.StopReasonEndTurn)

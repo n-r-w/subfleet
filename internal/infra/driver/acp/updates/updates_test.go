@@ -12,6 +12,42 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 )
 
+// TestToolTitles checks identity and context across ACP calls and title-only updates.
+func TestToolTitles(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		input, tool, subject string
+	}{
+		{`"title":"\"repo\" on Web","kind":"search","rawInput":{"query":"\"repo\"" }`, "search", `"repo"`},
+		{`"title":"Reading the workspace"`, "tool", "Reading the workspace"},
+		{`"title":"README.md","kind":"read","rawInput":{"path":"/repo/README.md"}`, "read", "/repo/README.md"},
+		{`"title":"read_file","kind":"read"`, "read_file", ""},
+		{`"title":"pwd","kind":"execute","rawInput":{"command":"pwd"}`, "execute", "pwd"},
+		{`"title":"C:\\work\\repo","kind":"read"`, "read", `C:\work\repo`},
+	} {
+		// Arrange a fresh ACP call without a vendor profile.
+		c := updates.NewCoalescer(nil, nil, nil)
+		const start = `{"update":{"sessionUpdate":"tool_call","toolCallId":"a",`
+
+		// Act on the call and a status-only title.
+		call := c.Handle(jsontext.Value(start+tc.input+"}}"), true)
+		end := c.Handle(
+			jsontext.Value(
+				`{"update":{"sessionUpdate":"tool_call_update","toolCallId":"a","title":"Done","status":"completed"}}`,
+			),
+			true,
+		)
+
+		// Assert the label is stable even when the subject is not repeated.
+		require.Len(t, call.Outputs, 1)
+		require.Equal(t, tc.tool, call.Outputs[0].Tool)
+		require.Equal(t, tc.subject, call.Outputs[0].Subject)
+		require.Len(t, end.Outputs, 1)
+		require.Equal(t, tc.tool, end.Outputs[0].Tool)
+	}
+}
+
 // TestCoalescerBlockTransitionsAndTools verifies chunk coalescing, tool normalization, and idle filtering.
 func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 	t.Parallel()

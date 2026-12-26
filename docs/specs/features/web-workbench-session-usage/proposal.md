@@ -9,3 +9,7 @@ Show cumulative statistics alongside the context indicator for each main chat an
 - Session cost with currency.
 
 Show each metric only when the backend provides enough data for it. Missing data does not mean zero. For example, show token counts even when cost is unavailable.
+
+## Implementation dependency
+
+Only placing the subagent statistics beside the [RM43 context indicator](../web-workbench-subagent-context-usage/design.md) requires RM43. Collecting cumulative metrics and displaying main-chat statistics can proceed independently.

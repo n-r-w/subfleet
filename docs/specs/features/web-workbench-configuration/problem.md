@@ -45,13 +45,13 @@ Despite this live-reload capability, Web Workbench currently offers no way to in
 
 ## Desired State
 
-Operators can view and manage Subfleet's full day-to-day configuration directly from Web Workbench in a unified settings area that separates browser-local UI preferences from server configuration. Server edits validate before writing, save atomically to the active `config.yaml` (keeping `config.yaml` on disk as the single source of truth) and linked `instructions_file` / `workflows_dir` files, and apply immediately via the daemon's live-reload lifecycle, while startup-bound host/listener and state-directory settings remain read-only so remote edits cannot strand the UI or break daemon startup.
+Operators can view and manage Subfleet's full day-to-day configuration directly from Web Workbench in a unified settings area that distinguishes browser-local preferences, persistent global and project preferences, and daemon configuration. Daemon configuration edits validate before writing, save atomically to the active `config.yaml` (keeping `config.yaml` on disk as the single source of truth) and linked `instructions_file` / `workflows_dir` files, and apply immediately via the daemon's live-reload lifecycle, while startup-bound host/listener and state-directory settings remain read-only so remote edits cannot strand the UI or break daemon startup.
 
 ## Problem Boundary
 
 Covered:
 - Keeping `config.yaml` on disk as the single source of truth for daemon configuration: browser edits validate through the daemon's existing configuration and materialization checks before writing, replace the file atomically, and apply immediately via live reload (preserving full compatibility with `subfleet setup`, manual file edits, version control, and daemon restarts).
-- Separating browser-local UI preferences (such as sending mode and theme) from server configuration inside the Web Workbench settings surface.
+- Separating browser-local UI preferences (such as sending mode and theme) from persistent preferences and daemon configuration. Use [RM50](../shared-settings/proposal.md) to view, edit and reset global and project preferences. Only this part of the editor depends on RM50. Saving these preferences does not rewrite YAML or trigger a configuration reload.
 - Keeping startup-bound listener and storage settings (`server.host`, `server.port`, `server.web.host`, `server.web.port`, and `server.state_dir`) visible as read-only information from the browser so remote changes cannot disconnect Web Workbench or point the daemon at an unreachable or empty state directory on restart.
 - Making all other `config.yaml` settings editable from the browser:
   - Live-reloadable `server` runtime settings (`max_depth`, `idle_ttl_seconds`, `log_level`, `tmux_socket`, and future live-reloadable server settings such as `RM32` auto-archiving).
@@ -62,7 +62,7 @@ Covered:
 - Keeping the configuration UI itself accessible even if misconfigured backends, roles, or workflows prevent starting new chats, so operators can always recover from the browser.
 
 Not covered:
-- Storing separate configuration overrides in SQLite or migrating daemon configuration away from YAML files on disk.
+- Storing overrides of file-backed daemon configuration in SQLite or migrating daemon configuration away from YAML files on disk.
 - Remotely changing daemon or Web Workbench listen addresses/ports (`server.host`, `server.port`, `server.web.*`), switching to a different config file path, changing `server.state_dir`, or restarting/shutting down the daemon process from the browser.
 - Adding authentication or multi-user access control layers to Web Workbench (Web Workbench remains a single-owner tool for trusted networks, matching the existing security model in [docs/examples/config.full.yaml](../../../examples/config.full.yaml)).
 - Automatically executing `subfleet setup <client>` on external CLI directories during browser saves (unless explicitly added in a later scope).

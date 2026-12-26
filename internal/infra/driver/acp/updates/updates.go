@@ -29,24 +29,6 @@ const (
 	StatusFailed    = "failed"
 )
 
-// ToolCallPayload holds decoded tool_call fields for optional profile normalization.
-type ToolCallPayload struct {
-	// ToolID is the peer-assigned toolCallId correlating updates and results.
-	ToolID string
-	// Tool is the normalized or peer-provided tool name.
-	Tool string
-	// ToolServer identifies the canonical MCP server when known.
-	ToolServer string
-	// MCP records profile evidence of an MCP invocation even without a known server.
-	MCP bool
-	// Subject is the brief target summary derived from tool arguments.
-	Subject string
-	// Args holds decoded tool invocation arguments.
-	Args map[string]any
-	// Raw preserves the raw JSON update body for profile-specific inspection.
-	Raw jsontext.Value
-}
-
 // ToolNormalizer allows a profile to normalize vendor-specific tool payloads.
 type ToolNormalizer func(ToolCallPayload) ToolCallPayload
 
@@ -91,26 +73,6 @@ type Event struct {
 	Outputs []execution.Progress
 	// StepBoundary reports whether the notification signals a step boundary (usage_update).
 	StepBoundary bool
-}
-
-// toolState tracks merged per-call metadata and whether a terminal ToolResult was already emitted.
-type toolState struct {
-	// name is the latest known tool name for this toolCallId.
-	name string
-	// toolServer is the latest known canonical MCP server for this toolCallId.
-	toolServer string
-	// mcp retains positive invocation evidence across partial updates.
-	mcp bool
-	// subject is the latest derived summary for this tool invocation.
-	subject string
-	// updatedArgs stores the most recent replacement rawInput object from updates.
-	updatedArgs map[string]any
-	// rawOutput stores the latest rawOutput until invocation metadata is complete.
-	rawOutput jsontext.Value
-	// contentOutput stores the extracted content fallback text when supplied.
-	contentOutput string
-	// settled reports whether a terminal ToolResult has already been emitted.
-	settled bool
 }
 
 // Coalescer buffers contiguous streaming chunks and tracks active tool metadata for one turn.
@@ -411,7 +373,7 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 			ToolOutput: "",
 			Kind:       execution.ToolCall,
 			Text:       "",
-			Tool:       payload.Tool,
+			Tool:       st.label(),
 			ToolID:     payload.ToolID,
 			Subject:    payload.Subject,
 			Args:       payload.Args,
@@ -441,7 +403,7 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 		ToolOutput: output,
 		Kind:       execution.ToolResult,
 		Text:       text,
-		Tool:       st.name,
+		Tool:       st.label(),
 		ToolID:     payload.ToolID,
 		Subject:    subject,
 		Args:       st.updatedArgs,
@@ -453,19 +415,16 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 func (c *Coalescer) toolPayload(body updateBody, raw jsontext.Value) ToolCallPayload {
 	payload := ToolCallPayload{
 		ToolID:     body.ToolCallID,
-		Tool:       cmp.Or(body.Title, body.Kind),
+		Tool:       strings.TrimSpace(body.Title),
 		ToolServer: "",
 		MCP:        false,
 		Subject:    "",
 		Args:       common.ToolArguments(body.RawInput),
 		Raw:        raw,
 	}
-	if body.SessionUpdate == KindToolCallUpdate && payload.Args == nil {
-		if payload.Tool == "" {
-			return payload
-		}
+	if body.SessionUpdate == KindToolCallUpdate {
 		if existing := c.tools[body.ToolCallID]; existing != nil {
-			payload.Subject = existing.subject
+			payload.MCP = existing.mcp
 		}
 	}
 	if c.normalize != nil {
@@ -473,6 +432,9 @@ func (c *Coalescer) toolPayload(body updateBody, raw jsontext.Value) ToolCallPay
 	}
 	if payload.Subject == "" {
 		payload.Subject = common.DefaultToolSubject(payload.Args)
+	}
+	if !payload.MCP && body.SessionUpdate == KindToolCall {
+		payload.resolveTitle()
 	}
 	return payload
 }
@@ -486,14 +448,7 @@ func (c *Coalescer) mergeToolState(body updateBody, payload ToolCallPayload) *to
 			c.tools[payload.ToolID] = st
 		}
 	}
-	// A title-only patch cannot replace an already canonical identity.
-	if payload.ToolServer != "" {
-		st.toolServer = payload.ToolServer
-		st.name = payload.Tool
-	} else if st.toolServer == "" && payload.Tool != "" {
-		st.name = payload.Tool
-	}
-	st.mcp = st.mcp || payload.MCP || payload.ToolServer != ""
+	st.mergeIdentity(body, payload)
 	if body.SessionUpdate == KindToolCall {
 		st.subject = payload.Subject
 	} else if payload.Args != nil {

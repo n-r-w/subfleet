@@ -46,6 +46,12 @@ Committed compares the branch with a selected base, not necessarily its upstream
 - [X] FRQ.03: Provide the commit, branch and remote commands in the table above. Commit & Push is an explicit manual shortcut, not an automatic chain leading to review submission.
 - [X] FRQ.04: Let users write text manually or ask a configured CLI agent for an editable draft. Generate a commit message from the index only. Generate the MR/PR title and description from committed changes relative to the selected target, not local edits or just the latest commit. Generation alone never stages, commits, pushes or submits a review. Manual actions do not require an AI agent.
 
+## Writing preferences
+
+Use [RM50 shared settings](../shared-settings/proposal.md) for persistent writing preferences, not Git-specific storage. This dependency applies to preferences, not manual Git actions. It does not require the [RM33 configuration editor](../web-workbench-configuration/problem.md).
+
+Proposed first use: a project can override commit instructions for its company's conventions while inheriting global MR/PR instructions, or vice versa. Apply the same preferences across its worktrees. The exact writing options and how they interact with repository conventions remain open.
+
 ## Hosted review
 
 - [X] FRQ.05: After publication, support GitHub pull requests through `gh` and GitLab merge requests through `glab` on the daemon host. Review is a separate step, not an entry in a general Git command menu.

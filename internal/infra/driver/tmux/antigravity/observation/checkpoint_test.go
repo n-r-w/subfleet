@@ -11,6 +11,32 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// TestPlannerToolArguments checks that both MCP transports preserve tool-owned keys.
+func TestPlannerToolArguments(t *testing.T) {
+	t.Parallel()
+
+	// Arrange conflicting keys and a native-looking alias owned by the tool.
+	args := map[string]any{"command": "A", "command_line": "B", "exitCode": 0}
+	wrapper := map[string]any{"ServerName": "foreign", "ToolName": "find", "Arguments": args}
+
+	// Act on eager and wrapped planner calls.
+	_, _, _, eager, _ := plannerTool("mcp_foreign_find", args)
+	_, _, _, lazy, _ := plannerTool("MCP Tool find", wrapper)
+
+	// Assert each representation keeps the complete original input.
+	want := map[string]any{"command": "A", "command_line": "B", "exitCode": 0}
+	require.Equal(t, want, eager)
+	require.Equal(t, want, lazy)
+
+	// Act on an eager dispatch tool whose input describes another tool.
+	dispatch := map[string]any{"ToolName": "find", "Arguments": args, "dry_run": true}
+	_, tool, _, input, _ := plannerTool("mcp_foreign_dispatch", dispatch)
+
+	// Assert the nested invocation is data, not the outer call's transport.
+	require.Equal(t, "mcp_foreign_dispatch", tool)
+	require.Equal(t, dispatch, input)
+}
+
 // TestStepIndexedToolTrackingAndBackgroundLifecycle verifies SCN.07 and SCN.08 correlation rules.
 func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	t.Parallel()

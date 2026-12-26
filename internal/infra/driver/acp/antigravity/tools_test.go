@@ -12,7 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 )
 
-// TestNormalize verifies mixed-case Antigravity tool key normalization and toolCall.title subject fallback.
+// TestNormalize verifies native key normalization and MCP identification.
 func TestNormalize(t *testing.T) {
 	t.Parallel()
 
@@ -70,58 +70,6 @@ func TestNormalize(t *testing.T) {
 		"output":      "files",
 		"exit_code":   1,
 	}, got.Args)
-
-	// Arrange an execute tool_call with empty rawInput where toolCall.title holds the command line.
-	titleFallback := updates.ToolCallPayload{
-		ToolServer: "",
-		MCP:        false,
-		ToolID:     "tc-3",
-		Tool:       "git status --short",
-		Subject:    "",
-		Args:       nil,
-		Raw:        jsontext.Value(`{"title":"git status --short","kind":"execute"}`),
-	}
-
-	// Act and assert title is preserved as Subject and Tool falls back to kind.
-	got = normalizeToolCall(titleFallback)
-	require.Equal(t, "execute", got.Tool)
-	require.Equal(t, "git status --short", got.Subject)
-
-	// Arrange an execute tool_call where title duplicates the command argument from rawInput.
-	cmdTitleWithArgs := updates.ToolCallPayload{
-		ToolServer: "",
-		MCP:        false,
-		ToolID:     "tc-4",
-		Tool:       "go test ./...",
-		Subject:    "",
-		Args: map[string]any{
-			"CommandLine": "go test ./...",
-		},
-		Raw: jsontext.Value(`{"title":"go test ./...","kind":"execute"}`),
-	}
-
-	// Act and assert command-line title is replaced by kind as Tool so it is not duplicated with Subject.
-	got = normalizeToolCall(cmdTitleWithArgs)
-	require.Equal(t, "execute", got.Tool)
-	require.Equal(t, "go test ./...", got.Subject)
-
-	// Arrange a read tool_call whose title carries the relative file path.
-	readCall := updates.ToolCallPayload{
-		ToolServer: "",
-		MCP:        false,
-		ToolID:     "tc-5",
-		Tool:       "File docs/arch.md",
-		Subject:    "",
-		Args: map[string]any{
-			"Path": "/repo/docs/arch.md",
-		},
-		Raw: jsontext.Value(`{"title":"File docs/arch.md","kind":"read"}`),
-	}
-
-	// Act and assert read keeps kind as Tool and title as Subject.
-	got = normalizeToolCall(readCall)
-	require.Equal(t, "read", got.Tool)
-	require.Equal(t, "File docs/arch.md", got.Subject)
 
 	// Arrange an MCP other tool_call with toolSummary and no default subject key.
 	mcpWithSummary := updates.ToolCallPayload{

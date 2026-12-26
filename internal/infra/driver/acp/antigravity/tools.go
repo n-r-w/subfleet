@@ -10,10 +10,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
-// Antigravity ACP tool kinds that require title fallback handling.
+// Native Antigravity ACP categories, operation names and target keys.
 const (
-	kindExecute = "execute"
 	kindOther   = "other"
+	kindExecute = "execute"
+	runCommand  = "run_command"
+	pathKey     = "Path"
+	queryKey    = "Query"
 )
 
 // rawToolMeta extracts title, kind, and update type from a raw ACP tool_call object.
@@ -38,9 +41,6 @@ func normalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload 
 	if unwrapped, ok := unwrapLazyMCPTitle(payload, meta); ok {
 		return unwrapped
 	}
-	if len(payload.Args) > 0 {
-		payload.Args = mcptool.NormalizeArgs(payload.Args)
-	}
 	if payload.Tool == meta.Title {
 		if server, tool, ok := mcptool.EagerIdentity(meta.Title); ok {
 			payload.ToolServer, payload.Tool = server, tool
@@ -51,13 +51,28 @@ func normalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload 
 			return payload
 		}
 	}
+	// An update may replace MCP input without repeating the original envelope.
+	if payload.MCP {
+		payload.Subject = mcptool.Subject(payload.Args)
+		return payload
+	}
+	if len(payload.Args) > 0 {
+		payload.Args = mcptool.NormalizeArgs(payload.Args)
+	}
 	if payload.Subject == "" {
 		payload.Subject = common.DefaultToolSubject(payload.Args)
+		if payload.Subject == "" {
+			payload.Subject = common.ToolSubject(payload.Args, pathKey, queryKey)
+		}
+	}
+	// Execute titles can be bare commands before structured input arrives.
+	if meta.Kind == kindExecute && payload.Subject == "" && meta.Title != runCommand {
+		payload.Subject = meta.Title
 	}
 	if meta.Kind == kindOther {
 		return normalizeOther(payload, meta.Title)
 	}
-	return applyTitleFallback(payload, meta.Title, meta.Kind)
+	return payload
 }
 
 // unwrapLazyMCPTitle strips the MCP Tool prefix from lazy MCP call titles.
@@ -67,6 +82,7 @@ func unwrapLazyMCPTitle(payload updates.ToolCallPayload, meta rawToolMeta) (upda
 		return payload, false
 	}
 	payload.MCP = true
+	payload.Subject = mcptool.Subject(payload.Args)
 	// Terminal updates for lazy MCP calls omit rawInput; leave Tool empty so the coalescer keeps the canonical name.
 	if meta.SessionUpdate == updates.KindToolCallUpdate && len(payload.Args) == 0 {
 		payload.Tool = ""
@@ -87,22 +103,6 @@ func normalizeOther(payload updates.ToolCallPayload, title string) updates.ToolC
 	stripped := strings.TrimSpace(strings.TrimPrefix(title, mcptool.RunPrefix))
 	if stripped != "" && payload.Tool == title {
 		payload.Tool = stripped
-	}
-	return payload
-}
-
-// applyTitleFallback promotes ACP title to Subject when missing and replaces command-line titles with kind.
-func applyTitleFallback(payload updates.ToolCallPayload, title, kind string) updates.ToolCallPayload {
-	if payload.Subject == "" && title != "" {
-		payload.Subject = title
-		if kind != "" && payload.Tool == title {
-			payload.Tool = kind
-		}
-		return payload
-	}
-	if kind == kindExecute && title != "" && payload.Tool == title &&
-		(strings.ContainsAny(title, " \t") || title == payload.Subject) {
-		payload.Tool = kind
 	}
 	return payload
 }
@@ -137,10 +137,6 @@ func normalizedResultText(raw jsontext.Value) string {
 		return ""
 	}
 	normalized := mcptool.NormalizeArgs(obj)
-	// Alias promotion changes the number of keys only when two names compete for one slot.
-	if len(normalized) != len(obj) {
-		return string(raw)
-	}
 	encoded, err := json.Marshal(normalized, json.Deterministic(true))
 	if err != nil {
 		return ""

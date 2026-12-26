@@ -251,7 +251,6 @@ func plannerTool(name string, args map[string]any) (server, tool, subject string
 		return "", strings.TrimSpace(title), mcptool.Subject(args), args, true
 	}
 	if eagerServer, eagerTool, ok := mcptool.EagerIdentity(name); ok {
-		args = mcptool.NormalizeArgs(args)
 		return eagerServer, eagerTool, mcptool.Subject(args), args, true
 	}
 	subject = common.ToolSubject(args,

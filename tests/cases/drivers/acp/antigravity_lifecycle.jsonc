@@ -52,10 +52,10 @@
 
     // Assert normalized tool_call subject (CommandLine -> command), normalized structured tool_result, coalesced progress, and zero idle noise persisted.
     {"id":"sql-outputs","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.kind')||':'||COALESCE(NULLIF(json_extract(payload_json,'$.text'),''),json_extract(payload_json,'$.tool_subject'),'') FROM session_events WHERE session_id='sf-1' AND kind='output' ORDER BY seq","format":"column"},
-      "expect":{"values":["thinking:thinking step","tool_call:echo agy-ok","tool_result:{\"content\":[],\"exit_code\":0,\"isError\":true,\"output\":\"agy-ok\"}","text:agy: hello agy"]}},
+      "expect":{"values":["thinking:thinking step","tool_call:echo agy-ok","tool_result:{\"content\":[],\"exit_code\":0,\"isError\":true,\"output\":\"agy-ok\"}","tool_call:\"repo\" rerank","tool_result:","tool_call:A","tool_result:","text:agy: hello agy"]}},
 
     // Assert the final nested input reached SQLite on the correlated result.
-    {"id":"stored-input","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.tool_args.options.orchestrator_token') FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.kind')='tool_result'","format":"column"},"expect":{"values":["sfo_acp_owner"]}},
+    {"id":"stored-input","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.tool_args.options.orchestrator_token') FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.kind')='tool_result' AND json_extract(payload_json,'$.tool_id')='agy-tc-1'","format":"column"},"expect":{"values":["sfo_acp_owner"]}},
 
     // Act: Replay committed events from the first relevant tool call.
     {"id":"cursor","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='agy-tc-1' ORDER BY seq LIMIT 1","format":"column"}},
@@ -64,11 +64,16 @@
     {"id":"payload-0","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.0.payload}}","expected":{"kind":"tool_call","is_error":false,"tool":"run_command","tool_id":"agy-tc-1","subject":"echo agy-ok","args":{"command":"echo agy-ok","working_dir":"/repo","obsolete":"ACP_OBSOLETE_INPUT"}}}},
     {"id":"payload-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.1.payload}}","expected":{"kind":"tool_result","tool":"run_command","tool_id":"agy-tc-1","subject":"echo agy-ok","args":{"command":"echo agy-ok","working_dir":"/repo","options":{"orchestrator_token":"sfo_acp_owner"}},"is_error":false,"text":"{\"content\":[],\"exit_code\":0,\"isError\":true,\"output\":\"agy-ok\"}"}}},
 
+    // Assert the stored search identity survives a title-only completion and foreign input keys remain distinct.
+    {"id":"search-call","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.2.payload.tool}}","expected":"search"}},
+    {"id":"search-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.3.payload.tool}}","expected":"search"}},
+    {"id":"foreign-args","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.4.payload.args}}","expected":{"command":"A","command_line":"B"}}},
+
     // Act: Read the saved launch and transcript from the Operator and Web APIs.
     {"id":"http-sessions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-life.response.cwd}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"agy-model-1","thinking":"high","response":"agy: hello agy"}]}}},
     {"id":"detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"},
       // Assert: The detail projects only current displayable inputs and preserves the command output.
-      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"model":"agy-model-1","thinking":"high","response":"agy: hello agy"},"history":[{},{},{},{"entry":{"kind":"tool","tool_name":"run_command","subject":"echo agy-ok","tool_args":[{"key":"command","value":"echo agy-ok"},{"key":"options","value":"{}"},{"key":"working_dir","value":"/repo"}],"result":{"$matches":"agy-ok"}}},{"entry":{"kind":"answer","text":"agy: hello agy"}}]}}},
+      "expect_mode":"partial","expect":{"status":200,"body":{"session":{"model":"agy-model-1","thinking":"high","response":"agy: hello agy"},"history":[{},{},{},{"entry":{"kind":"tool","tool_name":"run_command","subject":"echo agy-ok","tool_args":[{"key":"command","value":"echo agy-ok"},{"key":"options","value":"{}"},{"key":"working_dir","value":"/repo"}],"result":{"$matches":"agy-ok"}}},{"entry":{"kind":"tool","tool_name":"search","subject":"\"repo\" rerank"}},{"entry":{"kind":"tool","tool_server":"foreign","tool_name":"find","tool_args":[{"key":"command","value":"A"},{"key":"command_line","value":"B"}]}},{"entry":{"kind":"answer","text":"agy: hello agy"}}]}}},
 
     // Act: Run restricted role (tools -> managed subfleet-acp-restricted-*.md, no _meta double-delivery).
     {"id":"start-restrict","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"restricted","cwd":"{{steps.wd-restrict.response.cwd}}","description":"restrict","prompt":"check tools"}}},

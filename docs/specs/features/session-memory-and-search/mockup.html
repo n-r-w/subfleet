@@ -1,0 +1,2119 @@
+<!doctype html>
+<!--
+  Conceptual UI Mockup for RM49: Verbatim Session Memory and History Search in Web Workbench.
+  Reviewer chrome (.rv-bar, .rv-callout) is strictly outside the simulated product frame (.rv-frame).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RM49 Mockup — Verbatim Session Memory &amp; History Search</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='12' rx='3' fill='%231677ff'/%3E%3Ccircle cx='7.2' cy='7.4' r='3' fill='none' stroke='%23fff' stroke-width='1.5'/%3E%3Cpath d='M9.5 9.7L12 12.2' stroke='%23fff' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #080b10; color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px; line-height: 1.45;
+  }
+
+  /* ===== Reviewer chrome (always dark, strictly outside .rv-frame) ===== */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+    padding: 6px 12px; background: #11161f; border-bottom: 1px solid #263040; font-size: 11.5px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12px; white-space: nowrap; }
+  .rv-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600; color: #8fa2b8; font-size: 10px; letter-spacing: 0.04em;
+    text-transform: uppercase; white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 2px;
+    background: #0b0f16; border: 1px solid #263040; border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0; background: transparent; color: #93a3b8; padding: 3px 7px; border-radius: 5px;
+    font: 500 11px/1.2 inherit; cursor: pointer; white-space: nowrap;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto; min-height: 0; padding: 12px 14px;
+    display: flex; justify-content: center; align-items: stretch; overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%; max-width: 1280px; min-height: 460px;
+    display: flex; flex-direction: column; border-radius: 10px; overflow: hidden;
+    border: 1px solid #2b3545; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    transition: max-width 150ms ease;
+
+    /* Real Subfleet dark theme tokens (web/src/styles.css) */
+    color-scheme: dark;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-text-secondary: #b4bcc6;
+    --sf-accent: #1677ff;
+    --sf-link: #79c0ff;
+    --sf-code-bg: #0b0e14;
+    --sf-prompt-bg: #171f29;
+    --sf-answer-accent: rgba(126, 231, 135, 0.55);
+    --sf-err-border: #f5222d;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-entity-workflow: #2dd4bf;
+    --sf-entity-worktree: #f472b6;
+    --sf-cat-active: #60a5fa;
+    --sf-cat-research: #a5b4fc;
+    --sf-float-bg: #1b222c;
+    --sf-mark-bg: rgba(210, 153, 34, 0.28);
+    --sf-mark-text: #f8e3a1;
+    --sf-hit-ring: rgba(22, 119, 255, 0.48);
+    --sf-hit-bg: rgba(22, 119, 255, 0.10);
+    --sf-warn-bg: rgba(210, 153, 34, 0.12);
+    --sf-warn-border: rgba(210, 153, 34, 0.35);
+    --sf-err-bg: rgba(245, 34, 45, 0.11);
+    --sf-scrim: rgba(4, 7, 12, 0.62);
+    --sf-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
+    --sf-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    background: var(--sf-bg);
+    color: var(--sf-text);
+  }
+  .rv-frame[data-theme="light"] {
+    color-scheme: light;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-btn-bg: #f6f8fa;
+    --sf-btn-border: #b6bec8;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-text-secondary: #3d444d;
+    --sf-accent: #1677ff;
+    --sf-link: #0550ae;
+    --sf-code-bg: #f6f8fa;
+    --sf-prompt-bg: #eaeff6;
+    --sf-answer-accent: rgba(17, 99, 41, 0.48);
+    --sf-err-border: #cf1322;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-entity-workflow: #0d9488;
+    --sf-entity-worktree: #be185d;
+    --sf-cat-active: #2563eb;
+    --sf-cat-research: #4f46e5;
+    --sf-float-bg: #ffffff;
+    --sf-mark-bg: rgba(210, 153, 34, 0.24);
+    --sf-mark-text: #5c3c00;
+    --sf-hit-ring: rgba(22, 119, 255, 0.38);
+    --sf-hit-bg: rgba(22, 119, 255, 0.08);
+    --sf-warn-bg: rgba(154, 103, 0, 0.08);
+    --sf-warn-border: rgba(154, 103, 0, 0.32);
+    --sf-err-bg: rgba(207, 19, 34, 0.07);
+    --sf-scrim: rgba(15, 23, 34, 0.36);
+    --sf-shadow: 0 12px 32px rgba(15, 23, 34, 0.16);
+  }
+  .rv-frame[data-viewport="narrow"] { max-width: 720px; }
+
+  .rv-callout {
+    flex: none; padding: 7px 14px; background: #11161f; border-top: 1px solid #263040;
+    color: #9fb1c8; font-size: 11.5px; display: flex; flex-wrap: wrap; align-items: center;
+    justify-content: space-between; gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  @media (max-width: 520px) {
+    .rv-stage { padding: 6px; }
+    .rv-frame { min-height: 400px; }
+  }
+
+  /* ===== Simulated Subfleet Web Workbench ===== */
+  .sf-root {
+    flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+    position: relative; background: var(--sf-bg); color: var(--sf-text);
+    overflow: hidden;
+  }
+  .sf-root svg { flex: none; }
+
+  .sf-topbar {
+    flex: none; height: 42px; padding: 0 12px; display: flex; align-items: center;
+    justify-content: space-between; background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border); gap: 8px;
+  }
+  .sf-topbar-left {
+    display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; overflow: hidden;
+  }
+  .sf-topbar-right { display: flex; align-items: center; gap: 4px; flex: none; }
+  .sf-brand {
+    display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13.5px;
+    color: var(--sf-text); min-width: 0;
+  }
+  .sf-brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-live-pill {
+    font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 999px; flex: none;
+    background: color-mix(in srgb, var(--sf-hl-addition) 14%, transparent);
+    color: var(--sf-hl-addition);
+    border: 1px solid color-mix(in srgb, var(--sf-hl-addition) 32%, transparent);
+  }
+  .sf-divider { width: 1px; height: 16px; background: var(--sf-border); margin: 0 4px; flex: none; }
+
+  @media (max-width: 460px) {
+    .sf-topbar { padding: 0 8px; gap: 4px; }
+    .sf-topbar-right { gap: 2px; }
+    .sf-divider { margin: 0 2px; }
+    .sf-brand-name { display: none; }
+    .sf-live-pill { padding: 1px 5px; font-size: 10px; }
+  }
+
+  /* Canonical 26x26 quiet ghost icon button */
+  .sf-ghost {
+    width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px;
+    background: transparent; color: var(--sf-text-muted);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; flex: none; position: relative;
+    transition: background 0.12s, color 0.12s;
+  }
+  .sf-ghost:hover:not(:disabled) { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-ghost:disabled { opacity: 0.42; cursor: default; }
+  .sf-ghost[aria-pressed="true"], .sf-ghost.is-active {
+    background: var(--sf-surface-active); color: var(--sf-accent);
+  }
+  .sf-ghost.is-danger:hover:not(:disabled) {
+    color: var(--sf-hl-keyword);
+    background: color-mix(in srgb, var(--sf-hl-keyword) 12%, transparent);
+  }
+  .sf-ghost:focus-visible, .sf-btn-primary:focus-visible, .sf-btn-sec:focus-visible, .sf-btn-danger:focus-visible,
+  .sf-chip:focus-visible, .sf-tab:focus-visible, .sf-hit:focus-visible, .sf-switch:focus-visible,
+  .sf-float-nav:focus-visible, .sf-step-link:focus-visible, .sf-parent-chip:focus-visible {
+    outline: 2px solid var(--sf-accent); outline-offset: 1px;
+  }
+  .sf-pane-badge {
+    position: absolute; top: 1px; right: 1px; min-width: 13px; height: 13px; padding: 0 3px;
+    border-radius: 999px; font-size: 9px; font-weight: 600; line-height: 13px; text-align: center;
+    background: var(--sf-hl-addition); color: #0b1117;
+  }
+
+  /* Framed buttons (Zone B: dialogs, popconfirms, composer send) */
+  .sf-btn-primary {
+    border: 1px solid var(--sf-accent); background: var(--sf-accent); color: #ffffff;
+    border-radius: 6px; padding: 5px 12px; font: 500 12px/1.2 inherit; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .sf-btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+  .sf-btn-sec {
+    border: 1px solid var(--sf-btn-border); background: var(--sf-btn-bg); color: var(--sf-text);
+    border-radius: 6px; padding: 5px 11px; font: 500 12px/1.2 inherit; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .sf-btn-sec:hover:not(:disabled) { background: var(--sf-surface-hover); }
+  .sf-btn-sec:disabled { opacity: 0.55; cursor: default; }
+  .sf-btn-danger {
+    border: 1px solid color-mix(in srgb, var(--sf-hl-keyword) 55%, var(--sf-border));
+    background: color-mix(in srgb, var(--sf-hl-keyword) 14%, transparent);
+    color: var(--sf-hl-keyword); border-radius: 6px; padding: 5px 11px;
+    font: 500 12px/1.2 inherit; cursor: pointer;
+  }
+  .sf-btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--sf-hl-keyword) 22%, transparent); }
+
+  /* Workspace body */
+  .sf-work {
+    flex: 1 1 auto; min-height: 0; display: flex; position: relative; overflow: hidden;
+  }
+
+  /* Left Chats Sidebar */
+  .sf-sidebar {
+    width: 248px; flex: none; background: var(--sf-surface); border-right: 1px solid var(--sf-border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-sidebar { display: none; }
+  @media (max-width: 780px) { .sf-sidebar { display: none; } }
+  .sf-side-head {
+    padding: 8px 10px; border-bottom: 1px solid var(--sf-border);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .sf-side-filter {
+    flex: 1; min-width: 0; height: 26px; padding: 0 8px; border-radius: 6px;
+    border: 1px solid var(--sf-border); background: var(--sf-bg); color: var(--sf-text);
+    font: 12px inherit;
+  }
+  .sf-side-list { flex: 1 1 auto; overflow: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 10px; }
+  .sf-proj-head {
+    display: flex; align-items: center; justify-content: space-between; padding: 2px 4px;
+    font-size: 11.5px; font-weight: 600; color: var(--sf-text-muted); gap: 4px;
+  }
+  .sf-proj-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+  .sf-proj-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-proj-actions { display: inline-flex; align-items: center; gap: 1px; flex: none; }
+  .sf-proj-badge {
+    font-size: 10px; font-weight: 500; padding: 0 5px; border-radius: 4px; flex: none;
+    background: var(--sf-surface-hover); color: var(--sf-text-muted); border: 1px solid var(--sf-border);
+  }
+  .sf-card {
+    padding: 7px 8px; border-radius: 7px; cursor: pointer; display: flex; flex-direction: column; gap: 3px;
+    border: 1px solid transparent; transition: background 0.1s;
+  }
+  .sf-card:hover { background: var(--sf-surface-hover); }
+  .sf-card.is-selected { background: var(--sf-surface-active); border-color: color-mix(in srgb, var(--sf-accent) 30%, var(--sf-border)); }
+  .sf-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sf-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--sf-text); }
+  .sf-card-time {
+    padding-left: 21px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: var(--sf-text-muted); font-variant-numeric: tabular-nums;
+  }
+  .sf-stage-dot { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--sf-cat-active); }
+  .sf-side-foot {
+    padding: 7px 10px; border-top: 1px solid var(--sf-border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; color: var(--sf-text-muted);
+  }
+
+  /* Main Pane */
+  .sf-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; position: relative; background: var(--sf-bg); }
+  .sf-view-header {
+    flex: none; min-height: 44px; padding: 6px 14px; background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border); display: flex; align-items: center; gap: 8px;
+  }
+  .sf-view-title-block { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .sf-view-title-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .sf-view-title { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sf-view-meta {
+    display: flex; align-items: center; gap: 6px; min-width: 0;
+    font-size: 11.5px; color: var(--sf-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sf-view-meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-view-tools { display: flex; align-items: center; gap: 4px; flex: none; }
+  .sf-parent-chip {
+    display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 5px;
+    border: 1px solid color-mix(in srgb, var(--sf-link) 32%, var(--sf-border));
+    background: color-mix(in srgb, var(--sf-link) 10%, transparent);
+    color: var(--sf-link); font: 500 11px/1.2 inherit; cursor: pointer; flex: none;
+  }
+  .sf-parent-chip:hover { text-decoration: underline; }
+
+  .sf-archived-strip {
+    flex: none; padding: 6px 14px; background: var(--sf-surface-hover);
+    border-bottom: 1px solid var(--sf-border); font-size: 12px; color: var(--sf-text-muted);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+
+  /* Transcript stream */
+  .sf-stream-wrap { flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-direction: column; }
+  .sf-stream {
+    flex: 1 1 auto; overflow: auto; padding: 16px 22px 28px 18px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .sf-stream.has-findbar { padding-top: 56px; }
+  .sf-stream.has-top-nav:not(.has-findbar) { padding-top: 52px; }
+  .sf-history-rail {
+    position: absolute; top: 8px; right: 5px; bottom: 8px; width: 6px;
+    border-radius: 999px; background: color-mix(in srgb, var(--sf-text-muted) 14%, transparent);
+    pointer-events: none;
+  }
+  .sf-history-thumb {
+    position: absolute; left: 0; right: 0; height: 30%; border-radius: 999px;
+    background: color-mix(in srgb, var(--sf-text-muted) 42%, transparent);
+    transition: top 180ms ease;
+  }
+
+  /* Symmetrical floating stream navigation buttons (ui-controls-and-navigation.md §4) */
+  .sf-float-nav {
+    position: absolute; left: 50%; transform: translateX(-50%); z-index: 10;
+    width: 32px; height: 32px; border-radius: 50%;
+    border: 1px solid var(--sf-border); background: var(--sf-float-bg); color: var(--sf-text);
+    box-shadow: var(--sf-shadow); display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: background 0.12s, border-color 0.12s;
+  }
+  .sf-float-nav:hover { background: var(--sf-surface-hover); border-color: var(--sf-btn-border); }
+  .sf-float-nav.is-top { top: 10px; }
+  .sf-float-nav.is-bottom { bottom: 12px; }
+  @media (max-width: 720px) {
+    .sf-float-nav.is-top.below-find { top: 52px; }
+    .sf-stream.has-findbar.has-top-nav { padding-top: 94px; }
+  }
+  .rv-frame[data-viewport="narrow"] .sf-float-nav.is-top.below-find { top: 52px; }
+  .rv-frame[data-viewport="narrow"] .sf-stream.has-findbar.has-top-nav { padding-top: 94px; }
+
+  .sf-entry {
+    border-radius: 8px; transition: background 240ms ease, box-shadow 240ms ease;
+    position: relative;
+  }
+  .sf-entry.is-highlighted {
+    background: var(--sf-hit-bg);
+    box-shadow: inset 0 0 0 1px var(--sf-hit-ring);
+    padding: 8px 10px; margin: -8px -10px;
+  }
+  .sf-prompt {
+    background: var(--sf-prompt-bg); border-radius: 10px; padding: 9px 12px;
+    display: flex; align-items: flex-start; gap: 10px;
+  }
+  .sf-prompt-body { flex: 1; min-width: 0; }
+  .sf-answer {
+    padding-left: 12px; border-left: 2px solid var(--sf-answer-accent);
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .sf-answer-top { display: flex; align-items: flex-start; gap: 10px; }
+  .sf-answer-body { flex: 1; min-width: 0; }
+  .sf-step-row {
+    display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--sf-text-muted);
+    padding: 2px 0; min-width: 0;
+  }
+  .sf-step-link {
+    border: 0; background: transparent; padding: 0; font: inherit; color: var(--sf-text-secondary);
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer; min-width: 0; flex: 0 1 auto;
+    overflow: hidden;
+  }
+  .sf-step-link:hover .sf-step-target { color: var(--sf-link); text-decoration: underline; }
+  .sf-step-target { color: var(--sf-link); font-weight: 500; flex: none; }
+  .sf-step-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sf-text-muted); }
+  .sf-step-chevron { color: var(--sf-text-muted); flex: none; font-size: 11px; }
+  .sf-step-spacer { flex: 1 1 auto; }
+  .sf-tool-block {
+    border: 1px solid var(--sf-border); border-radius: 7px; background: var(--sf-surface);
+    padding: 8px 10px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .sf-tool-head { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--sf-text-secondary); }
+  .sf-tool-out {
+    margin: 0; padding: 7px 9px; border-radius: 5px; background: var(--sf-code-bg);
+    font: 11.5px/1.45 var(--sf-mono); color: var(--sf-text-secondary); white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .sf-time {
+    flex: none; width: 5ch; text-align: right; font-size: 11px; color: var(--sf-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .sf-dur { font-size: 11px; color: var(--sf-text-muted); font-variant-numeric: tabular-nums; flex: none; }
+  .sf-page-banner {
+    align-self: center; font-size: 11px; color: var(--sf-text-muted);
+    padding: 2px 10px; border-radius: 999px;
+    background: var(--sf-surface); border: 1px solid var(--sf-border);
+  }
+  mark.sf-mark {
+    background: var(--sf-mark-bg); color: var(--sf-mark-text);
+    border-radius: 3px; padding: 0 2px;
+  }
+
+  /* Composer */
+  .sf-composer {
+    flex: none; padding: 8px 14px 10px; border-top: 1px solid var(--sf-border);
+    background: var(--sf-surface); display: flex; align-items: center; gap: 8px;
+  }
+  .sf-composer-input {
+    flex: 1; min-width: 0; height: 34px; padding: 0 11px; border-radius: 7px;
+    border: 1px solid var(--sf-border); background: var(--sf-bg); color: var(--sf-text-muted);
+    display: flex; align-items: center; font-size: 12.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
+
+  /* ===== RM49: Floating In-Conversation Find Bar (non-modal, zero header shift) ===== */
+  .sf-findbar {
+    position: absolute; top: 10px; right: 20px; z-index: 12;
+    display: flex; align-items: center; gap: 4px; padding: 5px 7px;
+    background: var(--sf-float-bg); border: 1px solid var(--sf-border); border-radius: 8px;
+    box-shadow: var(--sf-shadow); max-width: calc(100% - 32px);
+  }
+  .sf-find-input {
+    width: 196px; min-width: 100px; flex: 1 1 auto; height: 26px; padding: 0 8px; border-radius: 5px;
+    border: 1px solid var(--sf-border); background: var(--sf-bg); color: var(--sf-text);
+    font: 12px inherit;
+  }
+  .sf-find-input:focus { outline: none; border-color: var(--sf-accent); }
+  .sf-find-count {
+    font-size: 11.5px; color: var(--sf-text-muted); font-variant-numeric: tabular-nums;
+    padding: 0 6px; white-space: nowrap; flex: none;
+  }
+  .sf-find-count.is-zero { color: var(--sf-hl-keyword); }
+
+  /* ===== RM49: Global Search Overlay (Ctrl+K) ===== */
+  .sf-scrim {
+    position: absolute; inset: 0; z-index: 30; background: var(--sf-scrim);
+    display: flex; justify-content: center; align-items: flex-start;
+    padding: 24px 14px 14px;
+  }
+  .sf-search-modal {
+    width: 100%; max-width: 740px; max-height: calc(100% - 8px);
+    background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 10px;
+    box-shadow: var(--sf-shadow); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .sf-search-top {
+    display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-search-input {
+    flex: 1; min-width: 0; border: 0; background: transparent; color: var(--sf-text);
+    font: 14px/1.3 inherit; outline: none;
+  }
+  .sf-search-input::placeholder { color: var(--sf-text-muted); }
+  .sf-search-filters {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+    padding: 8px 12px; background: var(--sf-bg); border-bottom: 1px solid var(--sf-border);
+    font-size: 11.5px;
+  }
+  .sf-seg {
+    display: inline-flex; padding: 2px; border-radius: 6px;
+    background: var(--sf-surface); border: 1px solid var(--sf-border); gap: 2px;
+  }
+  .sf-chip {
+    border: 1px solid transparent; background: transparent; color: var(--sf-text-muted);
+    padding: 3px 8px; border-radius: 5px; font: 500 11.5px/1.2 inherit; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  }
+  .sf-chip:hover { color: var(--sf-text); background: var(--sf-surface-hover); }
+  .sf-chip[aria-pressed="true"] {
+    background: var(--sf-surface-active); color: var(--sf-link);
+    border-color: color-mix(in srgb, var(--sf-accent) 36%, var(--sf-border));
+  }
+  .sf-chip.is-pill { border-color: var(--sf-border); background: var(--sf-surface); }
+  .sf-chip.is-pill[aria-pressed="true"] {
+    background: var(--sf-surface-active); color: var(--sf-link);
+    border-color: color-mix(in srgb, var(--sf-accent) 42%, var(--sf-border));
+  }
+
+  .sf-degraded-bar {
+    padding: 7px 12px; background: var(--sf-warn-bg); border-bottom: 1px solid var(--sf-warn-border);
+    color: var(--sf-text); font-size: 12px; display: flex; flex-wrap: wrap;
+    align-items: center; justify-content: space-between; gap: 6px 10px;
+  }
+  .sf-link-btn {
+    border: 0; background: transparent; color: var(--sf-link); padding: 0;
+    font: 500 12px inherit; cursor: pointer; text-decoration: underline; flex: none;
+  }
+
+  .sf-hits { flex: 1 1 auto; min-height: 160px; max-height: 360px; overflow: auto; }
+  .sf-hit {
+    padding: 10px 12px; border-bottom: 1px solid var(--sf-border); cursor: pointer;
+    display: flex; flex-direction: column; gap: 4px; position: relative;
+    transition: background 0.1s;
+  }
+  .sf-hit:last-child { border-bottom: 0; }
+  .sf-hit:hover { background: var(--sf-surface-hover); }
+  .sf-hit.is-active { background: var(--sf-surface-active); }
+  .sf-hit-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sf-hit-icon { flex: none; display: inline-flex; align-items: center; }
+  .sf-hit-title {
+    flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-weight: 600; font-size: 12.5px; color: var(--sf-text);
+  }
+  .sf-hit-meta {
+    flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 11.5px; color: var(--sf-text-muted);
+  }
+  .sf-tag {
+    flex: none; font-size: 10.5px; font-weight: 500; padding: 1px 6px; border-radius: 4px;
+    border: 1px solid var(--sf-border); color: var(--sf-text-muted); background: var(--sf-bg);
+    white-space: nowrap;
+  }
+  .sf-tag.is-role { color: var(--sf-hl-symbol); border-color: color-mix(in srgb, var(--sf-hl-symbol) 35%, var(--sf-border)); }
+  .sf-tag.is-semantic { color: var(--sf-link); border-color: color-mix(in srgb, var(--sf-link) 32%, var(--sf-border)); }
+
+  /* Preserve distinguishing date on hover; expand Copy beside it from lower-priority width */
+  .sf-hit-trail {
+    flex: none; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .sf-hit-copy {
+    width: 24px; height: 24px; flex: none;
+  }
+  @media (hover: hover) {
+    .sf-hit-copy {
+      width: 0; overflow: hidden; opacity: 0; pointer-events: none;
+      transition: opacity 0.12s, width 0.12s;
+    }
+    .sf-hit:hover .sf-hit-copy,
+    .sf-hit:focus-within .sf-hit-copy,
+    .sf-hit-copy.is-copied {
+      width: 24px; opacity: 1; pointer-events: auto;
+    }
+  }
+  .sf-hit-date {
+    flex: none; font-size: 11px; color: var(--sf-text-muted); font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .sf-hit-snippet {
+    padding-left: 22px; font-size: 12px; color: var(--sf-text-secondary);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .sf-search-foot {
+    padding: 7px 12px; border-top: 1px solid var(--sf-border); background: var(--sf-bg);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 4px 12px; font-size: 11px; color: var(--sf-text-muted);
+  }
+  .sf-empty {
+    padding: 32px 20px; text-align: center; color: var(--sf-text-muted);
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  .sf-empty-title { font-size: 13.5px; font-weight: 600; color: var(--sf-text); }
+  .sf-empty-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+  /* ===== TopBar Settings Popover (clamped to viewport & scrollable at compact heights) ===== */
+  .sf-popover {
+    position: absolute; top: 46px; right: 76px; z-index: 35;
+    width: min(344px, calc(100% - 16px));
+    max-height: calc(100% - 54px); overflow-y: auto; overscroll-behavior: contain;
+    background: var(--sf-float-bg); border: 1px solid var(--sf-border); border-radius: 10px;
+    box-shadow: var(--sf-shadow); padding: 12px 14px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-popover { right: 12px; }
+  @media (max-width: 560px) {
+    .sf-popover { right: 8px; left: auto; width: calc(100% - 16px); }
+  }
+  .sf-pop-sec { display: flex; flex-direction: column; gap: 6px; }
+  .sf-pop-legend { font-size: 12px; font-weight: 600; color: var(--sf-text); }
+  .sf-radio-row { display: flex; align-items: center; gap: 14px; font-size: 12.5px; }
+  .sf-radio-row label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  .sf-pop-hint { font-size: 11.5px; color: var(--sf-text-muted); }
+  .sf-pop-hr { height: 1px; background: var(--sf-border); margin: 0; border: 0; flex: none; }
+  .sf-stat-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; font-size: 12px; align-items: baseline; }
+  .sf-stat-k { color: var(--sf-text-muted); white-space: nowrap; }
+  .sf-stat-v { color: var(--sf-text); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-stat-v.is-err { color: var(--sf-hl-keyword); }
+  .sf-stat-v.is-muted { color: var(--sf-text-muted); }
+  .sf-err-box {
+    padding: 8px 10px; border-radius: 7px; background: var(--sf-err-bg);
+    border: 1px solid color-mix(in srgb, var(--sf-err-border) 42%, var(--sf-border));
+    font-size: 11.5px; color: var(--sf-text); display: flex; flex-direction: column; gap: 3px;
+    max-height: 92px; overflow-y: auto;
+  }
+  .sf-err-box code { font-size: 11px; color: var(--sf-hl-keyword); overflow-wrap: anywhere; word-break: normal; }
+  .sf-pop-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .sf-popconfirm {
+    margin-top: 4px; padding: 9px 10px; border-radius: 8px; background: var(--sf-surface);
+    border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow);
+    display: flex; flex-direction: column; gap: 8px; font-size: 12px;
+  }
+  .sf-popconfirm-btns { display: flex; justify-content: flex-end; gap: 6px; }
+
+  /* ===== ProjectSettingsModal (matches 800px real width) ===== */
+  .sf-modal {
+    width: 100%; max-width: 800px; max-height: calc(100% - 8px);
+    background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 10px;
+    box-shadow: var(--sf-shadow); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .sf-modal-head {
+    padding: 12px 16px; border-bottom: 1px solid var(--sf-border); flex: none;
+    display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 14px;
+  }
+  .sf-tabs {
+    display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--sf-border);
+    background: var(--sf-bg); flex: none;
+  }
+  .sf-tab {
+    border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--sf-text-muted);
+    padding: 9px 12px; font: 500 12.5px inherit; cursor: pointer;
+  }
+  .sf-tab:hover { color: var(--sf-text); }
+  .sf-tab[aria-selected="true"] { color: var(--sf-text); border-bottom-color: var(--sf-accent); }
+  .sf-modal-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+  .sf-toggle-row {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+    padding: 12px 14px; border-radius: 8px; background: var(--sf-bg); border: 1px solid var(--sf-border);
+  }
+  .sf-switch {
+    width: 38px; height: 22px; border-radius: 999px; border: 0; padding: 2px;
+    background: var(--sf-btn-border); cursor: pointer; flex: none; position: relative;
+    transition: background 0.14s;
+  }
+  .sf-switch[aria-checked="true"] { background: var(--sf-accent); }
+  .sf-switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+    border-radius: 50%; background: #fff; transition: transform 0.14s;
+  }
+  .sf-switch[aria-checked="true"]::after { transform: translateX(16px); }
+
+  /* Realistic Worktrees & Setup script baseline rows */
+  .sf-wt-list { display: flex; flex-direction: column; gap: 8px; }
+  .sf-wt-row {
+    display: grid; grid-template-columns: 16px minmax(90px, 1.1fr) minmax(80px, 1fr) minmax(90px, 1.3fr) minmax(90px, 1.1fr) auto;
+    align-items: center; gap: 8px; padding: 9px 12px; border-radius: 7px;
+    border: 1px solid var(--sf-border); background: var(--sf-bg); font-size: 12px;
+  }
+  @media (max-width: 680px) {
+    .sf-wt-row { grid-template-columns: 16px 1fr auto; }
+    .sf-wt-extra { display: none; }
+  }
+  .sf-wt-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-wt-muted { color: var(--sf-text-muted); font-size: 11.5px; }
+  .sf-wt-actions { display: inline-flex; align-items: center; gap: 2px; }
+  .sf-setup-code {
+    margin: 0; padding: 10px 12px; border-radius: 7px; border: 1px solid var(--sf-border);
+    background: var(--sf-code-bg); font: 12px/1.5 var(--sf-mono); color: var(--sf-text-secondary);
+  }
+
+  .sf-toast {
+    position: absolute; bottom: 54px; left: 50%; transform: translateX(-50%); z-index: 40;
+    padding: 6px 12px; border-radius: 7px; background: var(--sf-float-bg);
+    border: 1px solid var(--sf-border); box-shadow: var(--sf-shadow); font-size: 12px;
+    max-width: calc(100% - 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">RM49 · Session Memory &amp; Search</span>
+
+    <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">View</span>
+      <div class="rv-seg" data-rv-group="view">
+        <button class="rv-btn" type="button" data-value="search" aria-pressed="true">Global Search</button>
+        <button class="rv-btn" type="button" data-value="find" aria-pressed="false">In-Chat Find</button>
+        <button class="rv-btn" type="button" data-value="settings" aria-pressed="false">Settings</button>
+        <button class="rv-btn" type="button" data-value="project" aria-pressed="false">Project Memory</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">State</span>
+      <div class="rv-seg" data-rv-group="state">
+        <button class="rv-btn" type="button" data-value="default" aria-pressed="true">Default</button>
+        <button class="rv-btn" type="button" data-value="empty" aria-pressed="false">Empty</button>
+        <button class="rv-btn" type="button" data-value="degraded" aria-pressed="false">Degraded</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <div class="rv-group">
+        <span class="rv-label">Viewport</span>
+        <div class="rv-seg" data-rv-group="viewport">
+          <button class="rv-btn" type="button" data-value="desktop" aria-pressed="true">Desktop</button>
+          <button class="rv-btn" type="button" data-value="narrow" aria-pressed="false">Narrow</button>
+        </div>
+      </div>
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" data-version="proposed" data-view="search" data-state="default" aria-label="Simulated Web Workbench">
+      <div class="sf-root" id="sim-root"></div>
+    </section>
+  </main>
+
+  <footer class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <span class="rv-callout-scope">Conceptual mockup: fixes flows, hierarchy, control placement, and key states; concrete widgets follow idiomatic primitives of the target stack.</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const frame = document.getElementById('sim-frame');
+  const root = document.getElementById('sim-root');
+  const callout = document.getElementById('rv-callout-text');
+
+  const controls = {
+    version: 'proposed',
+    view: 'search',
+    state: 'default',
+    viewport: 'desktop',
+    theme: 'dark',
+  };
+
+  // Interactive simulated application state inside the product frame
+  const app = {
+    query: 'memory.db',
+    scope: 'project',        // current | project | all
+    archived: true,
+    subagents: true,
+    content: 'all',          // all | conversation | thinking | tool_call | tool_output
+    period: 'all',           // all | 7d | 30d
+    exact: false,
+    overlayDismissed: false,
+    activeHitIdx: 0,
+    copiedHitId: null,
+    selectedChatId: 'chat-rm49', // chat-rm49 | chat-rm42 | chat-infra | sub-investigator
+    previousChatId: 'chat-rm49',
+    highlightedEntryId: null,
+    streamPosition: 'live',  // live | interior | top
+    findQuery: 'compaction',
+    findIdx: 2,
+    sendingMode: 'queue',
+    confirmRebuild: false,
+    rebuilding: false,
+    projectTab: 'memory',    // worktrees | setup | memory
+    projectIsGit: true,
+    projectName: 'subfleet-go',
+    projectMemoryState: 'indexed', // indexed | excluded | queued
+    confirmExclude: false,
+    toast: null,
+    lastInvokerFid: null,
+  };
+
+  let pendingFocus = null; // { fid?: string, id?: string, select?: boolean, scrollPopBottom?: boolean }
+
+  // Plain-text searchable hits; highlights and matching are computed dynamically from the query.
+  const HITS = [
+    {
+      id: 'h1',
+      chatId: 'chat-rm49',
+      title: 'RM49 Session memory & history search',
+      project: 'subfleet-go',
+      role: null,
+      archived: false,
+      category: 'conversation',
+      turnLabel: 'Turn 31',
+      date: 'Dec 26, 23:40',
+      fullDate: 'Dec 26, 23:40:18',
+      snippet: 'Вынесли производный индекс в отдельный файл memory.db, чтобы фоновая запись не конкурировала за write lock с subfleet.db.',
+      semanticQueries: ['memory.db', 'sqlite', 'index', 'compaction'],
+      entryId: 'e-memory-db',
+      streamPos: 'live',
+    },
+    {
+      id: 'h2',
+      chatId: 'chat-rm42',
+      title: 'Manual context compaction (RM42)',
+      project: 'subfleet-go',
+      role: null,
+      archived: true,
+      category: 'conversation',
+      turnLabel: 'Turn 18',
+      date: 'Dec 25, 19:14',
+      fullDate: 'Dec 25, 19:14:07',
+      snippet: 'Separating State.Compaction from State.Active preserves pre-compaction turns in SQLite so post-compaction recall can inspect dropped context.',
+      semanticQueries: ['memory.db', 'compaction', 'sqlite', 'pre-compaction'],
+      entryId: 'e-rm42-state',
+      streamPos: 'live',
+    },
+    {
+      id: 'h3',
+      chatId: 'sub-investigator',
+      parentChatId: 'chat-rm49',
+      title: 'RM49 Session memory & history search',
+      project: 'subfleet-go',
+      role: 'investigator',
+      archived: false,
+      category: 'tool_output',
+      turnLabel: 'Turn 6',
+      date: 'Dec 27, 00:38',
+      fullDate: 'Dec 27, 00:38:44',
+      snippet: 'SQLite FTS5 runtime probe: modernc.org/sqlite v1.62.0 reports sqlite_version=3.54.1 ENABLE_FTS5=1; zero memory.db tables exist yet.',
+      semanticQueries: ['memory.db', 'fts5', 'sqlite'],
+      entryId: 'e-subagent-output',
+      streamPos: 'live',
+    },
+    {
+      id: 'h4',
+      chatId: 'chat-infra',
+      title: 'Local llama-server Router Mode setup',
+      project: 'nrw-infra',
+      role: null,
+      archived: false,
+      category: 'conversation',
+      turnLabel: 'Turn 9',
+      date: 'Dec 27, 00:13',
+      fullDate: 'Dec 27, 00:13:52',
+      snippet: 'Configured bge-m3 on 127.0.0.1:11435 with sleep-idle-seconds=600 for Subfleet memory.db indexing; 27 ms query embed on Core Ultra 7.',
+      semanticQueries: ['memory.db', 'bge-m3', 'llama-server', 'sleep-idle-seconds'],
+      entryId: 'e-infra-config',
+      streamPos: 'live',
+    },
+  ];
+
+  // Conversation records for truthful transcript rendering and dynamic In-Chat Find.
+  const CONVERSATIONS = {
+    'chat-rm49': {
+      kind: 'chat',
+      archived: false,
+      title: 'RM49 Session memory & history search',
+      meta: 'antigravity · gemini-neon · high · ~/dev/nrw/subfleet-go · Dec 26, 22:46',
+      totalTurns: 48,
+      entries: [
+        {
+          id: 'e-turn-1',
+          window: 'top',
+          turn: 1,
+          type: 'prompt',
+          time: '22:46',
+          fullTime: 'Dec 26, 22:46:02',
+          text: 'Посмотри на huggingface/funes: какие идеи стоит применить для памяти сессий в Subfleet?',
+        },
+        {
+          id: 'e-precompact',
+          window: 'interior',
+          turn: 4,
+          type: 'prompt',
+          time: '22:48',
+          fullTime: 'Dec 26, 22:48:19',
+          text: 'Нужно чтобы после compaction агент мог сам перечитать выпавшие ошибки из текущего чата, не зная внутреннего ID.',
+        },
+        {
+          id: 'e-precompact-reply',
+          window: 'interior',
+          turn: 5,
+          type: 'answer',
+          time: '22:49',
+          fullTime: 'Dec 26, 22:49:11',
+          text: 'Сделаем target_id опциональным в memory_get и memory_scan: при его отсутствии сервер читает текущую переписку вызывающего агента.',
+        },
+        {
+          id: 'e-rm49-delete',
+          window: 'live',
+          turn: 29,
+          type: 'prompt',
+          time: '23:39',
+          fullTime: 'Dec 26, 23:39:04',
+          text: 'Я бы не спешил с мягким удалением: Archive уже сохраняет историю, а Delete должен честно очищать мусор. Насколько SQLite устойчив к росту?',
+        },
+        {
+          id: 'e-memory-db',
+          window: 'live',
+          turn: 31,
+          type: 'answer',
+          time: '23:40',
+          fullTime: 'Dec 26, 23:40:18',
+          text: 'Вынесли производный индекс в отдельный файл memory.db рядом с subfleet.db, чтобы фоновая запись не конкурировала за write lock с живыми чатами, а после compaction полный транскрипт оставался доступным для поиска.',
+        },
+        {
+          id: 'e-subagent-settlement',
+          window: 'live',
+          turn: 45,
+          type: 'settlement',
+          role: 'investigator',
+          targetChatId: 'sub-investigator',
+          dur: '31s',
+          time: '00:38',
+          fullTime: 'Dec 27, 00:38:44',
+          text: 'SQLite FTS5 runtime probe and storage inspection (sqlite 3.54.1 ENABLE_FTS5=1)',
+        },
+        {
+          id: 'e-rm49-latest',
+          window: 'live',
+          turn: 47,
+          type: 'answer',
+          time: '00:42',
+          fullTime: 'Dec 27, 00:42:09',
+          text: 'Бенчмарк на 214 чанках подтвердил: bge-m3 (27 мс/запрос) дает 13/14 в топ-5 для UI-поиска без задержки, а кросс-энкодер при compaction и делегировании нужен только агентскому memory_recall.',
+        },
+      ],
+    },
+    'chat-rm42': {
+      kind: 'chat',
+      archived: true,
+      title: 'Manual context compaction (RM42)',
+      meta: 'antigravity · gemini-neon · high · ~/dev/nrw/subfleet-go · Dec 25, 18:50',
+      totalTurns: 24,
+      entries: [
+        {
+          id: 'e-rm42-prompt',
+          window: 'live',
+          turn: 17,
+          type: 'prompt',
+          time: '19:12',
+          fullTime: 'Dec 25, 19:12:30',
+          text: 'Check how manual context compaction schedules ahead of queued messages without dropping prior history.',
+        },
+        {
+          id: 'e-rm42-state',
+          window: 'live',
+          turn: 18,
+          type: 'answer',
+          time: '19:14',
+          fullTime: 'Dec 25, 19:14:07',
+          text: 'Separating State.Compaction from State.Active preserves pre-compaction turns in SQLite so post-compaction recall can inspect dropped context while compaction runs ahead of queued follow-ups.',
+        },
+      ],
+    },
+    'sub-investigator': {
+      kind: 'subagent',
+      archived: false,
+      role: 'investigator',
+      parentRole: 'orchestrator',
+      parentChatId: 'chat-rm49',
+      title: 'RM49 backend facts & SQLite FTS5 probe',
+      meta: 'antigravity · gemini-neon · high · ~/dev/nrw/subfleet-go · Dec 27, 00:38, 31s',
+      totalTurns: 8,
+      entries: [
+        {
+          id: 'e-sub-prompt',
+          window: 'live',
+          turn: 1,
+          type: 'prompt',
+          time: '00:38',
+          fullTime: 'Dec 27, 00:38:13',
+          text: 'Inspect modernc.org/sqlite FTS5 availability, managed event persistence, and permanent delete closure.',
+        },
+        {
+          id: 'e-subagent-output',
+          window: 'live',
+          turn: 6,
+          type: 'tool_output',
+          toolName: 'bash · go test ./internal/repository/sqlite -run TestFTS5Probe',
+          dur: '4s',
+          time: '00:38',
+          fullTime: 'Dec 27, 00:38:44',
+          text: 'SQLite FTS5 runtime probe: modernc.org/sqlite v1.62.0 reports sqlite_version=3.54.1 ENABLE_FTS5=1; zero memory.db tables exist yet.',
+        },
+        {
+          id: 'e-sub-answer',
+          window: 'live',
+          turn: 8,
+          type: 'answer',
+          time: '00:38',
+          fullTime: 'Dec 27, 00:38:44',
+          text: 'Verified ENABLE_FTS5=1 in modernc.org/sqlite v1.62.0 and mapped transactional deleteClosure in internal/repository/lifecycle/delete.go.',
+        },
+      ],
+    },
+    'chat-infra': {
+      kind: 'chat',
+      archived: false,
+      title: 'Local llama-server Router Mode setup',
+      meta: 'antigravity · gemini-neon · high · ~/dev/nrw/nrw-infra · Dec 27, 00:05',
+      totalTurns: 12,
+      entries: [
+        {
+          id: 'e-infra-prompt',
+          window: 'live',
+          turn: 8,
+          type: 'prompt',
+          time: '00:11',
+          fullTime: 'Dec 27, 00:11:20',
+          text: 'Настрой постоянный systemd user service для llama-server в Router Mode с автовыгрузкой моделей.',
+        },
+        {
+          id: 'e-infra-config',
+          window: 'live',
+          turn: 9,
+          type: 'answer',
+          time: '00:13',
+          fullTime: 'Dec 27, 00:13:52',
+          text: 'Configured bge-m3 on 127.0.0.1:11435 with sleep-idle-seconds=600 for Subfleet memory.db indexing; 27 ms query embed on Core Ultra 7.',
+        },
+      ],
+    },
+  };
+
+  const ICONS = {
+    search: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>`,
+    board: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="3.5" height="11" rx="0.8"/><rect x="6.5" y="2.5" width="3.5" height="7.5" rx="0.8"/><rect x="11" y="2.5" width="3" height="9.5" rx="0.8"/></svg>`,
+    reload: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    // Distinct toothed cog silhouette (Ant Design SettingOutlined style), unmistakably separate from sun icon
+    gear: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M6.7 1.9h2.6l.4 1.6c.4.14.8.32 1.15.55l1.45-.85 1.85 1.85-.85 1.45c.23.35.41.75.55 1.15l1.6.4v2.6l-1.6.4c-.14.4-.32.8-.55 1.15l.85 1.45-1.85 1.85-1.45-.85c-.35.23-.75.41-1.15.55l-.4 1.6H6.7l-.4-1.6a4.8 4.8 0 0 1-1.15-.55l-1.45.85-1.85-1.85.85-1.45a4.8 4.8 0 0 1-.55-1.15l-1.6-.4V6.7l1.6-.4c.14-.4.32-.8.55-1.15l-.85-1.45 1.85-1.85 1.45.85c.35-.23.75-.41 1.15-.55l.4-1.6z"/><circle cx="8" cy="8" r="2.2"/></svg>`,
+    sun: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="3"/><path d="M8 1.6v1.4M8 13v1.4M1.6 8H3M13 8h1.4M3.5 3.5l1 1M11.5 11.5l1 1M12.5 3.5l-1 1M4.5 11.5l-1 1" stroke-linecap="round"/></svg>`,
+    moon: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.2 9.8A5.6 5.6 0 1 1 6.2 2.8a4.4 4.4 0 0 0 7 7z"/></svg>`,
+    paneLeftOpen: `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.4" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/><rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M7.4 3v14"/></svg>`,
+    paneLeftClosed: `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M7.4 3v14"/></svg>`,
+    paneRightClosed: `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M12.6 3v14"/></svg>`,
+    chat: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 4a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 13.5 4v6A1.5 1.5 0 0 1 12 11.5H6.2L3 14v-2.5H4A1.5 1.5 0 0 1 2.5 10V4z"/></svg>`,
+    subagent: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="var(--sf-hl-symbol)" stroke-width="1.4"><circle cx="8" cy="4.2" r="2"/><circle cx="4" cy="11.8" r="1.8"/><circle cx="12" cy="11.8" r="1.8"/><path d="M7 6L4.8 10.2M9 6l2.2 4.2"/></svg>`,
+    tool: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M10.4 3.2a2.8 2.8 0 0 0-3.5 3.6L3.2 10.5a1.2 1.2 0 1 0 1.7 1.7l3.7-3.7a2.8 2.8 0 0 0 3.6-3.5l-1.5 1.5-1.8-1.8 1.5-1.5z" stroke-linejoin="round"/></svg>`,
+    folder: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 4.2A1.2 1.2 0 0 1 3.2 3h3l1.3 1.5h5.3A1.2 1.2 0 0 1 14 5.7v6.1a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.8V4.2z"/></svg>`,
+    worktree: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--sf-entity-worktree)" stroke-width="1.4"><circle cx="4.5" cy="3.5" r="1.6"/><circle cx="11.5" cy="3.5" r="1.6"/><circle cx="4.5" cy="12.5" r="1.6"/><path d="M4.5 5.1v5.8M11.5 5.1c0 2.8-7 1.8-7 4.4"/></svg>`,
+    workflow: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--sf-entity-workflow)" stroke-width="1.4"><circle cx="3.5" cy="4" r="1.6"/><circle cx="12.5" cy="4" r="1.6"/><circle cx="8" cy="12" r="1.6"/><path d="M5.1 4h5.8M4.5 5.4L7 10.5M11.5 5.4L9 10.5"/></svg>`,
+    archive: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="3" rx="0.8"/><path d="M3.2 5.5v7.2a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V5.5M6.5 8.5h3"/></svg>`,
+    trash: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    copy: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/><path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7"/></svg>`,
+    check: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--sf-hl-addition)" stroke-width="1.8"><path d="M3.2 8.4l3 3 6.6-6.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    close: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>`,
+    prev: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 3.5L5.5 8 10 12.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    next: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3.5L10.5 8 6 12.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    back: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12.5 8H3.8M7.5 4L3.5 8l4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    plus: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3.2v9.6M3.2 8h9.6" stroke-linecap="round"/></svg>`,
+    moreVert: `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3.5" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="8" cy="12.5" r="1.2"/></svg>`,
+    arrowUp: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 12.5V3.5M4.2 7.2L8 3.4l3.8 3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    arrowDown: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3.5v9M4.2 8.8L8 12.6l3.8-3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    parentUp: `<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12.5 12V7.5a2 2 0 0 0-2-2H4.2M7 2.8L4.2 5.5 7 8.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  };
+
+  const CALLOUTS = {
+    'current:search': '<strong>Current:</strong> TopBar has no global transcript search; left sidebar filters only chat/project/workflow metadata.',
+    'current:find': '<strong>Current:</strong> TaskHeader and SessionHeader have no in-conversation search; native browser Ctrl+F misses unloaded paginated windows.',
+    'current:settings': '<strong>Current:</strong> TopBar Settings popover exposes only browser-local Sending while working (Queue / Steer).',
+    'current:project': '<strong>Current:</strong> ProjectSettingsModal (800px) exposes only Worktrees and Setup script tabs; no project-level memory exclusion exists.',
+    'proposed:search:default': '<strong>Proposed · Global Search (Ctrl+K):</strong> New 26×26 ghost Search button beside Board opens modal overlay with fast Hybrid default and single Exact literal toggle (reranking stays agent-only). Hover/focus Copy preserves the hit date; selecting a hit jumps to its exact active, archived, or Subagent Detail entry.',
+    'proposed:search:empty': '<strong>Proposed · Global Search (Empty):</strong> No matches in the active scope; widening scope preserves the user query without rewriting it and hides the widen button once at All projects.',
+    'proposed:search:degraded': '<strong>Proposed · Global Search (Degraded):</strong> When the embeddings provider is unreachable, search continues cleanly in Full-text fallback with one inline notice linking to Settings diagnostics.',
+    'proposed:find:default': '<strong>Proposed · In-Chat Find (Ctrl+F):</strong> Header ghost Search icon opens a non-modal floating find bar inside the stream viewport (zero header shift), stepping across full history (including pre-compaction turns) while keeping floating ↑ / ↓ stream controls accessible.',
+    'proposed:find:empty': '<strong>Proposed · In-Chat Find (No matches):</strong> Zero-match state reports 0 / 0 across complete history and clears all stale highlights.',
+    'proposed:find:degraded': '<strong>Proposed · In-Chat Find:</strong> Local full-history literal find operates identically while external semantic providers are unavailable.',
+    'proposed:settings:default': '<strong>Proposed · Settings Popover:</strong> Preserves Sending while working and adds Memory &amp; Search separating interactive search mode (Hybrid) from agent-recall reranker status, explicit pending embeddings count, and confirmed Rebuild index.',
+    'proposed:settings:empty': '<strong>Proposed · Settings Popover (Cold start):</strong> Zero external providers configured; shows Full-text mode and 0 chunks indexed before the first settled turn.',
+    'proposed:settings:degraded': '<strong>Proposed · Settings Popover (Provider error):</strong> Surfaces original embeddings error inline while keeping independent reranker status visible and bounding popover height/width on compact viewports.',
+    'proposed:project:default': '<strong>Proposed · Project Settings (Memory tab):</strong> Adds a Memory tab alongside Worktrees and Setup script (800px modal). Exclusion confirms purging indexed entries and stopping external provider transmission; re-inclusion discloses provider transmission and shows queued indexing.',
+    'proposed:project:empty': '<strong>Proposed · Project Settings (Excluded):</strong> Project is opted out of session memory; 0 indexed chunks remain and saved chats stay intact.',
+    'proposed:project:degraded': '<strong>Proposed · Project Settings (Memory tab):</strong> Project exclusion operates independently of provider availability and blocks future transmission immediately.',
+  };
+
+  function escHtml(str) {
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function escapeRegExp(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  // Truthfully highlight literal substring (exact) or matched tokens (lexical/hybrid); never fabricate marks.
+  function highlightText(text, query, exactOnly) {
+    const safe = escHtml(text);
+    const trimmed = query.trim();
+    if (!trimmed) return { html: safe, literalMatched: false };
+
+    if (exactOnly) {
+      const re = new RegExp(escapeRegExp(escHtml(trimmed)), 'gi');
+      let matched = false;
+      const html = safe.replace(re, (m) => { matched = true; return `<mark class="sf-mark">${m}</mark>`; });
+      return { html, literalMatched: matched };
+    }
+
+    const tokens = trimmed.split(/\s+/).filter((t) => t.length >= 2);
+    if (tokens.length === 0) return { html: safe, literalMatched: false };
+    const re = new RegExp(tokens.map((t) => escapeRegExp(escHtml(t))).join('|'), 'gi');
+    let matched = false;
+    const html = safe.replace(re, (m) => { matched = true; return `<mark class="sf-mark">${m}</mark>`; });
+    return { html, literalMatched: matched };
+  }
+
+  function scopeDisplayName(scope) {
+    if (scope === 'current') return 'Current chat';
+    if (scope === 'project') return 'Current project';
+    return 'All projects';
+  }
+
+  function filteredHits() {
+    const q = app.query.trim().toLowerCase();
+    const isDegraded = controls.state === 'degraded';
+    const isHybrid = !app.exact && !isDegraded;
+    const out = [];
+
+    for (const h of HITS) {
+      if (app.projectMemoryState === 'excluded' && h.project === 'subfleet-go') continue;
+      if (app.scope === 'current') {
+        const cur = app.selectedChatId;
+        const inCurrent = cur === 'chat-rm49'
+          ? (h.chatId === 'chat-rm49' || h.parentChatId === 'chat-rm49')
+          : h.chatId === cur;
+        if (!inCurrent) continue;
+      }
+      if (app.scope === 'project' && h.project !== 'subfleet-go') continue;
+      if (!app.archived && h.archived) continue;
+      if (!app.subagents && h.role) continue;
+      if (app.content !== 'all' && h.category !== app.content) continue;
+
+      if (!q) {
+        out.push({ hit: h, snippetHtml: escHtml(h.snippet), semanticOnly: false });
+        continue;
+      }
+
+      const hay = (h.snippet + ' ' + h.title).toLowerCase();
+      if (app.exact) {
+        if (!hay.includes(q)) continue;
+        const hl = highlightText(h.snippet, app.query, true);
+        out.push({ hit: h, snippetHtml: hl.html, semanticOnly: false });
+      } else {
+        const tokens = q.split(/\s+/).filter((t) => t.length >= 2);
+        const tokenHit = tokens.length > 0 && tokens.some((t) => hay.includes(t));
+        const semanticHit = isHybrid && h.semanticQueries.some((sq) => q.includes(sq) || sq.includes(q));
+        if (!tokenHit && !semanticHit) continue;
+        const hl = highlightText(h.snippet, app.query, false);
+        out.push({ hit: h, snippetHtml: hl.html, semanticOnly: !hl.literalMatched && semanticHit });
+      }
+    }
+    return out;
+  }
+
+  function computeFindMatches(conv, query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const matches = [];
+    for (const entry of conv.entries) {
+      const searchable = entry.text.toLowerCase();
+      if (searchable.includes(q)) {
+        matches.push(entry);
+      }
+    }
+    return matches;
+  }
+
+  function showToast(msg) {
+    app.toast = msg;
+    render();
+    setTimeout(() => {
+      if (app.toast === msg) {
+        app.toast = null;
+        render();
+      }
+    }, 2200);
+  }
+
+  function renderTopBar() {
+    const proposed = controls.version === 'proposed';
+    const isLight = controls.theme === 'light';
+    const isNarrow = controls.viewport === 'narrow';
+    const searchActive = proposed && controls.view === 'search' && !app.overlayDismissed;
+    const settingsActive = controls.view === 'settings' && !app.overlayDismissed;
+    return `
+      <header class="sf-topbar">
+        <div class="sf-topbar-left">
+          <span class="sf-brand">
+            <svg width="19" height="19" viewBox="0 0 20 20" fill="none"><rect width="20" height="20" rx="5" fill="var(--sf-accent)"/><path d="M5 7h10M5 10.5h7M5 14h9" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <span class="sf-brand-name">Subfleet</span>
+          </span>
+          <span class="sf-live-pill">Live</span>
+        </div>
+        <div class="sf-topbar-right">
+          ${proposed ? `<button class="sf-ghost ${searchActive ? 'is-active' : ''}" type="button" data-fid="top-search" data-act="open-search" aria-label="Search history" title="Search history (Ctrl+K)" aria-pressed="${searchActive}">${ICONS.search}</button>` : ''}
+          <button class="sf-ghost" type="button" aria-label="Workspace board" title="Workspace board">${ICONS.board}</button>
+          <span class="sf-divider" aria-hidden="true"></span>
+          <button class="sf-ghost" type="button" aria-label="Reload config" title="Reload config">${ICONS.reload}</button>
+          <button class="sf-ghost ${settingsActive ? 'is-active' : ''}" type="button" data-fid="top-settings" data-act="open-settings" aria-label="Settings" title="Settings" aria-expanded="${settingsActive}">${ICONS.gear}</button>
+          <button class="sf-ghost" type="button" data-fid="top-theme" data-act="toggle-theme" aria-label="Toggle theme" title="${isLight ? 'Switch to dark theme' : 'Switch to light theme'}">${isLight ? ICONS.moon : ICONS.sun}</button>
+          <span class="sf-divider" aria-hidden="true"></span>
+          <button class="sf-ghost" type="button" aria-label="Chats" title="${isNarrow ? 'Show chats · 2 new' : 'Hide chats'}" aria-expanded="${!isNarrow}">${isNarrow ? ICONS.paneLeftClosed : ICONS.paneLeftOpen}${isNarrow ? '<span class="sf-pane-badge">2</span>' : ''}</button>
+          <button class="sf-ghost" type="button" aria-label="Activity, Changes, and Files" title="Show Activity, Changes, and Files" aria-expanded="false">${ICONS.paneRightClosed}</button>
+        </div>
+      </header>
+    `;
+  }
+
+  function renderSidebar() {
+    const isExcluded = controls.version === 'proposed' && app.projectMemoryState === 'excluded';
+    const selectedSidebarChat = app.selectedChatId === 'sub-investigator' ? 'chat-rm49' : app.selectedChatId;
+    return `
+      <aside class="sf-sidebar" aria-label="Chats">
+        <div class="sf-side-head">
+          <input class="sf-side-filter" type="text" placeholder="Filter chats…" aria-label="Filter chats" readonly />
+        </div>
+        <div class="sf-side-list">
+          <div>
+            <div class="sf-proj-head">
+              <span class="sf-proj-title">${ICONS.folder} <span class="sf-proj-name" title="subfleet-go">subfleet-go</span>${isExcluded ? '<span class="sf-proj-badge" title="Excluded from session memory">No memory</span>' : ''}</span>
+              <span class="sf-proj-actions">
+                <button class="sf-ghost" type="button" aria-label="New chat in subfleet-go" title="New chat">${ICONS.plus}</button>
+                <button class="sf-ghost" type="button" data-fid="proj-subfleet" data-act="open-project" aria-label="Project actions for subfleet-go" title="Project settings">${ICONS.moreVert}</button>
+              </span>
+            </div>
+            <div class="sf-card ${selectedSidebarChat === 'chat-rm49' ? 'is-selected' : ''}" data-act="select-chat" data-chat="chat-rm49">
+              <div class="sf-card-top">${ICONS.chat}<span class="sf-card-title" title="RM49 Session memory & history search">RM49 Session memory &amp; history search</span></div>
+              <div class="sf-card-time"><span title="Dec 26, 22:46:02">Dec 26, 22:46</span><span class="sf-stage-dot">● Spec</span></div>
+            </div>
+            <div class="sf-card ${selectedSidebarChat === 'chat-rm46' ? 'is-selected' : ''}" data-act="select-chat" data-chat="chat-rm46">
+              <div class="sf-card-top">${ICONS.chat}<span class="sf-card-title" title="Git operations in Web Workbench">Git operations in Web Workbench</span></div>
+              <div class="sf-card-time"><span title="Dec 26, 17:10:15">Dec 26, 17:10</span></div>
+            </div>
+          </div>
+          <div>
+            <div class="sf-proj-head">
+              <span class="sf-proj-title">${ICONS.folder} <span class="sf-proj-name" title="nrw-infra">nrw-infra</span></span>
+              <span class="sf-proj-actions">
+                <button class="sf-ghost" type="button" aria-label="New chat in nrw-infra" title="New chat">${ICONS.plus}</button>
+                <button class="sf-ghost" type="button" aria-label="Project actions for nrw-infra" title="Project settings">${ICONS.moreVert}</button>
+              </span>
+            </div>
+            <div class="sf-card ${selectedSidebarChat === 'chat-infra' ? 'is-selected' : ''}" data-act="select-chat" data-chat="chat-infra">
+              <div class="sf-card-top">${ICONS.chat}<span class="sf-card-title" title="Local llama-server Router Mode setup">Local llama-server Router Mode setup</span></div>
+              <div class="sf-card-time"><span title="Dec 27, 00:05:11">Dec 27, 00:05</span></div>
+            </div>
+          </div>
+          <div>
+            <div class="sf-proj-head">
+              <span class="sf-proj-title">${ICONS.folder} <span class="sf-proj-name" title="notes (non-Git directory)">notes</span></span>
+              <span class="sf-proj-actions">
+                <button class="sf-ghost" type="button" aria-label="New chat in notes" title="New chat">${ICONS.plus}</button>
+                <button class="sf-ghost" type="button" data-fid="proj-notes" data-act="open-project-nongit" aria-label="Project actions for notes" title="Project settings (non-Git directory)">${ICONS.moreVert}</button>
+              </span>
+            </div>
+            <div class="sf-card" data-act="open-project-nongit">
+              <div class="sf-card-top">${ICONS.chat}<span class="sf-card-title" title="Scratch architecture notes">Scratch architecture notes</span></div>
+              <div class="sf-card-time"><span title="Dec 26, 15:20:00">Dec 26, 15:20</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="sf-side-foot">
+          <span style="display:inline-flex;align-items:center;gap:6px;">${ICONS.archive} Archive</span>
+          <span>14</span>
+        </div>
+      </aside>
+    `;
+  }
+
+  function renderEntry(entry, isHighlighted, findQueryActive) {
+    const renderedText = findQueryActive
+      ? highlightText(entry.text, findQueryActive, true).html
+      : escHtml(entry.text);
+
+    if (entry.type === 'prompt') {
+      return `
+        <div class="sf-entry ${isHighlighted ? 'is-highlighted' : ''}" data-entry="${entry.id}">
+          <div class="sf-prompt">
+            <div class="sf-prompt-body">${renderedText}</div>
+            <span class="sf-time" title="${entry.fullTime}">${entry.time}</span>
+          </div>
+        </div>
+      `;
+    }
+    if (entry.type === 'answer') {
+      return `
+        <div class="sf-entry ${isHighlighted ? 'is-highlighted' : ''}" data-entry="${entry.id}">
+          <div class="sf-answer">
+            <div class="sf-answer-top">
+              <div class="sf-answer-body">${renderedText}</div>
+              <span class="sf-time" title="${entry.fullTime}">${entry.time}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    if (entry.type === 'settlement') {
+      return `
+        <div class="sf-entry ${isHighlighted ? 'is-highlighted' : ''}" data-entry="${entry.id}">
+          <div class="sf-step-row">
+            ${ICONS.subagent}
+            <button class="sf-step-link" type="button" data-act="open-subagent" data-chat="${entry.targetChatId}" title="Open investigator subagent detail">
+              <span class="sf-step-target">Finished · ${entry.role}</span>
+              <span class="sf-step-desc">· ${renderedText}</span>
+              <span class="sf-step-chevron" aria-hidden="true">›</span>
+            </button>
+            <span class="sf-step-spacer"></span>
+            <span class="sf-dur">${entry.dur}</span>
+            <span class="sf-time" title="${entry.fullTime}">${entry.time}</span>
+          </div>
+        </div>
+      `;
+    }
+    if (entry.type === 'tool_output') {
+      return `
+        <div class="sf-entry ${isHighlighted ? 'is-highlighted' : ''}" data-entry="${entry.id}">
+          <div class="sf-tool-block">
+            <div class="sf-tool-head">
+              ${ICONS.tool}
+              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(entry.toolName)}"><strong>${escHtml(entry.toolName)}</strong></span>
+              <span class="sf-tag">Tool output</span>
+              <span class="sf-dur">${entry.dur}</span>
+              <span class="sf-time" title="${entry.fullTime}">${entry.time}</span>
+            </div>
+            <pre class="sf-tool-out">${renderedText}</pre>
+          </div>
+        </div>
+      `;
+    }
+    return '';
+  }
+
+  function renderMainPane() {
+    const proposed = controls.version === 'proposed';
+    const conv = CONVERSATIONS[app.selectedChatId] || CONVERSATIONS['chat-rm49'];
+    const isArchived = !!conv.archived;
+    const isSubagent = conv.kind === 'subagent';
+    const isFindOpen = proposed && controls.view === 'find' && !app.overlayDismissed;
+
+    const findMatches = isFindOpen ? computeFindMatches(conv, app.findQuery) : [];
+    const matchCount = findMatches.length;
+    const safeFindIdx = matchCount > 0 ? ((app.findIdx % matchCount) + matchCount) % matchCount : 0;
+    const activeMatch = matchCount > 0 ? findMatches[safeFindIdx] : null;
+    const activeEntryId = isFindOpen ? (activeMatch ? activeMatch.id : null) : app.highlightedEntryId;
+
+    // Determine which paginated window is currently displayed (Find stepping updates app.streamPosition directly)
+    let streamPos = app.streamPosition;
+    if (conv.entries.every((e) => e.window === 'live')) {
+      streamPos = 'live';
+    }
+
+    const visibleEntries = conv.entries.filter((e) => e.window === streamPos);
+    const activeHighlightQuery = isFindOpen && matchCount > 0 ? app.findQuery : '';
+    const showTopNav = streamPos === 'interior';
+    const showBottomNav = streamPos !== 'live';
+
+    const bannerText = streamPos === 'interior'
+      ? `Turn 4 of ${conv.totalTurns} · Pre-compaction history`
+      : streamPos === 'top'
+        ? `Turn 1 of ${conv.totalTurns} · Start of conversation`
+        : '';
+
+    return `
+      <section class="sf-main" aria-label="${isSubagent ? 'Subagent detail' : 'Conversation'}">
+        <div class="sf-view-header">
+          ${(isArchived || isSubagent) ? `<button class="sf-ghost" type="button" data-fid="hdr-back" data-act="go-back" aria-label="${isSubagent ? 'Back' : 'Back to chats'}" title="${isSubagent ? 'Back' : 'Back to chats'}">${ICONS.back}</button>` : ''}
+          <div class="sf-view-title-block">
+            <div class="sf-view-title-row">
+              ${isSubagent ? ICONS.subagent : ICONS.chat}
+              <span class="sf-view-title" title="${escHtml(conv.title)}">${escHtml(conv.title)}</span>
+              ${isArchived ? '<span class="sf-tag">Archived</span>' : ''}
+            </div>
+            <div class="sf-view-meta">
+              ${isSubagent ? `<span class="sf-tag is-role">${conv.role}</span>` : ''}
+              ${isSubagent ? `<button class="sf-parent-chip" type="button" data-act="go-back" title="Open parent chat: RM49 Session memory &amp; history search">${ICONS.parentUp}<span>${conv.parentRole}</span></button>` : ''}
+              <span class="sf-view-meta-text" title="${escHtml(conv.meta)}">${escHtml(conv.meta)}</span>
+            </div>
+          </div>
+          <div class="sf-view-tools">
+            ${proposed ? `<button class="sf-ghost ${isFindOpen ? 'is-active' : ''}" type="button" data-fid="hdr-find" data-act="open-find" aria-label="Find in conversation" title="Find in conversation (Ctrl+F)" aria-pressed="${isFindOpen}">${ICONS.search}</button>` : ''}
+            ${(!isArchived && !isSubagent) ? `<button class="sf-ghost" type="button" aria-label="Choose workflow" title="Choose workflow">${ICONS.workflow}</button>` : ''}
+            ${!isSubagent ? `<span class="sf-divider" aria-hidden="true"></span>` : ''}
+            ${!isSubagent ? (isArchived
+              ? `<button class="sf-btn-primary" type="button">Restore</button>`
+              : `<button class="sf-ghost" type="button" aria-label="Archive" title="Archive">${ICONS.archive}</button>`) : ''}
+            ${!isSubagent ? `<button class="sf-ghost is-danger" type="button" aria-label="Delete permanently" title="Delete permanently">${ICONS.trash}</button>` : ''}
+          </div>
+        </div>
+
+        ${isArchived ? `<div class="sf-archived-strip"><span>Archived conversation (read-only) · Searchable in session memory</span></div>` : ''}
+
+        <div class="sf-stream-wrap">
+          ${isFindOpen ? `
+            <div class="sf-findbar" role="search" aria-label="Find in conversation">
+              <input class="sf-find-input" id="find-input" data-fid="find-input" type="text" value="${escHtml(app.findQuery)}" placeholder="Find in full history…" aria-label="Find in full history" />
+              <span class="sf-find-count ${matchCount === 0 ? 'is-zero' : ''}">${matchCount === 0 ? '0 / 0' : `${safeFindIdx + 1} / ${matchCount}`}</span>
+              <button class="sf-ghost" type="button" data-fid="find-prev" data-act="find-prev" ${matchCount === 0 ? 'disabled' : ''} aria-label="Previous match" title="Previous match (Shift+Enter)">${ICONS.prev}</button>
+              <button class="sf-ghost" type="button" data-fid="find-next" data-act="find-next" ${matchCount === 0 ? 'disabled' : ''} aria-label="Next match" title="Next match (Enter)">${ICONS.next}</button>
+              <button class="sf-ghost" type="button" data-fid="find-close" data-act="close-find" aria-label="Close find bar" title="Close">${ICONS.close}</button>
+            </div>
+          ` : ''}
+
+          ${showTopNav ? `<button class="sf-float-nav is-top ${isFindOpen ? 'below-find' : ''}" type="button" data-act="jump-top" aria-label="Jump to top" title="Jump to top">${ICONS.arrowUp}</button>` : ''}
+
+          <div class="sf-stream ${isFindOpen ? 'has-findbar' : ''} ${showTopNav ? 'has-top-nav' : ''}">
+            ${bannerText ? `<div class="sf-page-banner">${bannerText}</div>` : ''}
+            ${visibleEntries.map((entry) => renderEntry(entry, entry.id === activeEntryId, activeHighlightQuery)).join('')}
+          </div>
+
+          ${showBottomNav ? `<button class="sf-float-nav is-bottom" type="button" data-act="jump-latest" aria-label="Jump to latest" title="Jump to latest">${ICONS.arrowDown}</button>` : ''}
+
+          <div class="sf-history-rail" aria-hidden="true">
+            <div class="sf-history-thumb" style="top:${streamPos === 'top' ? '2%' : streamPos === 'interior' ? '14%' : '68%'}"></div>
+          </div>
+        </div>
+
+        ${(!isArchived && !isSubagent) ? `
+          <div class="sf-composer">
+            <div class="sf-composer-input">Message assistant… (/ for commands, @ for files)</div>
+            <button class="sf-btn-primary" type="button">Send ↵</button>
+          </div>
+        ` : ''}
+      </section>
+    `;
+  }
+
+  function renderGlobalSearchOverlay() {
+    if (controls.version !== 'proposed' || controls.view !== 'search' || app.overlayDismissed) return '';
+    const hits = filteredHits();
+    const isDegraded = controls.state === 'degraded';
+    const modeLabel = app.exact ? 'Exact' : isDegraded ? 'Full-text' : 'Hybrid';
+    const showExcludedNote = app.projectMemoryState === 'excluded' && (app.scope === 'all' || app.scope === 'project');
+    const safeActiveIdx = hits.length > 0 ? Math.min(app.activeHitIdx, hits.length - 1) : 0;
+
+    return `
+      <div class="sf-scrim" data-act="scrim-close">
+        <div class="sf-search-modal" id="active-modal" role="dialog" aria-modal="true" aria-label="Search conversation history">
+          <div class="sf-search-top">
+            ${ICONS.search}
+            <input class="sf-search-input" id="global-search-input" data-fid="global-search-input" type="text" value="${escHtml(app.query)}" placeholder="Search chats, archives, and subagents…" aria-label="Search query" />
+            <button class="sf-chip is-pill" type="button" data-fid="toggle-exact" data-act="toggle" data-key="exact" aria-pressed="${app.exact}" title="Exact literal substring match">Exact</button>
+            <button class="sf-ghost" type="button" data-fid="close-search" data-act="close-overlay" aria-label="Close search" title="Close">${ICONS.close}</button>
+          </div>
+
+          <div class="sf-search-filters">
+            <div class="sf-seg" role="group" aria-label="Search scope">
+              <button class="sf-chip" type="button" data-fid="scope-current" data-act="scope" data-val="current" aria-pressed="${app.scope === 'current'}">Current chat</button>
+              <button class="sf-chip" type="button" data-fid="scope-project" data-act="scope" data-val="project" aria-pressed="${app.scope === 'project'}">Current project</button>
+              <button class="sf-chip" type="button" data-fid="scope-all" data-act="scope" data-val="all" aria-pressed="${app.scope === 'all'}">All projects</button>
+            </div>
+
+            <button class="sf-chip is-pill" type="button" data-fid="toggle-archived" data-act="toggle" data-key="archived" aria-pressed="${app.archived}">Archived</button>
+            <button class="sf-chip is-pill" type="button" data-fid="toggle-subagents" data-act="toggle" data-key="subagents" aria-pressed="${app.subagents}">Subagents</button>
+            <select class="sf-chip is-pill" id="search-content-filter" data-fid="search-content-filter" aria-label="Content category" style="padding:3px 6px;">
+              <option value="all" ${app.content === 'all' ? 'selected' : ''}>All content</option>
+              <option value="conversation" ${app.content === 'conversation' ? 'selected' : ''}>Conversation</option>
+              <option value="thinking" ${app.content === 'thinking' ? 'selected' : ''}>Thinking</option>
+              <option value="tool_call" ${app.content === 'tool_call' ? 'selected' : ''}>Tool calls</option>
+              <option value="tool_output" ${app.content === 'tool_output' ? 'selected' : ''}>Tool outputs</option>
+            </select>
+            <select class="sf-chip is-pill" id="search-period-filter" data-fid="search-period-filter" aria-label="Time range" style="padding:3px 6px;">
+              <option value="all" ${app.period === 'all' ? 'selected' : ''}>Any time</option>
+              <option value="7d" ${app.period === '7d' ? 'selected' : ''}>Last 7d</option>
+              <option value="30d" ${app.period === '30d' ? 'selected' : ''}>Last 30d</option>
+            </select>
+          </div>
+
+          ${isDegraded ? `
+            <div class="sf-degraded-bar">
+              <span>Embeddings provider unavailable · showing full-text results</span>
+              <button class="sf-link-btn" type="button" data-fid="open-diag" data-act="open-settings">View diagnostics</button>
+            </div>
+          ` : ''}
+
+          <div class="sf-hits" role="listbox" aria-label="Search results">
+            ${hits.length === 0 ? `
+              <div class="sf-empty">
+                <div class="sf-empty-title">No matching passages in ${scopeDisplayName(app.scope)}</div>
+                <div>${app.scope === 'all' ? 'Try rephrasing your query or adjusting active filters.' : 'Try broadening scope, rephrasing, or adjusting active filters.'}</div>
+                <div class="sf-empty-actions">
+                  ${app.scope !== 'all' ? `<button class="sf-btn-sec" type="button" data-fid="widen-all" data-act="widen-all">Search all projects</button>` : ''}
+                  ${app.exact ? `<button class="sf-btn-sec" type="button" data-fid="clear-exact" data-act="clear-exact">Turn off Exact</button>` : ''}
+                </div>
+              </div>
+            ` : hits.map(({ hit: h, snippetHtml, semanticOnly }, i) => {
+              const metaParts = [h.turnLabel];
+              if (app.scope === 'all') metaParts.push(h.project);
+              const metaText = metaParts.join(' · ');
+              return `
+                <div class="sf-hit ${i === safeActiveIdx ? 'is-active' : ''}" role="option" aria-selected="${i === safeActiveIdx}" tabindex="0" data-fid="hit-${h.id}" data-act="pick-hit" data-hit="${h.id}">
+                  <div class="sf-hit-head">
+                    <span class="sf-hit-icon">${h.role ? ICONS.subagent : ICONS.chat}</span>
+                    <span class="sf-hit-title" title="${escHtml(h.title)}">${escHtml(h.title)}</span>
+                    ${h.role ? `<span class="sf-tag is-role">${h.role}</span>` : ''}
+                    ${h.archived ? `<span class="sf-tag">Archived</span>` : ''}
+                    ${h.category === 'tool_output' ? `<span class="sf-tag">Tool output</span>` : ''}
+                    ${h.category === 'tool_call' ? `<span class="sf-tag">Tool call</span>` : ''}
+                    ${semanticOnly ? `<span class="sf-tag is-semantic" title="Matched semantically via embeddings">Semantic</span>` : ''}
+                    <span class="sf-hit-meta" title="${escHtml(metaText)}">· ${escHtml(metaText)}</span>
+                    <span class="sf-hit-trail">
+                      <button class="sf-ghost sf-hit-copy ${app.copiedHitId === h.id ? 'is-copied' : ''}" type="button" data-fid="copy-${h.id}" data-act="copy-hit" data-hit="${h.id}" aria-label="Copy reference for ${escHtml(h.title)}" title="Copy reference · ${h.fullDate}">${app.copiedHitId === h.id ? ICONS.check : ICONS.copy}</button>
+                      <span class="sf-hit-date" title="${h.fullDate}">${h.date}</span>
+                    </span>
+                  </div>
+                  <div class="sf-hit-snippet">${snippetHtml}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="sf-search-foot">
+            <span>${hits.length} match${hits.length === 1 ? '' : 'es'} · ${modeLabel}</span>
+            ${showExcludedNote ? `<span>Excluded projects omitted</span>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSettingsPopover() {
+    if (controls.view !== 'settings' || app.overlayDismissed) return '';
+    const proposed = controls.version === 'proposed';
+    const isEmpty = controls.state === 'empty';
+    const isDegraded = controls.state === 'degraded';
+
+    return `
+      <div class="sf-popover" id="settings-popover" role="dialog" aria-label="Settings">
+        <div class="sf-pop-sec">
+          <div class="sf-pop-legend">Sending while working</div>
+          <div class="sf-radio-row">
+            <label><input type="radio" name="sending" data-fid="sending-queue" ${app.sendingMode === 'queue' ? 'checked' : ''} data-act="sending" data-val="queue" /> Queue</label>
+            <label><input type="radio" name="sending" data-fid="sending-steer" ${app.sendingMode === 'steer' ? 'checked' : ''} data-act="sending" data-val="steer" /> Steer</label>
+          </div>
+          <div class="sf-pop-hint">Steer guides the current reply when supported. Otherwise, messages queue.</div>
+        </div>
+
+        ${proposed ? `
+          <hr class="sf-pop-hr" />
+          <div class="sf-pop-sec">
+            <div class="sf-pop-legend">Memory &amp; Search</div>
+            <div class="sf-stat-grid">
+              <span class="sf-stat-k">Search</span>
+              <span class="sf-stat-v">${isEmpty ? 'Full-text' : isDegraded ? 'Full-text fallback' : 'Hybrid'}</span>
+              ${!isEmpty ? `
+                <span class="sf-stat-k">Embeddings</span>
+                <span class="sf-stat-v ${isDegraded ? 'is-err' : ''}" title="bge-m3 · http://127.0.0.1:11435/v1">${isDegraded ? 'bge-m3 · Unavailable' : 'bge-m3'}</span>
+                <span class="sf-stat-k">Reranker</span>
+                <span class="sf-stat-v" title="bge-reranker-v2-m3 · used by agent memory_recall">bge-reranker-v2-m3 (agent recall)</span>
+              ` : `
+                <span class="sf-stat-k">Providers</span>
+                <span class="sf-stat-v is-muted">None configured</span>
+              `}
+              <span class="sf-stat-k">Index</span>
+              <span class="sf-stat-v" title="${isEmpty ? '0 chunks indexed' : '1,420 chunks indexed, 12 embeddings pending'}">${app.rebuilding ? 'Rebuilding… 640 / 1,420 chunks' : isEmpty ? '0 chunks indexed' : '1,420 chunks · 12 embeddings pending'}</span>
+            </div>
+
+            ${isDegraded ? `
+              <div class="sf-err-box">
+                <strong>Embeddings provider unreachable</strong>
+                <code>POST http://127.0.0.1:11435/v1/embeddings: dial tcp 127.0.0.1:11435: connect: connection refused</code>
+              </div>
+            ` : ''}
+
+            <div class="sf-pop-actions">
+              <span class="sf-pop-hint">${isDegraded ? 'Check provider service; rebuild recomputes local index' : 'Derived index · safe to rebuild'}</span>
+              <button class="sf-btn-sec" type="button" data-fid="ask-rebuild" data-act="ask-rebuild" ${app.rebuilding ? 'disabled' : ''}>${app.rebuilding ? 'Rebuilding…' : 'Rebuild index'}</button>
+            </div>
+
+            ${app.confirmRebuild ? `
+              <div class="sf-popconfirm" role="alertdialog" aria-label="Rebuild search index?">
+                <div><strong>Rebuild search index?</strong> Recomputes local lexical entries and queued embeddings from saved history without modifying chats.</div>
+                <div class="sf-popconfirm-btns">
+                  <button class="sf-btn-sec" type="button" data-fid="cancel-rebuild" data-act="cancel-rebuild">Cancel</button>
+                  <button class="sf-btn-primary" type="button" data-fid="confirm-rebuild" data-act="confirm-rebuild">Rebuild</button>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function renderWorktreesBody() {
+    return `
+      <div class="sf-wt-list">
+        <div class="sf-wt-row">
+          ${ICONS.folder}
+          <strong class="sf-wt-ellipsis" title="master">master</strong>
+          <span class="sf-wt-muted sf-wt-ellipsis sf-wt-extra" title="Main checkout">Main checkout</span>
+          <span class="sf-wt-muted sf-wt-ellipsis sf-wt-extra" title="~/dev/nrw/subfleet-go">~/dev/nrw/subfleet-go</span>
+          <span class="sf-wt-muted sf-wt-ellipsis sf-wt-extra" title="19 chats · Clean">19 chats · Clean</span>
+          <span class="sf-wt-actions">
+            <button class="sf-ghost" type="button" aria-label="Copy path for master" title="Copy path">${ICONS.copy}</button>
+          </span>
+        </div>
+        <div class="sf-wt-row">
+          ${ICONS.worktree}
+          <strong class="sf-wt-ellipsis" title="feat/rm49-memory">feat/rm49-memory</strong>
+          <span class="sf-wt-muted sf-wt-ellipsis sf-wt-extra" title="Linked worktree">Linked</span>
+          <span class="sf-wt-muted sf-wt-ellipsis sf-wt-extra" title="…/rm49-memory">…/rm49-memory</span>
+          <span class="sf-wt-muted sf-wt-ellipsis sf-wt-extra" title="2 chats · 3 uncommitted">2 chats · 3 uncommitted</span>
+          <span class="sf-wt-actions">
+            <button class="sf-ghost" type="button" aria-label="Copy path for feat/rm49-memory" title="Copy path">${ICONS.copy}</button>
+            <button class="sf-ghost is-danger" type="button" aria-label="Remove feat/rm49-memory" title="Remove worktree from disk">${ICONS.trash}</button>
+          </span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSetupScriptBody() {
+    return `
+      <div style="font-size:12px;color:var(--sf-text-muted);">Runs automatically after creating a new linked worktree in subfleet-go.</div>
+      <pre class="sf-setup-code">#!/usr/bin/env bash
+set -euo pipefail
+go mod download</pre>
+    `;
+  }
+
+  function renderProjectModal() {
+    if (controls.view !== 'project' || app.overlayDismissed) return '';
+    const proposed = controls.version === 'proposed';
+    const isGit = !proposed || app.projectIsGit;
+    const projName = isGit ? 'subfleet-go' : app.projectName;
+    const activeTab = !isGit ? 'memory' : (proposed ? app.projectTab : (app.projectTab === 'setup' ? 'setup' : 'worktrees'));
+    const included = app.projectMemoryState !== 'excluded';
+    const isQueued = app.projectMemoryState === 'queued';
+    const providersConfigured = controls.state !== 'empty';
+
+    return `
+      <div class="sf-scrim" data-act="scrim-close">
+        <div class="sf-modal" id="active-modal" role="dialog" aria-modal="true" aria-label="Project settings · ${projName}">
+          <div class="sf-modal-head">
+            <span>Project settings · ${projName}</span>
+            <button class="sf-ghost" type="button" data-fid="close-project" data-act="close-overlay" aria-label="Close" title="Close">${ICONS.close}</button>
+          </div>
+          ${isGit ? `
+            <div class="sf-tabs" role="tablist" aria-label="Project settings">
+              <button class="sf-tab" type="button" role="tab" data-fid="tab-worktrees" data-act="project-tab" data-tab="worktrees" aria-selected="${activeTab === 'worktrees'}">Worktrees</button>
+              <button class="sf-tab" type="button" role="tab" data-fid="tab-setup" data-act="project-tab" data-tab="setup" aria-selected="${activeTab === 'setup'}">Setup script</button>
+              ${proposed ? `<button class="sf-tab" type="button" role="tab" data-fid="tab-memory" data-act="project-tab" data-tab="memory" aria-selected="${activeTab === 'memory'}">Memory</button>` : ''}
+            </div>
+          ` : `
+            <div class="sf-tabs" role="tablist" aria-label="Project settings">
+              <button class="sf-tab" type="button" role="tab" data-fid="tab-memory" data-act="project-tab" data-tab="memory" aria-selected="true">Memory</button>
+            </div>
+          `}
+          <div class="sf-modal-body">
+            ${activeTab === 'worktrees' ? renderWorktreesBody() : activeTab === 'setup' ? renderSetupScriptBody() : `
+              <div class="sf-toggle-row">
+                <div style="display:flex;flex-direction:column;gap:4px;">
+                  <strong style="font-size:13px;">Include this project in session memory</strong>
+                  <span style="font-size:12px;color:var(--sf-text-muted);">
+                    ${included
+                      ? (providersConfigured
+                        ? `Managed chats and subagents in ${projName}${isGit ? ' (including linked worktrees and archived chats)' : ' (including archived chats)'} are indexed locally and sent to configured external providers (bge-m3, bge-reranker-v2-m3) for search and permitted agent recall.`
+                        : `Managed chats and subagents in ${projName}${isGit ? ' (including linked worktrees and archived chats)' : ' (including archived chats)'} are indexed locally for search and permitted agent recall.`)
+                      : `Excluded from session memory. Conversations in ${projName} are not indexed, never returned in search or recall, and never sent to external embedding or reranking providers.`}
+                  </span>
+                </div>
+                <button class="sf-switch" type="button" role="switch" data-fid="proj-memory-switch" aria-checked="${included}" aria-label="Include this project in session memory" data-act="toggle-project-memory"></button>
+              </div>
+
+              ${app.confirmExclude ? `
+                <div class="sf-popconfirm" role="alertdialog" aria-label="Exclude project from memory?">
+                  <div><strong>Exclude ${projName} from session memory?</strong> Existing indexed entries for this project (${isGit ? '842' : '38'} chunks) will be purged immediately, and future history will not be indexed or sent to configured external providers. Saved chats remain intact.</div>
+                  <div class="sf-popconfirm-btns">
+                    <button class="sf-btn-sec" type="button" data-fid="cancel-exclude" data-act="cancel-exclude">Cancel</button>
+                    <button class="sf-btn-danger" type="button" data-fid="confirm-exclude" data-act="confirm-exclude">Exclude &amp; purge index</button>
+                  </div>
+                </div>
+              ` : ''}
+
+              <div style="font-size:12px;color:var(--sf-text-muted);">
+                ${isQueued
+                  ? `Status: Indexing queued · re-indexing ${isGit ? '19' : '2'} managed chats in the background${providersConfigured ? ' (sending text to configured providers)' : ''}.`
+                  : included
+                    ? (isGit ? 'Indexed: 842 chunks across 19 managed chats (6 archived).' : 'Indexed: 38 chunks across 2 managed chats.')
+                    : `Status: 0 indexed chunks · Re-enabling queues background indexing from saved history${providersConfigured ? ' and resumes transmission to configured external providers' : ''}.`}
+              </div>
+            `}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function applyPendingFocus() {
+    if (!pendingFocus) return;
+    const req = pendingFocus;
+    pendingFocus = null;
+    if (req.scrollPopBottom) {
+      const pop = document.getElementById('settings-popover');
+      if (pop) pop.scrollTop = pop.scrollHeight;
+    }
+    let el = null;
+    if (req.id) el = document.getElementById(req.id);
+    else if (req.fid) el = root.querySelector(`[data-fid="${req.fid}"]`);
+    if (el && typeof el.focus === 'function') {
+      el.focus({ preventScroll: false });
+      if (req.select && typeof el.select === 'function') el.select();
+      else if (req.cursorEnd && typeof el.setSelectionRange === 'function') {
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+      }
+    }
+  }
+
+  function render() {
+    frame.dataset.theme = controls.theme;
+    frame.dataset.viewport = controls.viewport;
+    frame.dataset.version = controls.version;
+    frame.dataset.view = controls.view;
+    frame.dataset.state = controls.state;
+
+    document.querySelectorAll('[data-rv-group]').forEach((group) => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === controls[key]));
+      });
+    });
+
+    const cKey = controls.version === 'current'
+      ? `current:${controls.view}`
+      : `proposed:${controls.view}:${controls.state}`;
+    callout.innerHTML = CALLOUTS[cKey] || '';
+
+    root.innerHTML = `
+      ${renderTopBar()}
+      <div class="sf-work">
+        ${renderSidebar()}
+        ${renderMainPane()}
+        ${renderGlobalSearchOverlay()}
+        ${renderProjectModal()}
+      </div>
+      ${renderSettingsPopover()}
+      ${app.toast ? `<div class="sf-toast" role="status">${app.toast}</div>` : ''}
+    `;
+
+    bindSimEvents();
+    applyPendingFocus();
+  }
+
+  function stepFind(delta) {
+    const conv = CONVERSATIONS[app.selectedChatId] || CONVERSATIONS['chat-rm49'];
+    const matches = computeFindMatches(conv, app.findQuery);
+    if (matches.length === 0) return;
+    app.findIdx = (app.findIdx + delta + matches.length) % matches.length;
+    app.streamPosition = matches[app.findIdx].window;
+  }
+
+  function bindSimEvents() {
+    const searchInput = document.getElementById('global-search-input');
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        app.query = e.target.value;
+        app.activeHitIdx = 0;
+        pendingFocus = { id: 'global-search-input', cursorEnd: true };
+        render();
+      });
+      searchInput.addEventListener('keydown', (e) => {
+        const hits = filteredHits();
+        if (e.key === 'ArrowDown' && hits.length > 0) {
+          e.preventDefault();
+          app.activeHitIdx = (app.activeHitIdx + 1) % hits.length;
+          pendingFocus = { id: 'global-search-input', cursorEnd: true };
+          render();
+        } else if (e.key === 'ArrowUp' && hits.length > 0) {
+          e.preventDefault();
+          app.activeHitIdx = (app.activeHitIdx - 1 + hits.length) % hits.length;
+          pendingFocus = { id: 'global-search-input', cursorEnd: true };
+          render();
+        } else if (e.key === 'Enter' && hits.length > 0) {
+          e.preventDefault();
+          const chosen = hits[Math.min(app.activeHitIdx, hits.length - 1)].hit;
+          openHitDestination(chosen);
+        }
+      });
+    }
+
+    const findInput = document.getElementById('find-input');
+    if (findInput) {
+      findInput.addEventListener('input', (e) => {
+        app.findQuery = e.target.value;
+        app.findIdx = 0;
+        const conv = CONVERSATIONS[app.selectedChatId] || CONVERSATIONS['chat-rm49'];
+        const matches = computeFindMatches(conv, app.findQuery);
+        if (matches.length > 0) app.streamPosition = matches[0].window;
+        pendingFocus = { id: 'find-input', cursorEnd: true };
+        render();
+      });
+      findInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          stepFind(e.shiftKey ? -1 : 1);
+          pendingFocus = { id: 'find-input', cursorEnd: true };
+          render();
+        }
+      });
+    }
+
+    const contentSel = document.getElementById('search-content-filter');
+    if (contentSel) {
+      contentSel.addEventListener('change', (e) => {
+        app.content = e.target.value;
+        app.activeHitIdx = 0;
+        pendingFocus = { fid: 'search-content-filter' };
+        render();
+      });
+    }
+    const periodSel = document.getElementById('search-period-filter');
+    if (periodSel) {
+      periodSel.addEventListener('change', (e) => {
+        app.period = e.target.value;
+        app.activeHitIdx = 0;
+        pendingFocus = { fid: 'search-period-filter' };
+        render();
+      });
+    }
+  }
+
+  function openHitDestination(hit) {
+    if (hit.chatId !== app.selectedChatId) {
+      app.previousChatId = app.selectedChatId === 'sub-investigator' ? 'chat-rm49' : app.selectedChatId;
+    }
+    app.selectedChatId = hit.chatId;
+    app.highlightedEntryId = hit.entryId;
+    app.streamPosition = hit.streamPos || 'live';
+    app.overlayDismissed = true;
+    const label = hit.role ? `${hit.role} · ${hit.turnLabel}` : `${hit.title} · ${hit.turnLabel}`;
+    showToast(`Jumped to ${label} (${hit.date})`);
+  }
+
+  function dismissActiveOverlay() {
+    const returnFid = app.lastInvokerFid;
+    app.overlayDismissed = true;
+    app.confirmRebuild = false;
+    app.confirmExclude = false;
+    if (returnFid) pendingFocus = { fid: returnFid };
+    render();
+  }
+
+  root.addEventListener('click', (e) => {
+    const target = e.target.closest('[data-act]');
+    if (!target) return;
+    const act = target.dataset.act;
+    if (act === 'scrim-close' && e.target !== target) return;
+
+    if (act === 'open-search') {
+      controls.view = 'search';
+      app.overlayDismissed = false;
+      app.lastInvokerFid = 'top-search';
+      pendingFocus = { id: 'global-search-input', select: true };
+      render();
+    } else if (act === 'open-find') {
+      controls.view = 'find';
+      app.overlayDismissed = false;
+      app.lastInvokerFid = 'hdr-find';
+      pendingFocus = { id: 'find-input', select: true };
+      render();
+    } else if (act === 'open-settings') {
+      controls.view = 'settings';
+      app.overlayDismissed = false;
+      app.lastInvokerFid = 'top-settings';
+      pendingFocus = { fid: app.sendingMode === 'steer' ? 'sending-steer' : 'sending-queue' };
+      render();
+    } else if (act === 'open-project') {
+      controls.view = 'project';
+      app.overlayDismissed = false;
+      app.projectIsGit = true;
+      app.projectName = 'subfleet-go';
+      app.projectTab = controls.version === 'proposed' ? 'memory' : 'worktrees';
+      app.lastInvokerFid = 'proj-subfleet';
+      pendingFocus = { fid: controls.version === 'proposed' ? 'proj-memory-switch' : 'tab-worktrees' };
+      render();
+    } else if (act === 'open-project-nongit') {
+      if (controls.version !== 'proposed') return;
+      controls.view = 'project';
+      app.overlayDismissed = false;
+      app.projectIsGit = false;
+      app.projectName = 'notes';
+      app.projectTab = 'memory';
+      app.lastInvokerFid = 'proj-notes';
+      pendingFocus = { fid: 'proj-memory-switch' };
+      render();
+    } else if (act === 'toggle-theme') {
+      controls.theme = controls.theme === 'dark' ? 'light' : 'dark';
+      pendingFocus = { fid: 'top-theme' };
+      render();
+    } else if (act === 'close-overlay' || act === 'scrim-close' || act === 'close-find') {
+      dismissActiveOverlay();
+    } else if (act === 'scope') {
+      app.scope = target.dataset.val;
+      app.activeHitIdx = 0;
+      pendingFocus = { fid: target.dataset.fid };
+      render();
+    } else if (act === 'toggle') {
+      const k = target.dataset.key;
+      app[k] = !app[k];
+      app.activeHitIdx = 0;
+      pendingFocus = { fid: target.dataset.fid };
+      render();
+    } else if (act === 'widen-all') {
+      // Widen ONLY scope; never alter or overwrite the user's query
+      app.scope = 'all';
+      app.activeHitIdx = 0;
+      pendingFocus = { id: 'global-search-input', cursorEnd: true };
+      render();
+    } else if (act === 'clear-exact') {
+      app.exact = false;
+      app.activeHitIdx = 0;
+      pendingFocus = { id: 'global-search-input', cursorEnd: true };
+      render();
+    } else if (act === 'copy-hit') {
+      e.stopPropagation();
+      const id = target.dataset.hit;
+      app.copiedHitId = id;
+      pendingFocus = { fid: `copy-${id}` };
+      showToast('Copied reference to clipboard');
+      setTimeout(() => { if (app.copiedHitId === id) { app.copiedHitId = null; render(); } }, 1600);
+    } else if (act === 'pick-hit') {
+      const hit = HITS.find((h) => h.id === target.dataset.hit);
+      if (hit) openHitDestination(hit);
+    } else if (act === 'select-chat') {
+      app.selectedChatId = target.dataset.chat;
+      app.highlightedEntryId = null;
+      app.streamPosition = 'live';
+      render();
+    } else if (act === 'open-subagent') {
+      app.previousChatId = app.selectedChatId;
+      app.selectedChatId = target.dataset.chat;
+      app.highlightedEntryId = null;
+      app.streamPosition = 'live';
+      pendingFocus = { fid: 'hdr-back' };
+      render();
+    } else if (act === 'go-back') {
+      app.selectedChatId = app.previousChatId || 'chat-rm49';
+      app.highlightedEntryId = null;
+      app.streamPosition = 'live';
+      render();
+    } else if (act === 'jump-top') {
+      app.streamPosition = 'top';
+      render();
+    } else if (act === 'jump-latest') {
+      app.streamPosition = 'live';
+      app.highlightedEntryId = null;
+      render();
+    } else if (act === 'find-next') {
+      stepFind(1);
+      pendingFocus = { fid: 'find-next' };
+      render();
+    } else if (act === 'find-prev') {
+      stepFind(-1);
+      pendingFocus = { fid: 'find-prev' };
+      render();
+    } else if (act === 'sending') {
+      app.sendingMode = target.dataset.val;
+      pendingFocus = { fid: target.dataset.fid };
+      render();
+    } else if (act === 'ask-rebuild') {
+      app.confirmRebuild = true;
+      pendingFocus = { fid: 'cancel-rebuild', scrollPopBottom: true };
+      render();
+    } else if (act === 'cancel-rebuild') {
+      app.confirmRebuild = false;
+      pendingFocus = { fid: 'ask-rebuild' };
+      render();
+    } else if (act === 'confirm-rebuild') {
+      app.confirmRebuild = false;
+      app.rebuilding = true;
+      pendingFocus = { fid: 'top-settings' };
+      render();
+      setTimeout(() => { app.rebuilding = false; showToast('Search index rebuilt (1,420 chunks)'); }, 1200);
+    } else if (act === 'project-tab') {
+      app.projectTab = target.dataset.tab;
+      pendingFocus = { fid: target.dataset.fid };
+      render();
+    } else if (act === 'toggle-project-memory') {
+      if (app.projectMemoryState !== 'excluded') {
+        app.confirmExclude = true;
+        pendingFocus = { fid: 'cancel-exclude' };
+        render();
+      } else {
+        app.projectMemoryState = 'queued';
+        app.confirmExclude = false;
+        if (controls.state === 'empty') controls.state = 'default';
+        pendingFocus = { fid: 'proj-memory-switch' };
+        showToast('Project re-included · background indexing queued');
+      }
+    } else if (act === 'cancel-exclude') {
+      app.confirmExclude = false;
+      pendingFocus = { fid: 'proj-memory-switch' };
+      render();
+    } else if (act === 'confirm-exclude') {
+      app.confirmExclude = false;
+      app.projectMemoryState = 'excluded';
+      pendingFocus = { fid: 'proj-memory-switch' };
+      showToast('Project excluded and indexed entries purged');
+    }
+  });
+
+  // Keyboard activation on role="option" hit rows
+  root.addEventListener('keydown', (e) => {
+    const hitRow = e.target.closest('.sf-hit');
+    if (hitRow && e.target === hitRow && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      const hit = HITS.find((h) => h.id === hitRow.dataset.hit);
+      if (hit) openHitDestination(hit);
+    }
+  });
+
+  // Reviewer bar controls
+  document.querySelectorAll('[data-rv-group]').forEach((group) => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (event) => {
+      const btn = event.target.closest('.rv-btn');
+      if (!btn) return;
+      controls[key] = btn.dataset.value;
+      app.overlayDismissed = false;
+      app.confirmRebuild = false;
+      app.confirmExclude = false;
+
+      // Sync view/state fixtures cleanly without mutating user-entered queries unexpectedly
+      if (key === 'view' || key === 'state' || key === 'version') {
+        if (controls.view === 'project') {
+          app.projectIsGit = true;
+          app.projectName = 'subfleet-go';
+          app.projectTab = controls.version === 'proposed' ? 'memory' : 'worktrees';
+          app.projectMemoryState = controls.state === 'empty' ? 'excluded' : 'indexed';
+        }
+        if (controls.view === 'search') {
+          app.projectMemoryState = 'indexed';
+          app.query = controls.state === 'empty' ? 'nonexistent_protocol_v9' : 'memory.db';
+          app.scope = 'project';
+          app.exact = false;
+          app.activeHitIdx = 0;
+        }
+        if (controls.view === 'find') {
+          app.selectedChatId = 'chat-rm49';
+          app.findQuery = controls.state === 'empty' ? 'nonexistent_symbol' : 'compaction';
+          app.findIdx = controls.state === 'empty' ? 0 : 2;
+          app.streamPosition = 'live';
+        }
+      }
+      render();
+    });
+  });
+
+  // Global keyboard shortcuts, modal Tab focus trap, and Escape dismissal
+  window.addEventListener('keydown', (e) => {
+    // Modal Tab focus containment for aria-modal="true" overlays
+    if (e.key === 'Tab') {
+      const modal = document.getElementById('active-modal');
+      if (modal) {
+        const focusables = Array.from(
+          modal.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        ).filter((el) => el.offsetParent !== null);
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (!modal.contains(document.activeElement)) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+            return;
+          }
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+            return;
+          }
+          if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+            return;
+          }
+        }
+      }
+    }
+
+    if (e.key === 'Escape') {
+      if (app.confirmRebuild) {
+        app.confirmRebuild = false;
+        pendingFocus = { fid: 'ask-rebuild' };
+        render();
+        return;
+      }
+      if (app.confirmExclude) {
+        app.confirmExclude = false;
+        pendingFocus = { fid: 'proj-memory-switch' };
+        render();
+        return;
+      }
+      if (!app.overlayDismissed) {
+        dismissActiveOverlay();
+        return;
+      }
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && controls.version === 'proposed') {
+      e.preventDefault();
+      controls.view = 'search';
+      app.overlayDismissed = false;
+      app.lastInvokerFid = 'top-search';
+      pendingFocus = { id: 'global-search-input', select: true };
+      render();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && controls.version === 'proposed') {
+      // Intercept Ctrl/Cmd+F when a conversation is active and no modal overlay is open;
+      // a second press while Find is already open falls through to native browser find.
+      const modalOpen = !!document.getElementById('active-modal');
+      const findAlreadyOpen = controls.view === 'find' && !app.overlayDismissed;
+      if (modalOpen || findAlreadyOpen) return;
+      e.preventDefault();
+      controls.view = 'find';
+      app.overlayDismissed = false;
+      app.lastInvokerFid = 'hdr-find';
+      pendingFocus = { id: 'find-input', select: true };
+      render();
+    }
+  });
+
+  // Initial render: open Global Search focused on the query field so typing works immediately
+  app.lastInvokerFid = 'top-search';
+  pendingFocus = { id: 'global-search-input', select: false };
+  render();
+})();
+</script>
+</body>
+</html>

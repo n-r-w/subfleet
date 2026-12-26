@@ -1,0 +1,369 @@
+# Technical Solution: Verbatim Session Memory and History Search
+
+## Problem Statement
+
+See [problem.md](problem.md), [terms.md](terms.md), [prd.md](prd.md) (`FRQ.01`–`FRQ.09`, `NRQ.01`–`NRQ.03`), [scenarios.md](scenarios.md), [mockup.html](mockup.html), and the approved [architecture.md](architecture.md) (`DEC.01`–`DEC.09`).
+
+Managed chats and delegated subagents lose rationale across sessions, lose verbatim details after context compaction (`RM42`), and cannot inspect task-tree or long-session history on demand; Web Workbench operators cannot search across active chats, archives, subagents, or unloaded paginated pages (`RM29`).
+
+## Proposed Solution
+
+Implement RM49 on top of the approved architecture (`DEC.01`–`DEC.09`) using only technologies already established in the repository (`modernc.org/sqlite` with built-in `FTS5`, Goose v3 migrations, `net/http`, `encoding/json/v2`, `cenkalti/backoff/v7`, TypeSpec + `oapi-codegen` / `openapi-typescript`, and React lazy boundaries). `subfleet.db` remains the single authoritative store for durable transcripts, archive flags, titles, work stages, and per-project memory exclusion (`projects.memory_excluded`), while `<state_dir>/memory.db` serves as a separate, disposable, rebuildable lexical and vector index owned by `internal/usecase/memory`.
+
+### 1. Storage Schema, Migrations, and Recovery
+
+#### Durable store (`subfleet.db`, `internal/repository/sqlite/migrations/028_project_memory_exclusion.sql`)
+- Add one column to `projects` (referencing `024_projects_and_worktrees.sql`):
+  ```sql
+  -- +goose Up
+  ALTER TABLE projects
+      ADD COLUMN memory_excluded INTEGER NOT NULL DEFAULT 0 CHECK (memory_excluded IN (0, 1));
+  ```
+- Update `internal/repository/execution/migrate_integration_test.go` latest expected migration version from `27` to `28`, and verify default inclusion (`0`), preservation across explicit launch/backfill, and non-Git `NULL` `git_common_dir` writes.
+- Extend `internal/domain/workspace.Project` with `MemoryExcluded bool` and propagate it across **all three** existing backend readback paths:
+  1. **Workspace registry**: `internal/repository/workspace/projects.go` (`getProject`, `ListProjects`) -> `internal/usecase/workspace/projects.go` -> `internal/controller/web/workspace_mapping.go` (populating `MemoryExcluded` in `WebProject`, `WebProjectInspection`, and `WebProjectDetail`).
+  2. **Sidebar / task monitor**: `internal/repository/inspection/checkouts.go` (`ReadCheckoutRegistry` SELECT + scan) -> `internal/usecase/webmonitor/checkouts.go` & `tasks.go` -> `internal/controller/web/tasks.go` (populating `WebTaskProject.MemoryExcluded`).
+  3. **Lifecycle project summary**: `internal/repository/lifecycle/project.go` & `archive.go` -> `internal/usecase/lifecycle/service.go` -> `internal/controller/web/lifecycle.go` (populating `WebProjectSummary.Project.MemoryExcluded`).
+- Add `UpdateMemoryExclusion(ctx, p workspace.Project, excluded bool) (workspace.Project, error)` in `internal/repository/workspace/projects.go`:
+  - Runs inside `s.db.Transact` reusing existing `checkProjectWrite` (`taskroot.CheckProjectDeleting`).
+  - Uses a dedicated **non-promoting** upsert binding SQL `NULL` (never empty string `""`, which violates `CHECK (git_common_dir IS NULL OR git_common_dir <> '')`) for non-Git `git_common_dir`:
+    ```sql
+    INSERT INTO projects(key, name, root_path, git_common_dir, explicit, memory_excluded, created_at_ms, updated_at_ms)
+    VALUES(?, ?, ?, ?, 0, ?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET
+        memory_excluded = excluded.memory_excluded,
+        updated_at_ms = excluded.updated_at_ms
+    ```
+    This preserves existing `explicit`, `setup_script`, and `created_at_ms` without promoting an unregistered archived-only project into the active sidebar.
+
+#### Derived index store (`<state_dir>/memory.db`, `internal/repository/memorydb`)
+- Opens `<state_dir>/memory.db` with an independent SQLite WAL pool matching `internal/repository/sqlite` (`MaxOpenConns(1)` writer `_txlock=immediate`, `busy_timeout(5000)`, `journal_mode(WAL)`, `synchronous(NORMAL)`, `foreign_keys(1)`; reader pool up to 4 connections `query_only=1`, `busy_timeout(5000)`, `foreign_keys(1)`).
+- Embedded Goose migration `internal/repository/memorydb/migrations/001_initial.sql`:
+  - `memory_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)`: stores `active_embedding_fingerprint` and `last_rebuild_at_ms`.
+  - `memory_conversations`:
+    - `conversation_key TEXT PRIMARY KEY` (`orch-N` for managed chat; global `sf-N` for delegated subagent)
+    - `kind TEXT NOT NULL CHECK (kind IN ('managed_chat', 'subagent'))`
+    - `root_task_id TEXT NOT NULL` (root managed chat `orch-N`)
+    - `parent_id TEXT` (parent conversation key for delegated subagents)
+    - `local_session_id TEXT` (owner-local `sf-N` for delegated subagents)
+    - `project_key TEXT NOT NULL` (canonical `projectid.Key` of the **root chat**, per `DEC.09`)
+    - `role TEXT` (subagent role name; empty/null for managed main chat)
+    - `last_source_cursor INTEGER NOT NULL DEFAULT 0`
+    - `last_event_seq INTEGER NOT NULL DEFAULT 0`
+    - `updated_at_ms INTEGER NOT NULL`
+    - Indexes: `memory_conversations_root(root_task_id)`, `memory_conversations_project(project_key)`.
+  - `memory_chunks`:
+    - `id INTEGER PRIMARY KEY AUTOINCREMENT`
+    - `conversation_key TEXT NOT NULL REFERENCES memory_conversations(conversation_key) ON DELETE CASCADE`
+    - `root_task_id TEXT NOT NULL`
+    - `project_key TEXT NOT NULL`
+    - `turn_ordinal INTEGER NOT NULL` (`attempt_id` for managed chat; `prompt_number` for delegated subagent)
+    - `chunk_index INTEGER NOT NULL` (0-based chunk index within the logical block)
+    - `anchor_cursor INTEGER NOT NULL` (canonical visible-item `session_activity.cursor` for `RM29` jump)
+    - `anchor_slot INTEGER NOT NULL DEFAULT 0` (delegated multi-slot discriminator matching `sessionCache.ts`)
+    - `block_kind TEXT NOT NULL CHECK (block_kind IN ('user', 'assistant', 'thinking', 'tool_call', 'tool_output', 'outcome'))`
+    - `created_at_ms INTEGER NOT NULL`
+    - `text TEXT NOT NULL`
+    - `content_hash TEXT NOT NULL`
+    - `UNIQUE(conversation_key, anchor_cursor, anchor_slot, block_kind, chunk_index)`
+    - Indexes: `memory_chunks_root_time(root_task_id, created_at_ms)`, `memory_chunks_project_time(project_key, created_at_ms)`, `memory_chunks_conv_order(conversation_key, turn_ordinal, anchor_cursor, anchor_slot, chunk_index)`.
+  - `memory_chunks_fts`:
+    - `CREATE VIRTUAL TABLE memory_chunks_fts USING fts5(text, content='memory_chunks', content_rowid='id', tokenize='unicode61 remove_diacritics 2');`
+    - Synchronized via multiline SQLite triggers wrapped in `-- +goose StatementBegin` / `-- +goose StatementEnd`:
+      - `AFTER INSERT`: `INSERT INTO memory_chunks_fts(rowid, text) VALUES (new.id, new.text);`
+      - `AFTER DELETE`: `INSERT INTO memory_chunks_fts(memory_chunks_fts, rowid, text) VALUES ('delete', old.id, old.text);`
+      - `AFTER UPDATE`: FTS `'delete'` with `(old.id, old.text)` followed by `INSERT` with `(new.id, new.text)`.
+  - `memory_embeddings`:
+    - `chunk_id INTEGER PRIMARY KEY REFERENCES memory_chunks(id) ON DELETE CASCADE`
+    - `fingerprint TEXT NOT NULL`
+    - `dims INTEGER NOT NULL`
+    - `vector BLOB NOT NULL` (L2-normalized IEEE-754 little-endian `float32`, `dims * 4` bytes)
+    - `created_at_ms INTEGER NOT NULL`
+    - Index: `memory_embeddings_fp(fingerprint)`.
+- **Atomic chunk upsert & embedding invalidation**:
+  - `UpsertConversationChunks` runs inside one writer transaction per conversation batch: deletes obsolete chunks beyond updated turns or removed anchors, compares `content_hash` on replaced chunks and explicitly deletes `memory_embeddings WHERE chunk_id = ?` whenever text changes (even at the same `id`), updates `memory_conversations` watermarks only after all chunks in the batch succeed, and leaves untouched unchanged chunks and their valid embeddings.
+- **Degraded open and file-level recreation (`DEC.01`, `DEC.08`)**:
+  - `memorydb.New(ctx, stateDir)` opens and migrates `<state_dir>/memory.db` *after* daemon TCP listeners bind in `internal/app`. Open/migration failure records the original error in a degraded state rather than failing `app.New`; pool operations acquire an internal `sync.RWMutex` read lock and return the degraded error until `Recreate(ctx)` succeeds.
+  - `(*Service).Recreate(ctx)` acquires the `sync.RWMutex` write lock (quiescing concurrent readers), closes existing pools, removes `memory.db`, `memory.db-wal`, and `memory.db-shm`, opens fresh pools, applies Goose migrations, and clears degraded state.
+
+### 2. Canonical Turn Assembly, Context Hygiene, and Visible-Item Anchors
+
+- **Shared pure delegated projection (`internal/pkg/projection/transcript`, `DEC.05`)**:
+  - Relocate pure, zero-I/O `internal/usecase/transcript` -> `internal/pkg/projection/transcript` (retaining its existing domain/pure imports: `domain/{client,delegation,execution,workflow}` and `pkg/subfleetmcp`), and factor the pure finalization/correlation helpers used by `usecase/webmonitor/session_window.go` (append-ref resolution against final entries, verified journal action correlation, independent settlement points, hidden-entry suppression, and post-merge slot assignment) into `internal/pkg/projection/transcript`. Both `usecase/webmonitor` and `usecase/memory` consume this single authoritative package.
+- **Subfleet tool recognition (`internal/pkg/subfleetmcp` + driver normalizers)**:
+  - Add `MemoryOp(server, tool string) string` in `internal/pkg/subfleetmcp/classify.go` recognizing the exact 5 operations (`memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, `memory_sketch`) when `IsSubfleet(server)`.
+  - Call `subfleetmcp.MemoryOp(subfleet, tool) != ""` inside `internal/infra/antigravity/mcptool/call.go` (`isSubfleetTool`) so Antigravity ACP and tmux eager names (`mcp_subfleet_memory_*`, session aliases) and lazy wrappers (`call_mcp_tool`) canonicalize cleanly to `(client.SubfleetServerKey, "memory_*")`.
+- **Single turn assembler with explicit selection policy (`internal/usecase/memory/assemble.go`)**:
+  - Supports two selection policies over the exact same projection/anchor rules:
+    1. **Indexed / agent-memory policy**: indexes only settled managed attempts (`managed_attempts.outcome IS NOT NULL`) and committed delegated events (`session_events` + `turn_results`), applies Subfleet context hygiene and replaces Subfleet `memory_*` tool-result bodies with compact markers (`DEC.09`).
+    2. **Local operator `In-Chat Find` policy**: reads all committed durable records of the open conversation including visible open-turn text/deltas and visible `memory_*` tool outputs shown in Web Workbench UI (never indexed or sent to external providers).
+  - **Delegated subagents**: Replays `session_events`, verified journal actions, and `turn_results` through `internal/pkg/projection/transcript` finalization/correlation so every emitted block carries the exact visible rendered `(anchor_cursor, anchor_slot)` (paired `ToolResult` outputs inherit their owning `ToolCall`'s final `(anchor_cursor, anchor_slot)` with `block_kind = tool_output`; hidden duplicate echoes map to their visible verified journal entry rather than an invisible cursor; `Detail`-only outputs preserve full sanitized text for indexing while anchoring on the rendered row).
+  - **Managed chats**: Reads `managed_attempts`, `managed_members` + `managed_messages` (text only; skips `managed_image_blobs`), `managed_events`, verified journal `managed_calls` / `call_targets`, and `session_activity` cursors from `HistorySource`. Mirrors `web/src/state/taskHistory.ts` and `usecase/webmonitor/task_projection.go` visibility rules: skips blank/whitespace-only leading thinking deltas when establishing `anchor_cursor` (`firstDisplayCursor`), handles non-delta replacement snapshots, preserves delivered steering (`turn_steered`) as user text, keeps bodyless settlements distinct, maps hidden matched native delegation echoes to their visible verified journal/settlement cursor, and emits reliable child subagent markers from `managed_calls` / `call_targets`.
+- **Context hygiene (`internal/usecase/memory/hygiene.go`)** applied to indexed chunks, agent reads, and outbound provider payloads (query text and reranker passages included; durable `subfleet.db` untouched):
+  1. Strip parameterized data URIs (`data:[a-zA-Z0-9/+.-]+(?:;[a-zA-Z0-9=._-]+)*;base64,[A-Za-z0-9+/=\r\n]+`) and standalone multi-line or `>= 512`-char base64 payloads (requiring base64 character distribution / padding so normal long code identifiers are preserved), replacing with `[binary omitted]`.
+  2. Run structured Subfleet parsers (`subfleetmcp.ParseWorkflowCall`, `projection/transcript.ParseSubagentCall`) *before* generic `DisplayToolResult`, and apply `subfleetmcp.DisplayToolArgs`, so `orchestrator_token`, `run_id`, `revision`, and raw `init` payloads are never serialized verbatim into memory text or outbound HTTP payloads.
+  3. Under the indexed/agent-memory policy, when `subfleetmcp.MemoryOp(server, tool) != ""`, emit a compact call marker (`tool_call` with sanitized arguments) and skip indexing the `tool_result` body (`DEC.09`).
+- **Chunking (`internal/usecase/memory/chunk.go`)**:
+  - Target `1200` runes, hard cap `1600` runes, overlap `160` runes between consecutive chunks of the same logical block; split preference: `\n\n` -> `\n` -> sentence/whitespace -> hard rune boundary.
+
+### 3. Authoritative Eligibility, Retrieval Pipeline, Exact Search, and `memory_sketch`
+
+- **Canonical eligibility resolution (`internal/repository/inspection/memory_source.go`)**:
+  - Because `task_owners` holds `(task_id, owner_id)` (multiple rows per root) without a `project_key` column, `HistorySource.ResolveEligibleConversations` queries unique roots by joining `taskroot.NavigationCTE` with `managed_chats` (`mc.orchestrator_id = navigation_roots.id`), computes canonical `projectid.Key(origin_git_common_dir, origin_physical_cwd)` in Go (matching `internal/repository/lifecycle/archive.go:35-56`), and loads `projects.memory_excluded` in the same pinned read-only SQLite snapshot.
+  - Applies `scope` (`current`, `workspace`/`project`, `all`), `include_archived`, and exclusion (`!memory_excluded`), returning eligible `root_task_ids`, authoritative root metadata (`title`, `project_key`, `project_name`, `archived`, `work_stage`, `created_at_ms`), and `excluded_projects_omitted` (distinguishing absent `projects` rows = included from database errors). The read transaction closes before any `memory.db` query or HTTP call.
+  - Date range filters (`since`, `until`, `period`) in search/recall filter by **passage `created_at_ms`** (so a recent turn inside an older chat matches `Last 7d`), whereas `memory_sessions` filters by conversation `updated_at_ms` / `created_at_ms`.
+- **Ranked retrieval (`memory_recall` & Web Global Search default)**:
+  1. **Pre-truncation balanced candidate pools (`repository/memorydb`)**:
+     - When `block_kind` is unfiltered, execute separate bounded quotas so noisy tool output bursts cannot crowd out prose *before* fusion: prose pool (`user`, `assistant`, `thinking`, `outcome`: `K_prose = 40`) + tool pool (`tool_call`, `tool_output`: `K_tools = 20`) for both lexical and vector stages. When `block_kind` is explicitly filtered, allocate the full `60`-candidate quota to the requested category.
+     - Lexical stage (`memorydb/fts.go`): extract Unicode word tokens, drop compact RU+EN stopwords (falling back to all tokens if all are stopwords), quote/escape FTS5 syntax inside `repository/memorydb`, and record matched query-token count per candidate. If a query contains only punctuation (0 FTS tokens), skip FTS and fall back to vector similarity (if configured) or exact literal matching.
+     - Semantic stage (when embeddings configured): call `Embedder.Embed` with sanitized `query_prefix + query` (`timeout = min(configured, 5s)`, zero retries, bound to current generation context `genCtx`). On failure, record original error on embeddings health and proceed with lexical candidates. On success, validate finite nonzero L2 norm and `dims`, stream active-fingerprint vectors matching the same scope/filters from `memorydb`, and maintain bounded top-K min-heaps per pool.
+  2. **Block deduplication, noise-resistant RRF, & provenance (`usecase/memory/ranking.go`)**:
+     - Deduplicate overlapping chunks belonging to the same `(conversation_key, anchor_cursor, anchor_slot, block_kind)` by keeping the highest-scoring chunk per logical block.
+     - Weighted RRF: `score = w_vec/(60 + rank_vec) + w_lex_eff/(60 + rank_lex)` where `w_vec = 1.0`, and `w_lex_eff = 0.65` when the lexical hit matches at least 2 distinct query tokens (or the query has 1 token), scaled down to `w_lex_eff = 0.25` when a multi-token query matches only 1 lexical token — ensuring a strong semantic `#1` hit (`1/61 = 0.0164`) is never outranked by a weak vector hit plus an incidental single-token match (`1/120 + 0.25/61 = 0.0124`).
+     - Enforce prose balance on the final pool (capping `tool_output` to `<= 50%` of returned results when unfiltered and prose candidates exist).
+     - Track `from_lexical` and `from_vector` independently from literal `match_ranges`: set `semantic_only = true` **only** when `from_vector && !from_lexical && len(match_ranges) == 0` (so FTS normalized matches like `café`/`cafe` in Full-text mode are never falsely marked `Semantic`).
+  3. **Reranking (`memory_recall` only)**:
+     - Before calling `Reranker.Rerank` on top `25` passages, re-verify `genCtx.Err() == nil` and root eligibility (`B2`). Call `Reranker.Rerank` (`timeout = configured`, default `15s`, zero retries, bound to `genCtx`). Validate returned indices (deduplicated, in-range); on error, record original error on reranker health and return fused order. Interactive Web Global Search never calls `Reranker`.
+- **Global `Exact` literal branch (`DEC.04`, honoring authoritative `subfleet.db`)**:
+  - Bypasses FTS5, stopwords, embeddings, reranking, and `memory.db` completely so exact literal search works truthfully during catch-up, rebuild, or degraded `memory.db`.
+  - Streams eligible conversations in recency order (`updated_at_ms DESC`) from `HistorySource` (`subfleet.db` reader pool in bounded per-conversation snapshots, honoring `ctx` cancellation), assembles sanitized blocks, and applies case-insensitive exact substring matching (`usecase/memory/literal.go`), collecting hits with UTF-16 `match_ranges` until `limit` is reached.
+- **Scoped session browsing (`memory_sessions`, `DEC.04`)**:
+  - Direct paginated query on `HistorySource` (`subfleet.db`), ordered by `updated_at_ms DESC, root_task_id DESC`, returning `title`, bounded opening prompt excerpt (first user message up to `240` runes, distinct from editable `title`), `project_name`, `work_stage`, `archived`, `created_at`, `updated_at`, `turns`, and child subagents (including all direct children owned by a delegated caller across registrations with distinct opaque `target_id`, `role`, `local_session_id`, and opening prompt snippet so rare `sf-N` collisions under `DEC.07` are always resolvable).
+- **Single-conversation reads (`memory_get`, `memory_scan`, Web `In-Chat Find`, `DEC.04`)**:
+  - Read directly from `HistorySource` (`subfleet.db`) via the canonical turn assembler.
+  - `memory_get`: supports `from`/`to` (1-based turn range), `tail` (last N turns, mutually exclusive with `from`/`to`), `block_type`, `max_chars` (default `12,000`, max `40,000`), and opaque continuation `cursor` (encoding `{turn, block_idx, rune_offset, from, to, tail, block_type}`, mutually exclusive with `from`/`to`/`tail`) so a single 50,000-char tool output resumes cleanly across calls without data loss or infinite loops, re-authorizing on every call. Inserts inline markers with opaque `target_id` and local `sf-N` for delegated subagents (sourced from `managed_calls` / `call_targets`).
+  - `memory_scan`: exact case-insensitive literal substring search (never regex) across complete assembled block texts, returning chronological hits capped by `limit` (`1..50`, default `20`) with `total_matches`, `truncated`, `±120`-rune context snippets, and `get_from`/`get_to` ranges.
+  - Web `In-Chat Find`: runs the local Find selection policy (including committed open-turn content and visible `memory_*` tool results; works inside excluded projects and when `memory.enabled: false`; applies to managed chats and their delegated subagents), counts **matching entries** (matching [mockup.html](mockup.html)), returns bounded entry pages (`limit` default `200`, `offset`, `total_entries`, `has_more`), and supplies UTF-16 `match_ranges` relative to each entry's snippet.
+- **`memory_sketch` (`FRQ.05`)**:
+  - Reads assembled turns from `HistorySource` and fetches active-fingerprint chunk vectors for that conversation from `memorydb` (zero query-time inference calls).
+  - Computes each turn's representative vector as the L2-normalized mean of its embedded chunks (falling back to structural outline if `< 50%` of turns have vectors).
+  - Reserves opening and closing turns (clipping oversized opening/closing turns individually to `<= 25%` of `max_chars` so one huge turn cannot starve the rest of the overview), selects intermediate turns by greedy max-min cosine distance (novelty selection collapsing repetitive loops) or evenly-spaced structural milestones (lexical-only fallback), and returns entries in strict chronological order within `max_chars` (default `8,000`, max `24,000`).
+
+### 4. Background Indexing, Generation Fencing, Reload, and Daemon Lifecycle
+
+- **Coalescing dirty-ID wakeup (`usecase/live`, `DEC.08`)**:
+  - `live.Service` implements `usecase/memory.ChangeSource` with exact methods `MemoryWake() <-chan struct{}` and `DrainDirtyMemory() ([]string, bool)`:
+    - `ExecutionCommitted(id)` and `CallCommitted(owner)` record the dirty ID into a bounded mutex-protected set (`max 4096` entries; overflow flips `fullScan = true`) and non-blockingly signal buffered `memoryWake chan struct{}` (buffer `1`, safe even before `memory.Start` runs).
+- **Startup, workers, reload, and shutdown (`internal/app/service.go`, `DEC.08`)**:
+  1. `app.New`: opens `memorydb` *after* `bindWebListener` succeeds, registers `memoryDB.Close()` in `closeStartup()`, creates `httpAdapter := memoryhttp.New()` and wires `httpAdapter` explicitly as both `Embedder` and `Reranker` into `memory.New(memoryDB, queries, observations, httpAdapter, httpAdapter, cfg.Memory)` before `workspace`, `mcp`, `daemon`, `lifecycle`, and `webCtrl`. Pre-start `Status()`, `Rebuild()`, and `Close()` are all safe.
+  2. `app.Serve`: after `s.executor.ResumeChats(admission)` returns, calls `s.memory.Start(admission)` which spawns workers immediately (never blocking `Serve`) using a `Serve`-scoped lifecycle context detached from `admission` only during clean drain:
+     - Catch-up runs asynchronously inside the indexer worker: (a) checks `memory_meta.active_embedding_fingerprint` against startup config (dropping mismatched vectors if config changed offline), (b) calls `IndexStore.ListIndexedConversations` returning `(conversation_key, root_task_id, project_key, last_source_cursor, last_event_seq)` and reconciles against authoritative `HistorySource` eligible roots — purging any roots deleted or projects excluded before startup, (c) indexes missed settled turns, and (d) wakes the embedder.
+  3. Steady-state indexer loop: waits on `ChangeSource.MemoryWake()`, debounces `250 ms`, drains `(dirtyIDs, fullScan)` via `DrainDirtyMemory()`, resolves each dirty ID to its affected conversation(s), and indexes newly settled turns. Any dirty ID skipped due to transient failure or fence bump is re-enqueued.
+  4. Sequential embedder loop: fetches up to `16` unembedded chunks for **one** root/project at a time, checks `genCtx` and `HistorySource` (verifying root still exists and project is not excluded), sends one batch (`document_prefix + text`, timeout `30s`) with `cenkalti/backoff/v7` (`2s -> 60s` on transient errors; skips poison chunk/batch after bounded failures with diagnostic so one bad payload never starves the backlog), updates embeddings health only if `genCtx` / config generation is still current, and commits vectors under `writeMu` only if `fenceEpoch` and `documentFingerprint` still match.
+  5. Reload (`usecase/daemon.apply`): immediately after infallible `s.catalog.Publish(*cfg)`, calls infallible `s.memory.ApplyConfig(cfg.Memory)`:
+     - Computes `documentFingerprint = sha256(model + "\x00" + document_prefix)` (ignoring `query_prefix` and `api_key_env`; changing `base_url` with identical model+prefix keeps compatible vectors unless model/prefix changes).
+     - Atomically swaps active config, clears stale diagnostics for changed/disabled providers, bumps `fenceEpoch` + rotates `genCtx` when `enabled` turns `false` or `documentFingerprint` changes, and wakes background workers to pause, catch up (`false -> true`), or delete mismatched `memory_embeddings` asynchronously.
+  6. Shutdown (`app.Serve`): after `s.daemon.Close(ctx)` returns, calls `s.memory.Close(shutdownCtx)` (canceling `genCtx` and joining all worker/rebuild goroutines), then `memoryDB.Close()`, then `s.db.Close()`.
+- **Generation-scoped cancellation + `writeMu` fence (`DEC.06`, resolving `B2`)**:
+  - `usecase/memory` owns `writeMu sync.Mutex`, `fenceEpoch uint64`, and `genCtx` / `genCancel` (protected by `fenceMu sync.Mutex`).
+  - Helper `snapshotFence()` locks `fenceMu` and returns `(epoch, genCtx)` **before** reading work or calling external providers.
+  - `PurgeTasks`, `PurgeProject`, and `Rebuild` lock `fenceMu`, increment `fenceEpoch`, invoke `genCancel()`, create a fresh `genCtx`, release `fenceMu`, then acquire `writeMu` to delete/recreate in `memorydb`. This guarantees concurrent background batches AND concurrent interactive reranker calls from an earlier generation cancel immediately and cannot commit stale rows or publish stale health!
+  - Post-commit `PurgeTasks` and `PurgeProject` run with `context.WithoutCancel(ctx)`, log errors, and record `storage_error` on failure without failing already-committed `subfleet.db` writes.
+
+### 5. MCP Identity, Authorization, Schema Projection, and Tool Contracts
+
+- **Full identity & authorization chain (`B6`, `DEC.07`, `DEC.09`)**:
+  - Extend `delegation.Identity` with `ManagedRootID mo.Option[string]`, `RootProjectKey string`, and `RootProjectExcluded bool` (preserving existing child `Origin` fields for non-memory paths).
+  - `repository/registration.ReadIdentity`: for delegated `sessionID`, resolves `task_owners` -> `managed_chats` -> `taskroot.NavigationCTE` + `projectid.Key` + `projects.memory_excluded` in one read snapshot.
+  - `usecase/orchestrator` adds `ResolveManagedRoot(ctx, ownerID string)` returning `(RootProjectKey, RootProjectExcluded)` for a verified `ManagedBinding`.
+  - Extend `controller/mcp.Usecase.ToolAccess(ctx, sessionID, binding)` to receive `mo.Option[delegation.ManagedBinding]` from `managedPrincipal(admitted)`.
+  - `usecase/catalog` owns one shared helper `MemoryAccess(actor delegation.Identity) memory.Scope`:
+    - Returns `ScopeNone` if `!cfg.Memory.Enabled`, `actor.ManagedRootID.IsNone()`, or `actor.RootProjectExcluded`.
+    - Returns `ScopeAll` for a managed main chat (`actor.SessionID.IsNone()`).
+    - Returns configured `role.MemoryScope` (`none` if role missing/removed from active catalog) for a delegated subagent.
+  - **Call-time enforcement**:
+    - Discovery (`tools/list`) uses `IdentifyForDiscovery` for delegated callers (allowing pre-acceptance startup listing); every actual `memory_*` invocation uses `Identify` (requiring an accepted delegated session) or verified `ManagedBinding` (requiring non-empty `Owner` and live managed proof), rejecting external standalone callers, removed roles, and excluded-project chats immediately even on a reused connection after reload or project exclusion!
+    - `controller/mcp/presentation.go` (`presentSDKToolErrors`) resolves the caller's effective `memory.Scope` via the exact same `ToolAccess` / `callerShape` path as `listTools`, deep-cloning nested `scope` schema properties in `cloneInputSchema` so shared SDK tool schemas are never mutated and malformed calls to hidden/narrowed tools never leak omitted arguments or wider enum values.
+    - Map domain memory rejections (`ErrMemoryDisabled`, `ErrScopeDenied`, `ErrTargetNotFound`, `ErrAmbiguousChildRef`) to concise actionable MCP errors in `controller/mcp/presentation.go`.
+    - Update [docs/mcp-contract.md](../../../mcp-contract.md) tool inventory with the 5 new tools (descriptions reviewed manually, zero wording assertions in tests, zero unsolicited prompt injection).
+- **Opaque reference & `target_id` resolution**:
+  - Format: `mref_` + unpadded URL-safe base64 of `c:<orch-N>` (managed chat) or `s:<global-sf-N>` (delegated subagent) — strictly an opaque locator, never an authorization grant.
+  - Resolution for `memory_get`, `memory_scan`, and `memory_sketch` (`target_id` optional on all three):
+    1. Omitted -> caller's own conversation.
+    2. Matches `sf-<N>` -> lookup directly owned children of caller (`ResolveDirectChildren`); if 1 matches -> use it; if `> 1` match -> return `ErrAmbiguousChildRef` guiding caller to pass the opaque `target_id` from `memory_sessions`.
+    3. Matches `mref_*` -> decode kind + ID, resolve target's actual managed root and root `project_key` + `memory_excluded` via `HistorySource`, and verify `callerScope` (`current` = same `root_task_id`; `workspace` = same `root_project_key`; `all` = any non-excluded managed root).
+- **Tool inputs and outputs (no `orchestrator_token` on any `memory_*` tool)**:
+  - `memory_recall`: `{ query (required), scope? (default current for current-only callers, else workspace), block_type? ("all"|"conversation"|"thinking"|"tool_call"|"tool_output"), role?, since? (RFC 3339), until? (RFC 3339), limit? (1..20, default 8), oneline? (bool) }` -> `{ mode, total, has_more, hits: [{ target_id, title, role?, archived, block_type, turn, timestamp, snippet, context_before?, context_after? }] }` (where `oneline: true` omits `context_*` and truncates snippet to `<= 160` runes; full mode fetches bounded surrounding exchange turns after ranking).
+  - `memory_get`: `{ target_id?, from? (>= 1), to?, tail? (>= 1), cursor? (opaque continuation), block_type?, max_chars? (default 12000, max 40000) }` -> `{ target_id, title, role?, total_turns, turns: [{ turn, timestamp, blocks: [{ block_type, text, subagent_ref? }] }], truncated, next_cursor? }`.
+  - `memory_scan`: `{ query (required), target_id?, limit? (1..50, default 20) }` -> `{ target_id, total_matches, truncated, hits: [{ turn, block_type, timestamp, snippet, get_from, get_to }] }`.
+  - `memory_sessions`: `{ scope?, since? (RFC 3339), until? (RFC 3339), include_archived? (default true), limit? (1..50, default 20), offset? (>= 0) }` -> `{ total, has_more, sessions: [{ target_id, title, opening_prompt, project, work_stage?, archived, created_at, updated_at, turns, subagents: [{ role, session_id, target_id, opening_prompt?, outcome? }] }] }`.
+  - `memory_sketch`: `{ target_id?, max_chars? (default 8000, max 24000) }` -> `{ target_id, title, total_turns, mode ("vector"|"structural"), entries: [{ turn, timestamp, block_type, excerpt }] }`.
+
+### 6. TypeSpec HTTP Contracts and `RM29` `around_cursor` Integration
+
+- **TypeSpec additions (`api/operator/main.tsp`)**, regenerated via `task generate` (`oapi-codegen` Go server/client + `openapi-typescript` TS types + handwritten fetch wrappers in `web/src/api/client.ts`):
+  - Add `memory_excluded: boolean;` to `WebTaskProject` (embedded by `WebProjectSummary`) and `WebProject` (extended by `WebProjectInspection` and `WebProjectDetail`).
+  - Add `@query @minValue(1) around_cursor?: int64` to `GetTask` (`GET /api/v1/web/tasks/{id}`) and `GetSessionDetail` (`GET /api/v1/sessions/{id}`), validated in `internal/controller/web/pagination.go` (`parseTimelinePage`) and wired in both `controller/web/tasks.go` and `controller/web/handlers.go` as mutually exclusive with `before`, `after`, and `seek`.
+  - Inside `usecase/webmonitor`: check **exact membership** of `around_cursor` in `historyPositions` (not `rank`'s insertion point!) inside the pinned read snapshot; when present, convert to its 0-based ordinal and route into existing `seekTaskWindow` (tasks) or `sessionPageReader.seek` (sessions); if the cursor no longer exists (stale hit), return HTTP 404 / stale indicator rather than silently highlighting an unrelated row.
+  - New `@tag("web")` operations:
+    1. `GET /api/v1/web/memory/search` (`SearchMemoryHistory`): queries `q`, `scope` (`"current" | "project" | "all"`), `task_id?`, `session_id?` (for Subagent Detail `Current chat` scope), `project_key?`, `include_archived?` (optional bool, default `true`), `include_subagents?` (optional bool, default `true`), `block_kind?` (`"all" | "conversation" | "thinking" | "tool_call" | "tool_output"`), `period?` (`"all" | "7d" | "30d"`), `exact?`, `limit?` (`1..50`, default `20`). Returns `WebMemorySearchResponse` (`mode`, `degraded_reason?`, `excluded_projects_omitted`, `hits[]` with `id`, `task_id`, `session_id?`, `title`, `project_key`, `project_name`, `role?`, `archived`, `block_kind`, `turn_ordinal`, `anchor_cursor`, `anchor_slot`, `created_at`, `snippet`, `match_ranges[]` as UTF-16 `{ start, end }`, `semantic_only`). Returns `400` on invalid filters/empty query, `409` if `memory.enabled: false`.
+    2. `GET /api/v1/web/memory/find` (`FindInConversation`): queries `task_id?`, `session_id?` (mutually exclusive, one required), `q`, `limit?` (`1..200`, default `200`), `offset?` (`>= 0`). Returns `WebConversationFindResponse` (`total_entries`, `has_more`, `matches[]` with `anchor_cursor`, `anchor_slot`, `turn_ordinal`, `block_kind`, `created_at`, `snippet`, `match_ranges[]` in UTF-16 code units). Returns `404` on unknown/external target.
+    3. `GET /api/v1/web/memory/status` (`GetMemoryStatus`): optional queries `summary?: boolean` (when `true`, returns only `{ enabled }` for cheap startup/reload gating) and `project_key?: string` (adds `project: { excluded, indexing_queued, chunks_count, chats_count, archived_chats_count }`). Full response returns `enabled`, `interactive_mode` (`disabled|full_text|hybrid|full_text_fallback`), `embeddings` (`status`, `model?`, `error?`), `reranker` (`status`, `model?`, `error?`), `index` (`chunks_total`, `embeddings_pending`, `rebuilding`, `rebuild_done?`, `rebuild_total?`, `storage_error?`), and optional `project`.
+    4. `POST /api/v1/web/memory/rebuild` (`RebuildMemoryIndex`) -> `202 Accepted` (after single-flight admission) or `409 Conflict` (`ErrorDetail` if rebuild is already running or memory is disabled).
+    5. `PUT /api/v1/web/projects/{projectKey}/memory` (`UpdateProjectMemory`): routed to `usecase/workspace` with body `{ excluded: boolean }`, returning compact receipt `WebProjectMemoryReceipt` (`project_key`, `excluded`, `indexing_queued`); frontend refetches `GET /api/v1/web/memory/status?project_key=...` for refreshed chunk counts and any `storage_error` diagnostics.
+
+### 7. Web Workbench UI Implementation (`web/src/`, matching [mockup.html](mockup.html))
+
+- **Strict startup bundle budget discipline (`V2`, `NRQ.01`)**:
+  - Current `index-*.js.br` leaves ~7.5 KiB below the `140 KiB` entry cap (`web/build/startupPolicy.ts`). Therefore:
+    - Keep startup-entry additions minimal (`< 1–2 KiB` Brotli): only the `26×26px` ghost Search/Find triggers, `Ctrl/Cmd+K` and `Ctrl/Cmd+F` keydown listeners, and lightweight `GET /api/v1/web/memory/status?summary=1` check.
+    - Lazy-load `GlobalSearchOverlay.tsx`, `ConversationFindBar.tsx`, and `MemorySettingsSection.tsx` via `React.lazy` + `Suspense` + `ChunkErrorBoundary`, registering their module patterns and CSS selectors (`.sf-search-modal`, `.sf-findbar`, `.sf-memory-settings`) in `web/build/startupPolicy.ts` `deferredModules` / `deferredCssSelectors`.
+    - Keep `ProjectMemoryTab.tsx` inside the already-lazy `ProjectSettingsModal.tsx` (`ProjectDialogs.tsx`).
+- **Global Search (`GlobalSearchOverlay.tsx`, `TopBar.tsx`, `MonitorShell.tsx`)**:
+  - `TopBar`: renders `26×26px` ghost `Search` button left of `Workspace board` when `memoryEnabled` is true (revalidated on `TopBar` `Reload config` success/warning; hides/closes overlay if reload disables memory).
+  - `GlobalSearchOverlay`: default scope `Current project` when a project/chat is selected (else `All projects`); passes `session_id` when `Current chat` is selected from Subagent Detail; empty query shows a quiet prompt (no un-jumpable title-only rows); focuses & selects input on open, traps modal `Tab`, restores focus on `Escape`/`×`, exposes single `Exact` toggle (no `Rerank`, no `Esc` badge, no shortcut footer), preserves `Degraded` -> `View diagnostics` link and `Empty` -> `Turn off Exact` / query-preserving `Search all projects` actions; renders `<mark>` strictly from UTF-16 `match_ranges` and `Semantic` badge only when `semantic_only`; formats `Copy` citation timestamps client-side through `web/src/utils/time.ts` (`formatDateTime` / `formatFullDateTime`) via real `useCopyText` beside the preserved date (hover/focus on desktop, inline on `@media (hover: none)`).
+  - Selecting a hit navigates to `/tasks/${hit.task_id}` or `/tasks/${hit.task_id}/sessions/${hit.session_id}` with transient route state `{ memoryJump: { aroundCursor, anchorSlot, expandTool, token } }`. `useTask` / `useSessionDetail` extend handwritten `TimelinePage`/`timelineQuery` (`client.ts`) with `around_cursor`, retain jump intent across cold archived/subagent loads, locate the exact loaded row key (`firstDisplayCursor` or `(cursor, slot)`), pass its 0-based row rank (never the raw cursor!) to `useHistorySeek`, auto-expand collapsed tool content when `expandTool` is true, apply a temporary highlight, and show a non-blocking notice if the target cursor is stale/deleted.
+- **In-Conversation Find (`ConversationFindBar.tsx`, `TaskHeader.tsx`, `SessionHeader.tsx`, `History.tsx`, `TranscriptView.tsx`)**:
+  - Available on managed chats and their delegated subagents regardless of `memory.enabled` or `projects.memory_excluded`.
+  - `Ctrl+F` / `Cmd+F` opens/focuses `ConversationFindBar` whenever a managed chat or subagent view is open and no modal dialog is active; a second `Ctrl+F` / `Cmd+F` while already open falls through without `preventDefault()` to native browser find.
+  - Steps by matching entries (`‹`/`›`, `Enter`/`Shift+Enter`), cancels stale in-flight requests on query edits, clears all `<mark>` highlights at `0 / 0`, jumps across unloaded pages via `around_cursor`, and keeps `FloatingScrollNav` (`↑`/`↓`) clear of the find bar on both desktop and narrow viewports.
+- **Settings & Project Memory (`TopBar.tsx`, `MemorySettingsSection.tsx`, `TaskLifecycleMenu.tsx`, `ProjectSettingsModal.tsx`, `ProjectTabs.tsx`, `ProjectMemoryTab.tsx`, `Chats.tsx`)**:
+  - `TopBar` Settings popover clamps width/height with internal scroll (`max-height: calc(100vh - 72px); overflow-y: auto`) and mounts lazy `MemorySettingsSection` on open (polling status every `2s` only while open and `rebuilding || indexing_queued`).
+  - Propagate `is_git` through `TaskLifecycleMenu -> Chats -> MonitorShell -> ProjectDialogs -> ProjectSettingsModal`; unlock `Project settings` for non-Git projects too (`DEC.09`), mounting `Worktrees` and `Setup script` panels strictly when `is_git` is true, and generalize `ProjectTabs` keyboard navigation across 1, 2, or 3 tabs (verifying `AddProjectModal`).
+  - `ProjectMemoryTab` fetches `GET /api/v1/web/memory/status?project_key=...`, confirms exclusion (restoring focus to switch on Cancel), shows configured-provider disclosure before re-inclusion and `Indexing queued` after re-inclusion, and invalidates search/status caches alongside `workspace_changed` / `tasks_deleted` SSE updates so the sidebar `No memory` badge updates immediately.
+
+### Folder structure
+
+```txt
+- api/operator/ (existing) - Extend `main.tsp` with memory endpoints, `memory_excluded` fields, and `around_cursor`; regenerate Go/TS outputs via `task generate`.
+- internal/domain/memory/ (new) - Slim cross-layer types (`Scope`, `BlockKind`, `RetrievalMode`, `ProviderHealthStatus`, domain errors).
+- internal/domain/config/ (existing) - Add `MemoryConfig`, `MemoryEmbeddingsConfig`, `MemoryRerankerConfig`, and `Agent.MemoryScope`.
+- internal/domain/delegation/ (existing) - Add `ManagedRootID`, `RootProjectKey`, and `RootProjectExcluded` to `Identity`.
+- internal/domain/workspace/ (existing) - Add `MemoryExcluded bool` to `Project`.
+- internal/pkg/subfleetmcp/ (existing) - Add `MemoryOp` classifier for the 5 `memory_*` tools.
+- internal/pkg/projection/transcript/ (relocated from `internal/usecase/transcript`) - Shared pure delegated projector plus finalization/slot/correlation helpers.
+- internal/infra/antigravity/mcptool/ (existing) - Recognize `subfleetmcp.MemoryOp` in `isSubfleetTool`.
+- internal/config/ (existing) - Parse and strictly validate `memory:` YAML block and `agents.<role>.memory_scope` (before driver decoding).
+- internal/usecase/memory/ (new) - `service.go`, `interfaces.go`, `assemble.go`, `hygiene.go`, `chunk.go`, `literal.go`, `ranking.go`, `vector.go`, `sketch.go`, `indexer.go`, `embedder.go`, `search.go`, `agent_tools.go`, `diagnostics.go`.
+- internal/repository/memorydb/ (new) - `service.go`, `migrate.go`, `migrations/001_initial.sql`, `write.go`, `query.go`, `fts.go`, `vectors.go`.
+- internal/repository/sqlite/migrations/ (existing) - Add `028_project_memory_exclusion.sql` (and update `migrate_integration_test.go` version check).
+- internal/repository/inspection/ (existing) - Add `memory_source.go` implementing `usecase/memory.HistorySource`; update `checkouts.go` to scan `memory_excluded`.
+- internal/repository/registration/ (existing) - Extend `ReadIdentity` with managed-root lineage, root `project_key`, and `memory_excluded`.
+- internal/repository/workspace/ (existing) - Add non-promoting `UpdateMemoryExclusion` and read `memory_excluded`.
+- internal/infra/memoryhttp/ (new) - `service.go` implementing stateless `Embedder` and `Reranker` over one pooled `*http.Transport`.
+- internal/usecase/{catalog,mcp,orchestrator,lifecycle,workspace,daemon,live,webmonitor}/ (existing) - Consumer interfaces and integration hooks per `architecture.md`.
+- internal/controller/{mcp,web}/ (existing) - Register 5 `memory_*` tools with binding-aware projection and validation-error advice; add Web memory handlers, `around_cursor` validation, and `memory_excluded` mappings.
+- internal/app/ (existing) - Post-bind `memorydb` open, composition wiring, `Serve`-scoped worker start, and post-`daemon.Close` shutdown.
+- web/src/components/memory/ (new) - Lazy-loaded `GlobalSearchOverlay.tsx`, `ConversationFindBar.tsx`, `MemorySettingsSection.tsx`, and `ProjectMemoryTab.tsx`.
+- web/src/ (existing) - Minimal triggers/listeners, `client.ts` wrappers, `TaskLifecycleMenu`, `ProjectSettingsModal`, `ProjectTabs`, `Chats`, `History`, `TranscriptView`, and `web/build/startupPolicy.ts`.
+- docs/mcp-contract.md (existing) - Document the 5 new `memory_*` tools in the inventory.
+- tests/ (existing) - Public daemon end-to-end tests covering all 13 scenarios in `scenarios.md`.
+```
+
+### Data Models
+
+- **`domain/config.MemoryConfig`**:
+  - `Enabled bool` (default `true` when omitted; explicit `false` disables)
+  - `Embeddings mo.Option[MemoryEmbeddingsConfig]` (`BaseURL string`, `Model string`, `APIKeyEnv mo.Option[string]`, `QueryPrefix string`, `DocumentPrefix string`, `Timeout time.Duration` defaulting to `30s`)
+  - `Reranker mo.Option[MemoryRerankerConfig]` (`BaseURL string`, `Model string`, `APIKeyEnv mo.Option[string]`, `Timeout time.Duration` defaulting to `15s`)
+- **`domain/memory.Scope`**: ordered enum `ScopeNone < ScopeCurrent < ScopeWorkspace < ScopeAll` with `Allows(requested Scope) bool` and `ParseScope(string) (Scope, error)`.
+- **`domain/memory.BlockKind`**: `BlockUser`, `BlockAssistant`, `BlockThinking`, `BlockToolCall`, `BlockToolOutput`, `BlockOutcome`.
+- **`domain/memory.RetrievalMode`**: `ModeDisabled`, `ModeFullText`, `ModeHybrid`, `ModeFullTextFallback`, `ModeExact`.
+- **`domain/memory.ProviderHealthStatus`**: `ProviderDisabled`, `ProviderHealthy`, `ProviderUnavailable`.
+- **SQLite schemas**: `projects.memory_excluded` in `subfleet.db` (`028_project_memory_exclusion.sql`); `memory_meta`, `memory_conversations`, `memory_chunks`, `memory_chunks_fts` (with Goose StatementBegin/End triggers), and `memory_embeddings` in `<state_dir>/memory.db` (`001_initial.sql`).
+
+### Programming Interfaces
+
+All ten consumer-owned interfaces carry strict compile-time implementation assertions (`var _ consumer.Iface = (*Impl)(nil)`) checked by `ifaceguard`:
+
+- `internal/usecase/memory/interfaces.go`:
+  - `IndexStore` (`*repository/memorydb.Service`): `StatusCounts`, `UpsertConversationChunks`, `DeleteByRoots`, `DeleteByProject`, `ListIndexedConversations`, `SearchFTS`, `ScanVectors`, `LoadConversationVectors`, `NextUnembeddedBatch`, `SaveEmbeddings`, `ClearMismatchedEmbeddings`, `Recreate`.
+  - `HistorySource` (`*repository/inspection.Service`): `ResolveEligibleConversations`, `ListSessionsPage`, `ReadManagedConversation`, `ReadDelegatedConversation`, `ListDirtyCandidates`, `ResolveRootEligibility`, `ResolveDirectChildren`.
+  - `ChangeSource` (`*usecase/live.Service`): `MemoryWake() <-chan struct{}`, `DrainDirtyMemory() ([]string, bool)`.
+  - `Embedder` & `Reranker` (`*infra/memoryhttp.Service`, wired into both constructor parameters): `Embed(ctx, EmbedRequest) ([][]float32, error)`, `Rerank(ctx, RerankRequest) ([]RerankScore, error)`.
+- Consumer ports implemented by `*usecase/memory.Service`:
+  - `usecase/mcp.Memory` (`Recall`, `Get`, `Scan`, `Sessions`, `Sketch`)
+  - `controller/web.MemoryUsecase` (`SearchHistory`, `FindInConversation`, `Status`, `Rebuild`)
+  - `usecase/lifecycle.MemoryPurger` (`PurgeTasks`)
+  - `usecase/workspace.MemoryProjectSync` (`PurgeProject`, `EnqueueProject`)
+  - `usecase/daemon.MemoryConfigSync` (`ApplyConfig`)
+
+### Contracts
+
+- **YAML configuration (`config.yaml`)** — strict decoding in `internal/config`, rejecting unknown keys under `memory`, `embeddings`, and `reranker`, consuming `memory_scope` before driver decoding in `readAgent`:
+  ```yaml
+  memory:
+    enabled: true
+    embeddings:
+      base_url: http://127.0.0.1:11435/v1
+      model: bge-m3
+      # api_key_env: OPENROUTER_API_KEY
+      # query_prefix: ""
+      # document_prefix: ""
+      # timeout: 30s
+    reranker:
+      base_url: http://127.0.0.1:11435/v1
+      model: bge-reranker-v2-m3
+      # api_key_env: OPENROUTER_API_KEY
+      # timeout: 15s
+
+  agents:
+    analyst:
+      backend: ...
+      description: ...
+      memory_scope: workspace   # none (default) | current | workspace | all
+  ```
+  Validation rules: `base_url` must be valid `http://` or `https://`; `model` non-empty when provider configured; `api_key_env` valid env var name if set (if unset/empty at call time, provider reports an actionable error and degrades cleanly without crashing); `timeout > 0` (interactive query embedding caps at `min(embeddings.timeout, 5s)`; background embedding uses `embeddings.timeout` default `30s`; reranker uses `reranker.timeout` default `15s`); `memory_scope` validates `none|current|workspace|all`.
+- **External HTTP providers (`infra/memoryhttp`)**:
+  - Embeddings: `POST <base_url>/embeddings` (`{"model", "input"}`), validates HTTP 2xx, matching result count, valid distinct `index` alignment, uniform vector `dims`, and finite nonzero L2 norm (failing the stage cleanly on malformed response without failing recall; never echoing configured secret values even if returned in an error body).
+  - Reranker: `POST <base_url>/rerank` (`{"model", "query", "documents", "top_n"}`), validates HTTP 2xx, unique in-range `index` values, and finite scores (degrading cleanly on malformed response).
+- **MCP tools & Web HTTP API**: Specified in Sections 5 and 6 (`api/operator/main.tsp` + `task generate` + `docs/mcp-contract.md`).
+
+### Behavior and Configuration
+
+- **Acceptance verification matrix (all 13 scenarios in [scenarios.md](scenarios.md))**:
+  - Public daemon end-to-end tests in `tests/` (with deterministic loopback provider stubs, event barriers, `-race`, and `task check` wall-time baseline check) + package integration/unit tests + frontend Vitest & browser checks:
+    - `FRQ.01` & `FRQ.06`: managed/nested/external roots, archive/restore, all three permanent-delete paths, root-project ownership, excluded-project blocking (both retrieval and agent tool omission/call denial even on reused connections), `memory_*` marker-only indexing across eager/alias/canonical tool forms, role scopes (`none`/`current`/`workspace`/`all`), malformed hidden-tool and out-of-scope calls, and multi-registration `sf-N` collision recovery.
+    - `FRQ.02`, `FRQ.03`, `FRQ.04`: immediate lexical hits with delayed embeddings, startup orphan reconciliation & backlog catch-up after restart, `model`/`document_prefix` switch during active batch vs. zero-cost `query_prefix` change, disable/re-enable, corrupt `memory.db` online `Recreate`, independent provider failures & malformed responses, >60-chunk noisy bilingual corpus verifying pre-truncation prose balance + overlap dedup + single-token noise floor, agent-only reranking, and zero provider calls on `Exact`.
+    - `FRQ.05.1` & `FRQ.05.2`: linked worktree grouping, recent hit in old chat, over-budget `memory_get` intra-turn `cursor` continuation, `memory_sessions` opening excerpt + nested child refs, pre-compaction omitted-`target_id` self-recall, regex-metacharacter literal scan, and `memory_sketch` with full/partial/no vectors and oversized opening turn clipping (0 external calls).
+    - `FRQ.07`, `FRQ.08`, `FRQ.09`, `NRQ.01`, `NRQ.02`, `NRQ.03`: cold archived & subagent `around_cursor` jumps (paired `Tool output`, blank-prefix multi-delta, replacement snapshot, hidden echo, stale hit notice), entry-based `In-Chat Find` (active, excluded, disabled, Unicode UTF-16 ranges, 3->2->1 unloaded jump, stale cancel, 0/0 clear, second `Ctrl+F` native fallthrough), Git and non-Git `ProjectSettingsModal` + all 3 `memory_excluded` readback paths + sidebar `No memory` badge + live progress polling, race-enabled live streaming during rebuild, outbound stub inspection verifying zero excluded-project/base64/Subfleet-token leakage (including rerank & opt-out races), `task build-web` startup bundle check (`<= 140/550 KiB`), and dark/light/compact (`780×650`, `390×844`, touch) visual verification.
+- **Operator application**: Edit `memory:` or `agents.<role>.memory_scope` in `config.yaml` and click `Reload config` (`POST /api/v1/reload`); `RefreshTools` updates connected MCP clients automatically, while server-side project-exclusion enforcement takes effect immediately even on cached client tool lists.
+
+## Performance and Resource Considerations
+
+- **Storage footprint**: 10,000 chunks at 1024 float32 dims require ~41 MB for raw vector BLOBs alone and ~60–90 MB total including verbatim text, FTS5 tables, B-tree indexes, and WAL overhead.
+- **Latency & reader headroom**: `memory.db` isolates all index writes from `subfleet.db`'s single WAL writer; `subfleet.db` read snapshots close before any HTTP I/O so the 4-connection reader pool is never pinned. Benchmark/measure broad `All projects` durable `Exact` scans and 100k-chunk vector scans during integration testing before considering any caching or quantization optimization.
+- **Background CPU restraint**: Single sequential embedder worker (`16`-chunk batches, `250 ms` dirty-ID debounce) keeps CPU-only local hosts responsive alongside active coding and test suites.
+- **Web startup bundle headroom**: With current volatile entry JS at ~135.8 KiB vs. the `140 KiB` Brotli cap (~7.5 KiB headroom), `GlobalSearchOverlay`, `ConversationFindBar`, `MemorySettingsSection`, and their CSS are strictly lazy-loaded and guarded in `web/build/startupPolicy.ts`.
+
+## Rollout and Data Migration
+
+- **Forward migration**: Upgrading `subfleet` applies Goose migration `028_project_memory_exclusion.sql` on `subfleet.db` (defaulting existing projects to `memory_excluded = 0`) and automatically initializes `<state_dir>/memory.db` after TCP listeners bind. Startup catch-up backfills existing active and archived managed history asynchronously.
+- **Recovery vs. binary downgrade**: Deleting `<state_dir>/memory.db` or running `Rebuild index` (`IndexStore.Recreate`) provides full forward recovery of the derived index without touching durable history. Binary downgrade after migration `028` is not supported (Subfleet's `internal/repository/sqlite/migrate.go` intentionally rejects a `subfleet.db` schema newer than the running binary).
+
+## Security Considerations
+
+- Subfleet runs as a single-owner local developer daemon on loopback (plus optional trusted LAN `server.web`, per [docs/arch.md](../../../arch.md)).
+- Provider API keys are supplied strictly via `api_key_env` names in `config.yaml` and are never emitted in HTTP/MCP responses, error text, or logs.
+- Context hygiene strips Subfleet-owned protocol fields (`orchestrator_token`, `run_id`, `revision`, raw `init` output), `memory_*` tool-result bodies, and base64/binary payloads prior to indexing, agent reads, and outbound provider calls while preserving durable records in `subfleet.db`. Generation-scoped cancellation + `writeMu` fencing prevents excluded-project dispatches to both embeddings and reranker endpoints.
+
+## Overengineering and Overspecification Considerations
+
+- **Complexity**:
+  - Relocating pure `internal/usecase/transcript` -> `internal/pkg/projection/transcript` and sharing finalization/slot correlation eliminates duplicate delegated projection and guarantees exact `RM29` jump anchors.
+  - Pre-truncation prose/tool quotas and single-token lexical dampening (`w_lex_eff`) fix verified failure modes on noisy tool-heavy bilingual histories with ~30 lines of pure Go and zero new dependencies.
+  - One generation-scoped `genCtx` + `writeMu` + monotonic `fenceEpoch` prevents both TOCTOU write resurrection and excluded-project provider dispatches across concurrent requests without per-project lock tables or a durable outbox.
+- **Rejected proposals and accepted limitations**:
+  - *Guessing Subfleet `memory_*` tool identity on generic ACP peers that emit no server attribution*: Rejected to avoid accidentally stripping unrelated third-party tools; accepted limitation that generic peers without server attribution retain verbatim output until profile normalization supplies server identity.
+  - *Migrating live managed-chat projection out of `web/src/state/taskHistory.ts`*: Rejected as disproportionate for RM49; mirroring `taskHistory.ts` visibility rules in `assemble.go` guarantees anchor parity at a fraction of the diff.
+  - *Adding a durable purge outbox, tombstone table for permanently deleted projects, or native ANN vector extension (`sqlite-vec`)*: Rejected as disproportionate for a single-owner local daemon; startup orphan reconciliation and pure-Go cosine scans meet all requirements.
+- **Overall assessment**: Every added table, port, and lazy chunk maps directly to an approved requirement and verified codebase constraint with zero new third-party dependencies.
+- **Implementation discretion**: Unexported helper names, internal file splits under 500 lines, exact RU/EN stopword word lists, highlight fade timing, and test fixture layout remain at the implementer's discretion.
+
+## Open Questions
+
+No open questions.
+
+## References
+
+- [problem.md](problem.md) - Approved problem statement.
+- [terms.md](terms.md) - Approved feature glossary.
+- [prd.md](prd.md) - Approved requirements (`FRQ.01`–`FRQ.09`, `NRQ.01`–`NRQ.03`).
+- [scenarios.md](scenarios.md) - Approved end-to-end verification scenarios.
+- [mockup.html](mockup.html) - Approved conceptual Web Workbench UI mockup (dark/light, Git and non-Git project modals).
+- [architecture.md](architecture.md) - Approved system architecture (`DEC.01`–`DEC.09`).
+- [docs/arch.md](../../../arch.md) - Subfleet system architecture.
+- [docs/mcp-contract.md](../../../mcp-contract.md) - Agent-facing MCP contract rules.
+- [docs/guidelines/ui-controls-and-navigation.md](../../../guidelines/ui-controls-and-navigation.md) - Web Workbench controls, headers, and stream navigation rules.
+- [docs/guidelines/ui-time-and-metadata.md](../../../guidelines/ui-time-and-metadata.md) - Web Workbench timing, icons, and metadata rules.
+- [docs/specs/features/web-workbench-stream-scrollbar/solution.md](../web-workbench-stream-scrollbar/solution.md) - `RM29` ordinal seek and virtualization mechanics.

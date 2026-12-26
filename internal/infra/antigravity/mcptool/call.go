@@ -36,8 +36,9 @@ func UnwrapLazy(name string, args map[string]any) (server, tool string, flat map
 	tool, _ = args[toolKey].(string)
 	tool = strings.TrimSpace(tool)
 	server, hasServer := args[serverKey].(string)
-	_, hasArgs := args[argsKey]
-	if tool == "" || !hasServer && !hasArgs && !strings.HasPrefix(name, LazyTitlePrefix) {
+	// ToolName and Arguments alone can belong to a third-party dispatch tool.
+	const lazyCall = "call_mcp_tool"
+	if tool == "" || !hasServer && name != lazyCall && !strings.HasPrefix(name, LazyTitlePrefix) {
 		return "", "", nil, false
 	}
 	server = strings.TrimSpace(server)
@@ -48,7 +49,7 @@ func UnwrapLazy(name string, args map[string]any) (server, tool string, flat map
 		server = client.SubfleetServerKey
 	}
 	inner, _ := args[argsKey].(map[string]any)
-	return server, tool, NormalizeArgs(inner), true
+	return server, tool, inner, true
 }
 
 // EagerIdentity strips the display prefix from an eager name and identifies only exact Subfleet tools.
@@ -105,7 +106,11 @@ func isSubfleetTool(tool string) bool {
 
 // Subject chooses the standard argument subject before the Antigravity tool summary.
 func Subject(args map[string]any) string {
-	return cmp.Or(common.DefaultToolSubject(args), strings.TrimSpace(common.ToolSubject(args, summaryKey)))
+	return cmp.Or(
+		common.DefaultToolSubject(args),
+		common.ToolSubject(args, commandTitleKey, commandSnakeKey, commandCamelKey),
+		strings.TrimSpace(common.ToolSubject(args, summaryKey)),
+	)
 }
 
 // Argument keys and native aliases handled by both profiles.
@@ -134,18 +139,18 @@ func NormalizeArgs(in map[string]any) map[string]any {
 	return out
 }
 
-// promoteKey copies the first present alias into an absent target and removes aliases.
+// promoteKey moves one alias only when the canonical key is free; competing fields are evidence.
 func promoteKey(args map[string]any, target string, aliases ...string) {
-	_, hasTarget := args[target]
+	if _, exists := args[target]; exists {
+		return
+	}
 	for _, alias := range aliases {
 		val, ok := args[alias]
 		if !ok {
 			continue
 		}
-		if !hasTarget {
-			args[target] = val
-			hasTarget = true
-		}
+		args[target] = val
 		delete(args, alias)
+		return
 	}
 }

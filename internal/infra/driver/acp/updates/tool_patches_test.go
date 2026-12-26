@@ -25,15 +25,38 @@ func TestToolInputSnapshots(t *testing.T) {
 	require.Equal(t, "draft", start.Outputs[0].Args["path"])
 
 	// Act: refine the input without producing extra calls, then settle without more arguments.
-	require.Empty(t, c.Handle(jsontext.Value(patch+`"rawInput":{"path":"old","extra":true}}}`), true).Outputs)
+	require.Empty(
+		t,
+		c.Handle(jsontext.Value(patch+`"kind":"read","rawInput":{"path":"old","extra":true}}}`), true).Outputs,
+	)
 	require.Empty(t, c.Handle(jsontext.Value(patch+`"rawInput":{"path":"final"}}}`), true).Outputs)
 	end := c.Handle(jsontext.Value(patch+`"status":"failed","rawInput":null}}`), true)
 	// Assert only the latest object remains on the result, independently of the original event.
 	require.Len(t, end.Outputs, 1)
 	require.Equal(t, map[string]any{"path": "final"}, end.Outputs[0].Args)
 	require.Equal(t, "final", end.Outputs[0].Subject)
+	require.Equal(t, "read", end.Outputs[0].Tool)
 	require.Empty(t, end.Outputs[0].Text)
 	require.Equal(t, "draft", start.Outputs[0].Args["path"])
+}
+
+// TestLateCommandTarget checks a title first identifiable as the command on settlement.
+func TestLateCommandTarget(t *testing.T) {
+	t.Parallel()
+	// Arrange an initial single-word title without arguments.
+	c := NewCoalescer(nil, nil, nil)
+	const call = `{"update":{"sessionUpdate":"tool_call","toolCallId":"a","kind":"execute","title":"pwd"}}`
+	c.Handle(jsontext.Value(call), true)
+
+	// Act when the final snapshot identifies that title as the target.
+	const end = `{"update":{"sessionUpdate":"tool_call_update","toolCallId":"a",` +
+		`"status":"completed","rawInput":{"command":"pwd"}}}`
+	out := c.Handle(jsontext.Value(end), true)
+
+	// Assert the result supplies a distinct operation and subject.
+	require.Len(t, out.Outputs, 1)
+	require.Equal(t, "execute", out.Outputs[0].Tool)
+	require.Equal(t, "pwd", out.Outputs[0].Subject)
 }
 
 // TestToolContentFallback checks plain and structured results at both ACP completion points.
