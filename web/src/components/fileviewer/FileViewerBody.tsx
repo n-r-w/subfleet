@@ -130,6 +130,11 @@ function ImagePreview({
   );
 }
 
+/** Reports whether the given file and mode use the source table. */
+export function showsSource(kind: WebFileResponse['preview_kind'], mode: PreviewMode) {
+  return kind === 'text' || (mode === 'raw' && (kind === 'markdown' || kind === 'html'));
+}
+
 // Displays the applicable preview, raw source, or inspection fallback.
 export function FileViewerBody({
   file,
@@ -197,7 +202,7 @@ export function FileViewerBody({
       <HtmlPreviewFrame token={file.token} name={file.name} />
     );
   }
-  if (kind === 'text' || kind === 'markdown' || kind === 'html') {
+  if (showsSource(kind, mode)) {
     return (
       <CodeViewer
         text={file.text ?? ''}
@@ -205,6 +210,7 @@ export function FileViewerBody({
         lineStart={lineStart}
         lineEnd={lineEnd}
         scrollNonce={scrollNonce}
+        highlightLocator={presentation !== 'center'}
         selectedRange={selectedRange}
         onSelectRange={file.text ? onSelectRange : undefined}
       />

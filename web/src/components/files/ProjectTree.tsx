@@ -10,6 +10,7 @@ import {
   FileScroll,
   ListingError,
   ListingLoading,
+  treeRowInset,
   useFileFilter,
 } from './FileRows';
 
@@ -21,6 +22,22 @@ const labels = {
   truncated: 'Showing part of this folder',
 };
 const unavailableCodes = new Set(['no_working_directory', 'missing_directory', 'stale_checkout']);
+
+/** Identifies task-wide failures, distinct from a missing or unreadable child folder. */
+function checkoutUnavailable(error: unknown): error is FileBrowserApiError {
+  return error instanceof FileBrowserApiError && !!error.code && unavailableCodes.has(error.code);
+}
+
+/** Offers the same recovery at the root and on lazy expansion. */
+function UnavailableCheckout({ error, onSwitch }: { error: Error; onSwitch: () => void }) {
+  return (
+    <ListingError error={error}>
+      <Button size="small" type="primary" onClick={onSwitch}>
+        {labels.switchMode}
+      </Button>
+    </ListingError>
+  );
+}
 
 /** Registered task context supplied to all Project rows. */
 interface ProjectProps {
@@ -65,6 +82,8 @@ function ProjectFolder({
   depth: number;
 }) {
   const { data, error, refetch } = useProjectFolder(project, path);
+  if (checkoutUnavailable(error))
+    return <UnavailableCheckout error={error} onSwitch={project.onSwitch} />;
   if (error) return <ListingError error={error} retry={() => void refetch()} />;
   if (!data) return <ListingLoading />;
   return (
@@ -89,7 +108,15 @@ function ProjectRows({
   depth: number;
   truncated: boolean;
 }) {
-  if (!entries.length) return <div className="sf-files-notice">{browserLabels.empty}</div>;
+  if (!entries.length)
+    return (
+      <div
+        className={depth ? 'sf-files-notice sf-files-branch-notice' : 'sf-files-notice'}
+        style={{ marginInlineStart: depth ? treeRowInset(depth) : undefined }}
+      >
+        {browserLabels.empty}
+      </div>
+    );
   return (
     <>
       {entries.map((entry) => {
@@ -140,17 +167,10 @@ export function ProjectTree(project: ProjectProps) {
     staleTime: Infinity,
     retry: false,
   });
-  const blocked = [root.error, input ? search.error : null].find(
-    (error) =>
-      error instanceof FileBrowserApiError && error.code && unavailableCodes.has(error.code),
-  );
+  const blocked = [root.error, input ? search.error : null].find(checkoutUnavailable);
   if (!registeredBase || blocked)
     return (
-      <ListingError error={blocked ?? new Error(labels.unavailable)}>
-        <Button size="small" type="primary" onClick={onSwitch}>
-          {labels.switchMode}
-        </Button>
-      </ListingError>
+      <UnavailableCheckout error={blocked ?? new Error(labels.unavailable)} onSwitch={onSwitch} />
     );
   const directory = root.data?.root_path ?? registeredBase;
   const searchReady = !!query && !!search.data;

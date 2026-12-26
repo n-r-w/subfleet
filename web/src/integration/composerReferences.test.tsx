@@ -9,6 +9,7 @@ import { Composer } from '../components/composer/Composer';
 import { taskState } from '../state/taskHistory';
 import { useWorkbench } from '../state/useWorkbench';
 import { managed, peer, ready, typeText } from '../test/workbench';
+import { fileTokens } from '../utils/fileTokens';
 
 // Snapshot data for a managed chat backed by the real draft and journal hooks.
 const snapshot = taskState({ ...managed, timeline: [] } as TaskSnapshot);
@@ -84,6 +85,28 @@ describe('live composer reference insertion', () => {
       expect(view.state.doc.toString()).toBe(draft);
     },
   );
+
+  // A bracket-delimited insertion round-trips without changing bracketed paths.
+  it('inserts a resolvable range between square brackets', async () => {
+    // Arrange a live caret between brackets and an existing file link target.
+    peer(() => undefined);
+    const { register } = mountComposer();
+    const field = await screen.findByLabelText('Instruction');
+    const view = EditorView.findFromDOM(field);
+    if (!view) throw new Error('Editor view missing');
+    const target = 'internal/retry.go#L31-L36';
+    const link = { token: 'grant', raw_target: target, line_start: 31, line_end: 36 };
+    typeText(field, '[]');
+    act(() => view.dispatch({ selection: { anchor: 1 } }));
+    // Act through the main draft reference inserter.
+    act(() => register.mock.lastCall?.[0]?.(target));
+    // Assert the closing bracket remains but is not part of the parsed reference.
+    const draft = view.state.doc.toString();
+    expect(draft).toBe('[ internal/retry.go#L31-L36]');
+    expect([...fileTokens(draft, new Map([[target, link]]))]).toEqual([
+      { start: 2, length: target.length, link },
+    ]);
+  });
 
   // Main draft insertion remains available during a pending send but not in failed read-only state.
   it('publishes the live inserter only while the main draft is mounted and editable', async () => {

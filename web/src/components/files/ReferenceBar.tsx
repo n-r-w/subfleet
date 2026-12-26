@@ -1,6 +1,7 @@
 import { CloseOutlined, DownOutlined } from '@ant-design/icons';
-import { Button, Dropdown } from 'antd';
+import { Button, Dropdown, Popover, Space } from 'antd';
 import { IconButton } from '../ui/ViewHeader';
+import { PathLabel } from './PathLabel';
 import { type ReferenceActionsProps, useReferenceActions } from './ReferenceActions';
 
 /** Reference bar labels, independent from file contents actions. */
@@ -19,32 +20,44 @@ export function ReferenceBar({
   );
   return (
     <fieldset className="sf-reference-bar" aria-label={referenceLabel}>
-      <code className="sf-reference-text" title={defaultRef?.text}>
-        {defaultRef?.text}
-      </code>
+      {defaultRef ? (
+        <Popover
+          key={defaultRef.text}
+          trigger="click"
+          placement="topLeft"
+          destroyOnHidden
+          content={<code className="sf-reference-full">{defaultRef.text}</code>}
+        >
+          <button
+            type="button"
+            className="sf-reference-text"
+            title={defaultRef.text}
+            aria-label={defaultRef.text}
+          >
+            <PathLabel text={defaultRef.text} />
+          </button>
+        </Popover>
+      ) : (
+        <span className="sf-reference-text" />
+      )}
       {props.lineRange && defaultRef && (
         <IconButton label={clearLines} icon={<CloseOutlined />} onClick={clearSelection} />
       )}
-      <div className="sf-reference-split">
-        <Button
-          size="small"
-          type={props.onInsertReference ? 'primary' : 'default'}
-          disabled={!defaultRef}
-          onClick={runPrimary}
-        >
+      <Space.Compact className="sf-reference-split">
+        <Button size="small" type="default" disabled={!defaultRef} onClick={runPrimary}>
           {primaryLabel}
         </Button>
         <Dropdown menu={{ items }} trigger={['click']} placement="topRight" disabled={!defaultRef}>
           <Button
             size="small"
-            type={props.onInsertReference ? 'primary' : 'default'}
+            type="default"
             icon={<DownOutlined />}
             aria-label={options}
             title={options}
             disabled={!defaultRef}
           />
         </Dropdown>
-      </div>
+      </Space.Compact>
       {manualDialog}
     </fieldset>
   );

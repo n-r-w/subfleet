@@ -152,6 +152,11 @@ interface FileRowProps {
   onInsertReference?: (reference: string) => void;
 }
 
+/** Inline inset shared by a tree row and its nested feedback. */
+export function treeRowInset(depth: number) {
+  return 4 + depth * 16;
+}
+
 /** An aligned file row with separate activation and action-menu targets. */
 export function FileRow({
   entry,
@@ -185,7 +190,7 @@ export function FileRow({
       className="sf-files-row"
       data-ignored={entry.ignored || undefined}
       data-active={active || undefined}
-      style={{ paddingInlineStart: 4 + depth * 16 }}
+      style={{ paddingInlineStart: treeRowInset(depth) }}
     >
       {onActivate ? (
         <button

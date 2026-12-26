@@ -1,20 +1,8 @@
-import type { MentionItem } from '../api/types';
-
 /** Selects the query fragments for a structured suggestion's name and parent. */
-export function mentionHighlightQueries({ parent }: Pick<MentionItem, 'parent'>, query: string) {
+export function mentionHighlightQueries(query: string) {
   const slash = query.lastIndexOf('/');
   if (slash < 0) return { name: query, parent: query };
-  const directory = query.slice(0, slash);
-  return {
-    name: query.slice(slash + 1),
-    // Host paths display their navigation prefix; project search may omit a leading './'.
-    parent:
-      slash === 0
-        ? '/'
-        : parent?.startsWith('./')
-          ? directory
-          : directory.replace(/^\.(?:\/|$)/, ''),
-  };
+  return { name: query.slice(slash + 1), parent: '' };
 }
 
 /** Finds a contiguous query match or merges adjacent characters of a subsequence match. */

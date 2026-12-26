@@ -668,19 +668,69 @@
 .sf-action-link:hover {
   text-decoration: underline;
 }
-.sf-tabs .sf-tab.ant-btn {
-  position: relative;
-  padding-inline: 6px;
+.sf-work {
+  --sf-workbench-tab-height: 40px;
 }
-.sf-tabs .sf-tab.ant-btn[aria-pressed="true"] {
+
+.sf-center-tabs,
+.sf-side > header:has(.sf-tabs) {
+  box-sizing: border-box;
+  flex: 0 0 var(--sf-workbench-tab-height);
+  min-width: 0;
+  background: var(--sf-bg);
+  border-bottom: 1px solid var(--sf-border);
+}
+
+.sf-center-tabs,
+.sf-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.sf-side > header:has(.sf-tabs) {
+  flex-wrap: nowrap;
+  padding-block: 0;
+}
+
+.sf-row > :where(strong:has(> .sf-tabs)) {
+  align-self: stretch;
+  display: flex;
+  font-weight: normal;
+}
+
+.sf-workbench-tab {
+  appearance: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  color: var(--sf-text-muted);
+  min-width: 0;
+  padding-inline: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-center-preview-tab .sf-workbench-tab {
+  height: 100%;
+}
+
+.sf-workbench-tab:hover {
   color: var(--sf-text);
+  background: var(--sf-surface-hover);
 }
-.sf-tabs .sf-tab[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 2px;
-  background: var(--sf-accent);
+
+.sf-workbench-tab:focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: -2px;
+}
+
+.sf-workbench-tab:is([aria-selected="true"], [aria-pressed="true"]) {
+  color: var(--sf-text);
+  box-shadow: inset 0 -2px var(--sf-accent);
 }
 .sf-project-option {
   display: flex;

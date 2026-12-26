@@ -61,7 +61,7 @@ export function renderMentionIcon(isDir: boolean): HTMLElement {
 // Displays the structured name and parent context independently of the insertion format.
 export function renderMentionBody({ item, query }: MentionMeta): HTMLElement {
   const { kind, name, parent } = item;
-  const fragments = mentionHighlightQueries(item, query);
+  const fragments = mentionHighlightQueries(query);
   const row = document.createElement('span');
   row.className = 'sf-mention-item';
   const nameEl = document.createElement('span');
@@ -72,6 +72,7 @@ export function renderMentionBody({ item, query }: MentionMeta): HTMLElement {
   if (parent) {
     const parentEl = document.createElement('span');
     parentEl.className = 'sf-mention-parent';
+    parentEl.title = parent;
     parentEl.append(renderHighlighted(parent, fragments.parent));
     row.append(parentEl);
   }

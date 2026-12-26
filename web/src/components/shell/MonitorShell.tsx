@@ -42,8 +42,13 @@ import { type TranscriptPosition, TranscriptView } from '../transcript/Transcrip
 import { Panel } from './Panel';
 import { TopBar } from './TopBar';
 
-/** Inspector label for the file browsing surface. */
-const filesTabLabel = 'Files';
+/** Labels for the three inspector destinations. */
+const inspectorTabs = {
+  activity: 'Activity',
+  showActivity: 'Show activity',
+  changes: 'Changes',
+  files: 'Files',
+};
 
 /** An insertion is usable only while the editor that registered it belongs to this task. */
 interface ActiveInserter {
@@ -608,34 +613,31 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           title={
             snapshot && (
               <span className="sf-tabs">
-                <Button
-                  size="small"
-                  aria-label="Show activity"
+                <button
+                  type="button"
+                  aria-label={inspectorTabs.showActivity}
                   aria-pressed={route.panel === 'activity'}
-                  className="sf-tab"
-                  type="text"
+                  className="sf-workbench-tab"
                   onClick={() => route.tab('activity')}
                 >
-                  Activity
-                </Button>
-                <Button
-                  size="small"
+                  {inspectorTabs.activity}
+                </button>
+                <button
+                  type="button"
                   aria-pressed={route.panel === 'changes'}
-                  className="sf-tab"
-                  type="text"
+                  className="sf-workbench-tab"
                   onClick={() => route.tab('changes')}
                 >
-                  Changes
-                </Button>
-                <Button
-                  size="small"
+                  {inspectorTabs.changes}
+                </button>
+                <button
+                  type="button"
                   aria-pressed={route.panel === 'files'}
-                  className="sf-tab"
-                  type="text"
+                  className="sf-workbench-tab"
                   onClick={() => route.tab('files')}
                 >
-                  {filesTabLabel}
-                </Button>
+                  {inspectorTabs.files}
+                </button>
               </span>
             )
           }

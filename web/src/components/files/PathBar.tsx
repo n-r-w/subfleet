@@ -1,6 +1,6 @@
 import { EditOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Input } from 'antd';
+import { Dropdown, Input } from 'antd';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { fetchHostEntries } from '../../api/client';
 import { IconButton } from '../ui/ViewHeader';
@@ -9,6 +9,8 @@ import { useFileFilter } from './FileRows';
 /** Labels for breadcrumb navigation and its editable form. */
 const labels = {
   breadcrumbs: 'Folder path',
+  ancestors: 'Ancestor folders',
+  overflow: '…',
   edit: 'Edit folder path',
   input: 'Host path',
   completions: 'Folder completions',
@@ -43,7 +45,10 @@ export function PathBar({
   const [highlight, setHighlight] = useState(-1);
   const [suppressed, setSuppressed] = useState(false);
   const listId = useId();
-  const crumbs = useRef<HTMLDivElement>(null);
+  const crumbs = useRef<HTMLElement>(null);
+  const ancestors = useRef<HTMLSpanElement>(null);
+  const current = useRef<HTMLSpanElement>(null);
+  const [collapsed, setCollapsed] = useState(false);
   const filtered = useFileFilter(editing ? draft : '');
   const last = filtered.lastIndexOf('/');
   const parent = last === -1 ? '~' : filtered.slice(0, last) || '/';
@@ -62,10 +67,19 @@ export function PathBar({
       : [];
   const selected = entries[highlight];
   useLayoutEffect(() => {
-    const toolbar = crumbs.current;
-    if (!editing && toolbar?.lastElementChild?.getAttribute('title') === path)
-      toolbar.scrollLeft = toolbar.scrollWidth;
-  }, [path, editing]);
+    const nav = crumbs.current;
+    const leading = ancestors.current;
+    const trailing = current.current;
+    if (editing || !nav || !leading || !trailing) return;
+    // Measure complete segments, even when they are out of layout behind the menu.
+    const measure = () =>
+      setCollapsed(leading.offsetWidth + trailing.scrollWidth > nav.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    for (const element of [nav, leading, trailing]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [editing]);
   useEffect(() => {
     if (selected)
       document.getElementById(`${listId}-${highlight}`)?.scrollIntoView?.({ block: 'nearest' });
@@ -83,6 +97,10 @@ export function PathBar({
   }
 
   const parts = path.split('/').filter(Boolean);
+  const parents = ['/', ...parts.slice(0, -1)].map((name, index) => ({
+    name,
+    destination: index ? `/${parts.slice(0, index).join('/')}` : '/',
+  }));
   return editing ? (
     <div className="sf-path-editor">
       <Input
@@ -145,25 +163,60 @@ export function PathBar({
   ) : (
     <div className="sf-path-bar">
       <nav ref={crumbs} className="sf-path-crumbs" aria-label={labels.breadcrumbs}>
-        {['/', ...parts].map((part, index) => {
-          const destination = index ? `/${parts.slice(0, index).join('/')}` : '/';
-          return (
-            <button
-              type="button"
-              key={destination}
-              title={destination}
-              aria-current={destination === path ? 'location' : undefined}
-              onClick={() => onNavigate(destination)}
-            >
-              {index > 0 && (
-                <span className="sf-path-separator" aria-hidden="true">
-                  ›
-                </span>
-              )}
-              {part}
-            </button>
-          );
-        })}
+        {parts.length > 0 && (
+          <>
+            <span className="sf-path-ancestors" ref={ancestors} data-collapsed={collapsed}>
+              {parents.map(({ name, destination }) => (
+                <button
+                  type="button"
+                  key={destination}
+                  title={destination}
+                  onClick={() => onNavigate(destination)}
+                >
+                  {destination !== '/' && (
+                    <span className="sf-path-separator" aria-hidden="true">
+                      ›
+                    </span>
+                  )}
+                  {name}
+                </button>
+              ))}
+            </span>
+            {collapsed && (
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: parents.map(({ name, destination }) => ({
+                    key: destination,
+                    label: name,
+                    title: destination,
+                    onClick: () => onNavigate(destination),
+                  })),
+                }}
+              >
+                <button type="button" aria-label={labels.ancestors} title={labels.ancestors}>
+                  {labels.overflow}
+                </button>
+              </Dropdown>
+            )}
+          </>
+        )}
+        <button
+          type="button"
+          className="sf-path-current"
+          title={path}
+          aria-current="location"
+          onClick={() => onNavigate(path)}
+        >
+          <span className="sf-path-current-label" ref={current}>
+            {parts.length > 0 && (
+              <span className="sf-path-separator" aria-hidden="true">
+                ›
+              </span>
+            )}
+            {parts.at(-1) ?? '/'}
+          </span>
+        </button>
       </nav>
       <IconButton
         label={labels.edit}

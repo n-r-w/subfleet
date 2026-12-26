@@ -1023,9 +1023,16 @@ details[open] > summary > .sf-chevron,
   max-width: min(560px, 90vw);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
-.cm-tooltip-autocomplete > ul {
-  max-height: 280px;
+/* Override CodeMirror’s list cap and leave the footer outside the scrollport. */
+.cm-tooltip.cm-tooltip-autocomplete.sf-completion-tooltip > ul[role="listbox"] {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(280px, 55vh);
+  height: auto;
+  overflow-y: auto;
   font-family: var(--sf-font-sans);
   padding: 4px;
 }
@@ -1051,10 +1058,7 @@ details[open] > summary > .sf-chevron,
   white-space: nowrap;
 }
 .cm-tooltip.cm-tooltip-autocomplete > ul:has(.sf-command-item) {
-  max-height: min(280px, 55vh);
   max-width: min(558px, 89vw);
-  font-family: var(--sf-font-sans);
-  padding: 4px;
 }
 .sf-skill-token {
   color: color-mix(in srgb, var(--sf-accent) 54%, var(--sf-text));
@@ -1194,6 +1198,7 @@ details[open] > summary > .sf-chevron,
 }
 .cm-tooltip-autocomplete.sf-mention-hint::after {
   display: block;
+  flex: none;
   padding: 5px 12px 6px;
   border-top: 1px solid var(--sf-border);
   color: var(--sf-text-muted);
@@ -1328,10 +1333,6 @@ details[open] > summary > .sf-chevron,
   .sf-split.reviewing .sf-changes {
     display: none;
   }
-}
-.sf-tabs {
-  display: flex;
-  gap: 4px;
 }
 .sf-history {
   position: relative;
@@ -2337,6 +2338,22 @@ button.sf-parent-chip:hover {
   text-overflow: ellipsis;
   overflow: hidden;
   font-family: var(--sf-font-mono);
+}
+
+.sf-path-label-prefix,
+.sf-path-label-suffix {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-path-label-prefix {
+  flex: 0 1 auto;
+  min-width: 1ch;
+}
+
+.sf-path-label-suffix {
+  flex: none;
 }
 
 .sf-viewer-size,

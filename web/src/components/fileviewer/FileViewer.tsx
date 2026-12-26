@@ -5,13 +5,14 @@ import { buildFileContentUrl, fetchWebFile, openWebFile, WebFileApiError } from 
 import type { WebFileResponse } from '../../api/types';
 import type { FileTarget } from '../../state/sourceFiles';
 import type { LineRange } from './CodeViewer';
-import { FileViewerBody } from './FileViewerBody';
+import { FileViewerBody, showsSource } from './FileViewerBody';
 import {
   FileViewerHeader,
   type PreviewMode,
   startNativeDownload,
   type ViewerPresentation,
 } from './FileViewerHeader';
+import { countSourceLines } from './highlight';
 
 /** Identifies a browser open whose POST response is already a complete inspection. */
 interface BrowserRequest {
@@ -67,6 +68,27 @@ type ViewerProps = ViewerSource & {
   recoverGrant?: (signal: AbortSignal) => Promise<string | undefined>;
 };
 
+/** Selection and the inspection against which it was made. */
+interface SourceSelection {
+  /** The current successful inspection, if any. */
+  file?: WebFileResponse;
+  /** Range chosen for the current document. */
+  range?: LineRange;
+}
+
+/** Converts an incoming locator to an initial range only for real source lines. */
+function initialSourceRange(
+  file: WebFileResponse,
+  mode: PreviewMode,
+  start?: number,
+  end?: number,
+): LineRange | undefined {
+  if (!start || start < 1 || !showsSource(file.preview_kind, mode)) return undefined;
+  const count = countSourceLines(file.text ?? '');
+  if (start > count) return undefined;
+  return { start, end: Math.min(end ?? start, count) };
+}
+
 // Coordinates inspection, source navigation, and download recovery for one file reference.
 export function FileViewer({
   token: legacyToken,
@@ -89,7 +111,7 @@ export function FileViewer({
   const lineStart = target?.lineStart ?? legacyLineStart;
   const lineEnd = target?.lineEnd ?? legacyLineEnd;
   const surface = presentation ?? (onClose ? 'drawer' : 'standalone');
-  const [selectedRange, setSelectedRange] = useState<LineRange>();
+  const [selection, setSelection] = useState<SourceSelection>();
   const [mode, setMode] = useState<PreviewMode>(lineStart ? 'raw' : 'preview');
   const [refreshingPreview, setRefreshingPreview] = useState(false);
   const [scrollNonce, setScrollNonce] = useState(0);
@@ -155,7 +177,26 @@ export function FileViewer({
   });
   const location = useLocation();
   const key = scrollKey ?? location.key;
-  const loaded = error || refreshingPreview ? undefined : data;
+  const inspected = error ? undefined : data;
+  let selectedRange = selection?.range;
+  if (surface === 'center' && (inspected !== selection?.file || (error && !selection))) {
+    // Reconcile before rendering actions: token renewal alone does not change the document.
+    const previous = selection?.file;
+    if (!selection && inspected) {
+      selectedRange = initialSourceRange(inspected, mode, lineStart, lineEnd);
+    } else if (
+      !inspected ||
+      previous?.path !== inspected.path ||
+      previous.preview_kind !== inspected.preview_kind ||
+      previous.text !== inspected.text
+    ) {
+      selectedRange = undefined;
+    }
+    setSelection({ file: inspected, range: selectedRange });
+  }
+  const setSelectedRange = (range?: LineRange) => setSelection({ file: inspected, range });
+  const selectedEnd = selectedRange?.end !== selectedRange?.start ? selectedRange?.end : undefined;
+  const loaded = refreshingPreview ? undefined : inspected;
   const loadedPath = loaded?.path;
   useLayoutEffect(() => {
     onLoadedPath?.(loadedPath);
@@ -227,11 +268,10 @@ export function FileViewer({
         file={error ? undefined : data}
         onDownloadFailure={recoverDownload}
         error={error instanceof WebFileApiError ? error : undefined}
-        lineStart={lineStart}
-        lineEnd={lineEnd}
+        lineStart={surface === 'center' ? selectedRange?.start : lineStart}
+        lineEnd={surface === 'center' ? selectedEnd : lineEnd}
         presentation={surface}
         registeredBase={registeredBase}
-        selectedRange={selectedRange}
         mode={mode}
         onModeChange={changeMode}
         onJump={jump}

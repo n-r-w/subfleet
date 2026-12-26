@@ -17,6 +17,8 @@ export interface LineRange {
 interface CodeViewerProps {
   /** Current interactive range. */
   selectedRange?: LineRange;
+  /** Whether the incoming locator also paints a non-interactive highlight. */
+  highlightLocator?: boolean;
   onSelectRange?: (range?: LineRange) => void;
   text: string;
   language?: string;
@@ -43,6 +45,7 @@ export function CodeViewer({
   lineStart,
   lineEnd,
   scrollNonce,
+  highlightLocator = true,
   selectedRange,
   onSelectRange,
 }: CodeViewerProps) {
@@ -114,7 +117,10 @@ export function CodeViewer({
         {lines.slice(start, end).map((html, index) => {
           const number = start + index + 1;
           const located =
-            lineStart !== undefined && number >= lineStart && number <= (lineEnd ?? lineStart);
+            highlightLocator &&
+            lineStart !== undefined &&
+            number >= lineStart &&
+            number <= (lineEnd ?? lineStart);
           const selected =
             !!selectedRange && number >= selectedRange.start && number <= selectedRange.end;
           return (

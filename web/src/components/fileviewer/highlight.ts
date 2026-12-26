@@ -73,8 +73,19 @@ export function splitHighlightedLines(html: string): string[] {
   });
 }
 
+/** Normalizes line breaks without adding a source row after a terminal newline. */
+function normalizeSource(text: string) {
+  return text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+}
+
+/** Counts actual lines using the same boundaries as the source table. */
+export function countSourceLines(text: string) {
+  return text ? normalizeSource(text).split('\n').length : 0;
+}
+
+/** Escapes and optionally highlights source for rendering one table cell per line. */
 export function highlightCodeLines(text: string, language?: string): string[] {
-  const source = text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+  const source = normalizeSource(text);
   if (
     language &&
     hljs.getLanguage(language) &&

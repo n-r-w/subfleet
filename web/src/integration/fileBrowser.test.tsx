@@ -56,7 +56,12 @@ describe('Workbench Files', () => {
       'true',
     );
     fireEvent.click(await line(2));
-    expect(await reference().findByText('src/main.go#L2')).toBeVisible();
+    const label = await reference().findByRole('button', { name: 'src/main.go#L2' });
+    expect(label).toBeVisible();
+    fireEvent.click(label);
+    await waitFor(() =>
+      expect(screen.getByText('src/main.go#L2', { selector: 'code' })).toBeVisible(),
+    );
     expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
       'href',
       '/files/browser-grant#L2',
@@ -141,7 +146,7 @@ describe('Workbench Files', () => {
     expect(screen.getByRole('textbox', { name: 'Instruction' })).toBe(draft);
     // Act and assert: returning to the same preview preserves the selected line and inspection.
     fireEvent.click(screen.getByRole('tab', { name: 'main.go' }));
-    expect(await reference().findByText('src/main.go#L2')).toBeVisible();
+    expect(await reference().findByRole('button', { name: 'src/main.go#L2' })).toBeVisible();
     expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/files/open'))).toHaveLength(1);
     // Act and assert: closing the preview restores the chat and keeps the editor contents.
     fireEvent.click(screen.getByRole('button', { name: 'Close preview' }));
@@ -165,43 +170,77 @@ describe('Workbench Files', () => {
     await openFile('main.go');
     fireEvent.click(await line(1));
     fireEvent.click(await line(3), { shiftKey: true });
-    expect(reference().getByText('src/main.go#L1-L3')).toBeVisible();
+    expect(reference().getByRole('button', { name: 'src/main.go#L1-L3' })).toBeVisible();
     // Act by selecting a different file while its daemon response is pending.
     await openFile('other.go');
     // Assert exactly one preview tab and no stale reference or selection actions.
     expect(screen.getAllByRole('tab')).toHaveLength(2);
     expect(screen.getByRole('tab', { name: 'other.go' })).toHaveAttribute('aria-selected', 'true');
-    expect(reference().queryByText(/main.go/)).toBeNull();
+    expect(reference().queryByRole('button', { name: /main.go/ })).toBeNull();
     expect(reference().getByRole('button', { name: 'Copy' })).toBeDisabled();
     // Act and assert: completing the replacement starts with a whole-file reference.
     deliver(Response.json(inspect('other.go')));
-    expect(await reference().findByText('src/other.go')).toBeVisible();
+    expect(await reference().findByRole('button', { name: 'src/other.go' })).toBeVisible();
     expect(await line(1)).toHaveAttribute('aria-pressed', 'false');
   });
 
   // Markdown switches between rendered and selectable source, and nested navigation stays in one tab.
-  it('clears Markdown line picks on Preview and follows a nested link with Back', async () => {
-    // Arrange a Markdown file with a valid nested link.
-    openWorkbench();
-    await openFile('guide.md');
-    const nested = await screen.findByRole('link', { name: 'Nested' });
-    expect(screen.queryByRole('button', { name: 'Line 1' })).toBeNull();
-    // Act and assert: raw source is selectable; returning to Preview clears it.
-    fireEvent.click(screen.getByText('Raw', { exact: true }));
-    fireEvent.click(await line(1));
-    expect(reference().getByText('src/guide.md#L1')).toBeVisible();
-    fireEvent.click(screen.getByText('Preview', { exact: true }));
-    expect(await reference().findByText('src/guide.md')).toBeVisible();
-    // Act: open the nested file, then go back in the same preview tab.
-    expect(nested).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('link', { name: 'Nested' }));
-    expect(await reference().findByText('src/main.go')).toBeVisible();
-    expect(await line(2)).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    // Assert the parent Markdown is rendered again without creating another tab.
-    expect(await screen.findByRole('link', { name: 'Nested' })).toBeVisible();
-    expect(screen.getAllByRole('tab')).toHaveLength(2);
-  });
+  it.each([
+    [undefined, 'L2'],
+    [8, 'L2-L3'],
+  ] as const)(
+    'clears Markdown picks and follows a nested link with end %s',
+    async (end, locator) => {
+      // Arrange a single-line link or a range extending beyond the three-line file.
+      const target = `main.go#L2${end ? `-L${end}` : ''}`;
+      openWorkbench({
+        override: (url, init) =>
+          url.pathname.endsWith('/files/open') && String(init?.body).includes('guide.md')
+            ? Response.json({
+                ...inspect('guide.md', 'markdown'),
+                text: `[Nested](${target})`,
+                file_links: [
+                  { token: 'nested-grant', raw_target: target, line_start: 2, line_end: end },
+                ],
+              })
+            : undefined,
+      });
+      await openFile('guide.md');
+      const nested = await screen.findByRole('link', { name: 'Nested' });
+      expect(screen.queryByRole('button', { name: 'Line 1' })).toBeNull();
+      // Act and assert: raw source is selectable; returning to Preview clears it.
+      fireEvent.click(screen.getByText('Raw', { exact: true }));
+      fireEvent.click(await line(1));
+      expect(reference().getByRole('button', { name: 'src/guide.md#L1' })).toBeVisible();
+      fireEvent.click(screen.getByText('Preview', { exact: true }));
+      expect(await reference().findByRole('button', { name: 'src/guide.md' })).toBeVisible();
+      // Act: open the nested file, then go back in the same preview tab.
+      expect(nested).not.toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('link', { name: 'Nested' }));
+      // Assert the incoming locator is an actionable selection and can be cleared.
+      expect(
+        await reference().findByRole('button', { name: `src/main.go#${locator}` }),
+      ).toBeVisible();
+      expect(await line(3)).toHaveAttribute('aria-pressed', end ? 'true' : 'false');
+      const selected = await line(2);
+      expect(selected).toHaveAttribute('aria-pressed', 'true');
+      expect(selected.closest('tr')).toHaveClass('sf-line-target');
+      expect(screen.getByText(locator.replace('-L', '-'), { exact: true })).toBeVisible();
+      fireEvent.click(reference().getByRole('button', { name: 'Clear line selection' }));
+      expect(reference().getByRole('button', { name: 'src/main.go' })).toBeVisible();
+      expect(selected).toHaveAttribute('aria-pressed', 'false');
+      expect(selected.closest('tr')).not.toHaveClass('sf-line-target');
+      expect(screen.queryByText(locator.replace('-L', '-'), { exact: true })).toBeNull();
+      expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
+        'href',
+        '/files/nested-grant',
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      // Assert the parent Markdown is rendered again without creating another tab.
+      expect(await screen.findByRole('link', { name: 'Nested' })).toBeVisible();
+      expect(screen.getAllByRole('tab')).toHaveLength(2);
+    },
+  );
 
   // HTML reinspection on Raw-to-Preview reconciles the grant; source and references copy differently.
   it('refreshes HTML Preview and keeps contents copy separate from path copy', async () => {
@@ -237,7 +276,7 @@ describe('Workbench Files', () => {
         '/api/v1/web/files/html-2/preview',
       ),
     );
-    expect(reference().getByText('src/page.html')).toBeVisible();
+    expect(reference().getByRole('button', { name: 'src/page.html' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
       'href',
       '/api/v1/web/files/html-2/preview',
@@ -274,7 +313,7 @@ describe('Workbench Files', () => {
     expect(reference().getByRole('button', { name: 'Copy' })).toBeDisabled();
     // Act and assert: Retry restores the reference, and download uses a fresh browser grant.
     fireEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
-    expect(await reference().findByText('src/main.go')).toBeVisible();
+    expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
     fireEvent.click(screen.getByRole('link', { name: 'Download' }));
     await waitFor(() => expect(nativeDownload).toHaveBeenCalledOnce());
     expect(nativeDownload.mock.instances[0]).toHaveAttribute(
@@ -286,6 +325,62 @@ describe('Workbench Files', () => {
         ([url, init]) => url.includes('/files/renewed-') && init?.method !== 'HEAD',
       ),
     ).toHaveLength(0);
+  });
+
+  // A failed download reinspection must not resurrect selected lines after Retry.
+  it('clears the selection when a failed preflight is followed by a shorter file on Retry', async () => {
+    // Arrange one browser open, a rejected download preflight and reinspection, and a shorter retry.
+    let opens = 0;
+    openWorkbench({
+      override: (url, init) => {
+        if (init?.method === 'HEAD') return new Response(null, { status: 404 });
+        if (!url.pathname.endsWith('/files/open')) return undefined;
+        opens++;
+        if (opens === 2)
+          return Response.json({ code: 'file_not_found', error: 'File removed' }, { status: 404 });
+        const file = inspect('main.go');
+        return Response.json(opens === 1 ? file : { ...file, text: 'replacement' });
+      },
+    });
+    await openFile('main.go');
+    fireEvent.click(await line(3));
+    // Act and assert: failed reinspection disables the reference until Retry succeeds.
+    fireEvent.click(screen.getByRole('link', { name: 'Download' }));
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveAttribute('data-code', 'file_not_found');
+    expect(reference().getByRole('button', { name: 'Copy' })).toBeDisabled();
+    fireEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
+    // Assert the replacement is opened at whole-file scope, without a stale URL fragment.
+    expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
+    expect(await line(1)).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('button', { name: 'Line 3' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
+      'href',
+      '/files/browser-grant',
+    );
+  });
+
+  // A checkout failure during lazy expansion has the same recovery as a failed root.
+  it('switches to File system when the checkout disappears during expansion', async () => {
+    // Arrange a valid root and a child request that discovers a missing checkout.
+    openWorkbench({
+      writable: true,
+      override: (url) =>
+        url.pathname.endsWith('/files/tree') && url.searchParams.get('path') === 'src'
+          ? Response.json({ code: 'missing_directory', error: 'Checkout removed' }, { status: 422 })
+          : undefined,
+    });
+    const draft = await screen.findByRole('textbox', { name: 'Instruction' });
+    typeText(draft, 'Keep my draft');
+    // Act on the branch error's direct mode switch.
+    fireEvent.click(await row('src'));
+    const recovery = await row('Switch to File system');
+    expect(inspector().queryByRole('button', { name: 'Retry' })).toBeNull();
+    fireEvent.click(recovery);
+    // Assert Host is available and the original chat draft is intact.
+    expect(await row('host.go')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Instruction' })).toBe(draft);
+    expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('Keep my draft');
   });
 
   // Missing and unregistered checkouts never substitute another Project location.
@@ -307,6 +402,36 @@ describe('Workbench Files', () => {
         ).toBe(false);
     },
   );
+
+  // Only a resolved folder change dismisses the path editor after an unsuccessful submission.
+  it('keeps an invalid typed path but dismisses completions when navigating Up', async () => {
+    // Arrange Host in the notes folder and reject a typed location.
+    openWorkbench({
+      override: (url) =>
+        url.pathname.endsWith('/fs/entries') && url.searchParams.get('path') === '/missing'
+          ? Response.json({ code: 'not_found', error: 'Folder not found' }, { status: 404 })
+          : undefined,
+    });
+    await switchMode('File system');
+    fireEvent.click(await row('Home'));
+    fireEvent.click(await row('notes'));
+    await row('draft.txt');
+    fireEvent.click(await row('Edit folder path'));
+    const path = inspector().getByRole('combobox', { name: 'Host path' });
+    // Act and assert: a failed submission retains the editable draft.
+    fireEvent.change(path, { target: { value: '/missing' } });
+    fireEvent.keyDown(path, { key: 'Enter' });
+    expect(await inspector().findByText('Folder not found')).toBeVisible();
+    expect(path).toHaveValue('/missing');
+    // Act: open a completion popup and navigate to the parent instead.
+    fireEvent.change(path, { target: { value: '~/no' } });
+    expect(await inspector().findByRole('option', { name: 'notes' })).toBeVisible();
+    fireEvent.click(await row('Up'));
+    // Assert the parent breadcrumbs replace the input and abandoned popup.
+    expect(await row('lee')).toHaveAttribute('aria-current', 'location');
+    expect(inspector().queryByRole('combobox', { name: 'Host path' })).toBeNull();
+    expect(inspector().queryByRole('listbox', { name: 'Folder completions' })).toBeNull();
+  });
 
   // Host path completion and history do not replace the independently opened center preview.
   it('uses the working directory, completes paths, opens typed files, and preserves both browser modes', async () => {
@@ -337,7 +462,7 @@ describe('Workbench Files', () => {
     const file = inspector().getByRole('combobox', { name: 'Host path' });
     fireEvent.change(file, { target: { value: '~/notes/draft.txt' } });
     fireEvent.keyDown(file, { key: 'Enter' });
-    expect(await screen.findByText(`${notes}/draft.txt`)).toBeVisible();
+    expect(await screen.findByRole('button', { name: `${notes}/draft.txt` })).toBeVisible();
     expect(inspector().getByRole('button', { name: 'notes' })).toHaveAttribute(
       'aria-current',
       'location',
@@ -360,7 +485,7 @@ describe('Workbench Files', () => {
     expect(await row('other.go')).toBeVisible();
     await switchMode('File system');
     expect(inspector().getByRole('textbox', { name: 'Filter this folder' })).toHaveValue('draft');
-    expect(reference().getByText(`${notes}/draft.txt`)).toBeVisible();
+    expect(reference().getByRole('button', { name: `${notes}/draft.txt` })).toBeVisible();
     // Act and assert: traverse history, Up, a breadcrumb, and persisted Recent folders.
     fireEvent.click(await row('Back'));
     const hostList = within(inspector().getByRole('region', { name: 'Host files' }));
@@ -399,7 +524,7 @@ describe('Workbench Files', () => {
       expect(screen.queryByRole('menuitem', { name: /Insert into chat/ })).toBeNull();
       await openFile('main.go');
       // Assert Copy remains the primary bar action and writes the expected relative reference.
-      expect(await reference().findByText('src/main.go')).toBeVisible();
+      expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
       expect(reference().queryByRole('button', { name: 'Insert into chat' })).toBeNull();
       fireEvent.click(reference().getByRole('button', { name: 'Copy' }));
       expect(write).toHaveBeenLastCalledWith('src/main.go');
@@ -418,7 +543,7 @@ describe('Workbench Files', () => {
     // Act and assert: opening a file dismisses the overlay and keeps the editor mounted.
     fireEvent.click(toggle());
     await openFile('main.go');
-    expect(await reference().findByText('src/main.go')).toBeVisible();
+    expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
     expect(screen.queryByRole('complementary', { name: 'Activity' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Instruction' })).toBe(draft);
     // Act and assert: reopen on the previous tree and return focus from the row menu to the draft.

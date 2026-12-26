@@ -244,6 +244,7 @@ export function HostBrowser({
       </div>
       {folder && (
         <PathBar
+          key={folder}
           path={folder}
           showHidden={state.showHidden}
           onNavigate={(path) => {

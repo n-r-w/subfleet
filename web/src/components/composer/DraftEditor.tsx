@@ -43,6 +43,7 @@ import {
 
 // Header and footer guidance for bounded mention results.
 const moreMentionsHint = 'More matches · keep typing';
+const completionTooltipClass = 'sf-completion-tooltip';
 const drillTooltipClass = 'sf-mention-hint';
 
 interface CommandMeta {
@@ -238,7 +239,8 @@ function insertReference(view: EditorView, reference: string) {
   const { from, to } = view.state.selection.main;
   const before = from > 0 ? view.state.sliceDoc(from - 1, from) : '';
   const after = view.state.sliceDoc(to, to + 1);
-  const lead = before && !/[\s([{]/.test(before) ? ' ' : '';
+  // Square brackets can be literal filename characters, unlike the other opening delimiters.
+  const lead = before && !/[\s({]/.test(before) ? ' ' : '';
   const trail = after && !/[\s.,;:!?)\]}]/.test(after) ? ' ' : '';
   view.dispatch({
     changes: { from, to, insert: `${lead}${reference}${trail}` },
@@ -399,7 +401,9 @@ export function DraftEditor(props: Props) {
                 icons: false,
                 maxRenderedOptions: 100,
                 tooltipClass: (state) =>
-                  currentCompletions(state).some(mentionDrillPath) ? drillTooltipClass : '',
+                  currentCompletions(state).some(mentionDrillPath)
+                    ? `${completionTooltipClass} ${drillTooltipClass}`
+                    : completionTooltipClass,
                 addToOptions: [
                   {
                     position: 20,

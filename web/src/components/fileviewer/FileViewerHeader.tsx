@@ -5,9 +5,9 @@ import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from 
 import type { WebFileResponse } from '../../api/types';
 import { isInsideDirectory, relativeFilePath } from '../../utils/fileReferences';
 import { abbreviateHomePath } from '../../utils/format';
+import { PathLabel } from '../files/PathLabel';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
-import type { LineRange } from './CodeViewer';
 import { FileViewerReturn } from './FileViewerReturn';
 import { buildFilePreviewUrl } from './HtmlPreview';
 import './FileViewerHeader.css';
@@ -45,8 +45,6 @@ interface HeaderProps {
   presentation: ViewerPresentation;
   /** Chat directory used to abbreviate paths within the checkout. */
   registeredBase?: string;
-  /** User-selected location for opening in another tab. */
-  selectedRange?: LineRange;
   // Active presentation mode.
   mode: PreviewMode;
   onModeChange: (mode: PreviewMode) => void;
@@ -115,7 +113,6 @@ export function FileViewerHeader({
   lineEnd,
   presentation,
   registeredBase,
-  selectedRange,
   mode,
   onModeChange,
   onJump,
@@ -155,19 +152,23 @@ export function FileViewerHeader({
         heading={
           <>
             <strong title={center ? path : name} className="sf-viewer-name">
-              {center ? (displayPath ?? name) : name}
+              {center ? <PathLabel text={displayPath ?? name} /> : name}
             </strong>
-            {label && copyable && (
-              <Button
-                className="sf-line-chip"
-                size="small"
-                type="text"
-                title={jumpLabel}
-                onClick={onJump}
-              >
-                {label}
-              </Button>
-            )}
+            {label &&
+              copyable &&
+              (center ? (
+                <span className="sf-line-chip">{label}</span>
+              ) : (
+                <Button
+                  className="sf-line-chip"
+                  size="small"
+                  type="text"
+                  title={jumpLabel}
+                  onClick={onJump}
+                >
+                  {label}
+                </Button>
+              ))}
             {file && (
               <span className="sf-viewer-size" title={`${file.size} bytes`}>
                 {formatSize(file.size)}
@@ -211,15 +212,7 @@ export function FileViewerHeader({
                         ? buildFileContentUrl(file.token, false)
                         : openRendered
                           ? buildFilePreviewUrl(file.token)
-                          : buildFileViewerRoute(
-                              file.token,
-                              selectedRange?.start ?? lineStart,
-                              selectedRange
-                                ? selectedRange.end === selectedRange.start
-                                  ? undefined
-                                  : selectedRange.end
-                                : lineEnd,
-                            )
+                          : buildFileViewerRoute(file.token, lineStart, lineEnd)
                     }
                   />
                 </>
