@@ -1,6 +1,7 @@
 import { act, fireEvent, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
+import { historySpans } from './historyCoordinates';
 import { streamEdges, useStreamScroll } from './useStreamScroll';
 
 // Floating controls are hidden at the live tail and only latest is shown at true top.
@@ -26,6 +27,94 @@ it('uses loaded edges and a twenty-pixel tolerance', () => {
   expect(
     streamEdges({ clientHeight: 100, scrollHeight: 100, scrollTop: 0 }, false, true),
   ).toMatchObject({ showTop: false, showLatest: true });
+});
+
+// Ordinary traversal through sparse history must not change the estimated visible share.
+it('keeps the thumb scale during ordinary scrolling and adjacent paging', () => {
+  // Arrange mixed-height rows, including a large gap in the middle of the committed ranks.
+  const node = document.createElement('div');
+  const list = document.createElement('div');
+  list.dataset.testid = 'virtuoso-item-list';
+  node.append(list);
+  const offsets = [0, 100, 180, 300, 400, 500, 600, 700, 800, 900, 1000];
+  const ranks = [200, 204, 208, 600, 604, 608, 612, 616, 640, 644];
+  let windowHeight = 800;
+  let clientHeight = 200;
+  Object.defineProperties(node, {
+    clientHeight: { get: () => clientHeight },
+    scrollHeight: { get: () => windowHeight },
+  });
+  Object.defineProperty(list, 'offsetHeight', { get: () => windowHeight });
+  const renderRows = (count: number) => {
+    for (let i = list.children.length; i < count; i++) {
+      const row = document.createElement('div');
+      const top = offsets[i] ?? 0;
+      const height = (offsets[i + 1] ?? top) - top;
+      row.dataset.index = String(i);
+      row.dataset.knownSize = String(height);
+      vi.spyOn(row, 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(0, top - node.scrollTop, 400, height),
+      );
+      list.append(row);
+    }
+  };
+  renderRows(8);
+  const { result, rerender } = renderHook(
+    ({ count, within }) => {
+      const items = ranks.slice(0, count);
+      const position = {
+        before: 200,
+        within,
+        after: 800 - within,
+        indices: new Map(items.map((rank) => [rank + 1, rank])),
+      };
+      return useStreamScroll({ before: true, after: true, busy: false }, items, undefined, {
+        position,
+        spans: historySpans(
+          position,
+          items.map((rank) => [rank + 1]),
+        ),
+      });
+    },
+    { initialProps: { count: 8, within: 440 } },
+  );
+  act(() => result.current.scrollerRef(node));
+  const scrollTo = (top: number) => {
+    node.scrollTop = top;
+    fireEvent.scroll(node);
+  };
+
+  // Act by scrolling down through the gap in ordinary small increments.
+  const firstShare = result.current.scrollbar?.share ?? 0;
+  const positions = [result.current.scrollbar?.progress ?? 0];
+  const shares = [firstShare];
+  for (const top of [50, 100, 150, 200, 250, 300, 350]) {
+    scrollTo(top);
+    positions.push(result.current.scrollbar?.progress ?? 0);
+    shares.push(result.current.scrollbar?.share ?? 0);
+  }
+  // Assert position moves forward and the thumb represents a fraction of the full history.
+  expect(positions.at(-1)).toBeGreaterThan(positions[0] ?? 0);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(0.01);
+  expect(firstShare).toBeGreaterThan(0.05);
+  expect(firstShare).toBeLessThan(0.2);
+
+  // Act by adding a sparser adjacent page without moving the visible rows or growing the history.
+  const previousPosition = result.current.scrollbar?.progress;
+  renderRows(10);
+  windowHeight = 1000;
+  rerender({ count: 10, within: 700 });
+  scrollTo(350);
+  // Assert the same passage retains both the thumb scale and its position.
+  expect(result.current.scrollbar?.share).toBeCloseTo(firstShare);
+  expect(result.current.scrollbar?.progress).toBe(previousPosition);
+
+  // Act by increasing the viewport height while keeping the same history.
+  clientHeight = 300;
+  scrollTo(350);
+  // Assert the thumb reflects the larger visible share rather than a fixed size.
+  expect(result.current.scrollbar?.share).toBeGreaterThan(firstShare * 1.25);
 });
 
 // A measuring virtualizer can have no sized items even when it has rows to render.

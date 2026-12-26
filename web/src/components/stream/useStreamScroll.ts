@@ -153,6 +153,7 @@ export function useStreamScroll(
     detached: false,
   });
   const [visibleRanks, setVisibleRanks] = useState<HistorySpan>();
+  const [pixelsPerRank, setPixelsPerRank] = useState<number>();
   const pending = useRef<object | undefined>(undefined);
   const budget = useRef(UNDERFILL_CAP);
   const direction = useRef<Direction>(pages.after ? 'newer' : 'older');
@@ -172,8 +173,8 @@ export function useStreamScroll(
       input.current = undefined;
     },
   );
-  const options = useRef({ pages, error, itemCount: items.length, history, seek });
-  options.current = { pages, error, itemCount: items.length, history, seek };
+  const options = useRef({ pages, error, itemCount: items.length, history, seek, pixelsPerRank });
+  options.current = { pages, error, itemCount: items.length, history, seek, pixelsPerRank };
   const scrollByKey = useRef<(next: Direction, page: boolean) => void>(undefined);
   const geometryFrame = useRef(0);
   const retryAction = useRef<(() => void) | undefined>(undefined);
@@ -182,11 +183,19 @@ export function useStreamScroll(
   }, []);
   const measure = useCallback(() => {
     if (!viewport) return;
-    const { history, pages, seek } = options.current;
+    const { history, pages, seek, pixelsPerRank } = options.current;
     seek.place(viewport);
     if (history?.position) {
-      const next = visibleHistory(viewport, history.spans);
+      const { position, spans } = history;
+      const next = visibleHistory(viewport, spans);
       setVisibleRanks((old) => (old?.start === next?.start && old?.end === next?.end ? old : next));
+      if (pixelsPerRank === undefined && next && position.within > 0) {
+        const list = historyList(viewport);
+        const height = list?.style.visibility !== 'hidden' ? list?.offsetHeight : 0;
+        // Sample the whole first measured window, including virtual padding and excluding the
+        // footer. Keep that reference so a denser page or sparse visible span cannot resize the thumb.
+        if (height) setPixelsPerRank((previous) => previous ?? height / position.within);
+      }
     }
     const { scrollTop, scrollHeight, clientHeight } = viewport;
     // Latest also reflects reading intent when geometry alone looks like the live tail.
@@ -607,9 +616,11 @@ export function useStreamScroll(
   const scale = local ? max : total;
   const start = local ? geometry.scrollTop : (visibleRanks?.start ?? position?.before ?? 0);
   const end = visibleRanks?.end ?? (position ? position.before + position.within : 0);
-  const share = local
-    ? geometry.clientHeight / Math.max(1, geometry.scrollHeight)
-    : unit((end - start) / Math.max(1, total));
+  // Display size estimates physical coverage, but rail progress and seeks use ordinal geometry.
+  const estimatedHeight = local
+    ? geometry.scrollHeight
+    : total * (pixelsPerRank ?? STREAM_DEFAULT_ITEM_HEIGHT);
+  const share = unit(geometry.clientHeight / Math.max(1, estimatedHeight));
   const range = local ? max : Math.max(0, total - (end - start));
   const progress =
     !after && max > 0 && geometry.scrollTop >= max - 1 ? 1 : unit(start / Math.max(1e-6, range));
