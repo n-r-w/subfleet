@@ -98,9 +98,9 @@ function LinkedEntryBody({
   return <TranscriptEntryBody entry={linked} {...props} />;
 }
 
-// Keeps the final transcript card's bottom border clear of the viewport edge.
+// Keeps the final transcript row clear of the floating Latest button.
 function TranscriptFooter() {
-  return <div className="sf-transcript-foot" aria-hidden="true" />;
+  return <div className="sf-stream-end-space" aria-hidden="true" />;
 }
 
 // TranscriptView accepts both a bounded history and its current paging controls.

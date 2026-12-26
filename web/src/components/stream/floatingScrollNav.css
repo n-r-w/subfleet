@@ -1,4 +1,6 @@
 .sf-stream-viewport {
+  --sf-float-size: 32px;
+  --sf-float-inset: 10px;
   --sf-float-bg: rgba(31, 37, 46, 0.94);
   --sf-float-bg-hover: #303947;
   --sf-float-bg-active: #3a4556;
@@ -44,6 +46,11 @@
 .sf-stream-body > [data-virtuoso-scroller] > [data-viewport-type="element"] {
   box-sizing: border-box;
   padding-inline-end: 16px;
+}
+
+/* Keep the final row clear of Latest, including its focus ring, without shifting when it appears. */
+.sf-stream-end-space {
+  block-size: calc(var(--sf-float-size) + var(--sf-float-inset) + 4px);
 }
 
 .sf-history-scrollbar {
@@ -107,8 +114,8 @@
   transform: translateX(-50%);
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: var(--sf-float-size);
+  height: var(--sf-float-size);
   border: 1px solid var(--sf-float-border);
   border-radius: 50%;
   background: var(--sf-float-bg);
@@ -158,10 +165,10 @@
 }
 
 .sf-float-top {
-  top: 10px;
+  top: var(--sf-float-inset);
 }
 .sf-float-bottom {
-  bottom: 10px;
+  bottom: var(--sf-float-inset);
 }
 
 .sf-page-feedback {

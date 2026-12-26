@@ -481,9 +481,14 @@ export function LiveActivityFooter({
   );
 }
 
-// Supplies the pending message as the virtualized timeline's footer.
+// Keeps the tail clearance after any pending message, inside the virtualized timeline.
 function TimelineFooter({ context }: { context: TimelineContext }) {
-  return <LiveActivityFooter taskId={context.taskId} pendingMessage={context.pendingMessage} />;
+  return (
+    <>
+      <LiveActivityFooter taskId={context.taskId} pendingMessage={context.pendingMessage} />
+      <div className="sf-stream-end-space" aria-hidden="true" />
+    </>
+  );
 }
 
 // Renders the durable history and follows live additions until the user scrolls away.

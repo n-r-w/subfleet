@@ -1906,10 +1906,6 @@ button.sf-parent-chip:hover {
   padding-block: 8px 6px;
 }
 
-.sf-transcript-foot {
-  height: 8px;
-}
-
 .sf-transcript-empty {
   position: absolute;
   inset: 12px;
