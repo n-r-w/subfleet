@@ -202,10 +202,18 @@ if [ -n "$action" ]; then
                 printf '%s\n' '{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"expanded fixture input"}]}}'
                 printf '%s\n' '{"type":"message_end","message":{"role":"toolResult","toolCallId":"prior-tool"}}'
                 printf '%s\n' '{"type":"queue_update","steering":[],"followUp":[]}' '{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"expanded fixture input"}]}}'
+                if [ "$message" = background-after-steer ]; then
+                  printf '%s\n' '{"type":"entry_appended","entry":{"type":"custom_message","customType":"background-task-result","content":"original background answer","details":{"taskId":"background-prior","toolName":"bash","status":"completed","summary":"original background answer"}}}'
+                fi
               else
                 printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"started"}}\n' "$id"
               fi
               case "$message" in
+                background-before-steer)
+                  busy=true
+                  printf '%s\n' \
+                    '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"original-shell","name":"bash","arguments":{"command":"prior work"}}]}}' \
+                    '{"type":"tool_execution_end","toolCallId":"original-shell","toolName":"bash","result":{"structuredContent":{"backgrounded":true,"task_id":"background-prior"}}}' ;;
                 '/template busy native turn')
                   busy=true
                   printf '%s\n' '{"type":"queue_update","steering":[],"followUp":["other work"]}' ;;

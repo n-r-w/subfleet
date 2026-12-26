@@ -1,0 +1,22 @@
+{
+  "name": "Delegated Pi projects a background completion on its originating prompt after Steer",
+  "steps": [
+    // Arrange a delegated Pi peer and an external caller connected over stdio.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    // Act by starting a command in the first prompt and allowing the peer to keep the turn open.
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Background work before steering","prompt":"background-before-steer"}},"expect_mode":"partial","expect":{"is_error":false}},
+    // Assert the launch appears as one running command in the original prompt's transcript.
+    {"id":"running","kind":"await","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/{id}","path_params":{"id":"{{steps.start.response.structured.session_id}}"}},"expect_mode":"partial","expect":{"body":{"history":{"$contains_items":[{"prompt_number":1,"entry":{"kind":"tool","tool_name":"bash","tool_state":"pending","tool_background":true,"result":{"$absent":true}}}]}}}},
+    // Act by steering the live session, then manually reading its final answer as the external caller.
+    {"id":"steer","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.start.response.structured.session_id}}","message":"background-after-steer"}},"expect_mode":"partial","expect":{"is_error":false}},
+    {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.start.response.structured.session_id}}"],"timeout_seconds":2}},"expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"outcome":"completed"}]}}},
+    // Assert the real result was stored under prompt one, rather than as an extra command under prompt two.
+    {"id":"result","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/{id}","path_params":{"id":"{{steps.start.response.structured.session_id}}"}},"expect_mode":"partial","expect":{"body":{"history":{"$contains_items":[{"prompt_number":1,"entry":{"kind":"tool","tool_name":"bash","tool_state":"succeeded","tool_background":true,"result":"original background answer"}}]}}}},
+    {"id":"persisted","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(prompt_number AS TEXT) || ':' || json_extract(payload_json,'$.kind') FROM session_events WHERE json_extract(payload_json,'$.tool_id')='original-shell' ORDER BY seq","format":"column"},"expect":{"values":["1:tool_call","1:tool_call","1:tool_result"]}}
+  ]
+}

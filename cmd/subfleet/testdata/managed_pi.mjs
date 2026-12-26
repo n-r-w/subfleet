@@ -67,10 +67,11 @@ sdk('pi-coding-agent', `
     export const getAgentDir = () => process.cwd() + '/agent';
     export const getPackageDir = () => import.meta.dirname;
     export const createMcpExtension = ({loadConfig}) => pi => {
-        pi.on('session_start', (_, ctx) => pi.connect(loadConfig(ctx)));
+        pi.on('session_start', (_, ctx) => pi.connect(loadConfig(ctx), tool => pi.registerTool(tool)));
     };
 `);
 sdk('pi-mcp', `
+    export const MCP_OUTPUT_MAX_BYTES = 20 * 1024;
     export const mcpNamespace = name => 'mcp__' + name.replace(/-/g, '_');
     export const isMcpServerOverride = o => !('command' in o || 'url' in o || 'type' in o);
     export const validateMcpServerConfig = (name, config) => ({kind:config.url ? 'http' : 'stdio', config});
@@ -98,12 +99,21 @@ if (scenario === 'startup-close') {
 }
 const foreign = 'mcp__subfleet__production_observability_platform_us_eas_70f9ac6a';
 const firstPoll = Promise.withResolvers();
-const events = {};
+const hooks = new Map();
+const bus = new Map();
+const commands = new Map();
+function subscribe(listeners, name, fn) {
+    const callbacks = listeners.get(name) ?? new Set();
+    listeners.set(name, callbacks);
+    callbacks.add(fn);
+    return () => callbacks.delete(fn);
+}
 async function emit(name, event, ctx) {
-    for (const fn of events[name]) await fn(event, ctx);
+    for (const fn of hooks.get(name) ?? []) await fn(event, ctx);
 }
 let server;
-let tools = [];
+let registerBoundTool;
+const tools = [];
 const context = { mode: 'rpc', cwd: process.cwd(), isProjectTrusted: () => trusted, sessionManager: {
     getBranch: () => [
         {type:'model_change', provider:'local', modelId:'fixture'},
@@ -116,13 +126,20 @@ const context = { mode: 'rpc', cwd: process.cwd(), isProjectTrusted: () => trust
     line({type:'extension_ui_request', method:'notify', id:'ready', message, notifyType});
 } } };
 await (await import(extension)).default({
-    on(name, fn) { (events[name] ??= []).push(fn); },
+    on: (name, fn) => subscribe(hooks, name, fn),
+    events: {
+        on: (name, fn) => subscribe(bus, name, fn),
+        emit(name, payload) { for (const fn of bus.get(name) ?? []) fn(payload); },
+    },
+    registerCommand(name, command) { commands.set(name, command); },
+    registerTool(tool) { tools.push(tool.name); },
     registerMcpServer(name, config) {
         assert.equal(process.env.SUBFLEET_MANAGED_PROOF, '');
         assert.equal(name, 'subfleet');
         server = config;
     },
-    connect(loaded) {
+    connect(loaded, register) {
+        registerBoundTool = register;
         assert(server);
         assert(!loaded.servers.some(entry => entry.name === 'subfleet'));
         if (trusted) {
@@ -166,7 +183,7 @@ assert.equal(server.exposure, 'direct');
 assert.deepEqual(server.args.slice(0, 2), ['mcp', '--url']);
 assert.equal(server.env.SUBFLEET_MANAGED_PROOF, proof);
 assert(!process.env.SUBFLEET_MANAGED_PROOF);
-assert.equal(events.session_start.length, 2);
+assert.equal(hooks.get('session_start').size, 2);
 await emit('session_start', {}, context);
 // Wait for a foreign-only poll before starting the bridge.
 if (scenario === 'shortened') await firstPoll.promise;
@@ -204,10 +221,15 @@ async function call(method, params) {
 }
 await call('initialize', initialize);
 bridge.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-tools = (await call('tools/list', {})).tools.map(t => 'mcp__subfleet__'+t.name);
-assert(tools.includes('mcp__subfleet__workflow_find'));
+const boundTools = (await call('tools/list', {})).tools;
+assert(boundTools.some(tool => tool.name === 'workflow_find'));
+// Register in one synchronous batch so the real bootstrap reports the completed partition.
+for (const {name} of boundTools) {
+    if (scenario === 'inventory' && name === 'workflow_find') continue;
+    registerBoundTool({name:'mcp__subfleet__'+name, namespace:{name:'mcp__subfleet'},
+        label:'subfleet/'+name, exposure:'direct', execute:() => assert.fail('unexpected model call')});
+}
 if (scenario === 'extra-tool') tools.push('mcp__subfleet__extra__init');
-if (scenario === 'inventory') tools = tools.filter(name => !name.endsWith('workflow_find'));
 if (scenario === 'extension-error') line({type:'extension_error',event:'session_start',error:'bootstrap failed'});
 if (scenario === 'question') line({type:'extension_ui_request', method:'confirm', id:'q'});
 async function discover() {
@@ -248,7 +270,8 @@ for await (const input of createInterface({input:process.stdin})) {
         case 'get_available_thinking_levels': reply({levels:['low','high']}); break;
         case 'get_commands': reply({commands:[{name:'mcp', source:'extension'},
             {name:'fixture', source:scenario === 'changed-command' && queries++ > 0 ? 'prompt' : 'extension'}, {name:'review',source:'prompt'},
-            {name:'skill:review',source:'skill'}, {name:'stop',source:'extension'}]}); break;
+            {name:'skill:review',source:'skill'}, {name:'stop',source:'extension'},
+            ...[...commands.keys()].map(name => ({name,source:'extension'}))]}); break;
         case 'set_model':
             assert.equal(req.provider,models[1].provider); assert.equal(req.modelId,'next');
             model = models[1]; thinkingLevel = 'high'; reply(model); break;
@@ -300,6 +323,12 @@ for await (const input of createInterface({input:process.stdin})) {
             break;
         case 'prompt': {
             assert(!req.streamingBehavior);
+            const command = req.message.startsWith('/') && commands.get(req.message.slice(1));
+            if (command) {
+                await command.handler('', context);
+                reply({disposition:'handled'});
+                break;
+            }
             if (resume || scenario === 'steering' && steerIndex) {
                 if (!resume) { assert.equal(steerIndex,7); assert.equal(pending,0); }
                 assert.equal(req.message, 'next');

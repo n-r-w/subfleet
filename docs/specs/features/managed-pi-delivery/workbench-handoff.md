@@ -3,7 +3,7 @@
 ## Scope and Companion Contracts
 
 - Consumer: Web Workbench.
-- Companion contract files: none. This is the planned change to the Operator API.
+- Companion contract: [Operator API TypeSpec](../../../../api/operator/main.tsp). See `WebTask`, `WebTaskBackground`, `GetTasks`, `GetTask`, and the Web stream contract.
 - Out of scope: subagent session summaries, other clients' waiting behavior and background command output in history.
 
 ## Business Context
@@ -18,7 +18,7 @@ Task snapshots distinguish actual waiting from active work and report pending di
 
 ### Task snapshots
 
-- **Contract:** `GET /api/v1/web/tasks` (GetTasks) and `GET /api/v1/web/tasks/{id}` (GetTask). In `WebTask`, existing boolean `waiting` represents actual waiting for managed Pi. New optional object `background` has two required nonnegative integers: `subagents` and `commands`. Example fragment: `{"waiting":false,"background":{"subagents":2,"commands":1}}`.
+- **Contract:** `GET /api/v1/web/tasks` (GetTasks) and `GET /api/v1/web/tasks/{id}` (GetTask). In `WebTask`, required boolean `waiting` represents actual waiting for managed Pi. Optional object `background` has two required nonnegative `int32` values: `subagents` and `commands`. Example fragment: `{"waiting":false,"background":{"subagents":2,"commands":1}}`.
 - **Access and invocation requirements:** Existing Operator API access and request parameters are unchanged.
 - **Business logic and observable behavior:** Counts include pending direct work, not completed results awaiting delivery or descendants. Present zero counts mean no pending work. Absence means the summary is unavailable or inapplicable. Active work can have nonzero counts. Waiting ends when work resumes, including on Steer. No live progress survives terminal settlement.
 

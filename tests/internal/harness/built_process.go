@@ -29,6 +29,7 @@ func (h *Daemon) startBinary(ctx context.Context, binary string) error {
 	run, force := context.WithCancel(context.WithoutCancel(ctx))
 	cmd := exec.CommandContext(run, binary, "serve", "--config", filepath.Join(h.dir, configFile))
 	cmd.Dir = h.dir
+	cmd.Env = h.environment
 	if h.tmuxDir != "" {
 		cmd.Env = append(cmd.Environ(), "TMUX_TMPDIR="+h.tmuxDir)
 	}

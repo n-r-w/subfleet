@@ -382,6 +382,10 @@ orchestrator:
 
 List local extension paths, not package references or CLI flags. Relative paths resolve beside the YAML file, not in the chat's workspace. Only list extensions you trust: they run inside Pi under the daemon's user account. Automatic extension loading stays off, and Subfleet's own integration still loads. Omit the list or use `[]` for the default isolated startup. Reload the configuration and create a new chat to apply changes; existing chats keep their original selection when reopened. Delegated roles and standalone Pi sessions are unaffected.
 
+Managed Pi chats receive subagent results automatically without installing any extra extension. The chat can keep working while subagents run. If it runs out of independent work, it waits and resumes when the next result is available, without another message from you. The progress row shows whether it is working or waiting and how many subagents and commands are still running. **Steer** can redirect the current reply while it waits; **Queue** still schedules a later turn.
+
+For automatic delivery of background Bash results as well, add an up-to-date `background-tools` extension that supports shared background results in Pi RPC mode. Upgrade older versions before relying on mixed command and subagent results: an older extension can delay results until its commands finish.
+
 Use an installed, signed-in Codex, Pi, Antigravity or other compatible ACP assistant on the daemon host. For Antigravity use `type: acp` with `profile: antigravity`. For another ACP assistant use `type: acp` with `profile: generic`, set `bin`, and supply any arguments needed for unattended stdio operation in `extra_args`. The assistant must discover the Subfleet tools from the supplied session server and run without interactive approvals. Subfleet does not approve permission requests for managed chats. The tmux backend is not a managed launch option.
 
 A name in the picker does not verify the installation. These integrations have been tested with simulated CLI peers, not certified against live CLIs or models.
@@ -421,6 +425,8 @@ For Antigravity and other ACP chats, see [ACP v1 and background work](#acp-v1-an
 #### Review a task
 
 Use **Activity** to follow workflows and nested sessions. Open a session to compare its instructions and replies with the actions in the chat. A wait can expire while the work continues. Copy an individual message to preserve its Markdown, or open linked files in the File Viewer.
+
+When the backend reports a background command result, Workbench shows the output and success or failure beside the original command, even when identical commands finish out of order. Open the command in chat or session history to see its result; the agent does not need to repeat it. **No result** means the turn ended without a reported outcome for that command.
 
 The File Viewer previews Markdown, source code, images, and sandboxed HTML, and can open PDFs in a new tab. For HTML, use **Preview** to interact with the rendered page and **Raw** to read its source. Links to specific lines open in **Raw**. To see the rendered page on its own, open the file in a new tab and choose **Open rendered page in new tab**.
 

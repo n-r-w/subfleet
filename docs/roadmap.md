@@ -92,11 +92,11 @@ Negotiate ACP v2 with compatible backends and use its [foreground and background
 
 For backends that only support ACP v1, retain the [current behavior](operation.md#acp-v1-and-background-work). Do not infer autonomous turns from output, usage reports, local files, or silence.
 
-## RM39[planned]: Show background command results in Web Workbench
+## RM39[implemented]: Show background command results in Web Workbench
 
 Distinguish a command starting in the background from the command finishing. When the backend reports a result, show its output and success or failure alongside the original command, even when several commands finish out of order. Keep the result visible in chat history without relying on the agent to repeat it or treating the result as a new turn.
 
-## RM41[planned]: Automatic background results in managed Pi chats
+## RM41[implemented]: Automatic background results in managed Pi chats
 
 Resume the orchestrator on the first available subagent or background command result without another user message. Show actual waiting and pending work in the chat, keeping Steer and Stop available. See the [requirements](specs/features/managed-pi-delivery/prd.md) and [technical solution](specs/features/managed-pi-delivery/solution.md). RM39 separately covers displaying command output in history.
 

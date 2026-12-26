@@ -35,6 +35,8 @@ type Daemon struct {
 	binary string
 	// baseURL is the active loopback HTTP URL of the running daemon.
 	baseURL string
+	// environment replaces the inherited environment when a fixture needs an isolated home.
+	environment []string
 	// tmuxDir overrides TMUX_TMPDIR for the next built daemon launch.
 	tmuxDir string
 	// cancel initiates graceful shutdown of the active daemon run.
@@ -52,18 +54,22 @@ type Daemon struct {
 // New creates a daemon fixture without starting the server.
 func New(t *testing.T, dir, binary string) *Daemon {
 	return &Daemon{
-		dir:        dir,
-		t:          t,
-		binary:     binary,
-		baseURL:    "",
-		tmuxDir:    "",
-		cancel:     nil,
-		force:      nil,
-		served:     nil,
-		unowned:    nil,
-		shutdownAt: time.Time{},
+		dir:         dir,
+		t:           t,
+		binary:      binary,
+		baseURL:     "",
+		environment: nil,
+		tmuxDir:     "",
+		cancel:      nil,
+		force:       nil,
+		served:      nil,
+		unowned:     nil,
+		shutdownAt:  time.Time{},
 	}
 }
+
+// SetEnvironment supplies an isolated environment to the built daemon only.
+func (h *Daemon) SetEnvironment(environment []string) { h.environment = environment }
 
 // Active reports whether the current daemon run still needs to drain.
 func (h *Daemon) Active() bool { return h.served != nil }

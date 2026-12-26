@@ -8,6 +8,8 @@ Connect through [the stdio bridge](operation.md#connect-a-client). It keeps the 
 
 A delegated client may connect and list tools during startup. Acting or previewing workflows requires acceptance of its first task. If acceptance is pending, wait briefly and retry on the same connection. A failed or stopped first submission does not grant access.
 
+Managed Pi chats receive subagent results automatically. When results arrive as new input, the model's tool list omits `subagent_wait`; it can continue working and use each result when it arrives. When `subagent_wait` is available, callers still use it to receive results. The tool examples below describe callers that have that tool.
+
 ## `init`
 
 > Initialize your Subfleet session and return orchestrator_token along with your currently available subagents and workflows (no separate list call needed). Reuse orchestrator_token for tools that accept it; calling init again starts a separate session that cannot access earlier work.

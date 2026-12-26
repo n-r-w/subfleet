@@ -1,0 +1,46 @@
+{
+  "name": "Managed Pi pairs background commands across history and progress notifications",
+  "steps": [
+    // Arrange a real daemon with a gated Pi protocol peer and a new chat.
+    {"id":"peer","kind":"prepare","handler":"PrepareQueuePeer","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"}},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"expect":{"values":["ready"]}},
+    {"id":"stream","kind":"action","handler":"OpenRawSSE","request":{"name":"timeline","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["{{steps.create.response.body.task_id}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    // Act by launching three identical command strings with distinct native task IDs.
+    {"id":"send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{id}/messages","path_params":{"id":"{{steps.create.response.body.task_id}}"},"body":{"operation_id":"send","text":"launch background commands"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"live-launch","kind":"action","handler":"ReadRawSSE","request":{"name":"timeline","count":3,"event":"task_activity","match":{"data":{"kind":"tool_call","chat":{"tool_background":true}}}},"expect_mode":"partial","expect":{"frames":[{"data":{"chat":{"tool_id":"one"}}},{"data":{"chat":{"tool_id":"two"}}},{"data":{"chat":{"tool_id":"three"}}}]}},
+    // Assert a receipt is not a terminal result before any completion exists.
+    {"id":"working","kind":"await","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}","path_params":{"id":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"body":{"task":{"waiting":false,"background":{"commands":3,"subagents":0}}}}},
+    {"id":"unsettled","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT count(*) FROM managed_events WHERE kind='tool_result'","format":"column"},"expect":{"values":[0]}},
+    {"id":"cursor","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(max(cursor) AS TEXT) FROM session_activity","format":"column"}},
+    {"id":"progress-stream","kind":"action","handler":"OpenRawSSE","request":{"name":"progress","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["{{steps.create.response.body.task_id}}"],"after_seq":["{{steps.cursor.response.values.0}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    {"id":"initial-invalidation","kind":"action","handler":"ReadRawSSE","request":{"name":"progress","count":1,"event":"task_changed"}},
+    // Act by parking without inserting any history rows.
+    {"id":"park","kind":"publish","handler":"WriteReloadFile","request":{"path":"background-park","content":"go"}},
+    {"id":"live-progress","kind":"action","handler":"ReadRawSSE","request":{"name":"progress","count":1,"event":"task_changed"},"expect_mode":"partial","expect":{"frames":[{"id":{"$absent":true}}]}},
+    // Assert progress changes at the same history cursor and appears in both Operator endpoints.
+    {"id":"waiting","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}","path_params":{"id":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"body":{"cursor":"{{steps.working.response.body.cursor}}","task":{"waiting":true,"background":{"subagents":0,"commands":3}}}}},
+    {"id":"list","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks"},"expect_mode":"partial","expect":{"body":{"tasks":[{"task":{"waiting":true,"background":{"subagents":0,"commands":3}}}]}}},
+    // Act by publishing results out of invocation order, including empty output and a failure.
+    {"id":"release","kind":"publish","handler":"WriteReloadFile","request":{"path":"background-results","content":"go"}},
+    {"id":"live-results","kind":"action","handler":"ReadRawSSE","request":{"name":"timeline","count":3,"event":"task_activity","match":{"data":{"kind":"tool_result"}}},"expect_mode":"partial","expect":{"frames":[{"data":{"completed_at":{"$rfc3339":true},"chat":{"tool_id":"three","tool_failed":true,"text":"shell failure"}}},{"data":{"completed_at":{"$rfc3339":true},"chat":{"tool_id":"two","text":"(no output)"}}},{"data":{"completed_at":{"$rfc3339":true},"chat":{"tool_id":"one","text":"shell success"}}}]}},
+    {"id":"settled","kind":"await","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}","path_params":{"id":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"body":{"chat":{"outcome":"completed"},"task":{"waiting":false,"background":{"$absent":true}}}}},
+    // Assert no extra attempts and no result for the unrelated private subagent entry.
+    {"id":"persisted","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT tool_id || ':' || tool_output FROM managed_events WHERE kind='tool_result' ORDER BY id","format":"column"},"expect":{"values":["three:shell failure","two:(no output)","one:shell success"]}},
+    {"id":"attempts","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT count(*) FROM managed_attempts","format":"column"},"expect":{"values":[1]}},
+    // Act by restarting the daemon before querying a page through the committed results.
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart","kind":"action","handler":"Start","request":{}},
+    {"id":"page","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}","path_params":{"id":"{{steps.create.response.body.task_id}}"},"query":{"after":["{{steps.live-results.response.frames.0.id}}"],"limit":["1"]}},"expect_mode":"partial","expect":{"body":{"timeline":[{"kind":"tool_result","chat":{"tool_id":"two","text":"(no output)"}}]}}},
+    // Act by starting another attempt and stopping it with receipts but no results.
+    {"id":"second","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{id}/messages","path_params":{"id":"{{steps.create.response.body.task_id}}"},"body":{"operation_id":"send-again","text":"launch background commands"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
+    {"id":"second-progress","kind":"await","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}","path_params":{"id":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"body":{"task":{"background":{"commands":3}}}}},
+    {"id":"scope","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}/stop-scope","path_params":{"id":"{{steps.create.response.body.task_id}}"}}},
+    {"id":"stop","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/stops","headers":{"Content-Type":"application/json"},"body":{"operation_id":"stop","task_id":"{{steps.create.response.body.task_id}}","scope_token":"{{steps.scope.response.body.scope_token}}"}},"expect_mode":"partial","expect":{"status":202}},
+    // Assert Stop clears live progress without fabricating a terminal command result.
+    {"id":"stopped","kind":"await","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{id}","path_params":{"id":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"body":{"task":{"waiting":false,"background":{"$absent":true}},"chat":{"outcome":"stopped"},"timeline":{"$contains_items":[{"kind":"tool_call","chat":{"tool_id":"one","tool_background":true,"attempt_id":"{{steps.second-progress.response.body.chat.attempt_id}}"},"completed_at":{"$absent":true}}]}}}},
+    {"id":"no-fake-result","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT count(*) FROM managed_events WHERE kind='tool_result'","format":"column"},"expect":{"values":[3]}}
+  ]
+}

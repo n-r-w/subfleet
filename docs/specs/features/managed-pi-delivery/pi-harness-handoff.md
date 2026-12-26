@@ -25,7 +25,7 @@ One shared RPC coordinator exposes first-ready scheduling for managed chats, req
 ### Progress and cancellation
 
 - **Contract:** Subscription emits an initial snapshot and updates with `waiting` (boolean), `commands` and `subagents` (nonnegative counts), and returns an unsubscribe operation. Host cancellation wakes the current wait and closes outstanding work for the request.
-- **Access and invocation requirements:** Same session. Repeated cancellation is harmless.
+- **Access and invocation requirements:** Same session. Repeated cancellation is harmless. Before stopping, replacing, or closing a parked managed Pi session, the host must send native `abort` followed by the private wake command without waiting for the abort acknowledgement. Pi 1.10 and 1.11 can wait for idle before shutdown; the wake command cancels the parked coordinator so the request can drain.
 - **Business logic and observable behavior:** Waiting is true only while suspended for a result. Counts exclude ready items. Cancellation suppresses late input and initiates shell termination, not a blanket stop of delegated work. A terminal model failure cancels unfinished commands; a retry does not.
 
 ## Errors and Edge Cases

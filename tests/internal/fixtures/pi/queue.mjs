@@ -99,6 +99,34 @@ function correlateTools() {
     settle();
   });
 }
+// Use separate gates for a progress-only change and the terminal entries.
+function backgroundCommands() {
+  const progress = (waiting, commands) => line({type:'extension_ui_request',method:'notify',id:'progress',notifyType:'info',
+    message:JSON.stringify({nonce:config.nonce,type:'progress',waiting,commands,subagents:0})});
+  const launch = id => {
+    const args = {command:'same command',background:true};
+    line({type:'tool_execution_start',toolCallId:id,toolName:'bash',args});
+    line({type:'tool_execution_end',toolCallId:id,toolName:'bash',result:{
+      content:[{type:'text',text:'launch receipt'}],structuredContent:{backgrounded:true,task_id:`bg-${id}`}}});
+  };
+  const result = (id, status, output) => line({type:'entry_appended',entry:{type:'custom_message',
+    customType:'background-task-result',content:output,details:{taskId:`bg-${id}`,toolName:'bash',label:'same command',status,durationMs:1,
+      ...(status==='failed'?{error:output}:{summary:output})}}});
+  const release = watch('.', (_, name) => {
+    if (!active) { release.close(); return; }
+    if (name === 'background-park') progress(true, 3);
+    if (name === 'background-results') {
+      release.close();
+      line({type:'entry_appended',entry:{type:'custom_message',customType:'subfleet-subagent-result',content:'unrelated result'}});
+      result('three','failed','shell failure');
+      result('two','completed','');
+      result('one','completed','shell success');
+      settle();
+    }
+  });
+  for (const id of ['one','two','three']) launch(id);
+  progress(false, 3);
+}
 const gate = watch('.',(_,name)=>{
   if (name!=='finish') return;
   gate.close();
@@ -168,6 +196,8 @@ for await (const input of createInterface({input:process.stdin})) {
         mcpStart('subagent_stop',{session_id:'sf-1'})({outcome:'stopped'}, false);
         mcpStart('subagent_start',{subagent:'worker',description:'failed invocation'})({error:'Cannot start worker.'}, true);
         settle();
+      } else if (req.message === 'launch background commands') {
+        backgroundCommands();
       } else if (req.message === 'correlate workflow tools') {
         correlateTools();
       }
