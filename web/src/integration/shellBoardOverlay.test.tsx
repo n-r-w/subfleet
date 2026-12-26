@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { board, boardTask, lane, otherProject, stages } from '../test/board';
 import { registerMonitorShellHooks } from '../test/monitorShell';
 import { browse, detail, page, StubEventSource, task } from '../test/shell';
+import { formatFullDateTime } from '../utils/time';
 
 describe('Workspace board shell', () => {
   registerMonitorShellHooks();
@@ -148,8 +149,9 @@ describe('Workspace board shell', () => {
     expect(viewed(task.id)).toBe(String(detail.cursor));
     expect(viewed(other.id)).toBeNull();
 
-    // Act and assert: navigation makes only the target visible and acknowledged.
-    fireEvent.click(scope.getByRole('link', { name: /Target chat/ }));
+    // Act and assert: clicking the timestamp navigates and acknowledges only the target.
+    const targetLink = scope.getByRole('link', { name: /^Target chat(?: Updated)?$/ });
+    fireEvent.click(within(targetLink).getByTitle(formatFullDateTime(other.created_at)));
     await waitFor(() => expect(viewed(other.id)).toBe(String(updatedCursor)));
     expect(window.location.pathname).toBe(`/tasks/${other.id}`);
     expect(screen.getByRole('main')).toHaveTextContent(other.title);

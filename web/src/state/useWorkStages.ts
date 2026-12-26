@@ -8,14 +8,18 @@ import {
   updateWorkStage,
 } from '../api/client';
 import type { UpdateWorkStageRequest } from '../api/types';
+import { invalidateQueryFamily } from './fleetRefresh';
 
 /** Catalog key shared by every stage consumer. */
-const catalogKey = ['workStages'] as const;
+const catalogFamily = 'workStages';
+
+/** Projections affected by a catalog or assignment write. */
+const stageMutationFamilies = [catalogFamily, 'tasks', 'task', 'board'] as const;
 
 /** Observes the stage catalog without loading it until a consumer needs it. */
 export function useWorkStages(enabled: boolean) {
   return useQuery({
-    queryKey: catalogKey,
+    queryKey: [catalogFamily],
     queryFn: ({ signal }) => fetchWorkStages(signal),
     enabled,
   });
@@ -29,8 +33,8 @@ function useStageMutation<Result, Variables>(
   return useMutation({
     mutationFn,
     onSuccess: () => {
-      for (const queryKey of [catalogKey, ['tasks'], ['task'], ['board']]) {
-        void client.invalidateQueries({ queryKey });
+      for (const family of stageMutationFamilies) {
+        void invalidateQueryFamily(client, family);
       }
     },
   });

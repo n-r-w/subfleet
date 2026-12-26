@@ -6,7 +6,9 @@ export function WorkStageIcon({
   category,
   size = 16,
 }: {
+  /** Omit for the unstaged glyph. */
   category?: WorkStageCategory;
+  /** Width and height in CSS pixels. */
   size?: number;
 }) {
   return (

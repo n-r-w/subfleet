@@ -59,9 +59,12 @@
   color: var(--sf-text-muted);
   cursor: default;
 }
-.sf-stage-picker,
-.sf-stage-filter-popup {
-  width: min(244px, calc(100vw - 48px));
+/* The alignment box includes a viewport gutter outside the visible panel. */
+.sf-stage-popover {
+  padding-inline: 8px;
+}
+.sf-stage-picker {
+  width: min(244px, calc(100vw - 16px));
 }
 .sf-stage-filter-popup {
   width: min(256px, calc(100vw - 48px));

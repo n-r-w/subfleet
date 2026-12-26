@@ -15,6 +15,7 @@ import {
   ColumnHeading,
   type ColumnKey,
   FocusedCards,
+  formatMoreCards,
   UNSTAGED,
   unstagedColumn,
 } from './BoardCells';
@@ -120,7 +121,6 @@ function StageManager({
       footer={null}
       keyboard={false}
       width={620}
-      className="sf-manage-stages"
     >
       <ChunkErrorBoundary errorTitle={MANAGE_LOAD_ERROR}>
         <Suspense fallback={<ChunkLoading />}>
@@ -272,7 +272,7 @@ export default function WorkspaceBoardOverlay({
             {data.tasks.map(cards)}
             {data.has_more && lane && (
               <Button type="text" size="small" onClick={() => setFocus(lane.project)}>
-                +{data.total - data.tasks.length} more
+                {formatMoreCards(data.total - data.tasks.length)}
               </Button>
             )}
           </>

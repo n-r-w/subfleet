@@ -3,6 +3,7 @@ import { type DragEventHandler, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router';
 import type { TaskCard } from '../../api/types';
 import { taskPath } from '../../state/useReview';
+import { taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
@@ -13,7 +14,6 @@ import { SET_STAGE_LABEL } from './workStageMeta';
 
 /** Card labels shared across visual variants of its stage action. */
 const CHANGE_STAGE = 'Change stage';
-const NEW_CHAT = 'New chat';
 
 /** Stage edits and task navigation are independent actions within a draggable card. */
 interface BoardCardProps {
@@ -47,8 +47,7 @@ export function BoardCard({
   const cardRef = useRef<HTMLElement>(null);
   const stage = task.work_stage;
   const workflow = task.workflow?.status === 'active' ? task.workflow : undefined;
-  const title =
-    task.kind === 'managed' && task.title === task.configuration ? NEW_CHAT : task.title;
+  const { label: title } = taskCardTitle(task);
   const callState = chatCallState(task.status, task.outcome);
 
   useLayoutEffect(() => {
@@ -69,37 +68,56 @@ export function BoardCard({
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
     >
-      <Link
-        className="sf-board-card-link"
-        to={taskPath(task.id)}
-        draggable={false}
-        onClick={(event) => {
-          if (
-            !event.defaultPrevented &&
-            event.button === 0 &&
-            !event.metaKey &&
-            !event.ctrlKey &&
-            !event.altKey &&
-            !event.shiftKey
-          )
-            onSelect();
-        }}
-      >
-        <EntityIcon kind={task.kind === 'managed' ? 'chat' : 'external'} callState={callState} />
-        <span className="sf-board-card-title" data-unread={!!outcome} title={title}>
-          {title}
-        </span>
-        {outcome && (
-          <span
-            className="sf-chat-dot"
-            role="img"
-            aria-label={outcome}
-            title={outcome}
-            data-state={outcome === 'Failed' ? 'failed' : 'Updated'}
-          />
-        )}
-      </Link>
       <div className="sf-board-card-meta">
+        <Link
+          className="sf-board-card-link"
+          to={taskPath(task.id)}
+          draggable={false}
+          aria-label={outcome ? `${title} ${outcome}` : title}
+          onClick={(event) => {
+            if (
+              !event.defaultPrevented &&
+              event.button === 0 &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              !event.shiftKey
+            )
+              onSelect();
+          }}
+        >
+          <div className="sf-board-card-heading">
+            <EntityIcon
+              kind={task.kind === 'managed' ? 'chat' : 'external'}
+              callState={callState}
+            />
+            <span className="sf-board-card-title" data-unread={!!outcome} title={title}>
+              {title}
+            </span>
+            {outcome && (
+              <span
+                className="sf-chat-dot"
+                role="img"
+                aria-label={outcome}
+                title={outcome}
+                data-state={outcome === 'Failed' ? 'failed' : 'Updated'}
+              />
+            )}
+          </div>
+          {workflow && (
+            <WorkflowBadge
+              workflow={workflow.workflow_id}
+              stage={workflow.stage_id}
+              title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
+            />
+          )}
+          <div className="sf-board-card-time">
+            <time dateTime={task.created_at} title={formatFullDateTime(task.created_at)}>
+              {formatDateTime(task.created_at)}
+            </time>
+            {task.active_count > 0 && <ActiveSubagentCount count={task.active_count} />}
+          </div>
+        </Link>
         <StagePickerPopover
           taskId={task.id}
           currentId={stage?.id}
@@ -128,19 +146,6 @@ export function BoardCard({
             </button>
           )}
         </StagePickerPopover>
-        {workflow && (
-          <WorkflowBadge
-            workflow={workflow.workflow_id}
-            stage={workflow.stage_id}
-            title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
-          />
-        )}
-      </div>
-      <div className="sf-board-card-time">
-        <time dateTime={task.created_at} title={formatFullDateTime(task.created_at)}>
-          {formatDateTime(task.created_at)}
-        </time>
-        {task.active_count > 0 && <ActiveSubagentCount count={task.active_count} />}
       </div>
     </article>
   );

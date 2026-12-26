@@ -283,8 +283,21 @@ describe('Workspace board', () => {
     const scope = await openBoard();
     const change = await scope.findByRole('button', { name: 'Change stage' });
     fireEvent.click(change);
-    expect(await screen.findByRole('dialog', { name: 'Set stage' })).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter stages' }), { key: 'Escape' });
+    const assignmentPicker = await screen.findByRole('dialog', { name: 'Set stage' });
+    const assignmentOptions = within(assignmentPicker);
+    const list = assignmentOptions.getByRole('listbox');
+    await waitFor(() => expect(list).toHaveFocus());
+    expect(list).toHaveAttribute(
+      'aria-activedescendant',
+      assignmentOptions.getByRole('option', { name: research.name }).id,
+    );
+    expect(assignmentOptions.getByRole('combobox')).toBeInTheDocument();
+    fireEvent.keyDown(list, { key: 'ArrowUp' });
+    expect(list).toHaveAttribute(
+      'aria-activedescendant',
+      assignmentOptions.getByRole('option', { name: 'No stage' }).id,
+    );
+    fireEvent.keyDown(list, { key: 'Escape' });
     expect(change).toHaveFocus();
     fireEvent.click(scope.getByRole('button', { name: 'Unstaged', pressed: false }));
     const lanes = scope.getAllByRole('group');
@@ -313,17 +326,19 @@ describe('Workspace board', () => {
     const picker = await screen.findByRole('dialog', { name: 'Waiting' });
     expect(first.getAllByRole('region')).toEqual(columns);
     expect(within(picker).getAllByRole('option')).toHaveLength(2);
-    const search = within(picker).getByRole('combobox', { name: 'Filter stages' });
-    fireEvent.keyDown(search, { key: 'Escape' });
+    const options = within(picker);
+    expect(options.queryByRole('combobox')).not.toBeInTheDocument();
+    const dropList = options.getByRole('listbox');
+    expect(dropList).toHaveFocus();
+    fireEvent.keyDown(dropList, { key: 'Escape' });
     expect(picker).not.toBeInTheDocument();
     expect(mutations).not.toHaveBeenCalled();
 
-    // Act and assert: filter and assign, clear on Unstaged, and assign immediately to a single stage.
+    // Act and assert: Enter assigns the first stage, then clear and assign to a single stage.
     drag(link, waitingCell);
-    const filter = await screen.findByRole('combobox', { name: 'Filter stages' });
-    fireEvent.change(filter, { target: { value: 'QA' } });
-    fireEvent.keyDown(filter, { key: 'Enter' });
-    await waitFor(() => expect(mutations).toHaveBeenCalledWith(qa.id));
+    const compact = await screen.findByRole('dialog', { name: 'Waiting' });
+    fireEvent.keyDown(within(compact).getByRole('listbox'), { key: 'Enter' });
+    await waitFor(() => expect(mutations).toHaveBeenCalledWith(waiting.id));
     const moved = await within(waitingCell).findByRole('link', { name: task.title });
     const unstaged = first.getByRole('region', { name: 'Unstaged' });
     drag(moved, unstaged);
@@ -343,5 +358,48 @@ describe('Workspace board', () => {
     fireEvent.click(await screen.findByRole('option', { name: waiting.name }));
     await within(waitingCell).findByRole('link', { name: task.title });
     expect(screen.getByRole('region', { name: 'Workspace board' })).toHaveFocus();
+  });
+
+  // A larger destination catalog opens with search focused and supports keyboard selection.
+  it('filters a drop category with more than five stages', async () => {
+    // Arrange a board with six Waiting stages and a draggable Research chat.
+    const catalog = [
+      ...stages,
+      ...Array.from({ length: 4 }, (_, index) => ({
+        ...waiting,
+        id: `waiting-${index}`,
+        name: `Waiting option ${index}`,
+        sort_order: index + 2,
+      })),
+    ];
+    const mutations = vi.fn();
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: catalog });
+      if (url.pathname.endsWith('/work-stage')) {
+        mutations(JSON.parse(String(init?.body)).stage_id);
+        return Response.json({});
+      }
+      if (url.pathname.endsWith('/board'))
+        return Response.json(board([lane({ ...boardTask, work_stage: research })]));
+      return Response.json({ ...page, outcomes: [] });
+    });
+    const scope = await openBoard();
+    const link = await scope.findByRole('link', { name: task.title });
+    const target = scope.getByRole('region', { name: 'Waiting' });
+    const dataTransfer = transfer();
+
+    // Act by dropping into Waiting and filtering down to QA.
+    fireEvent.dragStart(link, { dataTransfer });
+    fireEvent.drop(target, { dataTransfer, clientX: 120, clientY: 130 });
+    const picker = within(await screen.findByRole('dialog', { name: 'Waiting' }));
+    const search = picker.getByRole('combobox');
+    expect(search).toHaveFocus();
+    fireEvent.change(search, { target: { value: qa.name } });
+    expect(picker.getAllByRole('option')).toHaveLength(1);
+    fireEvent.keyDown(search, { key: 'Enter' });
+
+    // Assert the matching stage is sent to the assignment API.
+    await waitFor(() => expect(mutations).toHaveBeenCalledWith(qa.id));
   });
 });

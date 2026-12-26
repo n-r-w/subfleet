@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
 import { taskPath } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
-import { detachedCheckoutLabel, stoppedLabel } from '../../utils/format';
+import { detachedCheckoutLabel, stoppedLabel, taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
@@ -28,15 +28,21 @@ const RETRY = 'Retry';
 const CURRENT_CHAT = 'Current chat';
 const ACTIVE_WORK = 'Active work';
 
-// Omits the profile name when an untitled chat still uses it as its stored title.
-function cardTitle(task: TaskCard) {
-  return task.kind === 'managed' && task.title === task.configuration ? '' : task.title;
-}
-
 // Renders chat metadata and a fixed creation timestamp.
-function Card({ task, active, outcome }: { task: TaskCard; active: boolean; outcome?: string }) {
+function Card({
+  task,
+  active,
+  outcome,
+}: {
+  /** Task summary shown in the sidebar. */
+  task: TaskCard;
+  /** Whether the sidebar should show this task as working. */
+  active: boolean;
+  /** Unseen outcome, when the task has an unread change. */
+  outcome?: string;
+}) {
   const workflow = task.workflow?.status === 'active' ? task.workflow : undefined;
-  const title = cardTitle(task);
+  const title = taskCardTitle(task);
   const managed = task.kind === 'managed';
   const iconStatus = active ? 'working' : task.status;
   const callState = chatCallState(iconStatus, task.outcome);
@@ -51,7 +57,7 @@ function Card({ task, active, outcome }: { task: TaskCard; active: boolean; outc
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}
-        <strong title={title || 'New chat'}>{title || <em>New chat</em>}</strong>
+        <strong title={title.label}>{title.untitled ? <em>{title.label}</em> : title.label}</strong>
         {outcome && (
           <span
             className="sf-chat-dot"
@@ -119,9 +125,13 @@ function ParkedToggle({
   unseen,
   onToggle,
 }: {
+  /** Disclosure state and parked tasks for this project. */
   parked: NonNullable<ReturnType<typeof useChatList>['sections'][number]['parked']>;
+  /** ID of the chat currently shown in the workspace. */
   selected?: string;
+  /** Unread outcome labels by task ID. */
   unseen: Map<string, string>;
+  /** Expands or collapses the project's parked cards. */
   onToggle: () => void;
 }) {
   const activity = parked.open ? undefined : summarizeHiddenActivity(parked.cards, unseen);

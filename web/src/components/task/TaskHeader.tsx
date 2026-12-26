@@ -136,7 +136,15 @@ function title({ task, sessions }: TaskState) {
 }
 
 /** Inline editable stage chip, keyed by task to keep an open picker on its owner. */
-function HeaderStage({ task, disabled }: { task: TaskState['task']; disabled: boolean }) {
+function HeaderStage({
+  task,
+  disabled,
+}: {
+  /** Task whose current work stage is shown and edited. */
+  task: TaskState['task'];
+  /** Prevents editing while a lifecycle operation locks the task. */
+  disabled: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const stage = task.work_stage;
   const label = stage?.name ?? SET_STAGE_LABEL;

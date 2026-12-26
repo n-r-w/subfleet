@@ -29,6 +29,11 @@ const TRACKED_FAMILIES = new Set([...REFRESH_MATRIX.fleet, ...REFRESH_MATRIX.wor
 /** A cache family refreshed by one or both signals. */
 type FleetQueryFamily = (typeof REFRESH_MATRIX)[keyof typeof REFRESH_MATRIX][number];
 
+/** Refreshes active queries in a family without interrupting an ongoing read. */
+export function invalidateQueryFamily(queryClient: QueryClient, family: FleetQueryFamily) {
+  return queryClient.invalidateQueries({ queryKey: [family] }, { cancelRefetch: false });
+}
+
 /** Narrows cache keys to the coalescer's refresh matrix. */
 function isTrackedFamily(key: unknown): key is FleetQueryFamily {
   return typeof key === 'string' && TRACKED_FAMILIES.has(key as FleetQueryFamily);
@@ -59,7 +64,7 @@ export function createFleetRefreshCoalescer(queryClient: QueryClient): FleetRefr
 
   const triggerInvalidation = (family: FleetQueryFamily): void => {
     pendingFamilies.delete(family);
-    void queryClient.invalidateQueries({ queryKey: [family] }, { cancelRefetch: false });
+    void invalidateQueryFamily(queryClient, family);
   };
 
   const scheduleTrailingFlush = (family: FleetQueryFamily): void => {

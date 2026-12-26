@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { WorkStage } from '../../api/types';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
-import { StagePickerList } from './StagePickerPopover';
+import { STAGE_SEARCH_AUTOFOCUS_THRESHOLD, StagePickerList } from './StagePickerPopover';
 
 /** Pointer coordinates in the same viewport space as a fixed popover. */
 export interface DropPoint {
@@ -65,6 +65,7 @@ export function DropStagePicker({
     <div role="dialog" aria-label={label} ref={picker} className="sf-drop-stage-picker">
       <StagePickerList
         stages={stages}
+        searchable={stages.length > STAGE_SEARCH_AUTOFOCUS_THRESHOLD}
         groupByCategory={false}
         onDismiss={onDismiss}
         onSelect={(id) => {

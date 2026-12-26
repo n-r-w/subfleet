@@ -33,7 +33,6 @@ export type BoardLane = components['schemas']['WebBoardLane'];
 /** One category slice inside a project row. */
 export type BoardCell = components['schemas']['WebBoardCell'];
 /** Matching totals before slicing or hiding unstaged work. */
-export type BoardCategoryCounts = components['schemas']['WebBoardCategoryCounts'];
 export type DirectoryListing = components['schemas']['WebDirectoryListing'];
 export type LaunchOptions = components['schemas']['WebLaunchOptions'];
 export type Workspace = components['schemas']['WebWorkspace'];

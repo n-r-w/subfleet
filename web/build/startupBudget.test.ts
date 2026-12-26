@@ -5,6 +5,7 @@ import {
   verifyStartupBundle,
   type WrittenAssetSize,
 } from './startupBudget';
+import { STARTUP_BUNDLE_POLICY } from './startupPolicy';
 
 // Shared policy mirroring production startup compression, budget, and lazy-boundary rules.
 const TEST_POLICY: StartupBundlePolicy = {
@@ -93,21 +94,24 @@ describe('verifyStartupBundle', () => {
     ]);
   });
 
-  // Emitted lazy CSS is allowed until it is statically linked from startup.
-  it('rejects board selectors only in emitted startup CSS', () => {
-    // Arrange CSS in a deferred chunk.
-    const { bundle, sizes } = createValidFixture();
-    const fileName = 'assets/board.css';
-    bundle[fileName] = { type: 'asset', fileName, source: '.sf-board-grid{display:grid}' };
-    sizes.set(fileName, { rawBytes: 32 });
+  // Production allows board and manager styles only outside the startup graph.
+  it.each(['.sf-board-grid', '.sf-stage-manager-content'])(
+    'rejects %s only in emitted startup CSS',
+    (selector) => {
+      // Arrange CSS in a deferred chunk.
+      const { bundle, sizes } = createValidFixture();
+      const fileName = 'assets/board.css';
+      bundle[fileName] = { type: 'asset', fileName, source: `${selector}{display:grid}` };
+      sizes.set(fileName, { rawBytes: 32 });
 
-    // Act and assert: the same style is safe until attached to the startup graph.
-    expect(() => verifyStartupBundle(bundle, sizes, TEST_POLICY)).not.toThrow();
-    const entry = bundle['assets/index-entry.js'];
-    if (entry?.type !== 'chunk') throw new Error('Missing fixture entry');
-    bundle[entry.fileName] = { ...entry, viteMetadata: { importedCss: new Set([fileName]) } };
-    expect(() => verifyStartupBundle(bundle, sizes, TEST_POLICY)).toThrow(/\.sf-board-grid/);
-  });
+      // Act and assert: the same style is safe until attached to the startup graph.
+      expect(() => verifyStartupBundle(bundle, sizes, STARTUP_BUNDLE_POLICY)).not.toThrow();
+      const entry = bundle['assets/index-entry.js'];
+      if (entry?.type !== 'chunk') throw new Error('Missing fixture entry');
+      bundle[entry.fileName] = { ...entry, viteMetadata: { importedCss: new Set([fileName]) } };
+      expect(() => verifyStartupBundle(bundle, sizes, STARTUP_BUNDLE_POLICY)).toThrow(selector);
+    },
+  );
 
   // Statically importing a deferred dependency anywhere in the startup graph fails the build.
   it('rejects deferred modules leaked into statically reachable startup chunks', () => {

@@ -3,14 +3,10 @@ import { extname, relative, resolve } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
-import {
-  type StartupBundlePolicy,
-  verifyStartupBundle,
-  type WrittenAssetSize,
-} from './build/startupBudget.ts';
+import { verifyStartupBundle, type WrittenAssetSize } from './build/startupBudget.ts';
+import { STARTUP_BUNDLE_POLICY } from './build/startupPolicy.ts';
 
 // Only write sidecars when transfer savings justify adding them to the binary.
-const MIN_COMPRESS_BYTES = 1024;
 const COMPRESSIBLE_EXTENSIONS = new Set(['.js', '.css', '.html', '.svg', '.json']);
 const GZIP_LEVEL = 9;
 const BROTLI_QUALITY = 6;
@@ -23,33 +19,6 @@ const GZIP_OS = 9;
 // Sidecars are written alongside, never instead of, their logical asset.
 const GZIP_SUFFIX = '.gz';
 const BROTLI_SUFFIX = '.br';
-
-// Cold-load transfer limits and lazy-load boundaries enforced on every production build.
-const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
-  minCompressBytes: MIN_COMPRESS_BYTES,
-  maxEntryBrotliBytes: 140 * 1024,
-  maxTotalStartupBrotliBytes: 550 * 1024,
-  deferredCssSelectors: ['.sf-board-grid', '.sf-swimlane', '.sf-board-card', '.sf-manage-stages'],
-  deferredModules: [
-    {
-      label: 'Workspace board and stage manager',
-      pattern:
-        /(^|\/)src\/components\/workstages\/(WorkspaceBoardOverlay|BoardCard|DropStagePicker|ManageStagesModal)\.tsx(\?|$)/,
-    },
-    { label: 'highlight.js', pattern: /(^|\/)node_modules\/highlight\.js\// },
-    { label: '@pierre/diffs', pattern: /(^|\/)node_modules\/@pierre\/diffs\// },
-    { label: 'shiki', pattern: /(^|\/)node_modules\/(@shikijs|shiki)\// },
-    { label: 'FileViewer', pattern: /(^|\/)src\/components\/fileviewer\/FileViewer\.tsx(\?|$)/ },
-    {
-      label: 'Project dialogs',
-      pattern: /(^|\/)src\/components\/projects\/(AddProjectModal|ProjectSettingsModal)\.tsx(\?|$)/,
-    },
-    {
-      label: 'FileViewerPage',
-      pattern: /(^|\/)src\/components\/fileviewer\/FileViewerPage\.tsx(\?|$)/,
-    },
-  ],
-};
 
 // Cache third-party code separately without grouping the viewer or diff dependencies.
 const VENDOR_GROUPS = [
@@ -83,7 +52,7 @@ function compressedAssets(): Plugin {
           const filename = resolve(entry.parentPath, entry.name);
           const relPath = relative(directory, filename).replaceAll('\\', '/');
           const original = await readFile(filename);
-          if (original.length < MIN_COMPRESS_BYTES) {
+          if (original.length < STARTUP_BUNDLE_POLICY.minCompressBytes) {
             assetSizes.set(relPath, { rawBytes: original.length });
             return;
           }

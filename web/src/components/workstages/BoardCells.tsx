@@ -18,8 +18,21 @@ const STAGE_SORT = 'stage';
 const RETRY = 'Retry';
 const LOADING = 'Loading…';
 
+/** Labels a continuation with the number of cards still available. */
+export function formatMoreCards(count: number) {
+  return `+${count} more`;
+}
+
 /** Category markers align with card columns in either board mode. */
-export function ColumnHeading({ column, count }: { column: Column; count: number }) {
+export function ColumnHeading({
+  column,
+  count,
+}: {
+  /** Board column represented by this heading. */
+  column: Column;
+  /** Number of cards in this column within the current scope. */
+  count: number;
+}) {
   return (
     <div className="sf-board-column-heading">
       <WorkStageIcon category={column.id === UNSTAGED ? undefined : column.id} />
@@ -105,7 +118,7 @@ export function FocusedCards({
             else void pages.refetch();
           }}
         >
-          {started && pages.isFetching ? LOADING : pages.error ? RETRY : `+${remaining} more`}
+          {started && pages.isFetching ? LOADING : pages.error ? RETRY : formatMoreCards(remaining)}
         </Button>
       )}
     </>

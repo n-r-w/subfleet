@@ -1,4 +1,9 @@
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  useInfiniteQuery,
+  useQuery,
+} from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
@@ -33,6 +38,58 @@ it('loads only while the catalog observer is enabled', async () => {
   // Assert only the enabled read reached the transport.
   expect(fetch).toHaveBeenCalledTimes(1);
   fetch.mockRestore();
+});
+
+// A successful assignment leaves the board's pending continuation intact.
+it('keeps an in-flight board page when a stage assignment succeeds', async () => {
+  // Arrange an active board with a held second page.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+  let releasePage: ((page: number) => void) | undefined;
+  let pageSignal: AbortSignal | undefined;
+  const { result } = renderHook(
+    () => ({
+      board: useInfiniteQuery({
+        queryKey: ['board', 'overview'],
+        initialPageParam: 0,
+        getNextPageParam: (last) => (last === 0 ? 1 : undefined),
+        queryFn: ({ pageParam, signal }) => {
+          if (pageParam === 0) return Promise.resolve(0);
+          pageSignal = signal;
+          return new Promise<number>((resolve) => {
+            releasePage = resolve;
+          });
+        },
+      }),
+      assign: useSetTaskWorkStage(),
+    }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  try {
+    await waitFor(() => expect(result.current.board.hasNextPage).toBe(true));
+
+    // Act by loading more and changing a stage before the requested page returns.
+    const nextPage = result.current.board.fetchNextPage();
+    await waitFor(() => expect(pageSignal).toBeDefined());
+    await act(async () => {
+      await result.current.assign.mutateAsync({ id: 'task-a', stageId: 'a' });
+    });
+
+    // Assert the read is not aborted and its results append to the existing page.
+    expect(pageSignal?.aborted).toBe(false);
+    await act(async () => {
+      releasePage?.(1);
+      await nextPage;
+    });
+    await waitFor(() => expect(result.current.board.data?.pages).toEqual([0, 1]));
+  } finally {
+    releasePage?.(1);
+    fetch.mockRestore();
+  }
 });
 
 // Every stage write refreshes all active dependent projections and preserves application errors.

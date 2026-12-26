@@ -19,6 +19,12 @@ const LOADING = 'Loading stages…';
 const RETRY = 'Retry';
 const OPTIONS_LABEL = 'Work stages';
 
+/** Preferred initial focus when the popover finishes opening after the list mounts. */
+const INITIAL_FOCUS_SELECTOR = '[data-stage-picker-focus]';
+
+/** Larger catalogs open directly in search. */
+export const STAGE_SEARCH_AUTOFOCUS_THRESHOLD = 5;
+
 /** Shared keyboard and search surface for assignment and category-scoped drop. */
 interface StagePickerListProps {
   /** Catalog entries available to this picker. */
@@ -52,7 +58,6 @@ export function StagePickerList({
 }: StagePickerListProps) {
   const [query, setQuery] = useState('');
   const [highlighted, setHighlighted] = useState<string>();
-  const surface = useRef<HTMLFieldSetElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -64,9 +69,10 @@ export function StagePickerList({
   const ids = groups.flatMap((group) => group.stages.map((stage) => stage.id));
   if (noStage) ids.push(UNSTAGED_STAGE_TOKEN);
   const active = highlighted && ids.includes(highlighted) ? highlighted : ids[0];
-  const searchFirst = searchable && stages.length > 5;
+  const activeOptionId = active ? `${listId}-${active}` : undefined;
+  const searchFirst = searchable && stages.length > STAGE_SEARCH_AUTOFOCUS_THRESHOLD;
   useEffect(() => {
-    const target = searchFirst ? input.current : surface.current;
+    const target = searchFirst ? input.current : list.current;
     target?.focus({ preventScroll: true });
   }, [searchFirst]);
   useEffect(() => {
@@ -118,13 +124,7 @@ export function StagePickerList({
   }
 
   return (
-    <fieldset
-      className="sf-stage-group"
-      ref={surface}
-      tabIndex={-1}
-      aria-label={OPTIONS_LABEL}
-      onKeyDown={handleKey}
-    >
+    <fieldset className="sf-stage-group" aria-label={OPTIONS_LABEL} onKeyDown={handleKey}>
       {searchable && (
         <input
           ref={input}
@@ -133,7 +133,8 @@ export function StagePickerList({
           aria-label={SEARCH_STAGES_LABEL}
           aria-expanded="true"
           aria-controls={listId}
-          aria-activedescendant={active ? `${listId}-${active}` : undefined}
+          aria-activedescendant={activeOptionId}
+          data-stage-picker-focus={searchFirst || undefined}
           placeholder={SEARCH_STAGES_LABEL}
           value={query}
           className="sf-stage-search"
@@ -149,6 +150,9 @@ export function StagePickerList({
         ref={list}
         role="listbox"
         aria-label={OPTIONS_LABEL}
+        aria-activedescendant={activeOptionId}
+        data-stage-picker-focus={!searchFirst || undefined}
+        tabIndex={-1}
       >
         {groups.map((group) => {
           if (!group.stages.length) return null;
@@ -257,24 +261,21 @@ export function StagePickerPopover({
       open={open}
       trigger="click"
       placement="bottomLeft"
+      align={{ overflow: { shiftX: true, adjustY: true } }}
+      classNames={{ root: 'sf-stage-popover', container: 'sf-stage-picker' }}
       destroyOnHidden
       onOpenChange={(next) => {
         if (!next && open) dismiss();
       }}
       afterOpenChange={(next) => {
         if (next && panel.current && !panel.current.contains(document.activeElement)) {
-          panel.current.focus({ preventScroll: true });
+          const target = panel.current.querySelector<HTMLElement>(INITIAL_FOCUS_SELECTOR);
+          (target ?? panel.current).focus({ preventScroll: true });
         }
       }}
       content={
         open && (
-          <div
-            ref={panel}
-            className="sf-stage-picker"
-            role="dialog"
-            aria-label={SET_STAGE_LABEL}
-            tabIndex={-1}
-          >
+          <div ref={panel} role="dialog" aria-label={SET_STAGE_LABEL} tabIndex={-1}>
             <TaskStageOptions taskId={taskId} currentId={currentId} onDismiss={dismiss} />
           </div>
         )

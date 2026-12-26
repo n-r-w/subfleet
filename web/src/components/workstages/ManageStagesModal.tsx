@@ -23,6 +23,9 @@ const NEW_NAME = 'New stage name';
 const NEW_CATEGORY = 'New stage category';
 const ADD = 'Add stage';
 const DELETE = 'Delete';
+const DELETE_STAGE = 'Delete stage';
+const MOVE_UP = 'Move up';
+const MOVE_DOWN = 'Move down';
 const CANCEL = 'Cancel';
 const NO_STAGES = 'No stages';
 const RETRY = 'Retry';
@@ -225,14 +228,14 @@ function StageRow({
       <div className="sf-stage-row-actions">
         <IconButton
           label={`Move ${stage.name} up`}
-          title="Move up"
+          title={MOVE_UP}
           icon={<ArrowUpOutlined />}
           disabled={first || reorderPending || update.isPending || remove.isPending}
           onClick={() => move(-1)}
         />
         <IconButton
           label={`Move ${stage.name} down`}
-          title="Move down"
+          title={MOVE_DOWN}
           icon={<ArrowDownOutlined />}
           disabled={last || reorderPending || update.isPending || remove.isPending}
           onClick={() => move(1)}
@@ -262,7 +265,7 @@ function StageRow({
             <IconButton
               ref={deleteButton}
               label={`Delete ${stage.name}`}
-              title="Delete stage"
+              title={DELETE_STAGE}
               tone="quiet-danger"
               icon={<DeleteOutlined />}
               disabled={update.isPending || remove.isPending}
