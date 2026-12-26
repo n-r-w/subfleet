@@ -1,55 +1,54 @@
-# ISS.41: Artificial host image limits
+# ISS.41: Artificial limits on image attachments
 
 [Issue register](../issues.md)
 
-*(Scope note: Web Workbench attachment tile layout, MIME validation copy, and queue-editor UI defects originally listed as `PRM.02` / `PRB.04`–`PRB.06` have been consolidated into [`RM21`: Web Workbench unified visual interface rebuild](../../features/web-workbench-visual-rebuild/problem.md). This issue tracks only the remaining backend and driver host image limits.)*
-
 ## Key definitions and abbreviations
 
-- **Host image limits**: Subfleet's hardcoded backend-independent upload bounds (`MaxImages = 4`, `MaxImageBytes = 5 MiB`, `MaxTotalBytes = 12 MiB`, `MaxPixels = 24,000,000`, `PNG`/`JPEG` only) enforced in `internal/domain/chat/images.go` and `internal/controller/web/upload.go`.
-- **Transport / backend ceiling**: Real physical or protocol limits imposed by the underlying driver transport (for example, JSON-RPC / JSONL line framing) or the active backend/model.
+- **Tool constraint**: A restriction imposed by the selected backend, model, operation, or transport protocol. It applies only where that tool imposes it.
+- **Artificial limit**: A restriction imposed by Subfleet without a corresponding tool constraint. A Subfleet buffer size is not evidence of a protocol limit.
 
 ## Context
 
-Subfleet currently enforces arbitrary hardcoded image upload ceilings (`4` images, `5 MiB` per file, `24,000,000` pixels per image) across all managed backends, even though none of the drivers (`acp`, `codex`, `pi`) receive a 4-image ceiling from their backends and Subfleet is a single-owner local developer tool where anti-decompression-bomb pixel caps and artificial per-file ceilings add friction without protecting against a real threat.
+Web Workbench users attach images to messages across different backends. A tool can support images without publishing a maximum count, size, or resolution. Knowing that images are supported and knowing the limits on them are separate facts.
 
 ## Observed Problem
 
-- PRM.01: Image attachments are blocked by arbitrary hardcoded limits instead of actual physical, transport, or backend/model constraints.
-  - PRB.01: A user attaching more than 4 screenshots (for example, 5 small screenshots well within transport size) is blocked by the artificial `MaxImages = 4` constant, even though all drivers (`acp`, `codex`, `pi`) simply hardcode `chat.MaxImages` rather than reporting a real model count limit.
-  - PRB.02: A user attaching a single high-resolution screenshot larger than `5 MiB` or `24,000,000` pixels (for example, a full-page or retina capture) is rejected by `MaxImageBytes` / `MaxPixels` even when the payload fits within the actual transport frame.
-  - PRB.03: The `12 MiB` combined payload cap is derived from Subfleet's internal `16 MiB` JSON-RPC / JSONL line buffer (`MaxRPCFrame` / `MaxFrameBytes`) with base64 overhead rather than being tied cleanly to actual transport/backend capabilities.
+- PRM.01: Subfleet rejects attachments before the selected tool can accept them, even when no known tool constraint rules them out.
+  - PRB.01: A user attaches five small screenshots to explain one failure. Subfleet blocks the fifth even if the model accepts more than four, forcing the user to split the evidence across messages.
+  - PRB.02: A user attaches a full-page screenshot. Subfleet rejects it above 5 MiB or 24 million pixels, forcing the user to resize or crop it even when the tool accepts the original.
+  - PRB.03: A user attaches several screenshots that together exceed 12 MiB. Subfleet rejects the set regardless of how the selected tool transmits images or what request size it accepts.
+  - PRB.07: A user has an image in a format other than PNG or JPEG. Subfleet requires conversion even if the selected tool accepts that format directly.
 
 ## Affected Audience
 
-Web Workbench users attaching screenshots or multiple images to managed chats.
+Web Workbench users sending, steering, queuing, or editing managed chat messages with images.
 
 ## Evidence
 
-- [internal/domain/chat/images.go](../../../../internal/domain/chat/images.go#L9-L17) defines hardcoded `MaxImages = 4`, `MaxImageBytes = 5 << 20`, `MaxTotalBytes = 12 << 20`, `MaxPixels = 24_000_000`, `PNG`, and `JPEG`.
-- [internal/infra/driver/acp/controls.go](../../../../internal/infra/driver/acp/controls.go#L41-L51), [internal/infra/driver/codex/session/controls.go](../../../../internal/infra/driver/codex/session/controls.go#L89-L93), and [internal/infra/driver/pi/submission/managed_session.go](../../../../internal/infra/driver/pi/submission/managed_session.go#L299) all substitute `chat.MaxImages` rather than backend-reported counts; `MaxRPCFrame` / `MaxFrameBytes` are hardcoded to `16 MiB` in `acp`, `codex`, and `pi` framing packages.
-- [internal/controller/web/upload.go](../../../../internal/controller/web/upload.go#L29-L202) enforces `maxUpload`, `MaxImages`, `MaxImageBytes`, `MaxTotalBytes`, and `MaxPixels` with full `image.Decode`.
+- The shared [session capabilities](../../../../internal/domain/chat/controls.go#L120-L128) and [image budget](../../../../internal/domain/chat/images.go#L34-L53) already carry model counts, a session byte budget, and steering support. The budget requires positive numeric limits to represent available images and caps them at Subfleet defaults.
+- [Pi](../../../../internal/infra/driver/pi/submission/managed_session.go#L360-L372) reads model limits per message and per request, but starts at four and can only reduce that number. [ACP](../../../../internal/infra/driver/acp/controls.go#L41-L52) and [Codex](../../../../internal/infra/driver/codex/session/controls.go#L216) also use the shared count when reporting image support.
+- [Chat validation](../../../../internal/domain/chat/images.go) and [Web upload handling](../../../../internal/controller/web/upload.go) enforce host restrictions independently of the selected tool. [Startup](../../../../internal/domain/chat/images.go#L84-L101) also uses fixed limits before capabilities arrive.
 
 ## Impact
 
-MEDIUM. Artificial limits block legitimate multi-screenshot and high-resolution screenshot workflows without real physical justification.
+MEDIUM. Users lose context or image detail, spend time converting files, or cannot submit an otherwise valid message.
 
 ## Current State
 
-- Uploads are capped at 4 PNG/JPEG images, 5 MiB per file, 12 MiB total, and 24,000,000 pixels per image regardless of actual physical/transport constraints.
+Subfleet applies the same baseline restrictions across backends. A backend can narrow some limits but cannot express image support without a numeric ceiling or allow attachments beyond the baseline.
 
 ## Desired State
 
-- Image attachment bounds reflect only real physical, transport, or backend/model constraints instead of arbitrary hardcoded counts, per-file byte caps, or pixel caps.
+Subfleet imposes no artificial attachment restrictions. One shared capability contract lets each backend describe image support and only the constraints that actually apply to its models and operations. A known violation is explained before submission. An unpublished limit does not mean images are unsupported and does not trigger a fallback cap. If the tool rejects the message, the user sees its original error.
 
 ## Problem Boundary
 
-Managed chat image upload/capability limits across domain, Web controller, and managed drivers (`acp`, `codex`, `pi`). Visual attachment tiles, validation copy, and queue-editor UI are tracked separately in [web-workbench-visual-rebuild/problem.md](../../features/web-workbench-visual-rebuild/problem.md).
+This covers the complete message from attachment selection and upload through startup, queue edits, and delivery, including retained images and changes of model. A per-request constraint applies to the actual request, not indiscriminately to every message or backend. Attachment layout, validation copy, and queue-editor visual defects are tracked in [RM21](../../features/web-workbench-visual-rebuild/problem.md).
 
 ## Assumptions
 
-No assumptions.
+No assumptions about individual tools' unpublished limits or supported formats.
 
 ## Open Questions
 
-- Which exact transport/memory bounds (and additional image formats such as WebP, if any) should serve as the real physical ceiling across HTTP upload, SQLite storage, and driver framing?
+Which constraints do the supported tools document or report for each model, operation, and request? This determines which rejections Subfleet can explain in advance and which only the tool can determine at submission.

@@ -1,0 +1,518 @@
+<!doctype html>
+<!--
+  Starter shell for a full-screen, multi-pane, or overlay-in-context conceptual UI mockup.
+  Keep reviewer chrome (.rv-bar, .rv-callout) strictly outside the simulated interface (.rv-frame).
+  Remove unused control groups in .rv-bar (for example, Version on greenfield screens or Viewport when not needed).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet · Git review</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='12' rx='3' fill='%231677ff'/%3E%3Crect x='3' y='5' width='10' height='2' rx='1' fill='%23ffffff'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* Reviewer chrome: always dark neutral slate, strictly outside .rv-frame */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 7px 14px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 12px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12.5px; white-space: nowrap; }
+  .rv-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 4px 8px;
+    border-radius: 5px;
+    font: 500 11.5px/1.2 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 12px 14px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%;
+    max-width: 1280px;
+    min-height: 520px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    transition: max-width 150ms ease;
+    /* Replace neutral product tokens below with the target product's real tokens */
+    color-scheme: dark;
+    --ui-bg: #0d1117;
+    --ui-surface: #161b22;
+    --ui-border: #30363d;
+    --ui-text: #e6edf3;
+    --ui-text-muted: #8b949e;
+    --ui-accent: #1677ff;
+    background: var(--ui-bg);
+    color: var(--ui-text);
+  }
+  .rv-frame[data-theme="light"] {
+    color-scheme: light;
+    --ui-bg: #ffffff;
+    --ui-surface: #f6f8fa;
+    --ui-border: #d0d7de;
+    --ui-text: #1f2328;
+    --ui-text-muted: #59636e;
+    --ui-accent: #0969da;
+  }
+  .rv-frame[data-viewport="narrow"] { max-width: 720px; }
+  .rv-frame[data-viewport="mobile"] { max-width: 390px; }
+
+  .rv-callout {
+    flex: none;
+    padding: 7px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* Simulated product styles go below */
+  .ui-root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+</style>
+<style>.rv-frame{  --sf-bg: #0d1117;
+  --sf-surface: #161b22;
+  --sf-surface-hover: #1c2128;
+  --sf-surface-active: #1c2430;
+  --sf-border: #30363d;
+  --sf-btn-bg: #212830;
+  --sf-btn-border: #484f58;
+  --sf-btn-hover: 1.15;
+  --sf-text: #e6edf3;
+  --sf-text-muted: #8b949e;
+  --sf-accent: #1677ff;
+  --sf-link: var(--sf-hl-value);
+  --sf-code-bg: #0b0e14;
+  --sf-prompt-bg: #171f29;
+  --sf-answer-accent: color-mix(in srgb, var(--sf-hl-addition) 55%, var(--sf-border));
+  --sf-scroll: rgba(139, 148, 158, 0.35);
+  --sf-scroll-hover: color-mix(in srgb, var(--sf-scroll), var(--sf-text-muted) 30%);
+  --sf-err-border: #f5222d;
+  --sf-hl-keyword: #ff7b72;
+  --sf-hl-string: #a5d6ff;
+  --sf-hl-value: #79c0ff;
+  --sf-hl-symbol: #d2a8ff;
+  --sf-hl-comment: #9da7b3;
+  --sf-hl-addition: #7ee787;
+  --sf-hl-warning: #d29922;
+}
+
+.rv-frame[data-theme="light"] {
+  color-scheme: light;
+  --sf-cat-research: #4f46e5;
+  --sf-cat-active: #2563eb;
+  --sf-cat-waiting: #b45309;
+  --sf-cat-on-hold: #656d76;
+  --sf-entity-workflow: #0d9488;
+  --sf-bg: #f6f8fa;
+  --sf-surface: #ffffff;
+  --sf-surface-hover: #f0f4f8;
+  --sf-surface-active: #e6f4ff;
+  --sf-border: #d0d7de;
+  --sf-btn-bg: #f6f8fa;
+  --sf-btn-border: #b6bec8;
+  --sf-btn-hover: 0.95;
+  --sf-text: #1f2328;
+  --sf-text-muted: #59636e;
+  --sf-accent: #1677ff;
+  --sf-code-bg: #f6f8fa;
+  --sf-prompt-bg: #eaeff6;
+  --sf-answer-accent: color-mix(in srgb, var(--sf-hl-addition) 48%, var(--sf-border));
+  --sf-scroll: rgba(89, 99, 110, 0.3);
+  --sf-err-border: #cf1322;
+  --sf-hl-keyword: #cf222e;
+  --sf-hl-string: #0a3069;
+  --sf-hl-value: #0550ae;
+  --sf-hl-symbol: #6639ba;
+  --sf-hl-comment: #59636e;
+  --sf-hl-addition: #116329;
+  --sf-hl-warning: #9a6700;}</style><style>
+.rv-frame{max-width:1600px;min-height:0;container:app/inline-size;transition:none;background:var(--sf-bg);color:var(--sf-text);--b:var(--sf-border);--m:var(--sf-text-muted);--s:var(--sf-surface);--a:var(--sf-surface-active);--link:var(--sf-hl-value);--g:var(--sf-hl-addition);--r:var(--sf-hl-keyword);font:13px/1.48 -apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif}
+.rv-stage{padding:7px}.rv-btn{font:12px Arial}.rv-callout-scope{color:#99a9bc}.rv-bar{gap:4px 10px}.ui-root{position:relative;overflow:hidden}.ui-root *{scrollbar-width:thin;scrollbar-color:var(--b) transparent}.ui-root button,.ui-root input,.ui-root textarea{font:inherit;color:inherit;border:1px solid transparent;background:transparent;border-radius:5px;padding:4px 6px;min-width:0}.ui-root button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:27px;white-space:nowrap}.ui-root button:hover{background:var(--a);color:var(--link)}.ui-root button:disabled{opacity:.52;cursor:default}.ui-root .solid{background:#1677ff;color:white;font-weight:500}.ui-root .solid:hover{background:#4096ff;color:white}.ui-root input,.ui-root textarea,.ui-root .line{border-color:var(--b);background:var(--s)}.ui-root textarea{width:100%;display:block;resize:none;min-height:52px;padding:8px}.ui-root textarea:focus,.ui-root input:focus{outline:1px solid #1677ff}.ui-root svg{width:14px;height:14px;fill:currentColor;flex:none;vertical-align:-2px}.row,nav,.top,.file,.tree,.head{display:flex;align-items:center;gap:6px;min-width:0}.grow{flex:1;min-width:0}.cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top,.head,nav{padding:5px 10px;border-bottom:1px solid var(--b);background:var(--s)}.top{height:36px}.top .logo{color:var(--link);font-size:16px}.muted,.ui-root small{color:var(--m)}.green{color:var(--g)}.red{color:var(--r)}.link{color:var(--link)}.ui-root code,.mono{font:12px/1.5 ui-monospace,monospace}.pill{padding:1px 5px;font-size:11px;background:var(--a);border-radius:4px}.work{display:flex;flex:1;min-height:0}.left{width:clamp(232px,19cqw,288px);border-right:1px solid var(--b);padding:8px;overflow:auto}.project{padding:7px;background:var(--s);margin:7px -8px 1px}.card{padding:8px 6px;margin-left:10px;border-left:2px solid var(--b)}.card.active{background:var(--a);border-color:#1677ff}.chat,aside,.drawer{display:flex;flex-direction:column;min-width:0}.chat{flex:1}.body{padding:12px;overflow:auto;flex:1}.prompt{padding:12px;border-radius:8px;background:var(--sf-prompt-bg)}.log{padding:7px 8px;color:var(--m);font-size:12px}.answer{border-left:2px solid var(--g);padding:6px 12px;line-height:1.75}.answer code{color:var(--link);text-decoration:underline}.compose{padding:12px;background:var(--s);border-top:1px solid var(--b)}aside{width:clamp(336px,24cqw,392px);border-left:1px solid var(--b);background:var(--sf-bg);position:relative}nav{background:transparent;padding:0 12px;gap:18px;height:40px;flex:none;color:var(--m)}nav b{border-bottom:2px solid #1677ff;color:var(--sf-text);line-height:38px}.pad{padding:8px 10px}.panel{overflow:auto;min-height:0;flex:1}.tools{border-bottom:1px solid var(--b);padding-bottom:8px}.tools .row+.row,.gap{margin-top:5px}.editor{position:relative;margin:7px 0}.editor textarea{padding-right:36px}.wand{position:absolute;top:3px;right:3px;color:var(--link)}.group{margin-top:7px;border-top:1px solid var(--b);padding-top:4px}.group>.row:first-child{font-size:11px;letter-spacing:.5px;font-weight:600;color:var(--m)}.ui-root .tree,.ui-root .file{text-align:left;justify-content:flex-start;padding:3px;flex:1;overflow:hidden}.tree svg:first-child{width:10px}.file svg{color:var(--link)}.tree svg:nth-child(2){color:var(--sf-hl-warning)}.item{gap:0;min-height:29px}.item:hover,.item:focus-within{background:var(--a)}.item .quick{padding:3px;min-width:24px}.item small{font-variant-numeric:tabular-nums}.menu{position:absolute;z-index:5;right:7px;top:86px;width:min(315px,96%);padding:7px;border:1px solid var(--b);background:var(--s);border-radius:8px;box-shadow:0 8px 26px #0005;max-height:calc(100% - 96px);overflow:auto}.menu button{width:100%;justify-content:flex-start;text-align:left}.menu input{width:100%}.shade{position:absolute;inset:0;background:#0007;z-index:6}.drawer{position:absolute;right:0;top:0;bottom:0;background:var(--sf-bg);width:min(640px,96%);border-left:1px solid var(--b);box-shadow:-10px 0 32px #0003}.drawer .head{padding:10px 14px}.drawer .body{padding:16px}.drawer textarea{min-height:146px}.drawer .compose{display:flex;justify-content:flex-end;gap:8px}.diff{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--b);border-radius:6px;padding:10px;background:var(--s)}.diff span{display:block}.plus{color:var(--g);background:color-mix(in srgb,var(--g) 9%,transparent)}.minus{color:var(--r);background:color-mix(in srgb,var(--r) 9%,transparent)}.wide{width:100%}.closeSmall{display:none!important}.dim{display:none}.ui-root summary{cursor:pointer}.ui-root details{margin:8px 0}.ui-root .mini{padding:3px 5px}.ui-root .status{padding:7px;background:var(--a);border-radius:5px;margin:6px 0}.ui-root .tiny{font-size:11px}
+@container app (width < 920px){aside{position:absolute;right:0;top:0;bottom:0;width:min(390px,96%);z-index:2;box-shadow:-8px 0 24px #0004}.dim{display:block;position:absolute;inset:0;background:#0006;z-index:1}.closeSmall{display:flex!important}.left{display:none}.drawer{width:min(590px,100%)}.item .quick{min-width:32px;min-height:34px}.drawer .compose{flex-wrap:wrap}}
+@media(max-width:680px){.rv-bar{padding:4px}.rv-callout{padding:4px;font-size:11px}.rv-title{display:none}.rv-btn{padding:4px}.rv-right{margin:0}.rv-callout-scope{font-size:10px}}
+.rv-frame{--sf-font-mono:ui-monospace,monospace}.sf-diff-body{overflow:auto}.ui-root .sf-diff-body .row{flex-wrap:wrap}.sf-diff-body .row .solid{flex:0 0 auto}.ui-root .sf-pill{background:var(--a);font-size:11px;color:var(--m);border-radius:4px}.ui-root .sf-diff-body textarea{padding:9px}.ui-root .sf-icon-btn:disabled{opacity:.35}.ui-root .item{gap:4px}@media(hover:hover){.item:not(:hover,:focus-within) .sf-icon-btn{width:0!important;min-width:0!important;flex-basis:0!important;opacity:0;pointer-events:none}}@container app (width < 490px){.sf-view-header-title .sf-diff-branch,.sf-view-header-title .sf-diff-directory{display:none}.sf-diff-body .row b.grow{flex-basis:100%}.drawer .sf-view-header-row,.drawer .sf-view-header-actions,.drawer .sf-view-header-group{gap:3px}}
+.sf-view-header {
+  min-width: 0;
+  flex: none;
+}
+.sf-view-header-row,
+.sf-view-header-actions,
+.sf-view-header-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+.sf-view-header-title {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sf-view-header-title > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-view-header-actions,
+.sf-view-header-group {
+  flex: none;
+}
+.sf-view-header-divider {
+  width: 1px;
+  height: 16px;
+  flex: none;
+  background: var(--sf-border);
+}
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text {
+  box-sizing: border-box;
+  flex: 0 0 26px;
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sf-text-muted);
+  box-shadow: none;
+}
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text [data-entity] {
+  color: inherit;
+}
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text:focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: 1px;
+}
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text:hover:not(:disabled) {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text[data-tone="danger"],
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text[data-tone="danger"]:hover,
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text[data-tone="quiet-danger"]:hover,
+.sf-confirm-anchor[data-open="true"] .sf-icon-btn.ant-btn[data-tone="quiet-danger"] {
+  color: var(--sf-hl-keyword);
+}
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text[data-tone="danger"]:hover:not(:disabled),
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text[data-tone="quiet-danger"]:hover:not(:disabled),
+.sf-confirm-anchor[data-open="true"] .sf-icon-btn.ant-btn.ant-btn-sm[data-tone="quiet-danger"] {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.sf-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  font-weight: 600;
+  padding-inline: 5px;
+}
+
+.sf-diff-head {
+  padding: 5px 10px;
+  min-height: 36px;
+  background: var(--sf-surface);
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-diff-body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  scrollbar-gutter: stable;
+}
+.sf-diff-head strong {
+  display: flex;
+  font-family: var(--sf-font-mono);
+  font-size: 12.5px;
+}
+.sf-diff-directory,
+.sf-diff-filename {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-diff-directory {
+  flex: 0 8 auto;
+}
+.sf-diff-filename {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+.sf-pill.sf-diff-branch {
+  display: block;
+  flex: 0 8 auto;
+  min-width: 0;
+  max-width: 35%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sf-path-copy-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+
+.ui-root .sf-path-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  min-width: 24px;
+  padding: 0 5px;
+  border: 1px solid var(--sf-border);
+  border-radius: 4px;
+  background: var(--sf-btn-bg);
+  color: var(--sf-text-muted);
+  font: 500 11px / 1 var(--sf-font-mono);
+  cursor: pointer;
+}
+
+.ui-root .sf-path-copy-btn:is(:hover, :focus-visible) {
+  color: var(--sf-text);
+  border-color: var(--sf-btn-border);
+  background: var(--sf-surface-hover);
+}
+
+.ui-root .sf-path-copy-btn:focus-visible {
+  outline: 1px solid var(--sf-accent);
+  outline-offset: -1px;
+}
+
+.sf-changes-file {
+  display: flex;
+  align-items: center;
+  margin-inline-start: 14px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-file-row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  padding: 6px 4px 6px 8px;
+  font: inherit;
+  white-space: nowrap;
+}
+.sf-layer {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 11px var(--sf-font-mono);
+}
+.sf-git-st {
+  font: bold 12px var(--sf-font-mono);
+  color: light-dark(#946000, #eab650);
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+.sf-git-st:is([data-status="A"], [data-status="?"]) {
+  color: var(--sf-hl-addition);
+}
+.sf-git-st[data-status="D"] {
+  color: var(--sf-hl-keyword);
+}
+.sf-git-st[data-status="R"] {
+  color: var(--sf-hl-symbol);
+}
+.sf-git-st.staged {
+  background: color-mix(in srgb, var(--sf-hl-addition) 9%, transparent);
+  border-color: color-mix(in srgb, var(--sf-hl-addition) 45%, transparent);
+}
+@scope (.list){.tabs,.branch,.directory,.section,.actions,.file{display:flex;gap:6px;align-items:center}.tabs{gap:18px;border-bottom:1px solid var(--sf-border);line-height:38px;color:var(--sf-text-muted)}.tabs span{color:var(--sf-text);border-bottom:2px solid var(--sf-accent)}.branch{padding:9px 0 0}.branch strong{flex:1}.path{font:12px var(--sf-font-mono);color:var(--sf-text-muted);margin-bottom:10px}.directory{height:30px;font-weight:600;overflow:hidden}.directory svg:nth-child(2){color:var(--sf-hl-warning)}.section{font-size:11px;letter-spacing:.5px;color:var(--sf-text-muted);font-weight:600;margin-top:8px;border-top:1px solid var(--sf-border);height:30px}.sf-changes-file{height:34px;position:relative;padding:0 4px 0 8px;gap:5px}.file{flex:1;min-width:0}.file svg{color:var(--sf-hl-value)}.sf-file-row-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sf-layer{white-space:nowrap;flex:none}.add{color:var(--sf-hl-addition)}.del{color:var(--sf-hl-keyword)}.actions{position:absolute;right:4px;gap:0;visibility:hidden}.active{background:var(--sf-surface-hover)}.active .actions{visibility:visible}.mode0 .active{padding-right:30px}.mode1 .active .sf-layer{visibility:hidden}.mode1 .sf-layer{min-width:78px;justify-content:flex-end}:scope .sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text:hover:not(:disabled){background:color-mix(in srgb,var(--sf-text) 10%,transparent)}:scope .sf-icon-btn.danger:hover:not(:disabled){color:var(--sf-hl-keyword)}.popup{position:absolute;z-index:3;right:8px;max-width:calc(100% - 16px);min-width:180px;padding:7px;border-radius:6px;background:var(--sf-surface);border:1px solid var(--sf-border);box-shadow:0 5px 20px #0005}.popup button{display:block;width:100%;text-align:left;padding:5px 8px}.popup button:hover{background:var(--sf-surface-active)}.popup .danger{color:var(--sf-hl-keyword)}.popup p{margin:4px;overflow-wrap:anywhere}.popup .confirm{display:flex;justify-content:flex-end;gap:6px}.confirm button{border:1px solid var(--sf-border);width:auto}:scope .sf-icon-btn svg{pointer-events:none}:scope .sf-changes-file:focus-visible{outline:2px solid var(--sf-accent)}:scope .sf-icon-btn{display:inline-flex;align-items:center;justify-content:center}:scope .sf-changes-file .actions .sf-icon-btn{display:flex}.rv-stage{overflow:auto}.rv-callout{margin-top:auto}.rv-shell{min-height:100vh}.rv-compare-grid.cols-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--width)),var(--width)))}@media(max-width:450px){.rv-compare-grid.cols-3{display:flex;flex-direction:column}.rv-col{width:min(100%,var(--width));margin:auto}.rv-bar{padding:5px}.rv-title{display:none}}.rv-compare-grid.cols-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--width)),var(--width)));max-width:calc(2 * var(--width) + 12px)}.mode1 .sf-layer{min-width:78px}.mode1 .active .actions{z-index:1}:scope .sf-icon-btn{flex-shrink:0}:scope .popup{z-index:4}:scope .bulk{position:relative;display:flex;gap:2px;overflow:visible}.bulk .actions{position:static;flex:none;display:flex}.bulk.section .actions{visibility:visible}.bulk .fold{flex:1;display:flex;align-items:center;gap:6px;min-width:0;height:100%;text-align:left}.fold span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fold svg:first-child{width:11px}.directory .fold svg:nth-child(2){color:var(--sf-hl-warning)}.bulk.directory:not(.active) .actions{display:none}:scope .directory{height:32px}:scope .section{height:34px}.popup ul{font:11px/1.6 monospace;list-style:none;padding:0 4px;overflow-wrap:anywhere;max-height:150px;overflow:auto}.popup .danger[data-action=delete]{border-top:1px solid var(--sf-border)}.popup{max-height:100%;overflow:auto}:scope .sf-icon-btn{display:inline-flex}:scope .bulk .actions .sf-icon-btn{display:inline-flex}:scope .directory .actions svg{color:inherit}@media(hover:none){.bulk.directory:not(.active) .actions{display:flex}.actions{visibility:visible}.mode1 .sf-layer{visibility:hidden}.mode0 .sf-changes-file{padding-right:30px}}} .list{position:relative}.ui-root .list .file{padding:0;gap:6px;min-width:0}.ui-root .list .bulk .fold{padding:0 2px;justify-content:flex-start}.ui-root .list .actions .sf-icon-btn{padding:0}.ui-root .menu{z-index:10}.ui-root .menu .row{flex-wrap:wrap}.ui-root .list .section{font-size:11px}.ui-root .list .actions{gap:0}.ui-root .list .popup button{padding:5px}.ui-root .list .sf-changes-file{margin-left:10px}.ui-root .list .sf-file-row-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ui-root .list .sf-layer{font-size:11px}.ui-root .pick,.ui-root .entry{justify-content:flex-start;padding:2px;overflow:hidden}.ui-root .entry{width:100%;color:var(--m)}.ui-root .menu{top:78px}.ui-root .menu>b{display:block;padding:4px 6px}.ui-root .menu hr{border:0;border-top:1px solid var(--b)}.ui-root .menu .row button{width:auto}.ui-root .menu .danger{color:var(--r);border-color:var(--r)}.ui-root .menu p{overflow-wrap:anywhere}.ui-root .menu select,.drawer select{background:var(--s);color:inherit;border:1px solid var(--b);border-radius:4px;padding:5px}.ui-root .drawer textarea#title{min-height:50px}.ui-root .write{padding:6px 0}.ui-root .write textarea{padding:6px}.ui-root .section{font-size:11px;color:var(--m);letter-spacing:.5px;margin-top:8px;font-weight:600}.ui-root .write .muted{font-size:11px}.ui-root .status{font-size:12px;overflow-wrap:anywhere}.ui-root .write .solid{flex:none}.rv-btn:disabled{opacity:.35}.rv-frame .drawer{width:min(640px,100%)}.rv-bar label{color:#c3d1df}.ui-root .drawer summary{overflow-wrap:anywhere}.ui-root .drawer .row{flex-wrap:wrap}.ui-root .panel{position:static}.ui-root .menu .line{flex-shrink:0}.ui-root .menu .solid{flex-shrink:0}
+/* Use Workbench disclosure geometry, including the expanded direction. */
+.ui-root svg.sf-chevron,.ui-root .list .fold svg.sf-chevron{width:12px;height:12px;flex:none;fill:none;color:var(--m)}.ui-root [aria-expanded=true]>.sf-chevron{transform:rotate(90deg)}.ui-root .list .directory .fold{font-weight:400;color:var(--m)}.ui-root .list .directory .fold svg:nth-child(2){color:var(--sf-hl-warning)}.ui-root [hidden]{display:none!important}.ui-root .pick>.sf-chevron{transform:rotate(90deg)}.ui-root .viewbar{padding-top:5px}.ui-root .commandbar{margin-top:5px;gap:4px}.ui-root .commandbar .quiet{color:var(--link);font-size:12px;padding:3px}.ui-root .commandbar .quiet:disabled{color:var(--m)}.ui-root .commandbar .quiet svg{width:13px}.ui-root .split{display:flex;align-items:center}.ui-root .split button{height:28px;font-size:12px}.ui-root .split button:first-child{border-radius:5px 0 0 5px;padding-inline:9px}.ui-root .split button:last-child{border-radius:0 5px 5px 0;border-left:1px solid #ffffff50;width:26px}.ui-root .split button:last-child svg{width:11px}.ui-root .write{position:relative;padding:0;margin:6px 0}.ui-root textarea,.ui-root .write textarea,.ui-root .drawer textarea#title{resize:none;overflow:auto;line-height:19px;border-radius:6px;padding:8px 36px 8px 8px;min-height:56px}.ui-root .write .wand{top:5px;right:5px;position:absolute;color:var(--link)}.ui-root .drawer .write textarea#title{height:58px}.ui-root .remoteinfo{font-size:12px}.ui-root .list .recorded{padding-left:0}.ui-root .list .file{cursor:pointer}.ui-root .menu,.ui-root .popup{max-height:min(420px,85%);overflow:auto}.ui-root .menu input{width:100%;margin:5px 0}.ui-root .menu button{min-height:31px}.ui-root .section .fold{white-space:nowrap}.ui-root .list .sf-changes-file .file{justify-content:flex-start}.ui-root .drawer .sf-diff-head .sf-view-header-row{gap:4px}.ui-root .list .sf-changes-file>.file svg{width:14px}.ui-root .list .section{font-weight:600}.ui-root .status{color:var(--sf-text)}.ui-root .tools .row.commandbar{flex-wrap:wrap}.ui-root .tools .commandbar>.grow{flex:1 1 0}.ui-root .menu .row button{max-width:100%}.ui-root .menu p{white-space:normal}.ui-root .list .sf-git-st{font-size:12px}.ui-root .drawer .body{padding:10px}.ui-root .list .sf-changes-file{box-sizing:border-box}.ui-root .diff{border:0;background:transparent;padding:0}.ui-root .diff span{padding:3px 8px}
+
+.rv-bar select{background:#0b0f16;color:#e6edf3;border:1px solid #354050;font:12px Arial;border-radius:4px;padding:4px}.rv-bar{gap:4px 10px}.rv-bar label{display:flex;align-items:center;gap:4px}.ui-root .split{width:100%;margin:1px 0}.ui-root .split .maincmd{flex:1;font-size:13px;border-radius:5px 0 0 5px;height:29px}.ui-root .split .maincmd:only-child{width:100%;border-radius:5px;height:29px;font-size:13px}.ui-root .split .solid:last-child:not(:first-child){width:29px;min-width:29px;height:29px}.ui-root .split .maincmd:disabled{background:var(--sf-btn-bg);color:var(--m);opacity:1}.ui-root .reviewlink{border-top:1px solid var(--b);margin-top:7px;padding-top:5px}.ui-root .reviewlink button{color:var(--link)}.ui-root .menu .warn{color:var(--r)}.ui-root .refs{display:grid;grid-template-columns:1fr 16px 1fr;align-items:end;gap:8px}.refs label{min-width:0;font-weight:600}.refs select{display:block;width:100%;margin-top:5px;font:13px inherit}.refs>span{padding-bottom:4px}.ui-root .drawer .body{padding:14px}.ui-root .drawer textarea{resize:none}.ui-root .drawer #body{min-height:180px;padding:8px}.ui-root .drawer label{overflow-wrap:anywhere}.ui-root .list .sf-changes-file .file{padding:0}.ui-root button:focus-visible{outline:2px solid #1677ff}.rv-callout-scope{font-size:11px}@container app (width < 490px){.refs{display:flex!important;flex-direction:column;align-items:stretch!important}.refs>span{display:none}}
+.ui-root .review-gen{margin:0 0 12px}.ui-root .review-gen .line{padding:4px 10px;background:var(--sf-btn-bg);border-color:var(--sf-btn-border)}.ui-root .review-gen .line:hover{color:var(--link);border-color:currentColor}.ui-root .drawer #title,.ui-root .drawer #body{padding:8px;resize:none}.ui-root .cli-note{display:flex;align-items:flex-start;gap:8px;margin-top:6px;line-height:1.55}.ui-root .cli-note svg{margin-top:3px;color:var(--sf-hl-warning)}.ui-root .cli-note code{font-weight:bold;color:var(--sf-hl-warning)}.ui-root .drawer .row.gap{margin-top:10px}
+</style></head><body><div class="rv-shell"><header class="rv-bar"><b class="rv-title">RM46</b></header><main class="rv-stage"><section id="frame" class="rv-frame" data-theme="dark"><div id="root" class="ui-root"></div></section></main><footer class="rv-callout"><div id="note"></div><span class="rv-callout-scope">Conceptual workflow: hierarchy and states for review. Final controls follow Workbench. Git, AI and host actions are simulated.</span></footer></div>
+<script>const icons={"Left":"<svg viewBox=\"64 64 896 896\"><path d=\"M724 218.3V141c0-6.7-7.7-10.4-12.9-6.3L260.3 486.8a31.86 31.86 0 000 50.3l450.8 352.1c5.3 4.1 12.9.4 12.9-6.3v-77.3c0-4.9-2.3-9.6-6.1-12.6l-360-281 360-281.1c3.8-3 6.1-7.7 6.1-12.6z\"/></svg>","CloudUpload":"<svg viewBox=\"64 64 896 896\"><path d=\"M518.3 459a8 8 0 00-12.6 0l-112 141.7a7.98 7.98 0 006.3 12.9h73.9V856c0 4.4 3.6 8 8 8h60c4.4 0 8-3.6 8-8V613.7H624c6.7 0 10.4-7.7 6.3-12.9L518.3 459z\"/><path d=\"M811.4 366.7C765.6 245.9 648.9 160 512.2 160S258.8 245.8 213 366.6C127.3 389.1 64 467.2 64 560c0 110.5 89.5 200 199.9 200H304c4.4 0 8-3.6 8-8v-60c0-4.4-3.6-8-8-8h-40.1c-33.7 0-65.4-13.4-89-37.7-23.5-24.2-36-56.8-34.9-90.6.9-26.4 9.9-51.2 26.2-72.1 16.7-21.3 40.1-36.8 66.1-43.7l37.9-9.9 13.9-36.6c8.6-22.8 20.6-44.1 35.7-63.4a245.6 245.6 0 0152.4-49.9c41.1-28.9 89.5-44.2 140-44.2s98.9 15.3 140 44.2c19.9 14 37.5 30.8 52.4 49.9 15.1 19.3 27.1 40.7 35.7 63.4l13.8 36.5 37.8 10C846.1 454.5 884 503.8 884 560c0 33.1-12.9 64.3-36.3 87.7a123.07 123.07 0 01-87.6 36.3H720c-4.4 0-8 3.6-8 8v60c0 4.4 3.6 8 8 8h40.1C870.5 760 960 670.5 960 560c0-92.7-63.1-170.7-148.6-193.3z\"/></svg>","CloudServer":"<svg viewBox=\"64 64 896 896\"><path d=\"M704 446H320c-4.4 0-8 3.6-8 8v402c0 4.4 3.6 8 8 8h384c4.4 0 8-3.6 8-8V454c0-4.4-3.6-8-8-8zm-328 64h272v117H376V510zm272 290H376V683h272v117z\"/><path d=\"M424 748a32 32 0 1064 0 32 32 0 10-64 0zm0-178a32 32 0 1064 0 32 32 0 10-64 0z\"/><path d=\"M811.4 368.9C765.6 248 648.9 162 512.2 162S258.8 247.9 213 368.8C126.9 391.5 63.5 470.2 64 563.6 64.6 668 145.6 752.9 247.6 762c4.7.4 8.7-3.3 8.7-8v-60.4c0-4-3-7.4-7-7.9-27-3.4-52.5-15.2-72.1-34.5-24-23.5-37.2-55.1-37.2-88.6 0-28 9.1-54.4 26.2-76.4 16.7-21.4 40.2-36.9 66.1-43.7l37.9-10 13.9-36.7c8.6-22.8 20.6-44.2 35.7-63.5 14.9-19.2 32.6-36 52.4-50 41.1-28.9 89.5-44.2 140-44.2s98.9 15.3 140 44.3c19.9 14 37.5 30.8 52.4 50 15.1 19.3 27.1 40.7 35.7 63.5l13.8 36.6 37.8 10c54.2 14.4 92.1 63.7 92.1 120 0 33.6-13.2 65.1-37.2 88.6-19.5 19.2-44.9 31.1-71.9 34.5-4 .5-6.9 3.9-6.9 7.9V754c0 4.7 4.1 8.4 8.8 8 101.7-9.2 182.5-94 183.2-198.2.6-93.4-62.7-172.1-148.6-194.9z\"/></svg>","Dashboard":"<svg viewBox=\"64 64 896 896\"><path d=\"M924.8 385.6a446.7 446.7 0 00-96-142.4 446.7 446.7 0 00-142.4-96C631.1 123.8 572.5 112 512 112s-119.1 11.8-174.4 35.2a446.7 446.7 0 00-142.4 96 446.7 446.7 0 00-96 142.4C75.8 440.9 64 499.5 64 560c0 132.7 58.3 257.7 159.9 343.1l1.7 1.4c5.8 4.8 13.1 7.5 20.6 7.5h531.7c7.5 0 14.8-2.7 20.6-7.5l1.7-1.4C901.7 817.7 960 692.7 960 560c0-60.5-11.9-119.1-35.2-174.4zM761.4 836H262.6A371.12 371.12 0 01140 560c0-99.4 38.7-192.8 109-263 70.3-70.3 163.7-109 263-109 99.4 0 192.8 38.7 263 109 70.3 70.3 109 163.7 109 263 0 105.6-44.5 205.5-122.6 276zM623.5 421.5a8.03 8.03 0 00-11.3 0L527.7 506c-18.7-5-39.4-.2-54.1 14.5a55.95 55.95 0 000 79.2 55.95 55.95 0 0079.2 0 55.87 55.87 0 0014.5-54.1l84.5-84.5c3.1-3.1 3.1-8.2 0-11.3l-28.3-28.3zM490 320h44c4.4 0 8-3.6 8-8v-80c0-4.4-3.6-8-8-8h-44c-4.4 0-8 3.6-8 8v80c0 4.4 3.6 8 8 8zm260 218v44c0 4.4 3.6 8 8 8h80c4.4 0 8-3.6 8-8v-44c0-4.4-3.6-8-8-8h-80c-4.4 0-8 3.6-8 8zm12.7-197.2l-31.1-31.1a8.03 8.03 0 00-11.3 0l-56.6 56.6a8.03 8.03 0 000 11.3l31.1 31.1c3.1 3.1 8.2 3.1 11.3 0l56.6-56.6c3.1-3.1 3.1-8.2 0-11.3zm-458.6-31.1a8.03 8.03 0 00-11.3 0l-31.1 31.1a8.03 8.03 0 000 11.3l56.6 56.6c3.1 3.1 8.2 3.1 11.3 0l31.1-31.1c3.1-3.1 3.1-8.2 0-11.3l-56.6-56.6zM262 530h-80c-4.4 0-8 3.6-8 8v44c0 4.4 3.6 8 8 8h80c4.4 0 8-3.6 8-8v-44c0-4.4-3.6-8-8-8z\"/></svg>","Reload":"<svg viewBox=\"64 64 896 896\"><path d=\"M909.1 209.3l-56.4 44.1C775.8 155.1 656.2 92 521.9 92 290 92 102.3 279.5 102 511.5 101.7 743.7 289.8 932 521.9 932c181.3 0 335.8-115 394.6-276.1 1.5-4.2-.7-8.9-4.9-10.3l-56.7-19.5a8 8 0 00-10.1 4.8c-1.8 5-3.8 10-5.9 14.9-17.3 41-42.1 77.8-73.7 109.4A344.77 344.77 0 01655.9 829c-42.3 17.9-87.4 27-133.8 27-46.5 0-91.5-9.1-133.8-27A341.5 341.5 0 01279 755.2a342.16 342.16 0 01-73.7-109.4c-17.9-42.4-27-87.4-27-133.9s9.1-91.5 27-133.9c17.3-41 42.1-77.8 73.7-109.4 31.6-31.6 68.4-56.4 109.3-73.8 42.3-17.9 87.4-27 133.8-27 46.5 0 91.5 9.1 133.8 27a341.5 341.5 0 01109.3 73.8c9.9 9.9 19.2 20.4 27.8 31.4l-60.2 47a8 8 0 003 14.1l175.6 43c5 1.2 9.9-2.6 9.9-7.7l.8-180.9c-.1-6.6-7.8-10.3-13-6.2z\"/></svg>","Setting":"<svg viewBox=\"64 64 896 896\"><path d=\"M924.8 625.7l-65.5-56c3.1-19 4.7-38.4 4.7-57.8s-1.6-38.8-4.7-57.8l65.5-56a32.03 32.03 0 009.3-35.2l-.9-2.6a443.74 443.74 0 00-79.7-137.9l-1.8-2.1a32.12 32.12 0 00-35.1-9.5l-81.3 28.9c-30-24.6-63.5-44-99.7-57.6l-15.7-85a32.05 32.05 0 00-25.8-25.7l-2.7-.5c-52.1-9.4-106.9-9.4-159 0l-2.7.5a32.05 32.05 0 00-25.8 25.7l-15.8 85.4a351.86 351.86 0 00-99 57.4l-81.9-29.1a32 32 0 00-35.1 9.5l-1.8 2.1a446.02 446.02 0 00-79.7 137.9l-.9 2.6c-4.5 12.5-.8 26.5 9.3 35.2l66.3 56.6c-3.1 18.8-4.6 38-4.6 57.1 0 19.2 1.5 38.4 4.6 57.1L99 625.5a32.03 32.03 0 00-9.3 35.2l.9 2.6c18.1 50.4 44.9 96.9 79.7 137.9l1.8 2.1a32.12 32.12 0 0035.1 9.5l81.9-29.1c29.8 24.5 63.1 43.9 99 57.4l15.8 85.4a32.05 32.05 0 0025.8 25.7l2.7.5a449.4 449.4 0 00159 0l2.7-.5a32.05 32.05 0 0025.8-25.7l15.7-85a350 350 0 0099.7-57.6l81.3 28.9a32 32 0 0035.1-9.5l1.8-2.1c34.8-41.1 61.6-87.5 79.7-137.9l.9-2.6c4.5-12.3.8-26.3-9.3-35zM788.3 465.9c2.5 15.1 3.8 30.6 3.8 46.1s-1.3 31-3.8 46.1l-6.6 40.1 74.7 63.9a370.03 370.03 0 01-42.6 73.6L721 702.8l-31.4 25.8c-23.9 19.6-50.5 35-79.3 45.8l-38.1 14.3-17.9 97a377.5 377.5 0 01-85 0l-17.9-97.2-37.8-14.5c-28.5-10.8-55-26.2-78.7-45.7l-31.4-25.9-93.4 33.2c-17-22.9-31.2-47.6-42.6-73.6l75.5-64.5-6.5-40c-2.4-14.9-3.7-30.3-3.7-45.5 0-15.3 1.2-30.6 3.7-45.5l6.5-40-75.5-64.5c11.3-26.1 25.6-50.7 42.6-73.6l93.4 33.2 31.4-25.9c23.7-19.5 50.2-34.9 78.7-45.7l37.9-14.3 17.9-97.2c28.1-3.2 56.8-3.2 85 0l17.9 97 38.1 14.3c28.7 10.8 55.4 26.2 79.3 45.8l31.4 25.8 92.8-32.9c17 22.9 31.2 47.6 42.6 73.6L781.8 426l6.5 39.9zM512 326c-97.2 0-176 78.8-176 176s78.8 176 176 176 176-78.8 176-176-78.8-176-176-176zm79.2 255.2A111.6 111.6 0 01512 614c-29.9 0-58-11.7-79.2-32.8A111.6 111.6 0 01400 502c0-29.9 11.7-58 32.8-79.2C454 401.6 482.1 390 512 390c29.9 0 58 11.6 79.2 32.8A111.6 111.6 0 01624 502c0 29.9-11.7 58-32.8 79.2z\"/></svg>","Bulb":"<svg viewBox=\"64 64 896 896\"><path d=\"M632 888H392c-4.4 0-8 3.6-8 8v32c0 17.7 14.3 32 32 32h192c17.7 0 32-14.3 32-32v-32c0-4.4-3.6-8-8-8zM512 64c-181.1 0-328 146.9-328 328 0 121.4 66 227.4 164 284.1V792c0 17.7 14.3 32 32 32h264c17.7 0 32-14.3 32-32V676.1c98-56.7 164-162.7 164-284.1 0-181.1-146.9-328-328-328zm127.9 549.8L604 634.6V752H420V634.6l-35.9-20.8C305.4 568.3 256 484.5 256 392c0-141.4 114.6-256 256-256s256 114.6 256 256c0 92.5-49.4 176.3-128.1 221.8z\"/></svg>","Layout":"<svg viewBox=\"64 64 896 896\"><path d=\"M880 112H144c-17.7 0-32 14.3-32 32v736c0 17.7 14.3 32 32 32h736c17.7 0 32-14.3 32-32V144c0-17.7-14.3-32-32-32zm-696 72h136v656H184V184zm656 656H384V384h456v456zM384 320V184h456v136H384z\"/></svg>","RightSquare":"<svg viewBox=\"64 64 896 896\"><path d=\"M412.7 696.5l246-178c4.4-3.2 4.4-9.7 0-12.9l-246-178c-5.3-3.8-12.7 0-12.7 6.5V381c0 10.2 4.9 19.9 13.2 25.9L558.6 512 413.2 617.2c-8.3 6-13.2 15.6-13.2 25.9V690c0 6.5 7.4 10.3 12.7 6.5z\"/><path d=\"M880 112H144c-17.7 0-32 14.3-32 32v736c0 17.7 14.3 32 32 32h736c17.7 0 32-14.3 32-32V144c0-17.7-14.3-32-32-32zm-40 728H184V184h656v656z\"/></svg>","FolderOpen":"<svg viewBox=\"64 64 896 896\"><path d=\"M928 444H820V330.4c0-17.7-14.3-32-32-32H473L355.7 186.2a8.15 8.15 0 00-5.5-2.2H96c-17.7 0-32 14.3-32 32v592c0 17.7 14.3 32 32 32h698c13 0 24.8-7.9 29.7-20l134-332c1.5-3.8 2.3-7.9 2.3-12 0-17.7-14.3-32-32-32zM136 256h188.5l119.6 114.4H748V444H238c-13 0-24.8 7.9-29.7 20L136 643.2V256zm635.3 512H159l103.3-256h612.4L771.3 768z\"/></svg>","Down":"<svg viewBox=\"64 64 896 896\"><path d=\"M884 256h-75c-5.1 0-9.9 2.5-12.9 6.6L512 654.2 227.9 262.6c-3-4.1-7.8-6.6-12.9-6.6h-75c-6.5 0-10.3 7.4-6.5 12.7l352.6 486.1c12.8 17.6 39 17.6 51.7 0l352.6-486.1c3.9-5.3.1-12.7-6.4-12.7z\"/></svg>","Folder":"<svg viewBox=\"64 64 896 896\"><path d=\"M880 298.4H521L403.7 186.2a8.15 8.15 0 00-5.5-2.2H144c-17.7 0-32 14.3-32 32v592c0 17.7 14.3 32 32 32h736c17.7 0 32-14.3 32-32V330.4c0-17.7-14.3-32-32-32zM840 768H184V256h188.5l119.6 114.4H840V768z\"/></svg>","Plus":"<svg viewBox=\"64 64 896 896\"><path d=\"M482 152h60q8 0 8 8v704q0 8-8 8h-60q-8 0-8-8V160q0-8 8-8z\"/><path d=\"M192 474h672q8 0 8 8v60q0 8-8 8H160q-8 0-8-8v-60q0-8 8-8z\"/></svg>","More":"<svg viewBox=\"64 64 896 896\"><path d=\"M456 231a56 56 0 10112 0 56 56 0 10-112 0zm0 280a56 56 0 10112 0 56 56 0 10-112 0zm0 280a56 56 0 10112 0 56 56 0 10-112 0z\"/></svg>","Message":"<svg viewBox=\"64 64 896 896\"><path d=\"M464 512a48 48 0 1096 0 48 48 0 10-96 0zm200 0a48 48 0 1096 0 48 48 0 10-96 0zm-400 0a48 48 0 1096 0 48 48 0 10-96 0zm661.2-173.6c-22.6-53.7-55-101.9-96.3-143.3a444.35 444.35 0 00-143.3-96.3C630.6 75.7 572.2 64 512 64h-2c-60.6.3-119.3 12.3-174.5 35.9a445.35 445.35 0 00-142 96.5c-40.9 41.3-73 89.3-95.2 142.8-23 55.4-34.6 114.3-34.3 174.9A449.4 449.4 0 00112 714v152a46 46 0 0046 46h152.1A449.4 449.4 0 00510 960h2.1c59.9 0 118-11.6 172.7-34.3a444.48 444.48 0 00142.8-95.2c41.3-40.9 73.8-88.7 96.5-142 23.6-55.2 35.6-113.9 35.9-174.5.3-60.9-11.5-120-34.8-175.6zm-151.1 438C704 845.8 611 884 512 884h-1.7c-60.3-.3-120.2-15.3-173.1-43.5l-8.4-4.5H188V695.2l-4.5-8.4C155.3 633.9 140.3 574 140 513.7c-.4-99.7 37.7-193.3 107.6-263.8 69.8-70.5 163.1-109.5 262.8-109.9h1.7c50 0 98.5 9.7 144.2 28.9 44.6 18.7 84.6 45.6 119 80 34.3 34.3 61.3 74.4 80 119 19.4 46.2 29.1 95.2 28.9 145.8-.6 99.6-39.7 192.9-110.1 262.7z\"/></svg>","Robot":"<svg viewBox=\"64 64 896 896\"><path d=\"M300 328a60 60 0 10120 0 60 60 0 10-120 0zM852 64H172c-17.7 0-32 14.3-32 32v660c0 17.7 14.3 32 32 32h680c17.7 0 32-14.3 32-32V96c0-17.7-14.3-32-32-32zm-32 660H204V128h616v596zM604 328a60 60 0 10120 0 60 60 0 10-120 0zm250.2 556H169.8c-16.5 0-29.8 14.3-29.8 32v36c0 4.4 3.3 8 7.4 8h729.1c4.1 0 7.4-3.6 7.4-8v-36c.1-17.7-13.2-32-29.7-32zM664 508H360c-4.4 0-8 3.6-8 8v60c0 4.4 3.6 8 8 8h304c4.4 0 8-3.6 8-8v-60c0-4.4-3.6-8-8-8z\"/></svg>","Branches":"<svg viewBox=\"64 64 896 896\"><path d=\"M740 161c-61.8 0-112 50.2-112 112 0 50.1 33.1 92.6 78.5 106.9v95.9L320 602.4V318.1c44.2-15 76-56.9 76-106.1 0-61.8-50.2-112-112-112s-112 50.2-112 112c0 49.2 31.8 91 76 106.1V706c-44.2 15-76 56.9-76 106.1 0 61.8 50.2 112 112 112s112-50.2 112-112c0-49.2-31.8-91-76-106.1v-27.8l423.5-138.7a50.52 50.52 0 0034.9-48.2V378.2c42.9-15.8 73.6-57 73.6-105.2 0-61.8-50.2-112-112-112zm-504 51a48.01 48.01 0 0196 0 48.01 48.01 0 01-96 0zm96 600a48.01 48.01 0 01-96 0 48.01 48.01 0 0196 0zm408-491a48.01 48.01 0 010-96 48.01 48.01 0 010 96z\"/></svg>","ClockCircle":"<svg viewBox=\"64 64 896 896\"><path d=\"M512 64C264.6 64 64 264.6 64 512s200.6 448 448 448 448-200.6 448-448S759.4 64 512 64zm0 820c-205.4 0-372-166.6-372-372s166.6-372 372-372 372 166.6 372 372-166.6 372-372 372z\"/><path d=\"M686.7 638.6L544.1 535.5V288c0-4.4-3.6-8-8-8H488c-4.4 0-8 3.6-8 8v275.4c0 2.6 1.2 5 3.3 6.5l165.4 120.6c3.6 2.6 8.6 1.8 11.2-1.7l28.6-39c2.6-3.7 1.8-8.7-1.8-11.2z\"/></svg>","Minus":"<svg viewBox=\"64 64 896 896\"><path d=\"M872 474H152c-4.4 0-8 3.6-8 8v60c0 4.4 3.6 8 8 8h720c4.4 0 8-3.6 8-8v-60c0-4.4-3.6-8-8-8z\"/></svg>","Right":"<svg viewBox=\"64 64 896 896\"><path d=\"M765.7 486.8L314.9 134.7A7.97 7.97 0 00302 141v77.3c0 4.9 2.3 9.6 6.1 12.6l360 281.1-360 281.1c-3.9 3-6.1 7.7-6.1 12.6V883c0 6.7 7.7 10.4 12.9 6.3l450.8-352.1a31.96 31.96 0 000-50.4z\"/></svg>","FileText":"<svg viewBox=\"64 64 896 896\"><path d=\"M854.6 288.6L639.4 73.4c-6-6-14.1-9.4-22.6-9.4H192c-17.7 0-32 14.3-32 32v832c0 17.7 14.3 32 32 32h640c17.7 0 32-14.3 32-32V311.3c0-8.5-3.4-16.7-9.4-22.7zM790.2 326H602V137.8L790.2 326zm1.8 562H232V136h302v216a42 42 0 0042 42h216v494zM504 618H320c-4.4 0-8 3.6-8 8v48c0 4.4 3.6 8 8 8h184c4.4 0 8-3.6 8-8v-48c0-4.4-3.6-8-8-8zM312 490v48c0 4.4 3.6 8 8 8h384c4.4 0 8-3.6 8-8v-48c0-4.4-3.6-8-8-8H320c-4.4 0-8 3.6-8 8z\"/></svg>","Stop":"<svg viewBox=\"64 64 896 896\"><path d=\"M512 64C264.6 64 64 264.6 64 512s200.6 448 448 448 448-200.6 448-448S759.4 64 512 64zm0 820c-205.4 0-372-166.6-372-372 0-89 31.3-170.8 83.5-234.8l523.3 523.3C682.8 852.7 601 884 512 884zm288.5-137.2L277.2 223.5C341.2 171.3 423 140 512 140c205.4 0 372 166.6 372 372 0 89-31.3 170.8-83.5 234.8z\"/></svg>","Thunderbolt":"<svg viewBox=\"64 64 896 896\"><path d=\"M848 359.3H627.7L825.8 109c4.1-5.3.4-13-6.3-13H436c-2.8 0-5.5 1.5-6.9 4L170 547.5c-3.1 5.3.7 12 6.9 12h174.4l-89.4 357.6c-1.9 7.8 7.5 13.3 13.3 7.7L853.5 373c5.2-4.9 1.7-13.7-5.5-13.7zM378.2 732.5l60.3-241H281.1l189.6-327.4h224.6L487 427.4h211L378.2 732.5z\"/></svg>","Close":"<svg viewBox=\"64 64 896 896\"><path d=\"M799.86 166.31c.02 0 .04.02.08.06l57.69 57.7c.04.03.05.05.06.08a.12.12 0 010 .06c0 .03-.02.05-.06.09L569.93 512l287.7 287.7c.04.04.05.06.06.09a.12.12 0 010 .07c0 .02-.02.04-.06.08l-57.7 57.69c-.03.04-.05.05-.07.06a.12.12 0 01-.07 0c-.03 0-.05-.02-.09-.06L512 569.93l-287.7 287.7c-.04.04-.06.05-.09.06a.12.12 0 01-.07 0c-.02 0-.04-.02-.08-.06l-57.69-57.7c-.04-.03-.05-.05-.06-.07a.12.12 0 010-.07c0-.03.02-.05.06-.09L454.07 512l-287.7-287.7c-.04-.04-.05-.06-.06-.09a.12.12 0 010-.07c0-.02.02-.04.06-.08l57.7-57.69c.03-.04.05-.05.07-.06a.12.12 0 01.07 0c.03 0 .05.02.09.06L512 454.07l287.7-287.7c.04-.04.06-.05.09-.06a.12.12 0 01.07 0z\"/></svg>","ExpandAlt":"<svg viewBox=\"64 64 896 896\"><path d=\"M855 160.1l-189.2 23.5c-6.6.8-9.3 8.8-4.7 13.5l54.7 54.7-153.5 153.5a8.03 8.03 0 000 11.3l45.1 45.1c3.1 3.1 8.2 3.1 11.3 0l153.6-153.6 54.7 54.7a7.94 7.94 0 0013.5-4.7L863.9 169a7.9 7.9 0 00-8.9-8.9zM416.6 562.3a8.03 8.03 0 00-11.3 0L251.8 715.9l-54.7-54.7a7.94 7.94 0 00-13.5 4.7L160.1 855c-.6 5.2 3.7 9.5 8.9 8.9l189.2-23.5c6.6-.8 9.3-8.8 4.7-13.5l-54.7-54.7 153.6-153.6c3.1-3.1 3.1-8.2 0-11.3l-45.2-45z\"/></svg>","Search":"<svg viewBox=\"64 64 896 896\"><path d=\"M909.6 854.5L649.9 594.8C690.2 542.7 712 479 712 412c0-80.2-31.3-155.4-87.9-212.1-56.6-56.7-132-87.9-212.1-87.9s-155.5 31.3-212.1 87.9C143.2 256.5 112 331.8 112 412c0 80.1 31.3 155.5 87.9 212.1C256.5 680.8 331.8 712 412 712c67 0 130.6-21.8 182.7-62l259.7 259.6a8.2 8.2 0 0011.6 0l43.6-43.5a8.2 8.2 0 000-11.6zM570.4 570.4C528 612.7 471.8 636 412 636s-116-23.3-158.4-65.6C211.3 528 188 471.8 188 412s23.3-116.1 65.6-158.4C296 211.3 352.2 188 412 188s116.1 23.2 158.4 65.6S636 352.2 636 412s-23.3 116.1-65.6 158.4z\"/></svg>"};
+Object.assign(icons,{"Undo":"<svg style=\"width:16px;height:16px\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 3 3 9l6 6M4 9h11a5.5 5.5 0 0 1 0 11H9\" style=\"fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round\"/></svg>","Right":"<svg viewBox=\"64 64 896 896\"><path d=\"M765.7 486.8L314.9 134.7A7.97 7.97 0 00302 141v77.3c0 4.9 2.3 9.6 6.1 12.6l360 281.1-360 281.1c-3.9 3-6.1 7.7-6.1 12.6V883c0 6.7 7.7 10.4 12.9 6.3l450.8-352.1a31.96 31.96 0 000-50.4z\"/></svg>","More":"<svg viewBox=\"64 64 896 896\"><path d=\"M456 231a56 56 0 10112 0 56 56 0 10-112 0zm0 280a56 56 0 10112 0 56 56 0 10-112 0zm0 280a56 56 0 10112 0 56 56 0 10-112 0z\"/></svg>","Delete":"<svg viewBox=\"64 64 896 896\"><path d=\"M360 184h-8c4.4 0 8-3.6 8-8v8h304v-8c0 4.4 3.6 8 8 8h-8v72h72v-80c0-35.3-28.7-64-64-64H352c-35.3 0-64 28.7-64 64v80h72v-72zm504 72H160c-17.7 0-32 14.3-32 32v32c0 4.4 3.6 8 8 8h60.4l24.7 523c1.6 34.1 29.8 61 63.9 61h454c34.2 0 62.3-26.8 63.9-61l24.7-523H888c4.4 0 8-3.6 8-8v-32c0-17.7-14.3-32-32-32zM731.3 840H292.7l-24.2-512h487l-24.2 512z\"/></svg>","Plus":"<svg viewBox=\"64 64 896 896\"><path d=\"M482 152h60q8 0 8 8v704q0 8-8 8h-60q-8 0-8-8V160q0-8 8-8z\"/><path d=\"M192 474h672q8 0 8 8v60q0 8-8 8H160q-8 0-8-8v-60q0-8 8-8z\"/></svg>","Minus":"<svg viewBox=\"64 64 896 896\"><path d=\"M872 474H152c-4.4 0-8 3.6-8 8v60c0 4.4 3.6 8 8 8h720c4.4 0 8-3.6 8-8v-60c0-4.4-3.6-8-8-8z\"/></svg>","Reload":"<svg viewBox=\"64 64 896 896\"><path d=\"M909.1 209.3l-56.4 44.1C775.8 155.1 656.2 92 521.9 92 290 92 102.3 279.5 102 511.5 101.7 743.7 289.8 932 521.9 932c181.3 0 335.8-115 394.6-276.1 1.5-4.2-.7-8.9-4.9-10.3l-56.7-19.5a8 8 0 00-10.1 4.8c-1.8 5-3.8 10-5.9 14.9-17.3 41-42.1 77.8-73.7 109.4A344.77 344.77 0 01655.9 829c-42.3 17.9-87.4 27-133.8 27-46.5 0-91.5-9.1-133.8-27A341.5 341.5 0 01279 755.2a342.16 342.16 0 01-73.7-109.4c-17.9-42.4-27-87.4-27-133.9s9.1-91.5 27-133.9c17.3-41 42.1-77.8 73.7-109.4 31.6-31.6 68.4-56.4 109.3-73.8 42.3-17.9 87.4-27 133.8-27 46.5 0 91.5 9.1 133.8 27a341.5 341.5 0 01109.3 73.8c9.9 9.9 19.2 20.4 27.8 31.4l-60.2 47a8 8 0 003 14.1l175.6 43c5 1.2 9.9-2.6 9.9-7.7l.8-180.9c-.1-6.6-7.8-10.3-13-6.2z\"/></svg>","Branches":"<svg viewBox=\"64 64 896 896\"><path d=\"M740 161c-61.8 0-112 50.2-112 112 0 50.1 33.1 92.6 78.5 106.9v95.9L320 602.4V318.1c44.2-15 76-56.9 76-106.1 0-61.8-50.2-112-112-112s-112 50.2-112 112c0 49.2 31.8 91 76 106.1V706c-44.2 15-76 56.9-76 106.1 0 61.8 50.2 112 112 112s112-50.2 112-112c0-49.2-31.8-91-76-106.1v-27.8l423.5-138.7a50.52 50.52 0 0034.9-48.2V378.2c42.9-15.8 73.6-57 73.6-105.2 0-61.8-50.2-112-112-112zm-504 51a48.01 48.01 0 0196 0 48.01 48.01 0 01-96 0zm96 600a48.01 48.01 0 01-96 0 48.01 48.01 0 0196 0zm408-491a48.01 48.01 0 010-96 48.01 48.01 0 010 96z\"/></svg>","Down":"<svg viewBox=\"64 64 896 896\"><path d=\"M884 256h-75c-5.1 0-9.9 2.5-12.9 6.6L512 654.2 227.9 262.6c-3-4.1-7.8-6.6-12.9-6.6h-75c-6.5 0-10.3 7.4-6.5 12.7l352.6 486.1c12.8 17.6 39 17.6 51.7 0l352.6-486.1c3.9-5.3.1-12.7-6.4-12.7z\"/></svg>","FolderOpen":"<svg viewBox=\"64 64 896 896\"><path d=\"M928 444H820V330.4c0-17.7-14.3-32-32-32H473L355.7 186.2a8.15 8.15 0 00-5.5-2.2H96c-17.7 0-32 14.3-32 32v592c0 17.7 14.3 32 32 32h698c13 0 24.8-7.9 29.7-20l134-332c1.5-3.8 2.3-7.9 2.3-12 0-17.7-14.3-32-32-32zM136 256h188.5l119.6 114.4H748V444H238c-13 0-24.8 7.9-29.7 20L136 643.2V256zm635.3 512H159l103.3-256h612.4L771.3 768z\"/></svg>","FileText":"<svg viewBox=\"64 64 896 896\"><path d=\"M854.6 288.6L639.4 73.4c-6-6-14.1-9.4-22.6-9.4H192c-17.7 0-32 14.3-32 32v832c0 17.7 14.3 32 32 32h640c17.7 0 32-14.3 32-32V311.3c0-8.5-3.4-16.7-9.4-22.7zM790.2 326H602V137.8L790.2 326zm1.8 562H232V136h302v216a42 42 0 0042 42h216v494zM504 618H320c-4.4 0-8 3.6-8 8v48c0 4.4 3.6 8 8 8h184c4.4 0 8-3.6 8-8v-48c0-4.4-3.6-8-8-8zM312 490v48c0 4.4 3.6 8 8 8h384c4.4 0 8-3.6 8-8v-48c0-4.4-3.6-8-8-8H320c-4.4 0-8 3.6-8 8z\"/></svg>","Check":"<svg viewBox=\"64 64 896 896\"><path d=\"M912 190h-69.9c-9.8 0-19.1 4.5-25.1 12.2L404.7 724.5 207 474a32 32 0 00-25.1-12.2H112c-6.7 0-10.4 7.7-6.3 12.9l273.9 347c12.8 16.2 37.4 16.2 50.3 0l488.4-618.9c4.1-5.1.4-12.8-6.3-12.8z\"/></svg>","Export":"<svg viewBox=\"64 64 896 896\"><path d=\"M880 912H144c-17.7 0-32-14.3-32-32V144c0-17.7 14.3-32 32-32h360c4.4 0 8 3.6 8 8v56c0 4.4-3.6 8-8 8H184v656h656V520c0-4.4 3.6-8 8-8h56c4.4 0 8 3.6 8 8v360c0 17.7-14.3 32-32 32zM770.87 199.13l-52.2-52.2a8.01 8.01 0 014.7-13.6l179.4-21c5.1-.6 9.5 3.7 8.9 8.9l-21 179.4c-.8 6.6-8.9 9.4-13.6 4.7l-52.4-52.4-256.2 256.2a8.03 8.03 0 01-11.3 0l-42.4-42.4a8.03 8.03 0 010-11.3l256.1-256.3z\"/></svg>","PullRequest":"<svg viewBox=\"64 64 896 896\"><path d=\"M788 705.9V192c0-8.8-7.2-16-16-16H602v-68.8c0-6-7-9.4-11.7-5.7L462.7 202.3a7.14 7.14 0 000 11.3l127.5 100.8c4.7 3.7 11.7.4 11.7-5.7V240h114v465.9c-44.2 15-76 56.9-76 106.1 0 61.8 50.2 112 112 112s112-50.2 112-112c.1-49.2-31.7-91-75.9-106.1zM752 860a48.01 48.01 0 010-96 48.01 48.01 0 010 96zM384 212c0-61.8-50.2-112-112-112s-112 50.2-112 112c0 49.2 31.8 91 76 106.1V706c-44.2 15-76 56.9-76 106.1 0 61.8 50.2 112 112 112s112-50.2 112-112c0-49.2-31.8-91-76-106.1V318.1c44.2-15.1 76-56.9 76-106.1zm-160 0a48.01 48.01 0 0196 0 48.01 48.01 0 01-96 0zm96 600a48.01 48.01 0 01-96 0 48.01 48.01 0 0196 0z\"/></svg>","ArrowDown":"<svg viewBox=\"64 64 896 896\"><path d=\"M862 465.3h-81c-4.6 0-9 2-12.1 5.5L550 723.1V160c0-4.4-3.6-8-8-8h-60c-4.4 0-8 3.6-8 8v563.1L255.1 470.8c-3-3.5-7.4-5.5-12.1-5.5h-81c-6.8 0-10.5 8.1-6 13.2L487.9 861a31.96 31.96 0 0048.3 0L868 478.5c4.5-5.2.8-13.2-6-13.2z\"/></svg>","CloudDownload":"<svg viewBox=\"64 64 896 896\"><path d=\"M624 706.3h-74.1V464c0-4.4-3.6-8-8-8h-60c-4.4 0-8 3.6-8 8v242.3H400c-6.7 0-10.4 7.7-6.3 12.9l112 141.7a8 8 0 0012.6 0l112-141.7c4.1-5.2.4-12.9-6.3-12.9z\"/><path d=\"M811.4 366.7C765.6 245.9 648.9 160 512.2 160S258.8 245.8 213 366.6C127.3 389.1 64 467.2 64 560c0 110.5 89.5 200 199.9 200H304c4.4 0 8-3.6 8-8v-60c0-4.4-3.6-8-8-8h-40.1c-33.7 0-65.4-13.4-89-37.7-23.5-24.2-36-56.8-34.9-90.6.9-26.4 9.9-51.2 26.2-72.1 16.7-21.3 40.1-36.8 66.1-43.7l37.9-9.9 13.9-36.6c8.6-22.8 20.6-44.1 35.7-63.4a245.6 245.6 0 0152.4-49.9c41.1-28.9 89.5-44.2 140-44.2s98.9 15.3 140 44.2c19.9 14 37.5 30.8 52.4 49.9 15.1 19.3 27.1 40.7 35.7 63.4l13.8 36.5 37.8 10C846.1 454.5 884 503.8 884 560c0 33.1-12.9 64.3-36.3 87.7a123.07 123.07 0 01-87.6 36.3H720c-4.4 0-8 3.6-8 8v60c0 4.4 3.6 8 8 8h40.1C870.5 760 960 670.5 960 560c0-92.7-63.1-170.7-148.6-193.3z\"/></svg>","Warning":"<svg viewBox=\"64 64 896 896\"><path d=\"M464 720a48 48 0 1096 0 48 48 0 10-96 0zm16-304v184c0 4.4 3.6 8 8 8h48c4.4 0 8-3.6 8-8V416c0-4.4-3.6-8-8-8h-48c-4.4 0-8 3.6-8 8zm475.7 440l-416-720c-6.2-10.7-16.9-16-27.7-16s-21.6 5.3-27.7 16l-416 720C56 877.4 71.4 904 96 904h832c24.6 0 40-26.6 27.7-48zm-783.5-27.9L512 239.9l339.8 588.2H172.2z\"/></svg>","Copy":"<svg viewBox=\"64 64 896 896\"><path d=\"M832 64H296c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h496v688c0 4.4 3.6 8 8 8h56c4.4 0 8-3.6 8-8V96c0-17.7-14.3-32-32-32zM704 192H192c-17.7 0-32 14.3-32 32v530.7c0 8.5 3.4 16.6 9.4 22.6l173.3 173.3c2.2 2.2 4.7 4 7.4 5.5v1.9h4.2c3.5 1.3 7.2 2 11 2H704c17.7 0 32-14.3 32-32V224c0-17.7-14.3-32-32-32zM350 856.2L263.9 770H350v86.2zM664 888H414V746c0-22.1-17.9-40-40-40H232V264h432v624z\"/></svg>","Form":"<svg viewBox=\"64 64 896 896\"><path d=\"M904 512h-56c-4.4 0-8 3.6-8 8v320H184V184h320c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H144c-17.7 0-32 14.3-32 32v736c0 17.7 14.3 32 32 32h736c17.7 0 32-14.3 32-32V520c0-4.4-3.6-8-8-8z\"/><path d=\"M355.9 534.9L354 653.8c-.1 8.9 7.1 16.2 16 16.2h.4l118-2.9c2-.1 4-.9 5.4-2.3l415.9-415c3.1-3.1 3.1-8.2 0-11.3L785.4 114.3c-1.6-1.6-3.6-2.3-5.7-2.3s-4.1.8-5.7 2.3l-415.8 415a8.3 8.3 0 00-2.3 5.6zm63.5 23.6L779.7 199l45.2 45.1-360.5 359.7-45.7 1.1.7-46.4z\"/></svg>"});
+const bar=document.querySelector('.rv-bar'),frame=document.querySelector('#frame'),root=document.querySelector('#root');
+const grid=root;
+const icon=k=>icons[k]||'',esc=x=>x.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),btn=(cmd,label,cls='',title='',disabled=false)=>`<button data-c="${cmd}" class="${cls}" ${title?`aria-label="${title}" title="${title}"`:''} ${disabled?'disabled':''}>${label}</button>`,ib=(cmd,k,title,disabled=false)=>btn(cmd,icon(k),'sf-icon-btn ant-btn ant-btn-sm ant-btn-text',title,disabled);
+const shell=()=>`<div class="top row"><b class="logo">${icon('CloudServer')}</b><b>Subfleet</b><span class="pill green">Live</span><span class="grow"></span><span class="muted">${icon('Dashboard')}　│　${icon('Reload')}　 ${icon('Setting')}　 ${icon('Bulb')}　│　${icon('Layout')}</span>${ib('toggle','RightSquare','Toggle inspector')}</div><div class="work"><div class="left"><div class="row"><input placeholder="Search chats" readonly class="grow">${icon('FolderOpen')}</div><div class="row muted pad">Projects: Latest · by stage ${icon('Down')}</div>${['subfleet-go','edge-gateway','docs-portal'].map((p,i)=>`<div class="row project">${icon('Down')}<span class="link">${icon('Folder')}</span><b class="grow">${p}</b>${icon('Plus')} ${icon('More')}</div>${[['Improve Git actions','Audit PostgreSQL lock timeouts'],['Implement sliding-window limiter','Benchmark HTTP transport'],['Publish API examples']][i].map((x,j)=>`<div class="card ${!i&&!j?'active':''}"><div class="cut">${icon('Message')}　${x}</div><div class="muted cut tiny">　 ${!i&&!j?'⑂ '+esc(branch):'Last updated 1h ago'}</div><div class="row"><span class="grow"></span><span class="pill">${j?'Research':'In progress'}</span></div></div>`).join('')}`).join('')}</div><div class="chat"><div class="head"><div class="grow cut"><b>${icon('Message')} Improve Git actions in Changes</b><div class="tiny muted cut">In progress　 ·　 coding / verify　 ·　 ${esc(branch)}</div></div>${icon('Plus')} ${icon('More')}</div><div class="body"><div class="prompt">Review the Changes inspector. Keep path actions available and check the new folder controls.</div>${['coding · plan','read_file　 Inspect file and folder actions','Start · Trace row menu behavior','Finished · Mapped row and keyboard interactions','coding · build','Start · Update Changes actions and tests','Finished · File actions and tests updated','coding · verify'].map((x,i)=>`<div class="log row"><span class="${i%3?'muted':'link'}">${icon(i%3?'Robot':'Branches')}</span><span class="grow cut">${x}　›</span><small>14:0${i}</small></div>`).join('')}<div class="answer">The file controls are ready for review.<ul><li><code>Changes.tsx</code> · file and folder actions</li><li><code>Changes.test.tsx</code> · keyboard coverage</li></ul></div><div class="log">${icon('ClockCircle')}　Waiting for reviewer…</div></div><div class="compose"><span class="muted">Write a message…</span><br><br><div class="row muted">＋　daily ﹀　 high ﹀<span class="grow"></span>42% <span class="pill link">Queue ↵</span></div></div></div>${hidden?'':'<div class="dim" data-c="toggle"></div>'+panel()}</div>`;
+const data=[['Changes.tsx','M',5,5],['Changes.test.tsx','M',83,48],['ChangesDirectoryActions.tsx','?',130,0],['LegacyChangeList.tsx','D',0,37],['workbenchDiffRecovery.test.tsx','M',149,122],['proposal.md','?',30,0],['research.md','?',154,0],['roadmap.md','M',1,0]];
+const folders=['web/src/components/changes','web/src/integration','docs'];
+const folder=i=>i<4?0:i===4?1:2;
+const glyph=(name,label,act,red=false)=>`<button class="sf-icon-btn ant-btn ant-btn-sm ant-btn-text ${red?'danger':''}" title="${label}" aria-label="${label}" data-action="${act}">${icons[name]}</button>`;
+const discard=i=>data[i][1]==='?'?'Delete untracked file':data[i][1]==='D'?'Restore file':'Discard unstaged changes';
+function row(mode,i){const [name,status,plus,minus]=data[i],ready=staged.has(i);let actions=glyph('More','File actions','more');if(mode)actions=(ready?glyph('Minus','Unstage','toggle'):glyph(status==='?'?'Delete':'Undo',discard(i),'discard',status!=='D')+glyph('Plus','Stage','toggle'))+actions;
+const stats=`<span class="sf-layer"><span class="sf-git-st ${ready?'staged':''}" data-status="${status}">${status==='?'?(ready?'A':'U'):status}</span>${plus?`<b class="add">+${plus}</b>`:''}${minus?`<b class="del">−${minus}</b>`:''}</span>`;
+return `<div class="sf-changes-file" tabindex="0" data-id="f${i}"><div class="file" title="${name}">${icons.FileText}<span class="sf-file-row-name">${name}</span></div><div class="actions">${actions}</div>${stats}</div>`}
+const collapsed=new Set();
+const idsFor=key=>data.map((_,i)=>i).filter(i=>!removed.has(i)&&(key[0]==='f'?i===+key.slice(1):(key[0]==='b'||staged.has(i)===(key[0]==='s'))&&(key.length===1||folder(i)===+key.slice(1))));
+const pathFor=i=>folders[folder(i)]+'/'+data[i][0];
+const untracked=i=>data[i][1]==='?';
+function bulk(mode,key,label,files,group){
+ const ready=key[0]==='s',hasNew=!ready&&files.some(untracked),hasTracked=!ready&&files.some(i=>!untracked(i));
+ const buttons=(mode?(hasTracked?glyph('Undo',group?'Discard all unstaged changes':'Discard unstaged changes in folder','discard',true):'')+glyph(ready?'Minus':'Plus',(ready?'Unstage':'Stage')+(group?' all':' folder'),'toggle'):'')+(!group||hasNew?glyph('More',group?'More changes actions':'Folder actions','more'):'');
+ return `<div class="${group?'section':'directory'} bulk" data-id="${key}"><button class="fold" data-action="fold" aria-expanded="${!collapsed.has(key)}" title="${label}">${chevron}${group?'':icons.FolderOpen}<span>${label}</span>${group?' '+files.length:''}</button><div class="actions">${buttons}</div></div>`
+}
+function tree(mode,ids,title){if(!ids.length)return '';const key=mode?(title==='STAGED'?'s':'c'):'b';let out=mode?bulk(mode,key,title,ids,true):'';if(collapsed.has(key))return out;
+ folders.forEach((name,j)=>{const files=ids.filter(i=>folder(i)===j);if(!files.length)return;out+=bulk(mode,key+j,name,files,false);if(!collapsed.has(key+j))out+=files.map(i=>row(mode,i)).join('')});return out}
+// Show one set of row tools at a time; section actions remain visible.
+function highlight(key){hot=key;grid.querySelectorAll('[data-id]').forEach(x=>x.classList.toggle('active',x.dataset.id===key));}
+grid.onpointerover=e=>{if(!open&&e.pointerType!=='touch')highlight(e.target.closest('[data-id]')?.dataset.id||'')};grid.onpointerleave=()=>{if(!open)highlight('')};grid.onfocusin=e=>{const r=e.target.closest('[data-id]');if(!open&&r)highlight(r.dataset.id)};
+function dismiss(){open=false;grid.querySelector('.popup')?.remove()}
+// Only path actions and the separate untracked deletion command belong to overflow.
+function popup(r,action){dismiss();const panel=r.closest('section'),key=r.dataset.id,ids=idsFor(key),file=key[0]==='f',group=key.length===1,allNew=ids.filter(untracked),menu=action==='more';highlight(key);open=true;const el=document.createElement('div');el.className='popup';el.dataset.scope=key;el.dataset.op=action;
+ if(menu){const canDelete=+panel.dataset.mode&&!file&&key[0]==='c'&&allNew.length;el.innerHTML=(group?'':'<button data-action="relative">Copy relative path</button><button data-action="absolute">Copy absolute path</button>')+(canDelete?`<button class="danger" data-action="delete">Delete untracked files (${allNew.length})</button>`:'');if(!el.innerHTML){dismiss();return}}
+ else{const del=action==='delete'||file&&untracked(ids[0]),restore=file&&data[ids[0]][1]==='D';const target=del?allNew:ids.filter(i=>!untracked(i));el.dataset.ids=target.join(',');el.innerHTML=`<p><b>${del?'Delete untracked '+(file?'file':'files'):restore?'Restore file':'Discard unstaged changes'}?</b></p><p>${del?'This permanently deletes the listed files.':restore?'Restore the file from the index.':'Staged changes and untracked files are kept.'}</p><ul>${target.map(i=>`<li>${pathFor(i)}</li>`).join('')}</ul><div class="confirm"><button data-action="cancel">Cancel</button><button class="${restore?'':'danger'}" data-action="yes">${del?'Delete':restore?'Restore':'Discard'}${file?'':' ('+target.length+')'}</button></div>`}
+ panel.append(el);const below=r.offsetTop+r.offsetHeight;el.style.top=Math.max(0,below+el.offsetHeight>panel.clientHeight?r.offsetTop-el.offsetHeight:below)+'px';note.textContent=menu?'Same menu via ⋮ or right click. Quick actions are not repeated.':'Only the listed paths are affected. No real files are changed.'}
+grid.oncontextmenu=e=>{let r=e.target.closest('[data-id]');if(r){e.preventDefault();popup(r,'more')}};
+document.addEventListener('click',e=>{if(!e.target.closest('.list'))return;const b=e.target.closest('[data-action]'),action=b?.dataset.action,box=e.target.closest('.popup'),panel=e.target.closest('section'),r=e.target.closest('[data-id]')||(box&&panel.querySelector(`[data-id="${box.dataset.scope}"]`));if(action==='reset'){render();return}if(!r||!b){if(!box){dismiss();highlight(r?.dataset.id||'')}return}const key=r.dataset.id,ids=idsFor(key);if(['more','discard','delete'].includes(action)){popup(r,action);return}if(action==='fold'){if(collapsed.has(key))collapsed.delete(key);else collapsed.add(key)}if(action==='toggle'){for(const i of ids){if(staged.has(i))staged.delete(i);else staged.add(i)}}if(action==='yes')box.dataset.ids.split(',').forEach(i=>removed.add(+i));if(['relative','absolute'].includes(action)){let name=key[0]==='f'?pathFor(ids[0]):folders[folder(ids[0])];navigator.clipboard?.writeText((action==='absolute'?'/home/roman/workspace/subfleet-go/':'')+name).catch(()=>{})}hot='';render()});
+// Reviewer presets are independent of the simulated Git commands.
+// Reviewer presets seed a checkout. Changing priority never resets the checkout.
+const names=[['Current','Proposed'],['Start','Mixed','Partial','Publish','Behind','Diverged','Review','Existing','No CLI'],['Desktop','Narrow','Mobile'],['Dark','Light']];
+let outgoingFirst=true,provider='GitLab',hasCLI=true,source,target,requestDraft=false,requests,reviewed='',failNext=false,fromReview=false,commits,primary,generatedFor='',copied='',prepared=false;
+const noun=()=>provider==='GitLab'?'MR':'PR';
+const reviewKey=(s,t)=>provider+':'+s+'→'+t;
+const existing=()=>requests.get(reviewKey(branch,base));
+const canSend=()=>upstream&&ahead>0&&!behind;
+const reviewable=()=>upstream&&!ahead&&!behind&&base!=='origin/'+branch&&history.length>0;
+const nextReview=()=>existing()?'openReview':reviewable()?hasCLI?'mr':'text':'';
+// Actions are recommendations; no command is chained except explicit Commit & Push.
+function decide(){if(staged.size)return 'save';if(fail&&!behind)return upstream?'push':'publish';if(ids().length&&(!outgoingFirst||(!canSend()&&upstream)))return 'stage';if(!upstream)return 'publish';if(ahead&&behind)return 'fetch';if(behind)return 'pull';if(ahead)return 'push';return nextReview()||'idle'}
+function reset(j){clearTimeout(timer);busy=false;opt[1]=j;drafts.clear();reviewed='';scope=-1;filter='';search=false;failNext=false;fail=false;generatedFor='';staged=new Set(j===1?[0,1]:[]);removed=new Set(j===2?[0,1]:j>2?data.map((_,i)=>i):[]);collapsed.clear();branch=initial;upstream=j!==3;ahead=[0,2,1,1,0,2,0,0,0][j];behind=j===4?2:j===5?1:0;notice='';draft=j===1?'Add file actions to Changes':'';title='';body='';base='origin/main';menu='';drawer='';hidden=false;history=j===0?[]:samples.slice(0,[2,3].includes(j)?1:3);extra.splice(0,extra.length,...examples);commits=history.map((_,i)=>[i]);selected=0;hasCLI=j!==8;requests=new Map();if(j===7)requests.set(reviewKey(branch,base),42);requestDraft=false;source=branch;target=base;render()}
+const verbs=()=>({stage:['Plus','Stage All'],save:['Check','Commit'],both:['CloudUpload','Commit & Push'],push:['CloudUpload','Push'],publish:['CloudUpload','Publish Branch'],pull:['ArrowDown','Pull'],fetch:['CloudDownload','Fetch'],force:['Warning','Force Push with Lease'],mr:['PullRequest','Create '+noun()],openReview:['Export','Open '+noun()+' '+(provider==='GitLab'?'!':'#')+existing()],text:['Form','Prepare '+noun()+' text'],idle:['Check','Up to date']});
+function command(key,main=false){const [glyph,name]=verbs()[key];const disabled=key==='idle'||(key==='save'||key==='both')&&(!draft.trim()||busy);return btn(key,icon(glyph)+name,main?'solid maincmd':key==='force'?'warn':'',key==='pull'?'Pull (fast-forward only)':name,disabled)}
+function alternatives(){let keys=[];if(staged.size&&upstream&&!behind&&draft.trim()&&!busy)keys.push('both');if(!upstream)keys.push('publish');if(canSend())keys.push('push');if(behind&&!ahead)keys.push('pull');keys.push('fetch');if(upstream&&ahead)keys.push('force');return keys.filter(k=>k!==primary)}
+function actionBar(){let dest=upstream?'origin/'+esc(branch):'No upstream';let review=nextReview();let buttons=primary!==review&&alternatives().length?btn('choose',icon('Down'),'solid','Other Git actions'):'';return `<div class="row muted remoteinfo"><span class="grow cut" title="${dest}">${dest}</span>${upstream?`<span title="Outgoing / incoming commits">↑${ahead} ↓${behind}</span>`:''}</div>${staged.size?editor():''}<div class="row commandbar"><div class="split">${command(primary,true)}${buttons}</div></div>${review&&review!==primary?`<div class="row reviewlink">${btn(review,icon(verbs()[review][0])+verbs()[review][1],'pick')}<span class="muted cut">→ ${base}</span></div>`:''}`}
+function reviewOptions(list,value){return [...new Set(list)].map(x=>`<option ${x===value?'selected':''}>${esc(x)}</option>`).join('')}
+function reviewForm(){let id=requests.get(reviewKey(source,target)),same='origin/'+source===target;let info=same?'Choose a different target.':id?'An open '+noun()+' already exists for these branches.':'Published changes only. Local edits are excluded.';return `<div class="refs"><label>Source branch<select id="source">${reviewOptions([branch,'fix/header'],source)}</select></label><span>→</span><label>Target branch<select id="target">${reviewOptions(['origin/main','origin/release','origin/'+branch],target)}</select></label></div><p class="muted">${info}</p>${id?btn('openSelected',icon('Export')+'Open '+noun()+' '+(provider==='GitLab'?'!':'#')+id,'solid'):same?'':`<div class="review-gen">${btn('generate',busy?icon('Stop')+'Stop generation':spark+'Generate title and description','line')}</div><div class="row"><label for="title" class="grow"><b>Title</b></label>${ib('copyTitle','Copy','Copy title')}</div><textarea rows="2" id="title" placeholder="Title">${esc(title)}</textarea><div class="row gap"><label for="body" class="grow"><b>Description</b></label>${ib('copyBody','Copy','Copy description')}</div><textarea rows="8" id="body" placeholder="Description">${esc(body)}</textarea><div class="row gap">${hasCLI?`<label class="grow"><input id="draftFlag" type="checkbox" ${requestDraft?'checked':''}> Draft</label>${btn('submit',requestDraft?'Create draft '+noun():'Create '+noun(),'solid','',!title.trim()||busy)}`:`<div role="status" class="cli-note">${icon('Warning')}<span><code>${provider==='GitLab'?'glab':'gh'}</code> is not installed on the Subfleet host. You can still generate and copy both fields, then create the ${noun()} on ${provider}.</span></div>`}</div><p class="muted" id="copied">${esc(copied)}</p>`}`}
+// Drafts belong to a source/target pair, not the last opened form.
+const drafts=new Map();
+function rememberReview(){drafts.set(reviewKey(source,target),{title,body,requestDraft})}
+function showReview(){if(source!==branch||target!==base){rememberReview();source=branch;target=base;setReviewPair()}drawer='mr';copied='';menu=''}
+// A simulated host opens in reviewer chrome instead of navigating to an invented URL.
+function openHost(s,t){const id=requests.get(reviewKey(s,t));drawer='';notice='';reviewed=provider+' · '+noun()+' '+(provider==='GitLab'?'!':'#')+id+' · '+s+' → '+t;render()}
+function setReviewPair(){clearTimeout(timer);busy=false;copied='';({title,body,requestDraft}=drafts.get(reviewKey(source,target))||{title:'',body:'',requestDraft:false})}
+function controls(){return `<b>RM46 · v8</b>`+names.map((group,k)=>k===1?`<label>Scenario <select id="preset">${group.map((x,j)=>`<option value="${j}" ${j===opt[1]?'selected':''}>${x}</option>`).join('')}</select></label>`:`<div class="rv-seg">${group.map((x,j)=>`<button class="rv-btn" data-k="${k}" data-v="${j}" aria-pressed="${opt[k]===j}">${x}</button>`).join('')}</div>`).join('')+`<label>After partial commit <select id="priority"><option value="push" ${outgoingFirst?'selected':''}>Push first</option><option value="stage" ${outgoingFirst?'':'selected'}>Stage first</option></select></label><select aria-label="Host" id="host">${reviewOptions(['GitLab','GitHub'],provider)}</select><label><input id="reject" type="checkbox" ${failNext?'checked':''}> Fail next push</label><button class="rv-btn" id="restart">Reset</button>`}
+function explanation(){if(!opt[0])return 'Current: file review only.';if(reviewed)return 'Simulated browser destination: '+reviewed;if(drawer)return drawer==='mr'?(hasCLI?'Generate both fields or enter them manually. Submission is separate.':'No hosting CLI: generate or enter both fields, then copy them.'):'One file at a time. Close to keep the draft.';if(menu)return commands[menu]||'Git alternatives exclude the primary command.';if(staged.size&&canSend())return 'Commit uses the index. Push under ▾ sends only the '+ahead+' existing commits.';if(ids().length&&ahead&&!staged.size)return 'Switch the priority above without resetting. Push excludes the edits left in Changes.';return ({stage:'Stage a folder, a file, or everything. The message editor appears after staging.',save:'Write a message or use the sparkle inside the field. Commit & Push is under ▾.',push:'Push sends all outgoing commits. The working tree is not included.',publish:'First publication sets the upstream, not the review target.',fetch:'Divergence: fetch updates information only. No implicit merge or force.',pull:'Only fast-forward updates are supported.',mr:'The published branch is ready for review.',openReview:'An existing request replaces the creation action.',text:'CLI unavailable: drafting and copying are still available.'})[primary]||'No pending action.'}
+
+const opt=[1,0,0,0],note=document.querySelector('#note');
+let hot='',staged,removed,open=false,branch,ahead,behind,upstream,fail,notice,draft,title,body,base,menu,drawer,hidden,history,busy,timer,selected;
+const initial='feat/git-actions',branches=['main','release/1.1','fix/header'],samples=['Add file actions to Changes','Align navigation controls','Document worktree actions'];
+const commands={branch:'Branches',remote:'Git actions',commit:'Commit changes',publish:'Publish branch',force:'Force push with lease',mr:'MR/PR text',diff:'Changes',base:'Compare to',scope:'Review changes'};
+const tools=xs=>`<div class="sf-view-header-group">${xs}</div>`;
+const divider='<span class="sf-view-header-divider"></span>';
+const ids=()=>data.map((_,i)=>i).filter(i=>!removed.has(i));
+
+// One local editor and one action bar for the checkout.
+const chevron='<svg class="sf-chevron" aria-hidden="true" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 3l3 3-3 3"/></svg>';
+const spark='<svg viewBox="0 0 20 20" aria-hidden="true" style="fill:none;width:17px;height:17px;stroke:currentColor;stroke-width:1.55;stroke-linejoin:round;stroke-linecap:round"><path d="M8 3Q9 10 15 11Q9 12 8 18Q7 12 1 11Q7 10 8 3ZM15 1V7M12 4H18"/></svg>';
+const generate=()=>btn('generate',busy?icon('Stop'):spark,'sf-icon-btn ant-btn ant-btn-sm ant-btn-text wand',busy?'Stop generation':'Generate commit message');
+let scope=-1,filter='',search=false,view=[],activeFile,combo=false;
+const extra=[['web/src/components/changes/Changes.tsx','<FileName />','<FileRowMenu />'],['web/src/components/ui/Disclosure.tsx','strokeWidth="1.2"','strokeWidth="1.6"'],['docs/roadmap.md','Review local changes','Review and stage local changes']];
+const examples=extra.slice();const patches=[['<FileName />','<FileRowMenu />'],['expect(menu).toBeVisible()','expect(actions).toBeVisible()'],['','export const actions = ["stage", "restore"];'],['export const LegacyChangeList = List;',''],['openFile(path)','openDiff(path)'],['','# Git operations in Changes'],['','## Repository comparison'],['Review local changes','Stage and commit selected changes']];
+function editor(){return `<div class="write"><textarea id="draft" aria-label="Commit message" rows="2" placeholder="${busy?'Generating…':'Commit message'}">${esc(draft)}</textarea>${generate()}</div>`}
+
+function fileEntry(id,committed){return {id,committed,path:committed?extra[id][0]:pathFor(id),patch:committed?extra[id].slice(1):patches[id]}}
+function list(){let current=!opt[0];let files=current?ids():scope<1?[...idsFor('s'),...idsFor('c')]:[];view=files.map(id=>fileEntry(id,false));let fixed=current||scope===0?[]:scope>0?commits[scope-1]:commits.flat().filter((id,i,arr)=>arr.findIndex(x=>extra[x][0]===extra[id][0])===i);view.push(...fixed.map(id=>fileEntry(id,true)));const chosen=scope>0?history[scope-1]:scope===0?'Uncommitted':'All changes';let label=scope>0?'COMMITTED FILES':'COMMITTED';const recorded=fixed.length?`<div class="section bulk"><button class="fold" data-c="recorded" aria-expanded="${!collapsed.has('recent')}">${chevron}${label} ${fixed.length}</button><span class="muted cut">${scope>0?'':base}</span></div>${collapsed.has('recent')?'':fixed.map(i=>`<div class="sf-changes-file recorded" data-path="${extra[i][0]}">${btn('past:'+i,icon('FileText')+`<span class="cut">${extra[i][0].split('/').pop()}</span>`,'entry',extra[i][0])}</div>`).join('')}`:'';
+return `${current?'':`<div class="row viewbar">${btn('scope',`<b class="cut">${esc(chosen)}</b>`+chevron,'pick grow','Review scope')}${ib('search','Search','Search files')}</div>${search?'<input id="filter" class="wide" placeholder="Search file paths">':''}`}<section class="list mode${current?0:1}" data-mode="${current?0:1}">${current?tree(0,ids(),''):scope>0?'':tree(1,idsFor('s'),'STAGED')+tree(1,idsFor('c'),'CHANGES')}${files.length||scope>0?'':'<p class="muted">No local changes.</p>'}${recorded}</section>`}
+function panel(){let current=!opt[0];return `<aside><nav>Activity <b>Changes</b> Files<span class="grow"></span>${btn('toggle',icon('Close'),'closeSmall','Close inspector')}</nav><div class="panel pad"><div class="tools"><div class="row">${current?`<strong class="grow cut">${esc(branch)}</strong>`:btn('branch',icon('Branches')+`<strong class="cut">${esc(branch)}</strong>`+chevron,'pick grow','Branches')}${!current&&nextReview()===primary?ib('choose','More','Git actions')+divider:''}${ib('refresh','Reload','Refresh changes')}</div><div class="mono muted cut">~/workspace/subfleet-go</div>${current?'':actionBar()}</div>${!current&&ahead&&behind?`<div class="status">Branches diverged. Fast-forward unavailable.</div>`:""}${!current&&notice?`<div class="status">${esc(notice)}</div>`:''}${list()}</div>${menu?popover():''}</aside>`}
+function popover(){let content='',heading=commands[menu]||'Git actions';const action=(cmd,k,label,disabled=false)=>btn(cmd,icon(k)+label,'','',disabled);switch(menu){case 'choose':heading='Git actions';content=alternatives().map(x=>(x==='force'?'<hr>':'')+command(x)).join('');break;
+case 'scope':heading='Review changes';content=btn('base','Compare to '+base)+btn('scopePick:0','All changes')+btn('scopePick:1','Uncommitted')+'<hr><b>Recent commits</b><input id="findCommit" placeholder="Filter commits">'+history.map((x,i)=>btn('scopePick:'+(i+2),`<span class="cut">${esc(x)}</span>`,'past')).join('');break;
+
+case 'branch':content=`<input placeholder="Branch name" id="newBranch" aria-label="New branch name">${action('create','Plus','Create and switch')}<hr>`+[...new Set([initial,...branches])].filter(x=>x!==branch).map(x=>btn('switch:'+x,icon('Branches')+x)).join('');break;
+case 'base':content=['origin/main','origin/release'].map((x,i)=>btn('base:'+i,x)).join('');break;
+case 'publish':case 'force':{const force=menu==='force';content=`<p class="mono">${esc(branch)} → origin/${esc(branch)}</p><p>${force?'Replace remote history only if the remote tip matches the last fetched version.':'Push '+ahead+' commits and set this branch as upstream.'}</p><div class="row">${btn('close','Cancel','line')}${btn(force?'lease':'send',force?'Force push with lease':'Publish branch',force?'danger line':'solid')}</div>`;break}}
+return `<div class="menu"><b>${heading}</b>${content}</div>`}
+function overlay(){const isMR=drawer==='mr',entry=view[selected];let caption=isMR?'MR/PR text':entry.path,toolsRight=isMR?'':tools(ib('previous','Left','Previous file',selected===0)+ib('next','Right','Next file',selected===view.length-1)+ib('refresh','Reload','Refresh diff'))+divider;const copies=isMR?'':`<span class="sf-path-copy-group">${btn('copyRel','./','sf-path-copy-btn','Copy relative path')}${btn('copyAbs','/','sf-path-copy-btn','Copy absolute path')}</span>`;const heading=isMR?`<strong>${hasCLI?'Create '+noun():'Prepare '+noun()+' text'}</strong>`:`<span class="link">${icon('FileText')}</span><strong title="${caption}"><span class="sf-diff-directory">${caption.slice(0,caption.lastIndexOf('/')+1)}</span><span class="sf-diff-filename">${caption.split('/').pop()}</span></strong>`;const top=`<header class="sf-view-header sf-diff-head"><div class="sf-view-header-row"><div class="sf-view-header-title">${heading}${copies}<span class="sf-pill sf-diff-branch">${esc(branch)}</span></div>${toolsRight}${tools(ib('close','Close','Close'))}</div></header>`;
+const content=isMR?reviewForm():`<div class="muted">${entry.committed?'Committed':staged.has(entry.id)?'Staged':'Unstaged'}</div><pre class="diff">${entry.patch[0]?`<span class="minus">− ${esc(entry.patch[0])}</span>`:''}${entry.patch[1]?`<span class="plus">+ ${esc(entry.patch[1])}</span>`:''}</pre>`;
+return `<div class="shade" data-c="close"><div class="drawer" data-c="noop" style="${isMR?'':'width:min(920px,94vw,100%)'}">${top}<div class="body">${content}</div></div></div>`}
+function sizeField(){const d=document.querySelector('#draft');if(d){d.style.height='auto';d.style.height=Math.min(142,Math.max(58,d.scrollHeight+2))+'px'}}
+function applyFilter(){let input=document.querySelector('#filter');if(!input)return;input.value=filter;const match=x=>x.toLowerCase().includes(filter.toLowerCase());for(let el of root.querySelectorAll('.sf-changes-file'))el.hidden=!match(el.dataset.path||pathFor(+el.dataset.id.slice(1)));root.querySelectorAll('.directory').forEach(x=>x.hidden=!!filter&&!idsFor(x.dataset.id).some(i=>match(pathFor(i))));}
+function render(){open=false;primary=decide();frame.dataset.theme=opt[3]?'light':'dark';frame.dataset.viewport=['desktop','narrow','mobile'][opt[2]];bar.innerHTML=controls();root.innerHTML=shell()+(drawer?overlay():'');sizeField();applyFilter();if(opt[0]&&primary==='stage')root.querySelector('[data-id="c"] [data-action="toggle"]')?.remove();if(menu){const box=root.querySelector('.menu'),anchor=root.querySelector('[data-c="'+(['force','publish'].includes(menu)?'choose':menu==='base'?'scope':menu)+'"]');if(anchor){const t=anchor.getBoundingClientRect().bottom-root.querySelector('aside').getBoundingClientRect().top;box.style.top=Math.max(4,Math.min(t+3,root.offsetHeight-box.offsetHeight-8))+'px'}}note.textContent=explanation()}
+
+bar.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='restart'){reset(opt[1]);return}let k=+b.dataset.k,v=+b.dataset.v;opt[k]=v;if(!k){drawer='';menu='';hidden=false;scope=-1;search=false;filter=''}render()};bar.onchange=e=>{let id=e.target.id;if(id==='reject'){failNext=e.target.checked;return}if(id==='preset'){opt[0]=1;reset(+e.target.value);return}if(id==='priority')outgoingFirst=e.target.value==='push';if(id==='host'){provider=e.target.value;reset(opt[1]);return}render()};
+
+
+root.oninput=e=>{if(e.target.id==='filter'){filter=e.target.value;applyFilter()}if(e.target.id==='findCommit')root.querySelectorAll('.past').forEach(x=>x.hidden=!x.textContent.toLowerCase().includes(e.target.value.toLowerCase()));if(e.target.id==='draft'){draft=e.target.value;sizeField();root.querySelectorAll('[data-c=save],[data-c=both]').forEach(x=>x.disabled=!draft.trim()||busy)}if(e.target.id==='title'){title=e.target.value;const submit=root.querySelector('[data-c=submit]');if(submit)submit.disabled=busy||!title.trim()};if(e.target.id==='body')body=e.target.value};
+root.onchange=e=>{if(e.target.id==='draftFlag'){requestDraft=e.target.checked;render()}if(['source','target'].includes(e.target.id)){rememberReview();if(e.target.id==='target')target=e.target.value;else source=e.target.value;setReviewPair();render()}};
+// Model partial success explicitly: a rejected push never recreates the commit.
+function push(prefix='',lease=false){if(!upstream){menu='publish';return}if(failNext){failNext=false;fail=true;notice=prefix+'Push failed: connection interrupted. Retry with Push.';return}fail=false;if(behind){notice=prefix+(lease?'Lease rejected: remote branch changed. Fetch first.':'Push rejected: remote contains changes. Fetch to review.');return}ahead=0;notice=prefix+'Pushed to origin.'}
+root.addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(e.target.closest('.list')&&menu){menu='';root.querySelector('.menu')?.remove();return}if(!b&&e.target.closest('.file')){let i=+e.target.closest('[data-id]').dataset.id.slice(1);selected=view.findIndex(x=>!x.committed&&x.id===i);drawer='diff';render();return}if(!b){if(menu&&!e.target.closest('.menu')){menu='';render()}return}let [cmd,n]=b.dataset.c.split(':');if(cmd==='noop')return;reviewed='';const was=menu;menu='';if(['branch','remote','force','publish','choose','scope'].includes(cmd)||cmd==='base'&&!n){menu=was===cmd?'':cmd;render();return}
+ switch(cmd){case 'stage':ids().forEach(x=>staged.add(x));scope=-1;notice='';break;case 'mr':case 'text':showReview();break;case 'submit':requests.set(reviewKey(source,target),43+requests.size);if(source===branch)base=target;drawer='';notice=(requestDraft?'Draft ':'')+noun()+' created: '+source+' → '+target+'.';if(source!==branch)drawer='mr';break;case 'openSelected':openHost(source,target);return;case 'openReview':openHost(branch,base);return;case 'scopePick':scope=+n-1;break;case 'recorded':if(collapsed.has('recent'))collapsed.delete('recent');else collapsed.add('recent');break;case 'search':search=!search;filter='';render();root.querySelector('#filter')?.focus();return;case 'combined':combo=true;break;case 'single':combo=false;break;case 'copyRel':case 'copyAbs':navigator.clipboard?.writeText((cmd==='copyAbs'?'/home/roman/workspace/subfleet-go/':'')+view[selected].path).catch(()=>{});return;case 'toggle':hidden=!hidden;break;case 'close':if(!was){drawer='';if(busy){busy=false;clearTimeout(timer)}}break;case 'base':base=+n?'origin/release':'origin/main';break;case 'past':selected=view.findIndex(x=>x.committed&&x.id===+n);drawer='diff';break;case 'previous':selected--;break;case 'next':selected++;break;
+ case 'generate':{clearTimeout(timer);busy=!busy;if(busy){const mr=drawer==='mr',snapshot=[draft,title,body,source,target,branch,...staged].join('|');timer=setTimeout(()=>{busy=false;if(snapshot===[draft,title,body,source,target,branch,...staged].join('|')){if(mr){title=source===branch?'Improve worktree review in Changes':'Align the workbench header';body='## Summary\n'+(source===branch?history:['Align navigation controls']).map(x=>'- '+x).join('\n')}else if(staged.size) draft='Update Git actions in Changes\n\n'+[...staged].map(i=>'- '+data[i][0]).join('\n')}render()},650)}break}
+ case 'save':case 'both':scope=-1;combo=false;commits.unshift([...staged].map(i=>extra.push([pathFor(i),...patches[i]])-1));history.unshift(draft.split('\n')[0]);staged.forEach(i=>removed.add(i));staged.clear();draft='';drawer='';ahead++;notice='Committed locally. ';if(cmd==='both')push(notice);break;
+ case 'send':upstream=true;push();if(fail){upstream=false;notice='Publish failed: connection interrupted.'}break;case 'push':case 'retry':push();break;case 'lease':push('',true);break;case 'fetch':fail=false;notice='Fetched origin. '+(behind&&ahead?'Branches diverged. Fast-forward unavailable.':'Remote references updated.');break;case 'pull':if(ahead&&behind)notice='Cannot fast-forward: branches diverged. No merge or rebase performed.';else{notice=behind?'Fast-forwarded by '+behind+' commits.':'Already up to date.';behind=0}break;
+ case 'create':case 'switch':{const name=n||document.querySelector('#newBranch').value.trim();if(!name||!/^[a-zA-Z0-9._/-]+$/.test(name)||[branch,initial,...branches].includes(name)&&!n){notice='Enter a unique branch name.';break}if(cmd==='switch'&&ids().length){notice='Checkout conflict: local changes would be overwritten.';break}if(cmd==='switch'){history=samples.slice();commits=[[0],[1],[2]];base=name==='main'?'origin/release':'origin/main'}branches.push(branch);branch=name;scope=-1;upstream=cmd==='switch';ahead=upstream?0:Math.max(ahead,1);behind=0;notice='Switched to '+branch;break}
+ case 'copyTitle':case 'copyBody':{const value=cmd==='copyTitle'?title:body;if(value)navigator.clipboard?.writeText(value).then(()=>document.querySelector('#copied').textContent='Copied').catch(()=>{});return}
+ case 'refresh':notice='Changes refreshed.';break}render()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(open){dismiss();return}if(menu)menu='';else if(drawer)drawer='';else if(frame.clientWidth<920)hidden=true;render()}});reset(0);
+if(['review','no-cli'].includes(location.hash.slice(1))){reset(location.hash==='#review'?6:8);showReview();render()}
+
+</script></body></html>
