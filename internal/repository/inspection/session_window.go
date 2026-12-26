@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/samber/mo"
@@ -47,6 +48,10 @@ func (s *readSnapshot) ReadSessionWindow(
 		return window, false, err
 	}
 	window.Points, err = readSessionPoints(ctx, s.tx, id)
+	if err != nil {
+		return window, false, err
+	}
+	window.Cursors, err = readSessionCursors(ctx, s.tx, id, window.Record.View.LastSeq, window.Points)
 	return window, err == nil, err
 }
 
@@ -71,11 +76,30 @@ func readChildRoles(ctx context.Context, tx dbtx, id string) (_ map[string]strin
 	return roles, rows.Err()
 }
 
+// sessionNativeScope is the shared header range for a committed native transcript.
+const sessionNativeScope = ` WHERE a.session_id=?1 AND a.seq<=?2`
+
+// readSessionCursors combines native positions with the same independent points used for replay.
+func readSessionCursors(
+	ctx context.Context, tx dbtx, id string, upper int64, points []webmonitor.SessionPoint,
+) ([]int64, error) {
+	const native = `SELECT a.cursor FROM session_activity a` + sessionNativeScope
+	cursors, err := readHistoryCursors(ctx, tx, native, id, upper)
+	if err != nil {
+		return nil, err
+	}
+	for _, point := range points {
+		cursors = append(cursors, point.Cursor)
+	}
+	slices.Sort(cursors)
+	return slices.Compact(cursors), nil
+}
+
 // readPromptSpans groups native event positions, including non-turn events at prompt zero.
 func readPromptSpans(ctx context.Context, tx dbtx, id string, upper int64) (_ []webmonitor.PromptSpan, err error) {
 	const statement = `SELECT coalesce(x.prompt_number,a.prompt_number,0),min(a.seq),max(a.seq),min(a.cursor),max(a.cursor)
  FROM session_activity a LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
- WHERE a.session_id=? AND a.seq<=? GROUP BY 1 ORDER BY min(a.seq)`
+ ` + sessionNativeScope + ` GROUP BY 1 ORDER BY min(a.seq)`
 	rows, err := tx.QueryContext(ctx, statement, id, upper)
 	if err != nil {
 		return nil, err

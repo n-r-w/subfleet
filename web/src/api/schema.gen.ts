@@ -1263,6 +1263,26 @@ export interface components {
             installed_version?: string;
             workflow?: components["schemas"]["WorkflowEvent"];
         };
+        /** @description Source cursor positions for a committed history window, independent of visible item counts. */
+        HistoryWindowPosition: {
+            /**
+             * Format: int64
+             * @description Eligible source cursors before the window.
+             */
+            count_before: number;
+            /**
+             * Format: int64
+             * @description Eligible source cursors covered by the window, including hidden facts.
+             */
+            count_within: number;
+            /**
+             * Format: int64
+             * @description Eligible source cursors after the window.
+             */
+            count_after: number;
+            /** @description Zero-based source rank for each returned activity, in activity order. */
+            history_indices: number[];
+        };
         /** @description Caller identity and saved orchestrator token sent after transcript compaction. */
         HookRestoreRequest: {
             session_id?: string;
@@ -1391,6 +1411,23 @@ export interface components {
         };
         /** @description Transcript at last_event_seq and ordered history at the enclosing task cursor. */
         SessionDetailResponse: {
+            /**
+             * Format: int64
+             * @description Eligible source cursors before the window.
+             */
+            count_before: number;
+            /**
+             * Format: int64
+             * @description Eligible source cursors covered by the window, including hidden facts.
+             */
+            count_within: number;
+            /**
+             * Format: int64
+             * @description Eligible source cursors after the window.
+             */
+            count_after: number;
+            /** @description Zero-based source rank for each returned activity, in activity order. */
+            history_indices: number[];
             home_path?: string;
             /** Format: int64 */
             cursor: number;
@@ -2599,6 +2636,23 @@ export interface components {
             registered: boolean;
         };
         WebTaskResponse: {
+            /**
+             * Format: int64
+             * @description Eligible source cursors before the window.
+             */
+            count_before: number;
+            /**
+             * Format: int64
+             * @description Eligible source cursors covered by the window, including hidden facts.
+             */
+            count_within: number;
+            /**
+             * Format: int64
+             * @description Eligible source cursors after the window.
+             */
+            count_after: number;
+            /** @description Zero-based source rank for each returned activity, in activity order. */
+            history_indices: number[];
             chat?: components["schemas"]["WebChat"];
             task: components["schemas"]["WebTask"];
             /**
@@ -3171,6 +3225,8 @@ export interface operations {
             query?: {
                 before?: number;
                 after?: number;
+                /** @description Zero-based source rank, clamped to the last rank; exclusive with before and after. */
+                seek?: number;
                 limit?: number;
             };
             header?: never;
@@ -5233,6 +5289,8 @@ export interface operations {
             query?: {
                 before?: number;
                 after?: number;
+                /** @description Zero-based source rank, clamped to the last rank; exclusive with before and after. */
+                seek?: number;
                 limit?: number;
             };
             header?: never;

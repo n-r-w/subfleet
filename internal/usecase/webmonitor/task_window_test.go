@@ -57,6 +57,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 		func(_ context.Context, call func(SessionReadSnapshot) error) error { return call(read) },
 	)
 	read.EXPECT().ReadTask(gomock.Any(), gomock.Any()).Return(record, true, nil)
+	read.EXPECT().ReadTaskCursors(gomock.Any(), "task").Return([]int64{1, 2}, nil)
 	read.EXPECT().ReadCheckoutRegistry(gomock.Any(), gomock.Any()).Return(CheckoutRegistry{}, nil)
 	read.EXPECT().ReadTaskBatch(gomock.Any(), gomock.Any()).Return(ActivityPage{
 		Rows:     []ActivityRow{fileActivity(1, "[selected](selected.md)"), fileActivity(2, "[probe](probe.md)")},
@@ -77,6 +78,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.Some(int64(0)),
+			Seek:   mo.None[int64](),
 			Limit:  1,
 		},
 	})
@@ -116,6 +118,7 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 			page: web.TimelinePage{
 				Before: mo.None[int64](),
 				After:  mo.Some(int64(0)),
+				Seek:   mo.None[int64](),
 				Limit:  1,
 			},
 			wantCursor: []int64{3},
@@ -127,6 +130,7 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 			page: web.TimelinePage{
 				Before: mo.None[int64](),
 				After:  mo.None[int64](),
+				Seek:   mo.None[int64](),
 				Limit:  1,
 			},
 			wantCursor: []int64{3},
@@ -138,6 +142,7 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 			page: web.TimelinePage{
 				Before: mo.None[int64](),
 				After:  mo.Some(int64(3)),
+				Seek:   mo.None[int64](),
 				Limit:  1,
 			},
 			wantCursor: nil,
@@ -149,6 +154,7 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 			page: web.TimelinePage{
 				Before: mo.Some(int64(3)),
 				After:  mo.None[int64](),
+				Seek:   mo.None[int64](),
 				Limit:  1,
 			},
 			wantCursor: nil,
@@ -162,6 +168,7 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 			t.Parallel()
 			ctrl := gomock.NewController(t)
 			read := NewMockSessionReadSnapshot(ctrl)
+			read.EXPECT().ReadTaskCursors(gomock.Any(), "task").Return([]int64{1, 2, 3, 4, 5, 6, 7, 8, 9}, nil)
 			read.EXPECT().ReadTaskBatch(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
 				func(_ context.Context, batch TaskBatch) (ActivityPage, error) {
 					var matched []ActivityRow

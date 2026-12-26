@@ -101,6 +101,7 @@ func (s *Service) GetSessionDetail(
 		ProjectKey:    key,
 		Session:       detail,
 		LastEventSeq:  detail.LastEventSeq,
+		Position:      selected.position,
 		HasBefore:     selected.hasBefore,
 		HasAfter:      selected.hasAfter,
 		ActiveTurn:    window.ActiveTurn,

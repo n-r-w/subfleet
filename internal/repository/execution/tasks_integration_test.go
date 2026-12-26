@@ -203,6 +203,7 @@ func TestTaskBrowsing(t *testing.T) {
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  2,
 		},
 	}
@@ -272,6 +273,7 @@ func TestTaskBrowsing(t *testing.T) {
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  50,
 		},
 	})
@@ -304,6 +306,7 @@ func TestTaskBrowsing(t *testing.T) {
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  50,
 		},
 	})
@@ -434,6 +437,7 @@ func TestNestedWaitHistory(t *testing.T) {
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  20,
 		},
 	}
@@ -474,6 +478,7 @@ func TestNestedWaitHistory(t *testing.T) {
 			Page: web.TimelinePage{
 				Before: mo.None[int64](),
 				After:  mo.None[int64](),
+				Seek:   mo.None[int64](),
 				Limit:  50,
 			},
 		})
@@ -563,6 +568,7 @@ func TestNestedWaitHistory(t *testing.T) {
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  50,
 		},
 	})

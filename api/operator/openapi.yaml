@@ -203,6 +203,15 @@ paths:
             format: int64
             minimum: 0
           explode: false
+        - name: seek
+          in: query
+          required: false
+          description: Zero-based source rank, clamped to the last rank; exclusive with before and after.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+          explode: false
         - name: limit
           in: query
           required: false
@@ -2069,6 +2078,15 @@ paths:
             format: int64
             minimum: 0
           explode: false
+        - name: seek
+          in: query
+          required: false
+          description: Zero-based source rank, clamped to the last rank; exclusive with before and after.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+          explode: false
         - name: limit
           in: query
           required: false
@@ -3921,6 +3939,36 @@ components:
         workflow:
           $ref: '#/components/schemas/WorkflowEvent'
       description: Facts recorded for this event. Members depend on the event kind and are absent when not recorded. An event with no facts has an empty object.
+    HistoryWindowPosition:
+      type: object
+      required:
+        - count_before
+        - count_within
+        - count_after
+        - history_indices
+      properties:
+        count_before:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Eligible source cursors before the window.
+        count_within:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Eligible source cursors covered by the window, including hidden facts.
+        count_after:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Eligible source cursors after the window.
+        history_indices:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Zero-based source rank for each returned activity, in activity order.
+      description: Source cursor positions for a committed history window, independent of visible item counts.
     HookRestoreRequest:
       type: object
       properties:
@@ -4203,6 +4251,10 @@ components:
     SessionDetailResponse:
       type: object
       required:
+        - count_before
+        - count_within
+        - count_after
+        - history_indices
         - cursor
         - history
         - project_key
@@ -4212,6 +4264,27 @@ components:
         - has_after
         - subagent_roles
       properties:
+        count_before:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Eligible source cursors before the window.
+        count_within:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Eligible source cursors covered by the window, including hidden facts.
+        count_after:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Eligible source cursors after the window.
+        history_indices:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Zero-based source rank for each returned activity, in activity order.
         home_path:
           type: string
         cursor:
@@ -6937,6 +7010,10 @@ components:
     WebTaskResponse:
       type: object
       required:
+        - count_before
+        - count_within
+        - count_after
+        - history_indices
         - task
         - cursor
         - sessions
@@ -6945,6 +7022,27 @@ components:
         - has_before
         - has_after
       properties:
+        count_before:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Eligible source cursors before the window.
+        count_within:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Eligible source cursors covered by the window, including hidden facts.
+        count_after:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Eligible source cursors after the window.
+        history_indices:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Zero-based source rank for each returned activity, in activity order.
         chat:
           $ref: '#/components/schemas/WebChat'
         task:

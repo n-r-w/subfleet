@@ -1833,7 +1833,20 @@ model WebTaskActivity {
   hidden?: boolean;
 }
 
+/** Source cursor positions for a committed history window, independent of visible item counts. */
+model HistoryWindowPosition {
+  /** Eligible source cursors before the window. */
+  @minValue(0) count_before: int64;
+  /** Eligible source cursors covered by the window, including hidden facts. */
+  @minValue(0) count_within: int64;
+  /** Eligible source cursors after the window. */
+  @minValue(0) count_after: int64;
+  /** Zero-based source rank for each returned activity, in activity order. */
+  history_indices: int64[];
+}
+
 model WebTaskResponse {
+  ...HistoryWindowPosition;
   chat?: WebChat;
   task: WebTask;
   /** Committed high-water mark, independent of the requested timeline page. */
@@ -2066,6 +2079,8 @@ op getTask(
   @path id: string,
   @query @minValue(1) before?: int64,
   @query @minValue(0) after?: int64,
+  /** Zero-based source rank, clamped to the last rank; exclusive with before and after. */
+  @query @minValue(0) seek?: int64,
   @query @minValue(1) @maxValue(200) limit?: integer,
 ): WebTaskResponse
   | { @statusCode status: 400; @body detail: ErrorDetail; }
@@ -2423,6 +2438,7 @@ model WebSessionActivity {
 
 /** Transcript at last_event_seq and ordered history at the enclosing task cursor. */
 model SessionDetailResponse {
+  ...HistoryWindowPosition;
   home_path?: string;
   cursor: int64;
   history: WebSessionActivity[];
@@ -2480,6 +2496,8 @@ op getSessionDetail(
   @path id: string,
   @query @minValue(1) before?: int64,
   @query @minValue(0) after?: int64,
+  /** Zero-based source rank, clamped to the last rank; exclusive with before and after. */
+  @query @minValue(0) seek?: int64,
   @query @minValue(1) @maxValue(200) limit?: integer,
 ): SessionDetailResponse
   | { @statusCode status: 400; @body detail: ErrorDetail; }

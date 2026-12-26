@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
+
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
@@ -16,11 +18,15 @@ type taskWindowRow struct {
 	cwd      string           // Durable working directory for managed paths.
 }
 
+// cursor returns the source position of the projected fact.
+func (r taskWindowRow) cursor() int64 { return r.activity.Cursor }
+
 // taskWindow carries selected raw facts and directional visibility at its edges.
 type taskWindow struct {
-	rows      []taskWindowRow // Chronological emitted facts.
-	hasBefore bool            // At least one earlier visible item exists.
-	hasAfter  bool            // At least one later visible item exists.
+	rows      []taskWindowRow     // Chronological emitted facts.
+	hasBefore bool                // At least one earlier visible item exists.
+	hasAfter  bool                // At least one later visible item exists.
+	position  web.HistoryPosition // Source positions of the emitted facts and edges.
 }
 
 // taskItemKey distinguishes folded managed items, verified invocations, and standalone events.
@@ -110,6 +116,30 @@ func visibleTaskRow(row *web.TaskActivity) bool {
 
 // readTaskWindow selects a page and probes its opposite edge inside one pinned snapshot.
 func readTaskWindow(ctx context.Context, read SessionReadSnapshot, q web.TaskQuery) (taskWindow, error) {
+	cursors, err := read.ReadTaskCursors(ctx, q.ID)
+	if err != nil {
+		return taskWindow{}, err
+	}
+	positions := historyPositions(cursors)
+	var window taskWindow
+	var seed int64
+	if seek, ok := q.Page.Seek.Get(); ok {
+		var before, after int
+		seed, before, after = positions.seekHistory(seek, q.Page.Limit)
+		window, err = seekTaskWindow(ctx, read, q.ID, positions, seed, before, after)
+	} else {
+		window, err = readTaskCursorWindow(ctx, read, q)
+	}
+	if err != nil {
+		return taskWindow{}, err
+	}
+	indices := lo.Map(window.rows, func(row taskWindowRow, _ int) int64 { return int64(positions.rank(row.cursor())) })
+	window.position = positions.position(q.Page, indices, seed, window.hasBefore, window.hasAfter)
+	return window, nil
+}
+
+// readTaskCursorWindow preserves exclusive clipping for ordinary cursor pagination.
+func readTaskCursorWindow(ctx context.Context, read SessionReadSnapshot, q web.TaskQuery) (taskWindow, error) {
 	boundary := q.Page.Before.OrElse(math.MaxInt64)
 	direction := Backward
 	if after, ok := q.Page.After.Get(); ok {
@@ -118,6 +148,7 @@ func readTaskWindow(ctx context.Context, read SessionReadSnapshot, q web.TaskQue
 	batch := TaskBatch{
 		ID:        q.ID,
 		Boundary:  boundary,
+		Through:   math.MaxInt64,
 		Limit:     historyPageSize,
 		Direction: direction,
 		Evidence:  make(map[int64]AttemptEvidence),
@@ -130,6 +161,7 @@ func readTaskWindow(ctx context.Context, read SessionReadSnapshot, q web.TaskQue
 		rows:      rows,
 		hasBefore: direction == Backward && more,
 		hasAfter:  direction == Forward && more,
+		position:  web.HistoryPosition{},
 	}
 	switch {
 	case q.Page.Before.IsSome():

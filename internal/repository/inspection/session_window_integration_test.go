@@ -75,6 +75,7 @@ func TestSessionWindowReadsBoundedAtomicGroups(t *testing.T) {
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  1,
 		},
 	}
@@ -125,12 +126,27 @@ func TestSessionWindowReadsBoundedAtomicGroups(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, paired.History, forward.History)
 
+	// Act by seeking to the same committed rank without walking intervening prompts.
+	repo.decoded = 0
+	query.Page.After = mo.None[int64]()
+	query.Page.Seek = mo.Some(paired.Position.Indices[0])
+	sought, err := monitor.GetSessionDetail(ctx, query)
+	require.NoError(t, err)
+
+	// Assert both slots share one source rank and seeking decodes only the destination and its probes.
+	require.Equal(t, paired.History, sought.History)
+	require.Equal(t, paired.Position, sought.Position)
+	require.Equal(t, sought.Position.Indices[0], sought.Position.Indices[1])
+	require.EqualValues(t, 1, sought.Position.Within)
+	require.LessOrEqual(t, repo.decoded, 3)
+
 	// Act by reading the same session through task detail.
 	task, err := monitor.GetTask(ctx, web.TaskQuery{
 		ID: "root",
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  1,
 		},
 	})
@@ -199,6 +215,7 @@ func assertSessionPageReplay(t *testing.T, monitor *webmonitor.Service, id strin
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.Some(int64(0)),
+			Seek:   mo.None[int64](),
 			Limit:  200,
 		},
 	}
@@ -210,6 +227,7 @@ func assertSessionPageReplay(t *testing.T, monitor *webmonitor.Service, id strin
 			q.Page = web.TimelinePage{
 				Before: mo.None[int64](),
 				After:  mo.TupleToOption(int64(0), forward),
+				Seek:   mo.None[int64](),
 				Limit:  limit,
 			}
 			var all []web.SessionActivity

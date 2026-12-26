@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -129,11 +130,48 @@ func (s *Service) ReadTaskActivity(
 	page, err := taskSlice(ctx, tx, webmonitor.TaskBatch{
 		ID:        id,
 		Boundary:  after,
+		Through:   math.MaxInt64,
 		Limit:     limit,
 		Direction: webmonitor.Forward,
 		Evidence:  nil,
 	}, true)
 	return page, false, err
+}
+
+// taskCandidateSource contains only the joins needed to decide membership in the task stream.
+const taskCandidateSource = `
+ FROM session_activity a
+ LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
+ LEFT JOIN sessions cs ON cs.id=a.session_id AND cs.orchestrator_id=a.task_id
+ LEFT JOIN managed_events m ON m.id=a.managed_event
+ LEFT JOIN managed_calls t ON t.id=a.call_id
+ `
+
+// taskCandidateFilter is shared by body reads and header-only rank reads.
+func taskCandidateFilter() string {
+	return ` WHERE a.task_id=? AND (
+ (a.call_id IS NOT NULL AND t.caller_session IS NULL AND t.tool IN ` + verifiedToolsSQL() + `
+ AND (? OR a.phase='tool_call'))
+ OR (a.call_id IS NOT NULL AND t.caller_session IS NULL AND ` + visibleDiagnosticTool + `
+ AND t.tool NOT IN ` + verifiedToolsSQL() + `
+ AND a.phase='tool_result'
+ AND a.diagnostic IS NOT NULL AND a.diagnostic!='' AND NOT EXISTS (
+ SELECT 1 FROM session_activity effect WHERE effect.call_id=a.call_id AND effect.phase='tool_effect'))
+ OR m.id IS NOT NULL OR (a.run_id IS NOT NULL AND a.session_id IS NULL)
+ OR (cs.id IS NOT NULL AND x.kind IN ` + settlementKinds + `)
+ OR (cs.id IS NOT NULL AND x.kind IN ('` + string(execution.SessionCreated) + `',
+ '` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `') AND NOT EXISTS (
+ SELECT 1 FROM managed_calls c JOIN execution_attempts p
+ ON p.session_id=c.target_id AND p.attempt_id=c.target_attempt
+ WHERE c.target_id=x.session_id AND (p.evidence_seq=x.seq
+ OR (x.kind='` + string(execution.SessionCreated) + `' AND c.tool='` + delegation.Start + `')))))
+ `
+}
+
+// ReadTaskCursors reads only the positions of eligible REST candidates from the committed snapshot.
+func (s *readSnapshot) ReadTaskCursors(ctx context.Context, id string) ([]int64, error) {
+	query := `SELECT a.cursor ` + taskCandidateSource + taskCandidateFilter() + ` ORDER BY a.cursor`
+	return readHistoryCursors(ctx, s.tx, query, id, false)
 }
 
 // taskSlice reads one bounded page of task activity before or after boundary and enriches verified delegation actions.
@@ -164,12 +202,9 @@ func taskSlice(
  m.interrupted_answer_id,coalesce(m.tool_server,started.tool_server,''),coalesce(m.tool_output,''),
  ` + childSettlementColumns + `,
  ` + eventrow.Columns + `
- FROM session_activity a
- LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
- LEFT JOIN sessions cs ON cs.id=a.session_id AND cs.orchestrator_id=a.task_id
- ` + childSettlementResult + `
+ ` + taskCandidateSource + childSettlementResult + `
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
- LEFT JOIN managed_events m ON m.id=a.managed_event` + nativeStartJoin + `
+ ` + nativeStartJoin + `
  LEFT JOIN session_activity started_act ON started_act.managed_event=started.id
  LEFT JOIN orchestrators o ON o.id=m.owner
  LEFT JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id
@@ -178,35 +213,20 @@ func taskSlice(
  LEFT JOIN managed_members g ON m.kind='input_sent' AND g.owner=m.owner
  AND g.attempt_id=m.attempt_id AND g.item_id=m.item_id
  LEFT JOIN managed_messages msg ON msg.owner=g.owner AND msg.id=g.message_id
- LEFT JOIN managed_calls t ON t.id=a.call_id
  LEFT JOIN session_activity call_start ON call_start.call_id=a.call_id AND call_start.phase='tool_call'
  AND a.phase='tool_result' AND t.tool NOT IN ` + verifiedToolsSQL() + `
  LEFT JOIN session_activity eff ON ` + workflowEffectPosition + ` AND eff.phase='tool_effect'
  LEFT JOIN managed_calls w ON w.id=eff.call_id AND w.target_id=a.run_id AND w.owner=a.task_id
- WHERE a.task_id=? AND (
- (a.call_id IS NOT NULL AND t.caller_session IS NULL AND t.tool IN ` + verifiedToolsSQL() + `
- AND (? OR a.phase='tool_call'))
- OR (a.call_id IS NOT NULL AND t.caller_session IS NULL AND ` + visibleDiagnosticTool + `
- AND t.tool NOT IN ` + verifiedToolsSQL() + `
- AND a.phase='tool_result'
- AND a.diagnostic IS NOT NULL AND a.diagnostic!='' AND NOT EXISTS (
- SELECT 1 FROM session_activity effect WHERE effect.call_id=a.call_id AND effect.phase='tool_effect'))
- OR m.id IS NOT NULL OR (a.run_id IS NOT NULL AND a.session_id IS NULL)
- OR (cs.id IS NOT NULL AND x.kind IN ` + settlementKinds + `)
- OR (cs.id IS NOT NULL AND x.kind IN ('` + string(execution.SessionCreated) + `',
- '` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `') AND NOT EXISTS (
- SELECT 1 FROM managed_calls c JOIN execution_attempts p
- ON p.session_id=c.target_id AND p.attempt_id=c.target_attempt
- WHERE c.target_id=x.session_id AND (p.evidence_seq=x.seq
- OR (x.kind='` + string(execution.SessionCreated) + `' AND c.tool='` + delegation.Start + `')))))
- `
+ ` + taskCandidateFilter()
 	const previous = " AND a.cursor<? ORDER BY a.cursor DESC LIMIT ?"
-	const following = " AND a.cursor>? ORDER BY a.cursor LIMIT ?"
+	const following = " AND a.cursor>? AND a.cursor<=? ORDER BY a.cursor LIMIT ?"
 	order := previous
+	args := []any{batch.ID, streamPhases, batch.Boundary}
 	if batch.Direction == webmonitor.Forward {
 		order = following
+		args = append(args, batch.Through)
 	}
-	rows, err := tx.QueryContext(ctx, query+order, batch.ID, streamPhases, batch.Boundary, batch.Limit+1)
+	rows, err := tx.QueryContext(ctx, query+order, append(args, batch.Limit+1)...)
 	if err != nil {
 		return webmonitor.ActivityPage{}, fmt.Errorf("query task timeline: %w", err)
 	}

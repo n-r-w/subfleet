@@ -23,7 +23,7 @@ func (s *Service) GetSessionDetail(
 	if req.Id == "" {
 		return webapi.GetSessionDetail400JSONResponse{Error: "session id is required"}, nil
 	}
-	page, invalid := parseTimelinePage(req.Params.Before, req.Params.After, req.Params.Limit)
+	page, invalid := parseTimelinePage(req.Params.Before, req.Params.After, req.Params.Seek, req.Params.Limit)
 	if invalid != "" {
 		return webapi.GetSessionDetail400JSONResponse{Error: invalid}, nil
 	}
@@ -42,16 +42,20 @@ func (s *Service) GetSessionDetail(
 		roles = make(map[string]string)
 	}
 	return webapi.GetSessionDetail200JSONResponse{
-		HomePath:      detail.HomePath.ToPointer(),
-		Cursor:        detail.Cursor,
-		History:       mapSessionHistory(detail.History),
-		ProjectKey:    detail.ProjectKey,
-		Session:       mapWebSessionDetail(&detail.Session),
-		LastEventSeq:  detail.LastEventSeq,
-		HasBefore:     detail.HasBefore,
-		HasAfter:      detail.HasAfter,
-		ActiveTurn:    detail.ActiveTurn.ToPointer(),
-		SubagentRoles: roles,
+		HomePath:       detail.HomePath.ToPointer(),
+		Cursor:         detail.Cursor,
+		History:        mapSessionHistory(detail.History),
+		ProjectKey:     detail.ProjectKey,
+		Session:        mapWebSessionDetail(&detail.Session),
+		LastEventSeq:   detail.LastEventSeq,
+		CountBefore:    detail.Position.Before,
+		CountWithin:    detail.Position.Within,
+		CountAfter:     detail.Position.After,
+		HistoryIndices: detail.Position.Indices,
+		HasBefore:      detail.HasBefore,
+		HasAfter:       detail.HasAfter,
+		ActiveTurn:     detail.ActiveTurn.ToPointer(),
+		SubagentRoles:  roles,
 	}, nil
 }
 

@@ -13,7 +13,7 @@
     // Act at both ends of a cluster and intentionally request an interior boundary.
     {"id":"head","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"after=0&limit=1"}},
     {"id":"tail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"limit=1"}},
-    {"id":"interior","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"before=12&limit=1"},"expect_mode":"partial","expect":{"body":{"has_before":true,"has_after":true,"timeline":[{"cursor":11,"kind":"turn_finished","child_settlement":{"response":""}}]}}},
+    {"id":"interior","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"before=12&limit=1"},"expect_mode":"partial","expect":{"body":{"has_before":true,"has_after":true,"count_before":1,"count_within":1,"count_after":1,"history_indices":[1],"timeline":[{"cursor":11,"kind":"turn_finished","child_settlement":{"response":""}}]}}},
     {"id":"stream","kind":"action","handler":"OpenSSE","request":{"name":"task","request":{"method":"GET","path":"/api/v1/web/stream","raw_query":"task=paged","headers":{"Accept":"text/event-stream"}}}},
     {"id":"activity","kind":"action","handler":"ReadSSE","request":{"name":"task","count":3,"event":"task_activity","timeout_ms":20000},"expect_mode":"partial","expect":[{"data":"{{steps.head.response.body.timeline.0}}"},{"data":"{{steps.head.response.body.timeline.1}}"},{"data":"{{steps.head.response.body.timeline.2}}"}]},
     // Assert complete cursor order, strict bounds, and preservation of an explicitly empty result on both transports.
@@ -34,7 +34,17 @@
       // Assert a bounded renewal resolves the same original cursor and file without granting the command argument.
       "expect_mode":"partial","expect":{"body":{"timeline":[{"cursor":10,"chat":{"tool_arg_links":{"path":[{"raw_target":"notes.txt","token":{"$not_empty":true}}],"command":{"$absent":true}}}}]}}},
     {"id":"renewed-file","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}","path_params":{"token":"{{steps.renew.response.body.timeline.0.chat.tool_arg_links.path.0.token}}"}},
-      "expect_mode":"partial","expect":{"status":200,"body":{"name":"notes.txt","text":"paged source","origin":{"kind":"task","id":"paged"}}}}
+      "expect_mode":"partial","expect":{"status":200,"body":{"name":"notes.txt","text":"paged source","origin":{"kind":"task","id":"paged"}}}},
+    // Act at both endpoints and the intervening settlement; assert an inclusive seek never clips the pair.
+    {"id":"seek-start","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"seek=0&limit=1"},"expect_mode":"partial","expect":{"status":200,"body":{"count_before":0,"count_within":3,"count_after":0,"history_indices":[0,1,2],"has_before":false,"has_after":false,"timeline":[{"cursor":10},{"cursor":11},{"cursor":12}]}}},
+    {"id":"seek-middle","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"seek=1&limit=1"},"expect_mode":"partial","expect":{"status":200,"body":{"count_before":0,"count_within":3,"count_after":0,"history_indices":[0,1,2],"timeline":[{"cursor":10},{"cursor":11},{"cursor":12}]}}},
+    {"id":"seek-result","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"seek=2&limit=1"},"expect_mode":"partial","expect":{"status":200,"body":{"history_indices":[0,1,2],"timeline":[{"cursor":10},{"cursor":11},{"cursor":12}]}}},
+    // Assert a conflicting seek is rejected even when both supplied values are zero.
+    {"id":"seek-conflict","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"seek=0&after=0"},"expect_mode":"partial","expect":{"status":400}},
+    // Arrange two more pairs: one encloses the initial pair, and another overlaps only that enclosing pair.
+    {"id":"overlap","kind":"prepare","handler":"ExecSQL","request":{"sql":"BEGIN; INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool) VALUES(3,'paged',1,'tool_call','outer-start','outer','ls'),(4,'paged',1,'tool_result','outer-end','outer','ls'),(5,'paged',1,'tool_call','later-start','later','ls'),(6,'paged',1,'tool_result','later-end','later','ls'); INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(8,'paged',800,3),(14,'paged',1400,4),(13,'paged',1300,5),(20,'paged',2000,6); COMMIT;"}},
+    // Act at the original settlement; assert closure reaches both outside endpoints transitively.
+    {"id":"seek-transitive","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"seek=2&limit=1"},"expect_mode":"partial","expect":{"status":200,"body":{"count_before":0,"count_within":7,"count_after":0,"history_indices":[0,1,2,3,4,5,6],"timeline":[{"cursor":8},{"cursor":10},{"cursor":11},{"cursor":12},{"cursor":13},{"cursor":14},{"cursor":20}]}}}
   ],
   "assert":{"code":"OK","response_from_step":"head","response_mode":"partial","response":{"status":200,"body":{"has_before":false,"has_after":false,"timeline":[{"cursor":10,"kind":"tool_call"},{"cursor":11,"kind":"turn_finished","child_settlement":{"session_id":"child","agent":"reviewer","prompt_number":1,"outcome":"completed","response":""}},{"cursor":12,"kind":"tool_result"}]}}}
 }

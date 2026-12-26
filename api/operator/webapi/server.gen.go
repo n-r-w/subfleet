@@ -1276,6 +1276,21 @@ type HistoryPayload struct {
 	Workflow *WorkflowEvent `json:"workflow,omitempty"`
 }
 
+// HistoryWindowPosition Source cursor positions for a committed history window, independent of visible item counts.
+type HistoryWindowPosition struct {
+	// CountAfter Eligible source cursors after the window.
+	CountAfter int64 `json:"count_after"`
+
+	// CountBefore Eligible source cursors before the window.
+	CountBefore int64 `json:"count_before"`
+
+	// CountWithin Eligible source cursors covered by the window, including hidden facts.
+	CountWithin int64 `json:"count_within"`
+
+	// HistoryIndices Zero-based source rank for each returned activity, in activity order.
+	HistoryIndices []int64 `json:"history_indices"`
+}
+
 // HookRestoreRequest Caller identity and saved orchestrator token sent after transcript compaction.
 type HookRestoreRequest struct {
 	OrchestratorToken *string `json:"orchestrator_token,omitempty"`
@@ -1433,14 +1448,26 @@ type SessionStatus string
 // SessionDetailResponse Transcript at last_event_seq and ordered history at the enclosing task cursor.
 type SessionDetailResponse struct {
 	// ActiveTurn Starting prompt number of the active unsettled run.
-	ActiveTurn   *int64               `json:"active_turn,omitempty"`
-	Cursor       int64                `json:"cursor"`
-	HasAfter     bool                 `json:"has_after"`
-	HasBefore    bool                 `json:"has_before"`
-	History      []WebSessionActivity `json:"history"`
-	HomePath     *string              `json:"home_path,omitempty"`
-	LastEventSeq int64                `json:"last_event_seq"`
-	ProjectKey   string               `json:"project_key"`
+	ActiveTurn *int64 `json:"active_turn,omitempty"`
+
+	// CountAfter Eligible source cursors after the window.
+	CountAfter int64 `json:"count_after"`
+
+	// CountBefore Eligible source cursors before the window.
+	CountBefore int64 `json:"count_before"`
+
+	// CountWithin Eligible source cursors covered by the window, including hidden facts.
+	CountWithin int64                `json:"count_within"`
+	Cursor      int64                `json:"cursor"`
+	HasAfter    bool                 `json:"has_after"`
+	HasBefore   bool                 `json:"has_before"`
+	History     []WebSessionActivity `json:"history"`
+
+	// HistoryIndices Zero-based source rank for each returned activity, in activity order.
+	HistoryIndices []int64 `json:"history_indices"`
+	HomePath       *string `json:"home_path,omitempty"`
+	LastEventSeq   int64   `json:"last_event_seq"`
+	ProjectKey     string  `json:"project_key"`
 
 	// Session Full metadata for a selected session, including live storage fault overlay.
 	Session       WebSessionDetail  `json:"session"`
@@ -2882,11 +2909,23 @@ type WebTaskProject struct {
 type WebTaskResponse struct {
 	Chat *WebChat `json:"chat,omitempty"`
 
+	// CountAfter Eligible source cursors after the window.
+	CountAfter int64 `json:"count_after"`
+
+	// CountBefore Eligible source cursors before the window.
+	CountBefore int64 `json:"count_before"`
+
+	// CountWithin Eligible source cursors covered by the window, including hidden facts.
+	CountWithin int64 `json:"count_within"`
+
 	// Cursor Committed high-water mark, independent of the requested timeline page.
-	Cursor    int64               `json:"cursor"`
-	HasAfter  bool                `json:"has_after"`
-	HasBefore bool                `json:"has_before"`
-	Sessions  []WebSessionSummary `json:"sessions"`
+	Cursor    int64 `json:"cursor"`
+	HasAfter  bool  `json:"has_after"`
+	HasBefore bool  `json:"has_before"`
+
+	// HistoryIndices Zero-based source rank for each returned activity, in activity order.
+	HistoryIndices []int64             `json:"history_indices"`
+	Sessions       []WebSessionSummary `json:"sessions"`
 
 	// Task External means observation only, never a claim about the external client's availability or completion.
 	Task WebTask `json:"task"`
@@ -3287,7 +3326,10 @@ type WorkflowStage struct {
 type GetSessionDetailParams struct {
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
 	After  *int64 `form:"after,omitempty" json:"after,omitempty"`
-	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Seek Zero-based source rank, clamped to the last rank; exclusive with before and after.
+	Seek  *int64 `form:"seek,omitempty" json:"seek,omitempty"`
+	Limit *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetBoardParams defines parameters for GetBoard.
@@ -3403,7 +3445,10 @@ type DeleteTaskParams struct {
 type GetTaskParams struct {
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
 	After  *int64 `form:"after,omitempty" json:"after,omitempty"`
-	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Seek Zero-based source rank, clamped to the last rank; exclusive with before and after.
+	Seek  *int64 `form:"seek,omitempty" json:"seek,omitempty"`
+	Limit *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetChangesParams defines parameters for GetChanges.
@@ -4612,6 +4657,19 @@ func (siw *ServerInterfaceWrapper) GetSessionDetail(w http.ResponseWriter, r *ht
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "seek" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "seek", r.URL.Query(), &params.Seek, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "seek"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "seek", Err: err})
 		}
 		return
 	}
@@ -5849,6 +5907,19 @@ func (siw *ServerInterfaceWrapper) GetTask(w http.ResponseWriter, r *http.Reques
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "seek" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "seek", r.URL.Query(), &params.Seek, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "seek"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "seek", Err: err})
 		}
 		return
 	}

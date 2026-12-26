@@ -54,6 +54,7 @@ func verifyArchivedReaders(
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
 			After:  mo.None[int64](),
+			Seek:   mo.None[int64](),
 			Limit:  10,
 		},
 	})
