@@ -28,6 +28,7 @@ const progress: Record<Operation['intent']['kind'], string> = {
   steer: 'Sending guidance',
   command: 'Running command',
   stop: 'Stopping chat',
+  compact: 'Compacting context',
 };
 
 function Recovery({

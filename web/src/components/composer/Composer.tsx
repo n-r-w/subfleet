@@ -1,7 +1,7 @@
 import { PlusOutlined } from '@ant-design/icons';
 import type { EditorView } from '@codemirror/view';
 import { Dropdown } from 'antd';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Chat, Intent } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import type { Draft, Workbench } from '../../state/useWorkbench';
@@ -9,22 +9,43 @@ import { IntentButton } from '../ui/IntentButton';
 import { IconButton } from '../ui/ViewHeader';
 import { uploads, useImages } from './Attachments';
 import { ContextUsageRing } from './ContextUsageRing';
-import { commandIntent, leadingToken, promptBinding, skillIssue } from './commands';
+import {
+  commandIntent,
+  compactCommandOption,
+  hasCompactPrefix,
+  leadingToken,
+  promptBinding,
+  skillIssue,
+} from './commands';
 import { DraftEditor, insertTrigger } from './DraftEditor';
 import { OperationStatus } from './ManagedControls';
 import { Queue } from './Queue';
 import { Settings } from './Settings';
 
+// Default content before a task has a local draft.
 const empty: Draft = { text: '', images: [] };
+
+// Compaction action label and actionable validation messages.
+const compactLabel = 'Compact';
+const compactUnsupported = 'This chat does not support context compaction.';
+const compactArguments = '/compact does not take arguments.';
+const compactImages = 'Remove images to compact context.';
+
 // The single effective submission route for the current draft.
 interface Action {
+  /** Visible submit caption. */
   label: string;
+  /** Versioned identity used to guard the submit control. */
   intent: string;
+  /** Whether the route currently refuses input. */
   disabled: boolean;
+  /** Inline guidance for correcting the draft. */
   issue?: string;
+  /** Submits the guarded action. */
   run: () => void;
 }
 
+// Presents the selected chat's draft and the actions available to it.
 export function Composer({
   work,
   snapshot,
@@ -48,10 +69,20 @@ export function Composer({
   const { text, command } = draft;
   const editor = useRef<EditorView>(null);
   const input = useRef<HTMLInputElement>(null);
-  const commands = controls?.commands;
+  const nativeCommands = controls?.commands;
+  const compactSupported = !!controls?.compact;
+  // DraftEditor treats a new catalog reference as a reason to close autocomplete.
+  const commands = useMemo(
+    () =>
+      compactSupported && !nativeCommands?.some((entry) => entry.name === compactCommandOption.name)
+        ? [...(nativeCommands ?? []), compactCommandOption]
+        : nativeCommands,
+    [compactSupported, nativeCommands],
+  );
   const images = useImages(id, draft.images, (next) => work.draft(id, { ...draft, images: next }));
   const working = !!controls?.can_queue;
   const disabled = !current || !work.enabled || !!work.pending(id);
+  const canCompact = !disabled && !!controls?.can_compact;
   const failed = chat.status === 'failed' && !can_send && !working;
   useLayoutEffect(() => {
     if (!focusRestored || !current || !work.ready || !editor.current) return;
@@ -71,7 +102,37 @@ export function Composer({
     body: Extract<Intent, { kind: 'send' | 'steer' | 'command' }>['body'],
   ) => void work.run({ kind, task: id, body, images: uploads(draft.images) });
 
+  // Both entry points submit the same guards; only slash submission owns the draft.
+  function compact(fromDraft: boolean) {
+    if (!controls || !canCompact) return;
+    void work.run({
+      kind: 'compact',
+      task: id,
+      body: { epoch, capability_revision: controls.capability_revision },
+      fromDraft,
+    });
+  }
+
+  // Compaction is a local action, never a backend prompt or native catalog command.
   function primary(): Action {
+    if (hasCompactPrefix(text)) {
+      const issue = !compactSupported
+        ? compactUnsupported
+        : text.trim().length > compactCommandOption.name.length
+          ? compactArguments
+          : draft.images.length
+            ? compactImages
+            : undefined;
+      return {
+        label: compactLabel,
+        intent: `compact:${version}`,
+        issue,
+        disabled: !canCompact || !!issue,
+        run: () => {
+          if (!issue) compact(true);
+        },
+      };
+    }
     const binding = promptBinding(draft);
     const invalidSkill = skillIssue(draft, chat);
     const standalone =
@@ -94,7 +155,7 @@ export function Composer({
         run: () => submit('command', { text: text.trimEnd(), ...standalone }),
       };
     }
-    if (working && controls?.steer && work.sending[0] === 'steer') {
+    if (working && chat.status === 'working' && controls?.steer && work.sending[0] === 'steer') {
       const immediate = !!(controls.can_steer && attempt_id);
       const issue =
         invalidSkill ?? images.problem(immediate ? controls.steer_images : controls.images);
@@ -221,7 +282,14 @@ export function Composer({
             />
           )}
           <div className="sf-submit">
-            {chat.context_usage && <ContextUsageRing usage={chat.context_usage} />}
+            {chat.context_usage && (
+              <ContextUsageRing
+                usage={chat.context_usage}
+                compactSupported={compactSupported}
+                canCompact={canCompact}
+                onCompact={() => compact(false)}
+              />
+            )}
             <IntentButton
               key={action.intent}
               intent={action.intent}

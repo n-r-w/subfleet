@@ -14,7 +14,7 @@ import { type Edit, queueEdit, type Workbench } from '../../state/useWorkbench';
 import { IntentButton } from '../ui/IntentButton';
 import { IconButton } from '../ui/ViewHeader';
 import { uploads, useImages } from './Attachments';
-import { commandIntent, promptBinding, skillIssue } from './commands';
+import { commandIntent, hasCompactPrefix, promptBinding, skillIssue } from './commands';
 import { DraftEditor, insertTrigger } from './DraftEditor';
 
 // Queue disclosure, editing, and local toolbar labels.
@@ -28,6 +28,9 @@ const mentionLabel = 'Mention file';
 const skillsLabel = 'Skills';
 const editLabel = 'Edit';
 const removeLabel = 'Remove';
+
+// Directs reserved compaction input away from a queued message.
+const compactInQueue = 'Use /compact in the main composer instead of a queued message.';
 
 // The queue uses the same task and request gate as the main composer.
 interface Props {
@@ -79,8 +82,10 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
         ? 'Message changed in another tab. Cancel and reopen to edit the latest version.'
         : revoked
           ? 'Edit hold ended. Copy your changes, then cancel and reopen.'
-          : (skillIssue(edit, chat) ??
-            (files.length ? images.problem(controls.images) : undefined));
+          : hasCompactPrefix(edit.text)
+            ? compactInQueue
+            : (skillIssue(edit, chat) ??
+              (files.length ? images.problem(controls.images) : undefined));
   const attachments = edit?.images;
   const inRecovery = !target;
   useLayoutEffect(() => {

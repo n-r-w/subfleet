@@ -826,6 +826,16 @@ details[open] > summary > .sf-chevron,
   inset: 0;
   width: 100%;
 }
+.sf-context-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sf-context-header .sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text[data-open="true"] {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
 .sf-context-track {
   margin-top: 6px;
   background: var(--sf-border);

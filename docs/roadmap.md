@@ -100,13 +100,13 @@ Distinguish a command starting in the background from the command finishing. Whe
 
 Resume the orchestrator on the first available subagent or background command result without another user message. Show actual waiting and pending work in the chat, keeping Steer and Stop available. See the [requirements](specs/features/managed-pi-delivery/prd.md) and [technical solution](specs/features/managed-pi-delivery/solution.md). RM39 separately covers displaying command output in history.
 
-## RM42[planned]: Manual context compaction in Web Workbench
+## RM42[implemented]: Manual context compaction in Web Workbench
 
-Let users free up context in the current managed chat on every backend that supports native compaction. Preserve chat history, the active workflow and links to subagents. If the orchestrator is busy, run compaction after the current reply and before queued messages. Never send `/compact` as an ordinary prompt.
+Let users free up context in the current managed chat on every backend that supports native compaction (Pi, Codex, and Antigravity ACP). Preserve chat history, the active workflow and links to subagents. If the orchestrator is busy, run compaction after the current reply and before queued messages. Never send `/compact` as an ordinary prompt.
 
 - **Command:** list `/compact` in the slash menu. Submitting it runs the action without confirmation. Neither typing nor submitting the command opens the context popover.
 - **Pointer:** hovering over or tapping the usage ring opens `Context window`, not compaction. Add a `Compact context` icon button (`CompressOutlined`) to the right of the title. Clicking it opens a [confirmation anchored to the icon](guidelines/ui-controls-and-navigation.md#keep-confirmations-close-to-the-trigger) above it (`Popconfirm`, `topRight`). Keep the usage popover open while the pointer moves to the buttons.
 - **Confirmation:** use the same `Compact context?` prompt for idle and busy chats, with `The assistant may forget some details.` and `Cancel` / `Compact`. Omit queue and timing details. Only `Compact` requests compaction and closes both popovers.
 - **Result:** update the ring when fresh usage is available without opening or reopening either popover.
 
-Approved design: [dark](artefacts/manual-compaction/dark.png) · [light](artefacts/manual-compaction/light.png).
+Approved design: [dark](artefacts/manual-compaction/dark.png) · [light](artefacts/manual-compaction/light.png). See [prd.md](specs/features/web-workbench-manual-compaction/prd.md) and [solution.md](specs/features/web-workbench-manual-compaction/solution.md).
