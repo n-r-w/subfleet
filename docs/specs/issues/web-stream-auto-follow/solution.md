@@ -1,19 +1,19 @@
 # ISS.52: Preserve follow intent across layout changes and stream restoration
 
-[Problem and Chromium reproductions](problem.md) · Status: Proposed
+[Problem and Chromium reproductions](problem.md) · Status: Implemented
 
 ## Problem statement
 
-Both streams call [nextStreamFollow](../../../../web/src/components/stream/useStreamScroll.ts) on scroll events. A decreasing offset and a growing distance from the bottom beyond 20 px can pause following without evidence of user input. The two reproductions reach that decision differently:
+Before the fix, both streams called `nextStreamFollow` on scroll events. A decreasing offset and a growing distance from the bottom beyond 20 px can pause following without evidence of user input. The two reproductions reach that decision differently:
 
 - **Main Chat:** [History](../../../../web/src/components/transcript/History.tsx) pinned to the estimated maximum of 2237 px. During the resulting scroll event, Virtuoso mounted the rows. [Payload measurement](../../../../web/src/components/ui/BoundedPayloadBlock.tsx) saw the offset clamped to 2211 px before [Markdown insertion](../../../../web/src/components/transcript/TranscriptEntryBody.tsx) raised the maximum to 2315 px. History paused at a 104 px gap. Virtuoso compensated by 77 px only afterwards. The [ISS.34 guard](../web-chat-auto-follow/solution.md) covers a pending pin, but this pin had already run.
 - **Subagent Detail:** [TranscriptView](../../../../web/src/components/transcript/TranscriptView.tsx) saved both follow intent and a reading anchor. On remount it preferred the anchor. After the application pinned to 2816 px, Virtuoso retried the initial position at 2318 px. The resulting scroll paused following and reported that state to [session detail](../../../../web/src/state/useSessionDetail.ts).
 
 Neither view enables Virtuoso's `followOutput`. Disabling it does not disable row measurement, compensation or initial positioning retries.
 
-## Proposed solution
+## Implementation
 
-Keep Virtuoso for virtualization and measurement. Replace the two independent follow implementations with one controller per mounted stream, shared by both views through the existing [stream hooks](../../../../web/src/components/stream/). Keep the [floating navigation conventions](../../../guidelines/ui-controls-and-navigation.md#4-stream-scroll-navigation-symmetrical-floating-viewport-controls).
+Virtuoso handles virtualization and measurement. Both views use one [scroll controller](../../../../web/src/components/stream/useStreamScroll.ts) per mounted stream. It combines viewport resize observations, Virtuoso's rendered-item and total-height notifications, and late scroll events into one pending animation frame. A detached stream can still measure navigation controls without moving the viewport. Keep the [floating navigation conventions](../../../guidelines/ui-controls-and-navigation.md#4-stream-scroll-navigation-symmetrical-floating-viewport-controls).
 
 ### State and ownership
 
@@ -42,7 +42,9 @@ Keep fast tests for intent transitions. Revisit tests that equate a synthetic of
 
 ## Performance and scope
 
-Run Chromium checks for this fix. Proposed ongoing coverage: a separate, explicitly invoked Playwright suite for scroll changes, outside the default `task check` and `npm test` runs. Measure its cost before deciding on automation. The project currently has no browser test runner. No virtualizer replacement, API change, data migration or new operator setting is proposed.
+Chromium component checks used a temporary Playwright harness with synthetic data, outside `task check` and `npm test`. No virtualizer replacement, API change, data migration or new operator setting is required.
+
+Both original failures reproduced on `3c8bad99`. After the fix, the final line and the next answer were visible at 720 × 620, with device scales 1 and 1.25, both with default anchoring and with anchoring disabled. This included Main Chat with and without progress and Subagent Detail with early, late and already available updates. A separate continuously mounted Subagent Detail run did not reproduce detachment on the original build.
 
 ## Open questions
 
