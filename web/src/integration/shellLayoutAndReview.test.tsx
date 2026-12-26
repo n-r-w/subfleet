@@ -1,11 +1,23 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MonitorShell } from '../components/shell/MonitorShell';
 import { FeedbackProvider } from '../components/ui/FeedbackProvider';
 import { registerMonitorShellHooks, SAMPLE_SESSIONS, snapshot } from '../test/monitorShell';
 import { browse, detail, page, StubEventSource, task } from '../test/shell';
+
+// Stubs clipboard writes without replacing navigator, which the patch renderer also uses.
+function stubClipboard() {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  onTestFinished(() => {
+    if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  });
+  return writeText;
+}
 
 describe('MonitorShell cached data preservation and timestamps', () => {
   registerMonitorShellHooks();
@@ -15,6 +27,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Arrange server-deduplicated checkouts, including one unavailable checkout.
     localStorage.clear();
     const root = '/other tree';
+    const writeText = stubClipboard();
     let joined = false;
     let branch: string | undefined = 'fix/tax';
     const workspaces = [
@@ -40,7 +53,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     ];
     const files = ['src/a.ts', 'src/b.ts'].map((path) => ({
       path,
-      index: { status: 'M', lines: { added: 1, removed: 2 } },
+      original: path === 'src/a.ts' ? 'src/old.ts' : undefined,
+      index: { status: path.endsWith('a.ts') ? 'R' : '', lines: { added: 1, removed: 2 } },
       worktree: { status: path.endsWith('a.ts') ? 'M' : '?', lines: { added: 2, removed: 0 } },
       preview: 'binary',
     }));
@@ -53,7 +67,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.pathname.endsWith('/orch-alpha'))
         return Response.json({
           ...detail,
-          task: { ...task, physical_cwd: '/main' },
+          task: { ...task, origin: 'registered', physical_cwd: '/main' },
           sessions: joined
             ? [
                 ...SAMPLE_SESSIONS,
@@ -131,14 +145,26 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(activeBranch.querySelector('[data-entity="worktree"]')).toBeVisible();
     // Assert the return control names the chat's actual branch.
     expect(within(inspector).getByRole('button', { name: 'Back to trunk' })).toBeVisible();
-    const file = within(within(inspector).getByRole('button', { name: /a\.ts/ }));
-    expect(file.getByTitle('Staged · Modified')).toHaveTextContent('M');
+    // Act: open the changed file's secondary actions without loading its binary diff.
+    const fileButton = within(inspector).getByRole('button', { name: /a\.ts/ });
+    expect(fireEvent.contextMenu(fileButton, { button: 2 })).toBe(false);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy relative path' }));
+    // Assert the menu uses the listed path and falls back to this checkout, not the chat.
+    expect(writeText).toHaveBeenLastCalledWith('src/a.ts');
+    expect(paths).toEqual([]);
+    expect(screen.queryByLabelText('Diff')).toBeNull();
+
+    const file = within(fileButton);
+    expect(file.getByTitle('Staged · Renamed')).toHaveTextContent('R');
     expect(file.getByTitle('Unstaged · Modified')).toHaveTextContent('M');
     expect(file.queryByText('−0')).toBeNull();
     expect(within(inspector).getByTitle('Untracked')).toHaveTextContent('U');
     fireEvent.click(within(inspector).getByRole('button', { name: /a\.ts/ }));
     await waitFor(() => expect(paths).toEqual(['src/a.ts']));
     const diffPane = within(await screen.findByLabelText('Diff'));
+    // Assert header copy agrees with the side-panel reference without navigating away.
+    fireEvent.click(diffPane.getByRole('button', { name: 'Copy relative path' }));
+    expect(writeText).toHaveBeenLastCalledWith('src/a.ts');
     expect(diffPane.getByTitle('fix/tax')).toHaveTextContent('fix/tax');
     expect(diffPane.getByTitle('fix/tax').querySelector('[data-entity="worktree"]')).toBeVisible();
     fireEvent.click(diffPane.getByLabelText('Next file'));
@@ -443,6 +469,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const line = `  ${'x'.repeat(240)}  end`;
     const patch = `--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+${line}\n`;
     localStorage.clear();
+    const writeText = stubClipboard();
     const file = {
       path: 'src/app.ts',
       index: {},
@@ -455,7 +482,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         return Response.json({
           root: '/main',
           branch: 'main',
-          files: [file],
+          files: [file, { ...file, path: 'README.md' }],
           workspaces: [],
         });
       if (url.includes('/tasks/orch-alpha/diff'))
@@ -464,9 +491,17 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           index: patch,
           worktree: patch,
         });
+      if (url.includes('/files/tree'))
+        return Response.json({ root_path: '/main/src', path: '', truncated: false, entries: [] });
       if (url.includes('/sessions/sf-cached-1')) return Response.json(snapshot);
       return Response.json(
-        url.includes('/tasks/orch-alpha') ? { ...detail, sessions: SAMPLE_SESSIONS } : page,
+        url.includes('/tasks/orch-alpha')
+          ? {
+              ...detail,
+              task: { ...task, origin: 'registered', physical_cwd: '/main/src' },
+              sessions: SAMPLE_SESSIONS,
+            }
+          : page,
       );
     });
     browse('/tasks/orch-alpha');
@@ -487,6 +522,44 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Act: switch to Changes and open a file diff in the unified right drawer.
     fireEvent.click(within(inspector).getByRole('button', { name: 'Changes' }));
     const fileBtn = await within(inspector).findByRole('button', { name: /app\.ts/ });
+    const folder = within(inspector).getByText('src/').closest('summary') as HTMLElement;
+    const checkoutRoot = within(inspector).getByText('./').closest('summary') as HTMLElement;
+
+    // Act and assert: the directory disclosure still toggles; the menu does not.
+    fireEvent.click(folder);
+    expect(fileBtn).not.toBeVisible();
+    expect(fireEvent.contextMenu(folder, { button: 2 })).toBe(false);
+    expect(screen.queryByRole('menuitem', { name: 'Copy relative path' })).toBeNull();
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy absolute path' }));
+    expect(writeText).toHaveBeenLastCalledWith('/main/src/');
+    expect(fileBtn).not.toBeVisible();
+
+    // Act: activate the checkout root's focusable overflow and deny clipboard access.
+    const trigger = within(checkoutRoot).getByRole('button', { name: 'File actions' });
+    trigger.focus();
+    expect(trigger).toHaveFocus();
+    writeText.mockRejectedValueOnce(new Error('Clipboard denied'));
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).queryByRole('menuitem', { name: 'Copy relative path' })).toBeNull();
+    const absolute = within(menu).getByRole('menuitem', { name: 'Copy absolute path' });
+    fireEvent.keyDown(trigger, { key: 'Tab', keyCode: 9 });
+    expect(absolute).toHaveFocus();
+    fireEvent.keyDown(absolute, { key: 'Enter', keyCode: 13, which: 13 });
+    // Assert the manual copy dialog contains the normalized root and leaves its group open.
+    const copyField = await screen.findByRole('textbox', { name: 'Text to copy' });
+    expect(copyField).toHaveValue('/main/');
+    const manual = copyField.closest('[role="dialog"]') as HTMLElement;
+    fireEvent.click(within(manual).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(manual).not.toBeVisible());
+    expect(within(inspector).getByRole('button', { name: /README\.md/ })).toBeVisible();
+
+    // Act and assert: files beneath the registered chat directory use that base.
+    fireEvent.click(folder);
+    fireEvent.contextMenu(fileBtn, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy relative path' }));
+    expect(writeText).toHaveBeenLastCalledWith('app.ts');
+    expect(screen.queryByLabelText('Diff')).toBeNull();
     fireEvent.click(fileBtn);
     const diffPane = await screen.findByLabelText('Diff');
     // Assert path copy controls appear on the left and paging controls precede Close on the right.

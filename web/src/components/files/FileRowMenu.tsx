@@ -16,6 +16,8 @@ export function FileRowMenu(props: ReferenceActionsProps) {
         <IconButton
           className="sf-files-row-menu"
           data-open={open}
+          aria-haspopup="menu"
+          aria-expanded={open}
           label={actionsLabel}
           icon={<MoreOutlined />}
           onClick={(event) => event.stopPropagation()}

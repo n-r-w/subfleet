@@ -9,8 +9,8 @@ export interface ReferenceActionsProps {
   absPath?: string;
   /** Whether formatted references need a trailing slash. */
   isDir?: boolean;
-  /** Registered chat directory that enables relative path copying for strict children. */
-  registeredBase?: string;
+  /** Base directory that enables relative path copying for strict children. */
+  baseDir?: string;
 }
 
 /** Copy-only menu labels for file and folder rows. */
@@ -22,7 +22,7 @@ const labels = {
 } as const;
 
 /** Builds copy-only menu choices from the shared reference formatter. */
-export function useReferenceActions({ absPath, isDir, registeredBase }: ReferenceActionsProps) {
+export function useReferenceActions({ absPath, isDir, baseDir }: ReferenceActionsProps) {
   const { message } = App.useApp();
   const { copy, manualDialog } = useCopyText();
 
@@ -31,8 +31,8 @@ export function useReferenceActions({ absPath, isDir, registeredBase }: Referenc
   }
 
   const items: NonNullable<MenuProps['items']> = [];
-  if (absPath && registeredBase && isStrictChildPath(absPath, registeredBase)) {
-    const rel = buildFileReference({ absPath, isDir, baseDir: registeredBase, mode: 'relative' });
+  if (absPath && baseDir && isStrictChildPath(absPath, baseDir)) {
+    const rel = buildFileReference({ absPath, isDir, baseDir, mode: 'relative' });
     items.push({
       key: 'copy-relative',
       icon: <LinkOutlined aria-hidden />,
@@ -44,7 +44,7 @@ export function useReferenceActions({ absPath, isDir, registeredBase }: Referenc
     });
   }
   if (absPath) {
-    const abs = buildFileReference({ absPath, isDir, baseDir: registeredBase, mode: 'absolute' });
+    const abs = buildFileReference({ absPath, isDir, baseDir, mode: 'absolute' });
     items.push({
       key: 'copy-absolute',
       icon: <CopyOutlined aria-hidden />,

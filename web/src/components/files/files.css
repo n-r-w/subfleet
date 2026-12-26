@@ -144,7 +144,7 @@
 }
 
 @media (hover: hover) {
-  .sf-files-row {
+  :is(.sf-files-row, .sf-changes-action-row) {
     position: relative;
   }
 
@@ -155,11 +155,15 @@
     pointer-events: none;
   }
 
-  .sf-files-row:is(:hover, :focus-within, :has(.sf-files-row-menu[data-open="true"])) {
+  :is(.sf-files-row, .sf-changes-action-row):is(
+    :hover,
+    :focus-within,
+    :has(.sf-files-row-menu[data-open="true"])
+  ) {
     padding-inline-end: 30px;
   }
 
-  .sf-files-row:where(:hover, :focus-within) .sf-files-row-menu,
+  :is(.sf-files-row, .sf-changes-action-row):where(:hover, :focus-within) .sf-files-row-menu,
   .sf-files-row-menu[data-open="true"] {
     opacity: 1;
     pointer-events: auto;

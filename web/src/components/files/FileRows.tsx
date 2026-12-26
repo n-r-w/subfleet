@@ -286,7 +286,7 @@ export function FileRow({
           {content}
         </div>
       )}
-      <FileRowMenu absPath={entry.abs_path} isDir={directory} registeredBase={registeredBase} />
+      <FileRowMenu absPath={entry.abs_path} isDir={directory} baseDir={registeredBase} />
     </ActionRow>
   );
 }

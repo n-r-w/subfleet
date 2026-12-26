@@ -1391,6 +1391,9 @@ details[open] > summary > .sf-chevron,
 .sf-changes .sf-changes-directory > .sf-chevron {
   margin-inline-end: 0;
 }
+.sf-changes-directory > .sf-files-row-menu {
+  margin-inline-start: auto;
+}
 .sf-changes-folder-open,
 .sf-changes-folder-closed {
   display: inline-flex;
@@ -1435,14 +1438,21 @@ details[open] > summary > .sf-chevron,
   width: 100%;
   cursor: pointer;
 }
-.sf-file-row {
+.sf-changes-file {
   display: flex;
   align-items: center;
+  margin-inline-start: 14px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-file-row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
   gap: 6px;
-  padding: 6px 2px;
+  padding: 6px 4px 6px 8px;
   font: inherit;
   white-space: nowrap;
-  border-bottom: 1px solid var(--sf-border);
 }
 .sf-layer {
   display: inline-flex;
@@ -1478,11 +1488,6 @@ details[open] > summary > .sf-chevron,
 }
 .sf-file-row > .sf-layer {
   font-size: 11px;
-}
-.sf-changes details .sf-file-row {
-  width: calc(100% - 14px);
-  margin-inline-start: 14px;
-  padding: 6px 4px 6px 8px;
 }
 .sf-changes :where(button:hover) {
   background: var(--sf-surface-hover);

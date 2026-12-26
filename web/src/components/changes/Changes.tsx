@@ -9,10 +9,12 @@ import type { ThemeMode } from '../../state/theme';
 import { type Review, rootCheckoutLabel } from '../../state/useReview';
 import { isInsideDirectory, normalizePosixPath } from '../../utils/fileReferences';
 import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
+import { FileRowMenu } from '../files/FileRowMenu';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyButtons } from '../files/PathCopyButtons';
+import { ActionRow } from '../ui/ActionRow';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
-import { DisclosureSummary } from '../ui/Disclosure';
+import { Chevron, DisclosureSummary } from '../ui/Disclosure';
 import { WorktreeLabel } from '../ui/EntityIcon';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 
@@ -148,25 +150,47 @@ function Problem({ error }: { error: Error }) {
   );
 }
 
+/** Checkout and navigation context shared by the Changes list and diff. */
 interface Props {
+  /** Status query for the selected checkout. */
   checkout: ReturnType<typeof useCheckout>;
+  /** Current review route and navigation actions. */
   review: Review;
+  /** Subagent checkout selection, if not reviewing the chat checkout. */
   session?: string;
   /** Whether the chat itself runs in a linked worktree. */
   linkedRoot?: boolean;
+  /** Registered chat directory preferred for relative references it contains. */
+  registeredBase?: string;
 }
 
+/** Group shown for files directly under the checkout root. */
+const rootGroup = './';
+
+/** Resolves checkout references identically for the Changes rows and the diff header. */
+function checkoutReference(root: string, path: string, registeredBase?: string) {
+  const absPath = normalizePosixPath(path === rootGroup ? root : `${root}/${path}`);
+  const baseDir =
+    registeredBase && isInsideDirectory(absPath, registeredBase) ? registeredBase : root;
+  return { absPath, baseDir };
+}
+
+/** Lists changed files with independent review and reference-copy actions. */
 export function ChangeList({
   homePath,
   checkout,
   review,
   session,
   linkedRoot,
+  registeredBase,
   open,
   select,
 }: {
+  /** Home directory used to abbreviate checkout labels. */
   homePath?: string;
+  /** Opens or toggles review for this checkout-relative path. */
   open: (root: string, path: string) => void;
+  /** Selects a delegated checkout or returns to the chat checkout. */
   select: (session?: string) => void;
 } & Props) {
   const { error, isFetching } = checkout;
@@ -223,7 +247,7 @@ export function ChangeList({
   const initial = data?.initial_git_error ?? detail?.initial_git_error;
   const dirs = new Map<string, Changes['files']>();
   for (const file of data?.files ?? []) {
-    const dir = file.path.slice(0, file.path.lastIndexOf('/') + 1) || './';
+    const dir = file.path.slice(0, file.path.lastIndexOf('/') + 1) || rootGroup;
     const files = dirs.get(dir) ?? [];
     files.push(file);
     dirs.set(dir, files);
@@ -278,10 +302,12 @@ export function ChangeList({
           {data.restricted && <div>Restricted paths omitted by host policy.</div>}
           {!data.files.length && !data.restricted && <div>No local changes.</div>}
           {[...dirs].map(([dir, files]) => {
-            const folderName = dir === './' ? '' : (dir.replace(/\/$/, '').split('/').pop() ?? '');
+            const folderName =
+              dir === rootGroup ? '' : (dir.replace(/\/$/, '').split('/').pop() ?? '');
             return (
-              <details open key={dir}>
-                <DisclosureSummary className="sf-changes-directory">
+              <details open key={JSON.stringify([session, data.root, dir])}>
+                <ActionRow as="summary" className="sf-changes-directory sf-changes-action-row">
+                  <Chevron />
                   <span className="sf-changes-folder-open" aria-hidden="true">
                     <FileTypeIcon kind="dir" name={folderName} open size={16} />
                   </span>
@@ -290,23 +316,26 @@ export function ChangeList({
                   </span>
                   <span className="sf-changes-dir-name">{dir}</span>
                   {files.length > 1 && <span className="sf-count">{files.length}</span>}
-                </DisclosureSummary>
+                  <FileRowMenu {...checkoutReference(data.root, dir, registeredBase)} isDir />
+                </ActionRow>
                 {files.map((file) => {
                   const basename = file.path.slice(file.path.lastIndexOf('/') + 1);
                   return (
-                    <button
-                      key={file.path}
-                      type="button"
-                      className="sf-file-row"
-                      aria-current={review.path === file.path && review.root === data.root}
-                      title={[file.original, file.path].filter(Boolean).join(' → ')}
-                      onClick={() => open(data.root, file.path)}
-                    >
-                      <FileTypeIcon kind="file" name={basename} size={16} />
-                      <span className="sf-file-row-name">{basename}</span>
-                      <Layers file={file} />
-                      {file.preview !== 'text' && <small>{previews[file.preview]}</small>}
-                    </button>
+                    <ActionRow className="sf-changes-action-row sf-changes-file" key={file.path}>
+                      <button
+                        type="button"
+                        className="sf-file-row"
+                        aria-current={review.path === file.path && review.root === data.root}
+                        title={[file.original, file.path].filter(Boolean).join(' → ')}
+                        onClick={() => open(data.root, file.path)}
+                      >
+                        <FileTypeIcon kind="file" name={basename} size={16} />
+                        <span className="sf-file-row-name">{basename}</span>
+                        <Layers file={file} />
+                        {file.preview !== 'text' && <small>{previews[file.preview]}</small>}
+                      </button>
+                      <FileRowMenu {...checkoutReference(data.root, file.path, registeredBase)} />
+                    </ActionRow>
                   );
                 })}
               </details>
@@ -396,21 +425,17 @@ export function DiffView({
   registeredBase,
   onClose,
 }: Props & {
+  /** Task whose checkout is being reviewed. */
   task: string;
+  /** Color scheme used by the patch renderer. */
   theme: ThemeMode;
-  /** Registered working directory for computing relative copy paths when applicable. */
-  registeredBase?: string;
   /** Closes the unified right drawer showing this diff. */
   onClose?: () => void;
 }) {
   const { path, root } = review;
   const basenameStart = (path?.lastIndexOf('/') ?? -1) + 1;
   const filename = path?.slice(basenameStart) ?? '';
-  const absPath = root && path ? normalizePosixPath(`${root}/${path}`) : undefined;
-  const copyBase =
-    registeredBase && absPath && isInsideDirectory(absPath, registeredBase)
-      ? registeredBase
-      : (root ?? undefined);
+  const reference = root && path ? checkoutReference(root, path, registeredBase) : undefined;
   const { data, error, refetch } = checkout;
   const files = data?.files ?? [];
   const index = files.findIndex((file) => file.path === path);
@@ -448,13 +473,13 @@ export function DiffView({
         heading={
           <>
             {filename && <FileTypeIcon kind="file" name={filename} size={16} />}
-            <strong title={absPath ?? path ?? undefined}>
+            <strong title={reference?.absPath ?? path ?? undefined}>
               {!!basenameStart && (
                 <span className="sf-diff-directory">{path?.slice(0, basenameStart)}</span>
               )}
               <span className="sf-diff-filename">{filename}</span>
             </strong>
-            <PathCopyButtons absPath={absPath} baseDir={copyBase} />
+            <PathCopyButtons {...reference} />
             {branch && (
               <span className="sf-pill sf-diff-branch" title={branch}>
                 {session || linkedRoot ? <WorktreeLabel>{branch}</WorktreeLabel> : branch}

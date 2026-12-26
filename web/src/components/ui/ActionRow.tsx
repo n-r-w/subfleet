@@ -1,5 +1,13 @@
 import { Dropdown, type DropdownProps } from 'antd';
-import { type ComponentProps, createContext, useContext, useEffect, useState } from 'react';
+import {
+  type ComponentPropsWithoutRef,
+  createContext,
+  type KeyboardEvent,
+  type MouseEvent,
+  useContext,
+  useEffect,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 
 /** Viewport coordinates for a row context menu. */
@@ -35,7 +43,13 @@ const RowMenu = createContext<{
 } | null>(null);
 
 /** Only row chrome handles secondary clicks, never portal content or native editing targets. */
-export function ActionRow(props: ComponentProps<'div'>) {
+export function ActionRow({
+  as: Row = 'div',
+  ...props
+}: ComponentPropsWithoutRef<'div'> & {
+  /** Use a native summary when the row itself toggles a disclosure. */
+  as?: 'div' | 'summary';
+}) {
   const [anchor, setAnchor] = useState<Anchor>(null);
   useEffect(() => {
     if (!anchor || anchor === 'button') return;
@@ -50,14 +64,13 @@ export function ActionRow(props: ComponentProps<'div'>) {
 
   return (
     <RowMenu.Provider value={{ anchor, setAnchor }}>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: The keyboard-accessible overflow button owns the actions. */}
-      <div
+      <Row
         {...props}
-        onKeyDownCapture={(event) => {
+        onKeyDownCapture={(event: KeyboardEvent<HTMLElement>) => {
           if (event.key === 'Escape' && anchor && anchor !== 'button')
             anchor.origin.focus({ preventScroll: true });
         }}
-        onContextMenu={(event) => {
+        onContextMenu={(event: MouseEvent<HTMLElement>) => {
           const target = event.target;
           const selection = window.getSelection();
           if (
@@ -71,8 +84,9 @@ export function ActionRow(props: ComponentProps<'div'>) {
           event.preventDefault();
           const origin =
             target.closest('button') ??
-            event.currentTarget.querySelector('button') ??
-            event.currentTarget;
+            (Row === 'summary'
+              ? event.currentTarget
+              : (event.currentTarget.querySelector('button') ?? event.currentTarget));
           setAnchor({ point: { left: event.clientX, top: event.clientY }, origin });
         }}
       />

@@ -669,6 +669,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           ) : snapshot && route.panel === 'changes' ? (
             <ChangeList
               homePath={homePath}
+              registeredBase={registeredBase}
               checkout={checkout}
               review={route}
               session={route.worktree}
