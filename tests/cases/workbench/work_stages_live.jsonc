@@ -1,0 +1,42 @@
+{
+  "name": "Work stages synchronize fleet and watched tabs only after successful writes",
+  "steps": [
+    // Arrange a quiet ownerless task and two concurrent tabs; one also watches the task.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\n"}},
+    {"id":"start","kind":"prepare","handler":"Start","request":{}},
+    {"id":"task","kind":"prepare","handler":"ExecSQL","request":{"sql":"INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms) VALUES('watched','review','orchestrator','/live','/live','{}','[]','{}','work',1,'exited',1000,1000)"}},
+    {"id":"open-fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream"}}},
+    {"id":"open-watch","kind":"prepare","handler":"OpenSSE","request":{"name":"watch","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":"watched"}}}},
+    {"id":"watch-initial","kind":"verify","handler":"ReadSSE","request":{"name":"watch","count":2,"timeout_ms":5000},"expect":{"$unordered":[{"event":"task_changed","data":{}},{"event":"fleet_changed","data":{"rev":0}}]}},
+    // Act by creating a stage with zero assignments. Assert both tabs invalidate the fleet and the watched tab also invalidates its task.
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/work-stages","body":{"name":"Building","category":"active"}},"expect_mode":"partial","expect":{"status":201,"body":{"id":{"$not_empty":true},"name":"Building","category":"active","sort_order":1,"active_task_count":0,"archived_task_count":0}}},
+    {"id":"create-fleet","kind":"verify","handler":"ReadSSE","request":{"name":"fleet","count":1,"timeout_ms":5000},"expect":[{"event":"fleet_changed","data":{"rev":1}}]},
+    {"id":"create-watch","kind":"verify","handler":"ReadSSE","request":{"name":"watch","count":2,"timeout_ms":5000},"expect":{"$unordered":[{"event":"fleet_changed","data":{"rev":1}},{"event":"task_changed","data":{}}]}},
+    // Act by assigning the stage. Assert both tabs receive another update and the committed task snapshot shows the stage.
+    {"id":"assign","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/tasks/{key}/work-stage","path_params":{"key":"watched"},"body":{"stage_id":"{{steps.create.response.body.id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"task_id":"watched","work_stage":{"id":"{{steps.create.response.body.id}}","name":"Building","category":"active","sort_order":1}}}},
+    {"id":"assign-fleet","kind":"verify","handler":"ReadSSE","request":{"name":"fleet","count":1,"timeout_ms":5000},"expect":[{"event":"fleet_changed","data":{"rev":2}}]},
+    {"id":"assign-watch","kind":"verify","handler":"ReadSSE","request":{"name":"watch","count":2,"timeout_ms":5000},"expect":{"$unordered":[{"event":"fleet_changed","data":{"rev":2}},{"event":"task_changed","data":{}}]}},
+    {"id":"assigned","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{key}","path_params":{"key":"watched"}},"expect_mode":"partial","expect":{"status":200,"body":{"task":{"work_stage":{"id":"{{steps.create.response.body.id}}","name":"Building","category":"active","sort_order":1}}}}},
+    // Act by renaming the assigned stage. Assert both tabs receive the update and the watched task sees the new name.
+    {"id":"rename","kind":"action","handler":"CallHTTP","request":{"method":"PATCH","path":"/api/v1/web/work-stages/{key}","path_params":{"key":"{{steps.create.response.body.id}}"},"body":{"name":"Building now"}},"expect_mode":"partial","expect":{"status":200,"body":{"id":"{{steps.create.response.body.id}}","name":"Building now","category":"active","sort_order":1,"active_task_count":1,"archived_task_count":0}}},
+    {"id":"rename-fleet","kind":"verify","handler":"ReadSSE","request":{"name":"fleet","count":1,"timeout_ms":5000},"expect":[{"event":"fleet_changed","data":{"rev":3}}]},
+    {"id":"rename-watch","kind":"verify","handler":"ReadSSE","request":{"name":"watch","count":2,"timeout_ms":5000},"expect":{"$unordered":[{"event":"fleet_changed","data":{"rev":3}},{"event":"task_changed","data":{}}]}},
+    {"id":"renamed","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{key}","path_params":{"key":"watched"}},"expect_mode":"partial","expect":{"status":200,"body":{"task":{"work_stage":{"id":"{{steps.create.response.body.id}}","name":"Building now","category":"active","sort_order":1}}}}},
+    // Act by reordering Active stages. Assert both tabs update and the assignment now projects the new order.
+    {"id":"reorder","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/work-stages/order","body":{"category":"active","stage_ids":["{{steps.create.response.body.id}}","in_progress"]}},"expect_mode":"partial","expect":{"status":200,"body":{"stages":[{"id":"research","name":"Research","category":"research","sort_order":0,"active_task_count":0,"archived_task_count":0},{"id":"{{steps.create.response.body.id}}","name":"Building now","category":"active","sort_order":0,"active_task_count":1,"archived_task_count":0},{"id":"in_progress","name":"In progress","category":"active","sort_order":1,"active_task_count":0,"archived_task_count":0},{"id":"waiting_review","name":"Waiting review","category":"waiting","sort_order":0,"active_task_count":0,"archived_task_count":0},{"id":"on_hold","name":"On hold","category":"on_hold","sort_order":0,"active_task_count":0,"archived_task_count":0}]}}},
+    {"id":"reorder-fleet","kind":"verify","handler":"ReadSSE","request":{"name":"fleet","count":1,"timeout_ms":5000},"expect":[{"event":"fleet_changed","data":{"rev":4}}]},
+    {"id":"reorder-watch","kind":"verify","handler":"ReadSSE","request":{"name":"watch","count":2,"timeout_ms":5000},"expect":{"$unordered":[{"event":"fleet_changed","data":{"rev":4}},{"event":"task_changed","data":{}}]}},
+    {"id":"reordered","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{key}","path_params":{"key":"watched"}},"expect_mode":"partial","expect":{"status":200,"body":{"task":{"work_stage":{"id":"{{steps.create.response.body.id}}","name":"Building now","category":"active","sort_order":0}}}}},
+    // Act by deleting the assigned stage. Assert both tabs get invalidations (not tasks_deleted) and the task survives unstaged.
+    {"id":"delete","kind":"action","handler":"CallHTTP","request":{"method":"DELETE","path":"/api/v1/web/work-stages/{key}","path_params":{"key":"{{steps.create.response.body.id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"deleted_id":"{{steps.create.response.body.id}}","cleared_count":1}}},
+    {"id":"delete-fleet","kind":"verify","handler":"ReadSSE","request":{"name":"fleet","count":1,"timeout_ms":5000},"expect":[{"event":"fleet_changed","data":{"rev":5}}]},
+    {"id":"delete-watch","kind":"verify","handler":"ReadSSE","request":{"name":"watch","count":2,"timeout_ms":5000},"expect":{"$unordered":[{"event":"fleet_changed","data":{"rev":5}},{"event":"task_changed","data":{}}]}},
+    {"id":"survivor","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{key}","path_params":{"key":"watched"}},"expect_mode":"partial","expect":{"status":200,"body":{"task":{"work_stage":{"$absent":true}}}}},
+    // Act with a stale reorder and an invalid assignment after the last committed broadcast.
+    {"id":"stale","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/work-stages/order","body":{"category":"active","stage_ids":["{{steps.create.response.body.id}}","in_progress"]}},"expect_mode":"partial","expect":{"status":409}},
+    {"id":"missing","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/tasks/{key}/work-stage","path_params":{"key":"watched"},"body":{"stage_id":"{{steps.create.response.body.id}}"}},"expect_mode":"partial","expect":{"status":404}},
+    // Assert both streams remain quiet, including no delayed tasks_deleted event from the stage deletion.
+    {"id":"quiet-fleet","kind":"verify","handler":"ReadSSE","request":{"name":"fleet","count":1,"timeout_ms":750},"expect_error":{"code":"DEADLINE_EXCEEDED"}},
+    {"id":"quiet-watch","kind":"verify","handler":"ReadSSE","request":{"name":"watch","count":1,"timeout_ms":750},"expect_error":{"code":"DEADLINE_EXCEEDED"}}
+  ]
+}
