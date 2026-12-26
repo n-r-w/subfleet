@@ -18,9 +18,9 @@ Virtuoso handles virtualization and measurement. Both views use one [scroll cont
 ### State and ownership
 
 - Give the controller one authoritative follow intent. Expose that intent to the parent, saved positions and session viewport reporting without competing prop, state and ref transitions. Keep page availability distinct from intent: a window with newer pages is not the live tail.
-- Pause on deliberate upward wheel or keyboard input, confirmed upward touch or scrollbar movement, or explicit navigation into history. Cancel pending corrections immediately. Respect nested scrolling and zoom. Geometry alone must neither pause following nor pull a reader back into follow mode.
+- Pause on deliberate upward wheel or keyboard input, confirmed upward touch or scrollbar movement, or explicit navigation into history. Cancel pending corrections immediately. Allow small pixel-wheel ticks to accumulate within the 20 px live-edge tolerance. Count actual travel, including movement already applied before passive wheel delivery, not simultaneous output growth. Keep Latest available while detached, even at a clamped bottom. Respect nested scrolling and zoom. Geometry alone must neither pause following nor pull a reader back into follow mode.
 - Resume on a user-driven return to the live bottom or a successful **Jump to latest**, including across pages. A failed page request must not claim arrival. Preserve reading position, disclosure choices and pagination while reading.
-- On return, use exactly one initial target: the live tail when following, otherwise the saved passage and offset. Do not restore a stale reading anchor while following. Keep viewport reporting consistent with [tail reconciliation](../../../../web/src/state/sessionCache.ts).
+- On return, use exactly one initial target: the live tail when following, otherwise the saved passage and offset. Do not restore a stale reading anchor while following. Resolve a saved group header before falling back to its source member. Use saved intent before the first measured session viewport, and suspend automatic paging while the stream is covered. Keep viewport reporting consistent with [tail reconciliation](../../../../web/src/state/sessionCache.ts).
 
 ### Geometry and scheduling
 

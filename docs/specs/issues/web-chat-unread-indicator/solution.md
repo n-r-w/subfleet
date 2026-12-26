@@ -36,7 +36,7 @@ GET `/api/v1/web/tasks/outcomes` returns the following int64 marks per task:
 
 ### Behavior and Configuration
 
-[useOutcomes](../../../../web/src/state/useOutcomes.ts) compares only attention and failure marks with the last viewed position. The resulting map drives all unread surfaces. Changes watches only the settlement mark. Preserve visibility, coverage, cross-tab storage and error handling. No new settings.
+[useOutcomes](../../../../web/src/state/useOutcomes.ts) compares only attention and failure marks with the last viewed position. The resulting map drives all unread surfaces. Changes watches only the settlement mark. If it advances during the initial uncached checkout read, keep the mark pending and refresh once after that read finishes. Switching checkout keys starts a separate observation. Preserve visibility, coverage, cross-tab storage and error handling. No new settings.
 
 ## Performance and Resource Considerations
 

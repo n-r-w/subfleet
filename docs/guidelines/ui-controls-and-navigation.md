@@ -55,7 +55,9 @@ Situational icon actions bound to a specific title, row, or card must not stay p
 
 ### Row context menus
 
-Right-clicking a sidebar project header, chat card, or file browser row opens its existing `⋮` actions at the pointer without activating the row. Keep the button for keyboard and touch access. Use decorative action icons and separate permanent deletion from other commands. Leave links, selections, editable content, and popover contents to the browser.
+Right-clicking a sidebar project header, chat card, Files row, or Changes file or folder opens its existing `⋮` actions at the pointer without activating the row. Keep the button for keyboard and touch access. Use decorative action icons and separate permanent deletion from other commands. Leave links, selections, editable content, and popover contents to the browser.
+
+In the file viewer, right-click a highlighted source row or its line number for the same eligible line references as the toolbar and **Copy contents** for just the selected lines. Keep native Copy on selected text. The toolbar still copies the whole file.
 
 In a chat context menu, **Set stage** opens a nested picker beside the highlighted item. Keep the parent menu visible until assignment succeeds or the user dismisses it. Keep the button as the anchor for button-initiated assignment and for inline deletion confirmation. Hold sidebar order through the initiating press.
 
@@ -100,7 +102,7 @@ All chronological streams — Main Chat, External Session, and Subagent Detail �
   - Render circular (`32×32px`) elevated floating buttons (`--sf-float-bg`, subtle border, soft shadow) centered inside the scroll viewport:
     - **Bottom-center `↓` (Jump to latest):** visible whenever the stream overflows (or newer unloaded pages exist) and the viewport is **not** at the bottom; clicking jumps directly to the live tail (reloading the tail page if detached at an earlier window) and resumes auto-follow.
     - **Top-center `↑` (Jump to top):** visible strictly when the stream overflows and the viewport is **neither at the bottom nor at the top**; clicking jumps directly to the **true beginning** of the entire conversation or subagent transcript (loading the head window from `after=0` when paginated, rather than only the top of the currently loaded page).
-    - **Edge states:** when at the bottom (live tail), both `↑` and `↓` are hidden; when at the true top of an overflowing stream, `↑` is hidden while `↓` stays visible.
+    - **Edge states:** when following at the live tail, both `↑` and `↓` are hidden. Keep `↓` available to resume detached reading even if a resize leaves no bottom gap; when at the true top of an overflowing stream, `↑` is hidden while `↓` stays visible.
   - Because both buttons float inside the scroll viewport rather than occupying header space, scrolling never shifts titles or header controls.
 
 ## 5. Queue Editing and Attachment Controls
