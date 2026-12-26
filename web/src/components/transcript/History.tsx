@@ -2,6 +2,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -34,7 +35,9 @@ import { Attachments } from '../composer/Attachments';
 import { renderTextWithFileLinks } from '../fileviewer/linkText';
 import { DiagnosticRow } from '../stream/DiagnosticRow';
 import { FloatingScrollNav } from '../stream/FloatingScrollNav';
+import { displayCursors, type HistoryNavigation, historySpans } from '../stream/historyCoordinates';
 import { StepGroupRow } from '../stream/StepGroupRow';
+import { useHistorySeek } from '../stream/useHistorySeek';
 import { useStepGroups } from '../stream/useStepGroups';
 import { useStreamIndex } from '../stream/useStreamIndex';
 import {
@@ -513,45 +516,53 @@ export function History({
   pendingMessage,
   expandedMembers,
   visible = true,
-}: Props & {
-  /** Whether another older page exists. */
-  hasMore: boolean;
-  /** Activity state of the earlier-page control. */
-  loadingOlder: boolean;
-  /** Prepends one page. */
-  loadOlder: () => void | Promise<void>;
-  /** Appends one page to a detached window. */
-  loadNewer?: () => void | Promise<void>;
-  /** Opens the oldest window. */
-  jumpTop?: () => void | Promise<void>;
-  /** Returns directly to the live tail. */
-  jumpLatest?: () => void | Promise<void>;
-  /** Whether any paging operation is running. */
-  pagingBusy?: boolean;
-  /** Latest navigation failure. */
-  pagingError?: Error;
-  /** Reports the cursor of the newest visible member. */
-  setVisibleEnd?: (cursor: number) => void;
-  /** Opens at the head when there is no saved position. */
-  startAtTop?: boolean;
-  /** Keeps pinning the tail while a cross-page Jump to latest remount measures rows. */
-  settlingTail?: boolean;
-  /** Reading positions retained across view switches. */
-  positions: HistoryPositions;
-  /** Parent-owned handle for imperative scroll navigation. */
-  list: RefObject<VirtuosoHandle | null>;
-  /** Follow intent independent of transient list measurements. */
-  following: boolean;
-  /** Persists a change in follow intent. */
-  setFollowing: (value: boolean) => void;
-  /** Submitted message not yet in the durable timeline. */
-  pendingMessage?: PendingMessage;
-  /** Full membership of the stream's expanded groups. */
-  expandedMembers?: Set<string>;
-  /** Whether paging controls may react to viewport input. */
-  visible?: boolean;
-}) {
+  windowVersion = 0,
+  historyPosition,
+  seekHistory,
+  historyTarget,
+}: Props &
+  HistoryNavigation & {
+    /** Identity of the window after an explicit top or latest jump. */
+    windowVersion?: number;
+    /** Whether another older page exists. */
+    hasMore: boolean;
+    /** Activity state of the earlier-page control. */
+    loadingOlder: boolean;
+    /** Prepends one page. */
+    loadOlder: () => void | Promise<void>;
+    /** Appends one page to a detached window. */
+    loadNewer?: () => void | Promise<void>;
+    /** Opens the oldest window. */
+    jumpTop?: () => void | Promise<void>;
+    /** Returns directly to the live tail. */
+    jumpLatest?: () => void | Promise<void>;
+    /** Whether any paging operation is running. */
+    pagingBusy?: boolean;
+    /** Latest navigation failure. */
+    pagingError?: Error;
+    /** Reports the cursor of the newest visible member. */
+    setVisibleEnd?: (cursor: number) => void;
+    /** Opens at the head when there is no saved position. */
+    startAtTop?: boolean;
+    /** Keeps pinning the tail while a cross-page Jump to latest remount measures rows. */
+    settlingTail?: boolean;
+    /** Reading positions retained across view switches. */
+    positions: HistoryPositions;
+    /** Parent-owned handle for imperative scroll navigation. */
+    list: RefObject<VirtuosoHandle | null>;
+    /** Follow intent independent of transient list measurements. */
+    following: boolean;
+    /** Persists a change in follow intent. */
+    setFollowing: (value: boolean) => void;
+    /** Submitted message not yet in the durable timeline. */
+    pendingMessage?: PendingMessage;
+    /** Full membership of the stream's expanded groups. */
+    expandedMembers?: Set<string>;
+    /** Whether paging controls may react to viewport input. */
+    visible?: boolean;
+  }) {
   const id = snapshot.task.id;
+  const viewportId = useId();
   const [openItems] = useState(() => new Set<string>());
   const { rows } = snapshot.history;
   const { timeline, chat, task } = snapshot;
@@ -625,14 +636,21 @@ export function History({
   );
   const { rows: rendered, toggle } = useStepGroups(items, classify, expandedMembers);
   const [saved] = useState(() => positions.get(id));
-  const { origin: firstItemIndex, indices } = useStreamIndex(rendered);
-  const anchor = saved ? (indices.get(saved.key) ?? -1) : -1;
-  const at = (index: number) => rendered[index - firstItemIndex];
+  const spans = useMemo(
+    () =>
+      historyPosition
+        ? historySpans(
+            historyPosition,
+            displayCursors(rendered, ({ row }) => row.firstDisplayCursor),
+          )
+        : [],
+    [historyPosition, rendered],
+  );
   const viewport = useRef<HTMLElement | null>(null);
   // Geometry can change without navigation (footer, streamed row, or composer resize).
   const frame = useRef(0);
   const scrollTrack = useRef({ top: 0, max: 0 });
-  const tailJump = useTailJump(settlingTail);
+  const tailJump = useTailJump();
   const followingRef = useRef(following);
   // Tracks prop transitions so internal re-renders while setFollowing(false) is in flight do not overwrite followingRef.current.
   const prevFollowingProp = useRef(following);
@@ -666,6 +684,29 @@ export function History({
     }
     followTailRef.current();
   }, [resumeFollow, tailJump]);
+  const recordScrollPosition = (el: HTMLElement) => {
+    scrollTrack.current = {
+      top: el.scrollTop,
+      max: Math.max(0, el.scrollHeight - el.clientHeight),
+    };
+  };
+  const seek = useHistorySeek(
+    historyTarget,
+    seekHistory,
+    spans,
+    windowVersion,
+    () => {
+      positions.delete(id);
+      pauseFollow();
+    },
+    recordScrollPosition,
+  );
+  if (seek.landing?.pending) followingRef.current = false;
+  const virtualKey = `${windowVersion}:${seek.landing?.version ?? ''}`;
+  const { origin: firstItemIndex, indices } = useStreamIndex(rendered, virtualKey);
+  const anchor =
+    !seek.landing && windowVersion === 0 && saved ? (indices.get(saved.key) ?? -1) : -1;
+  const at = (index: number) => rendered[index - firstItemIndex];
   const nav = useStreamScroll(
     {
       before: visible && hasMore,
@@ -678,12 +719,27 @@ export function History({
         (() => {
           list.current?.scrollToIndex({ index: 0 });
         }),
-      latest: snapshot.has_after && jumpLatest ? jumpLatest : jumpToTail,
-      onUserScrollUp: pauseFollow,
+      latest: () =>
+        (snapshot.has_after || seek.isRunning() || historyTarget) && jumpLatest
+          ? jumpLatest()
+          : jumpToTail(),
+      onUserScrollUp: () => {
+        seek.interrupt();
+        pauseFollow();
+      },
       onUserScrollBottom: resumeFollow,
     },
     rendered,
     pagingError,
+    {
+      position: visible ? historyPosition : undefined,
+      spans,
+      seek: seek.seek,
+      isPlacing: seek.isPlacing,
+      pausedSeek: Boolean(seek.landing && !following),
+      place: seek.place,
+      onLocalScroll: recordScrollPosition,
+    },
   );
   const { measure, listChanged, scrollerRef: navScrollerRef } = nav;
   // Keep scrollerRef stable so Virtuoso does not detach and re-attach its scroll listener on every render.
@@ -715,7 +771,11 @@ export function History({
   const tailKey = `${lastRow ? itemKey(lastRow) : ''}:${lastRow?.chat?.text?.length ?? 0}:${pendingMessage?.text ?? ''}:${pendingMessage?.images.length ?? 0}`;
   const prevTailKey = useRef(tailKey);
   useLayoutEffect(() => {
-    if (!settlingTail) return;
+    if (!settlingTail || seek.landing) return;
+    tailJump.start();
+  }, [settlingTail, seek.landing, tailJump]);
+  useLayoutEffect(() => {
+    if (!settlingTail || seek.landing) return;
     const el = viewport.current;
     if (el) {
       const max = Math.max(0, el.scrollHeight - el.clientHeight);
@@ -723,7 +783,7 @@ export function History({
       scrollTrack.current = { top: el.scrollTop, max };
     }
     followTail();
-  }, [settlingTail, followTail]);
+  }, [settlingTail, seek.landing, followTail]);
   useLayoutEffect(() => {
     if (prevTailKey.current === tailKey) return;
     prevTailKey.current = tailKey;
@@ -741,6 +801,8 @@ export function History({
     [positions, id, list],
   );
   useEffect(() => {
+    // The effect follows the physical viewport when disjoint navigation replaces it.
+    void virtualKey;
     const el = viewport.current;
     if (!el) return;
     const items = () => Array.from(el.querySelectorAll<HTMLElement>('[data-anchor]'));
@@ -763,7 +825,7 @@ export function History({
         followTail();
         return;
       }
-      if (jumpAction === 'ignore') return;
+      if (jumpAction === 'ignore' || seek.landing?.pending) return;
       // A clamp and subsequent growth can share one scroll event before the pending pin.
       // During that frame useStreamScroll handles actual upward input and cancels the pin.
       if (frame.current && followingRef.current && !snapshot.has_after) return;
@@ -777,7 +839,7 @@ export function History({
       });
       if (transition === 'pause') {
         pauseFollow();
-      } else if (transition === 'resume') {
+      } else if (transition === 'resume' && !seek.landing) {
         resumeFollow();
         return;
       } else if (followingRef.current) {
@@ -812,17 +874,30 @@ export function History({
       resize.disconnect();
       el.removeEventListener('scroll', remember);
     };
-  }, [positions, id, pauseFollow, resumeFollow, followTail, tailJump, snapshot.has_after]);
+  }, [
+    positions,
+    id,
+    pauseFollow,
+    resumeFollow,
+    followTail,
+    tailJump,
+    snapshot.has_after,
+    virtualKey,
+    seek.landing,
+  ]);
 
   return (
     <div className="sf-history sf-stream-viewport">
       <Virtuoso
         ref={list}
+        key={virtualKey}
+        id={viewportId}
         components={{ Footer: TimelineFooter }}
         context={{ taskId: id, pendingMessage: snapshot.has_after ? undefined : pendingMessage }}
         scrollerRef={setScrollerRef}
         tabIndex={0}
         rangeChanged={({ endIndex }) => {
+          listChanged();
           const row = at(endIndex);
           if (row)
             setVisibleEnd?.(
@@ -831,17 +906,19 @@ export function History({
             );
         }}
         className="sf-timeline"
-        restoreStateFrom={saved?.index === anchor ? saved.state : undefined}
+        restoreStateFrom={anchor >= 0 && saved?.index === anchor ? saved.state : undefined}
         totalCount={rendered.length}
         defaultItemHeight={STREAM_DEFAULT_ITEM_HEIGHT}
         computeItemKey={(index) => at(index)?.key ?? index}
         firstItemIndex={firstItemIndex}
         initialTopMostItemIndex={
-          anchor >= 0
-            ? { index: anchor, align: 'start', offset: saved?.offset }
-            : startAtTop || settlingTail
-              ? 0
-              : { index: 'LAST', align: 'end' }
+          seek.landing
+            ? (seek.landing.row?.index ?? 0)
+            : anchor >= 0
+              ? { index: anchor, align: 'start', offset: saved?.offset }
+              : startAtTop || settlingTail
+                ? 0
+                : { index: 'LAST', align: 'end' }
         }
         itemsRendered={() => {
           listChanged();
@@ -883,7 +960,7 @@ export function History({
           );
         }}
       />
-      <FloatingScrollNav nav={nav} busy={pagingBusy} error={pagingError} />
+      <FloatingScrollNav nav={nav} busy={pagingBusy} error={pagingError} viewportId={viewportId} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { LoadingOutlined } from '@ant-design/icons';
 import { useDelayedValue } from '../../state/useDelayedValue';
+import { HistoryScrollbar } from './HistoryScrollbar';
 import type { useStreamScroll } from './useStreamScroll';
 import './floatingScrollNav.css';
 
@@ -14,6 +15,7 @@ export function FloatingScrollNav({
   nav,
   busy,
   error,
+  viewportId,
 }: {
   /** Visibility and navigation callbacks for this stream. */
   nav: ReturnType<typeof useStreamScroll>;
@@ -21,6 +23,8 @@ export function FloatingScrollNav({
   busy: boolean;
   /** Last page read error. */
   error?: Error;
+  /** ID of the controlled scroll viewport. */
+  viewportId: string;
 }) {
   const loading = useDelayedValue(busy ? LOADING : undefined, { immediateHide: !!error });
   const feedbackClass = nav.feedbackAtTop
@@ -28,6 +32,7 @@ export function FloatingScrollNav({
     : 'sf-page-feedback';
   return (
     <>
+      {nav.scrollbar && <HistoryScrollbar model={nav.scrollbar} viewportId={viewportId} />}
       {nav.showTop && (
         <button
           className="sf-float-nav sf-float-top"

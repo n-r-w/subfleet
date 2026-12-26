@@ -341,8 +341,8 @@ it('computes tail-follow transitions without false pauses or false resumes', () 
   ).toBe('resume');
 });
 
-// Scrollbar dragging upward (including 1px steps) reports onUserScrollUp, while pure shrink clamps do not.
-it('reports onUserScrollUp on upward scrollbar drags but ignores pure shrink clamps', () => {
+// Upward touch scrolling reports genuine movement without treating pure shrink clamps as input.
+it('detects upward touch scrolling but ignores pure shrink clamps', () => {
   // Arrange an overflowing viewport at the bottom with a mutable scrollHeight.
   const onUserScrollUp = vi.fn();
   const viewport = document.createElement('div');
@@ -357,27 +357,26 @@ it('reports onUserScrollUp on upward scrollbar drags but ignores pure shrink cla
   );
   act(() => result.current.scrollerRef(viewport));
 
-  // Act by dragging upward 10px and then in 1px steps.
-  fireEvent.mouseDown(viewport, { button: 0 });
+  // Act with a touch gesture followed by small upward scroll steps.
+  fireEvent.touchMove(viewport);
   viewport.scrollTop = 590;
   fireEvent.scroll(viewport);
   viewport.scrollTop = 589;
   fireEvent.scroll(viewport);
   viewport.scrollTop = 588;
   fireEvent.scroll(viewport);
-  // Assert each genuine upward drag step notifies onUserScrollUp.
+  // Assert each genuine upward step notifies onUserScrollUp.
   expect(onUserScrollUp).toHaveBeenCalledTimes(3);
 
-  // Act with a pure height-shrink clamp during a drag where bottom stays 0.
+  // Act with a height-shrink clamp during a touch gesture where bottom stays 0.
   onUserScrollUp.mockClear();
   scrollHeight = 900;
   viewport.scrollTop = 600;
   fireEvent.scroll(viewport);
-  fireEvent.mouseDown(viewport, { button: 0 });
+  fireEvent.touchMove(viewport);
   scrollHeight = 800;
   viewport.scrollTop = 500;
   fireEvent.scroll(viewport);
-  fireEvent.mouseUp(window);
   // Assert the shrink clamp does not notify onUserScrollUp.
   expect(onUserScrollUp).not.toHaveBeenCalled();
 });

@@ -47,6 +47,13 @@ function page(
     backend: 'backend',
     has_write_fault: false,
   } as WebSessionDetail;
+  const history = transcriptHistory(rows);
+  const ranks = new Map(
+    [...new Set(history.map((row) => row.cursor))].map((cursor, index) => [
+      cursor,
+      Number(hasBefore) + index,
+    ]),
+  );
   return {
     cursor: transcript,
     session,
@@ -55,7 +62,11 @@ function page(
     has_before: hasBefore,
     has_after: false,
     subagent_roles: {},
-    history: transcriptHistory(rows),
+    history,
+    count_before: Number(hasBefore),
+    count_within: ranks.size,
+    count_after: 0,
+    history_indices: history.map(({ cursor }) => ranks.get(cursor) ?? 0),
   };
 }
 
@@ -83,6 +94,10 @@ function summary(page: SessionDetailResponse) {
       cursor: page.cursor,
       sessions: [page.session],
       timeline: [],
+      count_before: 0,
+      count_within: 0,
+      count_after: 0,
+      history_indices: [],
     } as TaskSnapshot),
     metadataSeq: nextReadSequence(),
   };
@@ -90,6 +105,121 @@ function summary(page: SessionDetailResponse) {
 
 beforeEach(() => {
   vi.mocked(fetchSessionDetail).mockReset();
+});
+
+// Session seek replaces the window, preserves shared ranks for slots, and retires stale reads.
+it('publishes the latest session seek landing and merges absolute ranks on prepend', async () => {
+  // Arrange an older seek held until after a second seek reaches a two-slot cursor.
+  let release!: (response: SessionDetailResponse) => void;
+  const slow = new Promise<SessionDetailResponse>((resolve) => {
+    release = resolve;
+  });
+  vi.mocked(fetchSessionDetail).mockImplementation(async (_id, params) => {
+    if (params.seek === 2) return slow;
+    if (params.seek === 5)
+      return {
+        ...page(90, [{ ...fact(60), slot: 0 }, { ...fact(60), slot: 1 }, fact(71)], true),
+        has_after: true,
+        count_before: 5,
+        count_within: 3,
+        count_after: 2,
+        history_indices: [5, 5, 7],
+      };
+    if (params.before === 60)
+      return {
+        ...page(90, [fact(20)], true),
+        has_after: true,
+        count_before: 1,
+        count_within: 4,
+        count_after: 5,
+        history_indices: [1],
+      };
+    return page(90, [fact(90)], true);
+  });
+  const { result } = harness();
+  await waitFor(() => expect(result.current.sessionDetailQuery.isSuccess).toBe(true));
+
+  // Act by committing the second seek, then releasing the first.
+  let pending!: Promise<boolean>;
+  act(() => {
+    pending = result.current.seekHistory(2);
+  });
+  await act(async () => expect(await result.current.seekHistory(5)).toBe(true));
+  await act(async () => {
+    release(page(91, [fact(4)]));
+    expect(await pending).toBe(false);
+  });
+
+  // Assert that both slots retain the rank of their shared cursor and no old page survives.
+  expect(result.current.sessionDetail?.history.map((row) => row.cursor)).toEqual([60, 60, 71]);
+  expect([...result.current.historyPosition.indices]).toEqual([
+    [60, 5],
+    [71, 7],
+  ]);
+  const target = result.current.historyTarget;
+  expect(target).toMatchObject({ index: 5, version: expect.any(Number) });
+
+  // Act by extending the prefix and then explicitly seeking the same rank again.
+  await act(async () => {
+    await result.current.loadOlder();
+  });
+
+  // Assert that paging adds the new source interval without changing the existing ranks or target.
+  expect(result.current.historyPosition).toMatchObject({ before: 1, within: 7, after: 2 });
+  expect(result.current.historyPosition.indices.get(71)).toBe(7);
+  expect(result.current.historyTarget).toEqual(target);
+
+  // Act and assert that every accepted seek gets a different landing version.
+  await act(async () => expect(await result.current.seekHistory(5)).toBe(true));
+  expect(result.current.historyTarget?.version).not.toBe(target?.version);
+});
+
+// A near-tail seek cannot permanently hide a last live commit racing the replacement snapshot.
+it('rechecks a live summary when its first read retires during a seek', async () => {
+  // Arrange an attached window, a near-tail seek, and a live read started during the seek.
+  const initial = { ...page(50, [fact(50)], true), count_before: 2, history_indices: [2] };
+  const sought = page(50, [fact(20), fact(50)], true);
+  const tail = {
+    ...page(80, [fact(50), fact(80)], true),
+    count_before: 2,
+    history_indices: [2, 3],
+  };
+  const destination = holdPage();
+  const obsolete = holdPage();
+  let liveReads = 0;
+  vi.mocked(fetchSessionDetail).mockImplementation(async (_id, params) => {
+    if (params.seek === 1) return destination.pending;
+    if (params.limit === 50) return ++liveReads === 1 ? obsolete.pending : tail;
+    return initial;
+  });
+  const { result, rerender } = harness();
+  await waitFor(() => expect(result.current.sessionDetailQuery.isSuccess).toBe(true));
+  act(() => result.current.setViewport(50, 50, true));
+  let pending!: Promise<boolean>;
+  act(() => {
+    pending = result.current.seekHistory(1);
+  });
+  rerender({ task: summary(tail) });
+  await waitFor(() => expect(liveReads).toBe(1));
+
+  // Act by committing the seek before the earlier generation's live response lands.
+  await act(async () => {
+    destination.release(sought);
+    expect(await pending).toBe(true);
+  });
+  await act(async () => obsolete.release(tail));
+
+  // Assert that the live commit is recovered while the seek's prefix and landing remain intact.
+  await waitFor(() =>
+    expect(result.current.sessionDetail?.history.map((row) => row.cursor)).toEqual([20, 50, 80]),
+  );
+  expect(liveReads).toBe(2);
+  expect([...result.current.historyPosition.indices]).toEqual([
+    [20, 1],
+    [50, 2],
+    [80, 3],
+  ]);
+  expect(result.current.historyTarget?.index).toBe(1);
 });
 
 // Prefix freshness is local to the visible transcript range, not a whole history refetch.
@@ -320,7 +450,12 @@ it('preserves a concurrent prepend and applies the live response once', async ()
 it('detaches when a fresh tail is disjoint and the reader has paused follow', async () => {
   // Arrange a short historical view and advance the live transcript by more than a page.
   const initial = page(10, [fact(1), fact(4), fact(8)]);
-  const tail = page(101, [fact(51), fact(101)], true);
+  const tail = {
+    ...page(101, [fact(51), fact(101)], true),
+    count_before: 14,
+    count_within: 6,
+    history_indices: [14, 19],
+  };
   const live = holdPage();
   vi.mocked(fetchSessionDetail).mockImplementation(async (_id, params) =>
     params.limit === 50 ? live.pending : initial,
@@ -343,5 +478,11 @@ it('detaches when a fresh tail is disjoint and the reader has paused follow', as
     reconciledCursor: 10,
     session: { transcript_cursor: 101 },
   });
+  expect(result.current.historyPosition).toMatchObject({ before: 0, within: 3, after: 17 });
+  expect([...result.current.historyPosition.indices]).toEqual([
+    [1, 0],
+    [4, 1],
+    [8, 2],
+  ]);
   expect(fetchSessionDetail).toHaveBeenCalledTimes(2);
 });

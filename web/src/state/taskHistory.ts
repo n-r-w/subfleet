@@ -2,13 +2,18 @@ import { Map as ImmutableMap, List } from 'immutable';
 import type {
   Action,
   Activity,
+  HistoryPageRanks,
   TaskSnapshot,
   TranscriptSubagentCall,
   WorkflowCall,
 } from '../api/types';
+import { estimateHistoryAppend, type HistoryWindow, readHistoryWindow } from './historyPosition';
 
 // Display-only attribution leaves the raw timeline and file grants untouched.
 export type HistoryRow = Activity & {
+  /** Source cursor that first placed this item in the display, independent of later body updates. */
+  firstDisplayCursor: number;
+  /** The answer was interrupted before it could finish. */
   partial?: boolean;
 };
 
@@ -115,9 +120,10 @@ function hasReplacementInput(row: Activity) {
 
 // Admission updates carry no message body; a complete item replaces deltas.
 function combine(previous: HistoryRow | undefined, row: Activity): HistoryRow {
-  if (row.action) return previous && previous.cursor > row.cursor ? previous : row;
+  const firstDisplayCursor = previous?.firstDisplayCursor ?? row.cursor;
+  if (row.action && previous && previous.cursor > row.cursor) return previous;
   const chat = row.chat;
-  if (!previous?.chat || !chat) return row;
+  if (row.action || !previous?.chat || !chat) return { ...row, firstDisplayCursor };
   const replacedInput = hasReplacementInput(row);
   // A result owns its own deltas, not the invocation's text.
   const text =
@@ -130,6 +136,7 @@ function combine(previous: HistoryRow | undefined, row: Activity): HistoryRow {
         : chat.text;
   return {
     ...row,
+    firstDisplayCursor,
     cursor: row.kind === 'turn_accepted' ? previous.cursor : row.cursor,
     created_at: previous.created_at,
     // Live results without separate completion evidence still have their result stamp.
@@ -227,14 +234,20 @@ function project(history: ReturnType<typeof emptyHistory>, row: Activity) {
 
 // Persistent collections share unchanged rows and indices between query
 // versions. Keep raw facts for page boundaries, file grants and reconciliation.
-export function taskState(snapshot: TaskSnapshot, previous?: TaskState): TaskState {
-  const { cursor, timeline, ...metadata } = snapshot;
+export function taskState(snapshot: TaskSnapshot, previous?: TaskState, seq = 0): TaskState {
+  const { cursor, timeline, task, chat, sessions, workflows, has_before, has_after } = snapshot;
   const facts = List(timeline);
   return {
-    ...metadata,
+    task,
+    chat,
+    sessions,
+    workflows,
+    has_before,
+    has_after,
+    historyWindow: readHistoryWindow(snapshot, timeline, seq),
     transportCursor: Math.max(cursor, previous?.transportCursor ?? 0),
     snapshotCursor: cursor,
-    metadataSeq: previous?.metadataSeq ?? 0,
+    metadataSeq: seq,
     windowGen: previous?.windowGen ?? 0,
     loadedBounds: timelineBounds(facts),
     dirty: false,
@@ -245,7 +258,9 @@ export function taskState(snapshot: TaskSnapshot, previous?: TaskState): TaskSta
 }
 
 // TaskState keeps the loaded historical cut independent of live transport.
-export type TaskState = Omit<TaskSnapshot, 'timeline' | 'cursor'> & {
+export type TaskState = Omit<TaskSnapshot, 'timeline' | 'cursor' | keyof HistoryPageRanks> & {
+  /** Absolute position of the loaded history, independent of transport. */
+  historyWindow: HistoryWindow;
   /** Applied server metadata cut. */
   snapshotCursor: number;
   /** Watermark for reconnecting the task subscription. */
@@ -322,6 +337,10 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
     row.cursor > snapshot.loadedBounds.lastCursor
   ) {
     const timeline = snapshot.timeline.push(row);
+    snapshot = {
+      ...snapshot,
+      historyWindow: estimateHistoryAppend(snapshot.historyWindow, row.cursor),
+    };
     // An effect may introduce a call whose invocation predates the loaded page.
     if (
       action &&

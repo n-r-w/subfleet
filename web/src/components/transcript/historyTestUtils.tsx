@@ -45,6 +45,8 @@ function Timeline({
     }));
   const snapshot = taskState({
     ...detail,
+    count_within: timeline.length,
+    history_indices: timeline.map((_, i) => i),
     sessions: sessions ?? detail.sessions,
     timeline,
   } as TaskSnapshot);

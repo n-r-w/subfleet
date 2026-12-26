@@ -1,5 +1,6 @@
 import { List } from 'immutable';
 import type { Activity, TaskSnapshot } from '../api/types';
+import { mergeHistoryWindow, readHistoryWindow } from './historyPosition';
 import { appendActivity, itemKey, replaceTimeline, type TaskState, taskState } from './taskHistory';
 
 // Native operations whose already-loaded rows can change after their initial observation.
@@ -54,8 +55,25 @@ export function overlayTask(state: TaskState, page: TaskSnapshot, seq: number): 
   return { ...state, chat, task, sessions, workflows, snapshotCursor: cursor, metadataSeq: seq };
 }
 
+// Refresh the total from an authoritative sample without moving either loaded boundary.
+export function overlayTaskPosition(state: TaskState, page: TaskSnapshot, seq: number): TaskState {
+  return {
+    ...state,
+    historyWindow: mergeHistoryWindow(
+      state.historyWindow,
+      readHistoryWindow(page, page.timeline, seq),
+      state.timeline,
+    ),
+  };
+}
+
 // Browser read coverage extends to the requested upper edge even when a row was retracted there.
-export function revalidateTaskWindow(state: TaskState, page: TaskSnapshot, end: number) {
+export function revalidateTaskWindow(
+  state: TaskState,
+  page: TaskSnapshot,
+  end: number,
+  seq: number,
+) {
   const { firstCursor, lastCursor } = state.loadedBounds;
   const start = Math.max(
     firstCursor,
@@ -65,7 +83,7 @@ export function revalidateTaskWindow(state: TaskState, page: TaskSnapshot, end: 
   const prefix = state.timeline.filter((row) => row.cursor < start);
   const suffix = state.timeline.filter((row) => row.cursor > end);
   return {
-    ...replaceTimeline(state, prefix.concat(fresh, suffix)),
+    ...overlayTaskPosition(replaceTimeline(state, prefix.concat(fresh, suffix)), page, seq),
     // The logical window still covers its original cut even if either edge was retracted.
     loadedBounds: { firstCursor, lastCursor },
     dirty: false,
@@ -74,34 +92,45 @@ export function revalidateTaskWindow(state: TaskState, page: TaskSnapshot, end: 
 }
 
 // Combine separate historical pages without duplicating raw facts.
-export function joinTaskPage(state: TaskState, page: TaskSnapshot, older: boolean) {
+export function joinTaskPage(state: TaskState, page: TaskSnapshot, older: boolean, seq: number) {
   const byKey = new Map<string, Activity>();
   for (const row of [...state.timeline, ...page.timeline])
     byKey.set(`${row.cursor}:${itemKey(row)}`, row);
+  const timeline = List([...byKey.values()].toSorted((a, b) => a.cursor - b.cursor));
   return replaceTimeline(
     {
       ...state,
+      historyWindow: mergeHistoryWindow(
+        state.historyWindow,
+        readHistoryWindow(page, page.timeline, seq),
+        timeline,
+        older ? 'left' : 'right',
+      ),
       has_before: older ? page.has_before : state.has_before,
       has_after: older ? state.has_after : page.has_after,
     },
-    List([...byKey.values()].toSorted((a, b) => a.cursor - b.cursor)),
+    timeline,
   );
 }
 
 // Install a live snapshot cut and replay only facts overtaking that cut during the read.
-export function attachTask(state: TaskState | undefined, page: TaskSnapshot, seq: number) {
-  const pending = state?.handoff ?? [];
-  const installed = taskState(page, state);
-  const cursor = Math.max(page.cursor, state?.transportCursor ?? 0);
+export function attachTask(
+  state: TaskState,
+  page: TaskSnapshot,
+  seq: number,
+  installed = taskState(page, state, seq),
+) {
+  const pending = state.handoff ?? [];
+  const cursor = Math.max(page.cursor, state.transportCursor);
   const atCut: TaskState = {
-    ...installed,
-    ...(state ? overlayTask(state, page, seq) : { metadataSeq: seq }),
+    ...overlayTask(state, page, seq),
     timeline: installed.timeline,
     history: installed.history,
-    has_before: page.has_before,
+    historyWindow: installed.historyWindow,
+    has_before: installed.has_before,
     has_after: false,
     loadedBounds: installed.loadedBounds,
-    windowGen: (state?.windowGen ?? 0) + 1,
+    windowGen: state.windowGen + 1,
     handoff: undefined,
     dirty: false,
     revalidateEnd: undefined,

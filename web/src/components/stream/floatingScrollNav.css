@@ -21,6 +21,75 @@
   --sf-float-shadow-hover: 0 8px 24px rgba(31, 35, 40, 0.24);
 }
 
+/* Only the outer stream scroller loses its native chrome; nested tool output does not. */
+.sf-stream-viewport > [data-virtuoso-scroller] {
+  scrollbar-width: none;
+}
+
+.sf-stream-viewport > [data-virtuoso-scroller]::-webkit-scrollbar {
+  display: none;
+}
+
+.sf-stream-viewport > [data-virtuoso-scroller] > [data-viewport-type="element"] {
+  box-sizing: border-box;
+  padding-inline-end: 16px;
+}
+
+.sf-history-scrollbar {
+  position: absolute;
+  z-index: 3;
+  inset-block: 4px;
+  inset-inline-end: 0;
+  width: 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.sf-history-scrollbar::before,
+.sf-history-scrollbar-thumb {
+  position: absolute;
+  inset-inline: 5px 4px;
+  border-radius: 6px;
+}
+
+.sf-history-scrollbar::before {
+  content: "";
+  inset-block: 0;
+  background: color-mix(in srgb, var(--sf-scroll) 50%, transparent);
+  pointer-events: none;
+}
+
+.sf-history-scrollbar-thumb {
+  top: var(--sf-history-top);
+  height: clamp(min(18px, 50%), var(--sf-history-share), calc(100% - min(8px, 20%)));
+  transform: translateY(var(--sf-history-shift));
+  background: color-mix(in srgb, var(--sf-text-muted) 78%, var(--sf-scroll));
+  cursor: grab;
+}
+
+/* Expand the thumb's pointer target to the full track width without adding visual weight. */
+.sf-history-scrollbar-thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0 -4px 0 -5px;
+}
+
+.sf-history-scrollbar:is(:hover, :focus-visible) .sf-history-scrollbar-thumb {
+  background: var(--sf-text-secondary);
+}
+
+.sf-history-scrollbar:focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: -2px;
+}
+
+.sf-history-scrollbar[data-dragging] .sf-history-scrollbar-thumb {
+  background: var(--sf-accent);
+  cursor: grabbing;
+}
+
 .sf-float-nav {
   position: absolute;
   left: 50%;

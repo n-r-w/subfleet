@@ -11,4 +11,4 @@ Replace the jumping native viewport scrollbar on paginated Web Workbench streams
 
 ## Open Questions
 
-Formal requirements (`problem.md`, `terms.md`, `prd.md`, `solution.md`) have not yet been authored.
+Superseded by the [requirements](prd.md) and [technical solution](solution.md). Click and drag navigation are required.

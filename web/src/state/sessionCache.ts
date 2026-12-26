@@ -1,21 +1,37 @@
 import type {
-  SessionDetailCache,
+  SessionDetailCache as SessionDetailCacheFields,
   SessionDetailResponse,
   TranscriptEntry,
   WebSessionSummary,
 } from '../api/types';
+import { type HistoryWindow, mergeHistoryWindow, readHistoryWindow } from './historyPosition';
+
+// The session cache retains authoritative history coordinates alongside its loaded rows.
+export type SessionDetailCache = SessionDetailCacheFields & {
+  /** Absolute position of the loaded history, independent of transcript watermarks. */
+  historyWindow: HistoryWindow;
+};
 
 // Keep the window in chronological wire order, with entries owned by their history rows.
-export function createSessionDetailCache(response: SessionDetailResponse): SessionDetailCache {
+export function createSessionDetailCache(
+  response: SessionDetailResponse,
+  seq = 0,
+): SessionDetailCache {
+  const { count_before, count_within, count_after, history_indices, ...fields } = response;
   const transcriptCursor = response.session.transcript_cursor ?? 0;
   return {
-    ...response,
+    ...fields,
+    historyWindow: readHistoryWindow(
+      { count_before, count_within, count_after, history_indices },
+      fields.history,
+      seq,
+    ),
     cursor: response.cursor ?? 0,
     session: { ...response.session, transcript_cursor: transcriptCursor },
     subagent_roles: { ...response.subagent_roles },
     windowGen: 0,
     reconciledCursor: transcriptCursor,
-    metadataSeq: 0,
+    metadataSeq: seq,
     validatedRanges: [],
   };
 }
@@ -130,6 +146,11 @@ export function revalidateSessionRange(
   return {
     ...applySessionDetail(cache, page, seq),
     history,
+    historyWindow: mergeHistoryWindow(
+      cache.historyWindow,
+      readHistoryWindow(page, page.history, seq),
+      history,
+    ),
     validatedRanges: [...cache.validatedRanges, { first: start, last: end }],
   };
 }
@@ -146,8 +167,15 @@ export function reconcileSessionTail(
   const first = page.history[0]?.cursor;
   const loadedFirst = cache.history[0]?.cursor;
   const last = cache.history.at(-1)?.cursor;
+  const observed = readHistoryWindow(page, page.history, seq);
   if (first !== undefined && last !== undefined && first > last && !following) {
-    return { ...metadata, has_after: true, dirtyBeforeCursor: last + 1, validatedRanges: [] };
+    return {
+      ...metadata,
+      historyWindow: mergeHistoryWindow(cache.historyWindow, observed, cache.history),
+      has_after: true,
+      dirtyBeforeCursor: last + 1,
+      validatedRanges: [],
+    };
   }
   const prefix =
     page.has_before &&
@@ -158,9 +186,13 @@ export function reconcileSessionTail(
     first > loadedFirst
       ? cache.history.filter((row) => row.cursor < first)
       : [];
+  const history = [...prefix, ...page.history];
   return {
     ...metadata,
-    history: [...prefix, ...page.history],
+    history,
+    historyWindow: prefix.length
+      ? mergeHistoryWindow(cache.historyWindow, observed, history, 'right')
+      : observed,
     has_before: prefix.length ? cache.has_before : page.has_before,
     has_after: false,
     active_turn: page.active_turn,

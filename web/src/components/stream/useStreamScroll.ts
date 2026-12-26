@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type HistoryPosition,
+  type HistorySpan,
+  historyList,
+  unit,
+  visibleHistory,
+} from './historyCoordinates';
 
 // Proximity to an edge in CSS pixels.
 const SCROLL_THRESHOLD_PX = 20;
@@ -221,9 +228,9 @@ type Direction = 'older' | 'newer';
 
 // Native input that can move the viewport to an edge.
 interface ScrollInput {
-  /** Direction of wheel/key movement; touch and scrollbar dragging can move either way. */
+  /** Direction of wheel/key movement; touch can move either way. */
   direction?: Direction;
-  /** Expiration if no scroll arrives, or Infinity while dragging the scrollbar. */
+  /** Expiration if no scroll arrives. */
   until: number;
 }
 
@@ -246,20 +253,44 @@ function innerCanScroll(event: WheelEvent, viewport: HTMLElement) {
   return false;
 }
 
+// Renderer-supplied ordinal geometry and navigation on top of physical scrolling.
+interface HistoryScrollOptions {
+  /** Loaded window scale. */
+  position?: HistoryPosition;
+  /** Visible member spans indexed by virtual list row. */
+  spans: readonly (HistorySpan | undefined)[];
+  /** An interior seek can pause follow even when the physical viewport is at its tail. */
+  pausedSeek: boolean;
+  /** Opens a destination window with its within-rank fraction. */
+  seek?: (position: number) => Promise<boolean>;
+  /** Whether a replaced window still needs to land before an adjacent read can move its rows. */
+  isPlacing: () => boolean;
+  /** Applies a successful seek after Virtuoso has measured its destination. */
+  place: (viewport: HTMLElement) => void;
+  /** Records a programmatic local offset without resuming follow. */
+  onLocalScroll: (viewport: HTMLElement) => void;
+}
+
 // Coordinate physical scroll measurements with bounded automatic and intentional paging.
-export function useStreamScroll(pages: StreamPages, items: readonly unknown[], error?: Error) {
+export function useStreamScroll(
+  pages: StreamPages,
+  items: readonly unknown[],
+  error?: Error,
+  history?: HistoryScrollOptions,
+) {
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
   const [geometry, setGeometry] = useState<StreamGeometry>({
     scrollTop: 0,
     scrollHeight: 0,
     clientHeight: 0,
   });
+  const [visibleRanks, setVisibleRanks] = useState<HistorySpan>();
   const pending = useRef<object | undefined>(undefined);
   const budget = useRef(UNDERFILL_CAP);
   const direction = useRef<Direction>(pages.after ? 'newer' : 'older');
   const feedbackAtTop = useRef(!pages.after);
-  const options = useRef({ pages, error, itemCount: items.length });
-  options.current = { pages, error, itemCount: items.length };
+  const options = useRef({ pages, error, itemCount: items.length, history });
+  options.current = { pages, error, itemCount: items.length, history };
   const input = useRef<ScrollInput | undefined>(undefined);
   const fillFrame = useRef(0);
   const failedAction = useRef<(() => unknown) | undefined>(undefined);
@@ -268,6 +299,12 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
   }, []);
   const measure = useCallback(() => {
     if (!viewport) return;
+    const { history } = options.current;
+    history?.place(viewport);
+    if (history?.position) {
+      const next = visibleHistory(viewport, history.spans);
+      setVisibleRanks((old) => (old?.start === next?.start && old?.end === next?.end ? old : next));
+    }
     const { scrollTop, scrollHeight, clientHeight } = viewport;
     setGeometry((old) =>
       old.scrollTop === scrollTop &&
@@ -312,11 +349,12 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
     fillFrame.current = requestAnimationFrame(() => {
       fillFrame.current = 0;
       measure();
-      const { pages, error, itemCount } = options.current;
+      const { pages, error, itemCount, history } = options.current;
       if (
         pages.busy ||
         error ||
         pending.current ||
+        history?.isPlacing() ||
         !viewport.clientHeight ||
         viewport.scrollHeight > viewport.clientHeight ||
         budget.current <= 0 ||
@@ -336,16 +374,16 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
     const nearTop = () => viewport.scrollTop <= SCROLL_THRESHOLD_PX;
     const nearBottom = () =>
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= SCROLL_THRESHOLD_PX;
-    const arm = (direction?: Direction, dragging = false) => {
+    const arm = (direction?: Direction) => {
       last = viewport.scrollTop;
       height = viewport.scrollHeight;
       input.current = {
         direction,
-        until: dragging ? Infinity : performance.now() + SCROLL_INPUT_MS,
+        until: performance.now() + SCROLL_INPUT_MS,
       };
     };
     const scrollEnd = () => {
-      if (input.current?.until !== Infinity) input.current = undefined;
+      input.current = undefined;
     };
     const scroll = () => {
       const top = viewport.scrollTop;
@@ -358,7 +396,7 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
         (!gesture.direction || gesture.direction === next);
       const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight - top);
       const prevBottom = Math.max(0, height - viewport.clientHeight - last);
-      // Pause follow on genuine upward drag/touch travel even when virtual row heights shift, while ignoring shrink clamps.
+      // Pause follow on genuine upward touch travel even when virtual row heights shift, while ignoring shrink clamps.
       if (userScroll && next === 'older' && bottom > prevBottom)
         options.current.pages.onUserScrollUp?.();
       // Compare with geometry sampled at input time, including any silent growth before the gesture.
@@ -371,7 +409,7 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
         options.current.pages.onUserScrollBottom?.();
       // Ignore layout jumps, but allow small estimate corrections during virtual scrolling.
       if (userScroll && Math.abs(height - viewport.scrollHeight) <= SCROLL_THRESHOLD_PX) {
-        arm(gesture.direction, gesture.until === Infinity);
+        arm(gesture.direction);
         if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
       }
       last = top;
@@ -393,14 +431,6 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
       if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
     };
     const touch = () => arm();
-    const pointer = (event: MouseEvent) => {
-      if (event.button === 0 && event.target === viewport) arm(undefined, true);
-    };
-    const mouseUp = () => {
-      // The final drag scroll can be delivered after mouseup.
-      if (input.current?.until === Infinity)
-        input.current = { direction: undefined, until: performance.now() + SCROLL_INPUT_MS };
-    };
     const key = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -451,12 +481,14 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
       listChanged();
     });
     resize.observe(viewport);
+    // Virtuoso reveals its initial index after settling; that style change can happen without a new row range.
+    const list = options.current.history && historyList(viewport);
+    const reveal = list && new MutationObserver(listChanged);
+    if (reveal && list) reveal.observe(list, { attributes: true, attributeFilter: ['style'] });
     viewport.addEventListener('scroll', scroll);
     viewport.addEventListener('scrollend', scrollEnd);
     viewport.addEventListener('wheel', wheel, { passive: true });
     viewport.addEventListener('touchmove', touch, { passive: true });
-    viewport.addEventListener('mousedown', pointer);
-    window.addEventListener('mouseup', mouseUp);
     viewport.addEventListener('keydown', key);
     measure();
     return () => {
@@ -464,17 +496,18 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
       fillFrame.current = 0;
       input.current = undefined;
       resize.disconnect();
+      reveal?.disconnect();
       viewport.removeEventListener('scroll', scroll);
       viewport.removeEventListener('scrollend', scrollEnd);
       viewport.removeEventListener('wheel', wheel);
       viewport.removeEventListener('touchmove', touch);
-      viewport.removeEventListener('mousedown', pointer);
-      window.removeEventListener('mouseup', mouseUp);
       viewport.removeEventListener('keydown', key);
     };
   }, [viewport, measure, listChanged, continueAt, run]);
 
   const { before, after, busy } = pages;
+  const position = history?.position;
+  const spans = history?.spans;
   useLayoutEffect(() => {
     // Re-measure after any stream update so floating controls track growth even without adjacent pages.
     void items;
@@ -482,16 +515,63 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
     void after;
     void busy;
     void error;
+    void position;
+    void spans;
     listChanged();
-  }, [items, before, after, busy, error, listChanged]);
+  }, [items, before, after, busy, error, position, spans, listChanged]);
+  const jumpTop = () => void run(pages.top, 'newer', true, true);
+  const jumpLatest = () => void run(pages.latest, 'older', true, true);
+  const total = position ? position.before + position.within + position.after : 0;
+  const max = Math.max(0, geometry.scrollHeight - geometry.clientHeight);
+  // Without unloaded rows, pixel navigation covers a tall entry or uncommitted content.
+  const local = !before && !after && (total <= 1 || !history?.spans.some(Boolean));
+  const scale = local ? max : total;
+  const start = local ? geometry.scrollTop : (visibleRanks?.start ?? position?.before ?? 0);
+  const end = visibleRanks?.end ?? (position ? position.before + position.within : 0);
+  const share = local
+    ? geometry.clientHeight / Math.max(1, geometry.scrollHeight)
+    : unit((end - start) / Math.max(1, total));
+  const range = local ? max : Math.max(0, total - (end - start));
+  const progress =
+    !after && max > 0 && geometry.scrollTop >= max - 1 ? 1 : unit(start / Math.max(1e-6, range));
+  const scrollbar =
+    position && history && (before || after || max > 1)
+      ? {
+          progress,
+          share,
+          start,
+          scale,
+          range,
+          step: local ? Math.min(STREAM_DEFAULT_ITEM_HEIGHT, max) : 1,
+          page: local ? geometry.clientHeight : Math.max(1, end - start),
+          move: (destination: number) => {
+            if (destination <= 0) return jumpTop();
+            if (destination >= scale) return jumpLatest();
+            if (local && viewport) {
+              pages.onUserScrollUp?.();
+              viewport.scrollTop = destination;
+              history.onLocalScroll(viewport);
+              measure();
+            } else if (history.seek) {
+              const action = () => options.current.history?.seek?.(destination);
+              void run(action, destination < start ? 'newer' : 'older', true, true);
+            }
+          },
+          jumpTop,
+          jumpLatest,
+        }
+      : undefined;
+  const edges = streamEdges(geometry, before, after);
   return {
-    ...streamEdges(geometry, before, after),
+    ...edges,
+    showLatest: edges.showLatest || Boolean(scrollbar && history?.pausedSeek),
+    scrollbar,
     feedbackAtTop: feedbackAtTop.current,
     scrollerRef,
     measure,
     listChanged,
-    jumpTop: () => void run(pages.top, 'newer', true, true),
-    jumpLatest: () => void run(pages.latest, 'older', true, true),
+    jumpTop,
+    jumpLatest,
     retry: () => void run(failedAction.current, direction.current, true),
   };
 }

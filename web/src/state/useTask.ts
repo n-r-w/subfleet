@@ -2,12 +2,20 @@ import { isCancelledError, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { fetchTask } from '../api/client';
 import type { TaskSnapshot } from '../api/types';
+import {
+  emptyHistoryPosition,
+  estimateHistoryAppend,
+  type HistoryLanding,
+  mergeHistoryWindow,
+  readHistoryWindow,
+} from './historyPosition';
 import { nextReadSequence } from './readSequence';
 import { replaceTimeline, type TaskState, taskState } from './taskHistory';
 import {
   attachTask,
   joinTaskPage,
   overlayTask,
+  overlayTaskPosition,
   revalidateTaskWindow,
   unsettledTaskEdge,
 } from './taskWindow';
@@ -15,16 +23,25 @@ import {
 // Item target for task history paging and reconciliation.
 const PAGE_SIZE = 50;
 
-// Select the freshness and scope of a refresh independently of the visible window.
-export function useTask(id?: string) {
+// Keep task reads active even when the stream is hidden by a selected session.
+export function useTask(id?: string, historyActive = true) {
   const client = useQueryClient();
   const key = ['task', id];
   const [reset] = useState(() => new Set<string>());
   const [loading, setLoading] = useState<string>();
   const [failure, setFailure] = useState<{ id: string; error: Error }>();
   const [resumeVersion, setResumeVersion] = useState(0);
+  const [landing, setLanding] = useState<HistoryLanding>();
   const visibleEnd = useRef(0);
-  const activePage = useRef<object | undefined>(undefined);
+  const activePage = useRef<
+    | {
+        /** Whether the request belongs to a visible history seek. */
+        seek: boolean;
+        /** Generation used to address and fence the request. */
+        generation: number;
+      }
+    | undefined
+  >(undefined);
   const [snapshotRead, setSnapshotRead] = useState<{
     /** Task whose metadata was read. */
     id: string;
@@ -39,6 +56,7 @@ export function useTask(id?: string) {
     activePage.current = undefined;
     setLoading(undefined);
     setSnapshotRead(undefined);
+    setLanding(undefined);
     const unsubscribe = client.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated') return;
       const [family, task] = event.query.queryKey;
@@ -58,6 +76,15 @@ export function useTask(id?: string) {
       void client.cancelQueries({ queryKey: ['taskPage', id] });
     };
   }, [client, id]);
+  useLayoutEffect(() => {
+    if (historyActive) return;
+    setLanding(undefined);
+    const request = activePage.current;
+    if (!request?.seek) return;
+    activePage.current = undefined;
+    setLoading(undefined);
+    void client.cancelQueries({ queryKey: ['taskPage', id, request.generation, 'seek'] });
+  }, [client, id, historyActive]);
   const onReconnect = useCallback(async () => {
     if (!id) return;
     setSnapshotRead((prev) => (prev?.id === id ? { ...prev, result: undefined } : undefined));
@@ -110,8 +137,10 @@ export function useTask(id?: string) {
           cached.snapshotCursor > page.cursor ||
           cached.transportCursor > page.cursor
         )
-          return state;
-        return revalidateTaskWindow(state, page, end);
+          return cached.snapshotCursor > page.cursor
+            ? state
+            : overlayTaskPosition(state, page, seq);
+        return revalidateTaskWindow(state, page, end, seq);
       }
       let page = await fetchTask(id, {}, signal);
       // An attached window can miss a span during an outage. Fill only its gap;
@@ -130,6 +159,9 @@ export function useTask(id?: string) {
         page = {
           ...page,
           timeline: [...gap.timeline, ...page.timeline],
+          history_indices: [...gap.history_indices, ...page.history_indices],
+          count_before: gap.count_before,
+          count_within: page.count_before + page.count_within - gap.count_before,
           has_before: gap.has_before && gap.timeline.length > 0,
         };
       }
@@ -138,15 +170,15 @@ export function useTask(id?: string) {
       if (!cached || replacing) {
         if (replacing) reset.delete(id);
         return {
-          ...taskState(page, cached),
+          ...taskState(page, cached, seq),
           windowGen: (cached?.windowGen ?? 0) + 1,
-          metadataSeq: seq,
         };
       }
       return refreshTail(cached, page, seq);
     },
   });
-  async function navigate(mode: 'older' | 'newer' | 'top' | 'latest') {
+  // Explicit jumps supersede other page reads; adjacent reads must still match their original edge.
+  async function navigate(mode: 'older' | 'newer' | 'top' | 'latest' | 'seek', index?: number) {
     const started = current();
     if (!id || !started) return;
     const { firstCursor, lastCursor } = started.loadedBounds;
@@ -155,32 +187,36 @@ export function useTask(id?: string) {
     const jumping = !older && !newer;
     const gen = started.windowGen + Number(jumping);
     if (
+      (mode === 'seek' && !historyActive) ||
       (!jumping && activePage.current) ||
       (older && (!firstCursor || !started.has_before)) ||
       (newer && (!lastCursor || !started.has_after))
     )
       return;
-    const ticket = {};
+    const ticket = { seek: mode === 'seek', generation: gen };
     activePage.current = ticket;
     setLoading(id);
     setFailure(undefined);
+    if (jumping) setLanding(undefined);
     const seq = nextReadSequence();
     client.setQueryData<TaskState>(key, {
       ...started,
       windowGen: gen,
-      handoff: newer || mode === 'latest' ? [] : undefined,
+      handoff: newer || mode === 'latest' || mode === 'seek' ? [] : undefined,
     });
     try {
       const page = await client.fetchQuery({
-        queryKey: ['taskPage', id, gen, mode, firstCursor, lastCursor],
+        queryKey: ['taskPage', id, gen, mode, index, firstCursor, lastCursor],
         queryFn: ({ signal }) =>
           fetchTask(
             id,
-            {
-              before: older ? firstCursor : undefined,
-              after: newer ? lastCursor : mode === 'top' ? 0 : undefined,
-              limit: PAGE_SIZE,
-            },
+            index !== undefined
+              ? { seek: index, limit: PAGE_SIZE }
+              : {
+                  before: older ? firstCursor : undefined,
+                  after: newer ? lastCursor : mode === 'top' ? 0 : undefined,
+                  limit: PAGE_SIZE,
+                },
             signal,
           ),
         gcTime: 0,
@@ -194,7 +230,7 @@ export function useTask(id?: string) {
         (newer && cached.loadedBounds.lastCursor !== lastCursor)
       )
         return;
-      if (mode === 'latest' || (newer && !page.has_after)) {
+      if (mode === 'latest' || (!page.has_after && (newer || mode === 'seek'))) {
         const mutable = cached.revalidateEnd ?? unsettledTaskEdge(cached);
         if (newer && (cached.dirty || mutable !== undefined)) {
           const end = mutable ?? Math.min(lastCursor, visibleEnd.current || lastCursor);
@@ -212,23 +248,21 @@ export function useTask(id?: string) {
             latest.loadedBounds.lastCursor !== lastCursor
           )
             return;
-          cached = revalidateTaskWindow(overlayTask(latest, patch, refreshSeq), patch, end);
+          cached = revalidateTaskWindow(
+            overlayTask(latest, patch, refreshSeq),
+            patch,
+            end,
+            refreshSeq,
+          );
         }
-        const tail =
-          mode === 'latest'
-            ? page
-            : {
-                ...page,
-                timeline: joinTaskPage(cached, page, false).timeline.toArray(),
-                has_before: cached.has_before,
-              };
-        client.setQueryData(key, attachTask(cached, tail, seq));
+        const joined = newer ? joinTaskPage(cached, page, false, seq) : undefined;
+        client.setQueryData(key, attachTask(cached, page, seq, joined));
         if (cached.transportCursor < page.cursor) setResumeVersion((value) => value + 1);
-      } else if (mode === 'top') {
+      } else if (jumping) {
         client.setQueryData(key, {
           ...overlayTask(cached, page, seq),
-          ...pickWindow(taskState(page, cached)),
-          // Retire attached reads started while the head request was still pending.
+          ...pickWindow(taskState(page, cached, seq)),
+          // Retire reads started while the replacement was still pending.
           windowGen: gen + 1,
           handoff: undefined,
           dirty: false,
@@ -236,13 +270,15 @@ export function useTask(id?: string) {
         });
       } else {
         client.setQueryData(key, {
-          ...joinTaskPage(overlayTask(cached, page, seq), page, older),
+          ...joinTaskPage(overlayTask(cached, page, seq), page, older, seq),
           handoff: undefined,
         });
       }
+      if (index !== undefined)
+        setLanding({ id, generation: gen + 1, target: { index, version: seq } });
       return true;
     } catch (error) {
-      if (activePage.current === ticket && !isCancelledError(error))
+      if (activePage.current === ticket && current()?.windowGen === gen && !isCancelledError(error))
         setFailure({ id, error: error as Error });
       client.setQueryData<TaskState>(key, (cached) =>
         cached?.windowGen === gen ? { ...cached, handoff: undefined } : cached,
@@ -265,6 +301,12 @@ export function useTask(id?: string) {
     loadNewer: () => navigate('newer'),
     jumpToTop: () => navigate('top'),
     jumpToLatest: () => navigate('latest'),
+    seekHistory: async (index: number) => (await navigate('seek', index)) === true,
+    historyPosition: query.data?.historyWindow.position ?? emptyHistoryPosition,
+    historyTarget:
+      landing && landing.id === id && landing.generation === query.data?.windowGen
+        ? landing.target
+        : null,
     setVisibleEnd: (cursor: number) => {
       visibleEnd.current = cursor;
     },
@@ -274,9 +316,16 @@ export function useTask(id?: string) {
   };
 }
 
-// A disjoint head read changes only the loaded slice.
-function pickWindow({ timeline, history, loadedBounds, has_before, has_after }: TaskState) {
-  return { timeline, history, loadedBounds, has_before, has_after };
+// A disjoint historical read changes only the loaded slice.
+function pickWindow({
+  timeline,
+  history,
+  historyWindow,
+  loadedBounds,
+  has_before,
+  has_after,
+}: TaskState) {
+  return { timeline, history, historyWindow, loadedBounds, has_before, has_after };
 }
 
 // An attached read updates the overlapping tail, retaining older and racing facts.
@@ -289,8 +338,16 @@ function refreshTail(cached: TaskState, page: TaskSnapshot, seq: number): TaskSt
       : cached.timeline.clear();
   const racing = cached.timeline.filter((row) => row.cursor > page.cursor);
   const state = overlayTask(cached, page, seq);
+  const observed = readHistoryWindow(page, page.timeline, seq);
+  const positioned = prefix.size
+    ? mergeHistoryWindow(cached.historyWindow, observed, prefix.concat(page.timeline), 'right')
+    : observed;
+  const historyWindow = racing.reduce(
+    (window, row) => estimateHistoryAppend(window, row.cursor),
+    positioned,
+  );
   return replaceTimeline(
-    { ...state, has_before: prefix.size ? cached.has_before : page.has_before },
+    { ...state, historyWindow, has_before: prefix.size ? cached.has_before : page.has_before },
     prefix.concat(page.timeline, racing),
   );
 }

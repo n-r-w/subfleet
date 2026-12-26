@@ -135,11 +135,20 @@ it('reconciles an interrupted answer live, after reload and across pages', () =>
   } satisfies Activity;
   const retry: Activity = { ...body, cursor: 4, chat: { ...body.chat, attempt_id: 2 } };
   const load = (timeline: Activity[]) =>
-    taskState({ ...detail, cursor: timeline.at(-1)?.cursor ?? 0, timeline } as TaskSnapshot);
+    taskState({
+      ...detail,
+      count_within: timeline.length,
+      history_indices: timeline.map((_, i) => i),
+      cursor: timeline.at(-1)?.cursor ?? 0,
+      timeline,
+    } as TaskSnapshot);
   // Act with only the newest page.
   const page = load([failure, retry]);
   // Assert the outcome and technical details survive independently.
-  expect(page.history.rows.toArray()).toEqual([failure, retry]);
+  expect(page.history.rows.toArray()).toEqual([
+    { ...failure, firstDisplayCursor: failure.cursor },
+    { ...retry, firstDisplayCursor: retry.cursor },
+  ]);
   // Act by loading older facts, replaying all facts or appending live.
   const replay = load([body, diagnostic, failure, retry]);
   const live = appendActivity(appendActivity(load([body, diagnostic]), failure), retry);
@@ -148,10 +157,10 @@ it('reconciles an interrupted answer live, after reload and across pages', () =>
   // Assert only the original body is marked, without changing its anchor or raw facts.
   for (const state of [older, replay, live]) {
     expect(state.history.rows.toArray()).toEqual([
-      { ...body, partial: true },
-      diagnostic,
-      failure,
-      retry,
+      { ...body, firstDisplayCursor: body.cursor, partial: true },
+      { ...diagnostic, firstDisplayCursor: diagnostic.cursor },
+      { ...failure, firstDisplayCursor: failure.cursor },
+      { ...retry, firstDisplayCursor: retry.cursor },
     ]);
     expect(state.timeline.first()).toEqual(body);
   }

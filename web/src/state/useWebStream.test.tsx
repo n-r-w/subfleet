@@ -120,10 +120,16 @@ function makeDetailResponse(
   seq: number,
   entries: TranscriptEntry[],
 ): SessionDetailResponse {
+  const history = transcriptHistory([...entries].sort((a, b) => a.index - b.index));
+  const cursors = [...new Set(history.map((row) => row.cursor))];
   return {
     project_key: 'p_abc',
     cursor: seq,
-    history: transcriptHistory([...entries].sort((a, b) => a.index - b.index)),
+    history,
+    count_before: 0,
+    count_within: cursors.length,
+    count_after: 0,
+    history_indices: history.map(({ cursor }) => cursors.indexOf(cursor)),
     session: makeSession({ id, last_event_seq: seq, transcript_cursor: seq }),
     last_event_seq: seq,
     has_before: false,

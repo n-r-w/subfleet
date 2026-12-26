@@ -87,6 +87,31 @@ describe('Work-stage and board API', () => {
   });
 });
 
+// Task and session snapshot reads pass a rank independently of cursor bounds.
+it('serializes an absolute history seek on each snapshot endpoint', async () => {
+  // Arrange a snapshot with the wire position metadata.
+  const snapshot = { count_before: 0, count_within: 1, count_after: 7, history_indices: [0] };
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json(snapshot));
+  const signal = new AbortController().signal;
+  try {
+    // Act through both snapshot clients with a valid zero rank.
+    const task = await workspace.fetchTask('task/a', { seek: 0, limit: 50 }, signal);
+    const session = await workspace.fetchSessionDetail('session/a', { seek: 0, limit: 50 }, signal);
+
+    // Assert a disjoint query and preservation of the snapshot's rank metadata.
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/web/tasks/task%2Fa?seek=0&limit=50',
+      '/api/v1/sessions/session%2Fa?seek=0&limit=50',
+    ]);
+    expect(task).toEqual(snapshot);
+    expect(session).toEqual(snapshot);
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
 describe('File browser API', () => {
   const signal = new AbortController().signal;
   // All browser reads encode their scope and keep explicit empty or false filters.
