@@ -2,23 +2,36 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../../api/types';
 import { renderStream as render } from '../../test/virtual';
-import { TranscriptView } from './TranscriptView';
+import { type TranscriptPosition, TranscriptView } from './TranscriptView';
 import { makeEntry, mockScrollMetrics } from './transcriptTestUtils';
 
-// An unsaved attached cut initially shows its last row without a later update.
-it('opens an unvisited attached transcript at the live end', async () => {
-  // Arrange a compact overflowing cut with a unique row at each edge.
-  const entries = Array.from({ length: 50 }, (_, index) =>
-    makeEntry(index + 1, { kind: 'answer', text: `Message ${index + 1}` }),
-  );
-  // Act by opening the session without a saved position.
-  render(<TranscriptView sessionId="fresh" entries={entries} subagentRoles={{}} />);
-  const viewport = screen.getByTestId('transcript-scroll-container');
+// Opening an attached transcript while following ignores any previous reading anchor.
+it.each([false, true])(
+  'opens an attached transcript at the live end (saved: %s)',
+  async (saved) => {
+    // Arrange a compact overflowing cut with a unique row at each edge.
+    const entries = Array.from({ length: 50 }, (_, index) =>
+      makeEntry(index + 1, { kind: 'answer', text: `Message ${index + 1}` }),
+    );
+    const positions = new Map(
+      saved ? [['fresh', { anchor: '1', offset: 0, top: 0, autoFollow: true, overrides: {} }]] : [],
+    );
+    // Act by opening the session after fresh data has already arrived.
+    render(
+      <TranscriptView
+        sessionId="fresh"
+        entries={entries}
+        subagentRoles={{}}
+        positions={positions}
+      />,
+    );
+    const viewport = screen.getByTestId('transcript-scroll-container');
 
-  // Assert the measured virtual window renders the last row, not the head.
-  await waitFor(() => expect(viewport.querySelector('[data-cursor="50"]')).not.toBeNull());
-  expect(viewport.querySelector('[data-cursor="1"]')).toBeNull();
-});
+    // Assert the measured virtual window renders the last row, not the head.
+    await waitFor(() => expect(viewport.querySelector('[data-cursor="50"]')).not.toBeNull());
+    expect(viewport.querySelector('[data-cursor="1"]')).toBeNull();
+  },
+);
 
 // A long transcript renders a viewport-sized subset and separates forward paging from jumping to latest.
 it('virtualizes both cuts and routes head, adjacent, and live-tail navigation independently', async () => {
@@ -26,19 +39,22 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
   const older = vi.fn();
   const newer = vi.fn();
   const top = vi.fn(async () => true);
-  const latest = vi.fn(async () => true);
+  const latest = vi.fn(async () => true).mockResolvedValueOnce(false);
+  const positions = new Map<string, TranscriptPosition>();
   const entries = Array.from({ length: 200 }, (_, index) =>
     makeEntry(index + 1, { kind: 'thinking', text: `Passage ${index + 1}` }),
   );
-  const pane = (atHead: boolean) => (
+  const pane = (atHead: boolean, pagingError?: Error) => (
     <TranscriptView
       sessionId="s"
       entries={entries}
       subagentRoles={{}}
+      positions={positions}
+      pagingError={pagingError}
       pages={{ before: !atHead, after: atHead, busy: false, older, newer, top, latest }}
     />
   );
-  const { rerender } = render(pane(false));
+  const { rerender, unmount } = render(pane(false));
   const viewport = () => screen.getByTestId('transcript-scroll-container');
   expect(viewport().querySelectorAll('article')).toHaveLength(0);
   fireEvent.click(await screen.findByRole('button', { name: /200 thoughts/ }));
@@ -47,7 +63,9 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
   expect(screen.queryByRole('button', { name: /expand all|collapse all/ })).toBeNull();
 
   // Act by jumping from the middle to the true head, then requesting an adjacent newer page.
-  mockScrollMetrics(viewport(), { scrollHeight: 1000, clientHeight: 400, scrollTop: 200 });
+  mockScrollMetrics(viewport(), { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
+  fireEvent.wheel(viewport(), { deltaY: -400 });
+  viewport().scrollTop = 200;
   fireEvent.scroll(viewport());
   fireEvent.click(await screen.findByRole('button', { name: 'Jump to top' }));
   await waitFor(() => expect(top).toHaveBeenCalledOnce());
@@ -62,15 +80,30 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
   await waitFor(() => expect(newer).toHaveBeenCalledOnce());
   expect(latest).not.toHaveBeenCalled();
 
-  // Assert the floating tail action is separate and does not drain the skipped pages.
+  // Act by jumping across skipped pages while the live page request fails.
+  const detached = viewport();
   fireEvent.click(await screen.findByRole('button', { name: 'Jump to latest' }));
   await waitFor(() => expect(latest).toHaveBeenCalledOnce());
+  rerender(pane(true, new Error('Offline')));
+  // Assert the failed request left the reader in the same window and did not drain skipped pages.
+  expect(viewport()).toBe(detached);
+  expect(detached.scrollTop).toBe(600);
+  expect(newer).toHaveBeenCalledOnce();
   expect(older).not.toHaveBeenCalled();
+
+  // Act by retrying the direct jump and closing the now-attached view.
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(viewport()).not.toBe(detached));
+  rerender(pane(false));
+  unmount();
+  // Assert the successful request restored follow intent.
+  expect(positions.get('s')?.autoFollow).toBe(true);
 });
 
 describe('TranscriptView folding and auto-follow', () => {
   // Verifies auto-follow scrolls on arrival at bottom, pauses on user scroll-up, and resumes on Jump to live tail.
-  it('auto-follows at bottom, pauses on user scroll-up, and resumes via Jump to live tail', () => {
+  it('auto-follows at bottom, pauses on user scroll-up, and resumes via Jump to live tail', async () => {
+    // Arrange a transcript whose content extends beyond the viewport.
     const entries = [makeEntry(0, { text: 'first' }), makeEntry(1, { text: 'second' })];
     const { rerender } = render(
       <TranscriptView sessionId="sf-1" entries={entries} subagentRoles={{}} />,
@@ -79,7 +112,7 @@ describe('TranscriptView folding and auto-follow', () => {
     const scroller = screen.getByTestId('transcript-scroll-container');
     mockScrollMetrics(scroller, { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
 
-    // Act append new entry while at bottom -> auto-scrolls to new scrollHeight.
+    // Act by appending an entry while following.
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1200 });
     rerender(
       <TranscriptView
@@ -88,10 +121,12 @@ describe('TranscriptView folding and auto-follow', () => {
         subagentRoles={{}}
       />,
     );
-    expect(scroller.scrollTop).toBe(1200);
+    // Assert the viewport reaches the new bottom after measurement.
+    await waitFor(() => expect(scroller.scrollTop).toBe(800));
     expect(screen.queryByRole('button', { name: /latest/i })).not.toBeInTheDocument();
 
-    // Act user scrolls up well above the 20px bottom threshold.
+    // Act by scrolling up well beyond the bottom threshold.
+    fireEvent.wheel(scroller, { deltaY: -600 });
     scroller.scrollTop = 200;
     fireEvent.scroll(scroller);
 
@@ -112,7 +147,8 @@ describe('TranscriptView folding and auto-follow', () => {
 
     // Act click Latest -> scrolls to bottom and hides the button.
     fireEvent.click(jumpButton);
-    expect(scroller.scrollTop).toBe(1500);
+    // Assert the jump reaches the latest content after layout.
+    await waitFor(() => expect(scroller.scrollTop).toBe(1100));
     expect(screen.queryByRole('button', { name: /latest/i })).not.toBeInTheDocument();
   });
 
@@ -159,7 +195,7 @@ describe('TranscriptView folding and auto-follow', () => {
       height = 500;
       act(() => callbacks.get(viewport)?.());
       // Assert the new tail stays visible with unchanged rows.
-      expect(viewport.scrollTop).toBe(700);
+      await waitFor(() => expect(viewport.scrollTop).toBe(700));
       expect(screen.queryByRole('button', { name: /latest/i })).toBeNull();
 
       // Act by leaving the tail and shrinking again.
@@ -168,7 +204,10 @@ describe('TranscriptView folding and auto-follow', () => {
       fireEvent.scroll(viewport);
       height = 400;
       act(() => callbacks.get(viewport)?.());
-      // Assert the paused reader stays put.
+      // Assert the paused reader stays put after measurement.
+      await act(async () => {
+        await new Promise(requestAnimationFrame);
+      });
       expect(viewport.scrollTop).toBe(600);
       expect(screen.getByRole('button', { name: /latest/i })).toBeVisible();
     } finally {
@@ -176,8 +215,9 @@ describe('TranscriptView folding and auto-follow', () => {
     }
   });
 
-  // Verifies Finding #7: auto-follow re-scrolls to scrollHeight on in-place subagent_wait updates and earlier entry detail growth.
-  it('re-scrolls to bottom on in-place subagent_wait result growth and earlier entry updates while auto-follow is active', () => {
+  // In-place changes to both the tail and earlier rows keep the current tail in view.
+  it('re-scrolls to bottom on in-place subagent_wait result growth and earlier entry updates while auto-follow is active', async () => {
+    // Arrange a pending wait entry and a command above it.
     const earlierTool = makeEntry(0, {
       kind: 'tool',
       tool_name: 'run_command',
@@ -233,8 +273,8 @@ describe('TranscriptView folding and auto-follow', () => {
       />,
     );
 
-    // Assert scrollTop tracked the grown scrollHeight.
-    expect(scroller.scrollTop).toBe(1150);
+    // Assert the viewport sticks to the end of the expanded wait.
+    await waitFor(() => expect(scroller.scrollTop).toBe(750));
 
     // Act update an earlier non-final entry's detail in place.
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1400 });
@@ -250,11 +290,11 @@ describe('TranscriptView folding and auto-follow', () => {
     );
 
     // Assert scrollTop again followed the grown scrollHeight.
-    expect(scroller.scrollTop).toBe(1400);
+    await waitFor(() => expect(scroller.scrollTop).toBe(1000));
   });
 
   // A gentle upward wheel tick within 20px of bottom cancels live follow immediately.
-  it('cancels auto-follow on a gentle upward wheel tick within the bottom threshold', () => {
+  it('cancels auto-follow on a gentle upward wheel tick within the bottom threshold', async () => {
     // Arrange a transcript positioned at the bottom with auto-follow active.
     const first = makeEntry(0, { kind: 'prompt', text: 'First' });
     const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
@@ -280,12 +320,15 @@ describe('TranscriptView folding and auto-follow', () => {
       />,
     );
 
-    // Assert the viewport stays at 590 instead of snapping back to 1200.
+    // Assert the viewport stays at 590 after growth.
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
     expect(scroller.scrollTop).toBe(590);
   });
 
   // Shrinking scrollHeight that clamps scrollTop to newMax while paused must not re-enable follow.
-  it('does not re-enable auto-follow when scrollHeight shrinks to clamp scrollTop, and resumes when scrolling down', () => {
+  it('does not re-enable auto-follow when scrollHeight shrinks to clamp scrollTop, and resumes when scrolling down', async () => {
     // Arrange a transcript scrolled away from bottom so auto-follow is paused.
     const first = makeEntry(0, { kind: 'prompt', text: 'First' });
     const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
@@ -296,6 +339,7 @@ describe('TranscriptView folding and auto-follow', () => {
     mockScrollMetrics(scroller, { scrollHeight: 2000, clientHeight: 400, scrollTop: 1600 });
     fireEvent.scroll(scroller);
 
+    fireEvent.wheel(scroller, { deltaY: -600 });
     scroller.scrollTop = 1000;
     fireEvent.scroll(scroller);
 
@@ -314,10 +358,14 @@ describe('TranscriptView folding and auto-follow', () => {
       />,
     );
 
-    // Assert follow remained paused and scrollTop did not snap to 1500.
+    // Assert follow remained paused after growth.
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
     expect(scroller.scrollTop).toBe(700);
 
     // Act by genuinely scrolling downward to the bottom and then appending another entry.
+    fireEvent.keyDown(scroller, { key: 'End' });
     scroller.scrollTop = 1100;
     fireEvent.scroll(scroller);
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1700 });
@@ -335,11 +383,11 @@ describe('TranscriptView folding and auto-follow', () => {
     );
 
     // Assert follow resumed and tracked the new bottom.
-    expect(scroller.scrollTop).toBe(1700);
+    await waitFor(() => expect(scroller.scrollTop).toBe(1300));
   });
 
   // Scrolling upward away from bottom still pauses follow even when scrollHeight shrinks simultaneously.
-  it('pauses auto-follow when scrolling upward away from bottom while scrollHeight shrinks', () => {
+  it('pauses auto-follow when scrolling upward away from bottom while scrollHeight shrinks', async () => {
     // Arrange a transcript following at the bottom.
     const first = makeEntry(0, { kind: 'prompt', text: 'First' });
     const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
@@ -350,10 +398,12 @@ describe('TranscriptView folding and auto-follow', () => {
     mockScrollMetrics(scroller, { scrollHeight: 2000, clientHeight: 400, scrollTop: 1600 });
     fireEvent.scroll(scroller);
 
-    // Act by shrinking scrollHeight while scrolling upward further than the shrink (awayFromBottom === true).
+    // Act by shrinking scrollHeight while dragging upward further than the shrink.
+    fireEvent.mouseDown(scroller, { button: 0 });
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1800 });
     scroller.scrollTop = 1200;
     fireEvent.scroll(scroller);
+    fireEvent.mouseUp(window);
 
     // Act by appending new content.
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 2200 });
@@ -366,6 +416,9 @@ describe('TranscriptView folding and auto-follow', () => {
     );
 
     // Assert follow stayed paused at 1200.
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
     expect(scroller.scrollTop).toBe(1200);
   });
 
@@ -422,14 +475,17 @@ describe('TranscriptView folding and auto-follow', () => {
       );
 
       // Assert only the genuine gesture resumed follow and caught the append.
-      expect(scroller.scrollTop).toBe(wheel ? 1300 : 635);
+      await act(async () => {
+        await new Promise(requestAnimationFrame);
+      });
+      expect(scroller.scrollTop).toBe(wheel ? 900 : 635);
     } finally {
       rectSpy.mockRestore();
     }
   });
 
   // A small upward scrollbar drag pauses follow so subsequent appends preserve reading position.
-  it('pauses auto-follow on a small upward scrollbar drag', () => {
+  it('pauses auto-follow on a small upward scrollbar drag', async () => {
     // Arrange a transcript following at the bottom.
     const first = makeEntry(0, { kind: 'prompt', text: 'First' });
     const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
@@ -457,6 +513,9 @@ describe('TranscriptView folding and auto-follow', () => {
     );
 
     // Assert reading position stayed at 590.
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
     expect(scroller.scrollTop).toBe(590);
   });
 
@@ -482,6 +541,7 @@ describe('TranscriptView folding and auto-follow', () => {
     });
     scroller.scrollTop = 600;
     fireEvent.scroll(scroller);
+    fireEvent.wheel(scroller, { deltaY: -500 });
     scroller.scrollTop = 100;
     fireEvent.scroll(scroller);
     const jump = await screen.findByRole('button', { name: 'Jump to latest' });
@@ -500,7 +560,7 @@ describe('TranscriptView folding and auto-follow', () => {
 
     // Assert local jump reached the expanded bottom without refetching and kept auto-follow active.
     expect(latest).not.toHaveBeenCalled();
-    expect(scroller.scrollTop).toBeGreaterThanOrEqual(1000);
+    expect(scroller.scrollTop).toBe(1000);
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull(),
     );
@@ -515,11 +575,12 @@ describe('TranscriptView folding and auto-follow', () => {
         pages={{ before: true, after: false, busy: false, latest }}
       />,
     );
-    expect(scroller.scrollTop).toBeGreaterThanOrEqual(1200);
+    await waitFor(() => expect(scroller.scrollTop).toBe(1200));
     // Assert the paged row body mounts after Virtuoso settles.
     expect(await screen.findByText('More')).toBeInTheDocument();
 
     // Act by scrolling up, clicking Jump to latest, and immediately interrupting with an upward wheel tick.
+    fireEvent.wheel(scroller, { deltaY: -1000 });
     scroller.scrollTop = 200;
     fireEvent.scroll(scroller);
     fireEvent.click(await screen.findByRole('button', { name: 'Jump to latest' }));

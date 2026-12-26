@@ -1,7 +1,7 @@
 import { act, fireEvent, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
-import { nextStreamFollow, streamEdges, useStreamScroll, useTailJump } from './useStreamScroll';
+import { streamEdges, useStreamScroll } from './useStreamScroll';
 
 // Floating controls are hidden at the live tail and only latest is shown at true top.
 it('uses loaded edges and a twenty-pixel tolerance', () => {
@@ -147,7 +147,7 @@ it.each(['older', 'newer'] as const)(
     // Arrange an underfilled measured viewport at the corresponding loaded edge.
     const older = direction === 'older';
     const called = vi.fn();
-    const home = vi.fn();
+    const home = vi.fn(async () => true);
     const node = document.createElement('div');
     Object.defineProperties(node, { clientHeight: { value: 300 }, scrollHeight: { value: 120 } });
     const row = document.createElement('div');
@@ -206,10 +206,9 @@ it.each(['older', 'newer'] as const)(
   },
 );
 
-// Upward user input cancels follow immediately unless an inner scroller consumes it or there is nowhere to scroll up.
-it('reports onUserScrollUp for wheel and upward navigation keys only when scrolling up is possible', () => {
+// Nested scrolling and zoom leave the outer stream following.
+it('pauses only when upward wheel input reaches the outer stream', () => {
   // Arrange an overflowing viewport with a nested scrollable payload.
-  const onUserScrollUp = vi.fn();
   const viewport = document.createElement('div');
   const payload = document.createElement('pre');
   const content = document.createElement('span');
@@ -224,178 +223,102 @@ it('reports onUserScrollUp for wheel and upward navigation keys only when scroll
     clientHeight: { value: 100 },
     scrollHeight: { value: 400 },
   });
-  viewport.scrollTop = 200;
+  viewport.scrollTop = 300;
   payload.scrollTop = 50;
-  const { result, rerender } = renderHook(
-    ({ before }: { before: boolean }) =>
-      useStreamScroll({ before, after: false, busy: false, onUserScrollUp }, ['row']),
-    { initialProps: { before: false } },
+  const { result } = renderHook(() =>
+    useStreamScroll({ before: false, after: false, busy: false }, ['row']),
   );
   act(() => result.current.scrollerRef(viewport));
   document.body.append(viewport);
   try {
-    // Act with wheel-up inside an inner scroller that still has room to scroll up.
+    // Act with wheel-up consumed by the payload.
     fireEvent.wheel(content, { deltaY: -40 });
-    // Assert the outer stream does not cancel follow when the inner scroller consumes the gesture.
-    expect(onUserScrollUp).not.toHaveBeenCalled();
+    // Assert the outer stream keeps following.
+    expect(result.current.isFollowing()).toBe(true);
 
-    // Act with wheel-up at the inner top boundary while the outer viewport is scrolled down.
+    // Act with zoom and with a chained wheel at the inner boundary.
     payload.scrollTop = 0;
+    fireEvent.wheel(content, { deltaY: -40, ctrlKey: true });
+    expect(result.current.isFollowing()).toBe(true);
     fireEvent.wheel(content, { deltaY: -40 });
-    // Assert onUserScrollUp fires once.
-    expect(onUserScrollUp).toHaveBeenCalledTimes(1);
-
-    // Act with upward navigation keys while scrolled down.
-    fireEvent.keyDown(viewport, { key: 'ArrowUp' });
-    fireEvent.keyDown(viewport, { key: 'PageUp' });
-    fireEvent.keyDown(viewport, { key: 'Home' });
-    fireEvent.keyDown(viewport, { key: ' ', shiftKey: true });
-    // Assert each upward key notifies onUserScrollUp.
-    expect(onUserScrollUp).toHaveBeenCalledTimes(5);
-
-    // Act with wheel-up and upward key at top when no older page exists.
-    onUserScrollUp.mockClear();
-    viewport.scrollTop = 0;
-    fireEvent.wheel(viewport, { deltaY: -40 });
-    fireEvent.keyDown(viewport, { key: 'ArrowUp' });
-    // Assert onUserScrollUp does not fire on a non-scrollable top edge.
-    expect(onUserScrollUp).not.toHaveBeenCalled();
-
-    // Act with wheel-up and upward key at top when an older page exists.
-    rerender({ before: true });
-    fireEvent.wheel(viewport, { deltaY: -40 });
-    fireEvent.keyDown(viewport, { key: 'PageUp' });
-    // Assert older-page availability still triggers onUserScrollUp.
-    expect(onUserScrollUp).toHaveBeenCalledTimes(2);
+    // Assert only the outer scroll gesture pauses follow.
+    expect(result.current.isFollowing()).toBe(false);
   } finally {
     viewport.remove();
   }
 });
 
-// Pure scroll-follow state transitions distinguish upward travel, clamps, upward compensation, and genuine return.
-it('computes tail-follow transitions without false pauses or false resumes', () => {
-  // Assert detached windows always pause.
-  expect(
-    nextStreamFollow({
-      following: true,
-      hasAfter: true,
-      top: 600,
-      max: 600,
-      prevTop: 600,
-      prevMax: 600,
-    }),
-  ).toBe('pause');
-  // Assert upward travel beyond the threshold pauses, including during a smaller simultaneous shrink.
-  expect(
-    nextStreamFollow({
-      following: true,
-      hasAfter: false,
-      top: 550,
-      max: 600,
-      prevTop: 600,
-      prevMax: 600,
-    }),
-  ).toBe('pause');
-  expect(
-    nextStreamFollow({
-      following: true,
-      hasAfter: false,
-      top: 450,
-      max: 500,
-      prevTop: 600,
-      prevMax: 600,
-    }),
-  ).toBe('pause');
-  // Assert pure bottom shrink clamps keep following.
-  expect(
-    nextStreamFollow({
-      following: true,
-      hasAfter: false,
-      top: 500,
-      max: 500,
-      prevTop: 600,
-      prevMax: 600,
-    }),
-  ).toBe('keep');
-  // Assert upward size compensation keeping bottom constant at 10px does not falsely resume.
-  expect(
-    nextStreamFollow({
-      following: false,
-      hasAfter: false,
-      top: 690,
-      max: 700,
-      prevTop: 590,
-      prevMax: 600,
-    }),
-  ).toBe('keep');
-  // Assert genuine downward return toward the bottom within 20px resumes follow.
-  expect(
-    nextStreamFollow({
-      following: false,
-      hasAfter: false,
-      top: 595,
-      max: 600,
-      prevTop: 590,
-      prevMax: 600,
-    }),
-  ).toBe('resume');
-});
+// Upward navigation keys cancel follow immediately when there is somewhere to scroll.
+it.each([{ key: 'ArrowUp' }, { key: 'PageUp' }, { key: 'Home' }, { key: ' ', shiftKey: true }])(
+  'pauses follow for upward navigation ($key) only when available',
+  (key) => {
+    // Arrange a viewport initially at the very top without an older page.
+    const viewport = document.createElement('div');
+    Object.defineProperties(viewport, {
+      clientHeight: { value: 300 },
+      scrollHeight: { value: 600 },
+    });
+    const { result } = renderHook(() =>
+      useStreamScroll({ before: false, after: false, busy: false }, ['row']),
+    );
+    act(() => result.current.scrollerRef(viewport));
+    // Act with the upward key at the top and then lower in the stream.
+    fireEvent.keyDown(viewport, key);
+    expect(result.current.isFollowing()).toBe(true);
+    viewport.scrollTop = 300;
+    fireEvent.keyDown(viewport, key);
+    // Assert only the available upward navigation pauses follow.
+    expect(result.current.isFollowing()).toBe(false);
+  },
+);
 
-// Scrollbar dragging upward (including 1px steps) reports onUserScrollUp, while pure shrink clamps do not.
-it('reports onUserScrollUp on upward scrollbar drags but ignores pure shrink clamps', () => {
+// Direct manipulation must move away from the bottom before it detaches the stream.
+it.each(['scrollbar', 'touch'])('pauses on upward %s travel but not on a shrink clamp', (input) => {
   // Arrange an overflowing viewport at the bottom with a mutable scrollHeight.
-  const onUserScrollUp = vi.fn();
   const viewport = document.createElement('div');
   let scrollHeight = 900;
   Object.defineProperties(viewport, {
     clientHeight: { value: 300 },
-    scrollHeight: { get: () => scrollHeight, configurable: true },
+    scrollHeight: { get: () => scrollHeight },
   });
   viewport.scrollTop = 600;
   const { result } = renderHook(() =>
-    useStreamScroll({ before: false, after: false, busy: false, onUserScrollUp }, ['row']),
+    useStreamScroll({ before: false, after: false, busy: false }, ['row']),
   );
   act(() => result.current.scrollerRef(viewport));
 
-  // Act by dragging upward 10px and then in 1px steps.
-  fireEvent.mouseDown(viewport, { button: 0 });
-  viewport.scrollTop = 590;
-  fireEvent.scroll(viewport);
-  viewport.scrollTop = 589;
-  fireEvent.scroll(viewport);
-  viewport.scrollTop = 588;
-  fireEvent.scroll(viewport);
-  // Assert each genuine upward drag step notifies onUserScrollUp.
-  expect(onUserScrollUp).toHaveBeenCalledTimes(3);
-
-  // Act with a pure height-shrink clamp during a drag where bottom stays 0.
-  onUserScrollUp.mockClear();
-  scrollHeight = 900;
-  viewport.scrollTop = 600;
-  fireEvent.scroll(viewport);
-  fireEvent.mouseDown(viewport, { button: 0 });
+  // Act with a shrink clamp during a gesture where the remaining gap stays zero.
+  if (input === 'touch') {
+    fireEvent.touchStart(viewport, { touches: [{ clientY: 100 }] });
+    fireEvent.touchMove(viewport, { touches: [{ clientY: 120 }] });
+  } else fireEvent.mouseDown(viewport, { button: 0 });
+  expect(result.current.isFollowing()).toBe(true);
   scrollHeight = 800;
   viewport.scrollTop = 500;
   fireEvent.scroll(viewport);
-  fireEvent.mouseUp(window);
-  // Assert the shrink clamp does not notify onUserScrollUp.
-  expect(onUserScrollUp).not.toHaveBeenCalled();
+  expect(result.current.isFollowing()).toBe(true);
+
+  // Act by moving farther up with unchanged geometry.
+  if (input === 'touch') fireEvent.touchMove(viewport, { touches: [{ clientY: 121 }] });
+  viewport.scrollTop = 499;
+  fireEvent.scroll(viewport);
+  if (input === 'scrollbar') fireEvent.mouseUp(window);
+  // Assert the genuine upward movement detaches.
+  expect(result.current.isFollowing()).toBe(false);
 });
 
-// Shift+Space at the top of an underfilled viewport pages older rows when available and stays idle otherwise.
+// Shift+Space at the top pages older rows when available and stays idle otherwise.
 it('pages older rows on Shift+Space at top only when before is true', () => {
   // Arrange a fitting viewport at scrollTop 0 with older page availability controlled by rerender.
   const older = vi.fn();
-  const onUserScrollUp = vi.fn();
   const viewport = document.createElement('div');
   Object.defineProperties(viewport, {
     clientHeight: { value: 300 },
     scrollHeight: { value: 300 },
   });
-  viewport.scrollTop = 0;
   const { result, rerender } = renderHook(
     ({ before }: { before: boolean }) =>
-      useStreamScroll({ before, after: false, busy: false, older, onUserScrollUp }, ['row']),
+      useStreamScroll({ before, after: false, busy: false, older }, ['row']),
     { initialProps: { before: false } },
   );
   act(() => result.current.scrollerRef(viewport));
@@ -406,63 +329,16 @@ it('pages older rows on Shift+Space at top only when before is true', () => {
   // Assert neither paging nor pause is triggered.
   expect(noOpEvent.defaultPrevented).toBe(false);
   expect(older).not.toHaveBeenCalled();
-  expect(onUserScrollUp).not.toHaveBeenCalled();
+  expect(result.current.isFollowing()).toBe(true);
 
   // Act with Shift+Space when an older page exists.
   rerender({ before: true });
   const pageEvent = new KeyboardEvent('keydown', { key: ' ', shiftKey: true, cancelable: true });
   viewport.dispatchEvent(pageEvent);
-  // Assert older paging and preventDefault run.
+  // Assert older paging and preventDefault run while follow is paused.
   expect(pageEvent.defaultPrevented).toBe(true);
   expect(older).toHaveBeenCalledOnce();
-  expect(onUserScrollUp).toHaveBeenCalledOnce();
-});
-
-// Tail-jump settling repins through height growth, yields on upward scroll from settled bottom, and expires quietly.
-it('settles programmatic tail jumps across height growth and cancels cleanly on settle or upward jump', () => {
-  // Arrange a tail-jump controller under fake timers.
-  vi.useFakeTimers();
-  try {
-    const { result } = renderHook(() => useTailJump());
-
-    // Act before starting a jump; assert scroll updates fall through to normal tracking.
-    expect(result.current.handleScroll({ top: 500, max: 1000, prevTop: 600, prevMax: 1000 })).toBe(
-      'fallthrough',
-    );
-
-    // Act by starting a tail jump, landing short of bottom, and receiving taller height growth with offset shift.
-    act(() => result.current.start());
-    expect(result.current.handleScroll({ top: 960, max: 1000, prevTop: 200, prevMax: 1000 })).toBe(
-      'repin',
-    );
-    expect(result.current.handleScroll({ top: 940, max: 1200, prevTop: 960, prevMax: 1000 })).toBe(
-      'repin',
-    );
-
-    // Act by arriving at the bottom and staying quiet for the settle window.
-    expect(result.current.handleScroll({ top: 1200, max: 1200, prevTop: 940, prevMax: 1200 })).toBe(
-      'ignore',
-    );
-    expect(result.current.active.current).toBe(true);
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    // Assert settling ends automatically after the quiet window.
-    expect(result.current.active.current).toBe(false);
-
-    // Act by starting another jump, arriving at bottom, then scrolling up with unchanged height before quiet expires.
-    act(() => result.current.start());
-    expect(result.current.handleScroll({ top: 1200, max: 1200, prevTop: 200, prevMax: 1200 })).toBe(
-      'ignore',
-    );
-    expect(result.current.handleScroll({ top: 0, max: 1200, prevTop: 1200, prevMax: 1200 })).toBe(
-      'fallthrough',
-    );
-    // Assert upward movement from a settled bottom immediately cancels tail-jump settling.
-    expect(result.current.active.current).toBe(false);
-  } finally {
-    vi.useRealTimers();
-  }
+  expect(result.current.isFollowing()).toBe(false);
 });
 
 // Single-page and busy/error streams still re-measure geometry when content grows without scrolling.
@@ -477,7 +353,7 @@ it('re-measures geometry when items grow on single-page or busy streams without 
   });
   const { result, rerender } = renderHook(
     ({ items, busy, error }: { items: readonly string[]; busy: boolean; error?: Error }) =>
-      useStreamScroll({ before: false, after: false, busy }, items, error),
+      useStreamScroll({ before: false, after: false, busy, initialFollowing: false }, items, error),
     { initialProps: { items: ['a'], busy: false, error: undefined as Error | undefined } },
   );
   act(() => result.current.scrollerRef(node));

@@ -17,7 +17,7 @@ export function makeEntry(
   };
 }
 
-// Supply scrollbar geometry that jsdom cannot measure.
+// Supply scrollbar geometry and clamping that jsdom does not implement.
 export function mockScrollMetrics(
   el: HTMLElement,
   metrics: { scrollHeight: number; clientHeight: number; scrollTop: number },
@@ -35,7 +35,7 @@ export function mockScrollMetrics(
     configurable: true,
     get: () => currentScrollTop,
     set: (next: number) => {
-      currentScrollTop = next;
+      currentScrollTop = Math.max(0, Math.min(next, el.scrollHeight - el.clientHeight));
     },
   });
 }
