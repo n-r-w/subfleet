@@ -35,13 +35,27 @@ func writeReviewFile(t *testing.T, dir, path, content string) {
 	require.NoError(t, os.WriteFile(file, []byte(content), 0o600))
 }
 
+// searchPaths projects structured ranked hits onto the relative paths used by ranking assertions.
+func searchPaths(ctx context.Context, svc *Review, cwd, query string, limit int) ([]string, bool, error) {
+	result, err := svc.Search(ctx, cwd, query, limit)
+	paths := make([]string, 0, len(result.Entries))
+	for _, entry := range result.Entries {
+		if entry.IsDir {
+			paths = append(paths, entry.NavPath.OrEmpty())
+		} else {
+			paths = append(paths, strings.TrimPrefix(entry.AbsPath, cwd+"/"))
+		}
+	}
+	return paths, result.Truncated, err
+}
+
 // TestReviewLayers retains both sides of canceling edits, literal rename paths and bounded previews.
 func TestReviewLayers(t *testing.T) {
 	t.Parallel()
 	// Arrange staged changes on an unborn branch with a literal pathspec and a tracked deletion.
 	ctx := t.Context()
 	dir := reviewDir(t)
-	svc := NewReview(hostfile.New())
+	svc := NewReview(hostfile.New(), "")
 	runGit(t, dir, "init", "-b", "work")
 	runGit(t, dir, "config", "user.name", "Review")
 	runGit(t, dir, "config", "diff.noprefix", "true")
@@ -125,7 +139,7 @@ func TestReviewLayers(t *testing.T) {
 	runGit(t, dir, "add", "tree")
 	require.NoError(t, os.RemoveAll(filepath.Join(dir, "tree")))
 	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(dir, "tree")))
-	paths, _, err := svc.Search(ctx, dir, "tree", 10)
+	paths, _, err := searchPaths(ctx, svc, dir, "tree", 10)
 	// Assert an obsolete index entry does not trigger symlink descent or break the entire search.
 	require.NoError(t, err)
 	require.Empty(t, paths)
@@ -137,7 +151,7 @@ func TestReviewLayers(t *testing.T) {
 		require.ErrorIs(t, err, review.ErrStale)
 	}
 	// Act with a tracked deletion and an ignored file during search.
-	matches, more, err := svc.Search(ctx, dir, "", 20)
+	matches, more, err := searchPaths(ctx, svc, dir, "", 20)
 	// Assert suggestions omit ignored, deleted and symbolic files.
 	require.NoError(t, err)
 	require.False(t, more)
@@ -159,7 +173,7 @@ func TestReviewProtection(t *testing.T) {
 	writeReviewFile(t, dir, "denied", "new")
 	old := time.Unix(1, 0)
 	require.NoError(t, os.Chtimes(filepath.Join(dir, "denied"), old, old))
-	svc := NewReview(hostfile.New(func(path string) bool { return filepath.Base(path) == "denied" }))
+	svc := NewReview(hostfile.New(func(path string) bool { return filepath.Base(path) == "denied" }), "")
 	// Act on the checkout and one allowed file.
 	status, err := svc.Status(t.Context(), dir)
 	// Assert Git reports the accessible changes, never probing the excluded file to compute status.
@@ -196,7 +210,7 @@ func TestReviewConflict(t *testing.T) {
 	cmd.Dir = dir
 	require.Error(t, cmd.Run())
 	runGit(t, dir, "update-index", "--add", "--cacheinfo", "160000,0000000000000000000000000000000000000001,module")
-	svc := NewReview(hostfile.New())
+	svc := NewReview(hostfile.New(), "")
 	// Act and assert neither selection returns a misleading text patch.
 	for path, want := range map[string]review.Preview{"file": review.Conflict, "module": review.Submodule} {
 		diff, err := svc.Patch(t.Context(), dir, path)
@@ -205,7 +219,7 @@ func TestReviewConflict(t *testing.T) {
 		require.Empty(t, diff.Worktree)
 	}
 	// Act during a conflict where Git lists the same path for several index stages.
-	matches, more, err := svc.Search(t.Context(), dir, "file", 1)
+	matches, more, err := searchPaths(t.Context(), svc, dir, "file", 1)
 	// Assert duplicates do not falsely signal truncation.
 	require.NoError(t, err)
 	require.False(t, more)
@@ -223,11 +237,11 @@ func TestReviewFallback(t *testing.T) {
 		writeReviewFile(t, dir, path, "")
 	}
 	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(dir, "keep")))
-	svc := NewReview(hostfile.New(func(path string) bool { return strings.HasSuffix(path, "/secret") }))
+	svc := NewReview(hostfile.New(func(path string) bool { return strings.HasSuffix(path, "/secret") }), "")
 	// Act and assert a non-Git directory permits search but not a clean status.
 	_, err := svc.Worktree(t.Context(), dir)
 	require.ErrorIs(t, err, review.ErrNotRepository)
-	matches, more, err := svc.Search(t.Context(), dir, "keep", 10)
+	matches, more, err := searchPaths(t.Context(), svc, dir, "keep", 10)
 	require.NoError(t, err)
 	require.False(t, more)
 	require.Equal(t, []string{"a/keep.tmp"}, matches)
@@ -242,13 +256,13 @@ func TestReviewFallback(t *testing.T) {
 	for i := range 5 {
 		writeReviewFile(t, dir, fmt.Sprintf("match%d", i), "")
 	}
-	matches, more, err = svc.Search(t.Context(), dir, "match", 2)
+	matches, more, err = searchPaths(t.Context(), svc, dir, "match", 2)
 	require.NoError(t, err)
 	require.True(t, more)
 	require.Len(t, matches, 2)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err = svc.Search(ctx, dir, "", 2)
+	_, err = svc.Search(ctx, dir, "", 2)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -265,11 +279,11 @@ func TestReviewUnreadable(t *testing.T) {
 	if _, err := os.ReadDir(hidden); err == nil {
 		t.Skip("directory is readable with elevated privileges")
 	}
-	svc := NewReview(hostfile.New())
+	svc := NewReview(hostfile.New(), "")
 	// Act and assert neither enumeration reports an empty success.
 	_, err := svc.Status(t.Context(), dir)
 	require.Error(t, err)
-	_, _, err = svc.Search(t.Context(), dir, "", 5)
+	_, _, err = searchPaths(t.Context(), svc, dir, "", 5)
 	require.Error(t, err)
 }
 
@@ -296,9 +310,9 @@ func TestReviewGitEnvironment(t *testing.T) {
 	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
 	t.Setenv("GIT_WORK_TREE", other)
 	t.Setenv("GIT_INDEX_FILE", t.TempDir())
-	svc := NewReview(hostfile.New())
+	svc := NewReview(hostfile.New(), "")
 	// Act through the launch grouping and review adapters for the selected directory.
-	common, err := New().ResolveGitCommonDir(t.Context(), dir)
+	common, err := New(hostfile.New()).ResolveGitCommonDir(t.Context(), dir)
 	require.NoError(t, err)
 	root, err := svc.Worktree(t.Context(), dir)
 	require.NoError(t, err)
@@ -317,7 +331,7 @@ func TestReviewGitEnvironment(t *testing.T) {
 	_, err = svc.Worktree(t.Context(), dir)
 	require.ErrorIs(t, err, review.ErrGitUnavailable)
 	require.ErrorIs(t, err, exec.ErrNotFound)
-	matches, _, err := svc.Search(t.Context(), dir, "", 2)
+	matches, _, err := searchPaths(t.Context(), svc, dir, "", 2)
 	require.NoError(t, err)
 	require.Equal(t, []string{"file"}, matches)
 }
@@ -335,10 +349,10 @@ func TestReviewSearchRanksBeyondLimit(t *testing.T) {
 	writeReviewFile(t, dir, "docs/specs/issues/issues.md", "")
 	writeReviewFile(t, dir, "web/src/components/Disclosure.tsx", "")
 	runGit(t, dir, "add", ".")
-	svc := NewReview(hostfile.New())
+	svc := NewReview(hostfile.New(), "")
 
 	// Act: search for "issues" with limit smaller than total matching paths.
-	matches, more, err := svc.Search(t.Context(), dir, "issues", 5)
+	matches, more, err := searchPaths(t.Context(), svc, dir, "issues", 5)
 
 	// Assert exact directory and exact stem file appear first and truncation is still reported.
 	require.NoError(t, err)

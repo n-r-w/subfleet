@@ -1,21 +1,41 @@
+import { completionStatus } from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { changed, controls } from '../test/composer';
+import type { MentionItem } from '../api/types';
+import { changed, controls, invoiceMention, mentionResults } from '../test/composer';
 import { browse, task } from '../test/shell';
 import { connect, managed, peer, ready, typeText } from '../test/workbench';
 
+// A project file and directory shared by workspace search cases.
+const app: MentionItem = {
+  kind: 'file',
+  abs_path: '/actual/src/app.ts',
+  name: 'app.ts',
+  parent: 'src',
+};
+const issues: MentionItem = {
+  kind: 'dir',
+  abs_path: '/actual/docs/specs/issues',
+  name: 'issues',
+  parent: 'docs/specs',
+  nav_path: 'docs/specs/issues/',
+};
+
 describe('Managed composer', () => {
+  // The attachment menu starts a workspace search whose selection only edits the draft.
   it('inserts a host file at the mention without submitting or invoking slash commands', async () => {
+    // Arrange a truncated file result and a peer tracking submissions.
     const sent: string[] = [];
     peer((path, body) => {
       if (path === 'tasks/orch-alpha/mentions?q=src%2Fi')
-        return Response.json({ paths: ['src/invoice.ts'], truncated: true });
+        return mentionResults([invoiceMention], true);
       if (body.operation_id) sent.push(path);
     });
     browse('/tasks/orch-alpha');
     await connect();
     const field = await screen.findByLabelText('Instruction');
+    // Act through the attachment menu and accept the suggested file.
     typeText(field, 'Read ');
     fireEvent.click(screen.getByLabelText('Add'));
     fireEvent.click(await screen.findByText('Mention file'));
@@ -24,21 +44,33 @@ describe('Managed composer', () => {
     await screen.findByText('src/invoice.ts');
     expect(screen.getByText(/more matches/i)).toBeVisible();
     fireEvent.keyDown(field, { key: 'Enter' });
+    // Assert the reference stays in the unsent draft.
     await waitFor(() => expect(field.textContent).toBe('Read src/invoice.ts '));
     expect(sent).toEqual([]);
   });
 
+  // Workspace results display structured parent context and insert directories with a trailing slash.
   it('renders directory and file mention rows with icons, parent paths, highlights, and trailing slash insertion', async () => {
+    // Arrange a directory and file with matching names in neighboring folders.
     peer((path) => {
       if (path === 'tasks/orch-alpha/mentions?q=issues')
-        return Response.json({
-          paths: ['docs/specs/issues/', 'docs/specs/issues/issues.md'],
-          truncated: true,
-        });
+        return mentionResults(
+          [
+            issues,
+            {
+              kind: 'file',
+              abs_path: '/actual/docs/specs/issues/issues.md',
+              name: 'issues.md',
+              parent: 'docs/specs/issues',
+            },
+          ],
+          true,
+        );
     });
     browse('/tasks/orch-alpha');
     await connect();
     const field = await screen.findByLabelText('Instruction');
+    // Act by searching for the shared basename.
     typeText(field, 'See @issues');
 
     // Assert structured folder and file options, section hint, and highlight marks appear.
@@ -53,6 +85,133 @@ describe('Managed composer', () => {
     // Act: accept the top ranked directory match and confirm trailing slash and space are preserved.
     fireEvent.keyDown(field, { key: 'Enter' });
     await waitFor(() => expect(field.textContent).toBe('See docs/specs/issues/ '));
+  });
+
+  // Direct path completion passes the original prefix to the daemon and inserts the default path form.
+  it.each([
+    ['internal/', '/actual/internal/retry.go', 'retry.go', 'internal/', 'internal/retry.go'],
+    ['./', '/actual/README.md', 'README.md', './', 'README.md'],
+    ['../', '/notes.txt', 'notes.txt', '../', '/notes.txt'],
+    [
+      '~/notes/re',
+      '/home/lee/notes/release.md',
+      'release.md',
+      '~/notes/',
+      '/home/lee/notes/release.md',
+    ],
+    ['/', '/root.txt', 'root.txt', '/', '/root.txt'],
+    [
+      'internal/My',
+      '/actual/internal/My Notes.md',
+      'My Notes.md',
+      'internal/',
+      '"internal/My Notes.md"',
+    ],
+  ] as const)(
+    'inserts a suggestion for @%s without sending',
+    async (query, abs_path, name, parent, expected) => {
+      // Arrange a resolved file in the exact requested directory.
+      const requests: string[] = [];
+      peer((path, body) => {
+        if (body.operation_id) requests.push(path);
+        if (path === `tasks/orch-alpha/mentions?${new URLSearchParams({ q: query })}`)
+          return mentionResults([{ kind: 'file', abs_path, name, parent }]);
+      });
+      browse('/tasks/orch-alpha');
+      await connect();
+      const field = await screen.findByLabelText('Instruction');
+      // Act through the mounted completion menu and accept by clicking its row.
+      typeText(field, `See @${query}`);
+      fireEvent.mouseDown(await screen.findByRole('option'));
+      // Assert the chosen reference preserves the draft and is not submitted.
+      expect(field.textContent).toBe(`See ${expected} `);
+      expect(requests).toEqual([]);
+    },
+  );
+
+  // Both directory drill routes navigate instead of accepting the completion row.
+  it.each(['keyboard', 'pointer'] as const)('drills into a host folder by %s', async (route) => {
+    // Arrange parent results and the children of one eligible directory.
+    const dir: MentionItem = {
+      kind: 'dir',
+      abs_path: '/home/lee/notes/research',
+      name: 'research',
+      parent: '~/notes/',
+      nav_path: '~/notes/research/',
+    };
+    peer((path) => {
+      if (path === 'tasks/orch-alpha/mentions?q=%7E%2Fnotes%2Fre') return mentionResults([dir]);
+      if (path === 'tasks/orch-alpha/mentions?q=%7E%2Fnotes%2Fresearch%2F')
+        return mentionResults([
+          { kind: 'file', abs_path: '/home/lee/notes/research/results.md', name: 'results.md' },
+        ]);
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    typeText(field, 'See @~/notes/re');
+    const row = await screen.findByRole('option');
+    // Act on the selected row by ArrowRight or on its trailing button by mousedown.
+    if (route === 'keyboard') {
+      for (const flags of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+        fireEvent.keyDown(field, { key: 'ArrowRight', ...flags });
+        expect(field.textContent).toBe('See @~/notes/re');
+      }
+      fireEvent.keyDown(field, { key: 'ArrowRight' });
+    } else {
+      fireEvent.mouseDown(within(row).getByRole('button', { name: 'Browse into research' }));
+    }
+    // Assert the trigger remains intact and no trailing space from row acceptance is added.
+    expect(field.textContent).toBe('See @~/notes/research/');
+    expect(await screen.findByRole('option', { name: /results\.md/ })).toBeVisible();
+  });
+
+  // Names containing another @ are still insertable, and explicit empty paths stay empty.
+  it('inserts a non-drillable directory and preserves a query with no children', async () => {
+    // Arrange a scoped directory suggestion and an explicit empty folder response.
+    const queries: string[] = [];
+    peer((path) => {
+      if (!path.includes('/mentions?')) return;
+      const query = new URLSearchParams(path.split('?')[1]).get('q') ?? '';
+      queries.push(query);
+      if (query === 'scope')
+        return mentionResults([
+          { kind: 'dir', name: '@scope', abs_path: '/actual/@scope', nav_path: '@scope/' },
+        ]);
+      if (query === 'empty/') return mentionResults([]);
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    // Act on the scoped suggestion.
+    typeText(field, '@scope');
+    const row = await screen.findByRole('option');
+    fireEvent.keyDown(field, { key: 'ArrowRight' });
+    // Assert it cannot be drilled but can be inserted normally.
+    expect(within(row).queryByRole('button')).toBeNull();
+    expect(field.textContent).toBe('@scope');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(field.textContent).toBe('@scope/ ');
+    // Act on the explicit empty folder and wait for the lookup to settle.
+    const view = EditorView.findFromDOM(field);
+    if (!view) throw new Error('Editor view missing');
+    field.focus();
+    typeText(field, '@empty/');
+    await waitFor(() => expect(queries).toContain('empty/'));
+    await waitFor(() => expect(completionStatus(view.state)).toBeNull());
+    // Assert the result is informational, with no fallback suggestions.
+    const notice = await screen.findByRole('status', { name: 'No entries' });
+    expect(notice).toBeVisible();
+    expect(queries).toEqual(['scope', 'empty/']);
+    expect(screen.queryByRole('option')).toBeNull();
+    // Act on the notice, then dismiss it from the editor.
+    fireEvent.click(notice);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(field.textContent).toBe('@empty/');
+    fireEvent.keyDown(field, { key: 'Escape' });
+    // Assert dismissal neither accepts a suggestion nor changes the query.
+    await waitFor(() => expect(notice).not.toBeInTheDocument());
+    expect(field.textContent).toBe('@empty/');
   });
 
   // Verifies Tab ignores pending file lookups without a popup and accepts active @ file mentions.
@@ -88,8 +247,8 @@ describe('Managed composer', () => {
     expect(pendingTab.defaultPrevented).toBe(false);
 
     // Act: resolve the mention list and accept with Tab.
-    resolveMentions(Response.json({ paths: ['src/app.ts'], truncated: false }));
-    await screen.findByText('app.ts');
+    resolveMentions(mentionResults([app]));
+    await screen.findByRole('option', { name: /app\.ts/ });
     const openTab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
     fireEvent(field, openTab);
 
@@ -123,10 +282,8 @@ describe('Managed composer', () => {
             },
           },
         });
-      if (path === 'tasks/orch-alpha/mentions?q=src')
-        return Response.json({ paths: ['src/app.ts'], truncated: false });
-      if (path === 'tasks/orch-alpha/mentions?q=issues')
-        return Response.json({ paths: ['docs/specs/issues/'], truncated: false });
+      if (path === 'tasks/orch-alpha/mentions?q=src') return mentionResults([app]);
+      if (path === 'tasks/orch-alpha/mentions?q=issues') return mentionResults([issues]);
       if (body.operation_id) {
         sent.push(body);
         return Response.json({
@@ -262,7 +419,7 @@ describe('Managed composer', () => {
         });
       if (path.startsWith('tasks/orch-alpha/mentions?')) {
         mentionQueries.push(path);
-        return Response.json({ paths: ['src/app.ts'], truncated: false });
+        return mentionResults([app]);
       }
     });
     browse('/tasks/orch-alpha');

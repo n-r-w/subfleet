@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 
 	"github.com/samber/mo"
@@ -256,7 +257,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 	agents := cataloguc.New(cfg, map[driver.Kind]cataloguc.AvailabilityChecker{
 		driver.PiRPC: checker,
 	})
-	dirs := projectdir.New()
+	dirs := projectdir.New(hostfile.New())
 	runs := runstore.New(db)
 	repo := executionrepo.New(db, runs)
 	queries := inspection.New(db.Reader)
@@ -721,11 +722,11 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 	require.NoError(t, err)
 
 	// Arrange a child session launched by that root orchestrator in repoB.
-	resolvedA, err := projectdir.New().ResolveWorkingDirectory(repoA)
+	resolvedA, err := projectdir.New(hostfile.New()).ResolveWorkingDirectory(repoA)
 	require.NoError(t, err)
-	resolvedB, err := projectdir.New().ResolveWorkingDirectory(repoB)
+	resolvedB, err := projectdir.New(hostfile.New()).ResolveWorkingDirectory(repoB)
 	require.NoError(t, err)
-	resolvedC, err := projectdir.New().ResolveWorkingDirectory(repoC)
+	resolvedC, err := projectdir.New(hostfile.New()).ResolveWorkingDirectory(repoC)
 	require.NoError(t, err)
 
 	child, err := h.repo.CreateSession(t.Context(), executionuc.NewSession{

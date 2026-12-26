@@ -42,16 +42,17 @@ const (
 
 // Service serves the Web Monitor SPA, Web REST endpoints, reload endpoint, and unified SSE stream.
 type Service struct {
-	apiMux     *http.ServeMux
-	monitor    MonitorUsecase
-	workbench  WorkbenchUsecase
-	lifecycle  LifecycleUsecase
-	projects   ProjectUsecase
-	workStages WorkStageUsecase
-	reviewer   ReviewUsecase
-	files      FileUsecase
-	reloader   ReloadUsecase
-	assets     fs.FS
+	apiMux      *http.ServeMux
+	monitor     MonitorUsecase
+	workbench   WorkbenchUsecase
+	lifecycle   LifecycleUsecase
+	projects    ProjectUsecase
+	workStages  WorkStageUsecase
+	reviewer    ReviewUsecase
+	files       FileUsecase
+	fileBrowser FileBrowserUsecase
+	reloader    ReloadUsecase
+	assets      fs.FS
 	// keepAliveInterval sets the pause between SSE keepalive comments.
 	keepAliveInterval time.Duration
 	// writeTimeout bounds each SSE frame write and flush.
@@ -74,13 +75,25 @@ func New(
 	lifecycle LifecycleUsecase,
 	projects ProjectUsecase,
 	workStages WorkStageUsecase,
+	fileBrowser FileBrowserUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
 		// Embedded dist/ directory is verified at compile time via //go:embed dist.
 		panic(err)
 	}
-	return newWithAssets(monitor, files, reloader, workbench, reviewer, lifecycle, projects, workStages, sub)
+	return newWithAssets(
+		monitor,
+		files,
+		reloader,
+		workbench,
+		reviewer,
+		lifecycle,
+		projects,
+		workStages,
+		fileBrowser,
+		sub,
+	)
 }
 
 // newWithAssets constructs a Service backed by the supplied SPA filesystem.
@@ -93,6 +106,7 @@ func newWithAssets(
 	lifecycle LifecycleUsecase,
 	projects ProjectUsecase,
 	workStages WorkStageUsecase,
+	fileBrowser FileBrowserUsecase,
 	assets fs.FS,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
@@ -112,6 +126,7 @@ func newWithAssets(
 		workStages:        workStages,
 		reviewer:          reviewer,
 		files:             files,
+		fileBrowser:       fileBrowser,
 		reloader:          reloader,
 		assets:            assets,
 		keepAliveInterval: defaultKeepAlive,

@@ -197,6 +197,7 @@ func TestRuntimeCases(t *testing.T) {
 		"Prepare":                 itestkit.JSONHandler(prepare),
 		"RewriteReloadConfig":     itestkit.JSONHandler(rewriteReloadConfig),
 		"WriteReloadFile":         itestkit.JSONHandler(writeReloadFile),
+		"CreateCompletionFolders": itestkit.JSONHandler(createCompletionFolders),
 		"RenameReloadPath":        itestkit.JSONHandler(renameReloadPath),
 		"ReadReloadFiles":         itestkit.JSONHandler(readReloadFiles),
 		"MutateReloadDefinitions": itestkit.JSONHandler(mutateReloadDefinitions),

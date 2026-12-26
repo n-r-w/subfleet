@@ -53,7 +53,7 @@ func fileEntry(kind transcript.EntryKind, body string, args []transcript.ToolArg
 	}
 }
 
-// TestAnswerLinks preserves local links and images in order without scanning labels or examples.
+// TestAnswerLinks preserves local links, images and literal code spans without scanning labels or code blocks.
 func TestAnswerLinks(t *testing.T) {
 	t.Parallel()
 	// Arrange GFM links, duplicate destinations, unsafe schemes, and code.
@@ -68,7 +68,7 @@ func TestAnswerLinks(t *testing.T) {
 `+"\n`[no](code)`\n\n```\n[f](fake)\n```\n\n    [code](ignored)", nil)
 	for _, path := range []string{
 		"/cwd/foo(1)&x.go", "/cwd/README.md", "/a b", "/tmp/a b", "/cwd/50%_report.md", "/notes",
-		"/tmp/a820.png", "/cwd/assets/x.png", "/cwd/local.png", "/cwd/after.go", "/cwd/README.md",
+		"/tmp/a820.png", "/cwd/assets/x.png", "/cwd/local.png", "/cwd/after.go", "/cwd/README.md", "/cwd/[no](code)",
 	} {
 		grants.EXPECT().IssueGrant(sessionOrigin("s"), path).Return("token")
 	}
@@ -89,6 +89,7 @@ func TestAnswerLinks(t *testing.T) {
 		{RawTarget: "local.png", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
 		{RawTarget: "after.go", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
 		{RawTarget: "README.md", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+		{RawTarget: "[no](code)", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
 	}, got.FileLinks)
 }
 
@@ -98,7 +99,7 @@ func TestPlainFileLinks(t *testing.T) {
 	for _, kind := range []transcript.EntryKind{transcript.Prompt, transcript.Answer} {
 		t.Run(string(kind), func(t *testing.T) {
 			t.Parallel()
-			// Arrange raw paths, locators, punctuation, and lookalikes that must not receive grants.
+			// Arrange raw paths, locators, a delimited dotfile, and ineligible bare lookalikes.
 			body := "See `AGENTS.md`\u00a0.golangci.yml (Makefile), Dockerfile; [id]/page.tsx foo(1).go " +
 				"`/tmp/50%_report.md` reports/a%20b.md file:///tmp/a%20b.md#L10 /tmp/myscript:42 " +
 				"`web/styles.css:10-20` /src/main.go#L10-L20 `internal/service.go:142:3` denied.md\n" +
@@ -125,6 +126,7 @@ func TestPlainFileLinks(t *testing.T) {
 				{"web/styles.css:10-20", "/cwd/web/styles.css", 10, 20},
 				{"/src/main.go#L10-L20", "/src/main.go", 10, 20},
 				{"internal/service.go:142:3", "/cwd/internal/service.go", 142, 0},
+				{".pdf", "/cwd/.pdf", 0, 0},
 			}
 			for _, ref := range want {
 				grants.EXPECT().IssueGrant(sessionOrigin("s"), ref.path).Return(ref.path)

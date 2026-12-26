@@ -32,6 +32,7 @@ func fileHandler(t *testing.T) (*Service, *MockFileUsecase) {
 		nil,
 		nil,
 		nil,
+		nil,
 	), files
 }
 

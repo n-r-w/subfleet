@@ -15,6 +15,7 @@ import (
 // webSchema captures OpenAPI schema fields inspected by the Web Monitor contract test.
 type webSchema struct {
 	Type                 string               `yaml:"type"`
+	Default              *bool                `yaml:"default"`
 	Minimum              *int                 `yaml:"minimum"`
 	Maximum              *int                 `yaml:"maximum"`
 	Format               string               `yaml:"format"`
@@ -42,7 +43,8 @@ type webOperation struct {
 		Schema   webSchema `yaml:"schema"`
 	} `yaml:"parameters"`
 	RequestBody struct {
-		Content map[string]struct {
+		Required bool `yaml:"required"`
+		Content  map[string]struct {
 			Schema webSchema `yaml:"schema"`
 		} `yaml:"content"`
 	} `yaml:"requestBody"`
@@ -411,6 +413,15 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 			preview.Responses[status].Content["application/json"].Schema.Ref,
 		)
 	}
+	// Assert the file browser operations and composer suggestions share the generated entry contracts.
+	assertFileBrowserContract(t, map[string]*webOperation{
+		"GetTaskFileTree": contract.Paths["/api/v1/web/tasks/{id}/files/tree"].Get,
+		"SearchTaskFiles": contract.Paths["/api/v1/web/tasks/{id}/files/search"].Get,
+		"ListHostEntries": contract.Paths["/api/v1/web/fs/entries"].Get,
+		"OpenWebFile":     contract.Paths["/api/v1/web/files/open"].Post,
+		"GetMentions":     contract.Paths["/api/v1/web/tasks/{id}/mentions"].Get,
+	}, contract.Components.Schemas)
+
 	schemas := contract.Components.Schemas
 	// Assert one action contract covers both task updates and ordered session history.
 	for _, name := range []string{"WebTaskActivity", "WebSessionActivity"} {
@@ -488,6 +499,10 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 			"WebFileErrorPermissionDenied",
 			"WebFileErrorNonRegularFile",
 			"WebFileErrorInternalError",
+			"WebFileErrorUnknownTask",
+			"WebFileErrorNoWorkingDirectory",
+			"WebFileErrorMissingDirectory",
+			"WebFileErrorStaleCheckout",
 		},
 		schemas["WebFileErrorCode"].EnumNames,
 	)
@@ -575,6 +590,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		"WebFilePreviewKind": {"markdown", "html", "text", "image", "pdf", "oversized", "binary"},
 		"WebFileErrorCode": {
 			"grant_invalid", "file_not_found", "permission_denied", "non_regular_file", "internal_error",
+			"unknown_task", "no_working_directory", "missing_directory", "stale_checkout",
 		},
 		"WebSessionStatus":            {"starting", "running", "idle", "suspended", "error"},
 		"WebSessionOutcome":           {"completed", "failed", "stopped"},
@@ -598,5 +614,135 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		enum := contract.Components.Schemas[name]
 		require.Equal(t, "string", enum.Type, name)
 		require.ElementsMatch(t, values, enum.Enum, name)
+	}
+}
+
+// assertFileBrowserContract verifies browser routes, typed failures, and structured mention entries.
+func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schemas map[string]webSchema) {
+	t.Helper()
+	const schemaRef = "#/components/schemas/"
+	const jsonMedia = "application/json"
+	for _, route := range []struct {
+		id, success, failure string
+		params               []string
+		checkoutConflict     bool
+	}{
+		{"GetTaskFileTree", "WebProjectTreeResponse", "WebFileBrowserError", []string{"id", "path", "include_ignored"}, true},
+		{"SearchTaskFiles", "WebProjectSearchResponse", "WebFileBrowserError", []string{"id", "q", "include_ignored"}, true},
+		{
+			"ListHostEntries",
+			"WebHostEntriesResponse",
+			"WebFileBrowserError",
+			[]string{"path", "show_hidden", "dirs_only", "prefix"},
+			false,
+		},
+		{"OpenWebFile", "WebFileResponse", "WebFileErrorDetail", nil, true},
+	} {
+		op := ops[route.id]
+		require.NotNil(t, op, route.id)
+		require.Equal(t, route.id, op.OperationID)
+		require.Contains(t, op.Tags, "web")
+		require.Equal(t, schemaRef+route.success, op.Responses["200"].Content[jsonMedia].Schema.Ref)
+		require.Equal(t, schemaRef+"ErrorDetail", op.Responses["400"].Content[jsonMedia].Schema.Ref)
+		for _, status := range []string{"403", "404", "422", "500"} {
+			require.Equal(t, schemaRef+route.failure, op.Responses[status].Content[jsonMedia].Schema.Ref, route.id)
+		}
+		if route.checkoutConflict {
+			require.Equal(t, schemaRef+route.failure, op.Responses["409"].Content[jsonMedia].Schema.Ref)
+			require.Len(t, op.Responses, 7)
+		} else {
+			require.Len(t, op.Responses, 6)
+		}
+		var names []string
+		for _, param := range op.Parameters {
+			names = append(names, param.Name)
+			if param.Name == "id" {
+				require.True(t, param.Required)
+				require.Equal(t, "path", param.In)
+			} else {
+				require.False(t, param.Required)
+				require.Equal(t, "query", param.In)
+			}
+			switch param.Name {
+			case "include_ignored", "show_hidden", "dirs_only":
+				require.Equal(t, "boolean", param.Schema.Type)
+				require.Equal(t, new(false), param.Schema.Default)
+			default:
+				require.Equal(t, "string", param.Schema.Type)
+			}
+		}
+		require.ElementsMatch(t, route.params, names, route.id)
+	}
+	open := ops["OpenWebFile"].RequestBody
+	require.True(t, open.Required)
+	require.Equal(t, schemaRef+"WebOpenFileRequest", open.Content[jsonMedia].Schema.Ref)
+	require.Equal(t, schemaRef+"WebMentions", ops["GetMentions"].Responses["200"].Content[jsonMedia].Schema.Ref)
+
+	// Assert required and optional payload fields and their shared enum and item types.
+	for model, fields := range map[string][]string{
+		"WebProjectTreeResponse":   {"root_path", "path", "entries", "truncated"},
+		"WebProjectSearchResponse": {"root_path", "entries", "truncated"},
+		"WebHostEntriesResponse":   {"path", "is_root", "home_path", "entries", "truncated"},
+		"WebFileBrowserEntry":      {"name", "path", "abs_path", "kind"},
+		"WebOpenFileRequest":       {"task_id", "scope", "path"},
+		"WebFileBrowserError":      {"code", "error"},
+		"WebMentions":              {"base_path", "items", "truncated"},
+		"WebMentionItem":           {"abs_path", "name", "kind"},
+	} {
+		require.ElementsMatch(t, fields, schemas[model].Required, model)
+	}
+	for _, model := range []string{"WebProjectTreeResponse", "WebProjectSearchResponse", "WebHostEntriesResponse"} {
+		items := schemas[model].Properties["entries"].Items
+		require.NotNil(t, items, model)
+		require.Equal(t, schemaRef+"WebFileBrowserEntry", items.Ref)
+	}
+	require.Equal(t, "string", schemas["WebHostEntriesResponse"].Properties["parent_path"].Type)
+	entry := schemas["WebFileBrowserEntry"]
+	require.Equal(t, "boolean", entry.Properties["ignored"].Type)
+	require.Equal(t, "int64", entry.Properties["size"].Format)
+	require.Equal(t, new(0), entry.Properties["size"].Minimum)
+	mentions := schemas["WebMentions"]
+	require.Len(t, mentions.Properties, 3)
+	require.Equal(t, "string", mentions.Properties["base_path"].Type)
+	require.Equal(t, "boolean", mentions.Properties["truncated"].Type)
+	require.NotNil(t, mentions.Properties["items"].Items)
+	require.Equal(t, schemaRef+"WebMentionItem", mentions.Properties["items"].Items.Ref)
+	for _, name := range []string{"abs_path", "nav_path", "name", "parent"} {
+		require.Equal(t, "string", schemas["WebMentionItem"].Properties[name].Type)
+	}
+	for _, model := range []string{"WebFileBrowserEntry", "WebMentionItem"} {
+		kind := schemas[model].Properties["kind"].AllOf
+		require.Len(t, kind, 1, model)
+		require.Equal(t, schemaRef+"WebFileEntryKind", kind[0].Ref)
+	}
+	scope := schemas["WebOpenFileRequest"].Properties["scope"].AllOf
+	require.Len(t, scope, 1)
+	require.Equal(t, schemaRef+"WebOpenFileScope", scope[0].Ref)
+	code := schemas["WebFileBrowserError"].Properties["code"].AllOf
+	require.Len(t, code, 1)
+	require.Equal(t, schemaRef+"WebFileBrowserErrorCode", code[0].Ref)
+	require.Equal(t, "string", schemas["WebFileBrowserError"].Properties["error"].Type)
+
+	for _, enum := range []struct {
+		model         string
+		values, names []string
+	}{
+		{"WebFileEntryKind", []string{"file", "dir"}, []string{"WebFileEntryFile", "WebFileEntryDir"}},
+		{"WebOpenFileScope", []string{"project", "host"}, []string{"WebOpenFileScopeProject", "WebOpenFileScopeHost"}},
+		{
+			"WebFileBrowserErrorCode",
+			[]string{
+				"unknown_task", "not_found", "no_working_directory", "missing_directory", "stale_checkout",
+				"protected_path", "permission_denied", "not_directory", "internal_error",
+			},
+			[]string{
+				"WebFileBrowserErrorUnknownTask", "WebFileBrowserErrorNotFound", "WebFileBrowserErrorNoWorkingDirectory",
+				"WebFileBrowserErrorMissingDirectory", "WebFileBrowserErrorStaleCheckout", "WebFileBrowserErrorProtectedPath",
+				"WebFileBrowserErrorPermissionDenied", "WebFileBrowserErrorNotDirectory", "WebFileBrowserErrorInternalError",
+			},
+		},
+	} {
+		require.Equal(t, enum.values, schemas[enum.model].Enum)
+		require.Equal(t, enum.names, schemas[enum.model].EnumNames)
 	}
 }

@@ -21,7 +21,7 @@ func TestBoardRoute(t *testing.T) {
 	t.Parallel()
 	// Arrange a bounded projection, one with an unstaged cell and one without.
 	monitor := NewMockMonitorUsecase(gomock.NewController(t))
-	svc := New(monitor, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(monitor, nil, nil, nil, nil, nil, nil, nil, nil)
 	ctx := t.Context()
 	counts := BoardCategoryCounts{
 		Staged:   map[workstage.Category]int{workstage.CategoryWaiting: 3},

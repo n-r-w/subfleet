@@ -325,6 +325,21 @@ func (mr *MockRepositoryMockRecorder) MarkWorktreeReady(arg0, arg1, arg2 any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkWorktreeReady", reflect.TypeOf((*MockRepository)(nil).MarkWorktreeReady), arg0, arg1, arg2)
 }
 
+// RegisteredTaskCheckout mocks base method.
+func (m *MockRepository) RegisteredTaskCheckout(arg0 context.Context, arg1 string) (TaskCheckout, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RegisteredTaskCheckout", arg0, arg1)
+	ret0, _ := ret[0].(TaskCheckout)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RegisteredTaskCheckout indicates an expected call of RegisteredTaskCheckout.
+func (mr *MockRepositoryMockRecorder) RegisteredTaskCheckout(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RegisteredTaskCheckout", reflect.TypeOf((*MockRepository)(nil).RegisteredTaskCheckout), arg0, arg1)
+}
+
 // ReleaseWorktreeRemovalGuard mocks base method.
 func (m *MockRepository) ReleaseWorktreeRemovalGuard(arg0 context.Context, arg1 string) error {
 	m.ctrl.T.Helper()

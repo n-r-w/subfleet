@@ -25,7 +25,7 @@ func TestWorkStageRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange the catalog and exact commands consumed by the monitor.
 	uc := NewMockWorkStageUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, uc)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, uc, nil)
 	ctx := t.Context()
 	stage := workstage.Stage{
 		ID:        "qa",
@@ -123,7 +123,7 @@ func TestWorkStageRouteErrors(t *testing.T) {
 	t.Parallel()
 	// Arrange distinct domain, lifecycle, and unexpected errors for every operation.
 	uc := NewMockWorkStageUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, uc)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, uc, nil)
 	ctx := t.Context()
 	failure := errors.New("write unavailable")
 	const path = "/api/v1/web/work-stages"

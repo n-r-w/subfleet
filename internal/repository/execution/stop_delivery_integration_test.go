@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
@@ -578,7 +579,7 @@ func newStopDeliveryFixture(t *testing.T) *stopDeliveryFixture {
 	identity := orchestrator.New(registration.New(db), nil, signals, time.Now)
 	token, _, err := identity.Initialize(ctx, mo.None[string](), mo.None[string]())
 	require.NoError(t, err)
-	dirs := projectdir.New()
+	dirs := projectdir.New(hostfile.New())
 	cwd, err := dirs.ResolveWorkingDirectory(dir)
 	require.NoError(t, err)
 	view := reserveSessionAt(t, repo, cwd)

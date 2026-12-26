@@ -468,13 +468,74 @@ func (e WebChangePreview) Valid() bool {
 	}
 }
 
+// Defines values for WebFileBrowserErrorCode.
+const (
+	WebFileBrowserErrorInternalError      WebFileBrowserErrorCode = "internal_error"
+	WebFileBrowserErrorMissingDirectory   WebFileBrowserErrorCode = "missing_directory"
+	WebFileBrowserErrorNoWorkingDirectory WebFileBrowserErrorCode = "no_working_directory"
+	WebFileBrowserErrorNotDirectory       WebFileBrowserErrorCode = "not_directory"
+	WebFileBrowserErrorNotFound           WebFileBrowserErrorCode = "not_found"
+	WebFileBrowserErrorPermissionDenied   WebFileBrowserErrorCode = "permission_denied"
+	WebFileBrowserErrorProtectedPath      WebFileBrowserErrorCode = "protected_path"
+	WebFileBrowserErrorStaleCheckout      WebFileBrowserErrorCode = "stale_checkout"
+	WebFileBrowserErrorUnknownTask        WebFileBrowserErrorCode = "unknown_task"
+)
+
+// Valid indicates whether the value is a known member of the WebFileBrowserErrorCode enum.
+func (e WebFileBrowserErrorCode) Valid() bool {
+	switch e {
+	case WebFileBrowserErrorInternalError:
+		return true
+	case WebFileBrowserErrorMissingDirectory:
+		return true
+	case WebFileBrowserErrorNoWorkingDirectory:
+		return true
+	case WebFileBrowserErrorNotDirectory:
+		return true
+	case WebFileBrowserErrorNotFound:
+		return true
+	case WebFileBrowserErrorPermissionDenied:
+		return true
+	case WebFileBrowserErrorProtectedPath:
+		return true
+	case WebFileBrowserErrorStaleCheckout:
+		return true
+	case WebFileBrowserErrorUnknownTask:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebFileEntryKind.
+const (
+	WebFileEntryDir  WebFileEntryKind = "dir"
+	WebFileEntryFile WebFileEntryKind = "file"
+)
+
+// Valid indicates whether the value is a known member of the WebFileEntryKind enum.
+func (e WebFileEntryKind) Valid() bool {
+	switch e {
+	case WebFileEntryDir:
+		return true
+	case WebFileEntryFile:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFileErrorCode.
 const (
-	WebFileErrorFileNotFound     WebFileErrorCode = "file_not_found"
-	WebFileErrorGrantInvalid     WebFileErrorCode = "grant_invalid"
-	WebFileErrorInternalError    WebFileErrorCode = "internal_error"
-	WebFileErrorNonRegularFile   WebFileErrorCode = "non_regular_file"
-	WebFileErrorPermissionDenied WebFileErrorCode = "permission_denied"
+	WebFileErrorFileNotFound       WebFileErrorCode = "file_not_found"
+	WebFileErrorGrantInvalid       WebFileErrorCode = "grant_invalid"
+	WebFileErrorInternalError      WebFileErrorCode = "internal_error"
+	WebFileErrorMissingDirectory   WebFileErrorCode = "missing_directory"
+	WebFileErrorNoWorkingDirectory WebFileErrorCode = "no_working_directory"
+	WebFileErrorNonRegularFile     WebFileErrorCode = "non_regular_file"
+	WebFileErrorPermissionDenied   WebFileErrorCode = "permission_denied"
+	WebFileErrorStaleCheckout      WebFileErrorCode = "stale_checkout"
+	WebFileErrorUnknownTask        WebFileErrorCode = "unknown_task"
 )
 
 // Valid indicates whether the value is a known member of the WebFileErrorCode enum.
@@ -486,9 +547,17 @@ func (e WebFileErrorCode) Valid() bool {
 		return true
 	case WebFileErrorInternalError:
 		return true
+	case WebFileErrorMissingDirectory:
+		return true
+	case WebFileErrorNoWorkingDirectory:
+		return true
 	case WebFileErrorNonRegularFile:
 		return true
 	case WebFileErrorPermissionDenied:
+		return true
+	case WebFileErrorStaleCheckout:
+		return true
+	case WebFileErrorUnknownTask:
 		return true
 	default:
 		return false
@@ -573,6 +642,24 @@ func (e WebNativeCommandKind) Valid() bool {
 	case WebNativeCommandKindPromptBound:
 		return true
 	case WebNativeCommandKindStandalone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebOpenFileScope.
+const (
+	WebOpenFileScopeHost    WebOpenFileScope = "host"
+	WebOpenFileScopeProject WebOpenFileScope = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebOpenFileScope enum.
+func (e WebOpenFileScope) Valid() bool {
+	switch e {
+	case WebOpenFileScopeHost:
+		return true
+	case WebOpenFileScopeProject:
 		return true
 	default:
 		return false
@@ -1935,6 +2022,42 @@ type WebExternalWorktreeCandidates struct {
 	Candidates []WebExternalWorktreeCandidate `json:"candidates"`
 }
 
+// WebFileBrowserEntry File or directory returned by a browser listing or search.
+type WebFileBrowserEntry struct {
+	// AbsPath Absolute host path used to build file references.
+	AbsPath string `json:"abs_path"`
+
+	// Ignored Whether Git ignores this project entry.
+	Ignored *bool `json:"ignored,omitempty"`
+
+	// Kind Distinguishes files from directories.
+	Kind WebFileEntryKind `json:"kind"`
+
+	// Name Entry name without parent directories.
+	Name string `json:"name"`
+
+	// Path Navigation path in the requested scope.
+	Path string `json:"path"`
+
+	// Size File size in bytes, when available.
+	Size *int64 `json:"size,omitempty"`
+}
+
+// WebFileBrowserError Structured error for a file browser listing or search.
+type WebFileBrowserError struct {
+	// Code Stable category of the failure.
+	Code WebFileBrowserErrorCode `json:"code"`
+
+	// Error Diagnostic text for the operator.
+	Error string `json:"error"`
+}
+
+// WebFileBrowserErrorCode Machine-readable failure code for file browser listings and search.
+type WebFileBrowserErrorCode string
+
+// WebFileEntryKind Kind of file browser or composer entry.
+type WebFileEntryKind string
+
 // WebFileErrorCode Machine-readable error code for Web Monitor file viewer failures.
 type WebFileErrorCode string
 
@@ -1951,7 +2074,7 @@ type WebFileErrorDetail struct {
 	Path *string `json:"path,omitempty"`
 }
 
-// WebFileOrigin The task or delegated session whose transcript authorized this file and its nested links.
+// WebFileOrigin The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links.
 type WebFileOrigin struct {
 	Id   string            `json:"id"`
 	Kind WebFileOriginKind `json:"kind"`
@@ -1960,10 +2083,10 @@ type WebFileOrigin struct {
 // WebFileOriginKind defines model for WebFileOriginKind.
 type WebFileOriginKind string
 
-// WebFilePreviewKind Rendering category selected by the daemon for a transcript-authorized file.
+// WebFilePreviewKind Rendering category selected by the daemon for a granted file.
 type WebFilePreviewKind string
 
-// WebFileResponse Metadata and optional inline text payload for one transcript-authorized file.
+// WebFileResponse Metadata and optional inline text for a transcript-linked or browser-opened file grant.
 type WebFileResponse struct {
 	// FileLinks Direct file and image grants for this Markdown preview, resolved beside the opened file.
 	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
@@ -1974,11 +2097,11 @@ type WebFileResponse struct {
 	MediaType string  `json:"media_type"`
 	Name      string  `json:"name"`
 
-	// Origin The task or delegated session whose transcript authorized this file and its nested links.
+	// Origin The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links.
 	Origin WebFileOrigin `json:"origin"`
 	Path   string        `json:"path"`
 
-	// PreviewKind Rendering category selected by the daemon for a transcript-authorized file.
+	// PreviewKind Rendering category selected by the daemon for a granted file.
 	PreviewKind WebFilePreviewKind `json:"preview_kind"`
 
 	// PreviewLimitBytes Preview byte cap reported when preview_kind is oversized.
@@ -2022,6 +2145,27 @@ type WebGitRef struct {
 	Upstream    *string `json:"upstream,omitempty"`
 }
 
+// WebHostEntriesResponse Bounded listing of one directory on the daemon host.
+type WebHostEntriesResponse struct {
+	// Entries Children matching the requested filters.
+	Entries []WebFileBrowserEntry `json:"entries"`
+
+	// HomePath Daemon user's home directory.
+	HomePath string `json:"home_path"`
+
+	// IsRoot Whether the directory is the filesystem root.
+	IsRoot bool `json:"is_root"`
+
+	// ParentPath Path for navigating to the parent, omitted at the root.
+	ParentPath *string `json:"parent_path,omitempty"`
+
+	// Path Absolute path of the displayed directory.
+	Path string `json:"path"`
+
+	// Truncated Whether the listing limit omitted entries.
+	Truncated bool `json:"truncated"`
+}
+
 // WebImage defines model for WebImage.
 type WebImage struct {
 	Height    int32  `json:"height"`
@@ -2059,10 +2203,34 @@ type WebLineCounts struct {
 	Removed int `json:"removed"`
 }
 
-// WebMentions defines model for WebMentions.
+// WebMentionItem File or directory suggestion for the chat composer.
+type WebMentionItem struct {
+	// AbsPath Absolute host path used to build the inserted reference.
+	AbsPath string `json:"abs_path"`
+
+	// Kind Distinguishes files from navigable directories.
+	Kind WebFileEntryKind `json:"kind"`
+
+	// Name Name shown in the suggestion list.
+	Name string `json:"name"`
+
+	// NavPath Directory prefix to use for navigating to children, when available.
+	NavPath *string `json:"nav_path,omitempty"`
+
+	// Parent Optional parent path for context.
+	Parent *string `json:"parent,omitempty"`
+}
+
+// WebMentions Bounded composer suggestions anchored to the verified working directory.
 type WebMentions struct {
-	Paths     []string `json:"paths"`
-	Truncated bool     `json:"truncated"`
+	// BasePath Base for relative file references.
+	BasePath string `json:"base_path"`
+
+	// Items Matching file and directory suggestions.
+	Items []WebMentionItem `json:"items"`
+
+	// Truncated Whether suggestions may be incomplete because the scan budget or result cap was reached.
+	Truncated bool `json:"truncated"`
 }
 
 // WebMessage defines model for WebMessage.
@@ -2100,6 +2268,21 @@ type WebNativeCommand struct {
 
 // WebNativeCommandKind defines model for WebNativeCommand.Kind.
 type WebNativeCommandKind string
+
+// WebOpenFileRequest Request to open a file from the Workbench file browser.
+type WebOpenFileRequest struct {
+	// Path Project-relative path, or absolute or home-relative host path.
+	Path string `json:"path"`
+
+	// Scope Boundary within which the file is opened.
+	Scope WebOpenFileScope `json:"scope"`
+
+	// TaskId Task to which the file grant is attributed.
+	TaskId string `json:"task_id"`
+}
+
+// WebOpenFileScope Path boundary used when opening a file in the browser.
+type WebOpenFileScope string
 
 // WebPauseQueue defines model for WebPauseQueue.
 type WebPauseQueue struct {
@@ -2185,6 +2368,18 @@ type WebProjectRestoreRequest struct {
 	TaskIds *[]string `json:"task_ids,omitempty"`
 }
 
+// WebProjectSearchResponse Bounded search results within a project's verified working directory.
+type WebProjectSearchResponse struct {
+	// Entries Matching files and directories.
+	Entries []WebFileBrowserEntry `json:"entries"`
+
+	// RootPath Absolute path of the chat's verified working directory.
+	RootPath string `json:"root_path"`
+
+	// Truncated Whether search results may be incomplete because the scan budget or result cap was reached.
+	Truncated bool `json:"truncated"`
+}
+
 // WebProjectSetupScript defines model for WebProjectSetupScript.
 type WebProjectSetupScript struct {
 	SetupScript mo.Option[string] `json:"setup_script"`
@@ -2204,6 +2399,21 @@ type WebProjectSummary struct {
 	Project                WebTaskProject `json:"project"`
 	Registered             bool           `json:"registered"`
 	RunningChats           int            `json:"running_chats"`
+}
+
+// WebProjectTreeResponse Bounded listing of immediate children of a project directory.
+type WebProjectTreeResponse struct {
+	// Entries Children matching the requested filters.
+	Entries []WebFileBrowserEntry `json:"entries"`
+
+	// Path Directory path relative to the project root, empty at the root.
+	Path string `json:"path"`
+
+	// RootPath Absolute path of the chat's verified working directory.
+	RootPath string `json:"root_path"`
+
+	// Truncated Whether the listing limit omitted entries.
+	Truncated bool `json:"truncated"`
 }
 
 // WebProjectWorktrees defines model for WebProjectWorktrees.
@@ -3128,6 +3338,21 @@ type GetWebFileContentParams struct {
 	Download *bool `form:"download,omitempty" json:"download,omitempty"`
 }
 
+// ListHostEntriesParams defines parameters for ListHostEntries.
+type ListHostEntriesParams struct {
+	// Path Absolute or home-relative directory path; omit for daemon home.
+	Path *string `form:"path,omitempty" json:"path,omitempty"`
+
+	// ShowHidden Include entries whose names start with a dot.
+	ShowHidden *bool `form:"show_hidden,omitempty" json:"show_hidden,omitempty"`
+
+	// DirsOnly Return only directories and apply the completion limit.
+	DirsOnly *bool `form:"dirs_only,omitempty" json:"dirs_only,omitempty"`
+
+	// Prefix Filter entry names and apply the completion limit when supplied, even if empty.
+	Prefix *string `form:"prefix,omitempty" json:"prefix,omitempty"`
+}
+
 // DeleteProjectParams defines parameters for DeleteProject.
 type DeleteProjectParams struct {
 	// RequireEmpty For scope=all, reject deletion if the project contains any task history.
@@ -3225,6 +3450,24 @@ type GetDiffParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
+// SearchTaskFilesParams defines parameters for SearchTaskFiles.
+type SearchTaskFilesParams struct {
+	// Q Name or path query.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// IncludeIgnored Include entries ignored by Git.
+	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+}
+
+// GetTaskFileTreeParams defines parameters for GetTaskFileTree.
+type GetTaskFileTreeParams struct {
+	// Path Slash-relative directory path; omit for the root.
+	Path *string `form:"path,omitempty" json:"path,omitempty"`
+
+	// IncludeIgnored Include entries ignored by Git.
+	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+}
+
 // GetMentionsParams defines parameters for GetMentions.
 type GetMentionsParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
@@ -3308,6 +3551,9 @@ type PostHookRestoreJSONRequestBody = HookRestoreRequest
 
 // PostHookSessionStartJSONRequestBody defines body for PostHookSessionStart for application/json ContentType.
 type PostHookSessionStartJSONRequestBody = HookSessionStartRequest
+
+// OpenWebFileJSONRequestBody defines body for OpenWebFile for application/json ContentType.
+type OpenWebFileJSONRequestBody = WebOpenFileRequest
 
 // FetchGitRefsByPathJSONRequestBody defines body for FetchGitRefsByPath for application/json ContentType.
 type FetchGitRefsByPathJSONRequestBody = WebGitFetchByPath

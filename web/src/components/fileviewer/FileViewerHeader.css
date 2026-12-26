@@ -3,6 +3,12 @@
   flex-shrink: 0;
 }
 
+.sf-viewer-header-center .sf-viewer-name {
+  display: flex;
+  min-width: 0;
+}
+
+.sf-viewer-header span.sf-line-chip,
 .sf-viewer-header .sf-line-chip.ant-btn.ant-btn-sm.ant-btn-text {
   flex-shrink: 0;
   height: 22px;
@@ -10,6 +16,7 @@
   line-height: 20px;
   padding-inline: 6px;
   border: 1px solid var(--sf-border);
+  border-radius: 4px;
   background: var(--sf-surface-hover);
   color: var(--sf-hl-value);
   font-family: var(--sf-font-mono);

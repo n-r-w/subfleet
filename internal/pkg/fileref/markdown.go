@@ -76,7 +76,14 @@ func appendInline(targets []Target, node ast.Node, source []byte) []Target {
 			})
 		}
 	case *ast.CodeSpan:
-		return appendPlainTargets(targets, textRun(n.FirstChild(), source))
+		span := strings.TrimSpace(textRun(n.FirstChild(), source))
+		if delimitedFilePath(span) || IsFileURI(span) {
+			targets = append(targets, Target{
+				Raw:      span,
+				Markdown: false,
+			})
+		}
+		return appendPlainTargets(targets, span)
 	case *ast.Text:
 		if _, adjacent := n.PreviousSibling().(*ast.Text); !adjacent {
 			return appendPlainTargets(targets, textRun(n, source))

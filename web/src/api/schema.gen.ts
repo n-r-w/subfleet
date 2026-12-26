@@ -193,6 +193,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/files/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Open a file from the Workbench browser and return its grant, metadata, and bounded preview source. */
+        post: operations["OpenWebFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/files/{token}": {
         parameters: {
             query?: never;
@@ -200,7 +217,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Inspect metadata and bounded text, Markdown, or HTML source for a transcript-authorized file grant. */
+        /** @description Inspect metadata and bounded text, Markdown, or HTML source for a transcript-linked or browser-opened file grant. */
         get: operations["GetWebFile"];
         put?: never;
         post?: never;
@@ -217,7 +234,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Stream raw bytes for an image, separate-tab PDF, or attachment download of a transcript-authorized file. */
+        /** @description Stream raw bytes for an image, separate-tab PDF, or attachment download using a file grant. */
         get: operations["GetWebFileContent"];
         put?: never;
         post?: never;
@@ -236,6 +253,23 @@ export interface paths {
         };
         /** @description Serve a complete bounded UTF-8 HTML document in an opaque-origin sandbox for an authorized file grant. */
         get: operations["GetWebFilePreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/fs/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List entries in a single directory on the daemon host. */
+        get: operations["ListHostEntries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -686,6 +720,40 @@ export interface paths {
             cookie?: never;
         };
         get: operations["GetDiff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/files/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Search files and directories inside the task's verified working directory. */
+        get: operations["SearchTaskFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/files/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List immediate children of a directory inside the task's verified working directory. */
+        get: operations["GetTaskFileTree"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1833,11 +1901,46 @@ export interface components {
         WebExternalWorktreeCandidates: {
             candidates: components["schemas"]["WebExternalWorktreeCandidate"][];
         };
+        /** @description File or directory returned by a browser listing or search. */
+        WebFileBrowserEntry: {
+            /** @description Entry name without parent directories. */
+            name: string;
+            /** @description Navigation path in the requested scope. */
+            path: string;
+            /** @description Absolute host path used to build file references. */
+            abs_path: string;
+            /** @description Distinguishes files from directories. */
+            kind: components["schemas"]["WebFileEntryKind"];
+            /** @description Whether Git ignores this project entry. */
+            ignored?: boolean;
+            /**
+             * Format: int64
+             * @description File size in bytes, when available.
+             */
+            size?: number;
+        };
+        /** @description Structured error for a file browser listing or search. */
+        WebFileBrowserError: {
+            /** @description Stable category of the failure. */
+            code: components["schemas"]["WebFileBrowserErrorCode"];
+            /** @description Diagnostic text for the operator. */
+            error: string;
+        };
+        /**
+         * @description Machine-readable failure code for file browser listings and search.
+         * @enum {string}
+         */
+        WebFileBrowserErrorCode: "unknown_task" | "not_found" | "no_working_directory" | "missing_directory" | "stale_checkout" | "protected_path" | "permission_denied" | "not_directory" | "internal_error";
+        /**
+         * @description Kind of file browser or composer entry.
+         * @enum {string}
+         */
+        WebFileEntryKind: "file" | "dir";
         /**
          * @description Machine-readable error code for Web Monitor file viewer failures.
          * @enum {string}
          */
-        WebFileErrorCode: "grant_invalid" | "file_not_found" | "permission_denied" | "non_regular_file" | "internal_error";
+        WebFileErrorCode: "grant_invalid" | "file_not_found" | "permission_denied" | "non_regular_file" | "internal_error" | "unknown_task" | "no_working_directory" | "missing_directory" | "stale_checkout";
         /** @description Structured error payload returned by Web Monitor file endpoints. */
         WebFileErrorDetail: {
             code: components["schemas"]["WebFileErrorCode"];
@@ -1847,7 +1950,7 @@ export interface components {
             /** @description Return destination for a valid grant. Omitted on grant_invalid. */
             origin?: components["schemas"]["WebFileOrigin"];
         };
-        /** @description The task or delegated session whose transcript authorized this file and its nested links. */
+        /** @description The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links. */
         WebFileOrigin: {
             kind: components["schemas"]["WebFileOriginKind"];
             id: string;
@@ -1855,11 +1958,11 @@ export interface components {
         /** @enum {string} */
         WebFileOriginKind: "task" | "session";
         /**
-         * @description Rendering category selected by the daemon for a transcript-authorized file.
+         * @description Rendering category selected by the daemon for a granted file.
          * @enum {string}
          */
         WebFilePreviewKind: "markdown" | "html" | "text" | "image" | "pdf" | "oversized" | "binary";
-        /** @description Metadata and optional inline text payload for one transcript-authorized file. */
+        /** @description Metadata and optional inline text for a transcript-linked or browser-opened file grant. */
         WebFileResponse: {
             home_path?: string;
             token: string;
@@ -1904,6 +2007,21 @@ export interface components {
             behind_count?: number;
             has_local: boolean;
         };
+        /** @description Bounded listing of one directory on the daemon host. */
+        WebHostEntriesResponse: {
+            /** @description Absolute path of the displayed directory. */
+            path: string;
+            /** @description Path for navigating to the parent, omitted at the root. */
+            parent_path?: string;
+            /** @description Whether the directory is the filesystem root. */
+            is_root: boolean;
+            /** @description Daemon user's home directory. */
+            home_path: string;
+            /** @description Children matching the requested filters. */
+            entries: components["schemas"]["WebFileBrowserEntry"][];
+            /** @description Whether the listing limit omitted entries. */
+            truncated: boolean;
+        };
         WebImage: {
             id: string;
             media_type: string;
@@ -1938,8 +2056,26 @@ export interface components {
             added: number;
             removed: number;
         };
+        /** @description File or directory suggestion for the chat composer. */
+        WebMentionItem: {
+            /** @description Absolute host path used to build the inserted reference. */
+            abs_path: string;
+            /** @description Directory prefix to use for navigating to children, when available. */
+            nav_path?: string;
+            /** @description Name shown in the suggestion list. */
+            name: string;
+            /** @description Optional parent path for context. */
+            parent?: string;
+            /** @description Distinguishes files from navigable directories. */
+            kind: components["schemas"]["WebFileEntryKind"];
+        };
+        /** @description Bounded composer suggestions anchored to the verified working directory. */
         WebMentions: {
-            paths: string[];
+            /** @description Base for relative file references. */
+            base_path: string;
+            /** @description Matching file and directory suggestions. */
+            items: components["schemas"]["WebMentionItem"][];
+            /** @description Whether suggestions may be incomplete because the scan budget or result cap was reached. */
             truncated: boolean;
         };
         WebMessage: {
@@ -1970,6 +2106,20 @@ export interface components {
             name: string;
             source: string;
         };
+        /** @description Request to open a file from the Workbench file browser. */
+        WebOpenFileRequest: {
+            /** @description Task to which the file grant is attributed. */
+            task_id: string;
+            /** @description Boundary within which the file is opened. */
+            scope: components["schemas"]["WebOpenFileScope"];
+            /** @description Project-relative path, or absolute or home-relative host path. */
+            path: string;
+        };
+        /**
+         * @description Path boundary used when opening a file in the browser.
+         * @enum {string}
+         */
+        WebOpenFileScope: "project" | "host";
         WebPauseQueue: {
             edit_owner: string;
             /** Format: int64 */
@@ -2029,6 +2179,15 @@ export interface components {
             /** @description When set, restore only these archived tasks in the project. Omit to restore all. */
             task_ids?: string[];
         };
+        /** @description Bounded search results within a project's verified working directory. */
+        WebProjectSearchResponse: {
+            /** @description Absolute path of the chat's verified working directory. */
+            root_path: string;
+            /** @description Matching files and directories. */
+            entries: components["schemas"]["WebFileBrowserEntry"][];
+            /** @description Whether search results may be incomplete because the scan budget or result cap was reached. */
+            truncated: boolean;
+        };
         WebProjectSetupScript: {
             setup_script: string;
         };
@@ -2046,6 +2205,17 @@ export interface components {
             running_chats: number;
             active_subagents: number;
             external_active_sessions: number;
+        };
+        /** @description Bounded listing of immediate children of a project directory. */
+        WebProjectTreeResponse: {
+            /** @description Absolute path of the chat's verified working directory. */
+            root_path: string;
+            /** @description Directory path relative to the project root, empty at the root. */
+            path: string;
+            /** @description Children matching the requested filters. */
+            entries: components["schemas"]["WebFileBrowserEntry"][];
+            /** @description Whether the listing limit omitted entries. */
+            truncated: boolean;
         };
         WebProjectWorktrees: {
             main_checkout: components["schemas"]["WebWorktree"];
@@ -3278,6 +3448,84 @@ export interface operations {
             };
         };
     };
+    OpenWebFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebOpenFileRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+        };
+    };
     GetWebFile: {
         parameters: {
             query?: never;
@@ -3495,6 +3743,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+        };
+    };
+    ListHostEntries: {
+        parameters: {
+            query?: {
+                /** @description Absolute or home-relative directory path; omit for daemon home. */
+                path?: string;
+                /** @description Include entries whose names start with a dot. */
+                show_hidden?: boolean;
+                /** @description Return only directories and apply the completion limit. */
+                dirs_only?: boolean;
+                /** @description Filter entry names and apply the completion limit when supplied, even if empty. */
+                prefix?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebHostEntriesResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
                 };
             };
         };
@@ -5333,6 +5655,168 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+        };
+    };
+    SearchTaskFiles: {
+        parameters: {
+            query?: {
+                /** @description Name or path query. */
+                q?: string;
+                /** @description Include entries ignored by Git. */
+                include_ignored?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectSearchResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+        };
+    };
+    GetTaskFileTree: {
+        parameters: {
+            query?: {
+                /** @description Slash-relative directory path; omit for the root. */
+                path?: string;
+                /** @description Include entries ignored by Git. */
+                include_ignored?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectTreeResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileBrowserError"];
                 };
             };
         };

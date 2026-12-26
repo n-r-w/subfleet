@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
@@ -152,7 +153,7 @@ func checkInterruptedCandidate(
 	t.Helper()
 	ctx := t.Context()
 	// Arrange a pending B over a running A without a handle or a completed A with a retained resource.
-	dirs := projectdir.New()
+	dirs := projectdir.New(hostfile.New())
 	cwd, err := dirs.ResolveWorkingDirectory(t.TempDir())
 	require.NoError(t, err)
 	view := reserveSessionAt(t, repo, cwd)

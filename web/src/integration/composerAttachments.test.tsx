@@ -4,7 +4,9 @@ import {
   changed,
   controls,
   image,
+  invoiceMention,
   item,
+  mentionResults,
   pasteScreenshot,
   starting,
   working,
@@ -200,8 +202,7 @@ describe('Managed composer', () => {
             },
           },
         });
-      if (path === 'tasks/orch-alpha/mentions?q=src%2Fi')
-        return Response.json({ paths: ['src/invoice.ts'] });
+      if (path === 'tasks/orch-alpha/mentions?q=src%2Fi') return mentionResults([invoiceMention]);
       if (path === 'tasks/orch-alpha/queue') queued = true;
       if (body.operation_id) {
         mutations.push([path, body]);

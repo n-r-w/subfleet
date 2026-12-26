@@ -19,9 +19,10 @@ const maxDocumentFileLinks = 500
 
 // Service owns the bounded grant set for this daemon.
 type Service struct {
-	reader  HostFileReader
-	grants  *grantStore // Bounded LRU cache of active origin-scoped file grants.
-	homeDir string      // User home directory used to resolve tilde-prefixed file links.
+	reader   HostFileReader
+	resolver BrowserPathResolver
+	grants   *grantStore // Bounded LRU cache of active origin-scoped file grants.
+	homeDir  string      // User home directory used to resolve tilde-prefixed file links.
 }
 
 // Service serves file previews and owns lifecycle grant revocation.
@@ -32,11 +33,12 @@ var (
 )
 
 // New creates an empty grant set.
-func New(reader HostFileReader, now func() time.Time, homeDir string) *Service {
+func New(reader HostFileReader, now func() time.Time, homeDir string, resolver BrowserPathResolver) *Service {
 	return &Service{
-		reader:  reader,
-		grants:  newGrantStore(now),
-		homeDir: homeDir,
+		reader:   reader,
+		resolver: resolver,
+		grants:   newGrantStore(now),
+		homeDir:  homeDir,
 	}
 }
 

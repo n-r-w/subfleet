@@ -24,6 +24,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
@@ -290,7 +291,7 @@ func receiptExecution(
 		Agents:               map[string]config.Agent{settings.Agent: settings.Role},
 		ServerDriverSettings: map[driver.Kind][]byte{driver.TmuxSession: settings.ServerSettings},
 	}, nil)
-	dirs, runs, observations := projectdir.New(), runstore.New(db), live.New()
+	dirs, runs, observations := projectdir.New(hostfile.New()), runstore.New(db), live.New()
 	execStore := store.New(db, runs)
 	queries := inspection.New(db.Reader)
 	workflows := workflow.New(runs, observations, dirs, roles, workflow.ActivationText{})

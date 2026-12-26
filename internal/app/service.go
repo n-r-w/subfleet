@@ -44,6 +44,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
+	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	lifecycleuc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
@@ -157,7 +158,12 @@ func New(
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
 		driver.TmuxSession: terminal, driver.ACP: acpDriver,
 	})
-	dirs := projectdir.New()
+	agDenier := antigravity.NewAuthPathDenier(func() []string {
+		active := agents.Config()
+		return slices.Concat(terminal.ProtectedPaths(active), acpDriver.ProtectedPaths(active))
+	})
+	hostFiles := hostfile.New(agDenier)
+	dirs := projectdir.New(hostFiles)
 	runs := runstore.New(db)
 	executionStore := executionrepo.New(db, runs)
 	queries := inspection.New(db.Reader)
@@ -183,11 +189,6 @@ func New(
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	})
-	agDenier := antigravity.NewAuthPathDenier(func() []string {
-		active := agents.Config()
-		return slices.Concat(terminal.ProtectedPaths(active), acpDriver.ProtectedPaths(active))
-	})
-	hostFiles := hostfile.New(agDenier)
 	git := gitworktree.New(hostFiles, 0)
 	workspaceStore := workspacerepo.New(db, executionStore)
 	workspaces := workspaceuc.New(
@@ -205,11 +206,14 @@ func New(
 		return nil, errors.Join(recoveryErr, closeStartup())
 	}
 	homeDir := projectdir.HomePath().OrEmpty()
-	webFiles := webfile.New(hostFiles, time.Now, homeDir)
+	browser := projectdir.NewBrowser(hostFiles, homeDir)
+	fileBrowser := filebrowser.New(workspaces, browser)
+	webFiles := webfile.New(hostFiles, time.Now, homeDir, fileBrowser)
 	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	}, webFiles, homeDir, git, workspaceStore)
+	reviewer := workbench.NewReviewer(queries, projectdir.NewReview(hostFiles, homeDir), git, workspaces)
 	registrations := registration.New(db)
 	if resetErr := registrations.ResetManaged(ctx); resetErr != nil {
 		return nil, errors.Join(fmt.Errorf("reset managed bindings: %w", resetErr), closeStartup())
@@ -248,10 +252,11 @@ func New(
 		webFiles,
 		lifecycle,
 		workbench.New(agents, dirs, queries, executor, branches, workspaces),
-		workbench.NewReviewer(queries, projectdir.NewReview(hostFiles), git),
+		reviewer,
 		lifecycleuc.New(lifecyclerepo.New(db, executionStore), executor, observations, webFiles, workflows),
 		workspaces,
 		workstageuc.New(workstagerepo.New(db), observations),
+		fileBrowser,
 	)
 	var webHandler http.Handler
 	if webListener != nil {

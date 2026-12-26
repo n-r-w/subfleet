@@ -19,6 +19,6 @@ Add a read-only `Files` tab alongside `Activity` and `Changes` in the right pane
 
 See [mockup.html](mockup.html) for the interaction guide and design sketches covering the full flow from browsing to inserting a reference, preview reuse, path choices, and open design questions.
 
-## Open Questions
+## Status
 
-Tracked in [mockup.html](mockup.html); formal requirements (`problem.md`, `terms.md`, `prd.md`, `solution.md`) have not yet been authored.
+Superseded historical proposal for `RM14` (`RM14.1`, `RM14.2`); see the implemented specifications in [problem.md](problem.md), [terms.md](terms.md), [prd.md](prd.md), [solution.md](solution.md), and [plan.md](plan.md).

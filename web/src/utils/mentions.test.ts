@@ -1,23 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { matchRanges, splitMentionPath } from './mentions';
+import { matchRanges, mentionHighlightQueries } from './mentions';
 
 describe('mentions helpers', () => {
-  it('splits directory, nested file, and root file paths cleanly', () => {
-    expect(splitMentionPath('docs/specs/issues/')).toEqual({
-      isDir: true,
-      name: 'issues/',
-      parent: 'docs/specs',
-    });
-    expect(splitMentionPath('docs/specs/issues/issues.md')).toEqual({
-      isDir: false,
-      name: 'issues.md',
-      parent: 'docs/specs/issues',
-    });
-    expect(splitMentionPath('README.md')).toEqual({
-      isDir: false,
-      name: 'README.md',
-      parent: '',
-    });
+  // Ranked search can highlight parent context; direct paths highlight only the basename fragment.
+  it.each([
+    ['issues', 'issues', 'issues'],
+    ['src/i', 'i', ''],
+    ['~/notes/re', 're', ''],
+    ['internal/', '', ''],
+    ['./', '', ''],
+    ['/', '', ''],
+    ['../', '', ''],
+    ['./src/i', 'i', ''],
+  ])('uses the varying fragment of %s for direct-path highlights', (query, name, parent) => {
+    // Act on the typed query.
+    const result = mentionHighlightQueries(query);
+    // Assert the parent prefix does not compete with basename matches.
+    expect(result).toEqual({ name, parent });
   });
 
   it('prefers contiguous substring match and falls back to merged subsequence ranges', () => {

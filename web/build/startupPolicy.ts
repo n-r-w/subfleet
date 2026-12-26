@@ -22,6 +22,10 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     { label: 'shiki', pattern: /(^|\/)node_modules\/(@shikijs|shiki)\// },
     { label: 'FileViewer', pattern: /(^|\/)src\/components\/fileviewer\/FileViewer\.tsx(\?|$)/ },
     {
+      label: 'CenterFilePreview',
+      pattern: /(^|\/)src\/components\/files\/CenterFilePreview\.tsx(\?|$)/,
+    },
+    {
       label: 'Project dialogs',
       pattern: /(^|\/)src\/components\/projects\/(AddProjectModal|ProjectSettingsModal)\.tsx(\?|$)/,
     },

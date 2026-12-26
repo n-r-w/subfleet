@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 
 	"github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
 )
 
 // Git ls-files flags, VCS metadata directory names, and mention candidate cap.
@@ -37,73 +37,138 @@ var errTruncated = errors.New("more file suggestions available")
 
 // search holds per-query state for enumerating and scoring mention candidates within root.
 type search struct {
-	adapter      *Review         // adapter applies hostfile denial checks to candidate paths.
-	root         *os.Root        // root confines metadata probes and fallback walks to the checkout.
-	query        string          // query is the user-supplied mention filter.
-	limit        int             // limit caps the number of returned suggestions.
-	matched      []mentionScore  // matched accumulates scored files and parent directories.
-	seen         map[string]bool // seen deduplicates file paths across Git stages and walk visits.
-	verifiedDirs map[string]bool // verifiedDirs caches Lstat directory checks for tracked parent paths.
-	seenDirs     map[string]bool // seenDirs deduplicates emitted parent directory suggestions.
-	capped       bool            // capped records whether enumeration hit maxScanCandidates.
+	projectRoot                    // Root and policy shared with tree listing and file admission.
+	includeIgnored bool            // Whether to walk all candidates and classify selected matches afterward.
+	scanned        int             // Number of candidates examined before early truncation.
+	query          string          // query is the user-supplied mention filter.
+	limit          int             // limit caps the number of returned suggestions.
+	matched        []mentionScore  // matched accumulates scored files and parent directories.
+	seen           map[string]bool // seen deduplicates files and queued checkouts across Git records and walk visits.
+	verifiedDirs   map[string]bool // verifiedDirs caches Lstat directory checks for tracked parent paths.
+	seenDirs       map[string]bool // seenDirs deduplicates emitted parent directory suggestions.
+	capped         bool            // capped records whether enumeration hit maxScanCandidates.
 }
 
-// Search scores matching files and parent directories before truncating to limit.
-func (s *Review) Search(ctx context.Context, cwd, query string, limit int) (_ []string, _ bool, err error) {
+// SearchProjectFiles ranks files and directories within the verified project root.
+func (s *Browser) SearchProjectFiles(
+	ctx context.Context,
+	cwd, query string,
+	includeIgnored bool,
+	limit int,
+) (_ filebrowser.SearchListing, err error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	if dirErr := s.directory(cwd); dirErr != nil {
-		return nil, false, dirErr
-	}
-	root, err := os.OpenRoot(cwd)
+	root, err := s.openProject(cwd)
 	if err != nil {
-		return nil, false, err
+		return filebrowser.SearchListing{}, err
 	}
-	defer func() { err = errors.Join(err, root.Close()) }()
+	defer func() { err = errors.Join(err, root.root.Close()) }()
 	m := search{
-		adapter:      s,
-		root:         root,
-		query:        query,
-		limit:        limit,
-		matched:      nil,
-		seen:         make(map[string]bool),
-		verifiedDirs: make(map[string]bool),
-		seenDirs:     make(map[string]bool),
-		capped:       false,
+		projectRoot:    root,
+		includeIgnored: includeIgnored,
+		scanned:        0,
+		query:          query,
+		limit:          max(0, min(limit, filebrowser.SearchLimit)),
+		matched:        nil,
+		seen:           make(map[string]bool),
+		verifiedDirs:   make(map[string]bool),
+		seenDirs:       make(map[string]bool),
+		capped:         false,
 	}
-	err = readGit(ctx, cwd, nil, m.scan, listFiles, zeroTerminated, cached, others, excludeStandard)
-	if errors.Is(err, review.ErrGitUnavailable) || errors.Is(err, review.ErrNotRepository) {
+	if includeIgnored {
 		err = m.walk(ctx, ".", nil)
+	} else {
+		err = m.discoverGit(ctx)
 	}
 	if errors.Is(err, errTruncated) {
-		m.capped = true
-		err = nil
+		m.capped, err = true, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return filebrowser.SearchListing{}, err
 	}
-	slices.SortFunc(m.matched, compareMention)
-	truncated := m.capped || len(m.matched) > m.limit
-	n := min(len(m.matched), m.limit)
-	paths := make([]string, n)
-	for i := range n {
-		paths[i] = m.matched[i].path
-	}
-	return paths, truncated, nil
+	return m.results(ctx)
 }
 
-// scan reads NUL-delimited Git ls-files output and records admissible regular files.
-func (m *search) scan(r io.Reader) error {
-	return scanPaths(r, func(path string) error {
-		if m.seen[path] || m.adapter.blocked(m.root.Name(), path) {
-			return nil
+// results materializes only the top ranked candidates and classifies their ignore status when requested.
+func (m *search) results(ctx context.Context) (filebrowser.SearchListing, error) {
+	slices.SortFunc(m.matched, compareMention)
+	count := min(len(m.matched), m.limit)
+	entries := make([]filebrowser.Entry, 0, count)
+	for _, match := range m.matched[:count] {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return filebrowser.SearchListing{}, ctxErr
 		}
-		// Cached entries may survive replacement of a tracked parent by a symlink.
-		if !m.verifyParents(path) {
-			return nil
+		rel := strings.TrimSuffix(match.path, "/")
+		info, err := m.stat(rel)
+		if unavailableEntry(err) {
+			continue
 		}
-		return m.add(path)
-	})
+		if err != nil {
+			return filebrowser.SearchListing{}, err
+		}
+		if info.IsDir() || info.Mode().IsRegular() {
+			entries = append(entries, browserEntry(filepath.Base(rel), rel, filepath.Join(m.root.Name(), rel), info))
+		}
+	}
+	if m.includeIgnored {
+		if err := m.markIgnored(ctx, entries); err != nil {
+			return filebrowser.SearchListing{}, err
+		}
+	}
+	return filebrowser.SearchListing{
+		RootPath:  m.root.Name(),
+		Entries:   entries,
+		Truncated: m.capped || len(m.matched) > m.limit,
+	}, nil
+}
+
+// scanCandidate bounds all examined entries, not only matches or admitted regular files.
+func (m *search) scanCandidate() error {
+	if m.scanned >= maxScanCandidates {
+		return errTruncated
+	}
+	m.scanned++
+	return nil
+}
+
+// discoverGit enumerates nested checkouts only after the parent command has finished.
+func (m *search) discoverGit(ctx context.Context) error {
+	pending, err := m.scanGit(ctx, ".")
+	if errors.Is(err, review.ErrGitUnavailable) || errors.Is(err, review.ErrNotRepository) {
+		return m.walk(ctx, ".", nil)
+	}
+	if err != nil {
+		return err
+	}
+	for len(pending) > 0 {
+		nested, scanErr := m.scanGit(ctx, pending[0])
+		if scanErr != nil {
+			return scanErr
+		}
+		pending = append(pending[1:], nested...)
+	}
+	return nil
+}
+
+// scanGit records admissible files and discovers nested checkouts relative to the project root.
+func (m *search) scanGit(ctx context.Context, dir string) ([]string, error) {
+	prefix := ""
+	if dir != "." {
+		prefix = dir + "/"
+	}
+	var nested []string
+	err := readGit(ctx, filepath.Join(m.root.Name(), dir), nil, func(r io.Reader) error {
+		return scanPaths(r, func(path string) error {
+			// Git emits gitlinks as paths and untracked repositories with a trailing slash.
+			path = prefix + strings.TrimSuffix(path, "/")
+			checkout, err := m.recordGitPath(path)
+			if checkout {
+				nested = append(nested, path)
+			}
+			return err
+		})
+	}, listFiles, zeroTerminated, cached, others, excludeStandard)
+	return nested, err
 }
 
 // verifyParents checks that every parent segment of path is a real directory under root.
@@ -119,7 +184,7 @@ func (m *search) verifyParents(path string) bool {
 			}
 			continue
 		}
-		info, err := m.root.Lstat(dir)
+		info, err := m.lstat(dir)
 		valid := err == nil && info.IsDir()
 		m.verifiedDirs[dir] = valid
 		if !valid {
@@ -173,47 +238,73 @@ func (m *search) recordParents(path string) {
 			continue
 		}
 		m.seenDirs[dir] = true
-		if m.adapter.blocked(m.root.Name(), dir) {
+		if m.denied(dir) {
 			continue
 		}
 		m.recordCandidate(dir + "/")
 	}
 }
 
-// add verifies path is a regular file and records it along with its parent directories.
-func (m *search) add(path string) error {
-	if m.seen[path] {
-		return nil
+// recordGitPath records a regular file or reports a real nested checkout to enumerate.
+func (m *search) recordGitPath(path string) (bool, error) {
+	if err := m.scanCandidate(); err != nil {
+		return false, err
 	}
-	info, err := m.root.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	if m.seen[path] || !validProjectPath(path) || m.denied(path) {
+		return false, nil
+	}
+	// Cached entries may survive replacement of a tracked parent by a symlink.
+	if !m.verifyParents(path) {
+		return false, nil
+	}
+	info, err := m.lstat(path)
+	if unavailableEntry(err) {
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil
+	if info.Mode().IsRegular() {
+		m.recordFile(path)
+		return false, nil
 	}
-	if len(m.seen) >= maxScanCandidates {
-		return errTruncated
+	if !info.IsDir() {
+		return false, nil
 	}
+	marker, err := m.lstat(filepath.Join(path, gitDir))
+	if unavailableEntry(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !marker.IsDir() && !marker.Mode().IsRegular() {
+		return false, nil
+	}
+	m.seen[path] = true
+	return true, nil
+}
+
+// recordFile includes the verified file and its deduplicated parent directories in ranking.
+func (m *search) recordFile(path string) {
 	m.seen[path] = true
 	m.recordParents(path)
 	m.recordCandidate(path)
-	return nil
 }
 
-// walk recursively enumerates dir when Git is unavailable or dir is not a repository.
+// walk recursively enumerates candidates when Git cannot enumerate them or ignored entries are requested.
 func (m *search) walk(ctx context.Context, dir string, patterns []gitignore.Pattern) (err error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
-	patterns, err = m.patterns(dir, patterns)
-	if err != nil {
-		return err
+	var matcher gitignore.Matcher
+	if !m.includeIgnored {
+		patterns, err = m.patterns(dir, patterns)
+		if err != nil {
+			return err
+		}
+		matcher = gitignore.NewMatcher(patterns)
 	}
-	matcher := gitignore.NewMatcher(patterns)
 	d, err := m.root.Open(dir)
 	if err != nil {
 		return err
@@ -221,47 +312,68 @@ func (m *search) walk(ctx context.Context, dir string, patterns []gitignore.Patt
 	defer func() { err = errors.Join(err, d.Close()) }()
 	const batch = 128
 	for {
-		entries, readErr := d.ReadDir(batch)
+		names, readErr := d.Readdirnames(batch)
 		if errors.Is(readErr, io.EOF) {
 			return nil
 		}
 		if readErr != nil {
 			return readErr
 		}
-		for _, entry := range entries {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return ctxErr
-			}
-			path := filepath.Join(dir, entry.Name())
-			if m.skip(path, entry, matcher) {
-				continue
-			}
-			if entry.IsDir() {
-				err = m.walk(ctx, path, patterns)
-			} else {
-				err = m.add(path)
-			}
-			if err != nil {
-				return err
+		for _, name := range names {
+			if entryErr := m.walkEntry(ctx, dir, name, patterns, matcher); entryErr != nil {
+				return entryErr
 			}
 		}
 	}
 }
 
-// skip reports whether a walked entry should be excluded as VCS metadata, symlink, denied, or ignored.
-func (m *search) skip(path string, entry fs.DirEntry, matcher gitignore.Matcher) bool {
-	name := entry.Name()
-	return name == gitDir || name == hgDir || name == svnDir || entry.Type()&os.ModeSymlink != 0 ||
-		m.adapter.blocked(m.root.Name(), path) || matcher.Match(strings.Split(path, "/"), entry.IsDir())
+// walkEntry checks policy before accessing a child and descends only into admitted real directories.
+func (m *search) walkEntry(
+	ctx context.Context,
+	dir, name string,
+	patterns []gitignore.Pattern,
+	matcher gitignore.Matcher,
+) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if err := m.scanCandidate(); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, name)
+	if !validProjectPath(path) || name == hgDir || name == svnDir {
+		return nil
+	}
+	info, err := m.lstat(path)
+	if unavailableEntry(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if matcher != nil && matcher.Match(strings.Split(path, "/"), info.IsDir()) {
+		return nil
+	}
+	if info.IsDir() {
+		if m.includeIgnored && !m.seenDirs[path] {
+			m.seenDirs[path] = true
+			m.recordCandidate(path + "/")
+		}
+		return m.walk(ctx, path, patterns)
+	}
+	if info.Mode().IsRegular() {
+		m.recordFile(path)
+	}
+	return nil
 }
 
 // patterns loads and appends gitignore rules from dir/.gitignore when present and allowed.
-func (m *search) patterns(dir string, patterns []gitignore.Pattern) ([]gitignore.Pattern, error) {
+func (p projectRoot) patterns(dir string, patterns []gitignore.Pattern) ([]gitignore.Pattern, error) {
 	path := filepath.Join(dir, ignoreFile)
-	if m.adapter.blocked(m.root.Name(), path) {
+	if p.denied(path) {
 		return patterns, nil
 	}
-	info, err := m.root.Lstat(path)
+	info, err := p.root.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return patterns, nil
 	}
@@ -271,10 +383,12 @@ func (m *search) patterns(dir string, patterns []gitignore.Pattern) ([]gitignore
 	if !info.Mode().IsRegular() {
 		return patterns, nil
 	}
-	data, err := regularBytes(m.root, path)
+	data, err := regularBytes(p.root, path)
 	if err != nil {
 		return nil, err
 	}
+	// Keep each ancestor's cached rules immutable when appending nested rules.
+	patterns = slices.Clip(patterns)
 	var domain []string
 	if dir != "." {
 		domain = strings.Split(dir, "/")

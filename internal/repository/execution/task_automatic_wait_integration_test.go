@@ -86,7 +86,7 @@ func TestAutomaticWaitJournal(t *testing.T) {
 
 	// Act by publishing an authoritative zero snapshot and reading the Operator detail response.
 	source.PublishBackgroundProgress(query.ID, 7, 1, chat.BackgroundProgress{})
-	handler := web.New(monitor, nil, nil, nil, nil, nil, nil, nil)
+	handler := web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/web/tasks/orch-1", nil))
 	working, err := operator.ParseGetTaskResponse(response.Result())

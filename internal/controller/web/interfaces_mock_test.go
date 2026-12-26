@@ -819,6 +819,75 @@ func (mr *MockReviewUsecaseMockRecorder) Mentions(arg0, arg1, arg2 any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Mentions", reflect.TypeOf((*MockReviewUsecase)(nil).Mentions), arg0, arg1, arg2)
 }
 
+// MockFileBrowserUsecase is a mock of FileBrowserUsecase interface.
+type MockFileBrowserUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockFileBrowserUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockFileBrowserUsecaseMockRecorder is the mock recorder for MockFileBrowserUsecase.
+type MockFileBrowserUsecaseMockRecorder struct {
+	mock *MockFileBrowserUsecase
+}
+
+// NewMockFileBrowserUsecase creates a new mock instance.
+func NewMockFileBrowserUsecase(ctrl *gomock.Controller) *MockFileBrowserUsecase {
+	mock := &MockFileBrowserUsecase{ctrl: ctrl}
+	mock.recorder = &MockFileBrowserUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockFileBrowserUsecase) EXPECT() *MockFileBrowserUsecaseMockRecorder {
+	return m.recorder
+}
+
+// ListHostEntries mocks base method.
+func (m *MockFileBrowserUsecase) ListHostEntries(ctx context.Context, path string, showHidden, dirsOnly bool, prefix mo.Option[string]) (HostEntriesResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListHostEntries", ctx, path, showHidden, dirsOnly, prefix)
+	ret0, _ := ret[0].(HostEntriesResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListHostEntries indicates an expected call of ListHostEntries.
+func (mr *MockFileBrowserUsecaseMockRecorder) ListHostEntries(ctx, path, showHidden, dirsOnly, prefix any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListHostEntries", reflect.TypeOf((*MockFileBrowserUsecase)(nil).ListHostEntries), ctx, path, showHidden, dirsOnly, prefix)
+}
+
+// SearchTaskFiles mocks base method.
+func (m *MockFileBrowserUsecase) SearchTaskFiles(ctx context.Context, taskID, query string, includeIgnored bool) (ProjectSearchResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SearchTaskFiles", ctx, taskID, query, includeIgnored)
+	ret0, _ := ret[0].(ProjectSearchResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SearchTaskFiles indicates an expected call of SearchTaskFiles.
+func (mr *MockFileBrowserUsecaseMockRecorder) SearchTaskFiles(ctx, taskID, query, includeIgnored any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchTaskFiles", reflect.TypeOf((*MockFileBrowserUsecase)(nil).SearchTaskFiles), ctx, taskID, query, includeIgnored)
+}
+
+// TaskFileTree mocks base method.
+func (m *MockFileBrowserUsecase) TaskFileTree(ctx context.Context, taskID, path string, includeIgnored bool) (ProjectTreeResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TaskFileTree", ctx, taskID, path, includeIgnored)
+	ret0, _ := ret[0].(ProjectTreeResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// TaskFileTree indicates an expected call of TaskFileTree.
+func (mr *MockFileBrowserUsecaseMockRecorder) TaskFileTree(ctx, taskID, path, includeIgnored any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TaskFileTree", reflect.TypeOf((*MockFileBrowserUsecase)(nil).TaskFileTree), ctx, taskID, path, includeIgnored)
+}
+
 // MockFileUsecase is a mock of FileUsecase interface.
 type MockFileUsecase struct {
 	ctrl     *gomock.Controller
@@ -870,6 +939,21 @@ func (m *MockFileUsecase) InspectFile(ctx context.Context, token string) (FileIn
 func (mr *MockFileUsecaseMockRecorder) InspectFile(ctx, token any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectFile", reflect.TypeOf((*MockFileUsecase)(nil).InspectFile), ctx, token)
+}
+
+// OpenBrowserFile mocks base method.
+func (m *MockFileUsecase) OpenBrowserFile(ctx context.Context, req OpenBrowserFileRequest) (FileInspectView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OpenBrowserFile", ctx, req)
+	ret0, _ := ret[0].(FileInspectView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// OpenBrowserFile indicates an expected call of OpenBrowserFile.
+func (mr *MockFileUsecaseMockRecorder) OpenBrowserFile(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenBrowserFile", reflect.TypeOf((*MockFileUsecase)(nil).OpenBrowserFile), ctx, req)
 }
 
 // OpenFile mocks base method.

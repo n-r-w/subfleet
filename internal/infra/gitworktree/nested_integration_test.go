@@ -57,6 +57,76 @@ func TestFindNestedCheckout(t *testing.T) {
 	require.ErrorIs(t, restricted.FindNestedCheckout(t.Context(), parent), workspace.ErrWorktreeStatusRestricted)
 }
 
+// TestFindNestedCheckoutSubmodulePolicy distinguishes policy refusals from nested checkout conflicts.
+func TestFindNestedCheckoutSubmodulePolicy(t *testing.T) {
+	t.Parallel()
+	// Arrange a tracked, absorbed submodule.
+	root, source := repo(t), repo(t)
+	fixtureGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", "--", source, "sub")
+	fixtureGit(t, root, "commit", "-qm", "add tracked submodule")
+
+	// Act on the absorbed submodule without restrictions.
+	err := New(hostfile.New(), 0).FindNestedCheckout(t.Context(), root)
+
+	// Assert an ordinary absorbed submodule is accepted.
+	require.NoError(t, err)
+
+	t.Run("absorbed metadata", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a denial for the absorbed metadata outside the walked working files.
+		blocked := filepath.Join(root, ".git", "modules", "sub")
+		s := New(hostfile.New(func(path string) bool { return path == blocked }), 0)
+
+		// Act on the same checkout under policy.
+		err := s.FindNestedCheckout(t.Context(), root)
+
+		// Assert the policy refusal is reported.
+		require.ErrorIs(t, err, workspace.ErrWorktreeStatusRestricted)
+	})
+
+	for _, name := range []string{"direct target", "symlink target"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a tracked gitfile pointing directly or indirectly to a denied missing path.
+			checkout := repo(t)
+			fixtureGit(t, checkout, "-c", "protocol.file.allow=always", "submodule", "add", "--", source, "sub")
+			blocked := filepath.Join(checkout, "missing")
+			target := blocked
+			if name == "symlink target" {
+				target = filepath.Join(checkout, "alias")
+				require.NoError(t, os.Symlink(blocked, target))
+			}
+			put(t, checkout, "sub/.git", "gitdir: "+target+"\n")
+			s := New(hostfile.New(func(path string) bool { return path == blocked }), 0)
+
+			// Act on the tracked submodule with an unreachable target.
+			err := s.FindNestedCheckout(t.Context(), checkout)
+
+			// Assert policy refusal takes precedence over missing metadata and nested checkout errors.
+			require.ErrorIs(t, err, workspace.ErrWorktreeStatusRestricted)
+			require.NotErrorIs(t, err, os.ErrNotExist)
+			require.NotErrorIs(t, err, workspace.ErrWorktreeContainsNestedCheckout)
+		})
+	}
+
+	t.Run("old-form commondir", func(t *testing.T) {
+		t.Parallel()
+		// Arrange an old-form submodule and deny the commondir probe.
+		checkout := repo(t)
+		fixtureGit(t, checkout, "fetch", "--", root, "main")
+		fixtureGit(t, checkout, "checkout", "--detach", "FETCH_HEAD")
+		fixtureGit(t, checkout, "clone", "--", source, "sub")
+		blocked := filepath.Join(checkout, "sub", ".git", "commondir")
+		s := New(hostfile.New(func(path string) bool { return path == blocked }), 0)
+
+		// Act on the tracked old-form submodule.
+		err := s.FindNestedCheckout(t.Context(), checkout)
+
+		// Assert the commondir policy refusal is reported.
+		require.ErrorIs(t, err, workspace.ErrWorktreeStatusRestricted)
+	})
+}
+
 // TestNestedCheckoutAtSubmodulePath does not mistake an unrelated repository for an old-form submodule.
 func TestNestedCheckoutAtSubmodulePath(t *testing.T) {
 	t.Parallel()

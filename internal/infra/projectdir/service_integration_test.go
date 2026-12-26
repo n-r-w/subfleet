@@ -11,7 +11,9 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
+	"github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // TestResolveWorkingDirectory checks physical paths and preserves filesystem failures.
@@ -24,7 +26,8 @@ func TestResolveWorkingDirectory(t *testing.T) {
 	require.NoError(t, os.Symlink(dir, alias))
 	file := filepath.Join(dir, "not-a-directory")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
-	svc := New()
+	denied := filepath.Join(dir, "missing-secret")
+	svc := New(hostfile.New(func(path string) bool { return path == denied }))
 	// Act and assert each requested path's physical path or original error.
 	for _, path := range []string{dir, alias} {
 		physical, resolveErr := svc.ResolveWorkingDirectory(path)
@@ -38,6 +41,11 @@ func TestResolveWorkingDirectory(t *testing.T) {
 	require.ErrorContains(t, err, "is not a directory")
 	_, err = svc.ResolveWorkingDirectory("relative")
 	require.EqualError(t, err, "cwd must be an absolute directory")
+	// Act on a denied path which would otherwise reach a missing component.
+	_, err = svc.ResolveWorkingDirectory(denied)
+	// Assert policy rejects it before any probe reports it missing.
+	require.ErrorIs(t, err, workspace.ErrWorkingDirectoryProtected)
+	require.NotErrorIs(t, err, os.ErrNotExist)
 }
 
 // TestResolveSearchOnlyDirectory checks that obtaining the physical path requires no directory read access.
@@ -53,7 +61,7 @@ func TestResolveSearchOnlyDirectory(t *testing.T) {
 	// Act by resolving the directory through a symlink.
 	alias := filepath.Join(root, "alias")
 	require.NoError(t, os.Symlink(dir, alias))
-	physical, err := New().ResolveWorkingDirectory(alias)
+	physical, err := New(hostfile.New()).ResolveWorkingDirectory(alias)
 
 	// Assert the physical spelling can be read without opening the directory for enumeration.
 	require.NoError(t, err)
@@ -61,7 +69,7 @@ func TestResolveSearchOnlyDirectory(t *testing.T) {
 
 	// Act by browsing the same link as an unprivileged user.
 	if os.Geteuid() != 0 {
-		_, err = New().ListDirectories(t.Context(), alias, false)
+		_, err = New(hostfile.New()).ListDirectories(t.Context(), alias, false)
 		// Assert enumeration retains the permission failure and path classification.
 		require.ErrorIs(t, err, os.ErrPermission)
 		require.ErrorIs(t, err, workbench.ErrInvalidDirectory)
@@ -89,7 +97,7 @@ func TestResolveGitCommonDir(t *testing.T) {
 	symlinkDir := filepath.Join(root, "worktree-link")
 	require.NoError(t, os.Symlink(worktreeDir, symlinkDir))
 	require.NoError(t, os.WriteFile(filepath.Join(brokenDir, ".git"), []byte("gitdir: /nonexistent-gitdir\n"), 0o600))
-	svc := New()
+	svc := New(hostfile.New())
 
 	// Act by resolving each directory kind.
 	mainCommon, err := svc.ResolveGitCommonDir(t.Context(), mainDir)
@@ -111,6 +119,29 @@ func TestResolveGitCommonDir(t *testing.T) {
 	require.True(t, brokenCommon.IsNone())
 	require.Error(t, brokenErr)
 	require.ErrorContains(t, brokenErr, "discover Git common directory")
+}
+
+// TestResolveGitCommonDirProtected refuses the metadata path reported by Git.
+func TestResolveGitCommonDirProtected(t *testing.T) {
+	t.Parallel()
+	// Arrange a repository whose marker follows a link to synthetic Git metadata.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	checkout := filepath.Join(root, "checkout")
+	blocked := filepath.Join(root, "denied-picker-metadata")
+	require.NoError(t, os.Mkdir(checkout, 0o700))
+	runGit(t, checkout, "init")
+	marker := filepath.Join(checkout, ".git")
+	require.NoError(t, os.Rename(marker, blocked))
+	require.NoError(t, os.Symlink(blocked, marker))
+	service := New(hostfile.New(func(path string) bool { return path == blocked }))
+
+	// Act on the checkout while its metadata remains usable by the Git subprocess.
+	common, err := service.ResolveGitCommonDir(t.Context(), checkout)
+
+	// Assert the Go resolver refuses the synthetic root instead of publishing its identity.
+	require.True(t, common.IsNone())
+	require.True(t, hostfile.IsProtected(err), "%v", err)
 }
 
 // runGit executes a git command in dir and fails the test with its combined output on error.

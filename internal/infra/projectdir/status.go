@@ -82,7 +82,7 @@ func (s *Review) readStatus(
 	root string,
 	only mo.Option[string],
 ) (review.Status, map[string][]int, error) {
-	if path, ok := only.Get(); ok && fs.ValidPath(path) && s.files.IsDenied(filepath.Join(root, path)) {
+	if path, ok := only.Get(); ok && fs.ValidPath(path) && s.browser.files.IsDenied(filepath.Join(root, path)) {
 		return review.Status{}, nil, review.ErrProtected
 	}
 	excluded, err := s.exclusions(ctx, root)
@@ -173,7 +173,7 @@ func (s *Review) parseStatus(root, raw string, only mo.Option[string]) (review.S
 
 // blocked reports whether path is invalid, the checkout root, or denied by hostfile policy.
 func (s *Review) blocked(root, path string) bool {
-	return !fs.ValidPath(path) || path == "." || s.files.IsDenied(filepath.Join(root, path))
+	return !fs.ValidPath(path) || path == "." || s.browser.files.IsDenied(filepath.Join(root, path))
 }
 
 // parseEntry decodes one porcelain v2 status record and any following rename source path.

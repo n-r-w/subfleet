@@ -1,0 +1,170 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/samber/lo"
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+)
+
+// GetTaskFileTree lists one directory in the task's project.
+func (s *Service) GetTaskFileTree(
+	ctx context.Context,
+	req webapi.GetTaskFileTreeRequestObject,
+) (webapi.GetTaskFileTreeResponseObject, error) {
+	v, err := s.fileBrowser.TaskFileTree(
+		ctx,
+		req.Id,
+		lo.FromPtr(req.Params.Path),
+		lo.FromPtr(req.Params.IncludeIgnored),
+	)
+	if err == nil {
+		return webapi.GetTaskFileTree200JSONResponse{
+			RootPath:  v.RootPath,
+			Path:      v.Path,
+			Entries:   browserEntries(v.Entries),
+			Truncated: v.Truncated,
+		}, nil
+	}
+	status, detail := browserError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.GetTaskFileTree400JSONResponse{Error: detail.Error}, nil
+	case http.StatusForbidden:
+		return webapi.GetTaskFileTree403JSONResponse(detail), nil
+	case http.StatusNotFound:
+		return webapi.GetTaskFileTree404JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.GetTaskFileTree409JSONResponse(detail), nil
+	case http.StatusUnprocessableEntity:
+		return webapi.GetTaskFileTree422JSONResponse(detail), nil
+	default:
+		return webapi.GetTaskFileTree500JSONResponse(detail), nil
+	}
+}
+
+// SearchTaskFiles finds files and directories in the task's project.
+func (s *Service) SearchTaskFiles(
+	ctx context.Context,
+	req webapi.SearchTaskFilesRequestObject,
+) (webapi.SearchTaskFilesResponseObject, error) {
+	v, err := s.fileBrowser.SearchTaskFiles(
+		ctx,
+		req.Id,
+		lo.FromPtr(req.Params.Q),
+		lo.FromPtr(req.Params.IncludeIgnored),
+	)
+	if err == nil {
+		return webapi.SearchTaskFiles200JSONResponse{
+			RootPath:  v.RootPath,
+			Entries:   browserEntries(v.Entries),
+			Truncated: v.Truncated,
+		}, nil
+	}
+	status, detail := browserError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.SearchTaskFiles400JSONResponse{Error: detail.Error}, nil
+	case http.StatusForbidden:
+		return webapi.SearchTaskFiles403JSONResponse(detail), nil
+	case http.StatusNotFound:
+		return webapi.SearchTaskFiles404JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.SearchTaskFiles409JSONResponse(detail), nil
+	case http.StatusUnprocessableEntity:
+		return webapi.SearchTaskFiles422JSONResponse(detail), nil
+	default:
+		return webapi.SearchTaskFiles500JSONResponse(detail), nil
+	}
+}
+
+// ListHostEntries lists one directory on the daemon host.
+func (s *Service) ListHostEntries(
+	ctx context.Context,
+	req webapi.ListHostEntriesRequestObject,
+) (webapi.ListHostEntriesResponseObject, error) {
+	p := req.Params
+	v, err := s.fileBrowser.ListHostEntries(
+		ctx,
+		lo.FromPtr(p.Path),
+		lo.FromPtr(p.ShowHidden),
+		lo.FromPtr(p.DirsOnly),
+		mo.PointerToOption(p.Prefix),
+	)
+	if err == nil {
+		return webapi.ListHostEntries200JSONResponse{
+			Path:       v.Path,
+			ParentPath: v.ParentPath.ToPointer(),
+			IsRoot:     v.IsRoot,
+			HomePath:   v.HomePath,
+			Entries:    browserEntries(v.Entries),
+			Truncated:  v.Truncated,
+		}, nil
+	}
+	status, detail := browserError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.ListHostEntries400JSONResponse{Error: detail.Error}, nil
+	case http.StatusForbidden:
+		return webapi.ListHostEntries403JSONResponse(detail), nil
+	case http.StatusNotFound:
+		return webapi.ListHostEntries404JSONResponse(detail), nil
+	case http.StatusUnprocessableEntity:
+		return webapi.ListHostEntries422JSONResponse(detail), nil
+	default:
+		return webapi.ListHostEntries500JSONResponse(detail), nil
+	}
+}
+
+// browserEntries converts browser entries without emitting absent file metadata.
+func browserEntries(entries []FileBrowserEntry) []webapi.WebFileBrowserEntry {
+	return lo.Map(entries, func(entry FileBrowserEntry, _ int) webapi.WebFileBrowserEntry {
+		return webapi.WebFileBrowserEntry{
+			AbsPath: entry.AbsPath,
+			Ignored: mo.TupleToOption(entry.Ignored, entry.Ignored).ToPointer(),
+			Kind:    webapi.WebFileEntryKind(entry.Kind),
+			Name:    entry.Name,
+			Path:    entry.Path,
+			Size:    entry.Size.ToPointer(),
+		}
+	})
+}
+
+// browserError classifies listing and search failures while preserving the operator diagnostic.
+func browserError(err error) (int, webapi.WebFileBrowserError) {
+	status, code := browserErrorCode(err)
+	return status, webapi.WebFileBrowserError{
+		Code:  code,
+		Error: err.Error(),
+	}
+}
+
+// browserErrorCode maps the shared browser errors to their transport outcomes.
+func browserErrorCode(err error) (int, webapi.WebFileBrowserErrorCode) {
+	switch {
+	case errors.Is(err, ErrBrowserInvalidInput):
+		return http.StatusBadRequest, ""
+	case errors.Is(err, ErrUnknownTask):
+		return http.StatusNotFound, webapi.WebFileBrowserErrorUnknownTask
+	case errors.Is(err, ErrBrowserNotFound):
+		return http.StatusNotFound, webapi.WebFileBrowserErrorNotFound
+	case errors.Is(err, ErrBrowserNoWorkingDirectory):
+		return http.StatusUnprocessableEntity, webapi.WebFileBrowserErrorNoWorkingDirectory
+	case errors.Is(err, ErrBrowserMissingDirectory):
+		return http.StatusUnprocessableEntity, webapi.WebFileBrowserErrorMissingDirectory
+	case errors.Is(err, ErrBrowserNotDirectory):
+		return http.StatusUnprocessableEntity, webapi.WebFileBrowserErrorNotDirectory
+	case errors.Is(err, ErrBrowserStaleCheckout):
+		return http.StatusConflict, webapi.WebFileBrowserErrorStaleCheckout
+	case errors.Is(err, ErrBrowserProtectedPath):
+		return http.StatusForbidden, webapi.WebFileBrowserErrorProtectedPath
+	case errors.Is(err, ErrBrowserPermissionDenied):
+		return http.StatusForbidden, webapi.WebFileBrowserErrorPermissionDenied
+	default:
+		return http.StatusInternalServerError, webapi.WebFileBrowserErrorInternalError
+	}
+}

@@ -19,6 +19,7 @@ import { FileGrantEpoch } from '../../state/fileGrantEpoch';
 import { visibleTranscriptEntries } from '../../state/sessionCache';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
+import { useFileBrowser } from '../../state/useFileBrowser';
 import { useOutcomes } from '../../state/useOutcomes';
 import { usePanels } from '../../state/usePanels';
 import { useReview } from '../../state/useReview';
@@ -33,6 +34,7 @@ import { Launch } from '../chats/Launch';
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
 import { useChatList } from '../chats/useChatList';
 import { type SidebarView, useTaskLifecycle } from '../chats/useTaskLifecycle';
+import { FilesPane } from '../files/FilesPane';
 import { FileViewerDrawer } from '../fileviewer/FileViewerDrawer';
 import { type OpenProjectDialog, ProjectDialogs } from '../projects/ProjectDialogs';
 import { SessionHeader } from '../sessions/SessionHeader';
@@ -48,6 +50,21 @@ import { TopBar } from './TopBar';
 /** The board and its CSS stay outside the cold workspace entry. */
 const WorkspaceBoardOverlay = lazy(() => import('../workstages/WorkspaceBoardOverlay'));
 const BOARD_LOAD_ERROR = 'The workspace board could not be loaded.';
+
+/** Labels for the three inspector destinations. */
+const inspectorTabs = {
+  activity: 'Activity',
+  showActivity: 'Show activity',
+  changes: 'Changes',
+  files: 'Files',
+};
+
+/** An insertion is usable only while the editor that registered it belongs to this task. */
+interface ActiveInserter {
+  /** Task whose main editor registered the callback. */
+  id?: string;
+  insert: (reference: string) => void;
+}
 
 // Owns scope review and receipt state for a single session route.
 function BranchHeader({
@@ -118,6 +135,27 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { sessionDetail, detailNotFound, sessionDetailQuery } = detail;
   const owner = sessionDetail?.session.root_orchestrator_id;
   const id = taskId || owner;
+  const fileBrowser = useFileBrowser(id);
+  const previewId = fileBrowser.state.previewStack.at(-1)?.requestId;
+  const [loadedPreview, setLoadedPreview] = useState<{ id?: number; path: string }>();
+  const previewPath = loadedPreview?.id === previewId ? loadedPreview?.path : undefined;
+  const reportPreviewPath = useCallback(
+    (path?: string) => {
+      setLoadedPreview(path === undefined ? undefined : { id: previewId, path });
+    },
+    [previewId],
+  );
+  const [inserter, setInserter] = useState<ActiveInserter>();
+  const liveInserter = useRef<ActiveInserter>(undefined);
+  const pendingReference = useRef<{ id: ActiveInserter['id']; value: string }>(undefined);
+  const registerInserter = useCallback(
+    (insert?: ActiveInserter['insert']) => {
+      const next = insert ? { id, insert } : undefined;
+      liveInserter.current = next;
+      setInserter(next);
+    },
+    [id],
+  );
   const chatList = useChatList(id);
   const { homePath } = chatList;
   const {
@@ -137,6 +175,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     onReconnect,
   } = useTask(leavingDeleted === locationKey ? undefined : id);
   const snapshot = task.data;
+  const registeredBase =
+    snapshot?.task.origin === 'registered' ? snapshot.task.physical_cwd : undefined;
   const [historyPositions] = useState<HistoryPositions>(() => new Map());
   const [taskGroups] = useState(() => new Map<string, Set<string>>());
   const [sessionGroups] = useState(() => new Map<string, { root: string; members: Set<string> }>());
@@ -194,6 +234,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       lifecycle.redirectRemoved(ids, previous);
     }
     work.purgeTasks(ids);
+    fileBrowser.removeTasks(deleted);
     const sessions = new Set<string>(ids);
     if (sessionId && id && deleted.has(id)) sessions.add(sessionId);
     for (const task of ids) {
@@ -217,7 +258,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       typeof key === 'string' &&
       (family === 'sessionDetail' || family === 'sessionPage'
         ? sessions.has(key)
-        : (family === 'task' || family === 'taskPage' || family === 'stopScope') &&
+        : (family === 'task' ||
+            family === 'taskPage' ||
+            family === 'stopScope' ||
+            family === 'projectFiles' ||
+            family === 'projectSearch' ||
+            family === 'centerFile') &&
           deleted.has(key));
     void queryClient.cancelQueries({ predicate });
     queryClient.removeQueries({ predicate });
@@ -255,9 +301,28 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const checkout = useCheckout(
     snapshot,
     route.worktree,
-    (activity.visible && route.panel) || !!route.path,
+    (activity.visible && route.panel === 'changes') || !!route.path,
     outcomeCursor,
   );
+  const insertReference =
+    inserter && inserter.id === id
+      ? (value: string) => {
+          if (activity.fixed && !reviewing && !boardOpen) {
+            liveInserter.current?.insert(value);
+            return;
+          }
+          pendingReference.current = { id: inserter.id, value };
+          if (reviewing) route.tab('files');
+          if (!activity.fixed) dismiss();
+        }
+      : undefined;
+
+  function openBrowserFile(scope: 'project' | 'host', path: string, name: string) {
+    if (reviewing) route.tab('files');
+    if (!activity.fixed) dismiss();
+    fileBrowser.open(scope, path, name);
+  }
+
   const handleSelectSession = (target: string) => {
     dismiss();
     route.select(target);
@@ -284,11 +349,28 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     boardButtonRef.current?.focus({ preventScroll: true });
   }
 
+  useLayoutEffect(() => {
+    const pending = pendingReference.current;
+    if (!pending) return;
+    if (pending.id !== id) {
+      pendingReference.current = undefined;
+      return;
+    }
+    if (boardOpen || reviewing || overlay) return;
+    // Schedule after React has removed inertness and restored review/overlay focus.
+    const frame = requestAnimationFrame(() => {
+      pendingReference.current = undefined;
+      const current = liveInserter.current;
+      if (current && current.id === pending.id) current.insert(pending.value);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [id, boardOpen, reviewing, overlay]);
   useEffect(() => {
     function handleEscape(event: KeyboardEvent) {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
+        route.files.length ||
         Array.from(document.querySelectorAll('[role="dialog"], [role="menu"]')).some(
           (dialog) =>
             !dialog.closest('[inert]') &&
@@ -297,7 +379,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       )
         return;
       if (boardOpen) closeBoard();
-      else if (route.files.length) return;
       else if (overlay) closeOverlay();
       else if (reviewing) route.close();
     }
@@ -504,6 +585,18 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   mounted={mounted}
                   onSelect={handleSelectSession}
                   busy={loading}
+                  previewStack={fileBrowser.state.previewStack}
+                  centerTab={fileBrowser.state.centerTab}
+                  registeredBase={registeredBase}
+                  previewPath={previewPath}
+                  previewPositions={fileBrowser.previewPositions}
+                  onSelectCenterTab={fileBrowser.selectTab}
+                  onClosePreview={fileBrowser.close}
+                  onBackPreview={fileBrowser.back}
+                  onOpenNestedFile={fileBrowser.openNested}
+                  onRegisterReferenceInserter={registerInserter}
+                  onInsertReference={insertReference}
+                  onLoadedPreviewPath={reportPreviewPath}
                   loadOlder={loadOlder}
                   loadNewer={loadNewer}
                   jumpToTop={jumpToTop}
@@ -558,30 +651,49 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           title={
             snapshot && (
               <span className="sf-tabs">
-                <Button
-                  size="small"
-                  aria-label="Show activity"
-                  aria-pressed={!route.panel}
-                  className="sf-tab"
-                  type="text"
-                  onClick={() => route.tab(false)}
+                <button
+                  type="button"
+                  aria-label={inspectorTabs.showActivity}
+                  aria-pressed={route.panel === 'activity'}
+                  className="sf-workbench-tab"
+                  onClick={() => route.tab('activity')}
                 >
-                  Activity
-                </Button>
-                <Button
-                  size="small"
-                  aria-pressed={route.panel}
-                  className="sf-tab"
-                  type="text"
-                  onClick={() => route.tab(true)}
+                  {inspectorTabs.activity}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={route.panel === 'changes'}
+                  className="sf-workbench-tab"
+                  onClick={() => route.tab('changes')}
                 >
-                  Changes
-                </Button>
+                  {inspectorTabs.changes}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={route.panel === 'files'}
+                  className="sf-workbench-tab"
+                  onClick={() => route.tab('files')}
+                >
+                  {inspectorTabs.files}
+                </button>
               </span>
             )
           }
         >
-          {snapshot && route.panel ? (
+          {snapshot && route.panel === 'files' ? (
+            <FilesPane
+              key={snapshot.task.id}
+              taskId={snapshot.task.id}
+              registeredBase={registeredBase}
+              state={fileBrowser.state}
+              update={fileBrowser.update}
+              activePath={previewPath}
+              recent={fileBrowser.recent}
+              remember={fileBrowser.remember}
+              onOpen={openBrowserFile}
+              onInsertReference={insertReference}
+            />
+          ) : snapshot && route.panel === 'changes' ? (
             <ChangeList
               homePath={homePath}
               checkout={checkout}

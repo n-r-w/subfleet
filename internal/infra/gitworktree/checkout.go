@@ -13,6 +13,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
@@ -37,6 +38,10 @@ const (
 
 // ResolveMainCheckout finds the canonical main checkout even when called from a linked worktree.
 func (s *Service) ResolveMainCheckout(ctx context.Context, path string) (wsuc.MainCheckoutInfo, error) {
+	path, err := s.checkoutDirectory(path)
+	if err != nil {
+		return wsuc.MainCheckoutInfo{}, protectedCheckoutError(err)
+	}
 	out, err := gitAt(ctx, localTimeout, path, revParse, gitIsBareFlag)
 	if err != nil {
 		if outsideGit(err) {
@@ -47,13 +52,13 @@ func (s *Service) ResolveMainCheckout(ctx context.Context, path string) (wsuc.Ma
 	if stripLineEnding(out) == gitTrue {
 		return wsuc.MainCheckoutInfo{}, workspace.ErrBareRepositoryUnsupported
 	}
-	gitDir, common, err := checkoutGitDirs(ctx, path)
+	gitDir, common, err := s.checkoutGitDirs(ctx, path)
 	if err != nil {
-		return wsuc.MainCheckoutInfo{}, err
+		return wsuc.MainCheckoutInfo{}, protectedCheckoutError(err)
 	}
 	root, err := s.mainRoot(ctx, path, gitDir, common)
 	if err != nil {
-		return wsuc.MainCheckoutInfo{}, err
+		return wsuc.MainCheckoutInfo{}, protectedCheckoutError(err)
 	}
 	return wsuc.MainCheckoutInfo{
 		RootPath:     root,
@@ -69,7 +74,7 @@ func (s *Service) mainRoot(ctx context.Context, path, gitDir, common string) (st
 		if err != nil {
 			return "", err
 		}
-		return physicalDirectory(stripLineEnding(out))
+		return s.checkoutDirectory(stripLineEnding(out))
 	}
 	entries, err := s.ListLinkedWorktrees(ctx, path)
 	if err != nil {
@@ -81,7 +86,7 @@ func (s *Service) mainRoot(ctx context.Context, path, gitDir, common string) (st
 	if entries[0].Bare {
 		return "", workspace.ErrBareRepositoryUnsupported
 	}
-	root, err := physicalDirectory(entries[0].Path)
+	root, err := s.checkoutDirectory(entries[0].Path)
 	if err != nil || root != common {
 		return root, err
 	}
@@ -93,20 +98,20 @@ func (s *Service) mainRoot(ctx context.Context, path, gitDir, common string) (st
 	if err != nil {
 		return "", err
 	}
-	root, err = physicalDirectory(resolveRelative(common, stripLineEnding(out)))
+	root, err = s.checkoutDirectory(resolveRelative(common, stripLineEnding(out)))
 	if err == nil && root == common {
 		return "", errors.New("configured main checkout points to the Git metadata directory")
 	}
 	return root, err
 }
 
-// checkoutGitDirs queries each Git directory separately because paths may contain newlines.
-func checkoutGitDirs(ctx context.Context, path string) (gitDir, common string, err error) {
+// checkoutGitDirs queries each Git directory separately and resolves it under host policy.
+func (s *Service) checkoutGitDirs(ctx context.Context, path string) (gitDir, common string, err error) {
 	out, err := gitAt(ctx, localTimeout, path, revParse, gitDirectoryFlag)
 	if err != nil {
 		return "", "", err
 	}
-	gitDir, err = physicalDirectory(stripLineEnding(out))
+	gitDir, err = s.checkoutDirectory(stripLineEnding(out))
 	if err != nil {
 		return "", "", err
 	}
@@ -114,20 +119,32 @@ func checkoutGitDirs(ctx context.Context, path string) (gitDir, common string, e
 	if err != nil {
 		return "", "", err
 	}
-	common, err = physicalDirectory(stripLineEnding(out))
+	common, err = s.checkoutDirectory(stripLineEnding(out))
 	return gitDir, common, err
 }
 
 // InspectCheckout reads live checkout identity and HEAD, without invoking Git in the common case.
-func (*Service) InspectCheckout(
+func (s *Service) InspectCheckout(
 	ctx context.Context,
 	physicalCWD string,
 ) (workspace.CheckoutInfo, error) {
-	return inspectCheckout(ctx, physicalCWD, nil)
+	info, err := s.inspectCheckout(ctx, physicalCWD, nil)
+	if err != nil {
+		return workspace.CheckoutInfo{}, protectedCheckoutError(err)
+	}
+	return info, nil
+}
+
+// protectedCheckoutError classifies policy refusals for workspace callers while preserving their cause.
+func protectedCheckoutError(err error) error {
+	if hostfile.IsProtected(err) {
+		return errors.Join(wsuc.ErrWorkingDirectoryProtected, err)
+	}
+	return err
 }
 
 // InspectCheckouts returns observations aligned with paths, sharing checkout metadata reads within the call.
-func (*Service) InspectCheckouts(
+func (s *Service) InspectCheckouts(
 	ctx context.Context,
 	paths []string,
 ) ([]workspace.CheckoutInfo, error) {
@@ -137,7 +154,7 @@ func (*Service) InspectCheckouts(
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		info, err := inspectCheckout(ctx, path, roots)
+		info, err := s.inspectCheckout(ctx, path, roots)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
@@ -151,12 +168,15 @@ func (*Service) InspectCheckouts(
 }
 
 // inspectCheckout verifies the exact working directory before discovering its nearest checkout marker.
-func inspectCheckout(
+func (s *Service) inspectCheckout(
 	ctx context.Context,
 	physicalCWD string,
 	roots map[string]workspace.CheckoutInfo,
 ) (workspace.CheckoutInfo, error) {
-	info, err := os.Stat(physicalCWD)
+	if err := ctx.Err(); err != nil {
+		return workspace.CheckoutInfo{}, err
+	}
+	dir, info, err := s.files.ResolvePath(physicalCWD)
 	if errors.Is(err, os.ErrNotExist) {
 		return workspace.UnavailableCheckout(), nil
 	}
@@ -166,18 +186,17 @@ func inspectCheckout(
 	if !info.IsDir() {
 		return workspace.CheckoutInfo{}, fmt.Errorf("checkout path %q is not a directory", physicalCWD)
 	}
-	dir, err := filepath.Abs(physicalCWD)
-	if err != nil {
-		return workspace.CheckoutInfo{}, err
-	}
 	for {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return workspace.CheckoutInfo{}, ctxErr
 		}
 		marker := filepath.Join(dir, dotGit)
+		if s.files.IsDenied(marker) {
+			return workspace.CheckoutInfo{}, wsuc.ErrWorkingDirectoryProtected
+		}
 		entry, statErr := os.Lstat(marker)
 		if statErr == nil {
-			checkout, inspectErr := markedCheckout(ctx, dir, entry, roots)
+			checkout, inspectErr := s.markedCheckout(ctx, dir, entry, roots)
 			// An empty or unrelated .git directory is not a checkout if Git rejects discovery too.
 			if outsideGit(inspectErr) && !errors.Is(inspectErr, os.ErrPermission) {
 				return workspace.CheckoutInfo{}, nil
@@ -202,27 +221,27 @@ func outsideGit(err error) bool {
 }
 
 // markedCheckout observes the nearest marker and identifies links by Git's distinct metadata directories.
-func markedCheckout(
+func (s *Service) markedCheckout(
 	ctx context.Context,
-	dir string,
+	root string,
 	entry os.FileInfo,
 	roots map[string]workspace.CheckoutInfo,
 ) (workspace.CheckoutInfo, error) {
-	root, err := physicalDirectory(dir)
-	if err != nil {
-		return workspace.CheckoutInfo{}, err
-	}
 	if observation, ok := roots[root]; ok {
 		return observation, nil
 	}
-	gitDir, common, err := metadataFromMarker(root, entry)
+	gitDir, common, traversal, err := s.metadataFromMarker(root, entry)
+	if hostfile.IsProtected(err) {
+		return workspace.CheckoutInfo{}, err
+	}
 	if err != nil {
-		gitDir, common, err = checkoutGitDirs(ctx, root)
+		gitDir, common, err = s.checkoutGitDirs(ctx, root)
 		if err != nil {
 			return workspace.CheckoutInfo{}, err
 		}
+		traversal = gitDir
 	}
-	branch, oid, detached, err := checkoutHEAD(ctx, root, gitDir)
+	branch, oid, detached, err := s.checkoutHEAD(ctx, root, traversal)
 	if err != nil {
 		return workspace.CheckoutInfo{}, err
 	}
@@ -242,41 +261,75 @@ func markedCheckout(
 	return observation, nil
 }
 
-// metadataFromMarker reads a standard directory or gitfile and its optional commondir pointer.
-func metadataFromMarker(root string, entry os.FileInfo) (gitDir, common string, err error) {
+// metadataFromMarker obtains canonical identity but retains the original traversal for metadata reads.
+func (s *Service) metadataFromMarker(root string, entry os.FileInfo) (gitDir, common, traversal string, err error) {
 	marker := filepath.Join(root, dotGit)
-	if entry.IsDir() {
-		return marker, marker, nil
+	markerPath := marker
+	if entry.Mode()&os.ModeSymlink != 0 {
+		markerPath, entry, err = s.files.ResolvePath(marker)
+		if err != nil {
+			return "", "", "", err
+		}
 	}
-	if !entry.Mode().IsRegular() {
-		return "", "", errors.New("unrecognized Git metadata marker")
+	gitDir, traversal = markerPath, marker
+	if !entry.IsDir() {
+		if !entry.Mode().IsRegular() {
+			return "", "", "", errors.New("unrecognized Git metadata marker")
+		}
+		out, readErr := readMetadata(markerPath)
+		if readErr != nil {
+			return "", "", "", readErr
+		}
+		target, ok := strings.CutPrefix(out, gitFilePrefix)
+		if !ok || target == "" {
+			return "", "", "", errors.New("invalid gitfile pointer")
+		}
+		traversal = resolveRelative(root, target)
+		gitDir, err = s.checkoutDirectory(traversal)
+		if err != nil {
+			return "", "", "", err
+		}
 	}
-	out, err := readMetadata(marker)
-	if err != nil {
-		return "", "", err
-	}
-	target, ok := strings.CutPrefix(out, gitFilePrefix)
-	if !ok || target == "" {
-		return "", "", errors.New("invalid gitfile pointer")
-	}
-	gitDir, err = physicalDirectory(resolveRelative(root, target))
-	if err != nil {
-		return "", "", err
-	}
-	relative, err := readMetadata(filepath.Join(gitDir, commonFile))
+	relative, err := s.readCheckoutMetadata(resolveRelative(traversal, commonFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return gitDir, gitDir, nil
+		return gitDir, gitDir, traversal, nil
 	}
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	common, err = physicalDirectory(resolveRelative(gitDir, relative))
-	return gitDir, common, err
+	common, err = s.checkoutDirectory(resolveRelative(traversal, relative))
+	return gitDir, common, traversal, err
 }
 
-// checkoutHEAD reads ordinary loose HEAD pointers, deferring unusual reference storage to Git.
-func checkoutHEAD(ctx context.Context, root, gitDir string) (branch, oid mo.Option[string], detached bool, err error) {
-	head, readErr := readMetadata(filepath.Join(gitDir, headName))
+// checkoutDirectory resolves Git metadata and checkout directories under the shared host policy.
+func (s *Service) checkoutDirectory(path string) (string, error) {
+	physical, info, err := s.files.ResolvePath(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("repository path %q is not a directory", physical)
+	}
+	return physical, nil
+}
+
+// readCheckoutMetadata resolves all aliases under host policy before reading a metadata file.
+func (s *Service) readCheckoutMetadata(path string) (string, error) {
+	physical, _, err := s.files.ResolvePath(path)
+	if err != nil {
+		return "", err
+	}
+	return readMetadata(physical)
+}
+
+// checkoutHEAD reads ordinary loose HEAD pointers, deferring only non-policy failures to Git.
+func (s *Service) checkoutHEAD(ctx context.Context, root, traversal string) (
+	branch, oid mo.Option[string], detached bool, err error,
+) {
+	head, readErr := s.readCheckoutMetadata(resolveRelative(traversal, headName))
+	if hostfile.IsProtected(readErr) {
+		return mo.None[string](), mo.None[string](), false, readErr
+	}
 	if readErr == nil {
 		if name, ok := strings.CutPrefix(
 			head,

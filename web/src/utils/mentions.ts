@@ -1,23 +1,11 @@
-export interface MentionParts {
-  isDir: boolean;
-  name: string;
-  parent: string;
+/** Selects the query fragments for a structured suggestion's name and parent. */
+export function mentionHighlightQueries(query: string) {
+  const slash = query.lastIndexOf('/');
+  if (slash < 0) return { name: query, parent: query };
+  return { name: query.slice(slash + 1), parent: '' };
 }
 
-export function splitMentionPath(path: string): MentionParts {
-  const isDir = path.endsWith('/');
-  const trimmed = isDir ? path.slice(0, -1) : path;
-  const slash = trimmed.lastIndexOf('/');
-  if (slash < 0) {
-    return { isDir, name: path, parent: '' };
-  }
-  return {
-    isDir,
-    name: `${trimmed.slice(slash + 1)}${isDir ? '/' : ''}`,
-    parent: trimmed.slice(0, slash),
-  };
-}
-
+/** Finds a contiguous query match or merges adjacent characters of a subsequence match. */
 export function matchRanges(text: string, query: string): [number, number][] {
   const q = query.trim().toLowerCase();
   if (!q || !text) return [];

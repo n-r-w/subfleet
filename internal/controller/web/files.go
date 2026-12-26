@@ -74,7 +74,59 @@ func (s *Service) GetWebFileAvailability(
 	return webapi.GetWebFileAvailability200JSONResponse(s.files.AvailableFiles(ctx, req.Params.Token)), nil
 }
 
-// GetWebFile returns metadata and any bounded preview for a transcript grant.
+// OpenWebFile inspects a file selected in the browser and issues a task grant.
+func (s *Service) OpenWebFile(
+	ctx context.Context,
+	req webapi.OpenWebFileRequestObject,
+) (webapi.OpenWebFileResponseObject, error) {
+	if req.Body == nil || !req.Body.Scope.Valid() || strings.TrimSpace(req.Body.TaskId) == "" ||
+		req.Body.Path == "" || strings.ContainsRune(req.Body.Path, 0) {
+		const invalidRequest = "task_id, a valid scope, and a path are required"
+		return webapi.OpenWebFile400JSONResponse{Error: invalidRequest}, nil
+	}
+	view, err := s.files.OpenBrowserFile(ctx, OpenBrowserFileRequest{
+		TaskID: req.Body.TaskId,
+		Scope:  OpenFileScope(req.Body.Scope),
+		Path:   req.Body.Path,
+	})
+	if err == nil {
+		return webapi.OpenWebFile200JSONResponse(fileResponse(view)), nil
+	}
+	if errors.Is(err, ErrBrowserInvalidInput) {
+		return webapi.OpenWebFile400JSONResponse{Error: err.Error()}, nil
+	}
+	status, detail := browserOpenError(err)
+	switch status {
+	case http.StatusNotFound:
+		return webapi.OpenWebFile404JSONResponse(detail), nil
+	case http.StatusForbidden:
+		return webapi.OpenWebFile403JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.OpenWebFile409JSONResponse(detail), nil
+	case http.StatusUnprocessableEntity:
+		return webapi.OpenWebFile422JSONResponse(detail), nil
+	default:
+		return webapi.OpenWebFile500JSONResponse(detail), nil
+	}
+}
+
+// browserOpenError extends token error handling with browser admission failures.
+func browserOpenError(err error) (int, webapi.WebFileErrorDetail) {
+	status, detail := fileError(err)
+	switch {
+	case errors.Is(err, ErrUnknownTask):
+		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorUnknownTask
+	case errors.Is(err, ErrBrowserNoWorkingDirectory):
+		status, detail.Code = http.StatusUnprocessableEntity, webapi.WebFileErrorNoWorkingDirectory
+	case errors.Is(err, ErrBrowserMissingDirectory):
+		status, detail.Code = http.StatusUnprocessableEntity, webapi.WebFileErrorMissingDirectory
+	case errors.Is(err, ErrBrowserStaleCheckout):
+		status, detail.Code = http.StatusConflict, webapi.WebFileErrorStaleCheckout
+	}
+	return status, detail
+}
+
+// GetWebFile returns metadata and any bounded preview for an existing grant.
 func (s *Service) GetWebFile(
 	ctx context.Context,
 	req webapi.GetWebFileRequestObject,
@@ -96,7 +148,12 @@ func (s *Service) GetWebFile(
 			return webapi.GetWebFile500JSONResponse(detail), nil
 		}
 	}
-	return webapi.GetWebFile200JSONResponse{
+	return webapi.GetWebFile200JSONResponse(fileResponse(view)), nil
+}
+
+// fileResponse maps a document obtained through either browser admission or a token.
+func fileResponse(view FileInspectView) webapi.WebFileResponse {
+	return webapi.WebFileResponse{
 		HomePath:          view.HomePath.ToPointer(),
 		Token:             view.Token,
 		Origin:            mapFileOrigin(view.Origin),
@@ -109,7 +166,7 @@ func (s *Service) GetWebFile(
 		Text:              view.Text.ToPointer(),
 		PreviewLimitBytes: view.PreviewLimitBytes.ToPointer(),
 		FileLinks:         mapFileLinks(view.FileLinks),
-	}, nil
+	}
 }
 
 // mapFileOrigin converts a file grant origin to its Web API representation.

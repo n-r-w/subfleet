@@ -182,7 +182,7 @@ describe('Workspace board shell', () => {
       return Response.json(page);
     });
     browse();
-    const inspector = screen.getByRole('button', { name: 'Activity' });
+    const inspector = screen.getByRole('button', { name: 'Activity, Changes, and Files' });
     fireEvent.click(inspector);
     const trigger = screen.getByRole('button', { name: 'Workspace board' });
     fireEvent.click(trigger);

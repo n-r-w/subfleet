@@ -168,3 +168,14 @@ func (s *Service) TaskCheckout(ctx context.Context, id string) (wsuc.TaskCheckou
 		Scan(&result.PhysicalCWD, &result.WorktreeID, &result.ProjectKey, &result.Removed)
 	return result, replaceNoRows(err, chat.ErrUnknown)
 }
+
+// RegisteredTaskCheckout reads the visible task's own registered checkout, with no observed fallback.
+func (s *Service) RegisteredTaskCheckout(ctx context.Context, id string) (wsuc.TaskCheckout, error) {
+	const query = `WITH ` + taskroot.VisibleRootsCTE + `
+ SELECT coalesce(r.physical_cwd,''),w.id,coalesce(w.project_key,''),coalesce(w.status=?,0) FROM roots r
+ LEFT JOIN orchestrators o ON o.id=r.id AND r.standalone=0 LEFT JOIN worktrees w ON w.id=o.worktree_id WHERE r.id=?`
+	var result wsuc.TaskCheckout
+	err := s.db.Reader.QueryRowContext(ctx, query, workspace.WorktreeStatusRemoved, id).
+		Scan(&result.PhysicalCWD, &result.WorktreeID, &result.ProjectKey, &result.Removed)
+	return result, replaceNoRows(err, chat.ErrUnknown)
+}

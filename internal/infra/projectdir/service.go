@@ -17,6 +17,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
@@ -37,7 +38,7 @@ var outsideRepository = regexp.MustCompile(
 )
 
 // Service provides physical working-directory paths and Git repository identities.
-type Service struct{}
+type Service struct{ files *hostfile.Service }
 
 var (
 	_ workbench.Directories           = (*Service)(nil)
@@ -49,10 +50,10 @@ var (
 )
 
 // New constructs the local project-directory adapter.
-func New() *Service { return &Service{} }
+func New(files *hostfile.Service) *Service { return &Service{files: files} }
 
-// ResolveGitCommonDir returns the physical Git common directory, or no value outside a repository.
-func (*Service) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error) {
+// ResolveGitCommonDir returns the policy-checked Git common directory, or no value outside a repository.
+func (s *Service) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	const absolute, commonDir = "--path-format=absolute", "--git-common-dir"
@@ -73,7 +74,7 @@ func (*Service) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[
 		}
 		return mo.None[string](), fmt.Errorf("discover Git common directory: %w", errors.Join(err, ctx.Err()))
 	}
-	path, err := filepath.EvalSymlinks(strings.TrimSuffix(string(out), "\n"))
+	path, _, err := s.files.ResolvePath(strings.TrimSuffix(string(out), "\n"))
 	if err != nil {
 		return mo.None[string](), fmt.Errorf("resolve Git common directory: %w", err)
 	}
@@ -81,12 +82,22 @@ func (*Service) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[
 }
 
 // ResolveWorkingDirectory verifies the requested directory and resolves its physical path.
-func (*Service) ResolveWorkingDirectory(path string) (_ string, err error) {
+func (s *Service) ResolveWorkingDirectory(path string) (_ string, err error) {
 	if !filepath.IsAbs(path) {
 		return "", errors.New("cwd must be an absolute directory")
 	}
-	//nolint:gosec // This path is the directory explicitly selected for local execution or inspection.
-	dir, err := os.OpenFile(path, directoryOpenFlags, 0)
+	resolved, info, err := s.files.ResolvePath(path)
+	if hostfile.IsProtected(err) {
+		return "", errors.Join(workspace.ErrWorkingDirectoryProtected, err)
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve working directory: %w", err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("working directory %q is not a directory: %w", path, syscall.ENOTDIR)
+	}
+	//nolint:gosec // ResolvePath checked the requested directory before it was opened.
+	dir, err := os.OpenFile(resolved, directoryOpenFlags, 0)
 	if errors.Is(err, syscall.ENOTDIR) {
 		return "", fmt.Errorf("working directory %q is not a directory: %w", path, err)
 	}

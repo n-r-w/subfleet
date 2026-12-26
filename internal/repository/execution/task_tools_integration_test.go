@@ -194,7 +194,7 @@ func TestManagedToolProjection(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act by requesting task activity through the generated HTTP contract.
-	handler := web.New(monitor, nil, nil, nil, nil, nil, nil, nil)
+	handler := web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil)
 	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/web/tasks/managed?limit=1", nil)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)

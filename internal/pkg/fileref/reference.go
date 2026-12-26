@@ -24,12 +24,13 @@ const (
 	MaxPathBytes = 4096
 )
 
-// Regular expressions matching plain-text file URIs, excluded schemes, and line locators.
+// Regular expressions matching literal spans, file URIs, excluded schemes, and line locators.
 var (
-	plainURI     = regexp.MustCompile(`(?:^|[^A-Za-z0-9+.-])((?i:file://).+)`)
-	otherScheme  = regexp.MustCompile(`(?i)^(?:[a-z][a-z0-9+.\-]*://|mailto:|javascript:|data:|tel:|about:)`)
-	fragmentLine = regexp.MustCompile(`(?i)^L(\d+)(?:C\d+)?(?:[-–—]L?(\d+)(?:C\d+)?)?$`)
-	suffixLine   = regexp.MustCompile(`:(\d+)(?::\d+|[-–—](\d+))?$`)
+	delimitedSpan = regexp.MustCompile(`"[^"\r\n]*"|` + "`[^`\\r\\n]*`")
+	plainURI      = regexp.MustCompile(`(?:^|[^A-Za-z0-9+.-])((?i:file://).+)`)
+	otherScheme   = regexp.MustCompile(`(?i)^(?:[a-z][a-z0-9+.\-]*://|mailto:|javascript:|data:|tel:|about:)`)
+	fragmentLine  = regexp.MustCompile(`(?i)^L(\d+)(?:C\d+)?(?:[-–—]L?(\d+)(?:C\d+)?)?$`)
+	suffixLine    = regexp.MustCompile(`:(\d+)(?::\d+|[-–—](\d+))?$`)
 )
 
 // Ref is a resolved local path and optional line range.
@@ -102,8 +103,8 @@ func parseRawFileRef(raw, cwd, homeDir string) Ref {
 
 // rawPathParts splits off a #L... fragment when present, preserving literal '#' in filenames.
 func rawPathParts(raw string) (path, lineFragment string) {
-	if name, fragment, ok := strings.Cut(raw, "#"); ok && fragmentLine.MatchString(fragment) {
-		return name, fragment
+	if last := strings.LastIndex(raw, "#"); last >= 0 && fragmentLine.MatchString(raw[last+1:]) {
+		return raw[:last], raw[last+1:]
 	}
 	return raw, ""
 }
@@ -211,18 +212,32 @@ func appendPlainTargets(targets []Target, input string) []Target {
 	return targets
 }
 
-// extractPlainFileRefs tokenizes input and returns candidate file URIs and recognized local paths.
+// extractPlainFileRefs collects delimited candidates and bare references in encounter order.
 func extractPlainFileRefs(input string) []string {
 	var targets []string
+	start := 0
+	for _, span := range delimitedSpan.FindAllStringIndex(input, -1) {
+		targets = appendBareFileRefs(targets, input[start:span[0]])
+		inner := input[span[0]+1 : span[1]-1]
+		if delimitedFilePath(inner) || IsFileURI(inner) {
+			targets = append(targets, inner)
+		}
+		// A quoted command can contain real references even when it is not itself a file.
+		if strings.ContainsFunc(inner, unicode.IsSpace) {
+			targets = appendBareFileRefs(targets, inner)
+		}
+		start = span[1]
+	}
+	return appendBareFileRefs(targets, input[start:])
+}
+
+// appendBareFileRefs scans individual tokens using the stricter unquoted path rules.
+func appendBareFileRefs(targets []string, input string) []string {
 	for field := range strings.FieldsFuncSeq(input, func(r rune) bool {
 		return unicode.IsSpace(r) || strings.ContainsRune("<>'\"`\ufeff", r)
 	}) {
 		if match := plainURI.FindStringSubmatch(field); match != nil {
-			uri := trimFileToken(match[1])
-			if strings.HasPrefix(match[0], "[") {
-				uri = strings.TrimSuffix(uri, "]")
-			}
-			targets = append(targets, uri)
+			targets = append(targets, trimFileToken(match[1]))
 		} else if candidate := trimFileToken(field); plainFilePath(candidate) {
 			targets = append(targets, candidate)
 		}
@@ -230,48 +245,80 @@ func extractPlainFileRefs(input string) []string {
 	return targets
 }
 
-// trimFileToken strips surrounding sentence punctuation and unmatched parentheses from a candidate token.
+// trimFileToken strips sentence punctuation and unmatched closing delimiters without losing balanced brackets.
 func trimFileToken(token string) string {
-	token = strings.TrimLeft(token, "(")
 	const punctuation = ".,;!?:"
-	token = strings.TrimRight(token, punctuation)
-	if strings.HasSuffix(token, ")") {
-		extra := strings.Count(token, ")") - strings.Count(token, "(")
-		for extra > 0 && strings.HasSuffix(token, ")") {
-			token = strings.TrimRight(token[:len(token)-1], punctuation)
-			extra--
+	const opening, closing = "([{", ")]}"
+	token = strings.TrimRight(strings.TrimLeft(token, "({"), punctuation)
+	var extra [len(closing)]int
+	var counted [len(closing)]bool
+	for token != "" {
+		i := strings.IndexByte(closing, token[len(token)-1])
+		if i < 0 {
+			break
 		}
+		if !counted[i] {
+			extra[i] = strings.Count(token, closing[i:i+1]) - strings.Count(token, opening[i:i+1])
+			counted[i] = true
+		}
+		if extra[i] <= 0 {
+			break
+		}
+		extra[i]--
+		token = strings.TrimRight(token[:len(token)-1], punctuation)
 	}
 	return token
 }
 
-// plainFilePath reports whether candidate passes structural filters for a local file reference.
+// literalPathCandidate applies lexical path limits shared by bare and delimited references.
+func literalPathCandidate(candidate string) bool {
+	return candidate != "" && len(candidate) <= MaxPathBytes && !strings.ContainsAny(candidate, "\x00\r\n*?{}") &&
+		!strings.Contains(candidate, "...") && !strings.HasPrefix(candidate, "//") &&
+		!strings.Contains(candidate, "://") && !otherScheme.MatchString(candidate)
+}
+
+// delimitedFilePath accepts explicit local file candidates regardless of extension or token separators.
+func delimitedFilePath(candidate string) bool {
+	if !literalPathCandidate(candidate) {
+		return false
+	}
+	basePath, _ := splitLocator(rawPathParts(candidate))
+	return filePathBase(basePath) != ""
+}
+
+// plainFilePath applies filename and locator heuristics to unquoted references.
 func plainFilePath(candidate string) bool {
-	if candidate == "" || len(candidate) > MaxPathBytes || strings.ContainsAny(candidate, "\x00*?{}") ||
-		strings.Contains(candidate, "...") || strings.HasPrefix(candidate, "//") || strings.HasPrefix(candidate, "#") ||
-		strings.Contains(candidate, "://") || otherScheme.MatchString(candidate) {
+	if !literalPathCandidate(candidate) || strings.HasPrefix(candidate, "#") {
 		return false
 	}
 	basePath, locator := splitLocator(rawPathParts(candidate))
 	return eligibleFilePath(basePath, locator != nil)
 }
 
-// eligibleFilePath rejects directories, dot segments, and domain-like prefixes before checking file names.
-func eligibleFilePath(basePath string, hasLocator bool) bool {
-	if basePath == "" || strings.HasSuffix(basePath, "/") {
-		return false
+// filePathBase returns the last segment of a non-directory file candidate.
+func filePathBase(path string) string {
+	if path == "" || strings.HasSuffix(path, "/") {
+		return ""
 	}
-	base := slashpath.Base(basePath)
+	base := slashpath.Base(path)
 	if base == "." || base == ".." {
+		return ""
+	}
+	return base
+}
+
+// eligibleFilePath rejects domain-like prefixes before checking file names and locators.
+func eligibleFilePath(basePath string, hasLocator bool) bool {
+	base := filePathBase(basePath)
+	if base == "" {
 		return false
 	}
-	first, _, _ := strings.Cut(basePath, "/")
+	first, _, hasSlash := strings.Cut(basePath, "/")
 	switch strings.ToLower(slashpath.Ext(first)) {
 	case ".com", ".org", ".net", ".io", ".dev", ".edu", ".gov":
 		return false
 	}
-	if hasLocator && ((first == "" && strings.Count(basePath, "/") >= 2) ||
-		(first == "~" && strings.Count(basePath, "/") >= 1)) {
+	if hasLocator && hasSlash && (first != "" || strings.Count(basePath, "/") >= 2) {
 		return true
 	}
 	return knownFileName(base)

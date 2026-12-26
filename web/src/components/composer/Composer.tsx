@@ -17,7 +17,7 @@ import {
   promptBinding,
   skillIssue,
 } from './commands';
-import { DraftEditor, insertTrigger } from './DraftEditor';
+import { DraftEditor, type DraftEditorHandle, insertTrigger } from './DraftEditor';
 import { OperationStatus } from './ManagedControls';
 import { Queue } from './Queue';
 import { Settings } from './Settings';
@@ -45,7 +45,7 @@ interface Action {
   run: () => void;
 }
 
-// Presents the selected chat's draft and the actions available to it.
+/** Hosts the managed chat's main draft, delivery controls, and independent queue editor. */
 export function Composer({
   work,
   snapshot,
@@ -53,6 +53,7 @@ export function Composer({
   current,
   focusRestored,
   focusRecovery,
+  onRegisterReferenceInserter,
 }: {
   work: Workbench;
   snapshot: TaskState;
@@ -62,12 +63,15 @@ export function Composer({
   focusRestored?: () => void;
   /** Focuses the explicit recovery action when available. */
   focusRecovery?: () => void;
+  /** Publishes the live main draft reference action when available. */
+  onRegisterReferenceInserter?: (inserter: ((ref: string) => void) | undefined) => void;
 }) {
   const { id } = snapshot.task;
   const { controls, epoch, attempt_id, can_send } = chat;
   const draft = work.local.drafts[id] ?? empty;
   const { text, command } = draft;
   const editor = useRef<EditorView>(null);
+  const draftActions = useRef<DraftEditorHandle>(null);
   const input = useRef<HTMLInputElement>(null);
   const nativeCommands = controls?.commands;
   const compactSupported = !!controls?.compact;
@@ -81,6 +85,11 @@ export function Composer({
   const disabled = !current || !work.enabled || !!work.pending(id);
   const canCompact = !disabled && !!controls?.can_compact;
   const failed = chat.status === 'failed' && !can_send && !working;
+  useLayoutEffect(() => {
+    if (!onRegisterReferenceInserter || !work.ready || failed) return;
+    onRegisterReferenceInserter(draftActions.current?.insertReference);
+    return () => onRegisterReferenceInserter(undefined);
+  }, [failed, onRegisterReferenceInserter, work.ready]);
   useLayoutEffect(() => {
     if (!focusRestored || !current || !work.ready || !editor.current) return;
     if (failed) focusRecovery?.();
@@ -207,6 +216,7 @@ export function Composer({
         <div className="sf-composer-body">
           {work.ready && (
             <DraftEditor
+              ref={draftActions}
               task={work.live ? id : undefined}
               editor={editor}
               disabled={failed}

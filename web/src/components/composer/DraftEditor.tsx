@@ -6,10 +6,12 @@ import {
   closeCompletion,
   completionKeymap,
   completionStatus,
+  currentCompletions,
   pickedCompletion,
+  selectedCompletion,
   startCompletion,
 } from '@codemirror/autocomplete';
-import { history, historyKeymap, insertNewline } from '@codemirror/commands';
+import { history, historyKeymap, insertNewline, isolateHistory } from '@codemirror/commands';
 import {
   EditorState,
   Prec,
@@ -24,17 +26,57 @@ import {
   EditorView,
   keymap,
   placeholder,
+  showTooltip,
+  type Tooltip,
   tooltips,
 } from '@codemirror/view';
-import { type RefObject, useLayoutEffect, useRef } from 'react';
+import { type Ref, type RefObject, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { fetchMentions } from '../../api/client';
 import type { Controls } from '../../api/types';
-import { matchRanges, splitMentionPath } from '../../utils/mentions';
+import { buildFileReference, canDrillMentionPath } from '../../utils/fileReferences';
 import { rankCommands } from './commands';
+import {
+  type MentionMeta,
+  renderHighlighted,
+  renderMentionBody,
+  renderMentionDrill,
+  renderMentionIcon,
+} from './mentionRows';
 
-interface MentionMeta {
-  path: string;
-  query: string;
+// Header and footer guidance for bounded mention results.
+const moreMentionsHint = 'More matches · keep typing';
+const noMentionEntries = 'No entries';
+const completionTooltipClass = 'sf-completion-tooltip';
+const drillTooltipClass = 'sf-mention-hint';
+
+// An informational result is deliberately not a selectable CodeMirror completion.
+const showEmptyMention = StateEffect.define<Tooltip | null>();
+const emptyMention = StateField.define<Tooltip | null>({
+  create: () => null,
+  update(current, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(showEmptyMention)) return effect.value;
+    }
+    return transaction.docChanged || transaction.selection ? null : current;
+  },
+  provide: (field) => showTooltip.from(field),
+});
+
+// Anchors directory feedback in the same position as populated completion results.
+function emptyMentionTooltip(pos: number): Tooltip {
+  return {
+    pos,
+    above: true,
+    create() {
+      const dom = document.createElement('div');
+      dom.className = 'cm-tooltip-autocomplete sf-mention-empty';
+      dom.setAttribute('role', 'status');
+      dom.setAttribute('aria-label', noMentionEntries);
+      dom.textContent = noMentionEntries;
+      dom.addEventListener('mousedown', (event) => event.preventDefault());
+      return { dom };
+    },
+  };
 }
 
 interface CommandMeta {
@@ -43,71 +85,14 @@ interface CommandMeta {
   hint?: string;
 }
 
+// Metadata for rendering and navigating a completion without parsing its insertion text.
 const mentionMeta = new WeakMap<Completion, MentionMeta>();
 const commandMeta = new WeakMap<Completion, CommandMeta>();
 
-function renderHighlighted(text: string, query: string): DocumentFragment {
-  const frag = document.createDocumentFragment();
-  const ranges = matchRanges(text, query);
-  let pos = 0;
-  for (const [start, end] of ranges) {
-    if (start > pos) frag.append(text.slice(pos, start));
-    const mark = document.createElement('mark');
-    mark.className = 'sf-mention-match';
-    mark.textContent = text.slice(start, end);
-    frag.append(mark);
-    pos = end;
-  }
-  if (pos < text.length) frag.append(text.slice(pos));
-  return frag;
-}
-
-function renderMentionIcon(isDir: boolean): HTMLElement {
-  const span = document.createElement('span');
-  span.className = 'sf-mention-icon';
-  span.dataset.kind = isDir ? 'folder' : 'file';
-  span.setAttribute('aria-hidden', 'true');
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('width', '14');
-  svg.setAttribute('height', '14');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute(
-    'd',
-    isDir
-      ? 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'
-      : 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6',
-  );
-  svg.append(path);
-  span.append(svg);
-  return span;
-}
-
-function renderMentionBody(meta: MentionMeta): HTMLElement {
-  const { isDir, name, parent } = splitMentionPath(meta.path);
-  const query = meta.query.trim().replaceAll('\\', '/').replace(/^\.\//, '');
-  const row = document.createElement('span');
-  row.className = 'sf-mention-item';
-  const nameEl = document.createElement('span');
-  nameEl.className = 'sf-mention-name';
-  const nameQuery = query.includes('/') ? (query.replace(/\/$/, '').split('/').pop() ?? '') : query;
-  nameEl.append(renderHighlighted(isDir ? name.slice(0, -1) : name, nameQuery));
-  if (isDir) nameEl.append('/');
-  row.append(nameEl);
-  if (parent) {
-    const parentEl = document.createElement('span');
-    parentEl.className = 'sf-mention-parent';
-    parentEl.append(
-      renderHighlighted(parent, query.includes('/') ? query.replace(/\/$/, '') : query),
-    );
-    row.append(parentEl);
-  }
-  return row;
+// The same eligibility rule governs the footer, keyboard action, and pointer control.
+function mentionDrillPath(completion: Completion): string | undefined {
+  const item = mentionMeta.get(completion)?.item;
+  return item?.kind === 'dir' && canDrillMentionPath(item.nav_path) ? item.nav_path : undefined;
 }
 
 function renderCommandBody(meta: CommandMeta): HTMLElement {
@@ -128,6 +113,12 @@ function renderCommandBody(meta: CommandMeta): HTMLElement {
   return row;
 }
 
+/** Live actions owned by the mounted draft editor. */
+export interface DraftEditorHandle {
+  /** Inserts a literal reference at the current selection without submitting. */
+  insertReference: (reference: string) => void;
+}
+
 // Draft editor configuration; completion does not depend on the presence of Cancel.
 interface Props {
   disabled?: boolean;
@@ -142,6 +133,8 @@ interface Props {
   commands?: Controls['commands'];
   attach: (files: File[]) => void;
   editor?: RefObject<EditorView | null>;
+  /** Optional imperative actions for the mounted editor. */
+  ref?: Ref<DraftEditorHandle>;
 }
 
 // Inserts an explicit mention or command trigger at the current selection with surrounding spacing when needed.
@@ -256,6 +249,42 @@ function matchTrigger(
   return { kind: '/', from: pos - token.length, text: token };
 }
 
+// Navigates from an active mention by replacing only its token, not inserting a file reference.
+function drillMention(view: EditorView, completion: Completion): boolean {
+  if (view.state.readOnly || completionStatus(view.state) !== 'active') return false;
+  const navPath = mentionDrillPath(completion);
+  const { head } = view.state.selection.main;
+  const match = matchTrigger(view.state, head, 'files-only', false);
+  if (!navPath || !match || !currentCompletions(view.state).includes(completion)) return false;
+  const token = `@${navPath}`;
+  closeCompletion(view);
+  view.dispatch({
+    changes: { from: match.from, to: head, insert: token },
+    selection: { anchor: match.from + token.length },
+    userEvent: 'input.complete',
+  });
+  return startCompletion(view);
+}
+
+// Inserts one independently undoable edit at the live selection and focuses the draft.
+function insertReference(view: EditorView, reference: string) {
+  if (view.state.readOnly || !reference) return;
+  const { from, to } = view.state.selection.main;
+  const before = from > 0 ? view.state.sliceDoc(from - 1, from) : '';
+  const after = view.state.sliceDoc(to, to + 1);
+  // Square brackets can be literal filename characters, unlike the other opening delimiters.
+  const lead = before && !/[\s({]/.test(before) ? ' ' : '';
+  const trail = after && !/[\s.,;:!?)\]}]/.test(after) ? ' ' : '';
+  view.dispatch({
+    changes: { from, to, insert: `${lead}${reference}${trail}` },
+    selection: { anchor: from + lead.length + reference.length },
+    annotations: isolateHistory.of('full'),
+    scrollIntoView: true,
+    userEvent: 'input',
+  });
+  view.focus();
+}
+
 // Keeps CodeMirror synchronized with its owning draft without taking over submission.
 export function DraftEditor(props: Props) {
   const node = useRef<HTMLDivElement>(null);
@@ -264,6 +293,15 @@ export function DraftEditor(props: Props) {
   const disabled = !!props.disabled;
   const placeholderText = props.placeholderText;
   const completionMode = props.completionMode ?? 'all';
+  useImperativeHandle(
+    props.ref,
+    () => ({
+      insertReference(reference) {
+        if (view.current) insertReference(view.current, reference);
+      },
+    }),
+    [],
+  );
   useLayoutEffect(() => {
     const parent = node.current;
     if (!parent) return;
@@ -299,13 +337,20 @@ export function DraftEditor(props: Props) {
           const query = match.text.slice(1);
           const result = await fetchMentions(task, query, request.signal);
           if (context.aborted) return null;
+          if (query.endsWith('/') && result.items.length === 0) {
+            if (context.view?.hasFocus)
+              context.view.dispatch({
+                effects: showEmptyMention.of(emptyMentionTooltip(match.from)),
+              });
+            return null;
+          }
           const section = result.truncated
             ? {
                 name: 'more-matches',
                 header: () => {
                   const el = document.createElement('li');
                   el.className = 'sf-mention-hint';
-                  el.textContent = 'More matches · keep typing';
+                  el.textContent = moreMentionsHint;
                   return el;
                 },
               }
@@ -313,9 +358,14 @@ export function DraftEditor(props: Props) {
           return {
             from: match.from,
             filter: false,
-            options: result.paths.map((label) => {
+            options: result.items.map((item) => {
+              const { text: label } = buildFileReference({
+                absPath: item.abs_path,
+                baseDir: result.base_path || undefined,
+                isDir: item.kind === 'dir',
+              });
               const option: Completion = { label, section, apply: applyWithTrailingSpace };
-              mentionMeta.set(option, { path: label, query });
+              mentionMeta.set(option, { item, query });
               return option;
             }),
           };
@@ -380,6 +430,13 @@ export function DraftEditor(props: Props) {
           ? []
           : [
               tooltips({ parent: document.body }),
+              emptyMention,
+              EditorView.domEventHandlers({
+                blur(_event, view) {
+                  if (view.state.field(emptyMention))
+                    view.dispatch({ effects: showEmptyMention.of(null) });
+                },
+              }),
               // Run the draft's Enter and Escape rules before the standard completion bindings.
               keymap.of(completionKeymap),
               autocompletion({
@@ -390,13 +447,17 @@ export function DraftEditor(props: Props) {
                 interactionDelay: 0,
                 icons: false,
                 maxRenderedOptions: 100,
+                tooltipClass: (state) =>
+                  currentCompletions(state).some(mentionDrillPath)
+                    ? `${completionTooltipClass} ${drillTooltipClass}`
+                    : completionTooltipClass,
                 addToOptions: [
                   {
                     position: 20,
                     render(completion) {
                       const meta = mentionMeta.get(completion);
                       if (!meta) return null;
-                      return renderMentionIcon(meta.path.endsWith('/'));
+                      return renderMentionIcon(meta.item.kind === 'dir');
                     },
                   },
                   {
@@ -409,6 +470,15 @@ export function DraftEditor(props: Props) {
                       return null;
                     },
                   },
+                  {
+                    position: 100,
+                    render(completion, _state, view) {
+                      const item = mentionMeta.get(completion)?.item;
+                      return item && mentionDrillPath(completion)
+                        ? renderMentionDrill(item.name, () => drillMention(view, completion))
+                        : null;
+                    },
+                  },
                 ],
               }),
             ],
@@ -416,6 +486,18 @@ export function DraftEditor(props: Props) {
           EditorView.domEventHandlers({
             keydown(event, view) {
               if (disabled) return true;
+              if (
+                event.key === 'ArrowRight' &&
+                !event.altKey &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.shiftKey
+              ) {
+                if (event.isComposing || event.keyCode === 229 || view.composing || event.repeat)
+                  return false;
+                const option = selectedCompletion(view.state);
+                return !!option && drillMention(view, option);
+              }
               if (event.key === 'Tab') {
                 return (
                   completionStatus(view.state) === 'active' &&
@@ -439,6 +521,7 @@ export function DraftEditor(props: Props) {
             {
               key: 'Enter',
               run(view) {
+                if (view.state.field(emptyMention, false)) return true;
                 if (handlingCompletion(view)) acceptCompletion(view);
                 else latest.current.submit();
                 return true;
@@ -455,6 +538,10 @@ export function DraftEditor(props: Props) {
             {
               key: 'Escape',
               run(view) {
+                if (view.state.field(emptyMention, false)) {
+                  view.dispatch({ effects: showEmptyMention.of(null) });
+                  return true;
+                }
                 if (handlingCompletion(view) && closeCompletion(view)) return true;
                 latest.current.cancel?.();
                 return !!latest.current.cancel;
@@ -468,7 +555,9 @@ export function DraftEditor(props: Props) {
             const picked = update.transactions.some((tr) => {
               const option = tr.annotation(pickedCompletion);
               return (
-                option?.label.startsWith('/') &&
+                !!option &&
+                commandMeta.has(option) &&
+                option.label.startsWith('/') &&
                 tr.state.sliceDoc(0, tr.state.selection.main.head).trimEnd() === option.label
               );
             });

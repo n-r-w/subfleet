@@ -1120,9 +1120,16 @@ details[open] > summary > .sf-chevron,
   max-width: min(560px, 90vw);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
-.cm-tooltip-autocomplete > ul {
-  max-height: 280px;
+/* Override CodeMirror’s list cap and leave the footer outside the scrollport. */
+.cm-tooltip.cm-tooltip-autocomplete.sf-completion-tooltip > ul[role="listbox"] {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(280px, 55vh);
+  height: auto;
+  overflow-y: auto;
   font-family: var(--sf-font-sans);
   padding: 4px;
 }
@@ -1148,10 +1155,7 @@ details[open] > summary > .sf-chevron,
   white-space: nowrap;
 }
 .cm-tooltip.cm-tooltip-autocomplete > ul:has(.sf-command-item) {
-  max-height: min(280px, 55vh);
   max-width: min(558px, 89vw);
-  font-family: var(--sf-font-sans);
-  padding: 4px;
 }
 .sf-skill-token {
   color: color-mix(in srgb, var(--sf-accent) 54%, var(--sf-text));
@@ -1217,13 +1221,10 @@ details[open] > summary > .sf-chevron,
 .sf-mention-name {
   font-weight: 500;
   color: var(--sf-text);
-  flex-shrink: 0;
-  max-width: 60%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 0 1 auto;
 }
 .sf-mention-parent {
+  flex: 1 1 0;
   font-size: 12px;
   color: var(--sf-text-muted);
   min-width: 0;
@@ -1262,6 +1263,54 @@ details[open] > summary > .sf-chevron,
   border-bottom: 1px solid var(--sf-border);
   border-radius: 0;
   pointer-events: none;
+}
+.cm-tooltip.cm-tooltip-autocomplete.sf-completion-tooltip {
+  --sf-mention-row-height: 28px;
+}
+.cm-tooltip.cm-tooltip-autocomplete.sf-completion-tooltip > ul:has(.sf-mention-item) {
+  max-height: calc(round(down, min(280px, 55vh), var(--sf-mention-row-height)) + 8px);
+}
+.cm-tooltip-autocomplete > ul > li:has(:where(.sf-mention-item)) {
+  box-sizing: border-box;
+  height: var(--sf-mention-row-height);
+  padding-block: 1px;
+}
+.cm-tooltip.cm-tooltip-autocomplete.sf-mention-empty {
+  padding: 6px 12px;
+  color: var(--sf-text-muted);
+  font: 12px var(--sf-font-sans);
+}
+.sf-mention-drill {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sf-text-muted);
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+}
+.sf-mention-drill:hover {
+  color: var(--sf-text);
+  background: var(--sf-surface-hover);
+}
+.sf-mention-drill:focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: -2px;
+}
+.cm-tooltip-autocomplete.sf-mention-hint::after {
+  display: block;
+  flex: none;
+  padding: 5px 12px 6px;
+  border-top: 1px solid var(--sf-border);
+  color: var(--sf-text-muted);
+  font: 11px var(--sf-font-sans);
+  content: "Enter/Tab insert · → open folder";
 }
 .sf-chat-tools .sf-row .ant-input-affix-wrapper {
   flex: 1;
@@ -1391,10 +1440,6 @@ details[open] > summary > .sf-chevron,
   .sf-split.reviewing .sf-changes {
     display: none;
   }
-}
-.sf-tabs {
-  display: flex;
-  gap: 4px;
 }
 .sf-history {
   position: relative;
@@ -2400,6 +2445,47 @@ button.sf-parent-chip:hover {
   text-overflow: ellipsis;
   overflow: hidden;
   font-family: var(--sf-font-mono);
+}
+
+.sf-path-label,
+.sf-file-name-parts {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.sf-path-label {
+  position: relative;
+  flex: 1;
+}
+
+/* The measurement copy stays out of both the visible layout and accessibility tree. */
+.sf-path-label-measure {
+  position: absolute;
+  visibility: hidden;
+  width: max-content;
+}
+
+.sf-path-label-fixed {
+  flex: none;
+}
+
+.sf-file-name-head,
+.sf-file-name-tail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sf-file-name-head {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.sf-file-name-tail {
+  flex: none;
+  max-width: 100%;
+  direction: rtl;
 }
 
 .sf-viewer-size,

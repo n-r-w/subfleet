@@ -53,6 +53,18 @@ func linkReloadDirectory(_ context.Context, h *runtimeCase, in struct {
 	return map[string]string{"cwd": filepath.Join(h.dir, in.Target), "alias": filepath.Join(h.dir, in.Alias)}, nil
 }
 
+// createCompletionFolders creates a bounded set of numbered directory entries in a test-owned folder.
+func createCompletionFolders(ctx context.Context, h *runtimeCase, in struct {
+	Path  string `json:"path"`  // Test-owned parent directory.
+	Count int    `json:"count"` // Number of completion entries to create.
+},
+) (struct{}, error) {
+	if err := requireFixturePath(h, in.Path); err != nil {
+		return struct{}{}, err
+	}
+	return struct{}{}, harness.CreateCompletionFolders(ctx, in.Path, in.Count)
+}
+
 // mutateReloadDefinitions simulates edits and a same-content replacement of two generated files.
 func mutateReloadDefinitions(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	files, err := h.antigravity.MutateDefinitions()

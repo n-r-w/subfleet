@@ -14,7 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Directories,Inspection,Workspaces
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Directories,Inspection,Workspaces,TaskDirectoryVerifier,ReviewOrigins,ReviewFiles
 
 // ErrInvalidDirectory identifies a host path that the operator can correct.
 var ErrInvalidDirectory = errors.New("invalid directory")
@@ -78,10 +78,30 @@ type RootCheckoutReader interface {
 	InspectCheckout(context.Context, string) (workspace.CheckoutInfo, error)
 }
 
+// TaskDirectoryVerifier verifies a task's registered directory for task-only mentions.
+type TaskDirectoryVerifier interface {
+	ResolveTaskDirectory(ctx context.Context, taskID string) (string, error)
+}
+
+// MentionEntry separates target identity from the path used to expand a directory.
+type MentionEntry struct {
+	AbsPath string            // Absolute reference path.
+	NavPath mo.Option[string] // Composer navigation prefix for a directory.
+	Name    string            // Displayed basename.
+	Parent  string            // Display parent context, if any.
+	IsDir   bool              // Whether the target is a directory.
+}
+
+// MentionResult contains bounded suggestions from a verified directory.
+type MentionResult struct {
+	Entries   []MentionEntry // Matching entries.
+	Truncated bool           // Results may be incomplete because of the scan budget or result cap.
+}
+
 // ReviewFiles reads the host checkout without using project identity as a path.
 type ReviewFiles interface {
 	Worktree(ctx context.Context, cwd string) (string, error)
-	Search(ctx context.Context, cwd, query string, limit int) ([]string, bool, error)
+	Search(ctx context.Context, cwd, query string, limit int) (MentionResult, error)
 	Status(ctx context.Context, root string) (checkout.Status, error)
 	Patch(ctx context.Context, root, path string) (checkout.Diff, error)
 }

@@ -42,12 +42,16 @@ type Repository interface {
 	VerifyCheckoutIdle(context.Context, string, string) error
 	FinalizeWorktreeRemoval(context.Context, string, string) ([]string, error)
 	TaskCheckout(context.Context, string) (TaskCheckout, error)
+	RegisteredTaskCheckout(context.Context, string) (TaskCheckout, error)
 }
 
 // ErrProjectCleanup identifies a failed attempt to remove an unfinished project directory.
 var ErrProjectCleanup = errors.New("failed to remove partial project")
 
-// DirResolver prepares and observes host directories without applying workspace policy.
+// ErrWorkingDirectoryProtected means the host path policy rejected a directory.
+var ErrWorkingDirectoryProtected = errors.New("protected working directory")
+
+// DirResolver prepares and observes host directories under the host path policy.
 type DirResolver interface {
 	ResolveWorkingDirectory(string) (string, error)
 	ResolveGitCommonDir(context.Context, string) (mo.Option[string], error)

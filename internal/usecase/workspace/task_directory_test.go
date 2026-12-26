@@ -1,0 +1,99 @@
+//go:build !integration
+
+package workspace
+
+import (
+	"testing"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+)
+
+// TestResolveTaskDirectory checks policy before durable and live worktree checks.
+func TestResolveTaskDirectory(t *testing.T) {
+	t.Parallel()
+	// Arrange unavailable roots including a denied path bound to a removed worktree.
+	m := mockWorkspace(t)
+	ctx := t.Context()
+	checkout := TaskCheckout{
+		PhysicalCWD: "/registered/sub",
+		WorktreeID:  mo.Some("worktree"),
+		ProjectKey:  "project",
+		Removed:     true,
+	}
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "protected").Return(checkout, nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory(checkout.PhysicalCWD).Return("", ErrWorkingDirectoryProtected)
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "removed").Return(checkout, nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory(checkout.PhysicalCWD).Return(checkout.PhysicalCWD, nil)
+	checkout.Removed = false
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "stale").Return(checkout, nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory(checkout.PhysicalCWD).Return("/registered/elsewhere", nil)
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "observed-only").Return(TaskCheckout{}, nil)
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "invisible").Return(TaskCheckout{}, chat.ErrUnknown).Times(2)
+	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "observed-only").Return(TaskCheckout{}, nil)
+
+	// Act on each unavailable registered origin.
+	_, protected := m.svc.ResolveTaskDirectory(ctx, "protected")
+	_, removed := m.svc.ResolveTaskDirectory(ctx, "removed")
+	_, stale := m.svc.ResolveTaskDirectory(ctx, "stale")
+	_, absent := m.svc.ResolveTaskDirectory(ctx, "observed-only")
+	_, unknown := m.svc.ResolveTaskDirectory(ctx, "invisible")
+	// Assert the distinct outcomes without querying Git for an unfit checkout.
+	require.ErrorIs(t, protected, web.ErrBrowserProtectedPath)
+	require.ErrorIs(t, removed, web.ErrBrowserMissingDirectory)
+	require.ErrorIs(t, stale, web.ErrBrowserStaleCheckout)
+	require.ErrorIs(t, absent, web.ErrBrowserNoWorkingDirectory)
+	require.ErrorIs(t, unknown, web.ErrUnknownTask)
+
+	// Act on existence independently of the registered origin.
+	visible, err := m.svc.TaskExists(ctx, "observed-only")
+	// Assert a visible task is eligible for host browsing even with no directory.
+	require.NoError(t, err)
+	require.True(t, visible)
+	visible, err = m.svc.TaskExists(ctx, "invisible")
+	require.NoError(t, err)
+	require.False(t, visible)
+}
+
+// TestResolveTaskDirectoryPreservesBoundSubdirectory verifies the original path inside a live linked worktree.
+func TestResolveTaskDirectoryPreservesBoundSubdirectory(t *testing.T) {
+	t.Parallel()
+	// Arrange a task registered below a linked worktree's root.
+	ctx := t.Context()
+	m := mockWorkspace(t)
+	project := projectFixture()
+	worktree := treeFixture(project)
+	subdir := worktree.Path + "/docs"
+	checkout := TaskCheckout{
+		PhysicalCWD: subdir,
+		WorktreeID:  mo.Some(worktree.ID),
+		ProjectKey:  project.Key,
+		Removed:     false,
+	}
+	gomock.InOrder(
+		m.repo.EXPECT().RegisteredTaskCheckout(ctx, "task").Return(checkout, nil),
+		m.dirs.EXPECT().ResolveWorkingDirectory(subdir).Return(subdir, nil),
+		m.repo.EXPECT().GetWorktree(ctx, worktree.ID).Return(worktree, nil),
+		m.repo.EXPECT().GetProject(ctx, project.Key).Return(project, nil),
+		m.git.EXPECT().InspectCheckout(ctx, subdir).Return(workspace.CheckoutInfo{
+			Root:          worktree.Path,
+			GitCommonDir:  project.GitCommonDir,
+			Branch:        worktree.LastKnownBranch,
+			HeadOID:       mo.None[string](),
+			IsLinked:      true,
+			Detached:      false,
+			Bare:          false,
+			MissingOnDisk: false,
+		}, nil),
+	)
+	// Act by verifying the task's directory.
+	root, err := m.svc.ResolveTaskDirectory(ctx, "task")
+	// Assert the worktree is verified without substituting its top-level path.
+	require.NoError(t, err)
+	require.Equal(t, subdir, root)
+}

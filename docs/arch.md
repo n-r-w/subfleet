@@ -110,11 +110,17 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/usecase/transcript`:
   - Purpose: pure in-memory transcript projection (`*Projector`) used by `usecase/webmonitor`, handling tool call/result pairing, 24-field subagent call decoding, subagent role learning, bidirectional workflow tool deduplication, multi-patch `Apply` deltas, and UI-readability `orchestrator_token` omission without transport or storage dependencies.
 - `internal/usecase/workbench`:
-  - Coordinates launch choices, physical workspace resolution and managed commands through Catalog and Execution. Its reviewer resolves task and session origins before requesting read-only file and Git data for one checkout.
+  - Coordinates launch choices, physical workspace resolution and managed commands through Catalog and Execution. Its reviewer resolves verified task and session origins before requesting read-only file, direct-path mention, and Git data for one checkout.
+- `internal/usecase/filebrowser`:
+  - Purpose: orchestrates read-only project tree listing, project file/directory search, host single-folder browsing/completion, and pre-grant path validation for browser-initiated file opens.
+  - Consumes: `TaskWorkspaces` (`usecase/workspace`) and `BrowserFS` (`infra/projectdir`).
+  - Provides: `controller/web.FileBrowserUsecase` and `usecase/webfile.BrowserPathResolver`.
+- `internal/usecase/webfile`:
+  - Purpose: issues and inspects bounded read-only file grants (both transcript-linked and explicit browser-initiated opens via `BrowserPathResolver`), classifies text/Markdown/HTML/image/PDF/binary previews, and streams safe raw content and sandboxed HTML previews subject to `infra/hostfile` path policy.
 - `internal/usecase/workspace`:
-  - Purpose: owns project creation and registration, checkout inventory, worktree provisioning and guarded removal.
+  - Purpose: owns project creation and registration, checkout inventory, verified registered task-directory resolution, worktree provisioning and guarded removal.
   - Consumes: `Repository` (`repository/workspace`), `DirResolver` (`infra/projectdir`), `GitAdapter` (`infra/gitworktree`), `OperationOutputs` (`infra/operationoutput`), `CatalogConfig` (`usecase/catalog`), `ExecutionReleaser` (`usecase/execution`), and `LiveNotifier` (`usecase/live`).
-  - Provides: `controller/web.ProjectUsecase`, `usecase/workbench.Workspaces`.
+  - Provides: `controller/web.ProjectUsecase`, `usecase/workbench.Workspaces`, `usecase/workbench.TaskDirectoryVerifier`, and `usecase/filebrowser.TaskWorkspaces`.
 - `internal/usecase/fleet`:
   - Coordinates Stop across an admitted set of active attempts under a managed root or delegated branch. Execution owns per-target cancellation, settlement and recovery. Stop progress survives restart.
 - `internal/usecase/webmonitor`:
@@ -155,8 +161,10 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: shared loopback URL validation (`127.0.0.1`/`localhost`/`[::1]`) and proxy-free, redirect-rejecting `*http.Client` builder shared by `infra/hookclient` and `infra/mcpbridge`.
 - `internal/infra/mcpwire`:
   - Purpose: shared bridge-daemon wire constants (`Path`, `AuthorizationHeader`, `BridgeMarker`, `DelegatedSessionHeader`, `ManagedByHooksHeader`, `ManagedByHooksValue`, `ProtocolAdvice`) consumed by `controller/{mcp,bridge}`, `infra/mcpbridge`, and `internal/app`.
+- `internal/infra/hostfile`:
+  - Purpose: enforces lexical and pre-probe symlink-hop path denial policies (`ResolvePath`, `IsRegular`, `Open`) for host file reads, directory listings, checkout metadata inspection, and browser navigation.
 - `internal/infra/projectdir`:
-  - Purpose: validates and resolves physical directories, discovers Git common directories, and prepares and probes managed workspace paths on behalf of workspace orchestration.
+  - Purpose: validates and resolves physical directories, discovers Git common directories, prepares and probes managed workspace paths, and supplies policy-checked project tree/search, host single-folder listing, and `@` direct path completion.
 - `internal/infra/gitworktree`:
   - Purpose: initializes and clones repositories, observes full Git refs and physical checkout identity, performs worktree operations, and runs project setup scripts with a supplied output stream.
 - `internal/infra/operationoutput`:
@@ -379,8 +387,11 @@ flowchart TD
     - clienthook/ - provider-neutral client hook orchestration (`SessionStart`, `RecordToken`, `Restore`, pseudo-XML formatting)
     - bridge/ - stdio MCP bridge session lifecycle, single-flight unknown-session recovery, and disconnect teardown
     - transcript/ - pure in-memory transcript projector (`*Projector`) used by `webmonitor`
+    - filebrowser/ - project tree/search, host folder browsing/completion, and pre-grant browser open path resolution
+    - webfile/ - transcript and browser-initiated file grants, bounded classification, and safe content/HTML preview streaming
     - webmonitor/ - task and session projections, live overlays and per-tab SSE
     - workbench/ - managed commands, launch options and workspace review
+    - workspace/ - project registration, verified task directories, and managed/external worktree lifecycle
     - fleet/ - scoped cancellation of managed work
   - controller/ - thin external input/output adapters and transport validation
     - http/ - loopback HTTP server, strict `/api/v1/...` + `/health` handlers, dedicated streaming handler for `/api/v1/sessions/{id}/events`, `/mcp` handler mount, and fallback delegation to `controller/web`
@@ -407,7 +418,8 @@ flowchart TD
     - logging/ - rotating JSONL `slog.Handler` (stripping screen snapshots) and stderr foreground output
     - loopbackhttp/ - shared loopback URL validation and proxy-free, redirect-rejecting `*http.Client` builder
     - mcpwire/ - shared bridge-daemon wire constants (`Path`, bridge headers, `ProtocolAdvice`)
-    - projectdir/ - working directory validation, physical path resolution, and Git common directory discovery
+    - hostfile/ - policy-aware pre-probe host path resolver (`ResolvePath`) and regular-file reader
+    - projectdir/ - working directory validation, physical path resolution, Git common directory discovery, project tree/search, host entries, and `@` path completion
     - antigravity/ - stateless Antigravity `.md` agent YAML frontmatter codec (`RenderAgentDefinition`, `EffectiveTools`)
       - config/ - `orchestrator.clients.antigravity` YAML schema decoder
       - checkpoint/ - JSONL transcript `CHECKPOINT` reader for `usecase/clienthook`

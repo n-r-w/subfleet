@@ -42,6 +42,9 @@ export type Action = components['schemas']['WebAction'];
 export type Changes = components['schemas']['WebChanges'];
 export type Diff = components['schemas']['WebDiff'];
 export type ReviewError = components['schemas']['WebReviewError'];
+/** File or directory suggested by composer completion. */
+export type MentionItem = components['schemas']['WebMentionItem'];
+/** Bounded composer suggestions and their reference base. */
 export type Mentions = components['schemas']['WebMentions'];
 export type Activity = components['schemas']['WebTaskActivity'];
 export type Chat = components['schemas']['WebChat'];
@@ -160,9 +163,24 @@ export type TranscriptSubagentWorkflowItem =
 export type TranscriptToolArgument = components['schemas']['TranscriptToolArgument'];
 export type TranscriptToolState = components['schemas']['TranscriptToolState'];
 export type TranscriptFileLink = components['schemas']['TranscriptFileLink'];
+/** A file or directory row returned by a browser listing. */
+export type FileBrowserEntry = components['schemas']['WebFileBrowserEntry'];
+/** Bounded children of one project directory. */
+export type ProjectTreeResponse = components['schemas']['WebProjectTreeResponse'];
+/** Bounded matches for a project search. */
+export type ProjectSearchResponse = components['schemas']['WebProjectSearchResponse'];
+/** Bounded host directory listing and navigation metadata. */
+export type HostEntriesResponse = components['schemas']['WebHostEntriesResponse'];
+/** Explicit request to open a project or host file. */
+export type OpenFileRequest = components['schemas']['WebOpenFileRequest'];
+/** Machine-readable category of a listing or search failure. */
+export type FileBrowserErrorCode = components['schemas']['WebFileBrowserErrorCode'];
+/** Inspected file and its grant. */
 export type WebFileResponse = components['schemas']['WebFileResponse'];
 export type WebFilePreviewKind = components['schemas']['WebFilePreviewKind'];
+/** Structured diagnostic for an open or inspection failure. */
 export type WebFileErrorDetail = components['schemas']['WebFileErrorDetail'];
+/** Machine-readable category of an open or inspection failure. */
 export type WebFileErrorCode = components['schemas']['WebFileErrorCode'];
 export type WebSessionDetail = components['schemas']['WebSessionDetail'];
 export type WebSessionOutcome = components['schemas']['WebSessionOutcome'];

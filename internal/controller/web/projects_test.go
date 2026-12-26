@@ -56,7 +56,7 @@ func TestProjectRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange exact registrations, path identity and Git picker facts.
 	mock := NewMockProjectUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, mock, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil)
 	ctx := gomock.Any()
 	p := projectExample()
 	const projects = "/api/v1/web/projects"
@@ -120,7 +120,7 @@ func TestGitRefsRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange one tracked branch and a remote-only branch with an offline refresh result.
 	mock := NewMockProjectUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, mock, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil)
 	p := projectExample().Project
 	local := workspace.GitRef{
 		Ref:         "refs/heads/main",

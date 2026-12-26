@@ -6,21 +6,35 @@ import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { renderSafeMarkdown } from '../../markdown/render';
 import type { FileTarget } from '../../state/sourceFiles';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
-import { CodeViewer } from './CodeViewer';
-import { Download, formatSize, type PreviewMode } from './FileViewerHeader';
+import { CodeViewer, type LineRange } from './CodeViewer';
+import {
+  Download,
+  formatSize,
+  type PreviewMode,
+  type ViewerPresentation,
+} from './FileViewerHeader';
 import { HtmlPreviewFrame } from './HtmlPreview';
 import { isPlainClick, parseFileViewerRoute } from './linkText';
 
+// Shared viewer failure and recovery labels.
+const openFailureTitle = 'Unable to open file';
+const retryLabel = 'Retry';
+
+// Titles for the inspection and browser-open failure categories.
 const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
   grant_invalid: 'Expired or invalid file link',
   file_not_found: 'File not found on the host',
   permission_denied: 'Permission denied on the host',
   non_regular_file: 'Not a regular file',
-  internal_error: 'Unable to open file',
+  internal_error: openFailureTitle,
+  unknown_task: 'Chat not found',
+  no_working_directory: 'No working directory',
+  missing_directory: 'Working directory not found',
+  stale_checkout: 'Checkout changed',
   unreachable: 'Daemon unreachable',
 };
 
-// Minimum wait before an HTML refresh shows a spinner, in milliseconds.
+// Avoid flashing a spinner on quick center opens and HTML preview refreshes.
 const previewSpinnerDelay = 150;
 
 // Inspection state and navigation inputs for the viewer body.
@@ -29,8 +43,12 @@ interface BodyProps {
   file?: WebFileResponse;
   // Current inspection failure, which takes precedence over stale data.
   error: Error | null;
-  // Whether the viewer is open in its own tab.
-  standalone: boolean;
+  /** Surface that owns navigation and recovery. */
+  presentation: ViewerPresentation;
+  /** Interactive selection, separate from a file locator. */
+  selectedRange?: LineRange;
+  onSelectRange?: (range?: LineRange) => void;
+  onRetry: () => void;
   // Active presentation mode.
   mode: PreviewMode;
   // Whether switching to HTML Preview is waiting for fresh inspection.
@@ -84,12 +102,27 @@ function MarkdownPreview({
   return <div className="sf-markdown sf-file-markdown" ref={ref} />;
 }
 
-function ImagePreview({ file }: { file: WebFileResponse }) {
+/** Recovery copy follows the surface that owns the open action. */
+const imageUnavailable = {
+  link: 'Image preview unavailable. Reopen the link or download the file.',
+  browser: 'Image preview unavailable. Open the file again from Files or download it.',
+};
+
+/** Displays the inline image and a recoverable fallback if its content request fails. */
+function ImagePreview({
+  file,
+  presentation,
+}: {
+  file: WebFileResponse;
+  presentation: ViewerPresentation;
+}) {
   const [failed, setFailed] = useState(false);
   return (
     <div className="sf-image-canvas">
       {failed ? (
-        <div role="alert">Image preview unavailable. Reopen the link or download the file.</div>
+        <div role="alert">
+          {presentation === 'center' ? imageUnavailable.browser : imageUnavailable.link}
+        </div>
       ) : (
         <img
           src={buildFileContentUrl(file.token, false)}
@@ -101,11 +134,19 @@ function ImagePreview({ file }: { file: WebFileResponse }) {
   );
 }
 
+/** Reports whether the given file and mode use the source table. */
+export function showsSource(kind: WebFileResponse['preview_kind'], mode: PreviewMode) {
+  return kind === 'text' || (mode === 'raw' && (kind === 'markdown' || kind === 'html'));
+}
+
 // Displays the applicable preview, raw source, or inspection fallback.
 export function FileViewerBody({
   file,
   error,
-  standalone,
+  presentation,
+  selectedRange,
+  onSelectRange,
+  onRetry,
   mode,
   refreshingPreview,
   lineStart,
@@ -123,12 +164,21 @@ export function FileViewerBody({
         : 'internal_error';
     return (
       <section className="sf-file-card" role="alert" data-code={code}>
-        <h3>{errorTitles[code]}</h3>
+        <h3>
+          {presentation === 'center' && code === 'grant_invalid'
+            ? openFailureTitle
+            : errorTitles[code]}
+        </h3>
         <p>{error.message}</p>
-        {code === 'grant_invalid' ? (
+        {presentation === 'center' ? (
+          <Button size="small" onClick={onRetry}>
+            {retryLabel}
+          </Button>
+        ) : code === 'grant_invalid' ? (
           <>
             <p>Return to the original conversation and reopen the file link.</p>
-            {standalone && !(error instanceof WebFileApiError && error.origin) ? (
+            {presentation === 'standalone' &&
+            !(error instanceof WebFileApiError && error.origin) ? (
               <Link to="/">Open Web Monitor</Link>
             ) : null}
           </>
@@ -139,7 +189,7 @@ export function FileViewerBody({
   if (!file)
     return (
       <div className="sf-empty-pad">
-        <Spin />
+        <Spin delay={presentation === 'center' ? previewSpinnerDelay : 0} />
       </div>
     );
   const kind = file.preview_kind;
@@ -156,7 +206,7 @@ export function FileViewerBody({
       <HtmlPreviewFrame token={file.token} name={file.name} />
     );
   }
-  if (kind === 'text' || kind === 'markdown' || kind === 'html') {
+  if (showsSource(kind, mode)) {
     return (
       <CodeViewer
         text={file.text ?? ''}
@@ -164,10 +214,14 @@ export function FileViewerBody({
         lineStart={lineStart}
         lineEnd={lineEnd}
         scrollNonce={scrollNonce}
+        highlightLocator={presentation !== 'center'}
+        selectedRange={selectedRange}
+        onSelectRange={file.text ? onSelectRange : undefined}
       />
     );
   }
-  if (kind === 'image') return <ImagePreview file={file} />;
+  if (kind === 'image')
+    return <ImagePreview key={file.token} file={file} presentation={presentation} />;
   return (
     <section className="sf-file-card">
       <h3>{file.name}</h3>

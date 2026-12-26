@@ -1,5 +1,6 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { vi } from 'vitest';
+import type { MentionItem, Mentions } from '../api/types';
 import { StubEventSource } from './shell';
 import { ready } from './workbench';
 
@@ -95,6 +96,19 @@ export async function pasteScreenshot(
   Object.defineProperties(preview, { naturalWidth: { value: 10 }, naturalHeight: { value: 10 } });
   fireEvent.load(preview);
 }
+
+// Returns a structured suggestion envelope anchored to the fixture's registered directory.
+export function mentionResults(items: MentionItem[], truncated = false, base_path = '/actual') {
+  return Response.json({ base_path, items, truncated } satisfies Mentions);
+}
+
+// A nested file returned for the search `src/i`.
+export const invoiceMention: MentionItem = {
+  kind: 'file',
+  abs_path: '/actual/src/invoice.ts',
+  name: 'invoice.ts',
+  parent: 'src',
+};
 
 // Notify the shell that the task snapshot changed.
 export const changed = () =>

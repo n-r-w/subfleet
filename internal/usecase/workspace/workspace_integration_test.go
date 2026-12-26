@@ -91,7 +91,7 @@ func newWorkspaceWithOptions(
 		options,
 		repo,
 		gitworktree.New(hostfile.New(), 0),
-		projectdir.New(),
+		projectdir.New(hostfile.New()),
 		operationoutput.New(output),
 		&catalog.Service{},
 		nil,

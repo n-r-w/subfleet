@@ -1,47 +1,133 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
-import { buildFileContentUrl, fetchWebFile, WebFileApiError } from '../../api/client';
+import { buildFileContentUrl, fetchWebFile, openWebFile, WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import type { FileTarget } from '../../state/sourceFiles';
-import { FileViewerBody } from './FileViewerBody';
-import { FileViewerHeader, type PreviewMode, startNativeDownload } from './FileViewerHeader';
+import type { LineRange } from './CodeViewer';
+import { FileViewerBody, showsSource } from './FileViewerBody';
+import {
+  FileViewerHeader,
+  type PreviewMode,
+  startNativeDownload,
+  type ViewerPresentation,
+} from './FileViewerHeader';
+import { countSourceLines } from './highlight';
 
-interface ViewerProps extends FileTarget {
+/** Identifies a browser open whose POST response is already a complete inspection. */
+interface BrowserRequest {
+  /** Chat to which the server grants this file. */
+  taskId: string;
+  /** Path resolution rules. */
+  scope: 'project' | 'host';
+  /** Navigation path as supplied by the browser. */
+  path: string;
+  /** Distinct identity for each explicit open. */
+  requestId: number;
+}
+
+/** An inspection comes from a browser open or a granted token. */
+type ViewerSource =
+  | {
+      browserRequest: BrowserRequest;
+      token?: never;
+      lineStart?: never;
+      lineEnd?: never;
+    }
+  | (FileTarget & { browserRequest?: never });
+
+/** Navigation and optional center controls shared by all viewer surfaces. */
+type ViewerProps = ViewerSource & {
+  /** Saved Markdown reading offsets. */
   positions: Map<string, number>;
+  /** Surface owning navigation and reference actions. */
+  presentation: ViewerPresentation;
+  /** Independent position identity for this preview stack entry. */
+  scrollKey?: string;
+  /** Chat directory for shortening the displayed path. */
+  registeredBase?: string;
+  /** Reports the loaded absolute path for browser row highlighting. */
+  onLoadedPath?: (path?: string) => void;
+  /** Contextual actions to display below the current inspection. */
+  footer?: (
+    file: WebFileResponse | undefined,
+    selectedRange: LineRange | undefined,
+    clearSelection: () => void,
+  ) => ReactNode;
   onClose?: () => void;
   onBack?: () => void;
   onNavigateFile: (target: FileTarget) => void;
   recoverGrant?: (signal: AbortSignal) => Promise<string | undefined>;
+};
+
+/** Selection and the inspection against which it was made. */
+interface SourceSelection {
+  /** The current successful inspection, if any. */
+  file?: WebFileResponse;
+  /** Range chosen for the current document. */
+  range?: LineRange;
+}
+
+/** Converts an incoming locator to an initial range only for real source lines. */
+function initialSourceRange(
+  file: WebFileResponse,
+  mode: PreviewMode,
+  start?: number,
+  end?: number,
+): LineRange | undefined {
+  if (!start || start < 1 || !showsSource(file.preview_kind, mode)) return undefined;
+  const count = countSourceLines(file.text ?? '');
+  if (start > count) return undefined;
+  return { start, end: Math.min(end ?? start, count) };
 }
 
 // Coordinates inspection, source navigation, and download recovery for one file reference.
 export function FileViewer({
-  token,
+  token = '',
   positions,
   lineStart,
   lineEnd,
+  presentation: surface,
+  browserRequest,
+  scrollKey,
+  registeredBase,
+  onLoadedPath,
+  footer,
   onClose,
   onBack,
   onNavigateFile,
   recoverGrant,
 }: ViewerProps) {
+  const [selection, setSelection] = useState<SourceSelection>();
   const [mode, setMode] = useState<PreviewMode>(lineStart ? 'raw' : 'preview');
   const [refreshingPreview, setRefreshingPreview] = useState(false);
   const [scrollNonce, setScrollNonce] = useState(0);
   const queryClient = useQueryClient();
-  const queryKey = ['webFile', token] as const;
+  const queryKey = browserRequest
+    ? (['centerFile', browserRequest.taskId, browserRequest.requestId] as const)
+    : (['webFile', token] as const);
   // A transient failure of the replacement grant must not restart the entire recovery.
   const triedRecovery = useRef(false);
   const { data, error, refetch } = useQuery({
     queryKey,
     gcTime: 0,
+    refetchOnWindowFocus: surface === 'center' ? false : undefined,
     networkMode: 'always',
     retry: (count, error) =>
       count < 1 &&
       !triedRecovery.current &&
       !(error instanceof WebFileApiError && [400, 403, 404, 422].includes(error.status)),
     queryFn: async ({ signal, client, queryKey }) => {
+      // Reinspect browser opens through the same POST, including after a failed download probe.
+      if (browserRequest)
+        return openWebFile(
+          {
+            task_id: browserRequest.taskId,
+            scope: browserRequest.scope,
+            path: browserRequest.path,
+          },
+          signal,
+        );
       const resetRecovery = () => {
         triedRecovery.current = false;
       };
@@ -76,7 +162,32 @@ export function FileViewer({
       }
     },
   });
-  const { key } = useLocation();
+  const location = useLocation();
+  const key = scrollKey ?? location.key;
+  const inspected = error ? undefined : data;
+  let selectedRange = selection?.range;
+  if (surface === 'center' && (inspected !== selection?.file || (error && !selection))) {
+    // Reconcile before rendering actions: token renewal alone does not change the document.
+    const previous = selection?.file;
+    if (!selection && inspected) {
+      selectedRange = initialSourceRange(inspected, mode, lineStart, lineEnd);
+    } else if (
+      !inspected ||
+      previous?.path !== inspected.path ||
+      previous.preview_kind !== inspected.preview_kind ||
+      previous.text !== inspected.text
+    ) {
+      selectedRange = undefined;
+    }
+    setSelection({ file: inspected, range: selectedRange });
+  }
+  const setSelectedRange = (range?: LineRange) => setSelection({ file: inspected, range });
+  const selectedEnd = selectedRange?.end !== selectedRange?.start ? selectedRange?.end : undefined;
+  const loaded = refreshingPreview ? undefined : inspected;
+  const loadedPath = loaded?.path;
+  useLayoutEffect(() => {
+    onLoadedPath?.(loadedPath);
+  }, [loadedPath, onLoadedPath]);
   const body = useRef<HTMLDivElement>(null);
   const preview = !error && data?.preview_kind === 'markdown' && mode === 'preview';
   const showFrame =
@@ -120,6 +231,7 @@ export function FileViewer({
       showRaw();
       return;
     }
+    setSelectedRange(undefined);
     setMode(next);
     if (data?.preview_kind !== 'html') return;
 
@@ -143,9 +255,10 @@ export function FileViewer({
         file={error ? undefined : data}
         onDownloadFailure={recoverDownload}
         error={error instanceof WebFileApiError ? error : undefined}
-        lineStart={lineStart}
-        lineEnd={lineEnd}
-        standalone={!onClose}
+        lineStart={surface === 'center' ? selectedRange?.start : lineStart}
+        lineEnd={surface === 'center' ? selectedEnd : lineEnd}
+        presentation={surface}
+        registeredBase={registeredBase}
         mode={mode}
         onModeChange={changeMode}
         onJump={jump}
@@ -160,7 +273,10 @@ export function FileViewer({
           file={data}
           onDownloadFailure={recoverDownload}
           error={error}
-          standalone={!onClose}
+          presentation={surface}
+          onRetry={() => void refetch()}
+          selectedRange={selectedRange}
+          onSelectRange={surface === 'center' ? setSelectedRange : undefined}
           mode={mode}
           refreshingPreview={refreshingPreview}
           lineStart={lineStart}
@@ -169,6 +285,7 @@ export function FileViewer({
           onNavigateFile={onNavigateFile}
         />
       </div>
+      {footer?.(loaded, loaded ? selectedRange : undefined, () => setSelectedRange(undefined))}
     </div>
   );
 }

@@ -111,6 +111,14 @@
       "expect_mode":"partial","expect":{"status":200,"body":{"matching":2,"tasks":[{"task":{"worktree":{"id":"{{steps.ready.response.body.worktree.id}}","branch":"wt/renamed","chat_count":2}}},{"task":{"worktree":{"id":"{{steps.ready.response.body.worktree.id}}","branch":"wt/renamed","chat_count":2}}}]}}},
     {"id":"main-checkout","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"checkout":["main"]}},"expect_mode":"partial","expect":{"status":200,"body":{"matching":1,"tasks":[{"task":{"id":"{{steps.main-chat.response.body.task_id}}"}}]}}},
     {"id":"bound-chats","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(count(*) AS TEXT) FROM orchestrators WHERE worktree_id IS NOT NULL","format":"column"},"expect":{"values":["2"]}},
+    // Arrange a policy reload that protects only the synthetic common metadata, not the registered checkout.
+    {"id":"deny-metadata","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: tmux, profile: antigravity, data_dir: '{{steps.repo.response.cwd}}/.git'}\n"}},
+    {"id":"apply-metadata-policy","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200}},
+    // Act on the bound task's Project tree; assert the metadata denial is not reported as a removed worktree.
+    {"id":"protected-metadata-tree","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/files/tree","path_params":{"task":"{{steps.chat-a.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path"}}},
+    {"id":"allow-metadata","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  protected: {type: tmux, profile: antigravity, data_dir: '{{steps.repo.response.cwd}}/.git'}\n","to":""}},
+    {"id":"restore-metadata-policy","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200}},
+
     // Act on a streaming chat and verify removal is blocked until Stop settles.
     {"id":"hold","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"hold","text":"hold"},"path_params":{"task":"{{steps.chat-a.response.body.task_id}}"}},"images":[],"image_width":1}},
     {"id":"holding","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"chat-ready","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.chat-a.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"working","delivery":"acknowledged"}}},"timeout_ms":20000}},
@@ -142,6 +150,10 @@
     {"id":"removed-checkout","kind":"verify","handler":"WorktreeFile","request":{"path":"{{steps.ready.response.body.worktree.path}}","name":"","remove":false},"expect_mode":"partial","expect":{"exists":false}},
     {"id":"kept-branch","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["show-ref","--verify","--quiet","refs/heads/wt/renamed"],"allow_failure":false}},
     {"id":"removed-registry","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT status FROM worktrees","format":"column"},"expect":{"values":["removed"]}},
+    // Act after an unrelated directory reuses the path. Assert the durable binding still prevents Project browsing.
+    {"id":"replacement-dir","kind":"prepare","handler":"CreateCompletionFolders","request":{"path":"{{steps.ready.response.body.worktree.path}}","count":1}},
+    {"id":"removed-project-tree","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/files/tree","path_params":{"task":"{{steps.chat-a.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"missing_directory"}}},
+    {"id":"remove-replacement-dir","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.ready.response.body.worktree.path}}","name":"","remove":true}},
 
     // Act with a remote-only direct checkout and then a failed setup script. Assert tracking, occupancy and rollback including full output.
     {"id":"remove-workspace-a","kind":"action","handler":"ReadSSE","request":{"name":"tab-a","event":"workspace_changed","count":1,"timeout_ms":20000}},
