@@ -51,6 +51,8 @@ export interface DiffDrawerProps {
   checkout: ReturnType<typeof useCheckout>;
   /** Selected worktree session ID, when inspecting a subagent checkout. */
   session?: string;
+  /** Whether the root chat uses a linked worktree. */
+  linkedRoot?: boolean;
   /** Active theme forwarded to syntax-highlighted diff rendering. */
   theme: ThemeMode;
 }
@@ -254,6 +256,7 @@ export function FileViewerDrawer({
           checkout={diff.checkout}
           task={diff.taskId}
           session={diff.session}
+          linkedRoot={diff.linkedRoot}
           review={review}
           theme={diff.theme}
           registeredBase={registeredBase}

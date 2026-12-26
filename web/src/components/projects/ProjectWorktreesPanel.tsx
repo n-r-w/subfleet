@@ -66,7 +66,7 @@ function CheckoutRow({
   const path = abbreviateHomePath(tree.path, homePath);
   return (
     <div className="sf-project-worktree-row sf-checkout-row">
-      <EntityIcon kind="project" />
+      <EntityIcon kind={main ? 'project' : 'worktree'} />
       <strong className="sf-project-ellipsis" title={branch}>
         {branch}
       </strong>
@@ -293,7 +293,7 @@ export function ProjectWorktreesPanel({
             <>
               {discovery.data?.candidates.map((candidate) => (
                 <div className="sf-project-worktree-row" key={candidate.path}>
-                  <EntityIcon kind="project" />
+                  <EntityIcon kind="worktree" />
                   <div className="sf-project-worktree-main">
                     <strong className="sf-project-ellipsis" title={candidate.branch}>
                       {candidate.branch}

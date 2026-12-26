@@ -13,6 +13,7 @@ import {
   worktreeRemovalPlan,
 } from '../projects/WorktreeRemovalChecks';
 import { checkoutBranchLabel } from '../projects/worktreeLabels';
+import { WorktreeLabel } from '../ui/EntityIcon';
 import type { LifecycleConfirmation, RemovableWorktree, TaskLifecycle } from './useTaskLifecycle';
 
 /** Stable UI labels and notices for combined chat and managed-worktree deletion. */
@@ -33,29 +34,6 @@ const settingsFallbackHint =
 const repositoryUnchangedAssurance =
   'Subfleet history will be removed permanently. Repository files and local changes on disk will not be affected.';
 
-/** Compact branch icon shown beside the worktree branch name. */
-function BranchIcon() {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="sf-wt-branch-icon"
-      aria-hidden="true"
-    >
-      <circle cx="4.5" cy="3.5" r="1.7" />
-      <circle cx="4.5" cy="12.5" r="1.7" />
-      <circle cx="11.5" cy="5.5" r="1.7" />
-      <path d="M4.5 5.2v5.6M11.5 7.2c0 2.8-2.5 3.6-7 3.6" />
-    </svg>
-  );
-}
-
 /** Renders the branch name and abbreviated checkout path for a managed worktree. */
 function WorktreeSummary({
   branch,
@@ -70,9 +48,8 @@ function WorktreeSummary({
   return (
     <div className="sf-wt-delete-meta">
       <div className="sf-wt-branch-line">
-        <BranchIcon />
         <strong className="sf-project-ellipsis" title={label}>
-          {label}
+          <WorktreeLabel>{label}</WorktreeLabel>
         </strong>
       </div>
       <small className="sf-checkout-path-wrap" title={path}>

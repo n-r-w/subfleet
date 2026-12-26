@@ -96,6 +96,7 @@ it.each([false, true])('shows plain branch metadata with removed=%s', async (rem
   // Assert the branch tooltip and strike-through without an interactive control or chat count.
   const branch = await main.findByTitle('feature · /linked');
   expect(branch).toHaveTextContent(/^feature$/);
+  expect(branch.querySelector('[data-entity="worktree"]')).toBeVisible();
   expect(branch.closest('button, a, [role="button"], [tabindex]')).toBeNull();
   expect(branch.querySelector('del')?.textContent).toBe(removed ? 'feature' : undefined);
   expect(main.queryByText(/2 chats/)).not.toBeInTheDocument();

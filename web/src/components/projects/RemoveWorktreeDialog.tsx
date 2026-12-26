@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { forgetExternalWorktree, removeManagedWorktree, WorkspaceApiError } from '../../api/client';
 import type { Worktree, WorktreeRemoveOptions } from '../../api/types';
 import { abbreviateHomePath } from '../../utils/format';
+import { WorktreeLabel } from '../ui/EntityIcon';
 import { ProjectDialog } from './ProjectDialog';
 import {
   type BranchConsent,
@@ -125,7 +126,7 @@ export function RemoveWorktreeDialog({
     >
       <div className="sf-project-removal-details">
         <strong className="sf-project-ellipsis" title={plan.branch}>
-          {plan.branch}
+          <WorktreeLabel>{plan.branch}</WorktreeLabel>
         </strong>
         <small className="sf-checkout-path-wrap" title={tree.path}>
           {abbreviateHomePath(tree.path, homePath)}

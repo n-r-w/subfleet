@@ -39,6 +39,14 @@ const workingChatLabel = 'working';
 
 // Base 24x24 vector paths for each entity icon kind.
 const shapes = {
+  worktree: (
+    <>
+      <circle cx="6" cy="5" r="3" />
+      <circle cx="18" cy="5" r="3" />
+      <circle cx="12" cy="19" r="3" />
+      <path d="M6 8v1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8m-6 4v4" />
+    </>
+  ),
   steps: (
     <>
       <rect x="3" y="4" width="13" height="5" rx="1" />
@@ -200,6 +208,16 @@ export function EntityIcon({
         shapes[kind]
       )}
     </svg>
+  );
+}
+
+/** Marks a compact worktree name without changing the enclosing text's truncation. */
+export function WorktreeLabel({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <EntityIcon kind="worktree" size={12} className="sf-inline-worktree" />
+      {children}
+    </>
   );
 }
 

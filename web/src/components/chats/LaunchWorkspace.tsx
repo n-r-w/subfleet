@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { Project, Worktree } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
+import { WorktreeLabel } from '../ui/EntityIcon';
 import { SearchSelect } from '../ui/SearchSelect';
 import { IconButton } from '../ui/ViewHeader';
 import type { LaunchProvision } from './useLaunchProvision';
@@ -32,7 +33,11 @@ const staleWarning = (count: number) =>
 const switchUpstream = (name: string) => `Switch to ${name}`;
 const useMain = 'Use project folder';
 const useExisting = 'Use existing worktree';
-const reuseTree = (name: string) => `Use the existing worktree for “${name}” →`;
+const reuseTree = (name: string) => (
+  <span>
+    Use the existing worktree for <WorktreeLabel>“{name}”</WorktreeLabel> →
+  </span>
+);
 const reuseBranch = (name: string) => `Use the existing local branch “${name}” →`;
 const reuseMain = (name: string) => `Use the project folder for “${name}” →`;
 const chooseNewName = 'Branch already exists. Choose another name.';
@@ -124,7 +129,9 @@ function ExistingPicker({
                   onClick={() => workspace.selectWorktree(id)}
                 >
                   <span className="sf-checkout-label">
-                    <strong title={branch}>{branch || detachedCheckoutLabel}</strong>
+                    <strong title={branch}>
+                      <WorktreeLabel>{branch || detachedCheckoutLabel}</WorktreeLabel>
+                    </strong>
                     {ownership === 'external' && <small className="sf-pill">{externalLabel}</small>}
                     <small className="sf-launch-worktree-counts">
                       {checkoutCounts(chat_count, running_count)}

@@ -7,7 +7,7 @@ import type { LaunchPreset } from '../../state/useWorkbench';
 import { detachedCheckoutLabel, stoppedLabel, taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import { Chevron } from '../ui/Disclosure';
-import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
+import { ActiveSubagentCount, chatCallState, EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton } from '../ui/ViewHeader';
 import { WorkflowBadge } from '../ui/WorkflowBadge';
@@ -70,7 +70,9 @@ function Card({
       </div>
       {checkout && (
         <div className="sf-card-branch" title={`${checkoutLabel} · ${checkout.path}`}>
-          {checkout.removed ? <del>{checkoutLabel}</del> : checkoutLabel}
+          <WorktreeLabel>
+            {checkout.removed ? <del>{checkoutLabel}</del> : checkoutLabel}
+          </WorktreeLabel>
         </div>
       )}
       {workflow && (

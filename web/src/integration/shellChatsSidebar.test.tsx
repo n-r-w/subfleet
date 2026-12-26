@@ -467,6 +467,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const name = await screen.findByText('feat/ui');
     expect(name.closest('[title]')).toHaveAttribute('title', 'feat/ui · /trees/ui');
     expect(name.closest('del')).not.toBeNull();
+    expect(name.closest('[title]')?.querySelector('[data-entity="worktree"]')).toBeVisible();
 
     // Act by searching and applying the checkout choice.
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
@@ -474,7 +475,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.change(await screen.findByPlaceholderText('Filter checkouts'), {
       target: { value: 'feat/ui' },
     });
-    fireEvent.click(await screen.findByText('feat/ui · alpha-repo'));
+    const choice = await screen.findByText('feat/ui · alpha-repo');
+    await waitFor(() => expect(choice.querySelector('[data-entity="worktree"]')).toBeVisible());
+    fireEvent.click(choice);
 
     // Assert filtering was requested for the chosen checkout rather than applied to one page.
     await waitFor(() =>

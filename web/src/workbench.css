@@ -235,6 +235,13 @@
 [data-entity="thinking"] {
   color: light-dark(#946000, #eab650);
 }
+[data-entity="worktree"] {
+  color: light-dark(#08796f, #60c8bb);
+}
+.sf-inline-worktree {
+  margin-inline-end: 4px;
+  vertical-align: -0.15em;
+}
 [data-entity="subagent"] {
   color: var(--sf-hl-symbol);
 }
@@ -1755,10 +1762,6 @@ body .ant-message .ant-message-notice-title {
   min-width: 0;
   font-family: var(--sf-font-mono);
   font-size: 12px;
-}
-.sf-wt-branch-icon {
-  color: var(--sf-text-muted);
-  flex: none;
 }
 .sf-wt-delete-details {
   display: flex;

@@ -77,8 +77,9 @@ antigravity · gemini-4-neon · high · ~/dev/nrw/subfleet-go · Dec 22, 01:21, 
 
 ## 5. Entity Icons, Session Boundaries, Lifecycle Status, and Row Grammar
 
-- **Single icon component, strict domain vocabulary, and uniform default size (Web UI):** render all entity pictograms through `web/src/components/ui/EntityIcon.tsx` at a uniform default size (`16px`; pass `12px` only for compact inline metadata badges such as workflow stage chips). Maintain strict domain separation across the 11 entity icon kinds:
+- **Single icon component, strict domain vocabulary, and uniform default size (Web UI):** render all entity pictograms through `web/src/components/ui/EntityIcon.tsx` at a uniform default size (`16px`; pass `12px` only for compact inline metadata badges such as workflow stage chips). Maintain strict domain separation across entity icon kinds:
   - `project`, `chat`, `external`, `parent` for workspace and navigation surfaces.
+  - Use the teal fork (`worktree`) for named linked worktrees, including removed ones. Use `WorktreeLabel` for compact inline names and the default entity icon in standalone rows. Keep the project folder for the main checkout and leave plain branch references unmarked.
   - `tool` exclusively for ordinary/external tools.
   - `setup` for session initialization (`init` / `Setup`).
   - `workflow` for workflow queries and transitions (visually calmer for read-only queries `workflow_inspect` / `workflow_find` / `workflow_list` than for state transitions).

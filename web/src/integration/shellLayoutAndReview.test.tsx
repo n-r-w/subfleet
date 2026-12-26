@@ -127,7 +127,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const inspector = screen.getByRole('complementary', { name: 'Activity' });
     expect(screen.queryByLabelText('Session detail')).toBeNull();
     expect(within(inspector).queryByText(/view only/i)).toBeNull();
-    await within(inspector).findByText(/fix\/tax/);
+    const activeBranch = await within(inspector).findByText(/fix\/tax/);
+    expect(activeBranch.querySelector('[data-entity="worktree"]')).toBeVisible();
     // Assert the return control names the chat's actual branch.
     expect(within(inspector).getByRole('button', { name: 'Back to trunk' })).toBeVisible();
     const file = within(within(inspector).getByRole('button', { name: /a\.ts/ }));
@@ -139,6 +140,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await waitFor(() => expect(paths).toEqual(['src/a.ts']));
     const diffPane = within(await screen.findByLabelText('Diff'));
     expect(diffPane.getByTitle('fix/tax')).toHaveTextContent('fix/tax');
+    expect(diffPane.getByTitle('fix/tax').querySelector('[data-entity="worktree"]')).toBeVisible();
     fireEvent.click(diffPane.getByLabelText('Next file'));
     await waitFor(() => expect(paths).toEqual(['src/a.ts', 'src/b.ts']));
     expect(within(inspector).getByRole('button', { name: /b\.ts/ })).toHaveAttribute(

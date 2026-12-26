@@ -13,6 +13,7 @@ import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyButtons } from '../files/PathCopyButtons';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { DisclosureSummary } from '../ui/Disclosure';
+import { WorktreeLabel } from '../ui/EntityIcon';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 
 // Diff paging describes the file action, never a pane transition.
@@ -28,7 +29,7 @@ const unknownDirectory = 'Unknown directory';
 const subagentCheckoutsLabel = 'Subagent checkouts';
 const removedCheckoutsLabel = 'Removed subagent checkouts';
 const sessionCountLabel = (count: number) => `${count} sessions`;
-const returnCheckoutLabel = (label: string) => `Back to ${label}`;
+const returnCheckoutPrefix = 'Back to';
 
 // Recovery copy for a failed deferred diff renderer.
 const diffLoadError = 'The diff preview could not be loaded.';
@@ -151,6 +152,8 @@ interface Props {
   checkout: ReturnType<typeof useCheckout>;
   review: Review;
   session?: string;
+  /** Whether the chat itself runs in a linked worktree. */
+  linkedRoot?: boolean;
 }
 
 export function ChangeList({
@@ -158,6 +161,7 @@ export function ChangeList({
   checkout,
   review,
   session,
+  linkedRoot,
   open,
   select,
 }: {
@@ -188,7 +192,11 @@ export function ChangeList({
     const path = space.root ?? space.physical_cwd;
     const identity = (
       <span className="sf-checkout-label">
-        {space.branch && <strong title={space.branch}>{space.branch}</strong>}
+        {space.branch && (
+          <strong title={space.branch}>
+            <WorktreeLabel>{space.branch}</WorktreeLabel>
+          </strong>
+        )}
         <code title={path}>{path ? abbreviateHomePath(path, homePath) : unknownDirectory}</code>
         {(space.session_count ?? 0) > 1 && (
           <small title={sessionCountLabel(space.session_count ?? 0)}>×{space.session_count}</small>
@@ -221,7 +229,8 @@ export function ChangeList({
     dirs.set(dir, files);
   }
   const heading = `${activeBranch || (data ? detachedCheckoutLabel : changesLabel)}${data?.unborn ? ' · No commits yet' : ''}`;
-  const backLabel = returnCheckoutLabel(rootCheckoutLabel(rootBranch, rootPath));
+  const rootLabel = rootCheckoutLabel(rootBranch, rootPath);
+  const backLabel = `${returnCheckoutPrefix} ${rootLabel}`;
   return (
     <div className="sf-scroll sf-changes">
       {session && (
@@ -235,13 +244,23 @@ export function ChangeList({
             title={backLabel}
             onClick={() => select(undefined)}
           >
-            {backLabel}
+            {linkedRoot && (rootBranch || rootPath) ? (
+              <span>
+                {returnCheckoutPrefix} <WorktreeLabel>{rootLabel}</WorktreeLabel>
+              </span>
+            ) : (
+              backLabel
+            )}
           </Button>
         </div>
       )}
       <div className="sf-row">
         <strong className="sf-changes-branch sf-project-ellipsis" title={heading}>
-          {heading}
+          {(session || linkedRoot) && (activeBranch || data) ? (
+            <WorktreeLabel>{heading}</WorktreeLabel>
+          ) : (
+            heading
+          )}
         </strong>
         <IconButton
           label="Refresh changes"
@@ -370,6 +389,7 @@ function Patch({ diff, theme }: { diff: Diff; theme: ThemeMode }) {
 export function DiffView({
   task,
   session,
+  linkedRoot,
   review,
   checkout,
   theme,
@@ -437,7 +457,7 @@ export function DiffView({
             <PathCopyButtons absPath={absPath} baseDir={copyBase} />
             {branch && (
               <span className="sf-pill sf-diff-branch" title={branch}>
-                {branch}
+                {session || linkedRoot ? <WorktreeLabel>{branch}</WorktreeLabel> : branch}
               </span>
             )}
           </>

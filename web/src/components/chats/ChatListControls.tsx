@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Input } from 'antd';
 import { listAllWorktrees } from '../../api/client';
 import { abbreviateHomePath } from '../../utils/format';
+import { WorktreeLabel } from '../ui/EntityIcon';
 import { SearchSelect } from '../ui/SearchSelect';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { StageFilterControl } from '../workstages/StageFilterControl';
@@ -131,6 +132,13 @@ export function ChatListControls({
       value: filters.checkout,
       label: checkouts.isPending ? 'Selected checkout' : 'Unavailable checkout',
     });
+  // Keep the search text plain and mark only concrete worktrees, not filter presets.
+  const checkoutLabel = ({ value, label }: { value?: string | number; label?: React.ReactNode }) =>
+    checkouts.data?.some((tree) => tree.id === value) ? (
+      <WorktreeLabel>{label}</WorktreeLabel>
+    ) : (
+      label
+    );
   const activeSuffix = activeFilterCount ? ` (${activeFilterCount} active)` : '';
   return (
     <div className="sf-chat-tools">
@@ -246,6 +254,8 @@ export function ChatListControls({
             searchPlaceholder="Filter checkouts"
             listHeight={240}
             value={filters.checkout ?? ALL_CHECKOUTS}
+            renderOption={checkoutLabel}
+            labelRender={checkoutLabel}
             onChange={(value) => setFilters({ ...filters, checkout: value || undefined })}
             options={[
               { value: ALL_CHECKOUTS, label: 'All checkouts' },

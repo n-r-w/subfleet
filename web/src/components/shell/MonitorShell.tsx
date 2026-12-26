@@ -507,6 +507,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 taskId: id,
                 checkout,
                 session: route.worktree,
+                linkedRoot: snapshot?.task.worktree?.is_linked,
                 theme: themeMode,
               }
             : undefined
@@ -657,6 +658,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               checkout={checkout}
               review={route}
               session={route.worktree}
+              linkedRoot={snapshot.task.worktree?.is_linked}
               open={(targetRoot, path) => {
                 fileBrowser.close();
                 dismiss();

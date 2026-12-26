@@ -19,7 +19,7 @@ import {
 } from '../chats/useTaskLifecycle';
 import { RenameChat } from '../composer/ManagedControls';
 import { DisclosureSummary } from '../ui/Disclosure';
-import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
+import { ActiveSubagentCount, chatCallState, EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { WorkflowLabel } from '../ui/WorkflowBadge';
 import { WorkStageBadge } from '../workstages/WorkStageBadge';
@@ -315,7 +315,9 @@ export function TaskHeader({
             <div className="sf-task-location">
               {linked && (
                 <span className="sf-priority-primary" title={`${branchLabel} · ${linked.path}`}>
-                  {linked.removed ? <del>{branchLabel}</del> : branchLabel}
+                  <WorktreeLabel>
+                    {linked.removed ? <del>{branchLabel}</del> : branchLabel}
+                  </WorktreeLabel>
                 </span>
               )}
               {facts && (
