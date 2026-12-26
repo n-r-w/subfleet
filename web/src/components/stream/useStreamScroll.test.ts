@@ -416,7 +416,7 @@ it.each(['pending', 'failed'])('supersedes a %s Top from an attached cut', async
 
 // Single-page and busy/error streams still re-measure geometry when content grows without scrolling.
 it('re-measures geometry when items grow on single-page or busy streams without a scroll event', async () => {
-  // Arrange a single-page overflowing viewport paused within 20px of the bottom so both controls stay hidden.
+  // Arrange a detached single-page viewport within 20px of the bottom.
   let scrollHeight = 1000;
   const node = document.createElement('div');
   node.scrollTop = 590;
@@ -430,8 +430,9 @@ it('re-measures geometry when items grow on single-page or busy streams without 
     { initialProps: { items: ['a'], busy: false, error: undefined as Error | undefined } },
   );
   act(() => result.current.scrollerRef(node));
+  // Assert only Latest is needed to resume follow at this offset.
   expect(result.current.showTop).toBe(false);
-  expect(result.current.showLatest).toBe(false);
+  expect(result.current.showLatest).toBe(true);
 
   // Act by growing content downward and updating items (and scheduling listChanged as Virtuoso does on commit).
   scrollHeight = 1200;
@@ -450,8 +451,9 @@ it('re-measures geometry when items grow on single-page or busy streams without 
   // Act by growing further from the bottom while busy with an error present.
   node.scrollTop = 795;
   fireEvent.scroll(node);
+  // Assert a geometry-only move into the bottom tolerance changes Top, not follow intent.
   expect(result.current.showTop).toBe(false);
-  expect(result.current.showLatest).toBe(false);
+  expect(result.current.showLatest).toBe(true);
   scrollHeight = 1500;
   act(() => {
     rerender({ items: ['a', 'b', 'c'], busy: true, error: new Error('offline') });
@@ -460,7 +462,7 @@ it('re-measures geometry when items grow on single-page or busy streams without 
     await new Promise(requestAnimationFrame);
   });
 
-  // Assert geometry still updates while busy/errored so both controls reappear.
+  // Assert geometry still updates while busy or errored so Top reappears.
   expect(result.current.showTop).toBe(true);
   expect(result.current.showLatest).toBe(true);
 });

@@ -96,6 +96,8 @@ type Direction = 'older' | 'newer';
 interface ScrollInput {
   /** Wheel, key or touch direction; a scrollbar drag may move either way. */
   direction?: Direction;
+  /** A small upward wheel tick whose travel may stay inside the bottom tolerance. */
+  gentleWheel?: boolean;
   /** Expiration if no scroll arrives, or Infinity while dragging the scrollbar. */
   until: number;
 }
@@ -148,7 +150,7 @@ export function useStreamScroll(
     scrollTop: 0,
     scrollHeight: 0,
     clientHeight: 0,
-    pausedSeek: false,
+    detached: false,
   });
   const [visibleRanks, setVisibleRanks] = useState<HistorySpan>();
   const pending = useRef<object | undefined>(undefined);
@@ -156,6 +158,8 @@ export function useStreamScroll(
   const direction = useRef<Direction>(pages.after ? 'newer' : 'older');
   const feedbackAtTop = useRef(!pages.after);
   const input = useRef<ScrollInput | undefined>(undefined);
+  // Preserve actual small wheel travel across frames, but not across changes in layout.
+  const wheelNudge = useRef<StreamGeometry>(undefined);
   const seek = useHistorySeek(
     history?.target,
     history?.seek,
@@ -185,19 +189,20 @@ export function useStreamScroll(
       setVisibleRanks((old) => (old?.start === next?.start && old?.end === next?.end ? old : next));
     }
     const { scrollTop, scrollHeight, clientHeight } = viewport;
-    // A clamped interior landing can need Latest even when its offset did not change.
-    const pausedSeek = Boolean(seek.landing && !following.current);
+    // Latest also reflects reading intent when geometry alone looks like the live tail.
+    const detached = !following.current;
     setGeometry((old) =>
       old.scrollTop === scrollTop &&
       old.scrollHeight === scrollHeight &&
       old.clientHeight === clientHeight &&
-      old.pausedSeek === pausedSeek
+      old.detached === detached
         ? old
-        : { scrollTop, scrollHeight, clientHeight, pausedSeek },
+        : { scrollTop, scrollHeight, clientHeight, detached },
     );
     if (!pages.covered && !seek.isPlacing()) pages.onViewportChange?.(viewport, following.current);
   }, [viewport]);
   const pauseFollow = useCallback(() => {
+    wheelNudge.current = undefined;
     options.current.seek.interrupt();
     if (following.current) {
       following.current = false;
@@ -268,8 +273,18 @@ export function useStreamScroll(
       const { pages, error, itemCount, seek } = options.current;
       if (pages.covered) return;
       if (following.current && !pages.after && !seek.isPlacing() && viewport.clientHeight > 0) {
-        const max = viewport.scrollHeight - viewport.clientHeight;
-        if (max - viewport.scrollTop > TAIL_PIN_EPSILON_PX) viewport.scrollTop = max;
+        const { scrollHeight, clientHeight, scrollTop } = viewport;
+        const nudge = wheelNudge.current;
+        if (
+          !nudge ||
+          nudge.scrollHeight !== scrollHeight ||
+          nudge.clientHeight !== clientHeight ||
+          nudge.scrollTop !== scrollTop
+        ) {
+          wheelNudge.current = undefined;
+          const max = scrollHeight - clientHeight;
+          if (max - scrollTop > TAIL_PIN_EPSILON_PX) viewport.scrollTop = max;
+        }
       }
       measure();
       if (
@@ -298,6 +313,7 @@ export function useStreamScroll(
     (target: 'top' | 'latest') => {
       const { pages, seek } = options.current;
       if (pages.covered) return;
+      wheelNudge.current = undefined;
       const action = target === 'top' ? pages.top : requiresLatest() ? pages.latest : undefined;
       if (action) {
         void run(action, target === 'top' ? 'newer' : 'older', true, target);
@@ -322,12 +338,13 @@ export function useStreamScroll(
     const nearTop = () => viewport.scrollTop <= SCROLL_THRESHOLD_PX;
     const nearBottom = () =>
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= SCROLL_THRESHOLD_PX;
-    const arm = (direction?: Direction, dragging = false) => {
+    const arm = (direction?: Direction, dragging = false, gentleWheel = false) => {
       last = viewport.scrollTop;
       height = viewport.scrollHeight;
       clientHeight = viewport.clientHeight;
       input.current = {
         direction,
+        gentleWheel,
         until: dragging ? Infinity : performance.now() + SCROLL_INPUT_MS,
       };
     };
@@ -346,8 +363,14 @@ export function useStreamScroll(
         (!gesture.direction || gesture.direction === next);
       const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight - top);
       const prevBottom = Math.max(0, height - clientHeight - last);
-      // Touch and scrollbar input must actually move away from the bottom, not just accompany a clamp.
-      if (userScroll && next === 'older' && bottom > prevBottom) pauseFollow();
+      // An upward clamp is not travel into history. Allow small wheel movement to accumulate
+      // inside the tolerance without treating it as a pause or snapping it back every frame.
+      if (userScroll && next === 'older' && bottom > prevBottom) {
+        if (gesture.gentleWheel && following.current && bottom <= SCROLL_THRESHOLD_PX) {
+          if (height === viewport.scrollHeight && clientHeight === viewport.clientHeight)
+            wheelNudge.current = { scrollTop: top, scrollHeight: height, clientHeight };
+        } else pauseFollow();
+      }
       // Compare with geometry sampled at input time, including any silent growth before the gesture.
       if (
         userScroll &&
@@ -359,7 +382,7 @@ export function useStreamScroll(
         following.current = true;
       // Ignore layout jumps, but allow small estimate corrections during virtual scrolling.
       if (userScroll && Math.abs(height - viewport.scrollHeight) <= SCROLL_THRESHOLD_PX) {
-        arm(gesture.direction, gesture.until === Infinity);
+        arm(gesture.direction, gesture.until === Infinity, gesture.gentleWheel);
         if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
       }
       last = top;
@@ -382,8 +405,14 @@ export function useStreamScroll(
         input.current = undefined;
         return;
       }
-      arm(next);
-      noteDirectInput(next);
+      // Pixel wheel ticks can be smaller than the bottom tolerance; line/page gestures are deliberate.
+      const gentleWheel =
+        next === 'older' &&
+        event.deltaMode === WheelEvent.DOM_DELTA_PIXEL &&
+        -event.deltaY <= SCROLL_THRESHOLD_PX &&
+        !(nearTop() && options.current.pages.before);
+      arm(next, false, gentleWheel);
+      if (!gentleWheel) noteDirectInput(next);
       if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
     };
     const touchStart = (event: TouchEvent) => {
@@ -524,6 +553,7 @@ export function useStreamScroll(
       cancelAnimationFrame(geometryFrame.current);
       geometryFrame.current = 0;
       input.current = undefined;
+      wheelNudge.current = undefined;
       scrollByKey.current = undefined;
       resize.disconnect();
       reveal?.disconnect();
@@ -597,8 +627,7 @@ export function useStreamScroll(
   const edges = streamEdges(geometry, before, after);
   return {
     ...edges,
-    showLatest:
-      edges.showLatest || geometry.pausedSeek || Boolean(pages.latest && requiresLatest()),
+    showLatest: edges.showLatest || geometry.detached || Boolean(pages.latest && requiresLatest()),
     scrollbar,
     // Adjacent reads keep the same mount; accepted replacements get a distinct virtual list.
     virtualKey: `${placement.version}:${seek.landing?.version ?? ''}`,

@@ -211,8 +211,8 @@ it.each([false, true])(
   },
 );
 
-// A gentle upward wheel tick within 20px of bottom cancels live follow and any pending followTail RAF.
-it('cancels follow on a gentle upward wheel tick within the bottom threshold', async () => {
+// A small wheel nudge and viewport clamp do not detach Main Chat from later growth.
+it('follows new content after a small wheel nudge and viewport clamp', async () => {
   // Arrange a history timeline following at the bottom.
   const rows: Activity[] = [
     {
@@ -226,8 +226,9 @@ it('cancels follow on a gentle upward wheel tick within the bottom threshold', a
   const el = container.querySelector<HTMLElement>('.sf-timeline');
   if (!el) throw new Error('Missing timeline');
   let height = 1000;
+  let clientHeight = 400;
   Object.defineProperties(el, {
-    clientHeight: { get: () => 400 },
+    clientHeight: { get: () => clientHeight },
     scrollHeight: { get: () => height },
   });
   el.scrollTop = 600;
@@ -240,7 +241,10 @@ it('cancels follow on a gentle upward wheel tick within the bottom threshold', a
   expect(screen.queryByRole('button', { name: 'Jump to top' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
 
-  // Act by appending a new row and growing scrollHeight.
+  // Act by enlarging the viewport to clamp the small offset to the bottom, then append.
+  clientHeight = 420;
+  el.scrollTop = 580;
+  fireEvent.scroll(el);
   height = 1200;
   update([
     ...rows,
@@ -255,16 +259,15 @@ it('cancels follow on a gentle upward wheel tick within the bottom threshold', a
     await new Promise(requestAnimationFrame);
   });
 
-  // Assert follow was paused, scroll stayed put, and both floating navigation controls appeared.
-  expect(isFollowing()).toBe(false);
-  expect(el.scrollTop).toBe(590);
-  expect(screen.getByRole('button', { name: 'Jump to top' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+  // Assert the append is pinned and there is no need to jump back to the live tail.
+  expect(el.scrollTop).toBe(780);
+  expect(isFollowing()).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
 });
 
-// Streaming growth on an existing row while follow is paused within 20px of bottom still reveals Jump to top and Jump to latest.
-it('reveals floating scroll controls when an existing row grows downward while paused near bottom', async () => {
-  // Arrange a single-page history timeline paused within 20px of the bottom so both controls stay hidden.
+// Streaming growth on an existing row keeps Latest available and updates the Top control.
+it('remeasures floating scroll controls when a row grows while paused near bottom', async () => {
+  // Arrange a single-page history timeline at the live tail.
   const rows: Activity[] = [
     {
       cursor: 1,
@@ -283,14 +286,13 @@ it('reveals floating scroll controls when an existing row grows downward while p
   });
   el.scrollTop = 600;
   fireEvent.scroll(el);
-  fireEvent.wheel(el, { deltaY: -10 });
+  // Act with a deliberate upward key and a small native offset.
+  fireEvent.keyDown(el, { key: 'ArrowUp' });
   el.scrollTop = 590;
   fireEvent.scroll(el);
-  await act(async () => {
-    await new Promise(requestAnimationFrame);
-  });
+  // Assert Latest is available immediately, even though Top stays hidden near the bottom.
   expect(screen.queryByRole('button', { name: 'Jump to top' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
 
   // Act by growing scrollHeight on one update and immediately receiving another streaming update in the same frame.
   height = 1200;

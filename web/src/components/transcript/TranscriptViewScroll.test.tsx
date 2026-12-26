@@ -580,8 +580,8 @@ describe('TranscriptView folding and auto-follow', () => {
     await waitFor(() => expect(scroller.scrollTop).toBe(1000));
   });
 
-  // A gentle upward wheel tick within 20px of bottom cancels live follow immediately.
-  it('cancels auto-follow on a gentle upward wheel tick within the bottom threshold', async () => {
+  // Repeated small wheel ticks can carry a reader out of the bottom tolerance across frames.
+  it('allows incremental wheel travel to detach, then resumes on manual return', async () => {
     // Arrange a transcript positioned at the bottom with auto-follow active.
     const first = makeEntry(0, { kind: 'prompt', text: 'First' });
     const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
@@ -592,10 +592,20 @@ describe('TranscriptView folding and auto-follow', () => {
     mockScrollMetrics(scroller, { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
     fireEvent.scroll(scroller);
 
-    // Act with a small upward wheel tick and a 10px scroll inside the 20px bottom tolerance.
-    fireEvent.wheel(scroller, { deltaY: -10 });
-    scroller.scrollTop = 590;
-    fireEvent.scroll(scroller);
+    // Act with small wheel ticks paced across frames, including a tick at the threshold.
+    for (const top of [590, 580, 570]) {
+      fireEvent.wheel(scroller, { deltaY: -10 });
+      scroller.scrollTop -= 10;
+      fireEvent.scroll(scroller);
+      fireEvent(scroller, new Event('scrollend'));
+      await act(async () => {
+        await new Promise(requestAnimationFrame);
+      });
+      // Assert follow corrections do not erase incremental travel, but Latest appears past 20px.
+      expect(scroller.scrollTop).toBe(top);
+      if (top >= 580) expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+      else expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+    }
 
     // Act by appending a new entry and growing scrollHeight.
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1200 });
@@ -607,11 +617,19 @@ describe('TranscriptView folding and auto-follow', () => {
       />,
     );
 
-    // Assert the viewport stays at 590 after growth.
+    // Assert the detached viewport stays at the reading offset after growth.
     await act(async () => {
       await new Promise(requestAnimationFrame);
     });
-    expect(scroller.scrollTop).toBe(590);
+    expect(scroller.scrollTop).toBe(570);
+
+    // Act by scrolling down into the bottom tolerance without clicking Latest.
+    fireEvent.wheel(scroller, { deltaY: 215 });
+    scroller.scrollTop = 785;
+    fireEvent.scroll(scroller);
+    // Assert follow resumes, settles to the bottom, and hides Latest.
+    await waitFor(() => expect(scroller.scrollTop).toBe(800));
+    expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
   });
 
   // Shrinking scrollHeight that clamps scrollTop to newMax while paused must not re-enable follow.
@@ -634,6 +652,9 @@ describe('TranscriptView folding and auto-follow', () => {
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1100 });
     scroller.scrollTop = 700;
     fireEvent.scroll(scroller);
+    // Assert the clamp still leaves Latest available without exposing Top.
+    expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Jump to top' })).toBeNull();
 
     // Act by growing the list again.
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1500 });
@@ -737,7 +758,8 @@ describe('TranscriptView folding and auto-follow', () => {
     try {
       fireEvent.scroll(scroller);
 
-      fireEvent.wheel(scroller, { deltaY: -5 });
+      // Act by detaching with deliberate keyboard navigation near the tail.
+      fireEvent.keyDown(scroller, { key: 'ArrowUp' });
       scroller.scrollTop = 605;
       fireEvent.scroll(scroller);
 
