@@ -55,7 +55,7 @@ export function fleet(
       return Response.json({
         ...page,
         tasks: visible.map((task) => ({ group_key: task.project.key, task })),
-        groups: [{ key: project, count: visible.length }],
+        groups: [{ key: project, count: visible.length, waiting_count: 0, on_hold_count: 0 }],
         total: ids(archived).length,
         matching: visible.length,
         archived_count: ids(true).length,

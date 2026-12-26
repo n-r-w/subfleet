@@ -8,7 +8,10 @@ import {
 } from './transport';
 import type {
   ArchiveRequest,
+  BoardFilters,
+  BoardResponse,
   Changes,
+  CreateWorkStageRequest,
   Diff,
   Intent,
   LaunchOptions,
@@ -16,6 +19,7 @@ import type {
   PauseQueueBody,
   Receipt,
   ReloadResult,
+  ReorderWorkStagesRequest,
   SessionDetailResponse,
   StopScope,
   TaskDeleteResult,
@@ -24,8 +28,13 @@ import type {
   TaskOutcomes,
   TaskPage,
   TaskSnapshot,
+  TaskWorkStageResult,
+  UpdateWorkStageRequest,
   WebFileErrorCode,
   WebFileResponse,
+  WorkStage,
+  WorkStageDeleteResult,
+  WorkStagesResponse,
 } from './types';
 import { workspaceConflict } from './workspace';
 
@@ -63,6 +72,8 @@ export {
 
 /** Collection URL for chat operations. */
 const tasksUrl = `${webUrl}/tasks`;
+/** Collection URL for the operator's work-stage catalog. */
+const workStagesUrl = `${webUrl}/work-stages`;
 
 export function launchOptions(signal: AbortSignal) {
   return requestJson<LaunchOptions>('/api/v1/web/launch-options', { signal });
@@ -201,9 +212,58 @@ export function fetchReceipt(operationId: string, signal: AbortSignal) {
 export function fetchTasks(filters: TaskFilters, signal: AbortSignal) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
-    if (value || (key === 'archived' && value === false)) search.set(key, String(value));
+    if (key === 'stage') {
+      for (const stage of filters.stage ?? []) search.append('stage', stage);
+    } else if (value || (key === 'archived' && value === false)) search.set(key, String(value));
   }
   return requestJson<TaskPage>(`${tasksUrl}?${search}`, { signal });
+}
+
+/** Reads the ordered work-stage catalog and its usage counts. */
+export function fetchWorkStages(signal: AbortSignal) {
+  return requestJson<WorkStagesResponse>(workStagesUrl, { signal });
+}
+
+/** Appends a stage to the requested category. */
+export function createWorkStage(body: CreateWorkStageRequest) {
+  return requestJson<WorkStage>(workStagesUrl, jsonBody(body));
+}
+
+/** Renames or recategorizes a stage. */
+export function updateWorkStage(id: string, body: UpdateWorkStageRequest) {
+  return requestJson<WorkStage>(
+    `${workStagesUrl}/${encodeURIComponent(id)}`,
+    jsonBody(body, 'PATCH'),
+  );
+}
+
+/** Replaces the order within a single category. */
+export function reorderWorkStages(body: ReorderWorkStagesRequest) {
+  return requestJson<WorkStagesResponse>(`${workStagesUrl}/order`, jsonBody(body, 'PUT'));
+}
+
+/** Deletes a stage and clears its assignments. */
+export function deleteWorkStage(id: string) {
+  return requestJson<WorkStageDeleteResult>(`${workStagesUrl}/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Assigns a stage to an active task, or clears it when no ID is supplied. */
+export function setTaskWorkStage(id: string, stageId?: string) {
+  return requestJson<TaskWorkStageResult>(
+    `${tasksUrl}/${encodeURIComponent(id)}/work-stage`,
+    jsonBody({ stage_id: stageId }, 'PUT'),
+  );
+}
+
+/** Reads one bounded board slice without losing an explicit unstaged toggle. */
+export function fetchBoard(filters: BoardFilters, signal: AbortSignal) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined) query.set(key, String(value));
+  }
+  return requestJson<BoardResponse>(`${webUrl}/board${query.size ? `?${query}` : ''}`, { signal });
 }
 
 // Archive a task, interrupting active work only after explicit confirmation.

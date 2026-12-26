@@ -219,7 +219,12 @@ it.each([
     Response.json({
       ...page,
       tasks: survivors.map((task) => ({ group_key: task.project.key, task })),
-      groups: survivors.map((task) => ({ key: task.project.key, count: 1 })),
+      groups: survivors.map((task) => ({
+        key: task.project.key,
+        count: 1,
+        waiting_count: 0,
+        on_hold_count: 0,
+      })),
       archived_count: 2,
       total: survivors.length,
       matching: survivors.length,

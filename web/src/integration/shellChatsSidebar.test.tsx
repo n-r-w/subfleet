@@ -127,7 +127,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json({
         ...page,
         tasks,
-        groups: [{ key: 'a', count: 8 }],
+        groups: [{ key: 'a', count: 8, waiting_count: 0, on_hold_count: 0 }],
         matching: 8,
         total: 8,
       });
@@ -194,7 +194,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json({
         ...page,
         tasks: items,
-        groups: [{ key: 'a', count: 7 }],
+        groups: [{ key: 'a', count: 7, waiting_count: 0, on_hold_count: 0 }],
         matching: 7,
         total: 7,
       });
@@ -281,7 +281,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json({
         ...page,
         tasks: items,
-        groups: [{ key: 'a', count: 2 }],
+        groups: [{ key: 'a', count: 2, waiting_count: 0, on_hold_count: 0 }],
         matching: 2,
         total: 2,
       });
@@ -343,9 +343,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json({
         ...page,
         groups: [
-          { key: 'a', count: 31 },
-          { key: 'b', count: refreshed ? 2 : 1 },
-          { key: 'z', count: 0 },
+          { key: 'a', count: 31, waiting_count: 0, on_hold_count: 0 },
+          { key: 'b', count: refreshed ? 2 : 1, waiting_count: 0, on_hold_count: 0 },
+          { key: 'z', count: 0, waiting_count: 0, on_hold_count: 0 },
         ],
         projects: [task.project, project, empty],
         tasks: more
@@ -369,7 +369,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'false',
     );
     expect(
-      screen.getByText('Projects: Latest chat', { selector: '.ant-select-content' }),
+      screen.getByText('Projects: Latest · by stage', { selector: '.ant-select-content' }),
     ).toBeVisible();
     // Assert a zero-chat registration appears without promoting a later populated section.
     expect(await screen.findByRole('button', { name: 'alpha-repo 31' })).toBeVisible();
@@ -508,7 +508,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         total: 0,
         matching: 0,
         projects: added ? [project] : [],
-        groups: added ? [{ key: project.key, count: 0 }] : [],
+        groups: added ? [{ key: project.key, count: 0, waiting_count: 0, on_hold_count: 0 }] : [],
       });
     });
     browse();
@@ -559,17 +559,30 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     ).not.toBe(0);
     expect(document.querySelector('.sf-filter-badge')).toBeNull();
 
-    // Act by changing the sort before applying filters.
-    fireEvent.mouseDown(sortProjects);
-    fireEvent.click(await screen.findByRole('option', { name: 'Projects: A–Z' }));
-    // Assert the list requests the chosen order and persists it.
-    await waitFor(() =>
-      expect(globalThis.fetch).toHaveBeenCalledWith(
-        expect.stringContaining('project_sort=name'),
-        expect.anything(),
-      ),
+    // Assert the default, then choose each alternate sort before applying filters.
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('project_sort=latest_chat&task_sort=stage'),
+      expect.anything(),
     );
-    expect(localStorage.getItem('subfleet:project-sort')).toBe('name');
+    for (const [label, project, task] of [
+      ['Projects: Latest · newest', 'latest_chat', 'created'],
+      ['Projects: A–Z · by stage', 'name', 'stage'],
+      ['Projects: A–Z · newest', 'name', 'created'],
+    ]) {
+      // Act by selecting the combined option.
+      fireEvent.mouseDown(sortProjects);
+      fireEvent.click(await screen.findByRole('option', { name: label }));
+      // Assert independently persisted orders and the effective parked-last flag.
+      const query = `project_sort=${project}&task_sort=${task}${task === 'created' ? '&parked_last=true' : ''}`;
+      await waitFor(() =>
+        expect(globalThis.fetch).toHaveBeenLastCalledWith(
+          expect.stringContaining(query),
+          expect.anything(),
+        ),
+      );
+      expect(localStorage.getItem('subfleet:project-sort')).toBe(project);
+      expect(localStorage.getItem('subfleet:task-sort')).toBe(task);
+    }
 
     // Act: expand the filter drawer without active filters.
     fireEvent.click(filterBtn);

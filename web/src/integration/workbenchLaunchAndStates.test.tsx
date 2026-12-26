@@ -30,7 +30,7 @@ describe('Managed workbench', () => {
         return Response.json({
           ...page,
           projects: [{ ...project, registered: false }],
-          groups: [{ key: project.key, count: 1 }],
+          groups: [{ key: project.key, count: 1, waiting_count: 0, on_hold_count: 0 }],
           tasks: [{ group_key: project.key, task: { ...task, project } }],
         });
       if (path === 'projects') return Response.json([]);
@@ -340,7 +340,7 @@ describe('Managed workbench', () => {
     await screen.findByLabelText('Instruction');
     if (label)
       expect(
-        await screen.findByText(label, { selector: '.sf-task-meta > .sf-meta-state:first-child' }),
+        await screen.findByText(label, { selector: '.sf-task-meta > .sf-meta-state' }),
       ).toBeVisible();
     else {
       expect(screen.queryByText('Completed')).toBeNull();

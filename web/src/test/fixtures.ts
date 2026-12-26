@@ -30,7 +30,7 @@ export const page = {
   archived_count: 0,
   tasks: [{ group_key: task.project.key, task }],
   projects: [ALPHA_PROJECT],
-  groups: [{ key: task.project.key, count: 1 }],
+  groups: [{ key: task.project.key, count: 1, waiting_count: 0, on_hold_count: 0 }],
   has_more: false,
   total: 1,
   matching: 1,
@@ -46,7 +46,7 @@ export function emptyProjectPage(project: {
   return {
     ...page,
     tasks: [],
-    groups: [{ key: project.key, count: 0 }],
+    groups: [{ key: project.key, count: 0, waiting_count: 0, on_hold_count: 0 }],
     projects: [
       {
         key: project.key,

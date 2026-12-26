@@ -2,7 +2,6 @@ import { PlusOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Spin } from 'antd';
 import { useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
-import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
 import { taskPath } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { detachedCheckoutLabel, stoppedLabel } from '../../utils/format';
@@ -12,6 +11,8 @@ import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton } from '../ui/ViewHeader';
 import { WorkflowBadge } from '../ui/WorkflowBadge';
+import { WorkStageBadge } from '../workstages/WorkStageBadge';
+import { WorkStageIcon } from '../workstages/WorkStageIcon';
 import { ChatListControls } from './ChatListControls';
 import { ProjectLifecycleMenu, TaskLifecycleMenu } from './TaskLifecycleMenu';
 import type { useChatList } from './useChatList';
@@ -19,6 +20,13 @@ import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
 
 // Confirmation shared by both sidebar menus.
 const PATH_COPIED = 'Path copied';
+
+/** Project-local parked disclosure and continuation labels. */
+const PARKED_LABEL = 'Waiting & on hold';
+const LOAD_MORE = 'Load more';
+const RETRY = 'Retry';
+const CURRENT_CHAT = 'Current chat';
+const ACTIVE_WORK = 'Active work';
 
 // Omits the profile name when an untitled chat still uses it as its stored title.
 function cardTitle(task: TaskCard) {
@@ -59,13 +67,16 @@ function Card({ task, active, outcome }: { task: TaskCard; active: boolean; outc
           {checkout.removed ? <del>{checkoutLabel}</del> : checkoutLabel}
         </div>
       )}
-      {workflow && (
+      {(task.work_stage || workflow) && (
         <div className="sf-card-meta">
-          <WorkflowBadge
-            workflow={workflow.workflow_id}
-            stage={workflow.stage_id}
-            title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
-          />
+          {task.work_stage && <WorkStageBadge stage={task.work_stage} />}
+          {workflow && (
+            <WorkflowBadge
+              workflow={workflow.workflow_id}
+              stage={workflow.stage_id}
+              title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
+            />
+          )}
         </div>
       )}
       <div className="sf-card-time">
@@ -99,6 +110,71 @@ function summarizeHiddenActivity(items: TaskCard[], unseen: Map<string, string>)
     }
   }
   return { activeCount, failedCount, unreadUpdated };
+}
+
+/** Parked summary reports activity only while its cards are hidden. */
+function ParkedToggle({
+  parked,
+  selected,
+  unseen,
+  onToggle,
+}: {
+  parked: NonNullable<ReturnType<typeof useChatList>['sections'][number]['parked']>;
+  selected?: string;
+  unseen: Map<string, string>;
+  onToggle: () => void;
+}) {
+  const activity = parked.open ? undefined : summarizeHiddenActivity(parked.cards, unseen);
+  const current = !parked.open && parked.cards.some((task) => task.id === selected);
+  const outcome = activity?.failedCount
+    ? 'Failed'
+    : activity?.unreadUpdated
+      ? 'Updated'
+      : undefined;
+  const cue = current ? CURRENT_CHAT : activity?.activeCount ? ACTIVE_WORK : undefined;
+  return (
+    <button
+      type="button"
+      className="sf-parked-toggle"
+      aria-expanded={parked.open}
+      onClick={onToggle}
+    >
+      <Chevron />
+      <span>{PARKED_LABEL}</span>
+      {parked.waiting > 0 && (
+        <span
+          className="sf-parked-count"
+          role="img"
+          aria-label={`${parked.waiting} waiting`}
+          title={`${parked.waiting} waiting`}
+        >
+          <WorkStageIcon category="waiting" size={12} />
+          {parked.waiting}
+        </span>
+      )}
+      {parked.onHold > 0 && (
+        <span
+          className="sf-parked-count"
+          role="img"
+          aria-label={`${parked.onHold} on hold`}
+          title={`${parked.onHold} on hold`}
+        >
+          <WorkStageIcon category="on_hold" size={12} />
+          {parked.onHold}
+        </span>
+      )}
+      {outcome && (
+        <span
+          className="sf-chat-dot"
+          role="img"
+          title={outcome}
+          aria-label={outcome}
+          data-state={outcome === 'Failed' ? 'failed' : outcome}
+        />
+      )}
+      {cue && <span className="sf-parked-current" role="img" title={cue} aria-label={cue} />}
+    </button>
+  );
 }
 
 // Sidebar for the active workspace and Archive.
@@ -138,37 +214,64 @@ export function Chats({
     first,
     sections,
     totals,
-    projectSort,
+    listScope,
+    onPointerDown,
     search,
     archived,
     archivedCount,
     activeFilterCount,
   } = chatList;
-  const { value: renderedSections, onPointerDown: handleListPointerDown } =
-    useFrozenWhilePressed(sections);
+  function renderCard(task: TaskCard) {
+    const outcome = unseen.get(task.id);
+    return (
+      <div className="sf-card-wrap" key={task.id}>
+        <button
+          type="button"
+          className="sf-card"
+          data-unread={outcome ? 'true' : undefined}
+          aria-current={selected === task.id ? 'page' : undefined}
+          onClick={() => {
+            void navigate(taskPath(task.id));
+            onSelect?.();
+          }}
+        >
+          <Card active={itemHasActiveWork(task)} outcome={outcome} task={task} />
+        </button>
+        <TaskLifecycleMenu
+          onCopyPath={copyPath}
+          task={task}
+          lifecycle={lifecycle}
+          onNewInCheckout={onNewChat}
+        />
+      </div>
+    );
+  }
+  const showError =
+    list.error &&
+    (!list.isFetchNextPageError ||
+      !sections.some(({ parked }) => parked?.open && parked.remaining > 0));
   return (
     <>
       {manualDialog}
       <ChatListControls chatList={chatList} onOpenAddProject={onOpenAddProject} />
       {error && <div role="alert">Cannot refresh outcomes: {error.message}</div>}
-      {list.error && (
+      {showError && (
         <div role="alert">
-          {list.error.message}{' '}
-          <Button size="small" onClick={() => list.refetch()}>
-            Retry
+          {list.error?.message}{' '}
+          <Button
+            size="small"
+            onClick={() => (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
+          >
+            {RETRY}
           </Button>
         </div>
       )}
-      <div
-        className="sf-scroll"
-        key={JSON.stringify([filters, projectSort])}
-        onPointerDown={handleListPointerDown}
-      >
+      <div className="sf-scroll" key={listScope} onPointerDown={onPointerDown}>
         {list.isLoading && <Spin />}
-        {first && !first.total && !renderedSections.length && (
+        {first && !first.total && !sections.length && (
           <div className="sf-empty-pad">{archived ? 'Archive is empty' : 'No chats yet'}</div>
         )}
-        {first && first.total > 0 && !renderedSections.length && (
+        {first && first.total > 0 && !sections.length && (
           <div className="sf-empty-pad">
             <p>{archived ? 'No matching archived items' : 'No matching chats'}</p>
             <Button
@@ -180,118 +283,123 @@ export function Chats({
             </Button>
           </div>
         )}
-        {renderedSections.map(({ key, project, closed, extra, more, visible, hidden, empty }) => {
-          const hiddenActivity = hidden.length
-            ? summarizeHiddenActivity(hidden, unseen)
-            : undefined;
-          return (
-            <section key={key} className="sf-project-section">
-              <div className="sf-group">
-                <button
-                  type="button"
-                  className="sf-group-toggle"
-                  aria-expanded={!closed}
-                  title={project.path}
-                  onClick={() => chatList.toggleCollapsed(key)}
-                >
-                  <Chevron />
-                  <EntityIcon kind="project" />
-                  <span className="sf-group-name">{project.name}</span>{' '}
-                  {((archived && closed) || (totals.get(key) ?? 0) > 1) && (
-                    <span className="sf-count">{totals.get(key) ?? hidden.length}</span>
-                  )}
-                  {hiddenActivity &&
-                    (hiddenActivity.activeCount > 0 ||
-                      hiddenActivity.failedCount > 0 ||
-                      hiddenActivity.unreadUpdated) && (
-                      <span className="sf-group-indicators">
-                        {hiddenActivity.activeCount > 0 && (
-                          <span
-                            className="sf-pill sf-running-group"
-                            data-state="active"
-                            role="img"
-                            title={`${hiddenActivity.activeCount} active`}
-                            aria-label={`${hiddenActivity.activeCount} active`}
-                          >
-                            <span className="sf-spin-ring" aria-hidden="true" />
-                            {hiddenActivity.activeCount}
-                          </span>
-                        )}
-                        {hiddenActivity.failedCount > 0 && (
-                          <span
-                            className="sf-pill"
-                            data-state="failed"
-                            role="img"
-                            title={`${hiddenActivity.failedCount} failed`}
-                            aria-label={`${hiddenActivity.failedCount} failed`}
-                          >
-                            {hiddenActivity.failedCount}
-                          </span>
-                        )}
-                        {hiddenActivity.unreadUpdated && (
-                          <span
-                            className="sf-chat-dot"
-                            role="img"
-                            data-state="Updated"
-                            title="Updated"
-                            aria-label="Updated"
-                          />
-                        )}
-                      </span>
+        {sections.map(
+          ({ key, project, closed, extra, more, visible, hidden, empty, parked, primaryCount }) => {
+            const hiddenActivity = hidden.length
+              ? summarizeHiddenActivity(hidden, unseen)
+              : undefined;
+            return (
+              <section key={key} className="sf-project-section">
+                <div className="sf-group">
+                  <button
+                    type="button"
+                    className="sf-group-toggle"
+                    aria-expanded={!closed}
+                    title={project.path}
+                    onClick={() => chatList.toggleCollapsed(key)}
+                  >
+                    <Chevron />
+                    <EntityIcon kind="project" />
+                    <span className="sf-group-name">{project.name}</span>{' '}
+                    {((archived && closed) || (totals.get(key) ?? 0) > 1) && (
+                      <span className="sf-count">{totals.get(key) ?? hidden.length}</span>
                     )}
-                </button>
-                <div className="sf-group-actions">
-                  {project.path && (
-                    <IconButton
-                      icon={<PlusOutlined />}
-                      disabled={!onNewChat}
-                      label={`New chat in ${project.name}`}
-                      onClick={() => onNewChat?.({ projectKey: project.key, cwd: project.path })}
-                    />
-                  )}
-                  <ProjectLifecycleMenu
-                    onCopyPath={copyPath}
-                    project={project}
-                    archived={archived}
-                    lifecycle={lifecycle}
-                    onOpenSettings={onOpenProjectSettings}
-                  />
-                </div>
-              </div>
-              {!closed && empty && <div className="sf-empty-project">No chats yet</div>}
-              {visible.map((task) => {
-                const outcome = unseen.get(task.id);
-                return (
-                  <div className="sf-card-wrap" key={task.id}>
-                    <button
-                      type="button"
-                      className="sf-card"
-                      data-unread={outcome ? 'true' : undefined}
-                      aria-current={selected === task.id ? 'page' : undefined}
-                      onClick={() => {
-                        void navigate(taskPath(task.id));
-                        onSelect?.();
-                      }}
-                    >
-                      <Card active={itemHasActiveWork(task)} outcome={outcome} task={task} />
-                    </button>
-                    <TaskLifecycleMenu
+                    {hiddenActivity &&
+                      (hiddenActivity.activeCount > 0 ||
+                        hiddenActivity.failedCount > 0 ||
+                        hiddenActivity.unreadUpdated) && (
+                        <span className="sf-group-indicators">
+                          {hiddenActivity.activeCount > 0 && (
+                            <span
+                              className="sf-pill sf-running-group"
+                              data-state="active"
+                              role="img"
+                              title={`${hiddenActivity.activeCount} active`}
+                              aria-label={`${hiddenActivity.activeCount} active`}
+                            >
+                              <span className="sf-spin-ring" aria-hidden="true" />
+                              {hiddenActivity.activeCount}
+                            </span>
+                          )}
+                          {hiddenActivity.failedCount > 0 && (
+                            <span
+                              className="sf-pill"
+                              data-state="failed"
+                              role="img"
+                              title={`${hiddenActivity.failedCount} failed`}
+                              aria-label={`${hiddenActivity.failedCount} failed`}
+                            >
+                              {hiddenActivity.failedCount}
+                            </span>
+                          )}
+                          {hiddenActivity.unreadUpdated && (
+                            <span
+                              className="sf-chat-dot"
+                              role="img"
+                              data-state="Updated"
+                              title="Updated"
+                              aria-label="Updated"
+                            />
+                          )}
+                        </span>
+                      )}
+                  </button>
+                  <div className="sf-group-actions">
+                    {project.path && (
+                      <IconButton
+                        icon={<PlusOutlined />}
+                        disabled={!onNewChat}
+                        label={`New chat in ${project.name}`}
+                        onClick={() => onNewChat?.({ projectKey: project.key, cwd: project.path })}
+                      />
+                    )}
+                    <ProjectLifecycleMenu
                       onCopyPath={copyPath}
-                      task={task}
+                      project={project}
+                      archived={archived}
                       lifecycle={lifecycle}
-                      onNewInCheckout={onNewChat}
+                      onOpenSettings={onOpenProjectSettings}
                     />
                   </div>
-                );
-              })}
-              {!closed && extra > 0 && (
-                <Button size="small" type="text" onClick={() => chatList.toggleFull(key)}>
-                  {more ? 'Show less' : `Show more (${extra})`}
-                </Button>
-              )}
-            </section>
-          );
-        })}
+                </div>
+                {!closed && empty && <div className="sf-empty-project">No chats yet</div>}
+                {visible.slice(0, primaryCount).map(renderCard)}
+                {!closed && extra > 0 && (
+                  <Button size="small" type="text" onClick={() => chatList.toggleFull(key)}>
+                    {more ? 'Show less' : `Show more (${extra})`}
+                  </Button>
+                )}
+                {!closed && parked && (
+                  <>
+                    <ParkedToggle
+                      parked={parked}
+                      selected={selected}
+                      unseen={unseen}
+                      onToggle={() => chatList.toggleParked(key)}
+                    />
+                    {visible.slice(primaryCount).map(renderCard)}
+                    {parked.open && parked.remaining > 0 && list.hasNextPage && (
+                      <div className="sf-parked-continuation">
+                        {list.isFetchNextPageError && (
+                          <small role="alert">{list.error?.message}</small>
+                        )}
+                        <Button
+                          type="text"
+                          size="small"
+                          loading={list.isFetchingNextPage}
+                          disabled={list.isFetching && !list.isFetchingNextPage}
+                          onClick={() => void list.fetchNextPage()}
+                        >
+                          {list.isFetchNextPageError ? RETRY : LOAD_MORE} ({parked.remaining})
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            );
+          },
+        )}
         {list.hasNextPage && (
           <Button
             size="small"

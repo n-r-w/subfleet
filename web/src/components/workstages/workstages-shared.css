@@ -1,0 +1,160 @@
+/* Category marks use independent colors and never double as runtime state icons. */
+.sf-stage-icon {
+  flex: none;
+  color: var(--sf-text-muted);
+}
+.sf-stage-icon-research {
+  color: var(--sf-cat-research);
+}
+.sf-stage-icon-active {
+  color: var(--sf-cat-active);
+}
+.sf-stage-icon-waiting {
+  color: var(--sf-cat-waiting);
+}
+.sf-stage-icon-on_hold {
+  color: var(--sf-cat-on-hold);
+}
+.sf-stage-icon-unstaged {
+  opacity: 0.55;
+}
+.sf-stage-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-stage-anchor,
+.sf-stage-badge,
+.sf-stage-trigger {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+}
+.sf-stage-badge,
+.sf-stage-trigger {
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  line-height: 17px;
+  white-space: nowrap;
+}
+.sf-stage-badge {
+  background: color-mix(in srgb, var(--sf-text-muted) 9%, transparent);
+  color: var(--sf-text-muted);
+}
+.sf-stage-trigger {
+  background: transparent;
+  color: var(--sf-link);
+  cursor: pointer;
+}
+.sf-stage-trigger:hover:where(:not(:disabled)) {
+  background: var(--sf-surface-hover);
+  text-decoration: underline;
+}
+.sf-stage-trigger:disabled {
+  color: var(--sf-text-muted);
+  cursor: default;
+}
+.sf-stage-picker,
+.sf-stage-filter-popup {
+  width: min(244px, calc(100vw - 48px));
+}
+.sf-stage-filter-popup {
+  width: min(256px, calc(100vw - 48px));
+}
+.sf-stage-search {
+  width: 100%;
+  margin-block-end: 4px;
+  padding: 4px 7px;
+  border: 1px solid var(--sf-border);
+  border-radius: 4px;
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  font: inherit;
+}
+.sf-stage-list {
+  max-height: 256px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sf-stage-group {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.sf-stage-group-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 5px 2px;
+  color: var(--sf-text-muted);
+  font-size: 11px;
+}
+.sf-stage-group-title > button {
+  padding: 0 3px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--sf-link);
+  font: inherit;
+  cursor: pointer;
+}
+.sf-stage-option,
+.sf-stage-filter-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sf-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.sf-stage-option:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+.sf-stage-option > .sf-stage-name {
+  flex: auto;
+}
+.sf-stage-option[data-highlighted],
+.sf-stage-option:hover,
+.sf-stage-filter-option:hover,
+.sf-stage-group-title > button:hover {
+  background: var(--sf-surface-hover);
+}
+.sf-stage-trigger:focus-visible,
+.sf-stage-search:focus-visible,
+.sf-stage-group-title > button:focus-visible {
+  outline: 1px solid var(--sf-accent);
+  outline-offset: 1px;
+}
+.sf-stage-feedback {
+  color: var(--sf-text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  padding: 4px;
+}
+.sf-stage-feedback[role="alert"] {
+  color: var(--sf-hl-keyword);
+}
+.sf-stage-filter-control {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.sf-stage-filter-control > :first-child {
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+}

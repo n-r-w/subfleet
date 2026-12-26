@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 /** Query families refreshed by each cursor-free Web Workbench signal. */
 const REFRESH_MATRIX = {
-  fleet: ['tasks', 'task', 'outcomes', 'stopScope', 'worktreeCounts'],
+  fleet: ['tasks', 'task', 'outcomes', 'stopScope', 'worktreeCounts', 'board', 'workStages'],
   workspace: [
     'projects',
     'project',
@@ -16,6 +16,8 @@ const REFRESH_MATRIX = {
     'tasks',
     'task',
     'projectSummary',
+    'board',
+    'workStages',
   ],
 } as const;
 
