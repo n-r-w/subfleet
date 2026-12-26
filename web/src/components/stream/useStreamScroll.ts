@@ -348,9 +348,12 @@ export function useStreamScroll(
     const nearBottom = () =>
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= SCROLL_THRESHOLD_PX;
     const arm = (direction?: Direction, dragging = false, gentleWheel = false) => {
-      last = viewport.scrollTop;
       height = viewport.scrollHeight;
       clientHeight = viewport.clientHeight;
+      // A passive wheel callback can see the new offset before scroll reports it. Keep the
+      // last observed offset for gentle ticks, excluding any clamp to a smaller viewport range.
+      const top = viewport.scrollTop;
+      last = gentleWheel ? Math.max(top, Math.min(last, height - clientHeight)) : top;
       input.current = {
         direction,
         gentleWheel,

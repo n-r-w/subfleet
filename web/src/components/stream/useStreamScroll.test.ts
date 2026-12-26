@@ -350,13 +350,50 @@ it('pauses only when upward input reaches the outer stream', () => {
   }
 });
 
+// Small wheel ticks must accumulate across frames, even if passive input is delivered after movement.
+it.each(['before', 'after'] as const)(
+  'accumulates nudges when wheel arrives %s movement',
+  async (timing) => {
+    // Arrange a live viewport initially pinned to the tail.
+    const viewport = document.createElement('div');
+    Object.defineProperties(viewport, {
+      clientHeight: { value: 400 },
+      scrollHeight: { value: 1000 },
+    });
+    viewport.scrollTop = 600;
+    const items = ['row'];
+    const { result } = renderHook(() =>
+      useStreamScroll({ before: false, after: false, busy: false }, items),
+    );
+    act(() => result.current.scrollerRef(viewport));
+
+    for (const tick of [1, 2, 3]) {
+      // Act with a passive -9px wheel tick and then the browser's scroll notification.
+      if (timing === 'after') viewport.scrollTop -= 9;
+      fireEvent.wheel(viewport, { deltaY: -9 });
+      if (timing === 'before') viewport.scrollTop -= 9;
+      fireEvent.scroll(viewport);
+      await act(async () => {
+        await new Promise(requestAnimationFrame);
+      });
+
+      // Assert each nudge survives the frame, but only travel beyond the tolerance detaches follow.
+      expect(viewport.scrollTop).toBe(600 - tick * 9);
+      expect(result.current.isFollowing()).toBe(tick < 3);
+      expect(result.current.showLatest).toBe(tick === 3);
+    }
+  },
+);
+
 // A live update must not turn a small wheel nudge into deliberate travel away from the tail.
 it.each([
-  { timing: 'before', growth: 40 },
-  { timing: 'during', growth: 40 },
-  { timing: 'before', growth: 5 },
-])('keeps following when $growth px grows $timing wheel travel', async ({ timing, growth }) => {
+  { timing: 'before', growth: 40, movedBeforeWheel: false },
+  { timing: 'during', growth: 40, movedBeforeWheel: false },
+  { timing: 'before', growth: 5, movedBeforeWheel: false },
+  { timing: 'before', growth: 40, movedBeforeWheel: true },
+])('follows $growth px growth $timing wheel (moved: $movedBeforeWheel)', async (scenario) => {
   // Arrange a live viewport initially pinned to the tail.
+  const { timing, growth, movedBeforeWheel } = scenario;
   const viewport = document.createElement('div');
   let scrollHeight = 1000;
   Object.defineProperties(viewport, {
@@ -372,9 +409,10 @@ it.each([
 
   // Act by growing the content before wheel input or before its native scroll callback.
   if (timing === 'before') scrollHeight += growth;
+  if (movedBeforeWheel) viewport.scrollTop = 590;
   fireEvent.wheel(viewport, { deltaY: -10 });
   if (timing === 'during') scrollHeight += growth;
-  viewport.scrollTop = 590;
+  if (!movedBeforeWheel) viewport.scrollTop = 590;
   fireEvent.scroll(viewport);
   await act(async () => {
     await new Promise(requestAnimationFrame);
