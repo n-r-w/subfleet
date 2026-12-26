@@ -1,8 +1,8 @@
 import { Button, type MenuProps, Spin } from 'antd';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildFileContentUrl, WebFileApiError } from '../../api/client';
 import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
-import { renderSafeMarkdown } from '../../markdown/render';
+import { Markdown } from '../../markdown/Markdown';
 import type { FileTarget } from '../../state/sourceFiles';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
 import { CodeViewer, type LineRange } from './CodeViewer';
@@ -61,6 +61,7 @@ interface BodyProps {
   onNavigateFile: (target: FileTarget) => void;
 }
 
+// Renders the file's Markdown with navigation limited to its currently available grants.
 function MarkdownPreview({
   file,
   onNavigateFile,
@@ -70,13 +71,10 @@ function MarkdownPreview({
 }) {
   const available = useAvailableFiles(file.file_links);
   const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (ref.current)
-      ref.current.innerHTML = renderSafeMarkdown(file.text ?? '', {
-        fileLinks: file.file_links?.filter((link) => available.has(link.token)),
-        allowAppRoutes: false,
-      });
-  }, [file.text, file.file_links, available]);
+  const links = useMemo(
+    () => file.file_links?.filter((link) => available.has(link.token)),
+    [file.file_links, available],
+  );
   useEffect(() => {
     const root = ref.current;
     if (!root) return;
@@ -97,7 +95,15 @@ function MarkdownPreview({
     root.addEventListener('click', handleClick);
     return () => root.removeEventListener('click', handleClick);
   }, [onNavigateFile, file.file_links]);
-  return <div className="sf-markdown sf-file-markdown" ref={ref} />;
+  return (
+    <Markdown
+      text={file.text ?? ''}
+      className="sf-file-markdown"
+      fileLinks={links}
+      allowAppRoutes={false}
+      rootRef={ref}
+    />
+  );
 }
 
 /** Recovery copy follows the surface that owns the open action. */

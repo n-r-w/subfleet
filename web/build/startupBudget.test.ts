@@ -94,6 +94,29 @@ describe('verifyStartupBundle', () => {
     ]);
   });
 
+  // Opening a chat without rich Markdown should not download its rendering libraries.
+  it.each([
+    'mermaid',
+    '@mermaid-js/core',
+    '@plantuml/core',
+    '@viz-js/viz',
+    '@d2lang/d2',
+    'nomnoml',
+    'katex',
+  ])('rejects %s in the startup graph', (library) => {
+    // Arrange a renderer statically imported by the application.
+    const { bundle, sizes } = createValidFixture();
+    const entry = bundle['assets/index-entry.js'];
+    if (entry?.type !== 'chunk') throw new Error('Missing fixture entry');
+    bundle[entry.fileName] = {
+      ...entry,
+      moduleIds: [`/repo/web/node_modules/${library}/index.js`],
+    };
+
+    // Act and assert that the production build rejects the eager import.
+    expect(() => verifyStartupBundle(bundle, sizes, STARTUP_BUNDLE_POLICY)).toThrow('Markdown');
+  });
+
   // Production allows board and manager styles only outside the startup graph.
   it.each(['.sf-board-grid', '.sf-stage-manager-content'])(
     'rejects %s only in emitted startup CSS',

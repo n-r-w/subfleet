@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useEffect, useState } from 'react';
 
 export type ThemeMode = 'light' | 'dark';
+
+// The active workbench theme for content that must render in the matching palette.
+export const ThemeModeContext = createContext<ThemeMode>('dark');
 
 const THEME_STORAGE_KEY = 'subfleet.web.theme';
 

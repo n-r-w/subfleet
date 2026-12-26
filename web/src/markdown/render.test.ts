@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { renderSafeMarkdown } from './render';
+import { renderMarkdownDocument } from './render';
 
-describe('renderSafeMarkdown', () => {
+describe('renderMarkdownDocument', () => {
   it('rewrites only granted destinations, preserving formatting and exact targets ahead of normalized variants', () => {
     const markdown =
       '[**report**](50%_report.md) [one](a%20b) [two](<c d>) [three](file:///a#L4-L8) [abs](/a) [exact](x%20y)';
@@ -15,7 +15,7 @@ describe('renderSafeMarkdown', () => {
       { raw_target: 'x y', token: 'other' },
     ];
     const box = document.createElement('div');
-    box.innerHTML = renderSafeMarkdown(markdown, { fileLinks });
+    box.innerHTML = renderMarkdownDocument(markdown, { fileLinks }).html;
     expect(
       [...box.querySelectorAll('a[href^="/files/"]')].map((a) => a.getAttribute('href')),
     ).toEqual([
@@ -27,7 +27,7 @@ describe('renderSafeMarkdown', () => {
       '/files/exact',
     ]);
     expect(box.querySelector('a strong')?.textContent).toBe('report');
-    box.innerHTML = renderSafeMarkdown(markdown);
+    box.innerHTML = renderMarkdownDocument(markdown).html;
     expect(box.querySelector('a[href]')).toBeNull();
   });
 
@@ -57,7 +57,7 @@ describe('renderSafeMarkdown', () => {
 
     // Act through the sanitized transcript renderer.
     const box = document.createElement('div');
-    box.innerHTML = renderSafeMarkdown(source, { fileLinks });
+    box.innerHTML = renderMarkdownDocument(source, { fileLinks }).html;
 
     // Assert each original label has one anchor and only exact path tokens are rewritten.
     expect(
@@ -110,7 +110,7 @@ describe('renderSafeMarkdown', () => {
     ];
     // Act through the sanitized Markdown renderer.
     const box = document.createElement('div');
-    box.innerHTML = renderSafeMarkdown(source, { fileLinks });
+    box.innerHTML = renderMarkdownDocument(source, { fileLinks }).html;
     // Assert complete links take precedence and inner links do not alter the code text.
     expect(
       [...box.querySelectorAll('a[href^="/files/"]')].map((a) => a.getAttribute('href')),
@@ -144,7 +144,7 @@ describe('renderSafeMarkdown', () => {
 
     // Act on the same destinations the daemon extracts.
     const box = document.createElement('div');
-    box.innerHTML = renderSafeMarkdown(source, { fileLinks });
+    box.innerHTML = renderMarkdownDocument(source, { fileLinks }).html;
 
     // Assert the original ranges and exact decoded targets are preserved.
     expect([...box.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
@@ -171,7 +171,7 @@ describe('renderSafeMarkdown', () => {
       { raw_target: 'file:///tmp/icon.svg', token: 'svg' },
     ];
     const box = document.createElement('div');
-    box.innerHTML = renderSafeMarkdown(source, { fileLinks, allowAppRoutes: false });
+    box.innerHTML = renderMarkdownDocument(source, { fileLinks, allowAppRoutes: false }).html;
     expect([...box.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))).toEqual([
       '/files/next#L3',
       '/files/code',
@@ -188,9 +188,9 @@ describe('renderSafeMarkdown', () => {
   it('ignores anchor tags inside HTML comments when rewriting subsequent prose and code links', () => {
     const source = '<!-- <a href="old"> -->\n\nSee README.md and `README.md`.';
     const box = document.createElement('div');
-    box.innerHTML = renderSafeMarkdown(source, {
+    box.innerHTML = renderMarkdownDocument(source, {
       fileLinks: [{ raw_target: 'README.md', token: 'readme' }],
-    });
+    }).html;
     expect([...box.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))).toEqual([
       '/files/readme',
       '/files/readme',
@@ -202,10 +202,10 @@ describe('renderSafeMarkdown', () => {
       '[host](/home/dev) [file](file:///x) [rel](a.md) [js](javascript:alert) [task](/tasks/t) [session](/sessions/s) [grant](/files/t) [web](https://example.com) [anchor](#a) ![](/local.png)';
     const box = document.createElement('div');
     for (const allowAppRoutes of [true, false, true]) {
-      box.innerHTML = renderSafeMarkdown(source, {
+      box.innerHTML = renderMarkdownDocument(source, {
         fileLinks: [{ raw_target: 'missing', token: 't' }],
         allowAppRoutes,
-      });
+      }).html;
       expect([...box.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))).toEqual([
         ...(allowAppRoutes ? ['/tasks/t', '/sessions/s', '/files/t'] : []),
         'https://example.com',
@@ -244,7 +244,7 @@ describe('renderSafeMarkdown', () => {
     ].join('\n');
 
     // Act render sanitized HTML and parse into a detached DOM container.
-    const html = renderSafeMarkdown(input);
+    const { html } = renderMarkdownDocument(input);
     const container = document.createElement('div');
     container.innerHTML = html;
 

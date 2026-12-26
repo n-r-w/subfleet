@@ -17,6 +17,11 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
       pattern:
         /(^|\/)src\/components\/workstages\/(WorkspaceBoardOverlay|BoardCard|DropStagePicker|ManageStagesModal)\.tsx(\?|$)/,
     },
+    {
+      label: 'Markdown diagram and math renderers',
+      pattern:
+        /(^|\/)node_modules\/(mermaid|@mermaid-js|@plantuml\/core|@viz-js\/viz|@d2lang\/d2|nomnoml|katex)\//,
+    },
     { label: 'highlight.js', pattern: /(^|\/)node_modules\/highlight\.js\// },
     { label: '@pierre/diffs', pattern: /(^|\/)node_modules\/@pierre\/diffs\// },
     { label: 'shiki', pattern: /(^|\/)node_modules\/(@shikijs|shiki)\// },

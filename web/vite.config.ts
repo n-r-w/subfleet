@@ -35,6 +35,26 @@ const VENDOR_GROUPS = [
   { name: 'vendor-markdown', test: /node_modules\/(marked|dompurify)\// },
 ];
 
+// Name lazy entry points without merging their dependencies or moving code across load boundaries.
+const DIAGRAM_ENTRIES = [
+  { name: 'd2', path: '/node_modules/@d2lang/d2/' },
+  { name: 'graphviz', path: '/node_modules/@viz-js/viz/' },
+  { name: 'plantuml', path: '/node_modules/@plantuml/core/' },
+  { name: 'elk', path: '/node_modules/@mermaid-js/layout-elk/dist/adapter.js' },
+];
+
+// Nomnoml's single UMD entry exports a Node file compiler alongside the browser renderer.
+// Dropping just that export lets the bundler discard its fs and path dependencies.
+const nomnomlBrowser: Plugin = {
+  name: 'subfleet-nomnoml-browser',
+  transform: {
+    filter: { id: /\/node_modules\/nomnoml\/dist\/nomnoml\.js$/ },
+    handler(code) {
+      return code.replace('exports.compileFile = compileFile;', '');
+    },
+  },
+};
+
 // Pre-compresses written production assets and enforces cold-load transfer budgets without touching dev builds.
 function compressedAssets(): Plugin {
   return {
@@ -90,13 +110,19 @@ function compressedAssets(): Plugin {
 
 export default defineConfig({
   base: '/',
-  plugins: [react(), compressedAssets()],
+  plugins: [react(), nomnomlBrowser, compressedAssets()],
   build: {
     outDir: '../internal/controller/web/dist',
     emptyOutDir: true,
     sourcemap: false,
     rolldownOptions: {
-      output: { codeSplitting: { groups: VENDOR_GROUPS } },
+      output: {
+        codeSplitting: { groups: VENDOR_GROUPS },
+        chunkFileNames({ facadeModuleId }) {
+          const entry = DIAGRAM_ENTRIES.find(({ path }) => facadeModuleId?.includes(path));
+          return entry ? `assets/diagram-${entry.name}-[hash].js` : 'assets/[name]-[hash].js';
+        },
+      },
     },
   },
   server: {

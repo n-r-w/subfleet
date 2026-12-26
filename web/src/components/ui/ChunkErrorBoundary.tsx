@@ -49,13 +49,18 @@ export class ChunkErrorBoundary extends Component<
           <Alert
             type="error"
             title={this.props.errorTitle ?? VIEWER_LOAD_ERROR}
-            action={<Button onClick={() => location.reload()}>{RELOAD_PAGE}</Button>}
+            action={<ChunkReloadButton />}
           />
         </div>
       </Flex>
     );
     return this.props.wrapFallback ? this.props.wrapFallback(fallback) : fallback;
   }
+}
+
+// Offers the same explicit reload for chunk failures detected outside React's error boundary.
+export function ChunkReloadButton() {
+  return <Button onClick={() => location.reload()}>{RELOAD_PAGE}</Button>;
 }
 
 // ChunkLoading shows the same navigation while the viewer code is still downloading.

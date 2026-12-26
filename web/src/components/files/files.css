@@ -157,16 +157,15 @@
 
   :is(.sf-files-row, .sf-changes-action-row):is(
     :hover,
-    :focus-within,
-    :has(.sf-files-row-menu[data-open="true"])
+    :focus-visible,
+    :has(:focus-visible, .sf-files-row-menu[data-open="true"])
   ) {
     padding-inline-end: 30px;
-  }
 
-  :is(.sf-files-row, .sf-changes-action-row):where(:hover, :focus-within) .sf-files-row-menu,
-  .sf-files-row-menu[data-open="true"] {
-    opacity: 1;
-    pointer-events: auto;
+    & .sf-files-row-menu {
+      opacity: 1;
+      pointer-events: auto;
+    }
   }
 }
 

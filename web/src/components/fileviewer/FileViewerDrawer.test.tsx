@@ -9,10 +9,13 @@ import type {
   WebFileResponse,
   WebSessionDetail,
 } from '../../api/types';
+import { renderDiagram } from '../../markdown/engines';
 import { createSessionDetailCache } from '../../state/sessionCache';
 import { useReview } from '../../state/useReview';
 import { transcriptHistory } from '../../test/transcript';
 import { FileViewerDrawer } from './FileViewerDrawer';
+
+vi.mock('../../markdown/engines', () => ({ renderDiagram: vi.fn(), renderMath: vi.fn() }));
 
 const moduleLoads = vi.hoisted(() => ({ count: 0, fail: true, real: false }));
 vi.mock('./FileViewer', async (importOriginal) => {
@@ -229,9 +232,10 @@ describe('HTML in the file drawer', () => {
     vi.restoreAllMocks();
   });
 
-  // A Markdown link opens HTML in the same drawer and always offers the rendered page in a new tab.
+  // Preview renders a diagram without interfering with navigation to a linked HTML file.
   it('opens the rendered HTML page in a new tab regardless of mode or line locator and returns to parent Markdown', async () => {
-    // Arrange a cold Markdown drawer whose document contains an available HTML link with a line range.
+    // Arrange a Markdown document with a diagram and a granted HTML line range.
+    vi.mocked(renderDiagram).mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg"/>');
     const { fetcher, open } = openDrawer('parent.md');
     const rangedLink = { ...htmlLink, raw_target: 'demo.html#L1-L2', line_start: 1, line_end: 2 };
     const parent: WebFileResponse = {
@@ -240,7 +244,7 @@ describe('HTML in the file drawer', () => {
       token: 'parent',
       media_type: 'text/markdown',
       preview_kind: 'markdown',
-      text: '[demo](demo.html#L1-L2)',
+      text: '[demo](demo.html#L1-L2)\n\n```plantuml\n@startuml\nAlice -> Bob\n@enduml\n```',
       file_links: [rangedLink],
     };
     fetcher.mockImplementation(async (url) => {
@@ -249,7 +253,11 @@ describe('HTML in the file drawer', () => {
       if (url.includes('/file-availability?')) return Response.json([htmlLink.token]);
       return Response.json(url.endsWith('/parent') ? parent : html);
     });
+    // Act by opening the Markdown file in the drawer.
     open();
+
+    // Assert the diagram renders in Preview.
+    expect(await screen.findByRole('img', { name: 'PlantUML diagram' })).toBeVisible();
 
     // Act by following the Markdown link onto the referenced raw lines.
     fireEvent.click(await screen.findByRole('link', { name: 'demo' }));

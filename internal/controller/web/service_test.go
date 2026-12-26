@@ -24,9 +24,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
-const expectedCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; " +
-	"base-uri 'self'; frame-ancestors 'none'"
+// expectedCSP pins the HTTP policy, including WebAssembly and blob workers for local diagrams.
+const expectedCSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; " +
+	"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; " +
+	"connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 
 func makeSessionSummary(id string, now time.Time) SessionSummary {
 	return SessionSummary{
@@ -633,11 +634,13 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 	require.Equal(t, http.StatusMethodNotAllowed, recPostSidecar.Code)
 	require.Equal(t, "GET, HEAD", recPostSidecar.Header().Get("Allow"))
 
-	// Assert / and /index.html serve index directly via http.ServeContent (200, NO 301 redirect) with no-cache.
+	// Act by requesting the SPA at its root, index, and a client-side route.
 	for _, target := range []string{"/", "/index.html", "/projects/p_123/sessions/sf-1"} {
 		rec := httptest.NewRecorder()
 		svc.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody))
+		// Assert each entry point serves the SPA without a redirect and applies its CSP.
 		require.Equal(t, http.StatusOK, rec.Code, target)
+		require.Equal(t, expectedCSP, rec.Header().Get("Content-Security-Policy"), target)
 		require.Equal(t, "no-cache", rec.Header().Get("Cache-Control"), target)
 		require.Equal(t, "<html><body>SPA</body></html>", rec.Body.String(), target)
 	}

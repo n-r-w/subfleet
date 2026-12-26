@@ -1,8 +1,8 @@
 import { Tag } from 'antd';
-import { useEffectEvent, useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute } from '../../api/client';
 import type { TranscriptEntry } from '../../api/types';
-import { renderSafeMarkdown } from '../../markdown/render';
+import { Markdown } from '../../markdown/Markdown';
 import type { FileSource, OpenFile } from '../../state/sourceFiles';
 import { toolOutput } from '../../utils/format';
 
@@ -65,18 +65,6 @@ export function Answer({
   onOpenFile?: OpenFile;
 }) {
   const markdownRef = useRef<HTMLDivElement>(null);
-  const sanitizedMarkdown = useMemo(
-    () => renderSafeMarkdown(text, { fileLinks: links, allowAppRoutes: false }),
-    [text, links],
-  );
-  // Equivalent grant lists must not replace the DOM and lose focus or reload images.
-  const bindImages = useEffectEvent((root: HTMLElement) => bindAnswerImages(root, links));
-  useLayoutEffect(() => {
-    const root = markdownRef.current;
-    if (!root) return;
-    root.innerHTML = sanitizedMarkdown;
-    bindImages(root);
-  }, [sanitizedMarkdown]);
 
   // Keep the click handler synchronized with the rendered grants before the new DOM can be used.
   useLayoutEffect(() => {
@@ -104,7 +92,15 @@ export function Answer({
     return () => root.removeEventListener('click', handleClick);
   }, [source, links, onOpenFile]);
 
-  return <div ref={markdownRef} className="sf-markdown" />;
+  return (
+    <Markdown
+      text={text}
+      fileLinks={links}
+      allowAppRoutes={false}
+      rootRef={markdownRef}
+      onContent={(root) => bindAnswerImages(root, links)}
+    />
+  );
 }
 
 // Inputs for rendering one transcript body with optional grant navigation.

@@ -105,6 +105,7 @@ Open `http://127.0.0.1:7337/` whenever `subfleet serve` is running. Web Workbenc
 - **Queue and Steer:** queue follow-up turns while a chat is busy (with inline editing, pausing, and withdrawal) or steer an in-flight reply when supported.
 - **External sessions side by side:** follow workflows and delegated subagents launched from Claude Code, Codex CLI, Antigravity, Pi, or VS Code in the same project tree without taking control of the external client.
 - **History navigation:** in chats, external sessions and subagent transcripts, click the scrollbar or drag and release its thumb to jump anywhere in the conversation. Use ↓ to return to the latest output and follow new entries.
+- **Markdown diagrams and math:** in file previews and agent messages, use fenced blocks labeled `mermaid`, `plantuml`, `dot` (or `graphviz`), `d2`, or `nomnoml`. Write inline math as `$E=mc^2$` and display math between `$$` delimiters. Rendering runs in your browser without sending the document to a diagram service.
 - **Activity, Changes, and Files:** inspect hierarchical subagent trees and structured tool outputs, browse project or host files, select line ranges and copy relative or absolute paths, and view referenced files, Markdown/HTML previews, and Git diffs across checkouts in one unified right-side drawer.
 - **Archive, live reload, and optional LAN access:** archive or restore chats and whole projects, reload `config.yaml` with one click, and optionally expose Workbench to trusted devices on your LAN (see [Trusted LAN access](docs/operation.md#trusted-lan-access)).
 

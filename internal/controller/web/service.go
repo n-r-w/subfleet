@@ -18,9 +18,10 @@ import (
 // HTTP header, path prefix, and streaming timing constants for the Web Monitor server.
 const (
 	cspHeader = "Content-Security-Policy"
-	cspValue  = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-		"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; " +
-		"object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+	// Allow local diagram rendering with WebAssembly and blob workers without enabling JavaScript eval.
+	cspValue = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; " +
+		"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; " +
+		"connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 	contentTypeOptsHdr  = "X-Content-Type-Options"
 	contentTypeOptsVal  = "nosniff"
 	referrerPolicyHdr   = "Referrer-Policy"

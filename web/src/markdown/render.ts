@@ -1,18 +1,14 @@
 import DOMPurify from 'dompurify';
-import { Marked, Renderer, type Tokens } from 'marked';
+import { Renderer, type Tokens } from 'marked';
 import { buildFileContentUrl, buildFileViewerRoute } from '../api/client';
 import type { TranscriptFileLink } from '../api/types';
 import { fileTokens } from '../utils/fileTokens';
+import { embedAttribute, markdownEmbeds } from './embeds';
 
 // Allow only http:, https:, mailto:, single-slash relative paths (/foo), and fragment anchors (#foo).
 const SAFE_URI_PATTERN = /^(?:(?:https?|mailto):|\/(?!\/)|#)/i;
 
 const EXTERNAL_HTTP_PATTERN = /^https?:/i;
-
-const markdownParser = new Marked({
-  gfm: true,
-  breaks: false,
-});
 
 const FORBIDDEN_TAGS = [
   'script',
@@ -30,7 +26,13 @@ const FORBIDDEN_TAGS = [
 const APP_ROUTE = /^\/(?:tasks|sessions)\//;
 const FILE_ROUTE = /^\/files\/[^/#?]+(?:$|[#?])/;
 
-function sanitize(html: string, allowAppRoutes: boolean, files?: ReturnType<typeof fileRenderer>) {
+// Restrict untrusted HTML and authenticate generated slots before exposing their numeric indexes.
+function sanitize(
+  html: string,
+  allowAppRoutes: boolean,
+  files: ReturnType<typeof fileRenderer> | undefined,
+  markers: ReadonlyMap<string, number>,
+) {
   const purifier = DOMPurify(window);
   // DOMPurify drops relative and file: sources before afterSanitizeAttributes runs.
   const images = new WeakMap<Element, string>();
@@ -42,6 +44,11 @@ function sanitize(html: string, allowAppRoutes: boolean, files?: ReturnType<type
     });
   }
   purifier.addHook('afterSanitizeAttributes', (node) => {
+    if (node.hasAttribute(embedAttribute)) {
+      const marker = markers.get(node.getAttribute(embedAttribute) ?? '');
+      if (marker === undefined) node.removeAttribute(embedAttribute);
+      else node.setAttribute(embedAttribute, String(marker));
+    }
     if (node.hasAttribute('href')) {
       const href = (node.getAttribute('href') ?? '').trim();
       if (
@@ -177,16 +184,26 @@ function fileRenderer(links: TranscriptFileLink[], includeImages: boolean) {
   return { renderer, destinations, routes, images };
 }
 
-export function renderSafeMarkdown(
-  markdown: string,
-  options?: { fileLinks?: TranscriptFileLink[]; allowAppRoutes?: boolean },
-): string {
+// Grant and navigation policy for the surface displaying the Markdown.
+export interface MarkdownOptions {
+  /** Files the caller can offer through this document's links. */
+  fileLinks?: TranscriptFileLink[];
+  /** Whether ordinary workbench routes can be followed from the document. */
+  allowAppRoutes?: boolean;
+}
+
+// Pairs sanitized Markdown HTML with the original input for each authenticated enhancement slot.
+export function renderMarkdownDocument(markdown: string, options?: MarkdownOptions) {
+  const rich = markdownEmbeds();
   const allowAppRoutes = options?.allowAppRoutes ?? true;
   const links = options?.fileLinks ?? [];
   const files = links.length ? fileRenderer(links, !allowAppRoutes) : undefined;
   if (allowAppRoutes && files) {
     for (const link of links) files.routes.add(buildFileViewerRoute(link.token));
   }
-  const parsed = markdownParser.parse(markdown, files ? { renderer: files.renderer } : undefined);
-  return sanitize(typeof parsed === 'string' ? parsed : '', allowAppRoutes, files);
+  const parsed = rich.parser.parse(markdown, files ? { renderer: files.renderer } : undefined);
+  return {
+    html: sanitize(typeof parsed === 'string' ? parsed : '', allowAppRoutes, files, rich.markers),
+    embeds: rich.embeds,
+  };
 }

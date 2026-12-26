@@ -1,9 +1,13 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../../api/types';
+import { renderDiagram, renderMath } from '../../markdown/engines';
+import { type ThemeMode, ThemeModeContext } from '../../state/theme';
 import { renderStream } from '../../test/virtual';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 import { TranscriptView } from './TranscriptView';
+
+vi.mock('../../markdown/engines', () => ({ renderDiagram: vi.fn(), renderMath: vi.fn() }));
 
 const base: TranscriptEntry = {
   index: 7,
@@ -83,6 +87,189 @@ it('uses roles instead of session identifiers in subagent previews and results',
   await waitFor(() => expect(screen.getByText('30m')).toBeVisible());
   expect(container).toHaveTextContent('Reviewer');
   expect(container).not.toHaveTextContent(/Session IDs|Started session|sf-\d/);
+});
+
+describe('transcript Markdown', () => {
+  // Finished diagram fences and math render while an open streamed fence stays source code.
+  it('renders only closed diagram fences and keeps diagrams inert', async () => {
+    // Arrange renderer results, an unfinished fence, and ordinary Markdown.
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>A → B</text></svg>';
+    vi.mocked(renderDiagram).mockResolvedValue(svg);
+    vi.mocked(renderMath).mockImplementation(async (math) => `<b>${math.toUpperCase()}</b>`);
+    const partial =
+      '<span data-sf-markdown-embed="0" onclick="forged()">Untrusted HTML</span>\n\n' +
+      'Inline $x+1$, literal `$y$`, ![$label$](/missing).\n\n' +
+      '$$\nz+1\n$$\n\n> ~~~graphviz\n> digraph { a -> b }\n> ~~~\n\n```mermaid\nflowchart LR\nA-->B';
+    const body = (text: string, mode: ThemeMode = 'dark') => (
+      <ThemeModeContext value={mode}>
+        <TranscriptEntryBody entry={{ ...base, text }} subagentRoles={{}} />
+      </ThemeModeContext>
+    );
+
+    // Act by rendering the streaming answer before the last fence closes.
+    const { container, rerender } = render(body(partial));
+
+    // Assert finished blocks render and the last fence still shows ordinary code.
+    expect(await screen.findByText('X+1')).toBeVisible();
+    expect(screen.getAllByText('X+1')).toHaveLength(1);
+    expect(screen.getByText('Untrusted HTML')).not.toHaveAttribute('onclick');
+    expect(await screen.findByText('Z+1')).toBeVisible();
+    expect(screen.getByText('$y$')).toHaveProperty('tagName', 'CODE');
+    expect(screen.getByText('Image unavailable: $label$')).toBeVisible();
+    const dot = await screen.findByRole('img', { name: /graphviz/i });
+    expect(decodeURIComponent(dot.getAttribute('src') ?? '')).toContain(svg);
+    expect(renderDiagram).toHaveBeenCalledWith('dot', 'digraph { a -> b }', expect.any(Boolean));
+    expect(screen.queryByRole('img', { name: /mermaid/i })).toBeNull();
+    expect(renderDiagram).not.toHaveBeenCalledWith('mermaid', expect.anything(), expect.anything());
+    expect(container.querySelector('code.language-mermaid')).toHaveTextContent('A-->B');
+
+    // Act by closing the fence and inspecting the rendered diagram.
+    const closed = `${partial}\n\x60\x60\x60`;
+    rerender(body(closed));
+    const mermaid = await screen.findByRole('img', { name: /mermaid/i });
+    expect(mermaid).toBeVisible();
+    if (!mermaid.parentElement) throw new Error('Missing Mermaid figure');
+    const figure = within(mermaid.parentElement);
+    fireEvent.click(figure.getByRole('button', { name: 'Show diagram source' }));
+
+    // Assert a successful diagram can be inspected as source without using the clipboard.
+    expect(screen.getByText('flowchart LR A-->B')).toHaveProperty('tagName', 'CODE');
+
+    // Act by returning to the image and opening the expanded viewer.
+    fireEvent.click(screen.getByRole('button', { name: 'Hide diagram source' }));
+    fireEvent.click(figure.getByRole('button', { name: 'Expand diagram' }));
+
+    // Assert the result opens in a dialog without inserting the diagram SVG into the document.
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('img', { name: /mermaid/i })).toBeInTheDocument();
+    expect(container.querySelector('svg text')).toBeNull();
+    expect(
+      vi.mocked(renderDiagram).mock.calls.filter(([language]) => language === 'dot'),
+    ).toHaveLength(1);
+
+    // Act by switching the workbench palette without changing the streamed document.
+    rerender(body(closed, 'light'));
+
+    // Assert the selected diagram is rerendered for light mode without closing the dialog.
+    await waitFor(() =>
+      expect(renderDiagram).toHaveBeenCalledWith('mermaid', 'flowchart LR\nA-->B', false),
+    );
+    expect(within(dialog).getByRole('img', { name: /mermaid/i })).toBeInTheDocument();
+  });
+
+  // Zoom is relative to the fitted diagram; dragging moves the viewport until release.
+  it('zooms, pans and restores an expanded diagram', async () => {
+    // Arrange a rendered diagram in the modal.
+    vi.mocked(renderDiagram).mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const text = '```mermaid\nflowchart LR\nA-->B\n```';
+    render(<TranscriptEntryBody entry={{ ...base, text }} subagentRoles={{}} />);
+    fireEvent.click(await screen.findByRole('button', { name: /expand diagram/i }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const image = dialog.getByRole('img', { name: /mermaid/i });
+    const viewport = image.parentElement;
+    if (!viewport) throw new Error('Missing diagram viewport');
+    Object.defineProperty(viewport, 'setPointerCapture', { value: vi.fn() });
+    const zoom = dialog.getByRole('button', { name: /zoom in/i });
+    const percentage = dialog.getByRole('status');
+
+    // Act and assert: successive clicks compound, and zooming out reverses a step.
+    fireEvent.click(zoom);
+    expect(percentage).toHaveTextContent('120%');
+    fireEvent.click(zoom);
+    expect(percentage).toHaveTextContent('144%');
+    fireEvent.click(dialog.getByRole('button', { name: /zoom out/i }));
+    expect(percentage).toHaveTextContent('120%');
+
+    // Act and assert: a wheel gesture zooms in smaller increments and consumes scrolling.
+    expect(fireEvent.wheel(image, { deltaY: -50, clientX: 60, clientY: 40 })).toBe(false);
+    expect(percentage).toHaveTextContent(/^12[1-9]%$/);
+
+    // Act by dragging left and up, then moving again after release.
+    fireEvent.pointerDown(image, { pointerId: 1, button: 0, clientX: 90, clientY: 80 });
+    fireEvent.pointerMove(viewport, { pointerId: 1, clientX: 40, clientY: 50 });
+    fireEvent.pointerUp(viewport, { pointerId: 1 });
+    fireEvent.pointerMove(viewport, { pointerId: 1, clientX: 10, clientY: 10 });
+
+    // Assert only the captured gesture scrolled the viewport.
+    expect(viewport.scrollLeft).toBe(50);
+    expect(viewport.scrollTop).toBe(30);
+
+    // Act and assert: fitting restores the initial scale and prevents further zoom out.
+    fireEvent.click(dialog.getByRole('button', { name: /fit to window/i }));
+    expect(percentage).toHaveTextContent('100%');
+    expect(dialog.getByRole('button', { name: /zoom out/i })).toBeDisabled();
+  });
+
+  // Math can interrupt prose without treating ordinary prices, links, or code as equations.
+  it('renders TeX delimiters and preserves non-math Markdown', async () => {
+    // Arrange Markdown with conventional TeX and dollar delimiters around ordinary content.
+    vi.mocked(renderMath).mockImplementation(async (math) => `<b>${math.toUpperCase()}</b>`);
+    const text = String.raw`Prices are $20 or $30. Inline \(r+1\) and [documentation](https://example.org/$value).
+\[
+q+1
+\]
+Next paragraph.
+$$p+1$$`;
+
+    // Act by rendering the answer with math immediately after prose.
+    render(<TranscriptEntryBody entry={{ ...base, text }} subagentRoles={{}} />);
+
+    // Assert complete expressions render and the literal prices and link survive.
+    expect(await screen.findByText('R+1')).toBeVisible();
+    expect(await screen.findByText('Q+1')).toBeVisible();
+    expect(await screen.findByText('P+1')).toBeVisible();
+    expect(screen.getByText(/^Prices are \$20 or \$30\./)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'documentation' })).toHaveAttribute(
+      'href',
+      'https://example.org/$value',
+    );
+  });
+
+  // An unpaintable diagram keeps its original source instead of showing a broken image.
+  it('falls back to source when the rendered image cannot load', async () => {
+    // Arrange a diagram whose output cannot be decoded by the browser.
+    vi.mocked(renderDiagram).mockResolvedValueOnce('invalid SVG');
+    render(
+      <TranscriptEntryBody
+        entry={{ ...base, text: '\x60\x60\x60nomnoml\n[Widget]\n\x60\x60\x60' }}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Act by reporting the image failure.
+    fireEvent.error(await screen.findByRole('img', { name: /nomnoml/i }));
+
+    // Assert the diagram's code is readable and copyable again.
+    expect(await screen.findByText('[Widget]')).toHaveProperty('tagName', 'CODE');
+    expect(screen.getByRole('button', { name: 'Copy diagram source' })).toBeInTheDocument();
+  });
+
+  // Failures show the original source as inert text and keep source copy available.
+  it('shows the rendering error and copies the original diagram source', async () => {
+    // Arrange a failing diagram renderer and a clipboard.
+    const source = 'shape <img onerror="forged">';
+    vi.mocked(renderDiagram).mockRejectedValueOnce(new Error('Invalid shape'));
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    try {
+      // Act by rendering a failed diagram and copying its source.
+      render(
+        <TranscriptEntryBody
+          entry={{ ...base, text: `\x60\x60\x60d2\n${source}\n\x60\x60\x60` }}
+          subagentRoles={{}}
+        />,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Copy diagram source' }));
+
+      // Assert source and its syntax diagnostic stay visible without an import recovery action.
+      expect(await screen.findByText('Invalid shape')).toBeVisible();
+      expect(screen.queryByRole('button', { name: /reload page/i })).toBeNull();
+      expect(screen.getByText(source)).toHaveProperty('tagName', 'CODE');
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(source));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('transcript file links', () => {

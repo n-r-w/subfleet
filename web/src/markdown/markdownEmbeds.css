@@ -1,0 +1,82 @@
+.sf-md-diagram {
+  position: relative;
+  margin-block: 0.6em;
+  min-width: 0;
+}
+
+.sf-md-diagram-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+@media (hover: hover) {
+  .sf-md-diagram > .sf-md-diagram-tools {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .sf-md-diagram:hover > .sf-md-diagram-tools,
+  .sf-md-diagram:focus-within > .sf-md-diagram-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.sf-md-diagram .sf-md-diagram-image {
+  display: block;
+  max-width: 100%;
+  max-height: min(60vh, 30rem);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.sf-md-diagram > pre {
+  margin-top: 0;
+  max-height: min(60vh, 30rem);
+}
+
+.sf-md-diagram-tools output {
+  align-self: center;
+  min-width: 6ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-md-diagram-scroll {
+  container-type: size;
+  overflow-anchor: none;
+  display: flex;
+  overflow: auto;
+  height: 70vh;
+  padding: 8px;
+  background: var(--sf-surface);
+}
+
+.sf-md-diagram-scroll img {
+  height: auto;
+  max-width: none;
+  margin: auto;
+  flex: none;
+  user-select: none;
+}
+
+.sf-md-diagram-scroll[data-zoomed="true"] {
+  cursor: grab;
+}
+
+.sf-md-diagram-scroll[data-dragging="true"] {
+  cursor: grabbing;
+}
+
+.sf-md-math-block {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.sf-md-render-error {
+  color: var(--sf-hl-keyword);
+  overflow-wrap: anywhere;
+}
