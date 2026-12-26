@@ -225,9 +225,9 @@ describe('HTML in the file drawer', () => {
     vi.restoreAllMocks();
   });
 
-  // A Markdown link opens HTML in the same drawer and Back restores its parent.
-  it('keeps the HTML locator in the new-tab link and returns to parent Markdown', async () => {
-    // Arrange a cold Markdown drawer whose document contains an available HTML link.
+  // A Markdown link opens HTML in the same drawer and always offers the rendered page in a new tab.
+  it('opens the rendered HTML page in a new tab regardless of mode or line locator and returns to parent Markdown', async () => {
+    // Arrange a cold Markdown drawer whose document contains an available HTML link with a line range.
     const { fetcher, open } = openDrawer('parent.md');
     const rangedLink = { ...htmlLink, raw_target: 'demo.html#L1-L2', line_start: 1, line_end: 2 };
     const parent: WebFileResponse = {
@@ -247,17 +247,23 @@ describe('HTML in the file drawer', () => {
     });
     open();
 
-    // Act by following the Markdown link and switching to Preview from the referenced line.
+    // Act by following the Markdown link onto the referenced raw lines.
     fireEvent.click(await screen.findByRole('link', { name: 'demo' }));
     expect((await screen.findAllByRole('row'))[1]).toHaveClass('sf-line-target');
-    fireEvent.click(screen.getByText('Preview'));
 
-    // Assert the viewer renders HTML while the tab action still carries the line reference.
+    // Assert Raw mode with an active line range still uses ExportOutlined and opens the rendered HTML page.
+    const rawTab = screen.getByRole('link', { name: 'Open in new tab' });
+    expect(rawTab).toHaveAttribute('href', '/api/v1/web/files/grant/preview');
+    expect(rawTab.querySelector('[data-icon="export"]')).not.toBeNull();
+    expect(rawTab).toHaveAttribute('target', '_blank');
+    expect(rawTab).toHaveAttribute('rel', 'noopener noreferrer');
+
+    // Act by switching to Preview and assert the same new-tab link and icon remain consistent.
+    fireEvent.click(screen.getByText('Preview'));
     await screen.findByTitle(htmlFrame);
-    const tab = screen.getByRole('link', { name: 'Open in new tab' });
-    expect(tab).toHaveAttribute('href', '/files/grant#L1-L2');
-    expect(tab).toHaveAttribute('target', '_blank');
-    expect(tab).toHaveAttribute('rel', 'noopener noreferrer');
+    const previewTab = screen.getByRole('link', { name: 'Open in new tab' });
+    expect(previewTab).toHaveAttribute('href', '/api/v1/web/files/grant/preview');
+    expect(previewTab.querySelector('[data-icon="export"]')).not.toBeNull();
 
     // Act on Back and assert the Markdown parent returns within the open drawer.
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));

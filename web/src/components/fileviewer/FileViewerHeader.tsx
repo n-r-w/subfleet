@@ -1,10 +1,4 @@
-import {
-  CloseOutlined,
-  CopyOutlined,
-  DownloadOutlined,
-  ExpandOutlined,
-  ExportOutlined,
-} from '@ant-design/icons';
+import { CloseOutlined, CopyOutlined, DownloadOutlined, ExportOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Segmented } from 'antd';
 import { useId } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
@@ -140,8 +134,6 @@ export function FileViewerHeader({
   const html = file?.preview_kind === 'html';
   const switchable = file?.preview_kind === 'markdown' || html;
   const copyable = file?.preview_kind === 'text' || switchable;
-  const openRendered =
-    html && (presentation === 'standalone' || (mode === 'preview' && !lineStart));
   const label = lineStart
     ? `L${lineStart}${lineEnd && lineEnd !== lineStart ? `-${lineEnd}` : ''}`
     : '';
@@ -224,16 +216,14 @@ export function FileViewerHeader({
               ) : null}
               <Download compact token={file.token} onFailure={onDownloadFailure} />
               <IconButton
-                icon={openRendered ? <ExpandOutlined /> : <ExportOutlined />}
-                label={
-                  openRendered && presentation === 'standalone' ? openRenderedLabel : openLabel
-                }
+                icon={<ExportOutlined />}
+                label={html && presentation === 'standalone' ? openRenderedLabel : openLabel}
                 target="_blank"
                 rel="noopener noreferrer"
                 href={
                   file.preview_kind === 'pdf'
                     ? buildFileContentUrl(file.token, false)
-                    : openRendered
+                    : html
                       ? buildFilePreviewUrl(file.token)
                       : buildFileViewerRoute(file.token, lineStart, routeLineEnd)
                 }
