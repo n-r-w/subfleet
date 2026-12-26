@@ -59,6 +59,33 @@ func TestExtensionInstallWritesManagedBridgeTimeout(t *testing.T) {
 	require.Equal(t, coordinatorSource, string(coordinator))
 }
 
+// TestCoordinatorExports verifies the Node-visible namespace of the installed artifact.
+func TestCoordinatorExports(t *testing.T) {
+	t.Parallel()
+	// Arrange the embedded artifact in an isolated directory and select the Node runtime.
+	node, err := exec.LookPath("node")
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, coordinatorFile), []byte(coordinatorSource), 0o600))
+
+	// Act by importing the standalone module and inspecting its exports.
+	const script = "import * as coordinator from './" + coordinatorFile + "'; " +
+		"console.log(JSON.stringify(Object.keys(coordinator)));"
+	cmd := exec.CommandContext(t.Context(), node, "--input-type=module", "--eval", script)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	var exports []string
+	require.NoError(t, json.Unmarshal(out, &exports))
+
+	// Assert the exact public names, independent of how the module declares them.
+	require.ElementsMatch(t, []string{
+		"RPC_BACKGROUND_COORDINATOR_CHANNEL",
+		"RPC_BACKGROUND_COORDINATOR_VERSION",
+		"getOrCreateRpcBackgroundCoordinator",
+	}, exports)
+}
+
 // TestManagedDelegationNode exercises the production adapter and coordinator in an isolated runtime.
 func TestManagedDelegationNode(t *testing.T) {
 	t.Parallel()

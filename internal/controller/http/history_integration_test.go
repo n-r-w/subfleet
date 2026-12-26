@@ -54,7 +54,7 @@ func TestHistoryReportsTruncation(t *testing.T) {
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 }
 
-// TestGeneratedHistorySnapshotsReadZeroOrManyRecords checks the raw client can decode each NDJSON record independently.
+// TestGeneratedHistorySnapshotsReadZeroOrManyRecords checks the raw client decodes each record and its optional facts.
 func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -84,6 +84,10 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 			for _, seq := range tc.want {
 				event := testEvent("line one\nline two")
 				event.Seq = seq
+				if seq == 2 {
+					event.Facts.OutputKind = mo.Some(execution.ToolCall)
+					event.Facts.ToolBackground = mo.Some(true)
+				}
 				calls = append(calls, stream.EXPECT().Next(gomock.Any()).Return(event, nil))
 			}
 			calls = append(
@@ -113,8 +117,16 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 				require.NoError(t, json.Unmarshal(lines.Bytes(), &event))
 				require.Equal(t, "sf-1", event.SessionId)
 				require.Equal(t, new("line one\nline two"), event.Payload.Text)
-				require.JSONEq(t, fmt.Sprintf(`{"session_id":"sf-1","seq":%d,"prompt_number":1,"kind":"output",`+
-					`"created_at":"1970-01-01T00:00:00.001Z","payload":{"text":"line one\nline two"}}`, event.Seq), lines.Text())
+				marker := ""
+				if event.Seq == 2 {
+					require.Equal(t, new(true), event.Payload.ToolBackground)
+					marker = `,"kind":"tool_call","tool_background":true`
+				} else {
+					require.Nil(t, event.Payload.ToolBackground)
+				}
+				const expected = `{"session_id":"sf-1","seq":%d,"prompt_number":1,"kind":"output",` +
+					`"created_at":"1970-01-01T00:00:00.001Z","payload":{"text":"line one\nline two"%s}}`
+				require.JSONEq(t, fmt.Sprintf(expected, event.Seq, marker), lines.Text())
 				seen = append(seen, event.Seq)
 			}
 

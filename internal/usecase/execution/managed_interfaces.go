@@ -34,6 +34,7 @@ type WaitLimitedDriver interface {
 
 // AutomaticDeliveryDriver optionally enables automatic background result delivery for a prepared managed launch.
 type AutomaticDeliveryDriver interface {
+	// AutomaticManagedDelivery reports whether the prepared launch can deliver background results to the model.
 	AutomaticManagedDelivery(prepared PreparedLaunch) bool
 }
 
@@ -159,7 +160,9 @@ type ManagedServices struct {
 
 // ChatSignals wakes observers and exposes unresolved managed execution faults.
 type ChatSignals interface {
+	// PublishBackgroundProgress records counts for one owner, handle epoch, and attempt.
 	PublishBackgroundProgress(owner string, epoch, attemptID int64, progress chat.BackgroundProgress)
+	// ClearBackgroundProgress removes the owning epoch's snapshot without clearing a newer handle's counts.
 	ClearBackgroundProgress(owner string, epoch int64)
 	CallCommitted(string)
 	PublishChatFault(chat.State)

@@ -19,8 +19,6 @@ const (
 // backgroundTask correlates a native task to the original tool invocation and delegated prompt.
 type backgroundTask struct {
 	toolCallID string // Original Pi tool call ID.
-	server     string // Original canonical MCP server, when known.
-	tool       string // Original tool name.
 	priorTurns int64  // Delegated steering boundaries since launch.
 }
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants, statSync } from 'node:fs';
+import { constants } from 'node:fs';
+import { access, stat } from 'node:fs/promises';
 
 // The adapter recognizes only the built-in MCP definitions for the bound server.
 const server = 'subfleet';
@@ -8,6 +9,10 @@ const start = 'subagent_start';
 const send = 'subagent_send';
 const stop = 'subagent_stop';
 const completed = 'completed';
+const managedToken = 'managed';
+const uncertain = 'uncertain';
+const unread = 'unread';
+const hidden = 'hidden';
 const outcomes = new Set([completed, 'failed', 'stopped']);
 const customType = 'subfleet-subagent-result';
 
@@ -20,7 +25,7 @@ function textOf(content) {
 }
 
 // Decode a singleton private wait without treating ordinary task outcomes as errors.
-function waitResult(result, sessionId, maxBytes) {
+async function waitResult(result, sessionId, maxBytes) {
     const raw = result?.structuredContent;
     const payload = raw?.structuredContent;
     if (result?.isError || raw?.isError || typeof payload?.error === 'string') {
@@ -49,8 +54,8 @@ function waitResult(result, sessionId, maxBytes) {
     if (Buffer.byteLength(textOf(raw.content), 'utf8') > maxBytes) {
         path = result.details?.fullOutputPath;
         if (typeof path !== 'string' || !path) throw new Error(`Missing full output for session ${sessionId}`);
-        accessSync(path, constants.R_OK);
-        if (!statSync(path).isFile()) throw new Error(`Full output for session ${sessionId} is not a file: ${path}`);
+        await access(path, constants.R_OK);
+        if (!(await stat(path)).isFile()) throw new Error(`Full output for session ${sessionId} is not a file: ${path}`);
         body = textOf(result.content);
     }
     const attribution = `Subagent ${sessionId}: ${outcome}${stoppedBy ? ` (stopped by ${stoppedBy})` : ''}`;
@@ -96,10 +101,12 @@ export function managedDelegation(pi, source, namespace, maxBytes, onRegistratio
                 const execute = executeWait;
                 if (!execute) throw unavailable();
                 const result = await execute(randomUUID(), {
-                    orchestrator_token: 'managed', session_ids: [sessionId],
+                    orchestrator_token: managedToken, session_ids: [sessionId],
                 }, ticket.signal, undefined);
                 if (ticket.signal.aborted) return;
-                const { draft, timedOut } = waitResult(result, sessionId, maxBytes);
+                const { draft, timedOut } = await waitResult(result, sessionId, maxBytes);
+                // Cancellation can arrive while a spill file is being validated.
+                if (ticket.signal.aborted) return;
                 const recheck = observation.recheck;
                 observation.recheck = false;
                 if (draft) {
@@ -152,12 +159,12 @@ export function managedDelegation(pi, source, namespace, maxBytes, onRegistratio
             }
             const { result, payload, disposition } = reply;
             const sessionId = args[1]?.session_id;
-            if (disposition === 'uncertain') {
+            if (disposition === uncertain) {
                 failRequest(new Error(payload.error || 'Subagent operation could not be confirmed'));
                 return result;
             }
             try {
-                if (disposition === 'unread' && operation === send) {
+                if (disposition === unread && operation === send) {
                     observe(sessionId, false);
                 } else if (!(result?.isError || result?.structuredContent?.isError || payload?.error)) {
                     if (operation === start) observe(payload?.session_id, true);
@@ -183,7 +190,7 @@ export function managedDelegation(pi, source, namespace, maxBytes, onRegistratio
         // The MCP-generated label preserves the canonical name even if Pi renames a collision.
         switch (definition.label) {
             case `${server}/${wait}`:
-                executeWait = definition.exposure !== 'hidden' && typeof definition.execute === 'function'
+                executeWait = definition.exposure !== hidden && typeof definition.execute === 'function'
                     ? definition.execute : undefined;
                 return;
             case `${server}/${start}`:

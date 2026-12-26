@@ -134,7 +134,7 @@ it('groups live calls immediately and pins failures and inactive calls outside t
     expect(rows()).toHaveLength(2);
     expect(screen.getByRole('img', { name: 'Tool: failed' })).toBeVisible();
 
-    // Act by opening an inactive turn with an unfinished call.
+    // Act by opening an inactive session with an unfinished call.
     rerender(view(tool, false));
     // Assert the orphan remains outside with no running indicator.
     expect(rows()).toHaveLength(2);

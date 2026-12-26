@@ -18,14 +18,8 @@ import (
 func TestScriptedPiStaggered(t *testing.T) {
 	t.Parallel()
 	// Arrange three real delegated Pi turns that wait for separate model responses.
-	h, peer, task := startScriptedPi(t, false, false)
-	path := "/api/v1/web/tasks/" + task
-	const stream = "task"
-	openScriptedPiStream(t, h, stream, task, "")
-	ready := awaitScriptedPiTask(t, h, stream, path, func(view operator.WebTaskResponse) bool {
-		return view.Chat != nil && (view.Chat.CanSend || view.Chat.Error != nil)
-	})
-	require.Nil(t, ready.Chat.Error)
+	h, peer, path, ready := startScriptedPi(t, false, false)
+	const stream = scriptedTaskStream
 	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, path+"/messages", 202,
 		map[string]any{"operation_id": "staggered", "text": "Delegate three subtasks"})
 	model := nextScriptCall(t, peer, pi.ModelPath)
@@ -48,6 +42,7 @@ func TestScriptedPiStaggered(t *testing.T) {
 	allowScriptedSteer(t, peer, runningSteer)
 	children[0].Reply(scriptedReply(scriptedText("Partial work before delegated Steer")))
 	revised := nextScriptCall(t, peer, pi.ChildPath)
+	// Assert Steer keeps the original session and does not add another outstanding outcome.
 	require.Equal(t, children[0].Session, revised.Session)
 	require.Contains(t, string(revised.Input), runningSteer)
 	model = nextDeliveryModel(t, h, peer, path)
@@ -66,18 +61,22 @@ func TestScriptedPiStaggered(t *testing.T) {
 	// Assert the available outcomes reach Pi without waiting for the slow session.
 	require.Contains(t, string(model.Input), fastAnswer)
 	require.NotContains(t, string(model.Input), "Partial work before delegated Steer")
-	require.Contains(t, string(model.Input), "Subagent "+children[1].Session+": failed")
+	failures := scriptedResultMessages(t, model.Input, children[1].Session)
+	require.Len(t, failures, 1)
+	require.Contains(t, failures[0], "failed")
 	// Act by reusing the completed session after its original answer has been delivered.
 	model.Reply(scriptedReply(scriptedTool("reuse", "mcp__subfleet__subagent_send", map[string]any{
 		"orchestrator_token": "managed", "session_id": children[0].Session, "message": "Reused session follow-up",
 	})))
 	reused := nextScriptCall(t, peer, pi.ChildPath)
+	// Assert the follow-up starts on the same delegated session.
 	require.Equal(t, children[0].Session, reused.Session)
 	require.Contains(t, string(reused.Input), "Reused session follow-up")
 	nextScriptCall(t, peer, pi.ModelPath).Reply(scriptedReply(scriptedText("Handled success and failure")))
 	awaitScriptedPiTask(t, h, stream, path, func(view operator.WebTaskResponse) bool {
 		return view.Task.Waiting && view.Task.Background != nil && view.Task.Background.Subagents == 2
 	})
+	// Act by completing the reused session, then acknowledge its new answer.
 	const followupAnswer = "staggered-follow-up-marker"
 	reused.Reply(scriptedReply(scriptedText(followupAnswer)))
 	model = nextDeliveryModel(t, h, peer, path)
@@ -90,6 +89,7 @@ func TestScriptedPiStaggered(t *testing.T) {
 		path,
 		func(view operator.WebTaskResponse) bool { return view.Task.Waiting },
 	)
+	// Assert only the slow sibling is still outstanding.
 	require.EqualValues(t, 1, waiting.Task.Background.Subagents)
 
 	// Act by stopping only the slow session from Workbench.
@@ -97,11 +97,14 @@ func TestScriptedPiStaggered(t *testing.T) {
 	scope := scriptedHTTP[operator.WebStopScope](t, h, http.MethodGet,
 		path+"/stop-scope?session_id="+url.QueryEscape(slow), 200, nil)
 	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, "/api/v1/web/stops", 202, map[string]any{
-		"operation_id": "user-stop", "task_id": task, "session_id": slow, "scope_token": scope.ScopeToken,
+		"operation_id": "user-stop", "task_id": ready.Task.Id, "session_id": slow, "scope_token": scope.ScopeToken,
 	})
 	// Assert the root received an attributed stop, not an automatic retry.
 	model = nextDeliveryModel(t, h, peer, path)
-	require.Contains(t, string(model.Input), "Subagent "+slow+": stopped (stopped by user)")
+	stops := scriptedResultMessages(t, model.Input, slow)
+	require.Len(t, stops, 1)
+	require.Contains(t, stops[0], "stopped")
+	require.Contains(t, stops[0], "user")
 	model.Reply(scriptedReply(scriptedText("Acknowledged the user stop")))
 	settled := awaitScriptedPiTask(t, h, stream, path, func(view operator.WebTaskResponse) bool {
 		return view.Chat != nil && view.Chat.Outcome != nil && string(*view.Chat.Outcome) == "completed"

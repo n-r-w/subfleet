@@ -17,14 +17,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
-// errorOutput holds the public message and any private structured delivery instruction.
-type errorOutput struct {
-	// Error carries the agent-facing failure message.
-	Error string `json:"error"`
-	// Disposition is private structured guidance for the automatic result adapter.
-	Disposition string `json:"disposition,omitempty"`
-}
-
 const (
 	// toolCallLogged logs incoming MCP tool requests at debug level.
 	toolCallLogged = "MCP tool call"
@@ -48,6 +40,51 @@ const (
 	// callLogAttrCap preallocates typical MCP tool log attribute slices.
 	callLogAttrCap = 8
 )
+
+// errorOutput holds the public message and any private structured delivery instruction.
+type errorOutput struct {
+	// Error carries the agent-facing failure message.
+	Error string `json:"error"`
+	// Disposition is private structured guidance for the automatic result adapter.
+	Disposition string `json:"disposition,omitempty"`
+}
+
+// Dispositions understood by the automatic delivery adapter.
+const (
+	unreadDisposition    = "unread"
+	uncertainDisposition = "uncertain"
+)
+
+// deliveryAdvice attaches a structured instruction only for automatic callers.
+func deliveryAdvice(message, disposition string, automatic bool) errorOutput {
+	if !automatic {
+		return errorAdvice(message)
+	}
+	return errorOutput{
+		Error:       message,
+		Disposition: disposition,
+	}
+}
+
+// errorAdvice constructs an ordinary tool error without adapter instructions.
+func errorAdvice(message string) errorOutput {
+	return errorOutput{
+		Error:       message,
+		Disposition: "",
+	}
+}
+
+// result keeps adapter instructions outside public text and preserves the original server error.
+func (payload errorOutput) result(cause error) *mcp.CallToolResult {
+	// Public messages are valid UTF-8 strings and cannot fail to marshal.
+	body, _ := json.Marshal(errorAdvice(payload.Error))
+	//nolint:exhaustruct_v5 // The SDK defaults optional metadata and multi-round-trip fields.
+	result := &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}, StructuredContent: payload, IsError: false,
+	}
+	result.SetError(cause)
+	return result
+}
 
 // addTool retains SDK validation and success serialization but handles application errors before SDK formatting.
 func addTool[In, Out any](
@@ -175,26 +212,6 @@ func logToolFailure(ctx context.Context, tool string, cause error, extra ...slog
 	slog.LogAttrs(ctx, slog.LevelWarn, toolFailureLogged, attrs...)
 }
 
-// errorAdvice constructs an ordinary tool error without adapter instructions.
-func errorAdvice(message string) errorOutput {
-	return errorOutput{
-		Error:       message,
-		Disposition: "",
-	}
-}
-
-// result keeps adapter instructions outside public text and preserves the original server error.
-func (payload errorOutput) result(cause error) *mcp.CallToolResult {
-	// Public messages are valid UTF-8 strings and cannot fail to marshal.
-	body, _ := json.Marshal(errorAdvice(payload.Error))
-	//nolint:exhaustruct_v5 // The SDK defaults optional metadata and multi-round-trip fields.
-	result := &mcp.CallToolResult{
-		Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}, StructuredContent: payload, IsError: false,
-	}
-	result.SetError(cause)
-	return result
-}
-
 const (
 	// uncertainSendAdvice tells the orchestrator how to handle unconfirmed delivery.
 	uncertainSendAdvice = "Could not confirm message delivery. " +
@@ -241,23 +258,6 @@ func toolErrorAdvice(tool string, cause error, automatic bool) errorOutput {
 		}
 	}
 	return errorAdvice(toolFailureMessage(tool))
-}
-
-// Dispositions understood by the automatic delivery adapter.
-const (
-	unreadDisposition    = "unread"
-	uncertainDisposition = "uncertain"
-)
-
-// deliveryAdvice attaches a structured instruction only for automatic callers.
-func deliveryAdvice(message, disposition string, automatic bool) errorOutput {
-	if !automatic {
-		return errorAdvice(message)
-	}
-	return errorOutput{
-		Error:       message,
-		Disposition: disposition,
-	}
 }
 
 // rejectionAdvice translates a typed delegation rejection for its caller.

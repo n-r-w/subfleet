@@ -1077,6 +1077,8 @@ export interface components {
             tool_output?: string;
             /** @description Identifies an invocation and its result within a turn. */
             tool_id?: string;
+            /** @description A background confirmation updates the existing invocation for the same prompt and tool ID. */
+            tool_background?: boolean;
             /** @description The recorded command, path, or other concise subject of the tool call. */
             subject?: string;
             /** @description The tool arguments supplied by the backend, if recorded. */

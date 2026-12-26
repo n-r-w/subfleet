@@ -277,6 +277,7 @@ func TestManagedReadinessReports(t *testing.T) {
 			Nonce:       "nonce",
 			WakeCommand: "private",
 		}, "", false)
+		require.NoError(t, transport.managed.observeNotice(t.Context(), "info", `{"nonce":"nonce","tools":["other"]}`))
 		var empty, ready readiness
 		empty.Type, empty.Nonce, empty.WakeCommand = noticeReadiness, "nonce", "private"
 		ready.Type, ready.Nonce, ready.WakeCommand = noticeReadiness, "nonce", reportedWake
@@ -326,6 +327,7 @@ func TestManagedPiStartupDiagnostics(t *testing.T) {
 				require.NoError(t, stream.Consume(ctx, transport, line, record, nil))
 			}
 			notify(`"notifyType":"info","message":"not a diagnostic"`)
+			require.NoError(t, transport.managed.observeNotice(ctx, "info", `{"nonce":"unrelated","tools":["other"]}`))
 			notify(
 				`"notifyType":"warning","message":"offline: ` +
 					`test-proof /tmp/mcp.json gateway HTTP 401 Authorization: Bearer secret1; denied"`,
@@ -360,7 +362,10 @@ func TestManagedPiStartupDiagnostics(t *testing.T) {
 			case "closed":
 				close(done)
 			default:
-				notify(`"notifyType":"info","message":"{\"nonce\":\"launch\",\"tools\":[]}"`)
+				notify(
+					`"notifyType":"info","message":"{\"type\":\"readiness\",\"nonce\":\"launch\",` +
+						`\"tools\":[\"mcp__subfleet__different\"]}"`,
+				)
 			}
 
 			// Act without a live process: all failures precede the first state query.

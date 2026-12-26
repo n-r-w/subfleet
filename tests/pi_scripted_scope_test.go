@@ -19,14 +19,8 @@ import (
 func TestScriptedPiDelegatedWait(t *testing.T) {
 	t.Parallel()
 	// Arrange two levels of delegated Pi callers under one managed chat.
-	h, peer, task := startScriptedPi(t, false, false)
-	path := "/api/v1/web/tasks/" + task
-	const stream = "task"
-	openScriptedPiStream(t, h, stream, task, "")
-	ready := awaitScriptedPiTask(t, h, stream, path, func(view operator.WebTaskResponse) bool {
-		return view.Chat != nil && (view.Chat.CanSend || view.Chat.Error != nil)
-	})
-	require.Nil(t, ready.Chat.Error)
+	h, peer, path, _ := startScriptedPi(t, false, false)
+	const stream = scriptedTaskStream
 	// Assert the same daemon still offers manual wait to an independently connected caller.
 	const external = "external"
 	h.clients.Reset()

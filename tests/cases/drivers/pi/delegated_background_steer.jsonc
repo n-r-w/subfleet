@@ -17,6 +17,17 @@
     {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.start.response.structured.session_id}}"],"timeout_seconds":2}},"expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"outcome":"completed"}]}}},
     // Assert the real result was stored under prompt one, rather than as an extra command under prompt two.
     {"id":"result","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/{id}","path_params":{"id":"{{steps.start.response.structured.session_id}}"}},"expect_mode":"partial","expect":{"body":{"history":{"$contains_items":[{"prompt_number":1,"entry":{"kind":"tool","tool_name":"bash","tool_state":"succeeded","tool_background":true,"result":"original background answer"}}]}}}},
+    // Act by replaying the committed session events over SSE and fetching the finite JSONL snapshot.
+    {"id":"raw-stream","kind":"action","handler":"OpenSSE","request":{"name":"background","request":{"method":"GET","path":"/api/v1/sessions/{id}/events","path_params":{"id":"{{steps.start.response.structured.session_id}}"},"headers":{"Accept":"text/event-stream"}}}},
+    // Assert only the confirmation carries the marker; the result retains raw entry text and normalized output.
+    {"id":"raw-events","kind":"action","handler":"ReadSSE","request":{"name":"background","count":3,"match":{"payload":{"tool_id":"original-shell"}}},"expect_mode":"partial","expect":[
+      {"data":{"prompt_number":1,"payload":{"kind":"tool_call","tool_id":"original-shell","tool_background":{"$absent":true}}}},
+      {"data":{"prompt_number":1,"payload":{"kind":"tool_call","tool_id":"original-shell","tool_background":true}}},
+      {"data":{"prompt_number":1,"payload":{"kind":"tool_result","tool_id":"original-shell","tool_background":{"$absent":true},"tool_output":"original background answer","text":{"$json":{"type":"custom_message","customType":"background-task-result","content":"original background answer","details":{"taskId":"background-prior","status":"completed"}}}}}}
+    ]},
+    {"id":"raw-snapshot","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/{id}/events","path_params":{"id":"{{steps.start.response.structured.session_id}}"}},
+      "expect_mode":"partial","expect":{"status":200,"media_type":"application/x-ndjson","body":{"$contains_items":["{{steps.raw-events.response.0.data}}","{{steps.raw-events.response.1.data}}","{{steps.raw-events.response.2.data}}"]}}},
+    {"id":"close-raw","kind":"cleanup","handler":"CloseSSE","request":{"name":"background"}},
     {"id":"persisted","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(prompt_number AS TEXT) || ':' || json_extract(payload_json,'$.kind') FROM session_events WHERE json_extract(payload_json,'$.tool_id')='original-shell' ORDER BY seq","format":"column"},"expect":{"values":["1:tool_call","1:tool_call","1:tool_result"]}}
   ]
 }

@@ -170,6 +170,8 @@ model HistoryPayload {
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
   tool_id?: string;
+  /** A background confirmation updates the existing invocation for the same prompt and tool ID. */
+  tool_background?: boolean;
   /** The recorded command, path, or other concise subject of the tool call. */
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)

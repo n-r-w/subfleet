@@ -3244,6 +3244,9 @@ components:
           description: Identifies an invocation and its result within a turn.
           x-omitzero: true
           x-omitempty: false
+        tool_background:
+          type: boolean
+          description: A background confirmation updates the existing invocation for the same prompt and tool ID.
         subject:
           type: string
           description: The recorded command, path, or other concise subject of the tool call.

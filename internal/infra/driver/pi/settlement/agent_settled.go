@@ -326,8 +326,6 @@ func (o *Observation) launchBackground(id, name, taskID string, result toolOutpu
 	}
 	o.backgroundTasks[taskID] = backgroundTask{
 		toolCallID: id,
-		server:     state.server,
-		tool:       state.tool,
 		priorTurns: 0,
 	}
 	return []execution.Progress{{
@@ -345,25 +343,22 @@ func (o *Observation) finishBackground(raw jsontext.Value) (progress []execution
 	}
 	taskID := entry.Details.TaskID
 	task, found := o.backgroundTasks[taskID]
+	var state toolState
 	if found {
 		delete(o.backgroundTasks, taskID)
-		state := o.calls[task.toolCallID]
+		state = o.calls[task.toolCallID]
 		state.settled = true
 		o.rememberTool(task.toolCallID, state)
 	} else {
-		task = backgroundTask{
-			toolCallID: backgroundOrphanPrefix + taskID,
-			server:     "",
-			tool:       cmp.Or(entry.Details.ToolName, backgroundDefaultTool),
-			priorTurns: 0,
-		}
+		task.toolCallID = backgroundOrphanPrefix + taskID
+		state.tool = cmp.Or(entry.Details.ToolName, backgroundDefaultTool)
 	}
 	return []execution.Progress{
 		{
 			Kind:       execution.ToolResult,
 			ToolID:     task.toolCallID,
-			ToolServer: task.server,
-			Tool:       task.tool,
+			ToolServer: state.server,
+			Tool:       state.tool,
 			Background: false,
 			Text:       string(raw),
 			ToolOutput: entry.output(),

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -54,7 +56,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 const target = { session_id: 'sf-1' };
 const accepted = reply({ session_id: 'sf-1' });
 
-// Private capture must survive refresh and never register a similarly named tool from another server.
+// Capture and refresh the bound private wait while passing a foreign wait through unchanged.
 test('private registration, hidden withdrawal and structured unread advice', async () => {
     // Arrange direct and unrelated tools, with no private executor initially.
     const { register, adapter, tools } = peer();
@@ -229,6 +231,50 @@ test('coordinator cancellation joins the private wait without stopping the child
     assert.equal(drain(), undefined);
 });
 
+// Canceling while the file is being checked prevents any late publication or recheck.
+test('cancellation during spill validation discards the answer', async t => {
+    // Arrange a readable spill and a gated asynchronous file-type check.
+    const dir = mkdtempSync(join(tmpdir(), 'subfleet-pi-js-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, 'answer.txt');
+    writeFileSync(path, 'answer');
+    const checking = Promise.withResolvers();
+    const validation = Promise.withResolvers();
+    const stat = t.mock.method(fs, 'stat', file => {
+        assert.equal(file, path);
+        checking.resolve('validating');
+        return validation.promise;
+    });
+    syncBuiltinESMExports();
+    t.after(() => { stat.mock.restore(); syncBuiltinESMExports(); });
+    const controller = new AbortController();
+    const tools = new Map();
+    let cleanup;
+    const publish = t.mock.fn(() => checking.resolve('published'));
+    const open = t.mock.fn((_id, hooks) => {
+        cleanup = hooks.cleanup;
+        return { signal: controller.signal, publish, fail: cause => checking.reject(cause) };
+    });
+    const { api } = managedDelegation({ registerTool: tool => tools.set(tool.label, tool) }, { open }, 'bound', 1);
+    const register = (name, execute) => api.registerTool({ namespace: { name: 'bound' }, label: `subfleet/${name}`, execute });
+    register('subagent_wait', () => reply({ results: [{ ...target, outcome: 'completed', response: 'answer' }] },
+        { details: { fullOutputPath: path }, preview: 'preview' }));
+    register('subagent_start', () => accepted);
+    register('subagent_send', () => reply({}));
+
+    // Act by canceling an observation with an overlapping send before the file check resolves.
+    await tools.get('subfleet/subagent_start').execute('start', {});
+    assert.equal(await checking.promise, 'validating');
+    await tools.get('subfleet/subagent_send').execute('send', target);
+    controller.abort();
+    validation.resolve({ isFile: () => true });
+    await cleanup();
+
+    // Assert the canceled ticket is neither published nor renewed.
+    assert.equal(publish.mock.callCount(), 0);
+    assert.equal(open.mock.callCount(), 1);
+});
+
 // A truncated UTF-8 reply can only be published with a readable spill path.
 test('validated spill or fatal delivery failure without a second claim', async t => {
     const dir = mkdtempSync(join(tmpdir(), 'subfleet-pi-js-'));
@@ -241,7 +287,7 @@ test('validated spill or fatal delivery failure without a second claim', async t
         ['unreadable path', { fullOutputPath: join(dir, 'missing.txt') }],
     ]) {
         // Arrange a reply within the character limit but beyond the byte limit.
-        const { register, tools, drain, signal, settle } = peer(150);
+        const { register, tools, drain, signal, settle, coordinator } = peer(150);
         const { waits, execute } = waitPeer();
         register('subagent_wait', execute);
         register('subagent_start', () => accepted);
@@ -252,8 +298,13 @@ test('validated spill or fatal delivery failure without a second claim', async t
 
         // Act by issuing one original wait and delivering Pi's bounded preview.
         await tools.get('subfleet/subagent_start').execute('start', {});
+        const observation = Promise.withResolvers();
+        const unsubscribe = coordinator.subscribe(({ subagents }) => {
+            if (subagents === 0) observation.resolve();
+        });
         waits[0].resolve(reply(payload, { details, preview: 'bounded preview' }));
-        await flush();
+        await observation.promise;
+        unsubscribe();
 
         // Assert either the bounded attributed draft or native abort with the original error.
         assert.equal(waits.length, 1);

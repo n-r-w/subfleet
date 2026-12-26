@@ -1131,6 +1131,9 @@ type HistoryPayload struct {
 	Text    *string `json:"text,omitzero"`
 	Tool    *string `json:"tool,omitzero"`
 
+	// ToolBackground A background confirmation updates the existing invocation for the same prompt and tool ID.
+	ToolBackground *bool `json:"tool_background,omitempty"`
+
 	// ToolId Identifies an invocation and its result within a turn.
 	ToolId *string `json:"tool_id,omitzero"`
 

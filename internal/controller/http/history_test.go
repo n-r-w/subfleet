@@ -180,13 +180,15 @@ func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
 		`"created_at":"1970-01-01T00:00:00.017Z","payload":{}}`, string(snapshot))
 }
 
-// TestHistoryFramesProjectToolArguments publishes structured and explicitly empty arguments in both formats.
+// TestHistoryFramesProjectToolArguments checks structured arguments and the background marker in both formats.
 func TestHistoryFramesProjectToolArguments(t *testing.T) {
 	t.Parallel()
 	// Arrange facts for one recorded call and one explicitly empty call.
 	var event execution.HistoryEvent
 	event.Kind = execution.Output
 	event.Seq = 1
+	event.Facts.OutputKind = mo.Some(execution.ToolCall)
+	event.Facts.ToolCallID = mo.Some("native-id")
 	event.Facts.ToolSubject = mo.Some("docs/report.md")
 	event.Facts.ToolArgs = map[string]any{"options": []any{17, false, nil}}
 
@@ -199,15 +201,29 @@ func TestHistoryFramesProjectToolArguments(t *testing.T) {
 	// Assert both transports carry the same structured argument values.
 	require.Contains(t, string(snapshot), `"args":{"options":[17,false,null]}`)
 	require.Contains(t, string(snapshot), `"subject":"docs/report.md"`)
+	require.NotContains(t, string(snapshot), `"tool_background"`)
 	require.Equal(t, "id: 1\ndata: "+string(snapshot)+"\n", string(replay))
 
-	// Act by publishing an explicitly empty object.
+	// Act by publishing a background confirmation for the same tool call.
+	event.Facts.ToolBackground = mo.Some(true)
+	snapshot, err = encodeHistoryEvent(event, false)
+	require.NoError(t, err)
+	replay, err = encodeHistoryEvent(event, true)
+	require.NoError(t, err)
+
+	// Assert the confirmation is explicit in both transports.
+	require.Contains(t, string(snapshot), `"tool_background":true`)
+	require.Equal(t, "id: 1\ndata: "+string(snapshot)+"\n", string(replay))
+
+	// Act by publishing explicitly empty arguments without a background confirmation.
+	event.Facts.ToolBackground = mo.Some(false)
 	event.Facts.ToolArgs = map[string]any{}
 	snapshot, err = encodeHistoryEvent(event, false)
 	require.NoError(t, err)
 
 	// Assert it remains present on the wire, unlike an absent object.
 	require.Contains(t, string(snapshot), `"args":{}`)
+	require.NotContains(t, string(snapshot), `"tool_background"`)
 }
 
 // TestLiveHistorySendsKeepalive verifies silence at the committed tail produces a comment rather than an event.

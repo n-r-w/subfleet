@@ -18,14 +18,8 @@ import (
 func TestScriptedPiParentCalls(t *testing.T) {
 	t.Parallel()
 	// Arrange three children and a terminal parent error that cancels observation but leaves delegated work running.
-	h, peer, task := startScriptedPi(t, false, false)
-	path := "/api/v1/web/tasks/" + task
-	const stream = "task"
-	openScriptedPiStream(t, h, stream, task, "")
-	ready := awaitScriptedPiTask(t, h, stream, path, func(view operator.WebTaskResponse) bool {
-		return view.Chat != nil && (view.Chat.CanSend || view.Chat.Error != nil)
-	})
-	require.Nil(t, ready.Chat.Error)
+	h, peer, path, _ := startScriptedPi(t, false, false)
+	const stream = scriptedTaskStream
 	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, path+"/messages", 202,
 		map[string]any{"operation_id": "start-children", "text": "Delegate before a parent failure"})
 	model := nextScriptCall(t, peer, pi.ModelPath)
@@ -67,8 +61,9 @@ func TestScriptedPiParentCalls(t *testing.T) {
 	// Act by stopping only the last running child, now with no observation in this request.
 	model.Reply(scriptedReply(scriptedStop("stop-running", children[2].Session)))
 	model = nextDeliveryModel(t, h, peer, path)
+	// Assert Stop itself reports the outcome and no separate result reaches the model.
 	require.Equal(t, "stopped", scriptedMCPField(t, model.Input, "stop-running", "outcome"))
-	require.NotContains(t, string(model.Input), "Subagent "+children[2].Session+": stopped")
+	require.Empty(t, scriptedResultMessages(t, model.Input, children[2].Session))
 	model.Reply(scriptedReply(scriptedText("Checked all three sessions")))
 
 	// Assert both saved answers were claimed exactly once. The stopped child was consumed by Stop, not by a new wait.

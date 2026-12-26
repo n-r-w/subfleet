@@ -32,14 +32,8 @@ func TestScriptedPiDelivery(t *testing.T) {
 			t.Parallel()
 			// Arrange a managed chat and one gated delegated turn, with a command source only for paired cases.
 			paired := scenario != "standalone" && !strings.HasPrefix(scenario, "spill")
-			h, peer, task := startScriptedPi(t, paired, scenario == "command-first")
-			path := "/api/v1/web/tasks/" + task
-			const stream = "task"
-			openScriptedPiStream(t, h, stream, task, "")
-			ready := awaitScriptedPiTask(t, h, stream, path, func(view operator.WebTaskResponse) bool {
-				return view.Chat != nil && (view.Chat.CanSend || view.Chat.Error != nil)
-			})
-			require.Nil(t, ready.Chat.Error)
+			h, peer, path, ready := startScriptedPi(t, paired, scenario == "command-first")
+			const stream = scriptedTaskStream
 			for _, command := range ready.Chat.Controls.Commands {
 				require.NotContains(t, command.Name, "subfleet-wake-")
 			}
@@ -92,7 +86,7 @@ func TestScriptedPiDelivery(t *testing.T) {
 				require.EqualValues(t, 1, waiting.Task.Background.Commands)
 			}
 			if scenario == "stop" {
-				assertScriptedPiStop(t, h, peer, task, path, stream, child, command)
+				assertScriptedPiStop(t, h, peer, ready.Task.Id, path, stream, child, command)
 				return
 			}
 

@@ -219,7 +219,7 @@ func (t *Transport) awaitReadiness(ctx context.Context, open uc.ManagedOpen) (re
 		return readiness{}, fmt.Errorf("verify bound Pi bridge: %w", err)
 	}
 	// The first report can be empty while MCP registers authorized tools asynchronously.
-	if report.Type == noticeReadiness && len(listed) != 0 && len(report.Tools) == 0 && !report.PrivateWait {
+	if len(listed) != 0 && len(report.Tools) == 0 && !report.PrivateWait {
 		next, readErr := t.readinessReport(ctx)
 		if readErr != nil {
 			return readiness{}, errors.Join(report.checkTools(listed), readErr)

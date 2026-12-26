@@ -1,5 +1,36 @@
-import { Type } from '@sinclair/typebox';
+import { Type } from 'typebox';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+
+// The fixture only uses the version-one command source from the discovery bus.
+interface CommandCoordinator {
+  /** Discovery protocol version. */
+  version: number;
+  /** Attach to the command side of the current request. */
+  attach(category: 'command'): {
+    open(taskId: string, hooks: {
+      runSignal: AbortSignal | undefined;
+      cleanup: () => Promise<void> | undefined;
+    }): {
+      signal: AbortSignal;
+      publish(draft: {
+        type: 'custom_message';
+        customType: 'background-task-result';
+        display: boolean;
+        content: string;
+        details: {
+          taskId: string;
+          toolName: 'bash';
+          label: string;
+          status: 'failed' | 'completed';
+          durationMs: number;
+          error?: string;
+          summary?: string;
+        };
+      }): void;
+      fail(cause: unknown): void;
+    } | undefined;
+  };
+}
 
 // Stand-in for the optional command source, sharing the real coordinator and shell gate.
 export default function (pi: ExtensionAPI) {
@@ -8,11 +39,11 @@ export default function (pi: ExtensionAPI) {
     name: 'bash', label: 'Bash', description: 'Run a fixture command',
     parameters: Type.Object({ command: Type.String(), background: Type.Boolean() }),
     async execute(_id, { command }, _signal, _update, ctx) {
-      const discovery = { controller: undefined };
+      const discovery: { controller: CommandCoordinator | undefined } = { controller: undefined };
       pi.events.emit('pi-agent-suite:background-tasks:rpc:request', discovery);
       if (discovery.controller?.version !== 1) throw new Error('Missing version 1 background coordinator');
       const taskId = `fixture-${++next}`;
-      let finished;
+      let finished: Promise<void> | undefined;
       const ticket = discovery.controller.attach('command').open(taskId, { runSignal: ctx.signal, cleanup: () => finished });
       if (!ticket) throw new Error('Command not admitted');
       finished = pi.exec('sh', ['-c', command], { cwd: ctx.cwd, signal: ticket.signal }).then(result => {

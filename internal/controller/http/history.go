@@ -168,6 +168,10 @@ func historyPayload(facts *execution.HistoryFacts) operator.HistoryPayload {
 		encoded := encodeWorkflowEvent(&value)
 		wf = &encoded
 	}
+	var background *bool
+	if facts.ToolBackground.OrEmpty() {
+		background = new(true)
+	}
 	return operator.HistoryPayload{
 		BackendSessionId: facts.BackendID.ToPointer(),
 		Prompt:           facts.Prompt.ToPointer(),
@@ -177,6 +181,7 @@ func historyPayload(facts *execution.HistoryFacts) operator.HistoryPayload {
 		ToolServer:       facts.ToolServer.ToPointer(),
 		ToolOutput:       facts.ToolOutput.ToPointer(),
 		ToolId:           facts.ToolCallID.ToPointer(),
+		ToolBackground:   background,
 		IsError:          facts.Failed.ToPointer(),
 		Subject:          facts.ToolSubject.ToPointer(),
 		Args:             facts.ToolArgs,

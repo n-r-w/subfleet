@@ -170,6 +170,7 @@ func TestForegroundBashResult(t *testing.T) {
 // TestBackgroundEntrySelection verifies only valid command completion entries produce progress.
 func TestBackgroundEntrySelection(t *testing.T) {
 	t.Parallel()
+	// Arrange an observer and entries that are not valid command completions.
 	var obs Observation
 	for _, entry := range []string{
 		`{"type":"custom_message","customType":"subfleet-subagent-result","details":{"taskId":"child"}}`,

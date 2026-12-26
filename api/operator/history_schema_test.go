@@ -79,7 +79,7 @@ func TestHistorySuccessSchemaSeparatesFramingFromRecords(t *testing.T) {
 	payload := contract.Components.Schemas["HistoryPayload"]
 	require.Equal(t, "object", payload.Type)
 	require.Empty(t, payload.Required)
-	require.Len(t, payload.Properties, 20)
+	require.Len(t, payload.Properties, 21)
 	require.Equal(t, "object", payload.Properties["args"].Type)
 	for _, name := range []string{
 		"backend_session_id", "prompt", "text", "tool", "tool_id", "response", "detail", "pane_screen",
@@ -87,7 +87,9 @@ func TestHistorySuccessSchemaSeparatesFramingFromRecords(t *testing.T) {
 	} {
 		require.Equal(t, "string", payload.Properties[name].Type, name)
 	}
-	require.Equal(t, "boolean", payload.Properties["is_error"].Type)
+	for _, name := range []string{"is_error", "tool_background"} {
+		require.Equal(t, "boolean", payload.Properties[name].Type, name)
+	}
 	require.Equal(t, "#/components/schemas/HistoryOutputKind", payload.Properties["kind"].Ref)
 	require.Equal(t, "#/components/schemas/HistoryOutcome", payload.Properties["outcome"].Ref)
 	require.Equal(t, "#/components/schemas/Failure", payload.Properties["failure"].Ref)

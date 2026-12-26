@@ -123,7 +123,7 @@ func (m *managedSession) observeUI(ctx context.Context, record framing.Envelope)
 func (m *managedSession) observeNotice(ctx context.Context, severity, text string) error {
 	var report readiness
 	isReadiness := json.Unmarshal([]byte(text), &report) == nil && report.Nonce != "" &&
-		(report.Type == "" || report.Type == noticeReadiness)
+		report.Type == noticeReadiness
 	if isReadiness && report.Nonce != m.extension.Nonce {
 		return errors.New("wrong Pi extension readiness nonce")
 	}

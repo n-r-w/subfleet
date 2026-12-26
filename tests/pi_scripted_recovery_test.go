@@ -19,19 +19,14 @@ import (
 func TestScriptedPiRecovery(t *testing.T) {
 	t.Parallel()
 	// Arrange a real Pi with native retry enabled and a test-controlled shell.
-	h, peer, task := startScriptedPi(t, true, false)
-	path := "/api/v1/web/tasks/" + task
-	const stream = "task"
-	openScriptedPiStream(t, h, stream, task, "")
-	ready := awaitScriptedPiTask(t, h, stream, path, func(view operator.WebTaskResponse) bool {
-		return view.Chat != nil && (view.Chat.CanSend || view.Chat.Error != nil)
-	})
-	require.Nil(t, ready.Chat.Error)
+	h, peer, path, _ := startScriptedPi(t, true, false)
+	const stream = scriptedTaskStream
 
 	// Act by failing one inference recoverably while a shell is running.
 	command, model := startRecoveryCommand(t, h, peer, path, "retry")
 	model.Reply(map[string]any{"error": "503 Service Unavailable"})
 	retried := nextDeliveryModel(t, h, peer, path)
+	// Assert the original shell survives the retry and its result is delivered.
 	select {
 	case <-command.Canceled:
 		t.Fatal("retry canceled the running command")
@@ -66,11 +61,14 @@ func TestScriptedPiRecovery(t *testing.T) {
 	launches := scriptedBashRows(failed, "tool_call", true)
 	require.Len(t, launches, 2)
 	require.Equal(t, *failed.Chat.AttemptId, launches[1].Chat.AttemptId)
+
+	// Act by starting a fresh request after the terminal failure.
 	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, path+"/messages", 202,
 		map[string]any{"operation_id": "recover-again", "text": "Fresh work after failure"})
 	model = nextDeliveryModel(t, h, peer, path)
 	require.Contains(t, string(model.Input), "Fresh work after failure")
 	model.Reply(scriptedReply(scriptedText("Fresh answer")))
+	// Assert the fresh request settles successfully.
 	awaitScriptedPiTask(t, h, stream, path, func(view operator.WebTaskResponse) bool {
 		return view.Chat != nil && view.Chat.Outcome != nil && string(*view.Chat.Outcome) == "completed"
 	})

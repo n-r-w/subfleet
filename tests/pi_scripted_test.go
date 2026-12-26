@@ -8,10 +8,12 @@ import (
 	"encoding/json/v2"
 	"mime/multipart"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/stretchr/testify/require"
 
@@ -28,14 +30,8 @@ func TestScriptedPiCommands(t *testing.T) {
 		t.Run(order, func(t *testing.T) {
 			t.Parallel()
 			// Arrange a real managed Pi, a controlled model, and a gated shell source.
-			h, peer, task := startScriptedPi(t, true, order == "command-first")
-			path := "/api/v1/web/tasks/" + task
-			const stream = "task"
-			openScriptedPiStream(t, h, stream, task, "")
-			ready := awaitScriptedPiTask(t, h, stream, path, func(view operator.WebTaskResponse) bool {
-				return view.Chat != nil && (view.Chat.CanSend || view.Chat.Error != nil)
-			})
-			require.Nil(t, ready.Chat.Error)
+			h, peer, path, _ := startScriptedPi(t, true, order == "command-first")
+			const stream = scriptedTaskStream
 
 			// Act by launching two identical commands without waiting for either to finish.
 			scriptedHTTP[jsontext.Value](t, h, http.MethodPost, path+"/messages", 202,
@@ -114,16 +110,20 @@ func TestScriptedPiCommands(t *testing.T) {
 			require.Contains(t, *results[1].Chat.Text, "command-failure-marker")
 
 			// Act by reconnecting from the terminal cursor and requesting a page through the results.
-			openScriptedPiStream(t, h, "reconnected", task, strconv.FormatInt(settled.Cursor, 10))
+			openScriptedPiStream(t, h, "reconnected", settled.Task.Id, strconv.FormatInt(settled.Cursor, 10))
 			page := scriptedHTTP[operator.WebTaskResponse](t, h, http.MethodGet,
 				path+"?limit=2&before="+strconv.FormatInt(results[1].Cursor+1, 10), 200, nil)
+			// Assert the paginated history retains the attributed result after reconnecting.
 			require.Contains(t, scriptedBashRows(page, "tool_result", false), results[1])
 		})
 	}
 }
 
-// startScriptedPi boots the built daemon and launches the isolated managed chat.
-func startScriptedPi(t *testing.T, paired, reverse bool) (*runtimeCase, pi.Scripted, string) {
+// scriptedTaskStream is the stream opened before startup settles.
+const scriptedTaskStream = "task"
+
+// startScriptedPi boots the daemon and awaits the isolated managed chat's ready view.
+func startScriptedPi(t *testing.T, paired, reverse bool) (*runtimeCase, pi.Scripted, string, operator.WebTaskResponse) {
 	t.Helper()
 	binary, err := clientBinary(t.Context())
 	require.NoError(t, err)
@@ -141,7 +141,19 @@ func startScriptedPi(t *testing.T, paired, reverse bool) (*runtimeCase, pi.Scrip
 		})
 	task := launch.TaskId
 	require.NotEmpty(t, task)
-	return h, peer, task
+	openScriptedPiStream(t, h, scriptedTaskStream, task, "")
+	path := "/api/v1/web/tasks/" + task
+	ready := awaitScriptedPiTask(
+		t,
+		h,
+		scriptedTaskStream,
+		path,
+		func(view operator.WebTaskResponse) bool {
+			return view.Chat != nil && (view.Chat.CanSend || view.Chat.Error != nil)
+		},
+	)
+	require.Nil(t, ready.Chat.Error)
+	return h, peer, path, ready
 }
 
 // scriptedHTTP calls the public Operator API and decodes its response.
@@ -251,6 +263,40 @@ func nextScriptCall(t *testing.T, peer pi.Scripted, path string) pi.ScriptCall {
 		t.Fatalf("no callback for %s", path)
 		return pi.ScriptCall{}
 	}
+}
+
+// scriptedResultMessages isolates model-facing result messages by their full session ID.
+func scriptedResultMessages(t *testing.T, input jsontext.Value, session string) [][]string {
+	t.Helper()
+	var context struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"messages"`
+	}
+	require.NoError(t, json.Unmarshal(input, &context))
+	var results [][]string
+	for _, message := range context.Messages {
+		// Pi presents the result entry as a user message, not as the originating MCP tool reply.
+		if message.Role != "user" {
+			continue
+		}
+		var words []string
+		for _, block := range message.Content {
+			if block.Type == "text" {
+				words = append(words, strings.FieldsFunc(block.Text, func(r rune) bool {
+					return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != '-' && r != '_'
+				})...)
+			}
+		}
+		if slices.Contains(words, session) {
+			results = append(results, words)
+		}
+	}
+	return results
 }
 
 // scriptedBashRows picks command rows without inspecting assistant prose.
