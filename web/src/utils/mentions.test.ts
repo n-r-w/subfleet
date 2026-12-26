@@ -1,24 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { matchRanges, splitMentionPath } from './mentions';
+import { matchRanges, mentionHighlightQueries } from './mentions';
 
 describe('mentions helpers', () => {
-  it('splits directory, nested file, and root file paths cleanly', () => {
-    expect(splitMentionPath('docs/specs/issues/')).toEqual({
-      isDir: true,
-      name: 'issues/',
-      parent: 'docs/specs',
-    });
-    expect(splitMentionPath('docs/specs/issues/issues.md')).toEqual({
-      isDir: false,
-      name: 'issues.md',
-      parent: 'docs/specs/issues',
-    });
-    expect(splitMentionPath('README.md')).toEqual({
-      isDir: false,
-      name: 'README.md',
-      parent: '',
-    });
-  });
+  // Workspace search and direct path completion highlight separate name and parent context.
+  it.each([
+    ['issues', 'docs/specs/issues', 'issues', 'issues'],
+    ['src/i', 'src', 'i', 'src'],
+    ['~/notes/re', '~/notes/', 're', '~/notes'],
+    ['internal/', 'internal/', '', 'internal'],
+    ['./', undefined, '', ''],
+    ['/', '/', '', '/'],
+    ['../', '../', '', '..'],
+    ['./src/i', 'src', 'i', 'src'],
+    ['./src/i', './src/', 'i', './src'],
+  ])(
+    'splits the highlight query %s for the displayed parent %s',
+    (query, parent, name, parentQuery) => {
+      // Act on the structured suggestion context.
+      const result = mentionHighlightQueries({ parent }, query);
+      // Assert a directory prefix is not highlighted as a match in its child name.
+      expect(result).toEqual({ name, parent: parentQuery });
+    },
+  );
 
   it('prefers contiguous substring match and falls back to merged subsequence ranges', () => {
     expect(matchRanges('issues.md', 'ISS')).toEqual([[0, 3]]);

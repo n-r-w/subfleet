@@ -1,23 +1,23 @@
-export interface MentionParts {
-  isDir: boolean;
-  name: string;
-  parent: string;
-}
+import type { MentionItem } from '../api/types';
 
-export function splitMentionPath(path: string): MentionParts {
-  const isDir = path.endsWith('/');
-  const trimmed = isDir ? path.slice(0, -1) : path;
-  const slash = trimmed.lastIndexOf('/');
-  if (slash < 0) {
-    return { isDir, name: path, parent: '' };
-  }
+/** Selects the query fragments for a structured suggestion's name and parent. */
+export function mentionHighlightQueries({ parent }: Pick<MentionItem, 'parent'>, query: string) {
+  const slash = query.lastIndexOf('/');
+  if (slash < 0) return { name: query, parent: query };
+  const directory = query.slice(0, slash);
   return {
-    isDir,
-    name: `${trimmed.slice(slash + 1)}${isDir ? '/' : ''}`,
-    parent: trimmed.slice(0, slash),
+    name: query.slice(slash + 1),
+    // Host paths display their navigation prefix; project search may omit a leading './'.
+    parent:
+      slash === 0
+        ? '/'
+        : parent?.startsWith('./')
+          ? directory
+          : directory.replace(/^\.(?:\/|$)/, ''),
   };
 }
 
+/** Finds a contiguous query match or merges adjacent characters of a subsequence match. */
 export function matchRanges(text: string, query: string): [number, number][] {
   const q = query.trim().toLowerCase();
   if (!q || !text) return [];

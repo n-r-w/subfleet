@@ -72,11 +72,60 @@ describe('renderSafeMarkdown', () => {
       ['service.go', 'https://example.com'],
       ['README.md', 'https://example.com'],
       ['README.md', '/files/0'],
+      ['service.go', '/files/2'],
     ]);
+    expect(box.querySelector('code > a.sf-file-link')?.parentElement?.textContent).toBe(
+      'cat service.go',
+    );
     expect(box.querySelectorAll('a.sf-file-link > code')).toHaveLength(3);
     expect(box.querySelectorAll('pre code')).toHaveLength(2);
     expect(box.querySelector('pre a, a a, script, [onerror]')).toBeNull();
     expect(box.textContent).toContain('<script>');
+  });
+
+  // Quoted literal paths and inline command arguments reuse grants without creating nested anchors.
+  it('links literal names and preserves code text and locator routes', () => {
+    // Arrange transcript Markdown, grant-backed paths, and an ungranted quote.
+    const source = [
+      `"docs/My Notes.md#L12-L15" "docs/O'Brien.md#L4" ".env" "LICENSE#L12" "#notes.md" docs/c#guide.md#L12 [see internal/retry.go#L31] "ordinary prose"`,
+      '`go test ./foo.go ./bar.go && <tag>` `docs/My Notes.md#L12-L15`',
+      '[`go test ./foo.go`](https://example.com)',
+      '',
+      '```',
+      './foo.go',
+      '```',
+    ].join('\n');
+    const fileLinks = [
+      { raw_target: 'docs/My Notes.md#L12-L15', token: 'notes', line_start: 12, line_end: 15 },
+      { raw_target: "docs/O'Brien.md#L4", token: 'apostrophe', line_start: 4 },
+      { raw_target: '.env', token: 'env' },
+      { raw_target: 'LICENSE#L12', token: 'license', line_start: 12 },
+      { raw_target: '#notes.md', token: 'leading-hash' },
+      { raw_target: 'docs/c#guide.md#L12', token: 'hash', line_start: 12 },
+      { raw_target: 'internal/retry.go#L31', token: 'retry', line_start: 31 },
+      { raw_target: './foo.go', token: 'foo' },
+      { raw_target: './bar.go', token: 'bar' },
+    ];
+    // Act through the sanitized Markdown renderer.
+    const box = document.createElement('div');
+    box.innerHTML = renderSafeMarkdown(source, { fileLinks });
+    // Assert complete links take precedence and inner links do not alter the code text.
+    expect([...box.querySelectorAll('a.sf-file-link')].map((a) => a.getAttribute('href'))).toEqual([
+      '/files/notes#L12-L15',
+      '/files/apostrophe#L4',
+      '/files/env',
+      '/files/license#L12',
+      '/files/leading-hash',
+      '/files/hash#L12',
+      '/files/retry#L31',
+      '/files/foo',
+      '/files/bar',
+      '/files/notes#L12-L15',
+    ]);
+    expect(box.querySelector('code > a')?.parentElement?.textContent).toBe(
+      'go test ./foo.go ./bar.go && <tag>',
+    );
+    expect(box.querySelector('pre a, a a, tag')).toBeNull();
   });
 
   it('matches Markdown destinations after exactly one HTML entity decoding pass', () => {

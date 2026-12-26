@@ -11,12 +11,17 @@ import { Download, formatSize, type PreviewMode } from './FileViewerHeader';
 import { HtmlPreviewFrame } from './HtmlPreview';
 import { isPlainClick, parseFileViewerRoute } from './linkText';
 
+// Titles for the inspection and browser-open failure categories.
 const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
   grant_invalid: 'Expired or invalid file link',
   file_not_found: 'File not found on the host',
   permission_denied: 'Permission denied on the host',
   non_regular_file: 'Not a regular file',
   internal_error: 'Unable to open file',
+  unknown_task: 'Chat not found',
+  no_working_directory: 'No working directory',
+  missing_directory: 'Working directory not found',
+  stale_checkout: 'Checkout changed',
   unreachable: 'Daemon unreachable',
 };
 

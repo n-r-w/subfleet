@@ -1166,6 +1166,40 @@ details[open] > summary > .sf-chevron,
   border-radius: 0;
   pointer-events: none;
 }
+.sf-mention-hint > ul > li:where(:has(.sf-mention-item)) {
+  min-height: 28px;
+}
+.sf-mention-drill {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sf-text-muted);
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+}
+.sf-mention-drill:hover {
+  color: var(--sf-text);
+  background: var(--sf-surface-hover);
+}
+.sf-mention-drill:focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: -2px;
+}
+.cm-tooltip-autocomplete.sf-mention-hint::after {
+  display: block;
+  padding: 5px 12px 6px;
+  border-top: 1px solid var(--sf-border);
+  color: var(--sf-text-muted);
+  font: 11px var(--sf-font-sans);
+  content: "Enter/Tab insert · → open folder";
+}
 .sf-chat-tools .sf-row .ant-input-affix-wrapper {
   flex: 1;
   min-width: 0;

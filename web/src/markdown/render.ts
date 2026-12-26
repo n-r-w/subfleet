@@ -79,6 +79,11 @@ function sanitize(html: string, allowAppRoutes: boolean, files?: ReturnType<type
   });
 }
 
+// Inline code displays literal text, including ampersands and angle brackets.
+function escapeCode(text: string): string {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
 function fileRenderer(links: TranscriptFileLink[], includeImages: boolean) {
   const routes = new Set<string>();
   const images = new Set(links.map((link) => buildFileContentUrl(link.token, false)));
@@ -144,7 +149,15 @@ function fileRenderer(links: TranscriptFileLink[], includeImages: boolean) {
     if (linkDepth) return html;
     const value = token.text.trim();
     const link = targets.get(value) ?? targets.get(decode(value));
-    return link ? anchor(link, html) : html;
+    if (link) return anchor(link, html);
+    let cursor = 0;
+    let inner = '';
+    for (const { link, start, length } of fileTokens(token.text, targets)) {
+      inner += escapeCode(token.text.slice(cursor, start));
+      cursor = start + length;
+      inner += anchor(link, escapeCode(token.text.slice(start, cursor)));
+    }
+    return cursor ? `<code>${inner}${escapeCode(token.text.slice(cursor))}</code>` : html;
   };
   renderer.text = function (token: Tokens.Text | Tokens.Escape) {
     if (linkDepth || ('tokens' in token && token.tokens)) {

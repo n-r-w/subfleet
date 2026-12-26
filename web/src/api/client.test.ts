@@ -11,6 +11,123 @@ import {
   WebFileApiError,
 } from './client';
 
+describe('File browser API', () => {
+  const signal = new AbortController().signal;
+  // All browser reads encode their scope and keep explicit empty or false filters.
+  it.each([
+    [
+      'tasks/a%2Fb/files/tree?path=src%2Ftests&include_ignored=false',
+      () =>
+        workspace.fetchTaskFileTree('a/b', { path: 'src/tests', includeIgnored: false }, signal),
+    ],
+    [
+      'tasks/a%2Fb/files/search?q=a+b&include_ignored=true',
+      () => workspace.searchTaskFiles('a/b', { q: 'a b', includeIgnored: true }, signal),
+    ],
+    [
+      'fs/entries?path=%7E%2F&show_hidden=false&dirs_only=true&prefix=',
+      () =>
+        workspace.fetchHostEntries(
+          { path: '~/', showHidden: false, dirsOnly: true, prefix: '' },
+          signal,
+        ),
+    ],
+    ['fs/entries', () => workspace.fetchHostEntries({}, signal)],
+  ] as const)('reads %s with the file browser contract', async (path, request) => {
+    // Arrange a listing response from the daemon.
+    const payload = { entries: [], truncated: false };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(payload));
+    try {
+      // Act through the public API client.
+      const result = await request();
+      // Assert that cancellation and cache policy cross the transport boundary.
+      expect(fetch).toHaveBeenCalledWith(
+        `/api/v1/web/${path}`,
+        expect.objectContaining({ signal, cache: 'no-store' }),
+      );
+      expect(result).toEqual(payload);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  // Browser listings preserve the original diagnostic on structured HTTP errors.
+  it('retains the browser failure status, code, and message', async () => {
+    // Arrange a stale checkout and a regular unstructured bad request.
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        Response.json({ code: 'stale_checkout', error: 'Checkout changed' }, { status: 409 }),
+      )
+      .mockResolvedValueOnce(Response.json({ error: 'Bad path' }, { status: 400 }));
+    try {
+      // Act and assert both error envelopes use the browser error contract.
+      await expect(workspace.fetchTaskFileTree('t', {})).rejects.toMatchObject({
+        name: 'FileBrowserApiError',
+        status: 409,
+        code: 'stale_checkout',
+        message: 'Checkout changed',
+      });
+      await expect(workspace.fetchHostEntries({})).rejects.toMatchObject({
+        status: 400,
+        code: undefined,
+        message: 'Bad path',
+      });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  // Opening a file uses JSON POST and reports failures through the existing viewer contract.
+  it('opens a file or preserves typed inspection errors', async () => {
+    // Arrange a grant followed by a missing working directory response.
+    const body = { task_id: 'a/b', scope: 'host', path: '~/notes/release.md' } as const;
+    const payload = {
+      token: 'grant',
+      origin: { kind: 'task', id: 'a/b' },
+      path: '/home/lee/notes/release.md',
+    };
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(payload))
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            code: 'missing_directory',
+            error: 'Directory removed',
+            path: payload.path,
+            origin: payload.origin,
+          },
+          { status: 409 },
+        ),
+      );
+    try {
+      // Act and assert successful open returns the grant and uses the generated request wire shape.
+      await expect(workspace.openWebFile(body, signal)).resolves.toEqual(payload);
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/v1/web/files/open',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify(body),
+          cache: 'no-store',
+          signal,
+        }),
+      );
+      // Act and assert the failure retains file metadata for recovery.
+      await expect(workspace.openWebFile(body)).rejects.toMatchObject({
+        name: 'WebFileApiError',
+        status: 409,
+        code: 'missing_directory',
+        message: 'Directory removed',
+        path: payload.path,
+        origin: payload.origin,
+      });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+});
+
 describe('Workspace API', () => {
   const signal = new AbortController().signal;
   // Each operation sends the generated method, encoded path, and body.

@@ -10,10 +10,16 @@ import type {
   ArchiveRequest,
   Changes,
   Diff,
+  FileBrowserErrorCode,
+  FileResponse,
+  HostEntriesResponse,
   Intent,
   LaunchOptions,
   Mentions,
+  OpenFileRequest,
   PauseQueueBody,
+  ProjectSearchResponse,
+  ProjectTreeResponse,
   Receipt,
   ReloadResult,
   SessionDetailResponse,
@@ -93,8 +99,87 @@ function reviewRead<T>(
   );
 }
 
+/** Reads ranked workspace suggestions or the children of an explicitly typed directory. */
 export function fetchMentions(task: string, q: string, signal: AbortSignal) {
   return reviewRead<Mentions>(task, 'mentions', { q }, signal);
+}
+
+/** HTTP failure from a file browser listing or search. */
+export class FileBrowserApiError extends ApiError {
+  /** Stable browser error category, if supplied by the daemon. */
+  readonly code: FileBrowserErrorCode | undefined;
+
+  /** Preserves the daemon's status and original diagnostic. */
+  constructor(status: number, detail: ParsedError) {
+    super(status, detail.error);
+    this.name = 'FileBrowserApiError';
+    this.code = detail.code as FileBrowserErrorCode | undefined;
+  }
+}
+
+// Browser reads preserve defined filters, notably the empty prefix that requests completion.
+function readFileBrowser<T>(
+  url: string,
+  filters: Record<string, string | boolean | undefined>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  return requestJson<T>(
+    url + (params.size ? `?${params}` : ''),
+    { signal, cache: 'no-store' },
+    (status, detail) => new FileBrowserApiError(status, detail),
+  );
+}
+
+/** Reads one directory inside the task's registered project root. */
+export function fetchTaskFileTree(
+  taskId: string,
+  { path, includeIgnored }: { path?: string; includeIgnored?: boolean },
+  signal?: AbortSignal,
+): Promise<ProjectTreeResponse> {
+  return readFileBrowser(
+    `${tasksUrl}/${encodeURIComponent(taskId)}/files/tree`,
+    { path, include_ignored: includeIgnored },
+    signal,
+  );
+}
+
+/** Searches file names and paths inside the task's registered project root. */
+export function searchTaskFiles(
+  taskId: string,
+  { q, includeIgnored }: { q?: string; includeIgnored?: boolean },
+  signal?: AbortSignal,
+): Promise<ProjectSearchResponse> {
+  return readFileBrowser(
+    `${tasksUrl}/${encodeURIComponent(taskId)}/files/search`,
+    { q, include_ignored: includeIgnored },
+    signal,
+  );
+}
+
+/** Reads one host directory for browsing or path completion. */
+export function fetchHostEntries(
+  {
+    path,
+    showHidden,
+    dirsOnly,
+    prefix,
+  }: { path?: string; showHidden?: boolean; dirsOnly?: boolean; prefix?: string },
+  signal?: AbortSignal,
+): Promise<HostEntriesResponse> {
+  return readFileBrowser(
+    `${webUrl}/fs/entries`,
+    { path, show_hidden: showHidden, dirs_only: dirsOnly, prefix },
+    signal,
+  );
+}
+
+/** Opens a file and returns its inspected content and grant. */
+export function openWebFile(request: OpenFileRequest, signal?: AbortSignal): Promise<FileResponse> {
+  return readWebFile(`${webUrl}/files/open`, { ...jsonBody(request), signal, cache: 'no-store' });
 }
 
 export function fetchChanges(task: string, session: string | undefined, signal: AbortSignal) {
@@ -288,9 +373,13 @@ export function fetchSessionDetail(
   );
 }
 
+/** HTTP or network failure when opening or inspecting a file. */
 export class WebFileApiError extends ApiError {
+  /** Stable file error category when supplied by the daemon. */
   readonly code?: WebFileErrorCode;
+  /** Requested host path when available. */
   readonly path?: string;
+  /** Conversation to return to when available. */
   readonly origin?: WebFileResponse['origin'];
 
   // A zero status means the daemon could not be reached.
@@ -302,6 +391,9 @@ export class WebFileApiError extends ApiError {
     this.origin = detail.origin;
   }
 }
+
+/** Shared error type for browser opens and existing grant inspections. */
+export { WebFileApiError as FileApiError };
 
 export function fetchAvailableFiles(tokens: string[], signal: AbortSignal) {
   const params = new URLSearchParams();
@@ -326,14 +418,23 @@ export function buildFileViewerRoute(token: string, lineStart?: number, lineEnd?
   return `/files/${encodeURIComponent(token)}${hash}`;
 }
 
-export async function fetchWebFile(token: string, signal?: AbortSignal): Promise<WebFileResponse> {
+/** Inspects a file from an existing grant. */
+export function fetchWebFile(token: string, signal?: AbortSignal): Promise<WebFileResponse> {
+  return readWebFile(fileUrl(token), { signal });
+}
+
+// Both file endpoints use the viewer error envelope and preserve aborted reads as cancellation.
+async function readWebFile(url: string, init: RequestInit): Promise<WebFileResponse> {
   let response: Response;
   let body: string;
   try {
-    response = await fetch(fileUrl(token), { signal, headers: { Accept: 'application/json' } });
+    response = await fetch(url, {
+      ...init,
+      headers: { Accept: 'application/json', ...init.headers },
+    });
     body = await response.text();
   } catch (error) {
-    if (signal?.aborted) throw error;
+    if (init.signal?.aborted) throw error;
     throw new WebFileApiError(0, { error: error instanceof Error ? error.message : String(error) });
   }
   if (!response.ok) throw new WebFileApiError(response.status, parseErrorDetail(response, body));
