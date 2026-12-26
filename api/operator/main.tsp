@@ -1121,6 +1121,8 @@ model WebTaskGroup {
   waiting_count: integer;
   /** Matching tasks in On hold before pagination. */
   on_hold_count: integer;
+  /** Ordered IDs of matching tasks after this page. Present only for a non-archived group whose first card is on this page and whose last card is on a later page. */
+  remaining_task_ids?: string[];
 }
 
 model WebTaskCard {
@@ -1264,10 +1266,14 @@ op deleteProject(
 @tag("web")
 op emptyArchive(): WebTaskDeleteResult | WebRestoreConflict | WebLifecycleFailure;
 
-/** Compare both cursors to the last viewed snapshot cursor for this task. */
+/** Checkout freshness and unread attention on the task activity sequence. */
 model WebTaskOutcome {
   id: string;
+  @doc("Latest subtree settlement or workflow exit; zero if none.")
   cursor: int64;
+  @doc("Latest event requiring operator attention; zero if none.")
+  attention_cursor: int64;
+  @doc("Latest failure requiring operator attention; omitted if none.")
   failure_cursor?: int64;
 }
 
@@ -2054,7 +2060,7 @@ op getBoard(
 @route("/api/v1/web/tasks/outcomes")
 @operationId("GetTaskOutcomes")
 @tag("web")
-@doc("Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit.")
+@doc("Unfiltered marks for non-archived tasks with a recorded settlement, workflow exit, or qualifying reply.")
 op getTaskOutcomes(): WebTaskOutcomesResponse
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 

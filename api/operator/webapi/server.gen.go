@@ -2844,6 +2844,9 @@ type WebTaskGroup struct {
 	// OnHoldCount Matching tasks in On hold before pagination.
 	OnHoldCount int `json:"on_hold_count"`
 
+	// RemainingTaskIds Ordered IDs of matching tasks after this page. Present only for a non-archived group whose first card is on this page and whose last card is on a later page.
+	RemainingTaskIds *[]string `json:"remaining_task_ids,omitempty"`
+
 	// WaitingCount Matching tasks in Waiting before pagination.
 	WaitingCount int `json:"waiting_count"`
 }
@@ -2857,9 +2860,15 @@ type WebTaskLifecycleResult struct {
 	TaskIds  []string `json:"task_ids"`
 }
 
-// WebTaskOutcome Compare both cursors to the last viewed snapshot cursor for this task.
+// WebTaskOutcome Checkout freshness and unread attention on the task activity sequence.
 type WebTaskOutcome struct {
-	Cursor        int64  `json:"cursor"`
+	// AttentionCursor Latest event requiring operator attention; zero if none.
+	AttentionCursor int64 `json:"attention_cursor"`
+
+	// Cursor Latest subtree settlement or workflow exit; zero if none.
+	Cursor int64 `json:"cursor"`
+
+	// FailureCursor Latest failure requiring operator attention; omitted if none.
 	FailureCursor *int64 `json:"failure_cursor,omitempty"`
 	Id            string `json:"id"`
 }

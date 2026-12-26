@@ -165,31 +165,53 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(inspector).getByRole('button', { name: 'Back to main' })).toBeVisible();
   });
 
-  it('only acknowledges a visible snapshot, keeping subsequent outcomes distinct from viewed failures', async () => {
+  // Unseen failure takes priority over a later update until the task becomes visible.
+  it('only acknowledges a visible snapshot, keeping subsequent attention distinct from viewed failures', async () => {
+    // Arrange a hidden task with an unseen failure followed by another attention event.
     localStorage.clear();
-    let cursor = 9;
+    let attentionCursor = 9;
+    const chat = { ...task, kind: 'managed', status: 'working' };
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
       if (url.endsWith('/outcomes'))
-        return Response.json({ outcomes: [{ id: task.id, cursor, failure_cursor: 8 }] });
-      return Response.json(url.includes('/tasks/') ? detail : page);
+        return Response.json({
+          outcomes: [
+            { id: chat.id, cursor: 8, attention_cursor: attentionCursor, failure_cursor: 8 },
+          ],
+        });
+      return Response.json(
+        url.includes('/tasks/')
+          ? { ...detail, task: chat }
+          : { ...page, tasks: [{ group_key: chat.project.key, task: chat }] },
+      );
     });
+
+    // Act by opening the task while the document remains hidden.
     const first = browse('/tasks/orch-alpha');
     await screen.findByTitle('Check dependencies');
+
+    // Assert the failure remains unread, and the closed Chats toggle counts the task once.
     expect(await screen.findByRole('button', { name: /Failed/ })).toBeVisible();
     const toggle = screen.getByRole('button', { name: 'Chats' });
     expect(toggle).not.toHaveTextContent('1');
     fireEvent.click(toggle);
     expect(toggle).toHaveTextContent('1');
     expect(toggle).toHaveAccessibleName(/Chats · 1 new/);
+    // Act by reopening Chats and making the selected task visible.
     fireEvent.click(toggle);
     visibility.mockReturnValue('visible');
     fireEvent(document, new Event('visibilitychange'));
+
+    // Assert the viewed failure clears.
     await waitFor(() => expect(screen.queryByRole('button', { name: /Failed/ })).toBeNull());
+
+    // Act by revisiting the list after new attention arrives without another settlement.
     first.unmount();
-    cursor++;
+    attentionCursor++;
     browse();
+
+    // Assert the latest attention is unread without resurrecting the viewed failure.
     const updatedCard = await screen.findByRole('button', { name: /Updated/ });
     expect(updatedCard).toBeVisible();
     expect(within(updatedCard).getByRole('img', { name: 'Updated' })).toHaveAttribute(

@@ -60,7 +60,11 @@ Unread notification semantics (`Updated` / `Failed` dots, bold card titles, coll
 
 No assumptions. All current cursor queries, UI unread calculations, and `Changes` refresh triggers were verified directly in the repository.
 
-## Open Questions
+## Decision
+
+[FRQ.01](prd.md#functional-requirements) resolves the following question.
+
+## Original Question
 
 - QST.01: For managed chats that are still mid-turn, which intermediate assistant text updates should trigger the green unread dot? Most backends (ACP, Pi, Claude) emit both substantive mid-turn progress updates and brief pre-tool preambles as ordinary visible assistant text without a protocol-level phase distinction (only Codex separates `commentary` from `final_answer`).
   - Purpose: Determine whether any non-empty visible assistant text from the root chat should trigger the green dot (accepting brief pre-tool preambles as unread messages) or whether stricter filtering or turn-settlement-only triggering should apply.

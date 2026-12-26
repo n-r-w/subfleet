@@ -34,28 +34,52 @@ const (
  ELSE '` + string(execution.Failed) + `' END END`
 )
 
-// ListOutcomeRows compares only committed settlements and workflow exits. A new
-// prompt, wait, release or arbitrary output cannot clear or manufacture a badge.
+// ListOutcomeRows projects checkout freshness and operator attention on the same committed activity sequence.
 func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRow, err error) {
-	const query = `WITH outcomes AS (
+	// SQLite's default trim removes only ASCII spaces. Use Unicode White_Space, as Go's strings.TrimSpace does.
+	const whitespace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005" +
+		"\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+	// Include managed roots with no settlement, then probe backwards for text newer than their settled attention.
+	const query = `WITH delegated AS (
  SELECT a.task_id,a.cursor,` + settlementOutcome + ` AS outcome
  FROM session_events x JOIN session_activity a ON a.session_id=x.session_id AND a.seq=x.seq
  WHERE x.kind IN ` + settlementKinds + `
+ ), facts(task_id,cursor,managed_attention,external_attention,outcome) AS (
+ SELECT task_id,cursor,0,outcome='` + string(execution.Failed) + `',outcome FROM delegated
  UNION ALL
- SELECT a.task_id,a.cursor,NULL FROM workflow_events e
+ SELECT a.task_id,a.cursor,0,a.session_id IS NULL,NULL FROM workflow_events e
  JOIN session_activity a ON a.run_id=e.run_id AND a.revision=e.revision
  WHERE e.kind='` + string(workflow.EventExit) + `'
  UNION ALL
- SELECT a.task_id,a.cursor,m.outcome FROM managed_events m JOIN session_activity a ON a.managed_event=m.id
- WHERE m.outcome IS NOT NULL
- ) SELECT task_id,max(cursor),max(cursor) FILTER (WHERE outcome='` + string(execution.Failed) + `')
- FROM outcomes
+ SELECT a.task_id,a.cursor,m.owner=a.task_id,0,m.outcome FROM managed_events m
+ JOIN session_activity a ON a.managed_event=m.id WHERE m.outcome IS NOT NULL
+ UNION ALL
+ SELECT orchestrator_id,NULL,0,0,NULL FROM managed_chats
+ ), eligible AS (
+ SELECT task_id,cursor,outcome,chat.orchestrator_id IS NOT NULL AS managed,
+   CASE WHEN chat.orchestrator_id IS NOT NULL THEN managed_attention ELSE external_attention END AS attention
+ FROM facts
+ LEFT JOIN managed_chats chat ON chat.orchestrator_id=task_id
  LEFT JOIN orchestrators root ON root.id=task_id
  LEFT JOIN workflow_runs standalone ON standalone.id=task_id
    AND standalone.orchestrator_id IS NULL AND standalone.session_id IS NULL
  WHERE root.archived_at_ms IS NULL AND standalone.archived_at_ms IS NULL
- GROUP BY task_id ORDER BY max(cursor) DESC`
-	rows, err := s.reader.QueryContext(ctx, query)
+ ), settlements AS (
+ SELECT task_id,managed,coalesce(max(cursor),0) AS freshness,
+   coalesce(max(cursor) FILTER (WHERE attention),0) AS attention,
+   max(cursor) FILTER (WHERE attention AND outcome='` + string(execution.Failed) + `') AS failure
+ FROM eligible GROUP BY task_id,managed
+ ), marks AS MATERIALIZED (
+ SELECT task_id,freshness,failure,coalesce(CASE WHEN managed THEN (
+   SELECT a.cursor FROM session_activity a JOIN managed_events m ON m.id=a.managed_event
+   WHERE a.task_id=settlements.task_id AND a.cursor>settlements.attention AND m.owner=settlements.task_id
+   AND m.kind='` + string(execution.Text) + `' AND trim(m.body,?)<>''
+   ORDER BY a.cursor DESC LIMIT 1
+ ) END, attention) AS attention
+ FROM settlements
+ ) SELECT task_id,freshness,attention,failure FROM marks
+ WHERE freshness>0 OR attention>0 ORDER BY max(freshness,attention) DESC`
+	rows, err := s.reader.QueryContext(ctx, query, whitespace)
 	if err != nil {
 		return nil, fmt.Errorf("query task outcomes: %w", err)
 	}
@@ -63,7 +87,7 @@ func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRo
 	var marks []webmonitor.OutcomeRow
 	for rows.Next() {
 		var mark webmonitor.OutcomeRow
-		if err = rows.Scan(&mark.ID, &mark.Cursor, &mark.FailureCursor); err != nil {
+		if err = rows.Scan(&mark.ID, &mark.Cursor, &mark.AttentionCursor, &mark.FailureCursor); err != nil {
 			return nil, fmt.Errorf("scan task outcome: %w", err)
 		}
 		marks = append(marks, mark)

@@ -1945,7 +1945,7 @@ paths:
   /api/v1/web/tasks/outcomes:
     get:
       operationId: GetTaskOutcomes
-      description: Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit.
+      description: Unfiltered marks for non-archived tasks with a recorded settlement, workflow exit, or qualifying reply.
       parameters: []
       responses:
         '200':
@@ -6872,6 +6872,11 @@ components:
         on_hold_count:
           type: integer
           description: Matching tasks in On hold before pagination.
+        remaining_task_ids:
+          type: array
+          items:
+            type: string
+          description: Ordered IDs of matching tasks after this page. Present only for a non-archived group whose first card is on this page and whose last card is on a later page.
     WebTaskKind:
       type: string
       enum:
@@ -6897,16 +6902,23 @@ components:
       required:
         - id
         - cursor
+        - attention_cursor
       properties:
         id:
           type: string
         cursor:
           type: integer
           format: int64
+          description: Latest subtree settlement or workflow exit; zero if none.
+        attention_cursor:
+          type: integer
+          format: int64
+          description: Latest event requiring operator attention; zero if none.
         failure_cursor:
           type: integer
           format: int64
-      description: Compare both cursors to the last viewed snapshot cursor for this task.
+          description: Latest failure requiring operator attention; omitted if none.
+      description: Checkout freshness and unread attention on the task activity sequence.
     WebTaskOutcomesResponse:
       type: object
       required:

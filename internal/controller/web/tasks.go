@@ -67,10 +67,11 @@ func (s *Service) GetTasks(
 		}),
 		Groups: lo.Map(page.Groups, func(group TaskGroup, _ int) webapi.WebTaskGroup {
 			return webapi.WebTaskGroup{
-				Key:          group.Key,
-				Count:        group.Count,
-				WaitingCount: group.WaitingCount,
-				OnHoldCount:  group.OnHoldCount,
+				Key:              group.Key,
+				Count:            group.Count,
+				WaitingCount:     group.WaitingCount,
+				OnHoldCount:      group.OnHoldCount,
+				RemainingTaskIds: lo.EmptyableToPtr(group.RemainingTaskIDs),
 			}
 		}),
 		Projects: lo.Map(
@@ -109,9 +110,10 @@ func (s *Service) GetTaskOutcomes(
 	return webapi.GetTaskOutcomes200JSONResponse{
 		Outcomes: lo.Map(marks, func(mark TaskOutcome, _ int) webapi.WebTaskOutcome {
 			return webapi.WebTaskOutcome{
-				Id:            mark.ID,
-				Cursor:        mark.Cursor,
-				FailureCursor: mark.FailureCursor.ToPointer(),
+				Id:              mark.ID,
+				Cursor:          mark.Cursor,
+				AttentionCursor: mark.AttentionCursor,
+				FailureCursor:   mark.FailureCursor.ToPointer(),
 			}
 		}),
 	}, nil

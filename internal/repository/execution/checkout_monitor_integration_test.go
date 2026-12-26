@@ -116,8 +116,8 @@ func TestCheckoutNavigation(t *testing.T) {
 	require.Equal(
 		t,
 		[]web.TaskGroup{
-			{Key: "empty", Count: 0, WaitingCount: 0, OnHoldCount: 0},
-			{Key: key, Count: 1, WaitingCount: 0, OnHoldCount: 0},
+			{Key: "empty", Count: 0, WaitingCount: 0, OnHoldCount: 0, RemainingTaskIDs: nil},
+			{Key: key, Count: 1, WaitingCount: 0, OnHoldCount: 0, RemainingTaskIDs: nil},
 		},
 		page.Groups,
 	)
@@ -125,7 +125,11 @@ func TestCheckoutNavigation(t *testing.T) {
 	query.Checkout, query.Search = mo.Some("wt"), mo.Some("FEATURE")
 	page, err = svc.ListTasks(ctx, query)
 	require.NoError(t, err)
-	require.Equal(t, []web.TaskGroup{{Key: key, Count: 1, WaitingCount: 0, OnHoldCount: 0}}, page.Groups)
+	require.Equal(
+		t,
+		[]web.TaskGroup{{Key: key, Count: 1, WaitingCount: 0, OnHoldCount: 0, RemainingTaskIDs: nil}},
+		page.Groups,
+	)
 
 	// Act on task detail and assert that the observed HEAD persisted and retains the binding.
 	detail := web.TaskQuery{
