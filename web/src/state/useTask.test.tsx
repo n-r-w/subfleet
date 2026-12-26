@@ -45,9 +45,10 @@ function harness() {
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   const key = ['task', detail.task.id];
-  const view = renderHook(({ active }) => useTask(detail.task.id, active), {
+  const initialProps: { active: boolean; id?: string } = { active: true };
+  const view = renderHook(({ active, id }) => useTask(id ?? detail.task.id, active), {
     wrapper,
-    initialProps: { active: true },
+    initialProps,
   });
   const current = () => client.getQueryData<TaskState>(key);
   return { ...view, client, key, current };
@@ -233,30 +234,66 @@ it('seeks disjoint task history and updates ranks across reads and live addition
 });
 
 // Opening a session hides the task stream without changing the selected task ID.
-it('discards a pending task seek when the same task stream is hidden', async () => {
-  // Arrange a pending seek from the task tail.
-  const slow = deferred<TaskSnapshot>();
-  vi.mocked(fetchTask).mockImplementation(async (_id, params) =>
-    params.seek === 5 ? slow.promise : page([fact(90)], 100, true),
-  );
-  const { current, rerender, result } = harness();
+it.each(['seek', 'top', 'latest'] as const)(
+  'discards a pending task %s when the same task stream is hidden',
+  async (mode) => {
+    // Arrange a pending replacement of the task tail.
+    const slow = deferred<TaskSnapshot>();
+    vi.mocked(fetchTask).mockResolvedValue(page([fact(90)], 100, true));
+    const { current, rerender, result } = harness();
+    await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
+    let signal: AbortSignal | undefined;
+    vi.mocked(fetchTask).mockImplementationOnce((_id, _params, requestSignal) => {
+      signal = requestSignal;
+      return slow.promise;
+    });
+    let pending!: Promise<boolean | undefined>;
+    act(() => {
+      pending = {
+        seek: () => result.current.seekHistory(5),
+        top: result.current.jumpToTop,
+        latest: result.current.jumpToLatest,
+      }[mode]();
+    });
+
+    // Act by selecting a session and returning before the task replacement arrives.
+    rerender({ active: false });
+    rerender({ active: true });
+    let moved: boolean | undefined;
+    await act(async () => {
+      slow.resolve(page([fact(30)], 100, true, true));
+      moved = await pending;
+    });
+
+    // Assert the read was cancelled and the task reopens without a stale landing.
+    expect(signal?.aborted).toBe(true);
+    expect(moved).not.toBe(true);
+    expect(current()?.timeline.first()?.cursor).toBe(90);
+    expect(result.current.historyTarget).toBeNull();
+    expect(result.current.olderError).toBeUndefined();
+  },
+);
+
+// Paging failures are only recoverable while the same task's stream is mounted.
+it('does not resurrect a paging failure after leaving and returning to a task', async () => {
+  // Arrange a failed seek on the first task.
+  const failure = new Error('Seek failed');
+  vi.mocked(fetchTask).mockImplementation(async (_id, params) => {
+    if (params.seek !== undefined) throw failure;
+    return page([fact(90)], 100, true);
+  });
+  const { rerender, result } = harness();
   await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
-  let pending!: Promise<boolean>;
-  act(() => {
-    pending = result.current.seekHistory(5);
-  });
-
-  // Act by selecting a session and returning before the task seek response arrives.
-  rerender({ active: false });
-  rerender({ active: true });
   await act(async () => {
-    slow.resolve(page([fact(30)], 100, true, true));
-    expect(await pending).toBe(false);
+    await result.current.seekHistory(5);
   });
+  expect(result.current.olderError).toBe(failure);
 
-  // Assert that the task reopens on its original window, without a stale landing.
-  expect(current()?.timeline.first()?.cursor).toBe(90);
-  expect(result.current.historyTarget).toBeNull();
+  // Act by selecting another task and then returning without another paging action.
+  rerender({ active: true, id: 'other-task' });
+  rerender({ active: true });
+
+  // Assert that the old stream's error is no longer offered for retry.
   expect(result.current.olderError).toBeUndefined();
 });
 

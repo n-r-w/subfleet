@@ -12,6 +12,93 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     checkOrderedHistory,
   );
 
+  // Exercise endpoint supersession through each renderer and its actual paging owner.
+  it.each([
+    ['/tasks/orch-alpha', 'pending Home'],
+    ['/sessions/sf-cached-1', 'pending Home'],
+    ['/tasks/orch-alpha', 'failed seek'],
+    ['/sessions/sf-cached-1', 'failed seek'],
+  ] as const)('returns to the attached tail on %s after %s', async (path, prior) => {
+    // Arrange an attached cut and a held head request or failed seek.
+    const session = path.startsWith('/sessions');
+    const cut = (text: string, head = false) => {
+      const cursor = head ? 1 : text === 'Live tail' ? 8 : 9;
+      const range = {
+        cursor: 9,
+        has_before: !head,
+        has_after: head,
+        count_before: head ? 0 : 99,
+        count_within: 1,
+        count_after: head ? 100 : 0,
+        history_indices: [head ? 0 : 99],
+      };
+      return session
+        ? {
+            ...snapshot,
+            ...range,
+            history: transcriptHistory([{ ...original, index: cursor, text }]),
+          }
+        : {
+            ...detail,
+            ...range,
+            timeline: [
+              {
+                cursor,
+                created_at: PRIOR_DAY_ISO,
+                kind: 'text',
+                chat: { attempt_id: 1, item_id: String(cursor), text },
+              },
+            ],
+          };
+    };
+    let releaseHead!: (response: Response) => void;
+    const head = new Promise<Response>((resolve) => {
+      releaseHead = resolve;
+    });
+    const headRead = vi.fn(() => head);
+    const rejected = vi.fn(() => Response.json({ message: 'Seek failed' }, { status: 500 }));
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (session && url.pathname.endsWith('/orch-alpha')) return Response.json(detail);
+      if (!url.pathname.endsWith(session ? '/sf-cached-1' : '/orch-alpha'))
+        return Response.json(page);
+      if (url.searchParams.get('after') === '0') return headRead();
+      if (url.searchParams.has('seek')) return rejected();
+      return Response.json(
+        cut(url.searchParams.get('limit') === '50' ? 'Updated live tail' : 'Live tail'),
+      );
+    });
+    browse(path);
+    const bar = await screen.findByRole('scrollbar');
+    await screen.findByText('Live tail');
+    const stream = await taskStream();
+    act(() => stream?.emitOpen());
+    if (prior === 'pending Home') {
+      fireEvent.keyDown(bar, { key: 'Home' });
+      await waitFor(() => expect(headRead).toHaveBeenCalledOnce());
+    } else {
+      fireEvent.keyDown(bar, { key: 'ArrowUp' });
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      expect(screen.getByText('Live tail')).toBeInTheDocument();
+      fireEvent.click(retry);
+      await waitFor(() => expect(rejected).toHaveBeenCalledTimes(2));
+      await screen.findByRole('button', { name: 'Retry' });
+    }
+
+    // Act by choosing the live end before releasing any older response.
+    fireEvent.keyDown(bar, { key: 'End' });
+    await screen.findByText('Updated live tail');
+    await act(async () => {
+      releaseHead(Response.json(cut('Obsolete head', true)));
+    });
+
+    // Assert that neither the obsolete window nor paging error wins over the tail.
+    expect(screen.getByText('Updated live tail')).toBeInTheDocument();
+    expect(screen.queryByText('Obsolete head')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
   // Exercise the same ordered history contract through both session routes.
   async function checkOrderedHistory(path: string) {
     // Arrange a wait whose invocation is older than the loaded task page.

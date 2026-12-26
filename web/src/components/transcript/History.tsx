@@ -1,4 +1,5 @@
 import {
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -514,6 +515,7 @@ export function History({
   startAtTop = false,
   settlingTail = false,
   pendingMessage,
+  progress,
   expandedMembers,
   visible = true,
   windowVersion = 0,
@@ -556,6 +558,8 @@ export function History({
     setFollowing: (value: boolean) => void;
     /** Submitted message not yet in the durable timeline. */
     pendingMessage?: PendingMessage;
+    /** Live progress displayed below the scroller and beside its history rail. */
+    progress?: ReactNode;
     /** Full membership of the stream's expanded groups. */
     expandedMembers?: Set<string>;
     /** Whether paging controls may react to viewport input. */
@@ -719,10 +723,8 @@ export function History({
         (() => {
           list.current?.scrollToIndex({ index: 0 });
         }),
-      latest: () =>
-        (snapshot.has_after || seek.isRunning() || historyTarget) && jumpLatest
-          ? jumpLatest()
-          : jumpToTail(),
+      latest: jumpLatest ?? jumpToTail,
+      pinLatest: !pagingBusy && !historyTarget ? jumpToTail : undefined,
       onUserScrollUp: () => {
         seek.interrupt();
         pauseFollow();
@@ -887,7 +889,14 @@ export function History({
   ]);
 
   return (
-    <div className="sf-history sf-stream-viewport">
+    <FloatingScrollNav
+      className="sf-history"
+      nav={nav}
+      busy={pagingBusy}
+      error={pagingError}
+      viewportId={viewportId}
+      footer={progress}
+    >
       <Virtuoso
         ref={list}
         key={virtualKey}
@@ -960,7 +969,6 @@ export function History({
           );
         }}
       />
-      <FloatingScrollNav nav={nav} busy={pagingBusy} error={pagingError} viewportId={viewportId} />
-    </div>
+    </FloatingScrollNav>
   );
 }

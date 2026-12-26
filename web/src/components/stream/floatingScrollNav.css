@@ -9,6 +9,17 @@
   position: relative;
   isolation: isolate;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Jump buttons follow the scroller; the rail spans this body and any live progress below it. */
+.sf-stream-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 :root[data-theme="light"] .sf-stream-viewport {
@@ -22,15 +33,15 @@
 }
 
 /* Only the outer stream scroller loses its native chrome; nested tool output does not. */
-.sf-stream-viewport > [data-virtuoso-scroller] {
+.sf-stream-body > [data-virtuoso-scroller] {
   scrollbar-width: none;
 }
 
-.sf-stream-viewport > [data-virtuoso-scroller]::-webkit-scrollbar {
+.sf-stream-body > [data-virtuoso-scroller]::-webkit-scrollbar {
   display: none;
 }
 
-.sf-stream-viewport > [data-virtuoso-scroller] > [data-viewport-type="element"] {
+.sf-stream-body > [data-virtuoso-scroller] > [data-viewport-type="element"] {
   box-sizing: border-box;
   padding-inline-end: 16px;
 }
@@ -169,4 +180,18 @@
 .sf-page-feedback-top {
   bottom: auto;
   top: 48px;
+}
+
+/* Put recovery above the viewport so the retained passage is never covered by the error. */
+.sf-page-error {
+  align-self: center;
+  flex: none;
+  max-block-size: 30%;
+  max-inline-size: calc(100% - 36px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin-block: 4px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--sf-surface);
 }

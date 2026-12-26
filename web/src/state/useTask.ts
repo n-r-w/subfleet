@@ -23,6 +23,9 @@ import {
 // Item target for task history paging and reconciliation.
 const PAGE_SIZE = 50;
 
+// Adjacent reads extend the current cut; explicit navigation replaces it.
+type TaskPageMode = 'older' | 'newer' | 'top' | 'latest' | 'seek';
+
 // Keep task reads active even when the stream is hidden by a selected session.
 export function useTask(id?: string, historyActive = true) {
   const client = useQueryClient();
@@ -35,8 +38,8 @@ export function useTask(id?: string, historyActive = true) {
   const visibleEnd = useRef(0);
   const activePage = useRef<
     | {
-        /** Whether the request belongs to a visible history seek. */
-        seek: boolean;
+        /** Explicit replacement mode used in the page request key, if any. */
+        replacement: Exclude<TaskPageMode, 'older' | 'newer'> | undefined;
         /** Generation used to address and fence the request. */
         generation: number;
       }
@@ -55,6 +58,8 @@ export function useTask(id?: string, historyActive = true) {
     visibleEnd.current = 0;
     activePage.current = undefined;
     setLoading(undefined);
+    // The old task's keyed stream also loses its retry action.
+    setFailure(undefined);
     setSnapshotRead(undefined);
     setLanding(undefined);
     const unsubscribe = client.getQueryCache().subscribe((event) => {
@@ -80,10 +85,12 @@ export function useTask(id?: string, historyActive = true) {
     if (historyActive) return;
     setLanding(undefined);
     const request = activePage.current;
-    if (!request?.seek) return;
+    if (!request?.replacement) return;
     activePage.current = undefined;
     setLoading(undefined);
-    void client.cancelQueries({ queryKey: ['taskPage', id, request.generation, 'seek'] });
+    void client.cancelQueries({
+      queryKey: ['taskPage', id, request.generation, request.replacement],
+    });
   }, [client, id, historyActive]);
   const onReconnect = useCallback(async () => {
     if (!id) return;
@@ -178,7 +185,7 @@ export function useTask(id?: string, historyActive = true) {
     },
   });
   // Explicit jumps supersede other page reads; adjacent reads must still match their original edge.
-  async function navigate(mode: 'older' | 'newer' | 'top' | 'latest' | 'seek', index?: number) {
+  async function navigate(mode: TaskPageMode, index?: number) {
     const started = current();
     if (!id || !started) return;
     const { firstCursor, lastCursor } = started.loadedBounds;
@@ -187,13 +194,13 @@ export function useTask(id?: string, historyActive = true) {
     const jumping = !older && !newer;
     const gen = started.windowGen + Number(jumping);
     if (
-      (mode === 'seek' && !historyActive) ||
+      (jumping && !historyActive) ||
       (!jumping && activePage.current) ||
       (older && (!firstCursor || !started.has_before)) ||
       (newer && (!lastCursor || !started.has_after))
     )
       return;
-    const ticket = { seek: mode === 'seek', generation: gen };
+    const ticket = { replacement: jumping ? mode : undefined, generation: gen };
     activePage.current = ticket;
     setLoading(id);
     setFailure(undefined);

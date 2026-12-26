@@ -343,16 +343,15 @@ export function TranscriptView({
   if (seek.landing?.pending) following.current = false;
   const virtualKey = `${jump.version}:${seek.landing?.version ?? ''}`;
   const { origin, indices } = useStreamIndex(rendered, virtualKey);
+  const pinLatest = () => {
+    anchor.current = undefined;
+    resumeFollow();
+    tailJump.start();
+    // Pin physically without starting Virtuoso's un-cancellable scrollToIndex retry timer.
+    followTailRef.current();
+    scheduleFollowTailRef.current();
+  };
   const navigate = async (top: boolean) => {
-    if (!top && !pages?.after && !seek.isRunning() && !historyTarget) {
-      anchor.current = undefined;
-      resumeFollow();
-      tailJump.start();
-      // Pin physically without starting Virtuoso's un-cancellable scrollToIndex retry timer.
-      followTailRef.current();
-      scheduleFollowTailRef.current();
-      return;
-    }
     const action = top ? pages?.top : pages?.latest;
     if (action) {
       const moved = await action();
@@ -386,6 +385,7 @@ export function TranscriptView({
       newer: pages?.newer,
       top: () => navigate(true),
       latest: () => navigate(false),
+      pinLatest: !pages?.busy && !historyTarget ? pinLatest : undefined,
       onUserScrollUp: () => {
         seek.interrupt();
         pauseFollow();
@@ -710,7 +710,13 @@ export function TranscriptView({
   const savedIndex =
     !seek.landing && jump.version === 0 && saved?.anchor ? (indices.get(saved.anchor) ?? -1) : -1;
   return (
-    <div className="sf-transcript-wrapper sf-stream-viewport">
+    <FloatingScrollNav
+      className="sf-transcript-wrapper"
+      nav={nav}
+      busy={pages?.busy ?? false}
+      error={pagingError}
+      viewportId={viewportId}
+    >
       <Virtuoso
         ref={list}
         key={virtualKey}
@@ -826,12 +832,6 @@ export function TranscriptView({
           <Empty description="No transcript entries recorded yet." />
         </div>
       )}
-      <FloatingScrollNav
-        nav={nav}
-        busy={pages?.busy ?? false}
-        error={pagingError}
-        viewportId={viewportId}
-      />
-    </div>
+    </FloatingScrollNav>
   );
 }

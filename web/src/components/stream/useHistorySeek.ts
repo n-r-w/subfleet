@@ -6,6 +6,9 @@ import {
   historyList,
 } from './historyCoordinates';
 
+// Leave the sought content below the top jump button, including its focus outline.
+const LANDING_CLEARANCE = 48;
+
 // Combines the state owner's successful target with the UI-only fraction and row placement.
 export function useHistorySeek(
   target: HistoryTarget | null | undefined,
@@ -16,7 +19,6 @@ export function useHistorySeek(
   onScrollPosition: (viewport: HTMLElement) => void,
 ) {
   const request = useRef<{ index: number; fraction: number }>(undefined);
-  const running = useRef<object>(undefined);
   const previous = useRef({ target: target?.version, edge: edgeVersion });
   const placement = useRef<{
     /** Version is also the identity of the replacement virtual list. */
@@ -48,23 +50,16 @@ export function useHistorySeek(
 
   return {
     landing,
-    isRunning: () => Boolean(running.current),
     isPlacing: () => Boolean(landing?.pending),
     interrupt: () => {
       if (landing) landing.pending = false;
     },
     seek:
       seek &&
-      (async (position: number) => {
+      ((position: number) => {
         const index = Math.floor(position);
         request.current = { index, fraction: position - index };
-        const ticket = {};
-        running.current = ticket;
-        try {
-          return await seek(index);
-        } finally {
-          if (running.current === ticket) running.current = undefined;
-        }
+        return seek(index);
       }),
     place: (viewport: HTMLElement) => {
       if (!landing?.pending || !viewport.isConnected) return;
@@ -85,7 +80,8 @@ export function useHistorySeek(
         bounds.top -
         viewport.getBoundingClientRect().top -
         viewport.clientTop +
-        fraction * bounds.height;
+        fraction * bounds.height -
+        LANDING_CLEARANCE;
       onScrollPosition(viewport);
     },
   };

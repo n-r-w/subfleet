@@ -213,8 +213,10 @@ export interface StreamPages {
   newer?: () => void | Promise<void>;
   /** Navigate to the beginning. */
   top?: () => unknown;
-  /** Navigate to the live tail. */
+  /** Replace the window with the live tail. */
   latest?: () => unknown;
+  /** Pin an already attached window without replacing it. */
+  pinLatest?: () => void;
   /** Called synchronously when user input scrolls upward so callers can cancel tail follow. */
   onUserScrollUp?: () => void;
   /** Called when downward user input brings the viewport within the live-tail threshold. */
@@ -520,7 +522,11 @@ export function useStreamScroll(
     listChanged();
   }, [items, before, after, busy, error, position, spans, listChanged]);
   const jumpTop = () => void run(pages.top, 'newer', true, true);
-  const jumpLatest = () => void run(pages.latest, 'older', true, true);
+  const jumpLatest = () => {
+    // During another move or after failure, End must supersede the owner's request or error.
+    const pin = !after && !pending.current && !error ? pages.pinLatest : undefined;
+    void run(pin ?? pages.latest, 'older', true, true);
+  };
   const total = position ? position.before + position.within + position.after : 0;
   const max = Math.max(0, geometry.scrollHeight - geometry.clientHeight);
   // Without unloaded rows, pixel navigation covers a tall entry or uncommitted content.

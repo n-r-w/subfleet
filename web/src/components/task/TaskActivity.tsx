@@ -215,6 +215,13 @@ export function Timeline({
   const visibleProgress = task.archived || snapshot.has_after ? undefined : liveProgress;
   const liveMessage = snapshot.has_after ? undefined : pendingMessage;
   const hasLive = !!(liveMessage || visibleProgress);
+  const showHistory = hasEvents || pagingError || busy || snapshot.has_before || snapshot.has_after;
+  const progress = visibleProgress && (
+    <div className="sf-chat-progress" role="status">
+      <LoadingOutlined spin />
+      <span>{visibleProgress}</span>
+    </div>
+  );
   const list = useRef<VirtuosoHandle>(null);
   const [following, setFollowing] = useState(() => !snapshot.has_after && !positions.has(task.id));
   const [jump, setJump] = useState({ version: 0, top: snapshot.has_after });
@@ -238,7 +245,7 @@ export function Timeline({
         recovery={recovery}
         stop={mounted ? stop.button : undefined}
       />
-      {hasEvents || pagingError || busy || snapshot.has_before || snapshot.has_after ? (
+      {showHistory ? (
         <History
           windowVersion={jump.version}
           historyPosition={historyPosition}
@@ -269,6 +276,7 @@ export function Timeline({
           expandedMembers={expandedMembers}
           onFile={onFile}
           pendingMessage={liveMessage}
+          progress={progress}
         />
       ) : (
         hasLive && (
@@ -278,12 +286,7 @@ export function Timeline({
         )
       )}
       <ChatNotice chat={chat} empty={!hasEvents && !hasLive} archived={task.archived} />
-      {visibleProgress && (
-        <div className="sf-chat-progress" role="status">
-          <LoadingOutlined spin />
-          <span>{visibleProgress}</span>
-        </div>
-      )}
+      {!showHistory && progress}
       {task.archived
         ? mounted && <ArchivedBar task={task} />
         : removed
