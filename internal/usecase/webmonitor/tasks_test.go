@@ -21,7 +21,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
-// TestTaskOrdering orders projects and chats by creation, not live activity or outcome.
+// TestTaskOrdering orders navigation by creation and returns split membership only on the opening page.
 func TestTaskOrdering(t *testing.T) {
 	t.Parallel()
 	// Arrange an older working chat with newer activity, ties, an unknown project, and empty registrations.
@@ -30,7 +30,6 @@ func TestTaskOrdering(t *testing.T) {
 	source := NewMockSessionSource(ctrl)
 	probes := NewMockCheckoutInspector(ctrl)
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", probes, nil)
-	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).Times(2)
 	outcomes := map[string]mo.Option[execution.Outcome]{
 		"e": mo.Some(execution.Stopped),
 		"g": mo.Some(execution.Failed),
@@ -68,19 +67,60 @@ func TestTaskOrdering(t *testing.T) {
 			UpdatedAtMs:  0,
 		},
 	}
+	nameOrder := []string{"Able", "alpha", "bravo", "Zeta", "Unknown project"}
 	for _, tc := range []struct {
-		projectSort web.ProjectSort
-		ids, groups []string
+		projectSort   web.ProjectSort
+		ids, groups   []string
+		limit, offset int
+		remaining     map[string][]string
 	}{
 		{
 			projectSort: web.ProjectSortLatestChat,
 			ids:         []string{"f", "g", "e", "h", "d", "c", "b", "a"},
 			groups:      []string{"Zeta", "Unknown project", "alpha", "Able", "bravo"},
+			limit:       len(rows),
+			offset:      0,
+			remaining:   nil,
 		},
 		{
 			projectSort: web.ProjectSortName,
 			ids:         []string{"c", "b", "a", "f", "g", "e", "h", "d"},
-			groups:      []string{"Able", "alpha", "bravo", "Zeta", "Unknown project"},
+			groups:      nameOrder,
+			limit:       len(rows),
+			offset:      0,
+			remaining:   nil,
+		},
+		{
+			projectSort: web.ProjectSortName,
+			ids:         []string{"c", "b"},
+			groups:      nameOrder,
+			limit:       2,
+			offset:      0,
+			remaining:   map[string][]string{"alpha": {"a"}},
+		},
+		{
+			projectSort: web.ProjectSortName,
+			ids:         []string{"a", "f"},
+			groups:      nameOrder,
+			limit:       2,
+			offset:      2,
+			remaining:   map[string][]string{"Zeta": {"g", "e", "h"}},
+		},
+		{
+			projectSort: web.ProjectSortName,
+			ids:         []string{"g", "e"},
+			groups:      nameOrder,
+			limit:       2,
+			offset:      4,
+			remaining:   nil,
+		},
+		{
+			projectSort: web.ProjectSortName,
+			ids:         []string{"c", "b", "a"},
+			groups:      nameOrder,
+			limit:       3,
+			offset:      0,
+			remaining:   nil,
 		},
 	} {
 		repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{
@@ -90,9 +130,10 @@ func TestTaskOrdering(t *testing.T) {
 				Worktrees: nil,
 			},
 		}, nil)
+		probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations)
 		source.EXPECT().InspectLiveFaults().Return(nil)
 		source.EXPECT().ChatFaults().Return(nil)
-		// Act before pagination so both section and row order are observable.
+		// Act on full pages, a split group's opening or continuation, and an exact group boundary.
 		page, err := svc.ListTasks(t.Context(), web.TasksQuery{
 			Archived:       false,
 			ProjectSort:    tc.projectSort,
@@ -104,10 +145,10 @@ func TestTaskOrdering(t *testing.T) {
 			Search:         mo.None[string](),
 			HideExternal:   false,
 			ActiveWorkflow: false,
-			Limit:          len(rows),
-			Offset:         0,
+			Limit:          tc.limit,
+			Offset:         tc.offset,
 		})
-		// Assert the section sequence, tie breaks, and unchanged recorded outcomes in each view.
+		// Assert page order, unchanged recorded outcomes, and exactly the opening group's ordered tail.
 		require.NoError(t, err)
 		var ids, groups []string
 		for _, card := range page.Tasks {
@@ -127,7 +168,9 @@ func TestTaskOrdering(t *testing.T) {
 			projectNames = append(projectNames, project.Name)
 		}
 		for _, group := range page.Groups {
-			groups = append(groups, names[group.Key])
+			name := names[group.Key]
+			groups = append(groups, name)
+			require.Equal(t, tc.remaining[name], group.RemainingTaskIDs, "group %s at offset %d", name, tc.offset)
 			if group.Key == "empty-a" || group.Key == "empty-b" {
 				require.Zero(t, group.Count)
 			}

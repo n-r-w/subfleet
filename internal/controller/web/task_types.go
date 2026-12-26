@@ -185,7 +185,7 @@ type Task struct {
 	Workflow mo.Option[TaskWorkflow]
 }
 
-// TaskGroup counts matches across all pages.
+// TaskGroup summarizes matching tasks in one project.
 type TaskGroup struct {
 	// Key is the canonical project key.
 	Key string
@@ -195,6 +195,8 @@ type TaskGroup struct {
 	WaitingCount int
 	// OnHoldCount counts matches in On hold across all pages.
 	OnHoldCount int
+	// RemainingTaskIDs lists later matches when this page opens a split non-archived group.
+	RemainingTaskIDs []string
 }
 
 // TasksPage includes unfiltered choices even for an empty search result.

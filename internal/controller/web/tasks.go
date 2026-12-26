@@ -67,10 +67,11 @@ func (s *Service) GetTasks(
 		}),
 		Groups: lo.Map(page.Groups, func(group TaskGroup, _ int) webapi.WebTaskGroup {
 			return webapi.WebTaskGroup{
-				Key:          group.Key,
-				Count:        group.Count,
-				WaitingCount: group.WaitingCount,
-				OnHoldCount:  group.OnHoldCount,
+				Key:              group.Key,
+				Count:            group.Count,
+				WaitingCount:     group.WaitingCount,
+				OnHoldCount:      group.OnHoldCount,
+				RemainingTaskIds: lo.EmptyableToPtr(group.RemainingTaskIDs),
 			}
 		}),
 		Projects: lo.Map(

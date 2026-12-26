@@ -6872,6 +6872,11 @@ components:
         on_hold_count:
           type: integer
           description: Matching tasks in On hold before pagination.
+        remaining_task_ids:
+          type: array
+          items:
+            type: string
+          description: Ordered IDs of matching tasks after this page. Present only for a non-archived group whose first card is on this page and whose last card is on a later page.
     WebTaskKind:
       type: string
       enum:

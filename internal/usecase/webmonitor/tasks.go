@@ -70,6 +70,9 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	ordered, groups := groupTasks(matches, query, choices, empties)
 	start := min(query.Offset, len(ordered))
 	end := start + min(query.Limit, len(ordered)-start)
+	if !query.Archived {
+		addSplitGroupTail(groups, ordered, start, end)
+	}
 	return web.TasksPage{
 		HomePath:       mo.EmptyableToOption(s.homeDir),
 		Tasks:          ordered[start:end],
@@ -109,6 +112,24 @@ func groupTasks(
 	return ordered, groups
 }
 
+// addSplitGroupTail adds later matching IDs to the one group that opens on this page and continues beyond it.
+func addSplitGroupTail(groups []web.TaskGroup, ordered []web.Task, start, end int) {
+	var groupStart int
+	for i := range groups {
+		groupEnd := groupStart + groups[i].Count
+		if start <= groupStart && groupStart < end && end < groupEnd {
+			tail := ordered[end:groupEnd]
+			remaining := make([]string, len(tail))
+			for j := range tail {
+				remaining[j] = tail[j].ID
+			}
+			groups[i].RemainingTaskIDs = remaining
+			return
+		}
+		groupStart = groupEnd
+	}
+}
+
 // sortTaskProjects orders the choices using pre-reorder creation-sorted matches.
 func sortTaskProjects(projects []web.TaskProject, byProject map[string][]web.Task, projectSort web.ProjectSort) {
 	slices.SortFunc(projects, func(a, b web.TaskProject) int {
@@ -129,10 +150,11 @@ func sortTaskProjects(projects []web.TaskProject, byProject map[string][]web.Tas
 // countTaskGroup counts matched parked work before the flat page is sliced.
 func countTaskGroup(key string, cards []web.Task) web.TaskGroup {
 	group := web.TaskGroup{
-		Key:          key,
-		Count:        len(cards),
-		WaitingCount: 0,
-		OnHoldCount:  0,
+		Key:              key,
+		Count:            len(cards),
+		WaitingCount:     0,
+		OnHoldCount:      0,
+		RemainingTaskIDs: nil,
 	}
 	for i := range cards {
 		switch cards[i].WorkStage.OrEmpty().Category {

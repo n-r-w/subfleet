@@ -2573,6 +2573,8 @@ export interface components {
             waiting_count: number;
             /** @description Matching tasks in On hold before pagination. */
             on_hold_count: number;
+            /** @description Ordered IDs of matching tasks after this page. Present only for a non-archived group whose first card is on this page and whose last card is on a later page. */
+            remaining_task_ids?: string[];
         };
         /** @enum {string} */
         WebTaskKind: "external" | "managed";

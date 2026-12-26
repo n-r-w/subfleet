@@ -2844,6 +2844,9 @@ type WebTaskGroup struct {
 	// OnHoldCount Matching tasks in On hold before pagination.
 	OnHoldCount int `json:"on_hold_count"`
 
+	// RemainingTaskIds Ordered IDs of matching tasks after this page. Present only for a non-archived group whose first card is on this page and whose last card is on a later page.
+	RemainingTaskIds *[]string `json:"remaining_task_ids,omitempty"`
+
 	// WaitingCount Matching tasks in Waiting before pagination.
 	WaitingCount int `json:"waiting_count"`
 }

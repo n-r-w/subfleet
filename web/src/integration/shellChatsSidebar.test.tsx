@@ -337,43 +337,88 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(workflowActive).toHaveTextContent(/^3$/);
   });
 
-  it('keeps server group membership and totals across page overlap and refresh', async () => {
+  // A collapsed group's opening page carries attention for later cards through pagination and refresh.
+  it('keeps server group membership, unread cues and totals across page overlap and refresh', async () => {
+    // Arrange a split project that starts on page two, with two distinct unread chats beyond it.
     localStorage.clear();
+    localStorage.setItem('subfleet:collapsed-projects', JSON.stringify(['b']));
     let refreshed = false;
     const project = { ...task.project, key: 'b', name: 'Beta' };
     const empty = { ...task.project, key: 'z', name: 'Empty repo', registered: true };
+    const alphaKey = task.project.key;
     const first = Array.from({ length: 30 }, (_, i) => ({
-      group_key: 'a',
+      group_key: alphaKey,
       task: { ...task, id: String(i), title: `Card ${i}` },
     }));
+    const beta = { ...task, project, id: '31', title: 'Start of Beta', kind: 'managed' };
+    const failed = { ...task, project, id: '32', title: 'Failed build', status: 'failed' };
+    const updated = { ...task, project, id: '33', title: 'Build review' };
+    const betaTotal = { key: 'b', count: 3, waiting_count: 0, on_hold_count: 0 };
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
-      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/outcomes')) {
+        return Response.json({
+          outcomes: [
+            { id: failed.id, cursor: 8, attention_cursor: 8, failure_cursor: 8 },
+            { id: updated.id, cursor: 0, attention_cursor: 9 },
+          ],
+        });
+      }
+      if (url.pathname.endsWith('/worktrees')) return Response.json([]);
+      if (url.pathname.endsWith(`/tasks/${updated.id}`))
+        return Response.json({ ...detail, task: updated });
       if (url.searchParams.get('project_sort') !== 'latest_chat') return Response.json(page);
-      const more = !url.searchParams.get('offset');
+      if (url.searchParams.has('hide_external')) {
+        return Response.json({
+          ...page,
+          groups: [{ ...betaTotal, count: 1 }],
+          projects: [project],
+          tasks: [{ group_key: 'b', task: beta }],
+          total: 34,
+          matching: 1,
+        });
+      }
+      const offset = Number(url.searchParams.get('offset'));
+      const opening = offset === 30;
+      const tasks =
+        offset === 0
+          ? first
+          : opening
+            ? [
+                first[29],
+                { group_key: alphaKey, task: { ...task, id: '30', title: 'End of Alpha' } },
+                { group_key: 'b', task: beta },
+              ]
+            : offset === 33
+              ? [{ group_key: 'b', task: failed }]
+              : [
+                  { group_key: 'b', task: updated },
+                  ...(refreshed
+                    ? [{ group_key: 'b', task: { ...updated, id: '34', title: 'Added' } }]
+                    : []),
+                ];
       return Response.json({
         ...page,
         groups: [
-          { key: 'a', count: 31, waiting_count: 0, on_hold_count: 0 },
-          { key: 'b', count: refreshed ? 2 : 1, waiting_count: 0, on_hold_count: 0 },
+          { key: alphaKey, count: 31, waiting_count: 0, on_hold_count: 0 },
+          {
+            ...betaTotal,
+            count: refreshed ? 4 : 3,
+            ...(opening && {
+              remaining_task_ids: [failed.id, updated.id, ...(refreshed ? ['34'] : [])],
+            }),
+          },
           { key: 'z', count: 0, waiting_count: 0, on_hold_count: 0 },
         ],
         projects: [task.project, project, empty],
-        tasks: more
-          ? first
-          : [
-              first[29],
-              { group_key: 'a', task: { ...task, id: '30', title: 'End of Alpha' } },
-              { group_key: 'b', task: { ...task, project, id: '31', title: 'Start of Beta' } },
-              ...(refreshed
-                ? [{ group_key: 'b', task: { ...task, project, id: '32', title: 'Added' } }]
-                : []),
-            ],
-        has_more: more,
-        total: refreshed ? 33 : 32,
-        matching: refreshed ? 33 : 32,
+        tasks,
+        has_more: offset <= 33,
+        total: refreshed ? 35 : 34,
+        matching: refreshed ? 35 : 34,
       });
     });
+
+    // Act by opening the workspace on the first list page.
     browse();
     expect(screen.getByRole('combobox', { name: 'Sort projects' })).toHaveAttribute(
       'aria-expanded',
@@ -386,20 +431,83 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(await screen.findByRole('button', { name: 'alpha-repo 31' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Empty repo' })).toBeVisible();
     expect(screen.getByText('No chats yet')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Beta' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Beta/ })).not.toBeInTheDocument();
+
     // Act by loading the next page, which includes Beta's first card.
     fireEvent.click(screen.getByText('Show more (24)'));
-    fireEvent.click(screen.getByText('Load more'));
-    expect(await screen.findByRole('button', { name: 'Beta' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    // Assert the collapsed header signals both unread chats before either card loads.
+    const toggle = await screen.findByRole('button', { name: /^Beta 3/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(await within(toggle).findByRole('img', { name: '1 failed' })).toBeVisible();
+    expect(within(toggle).getByRole('img', { name: 'Updated' })).toBeVisible();
     expect(screen.getAllByText('Card 29')).toHaveLength(1);
     expect(
       screen.getByRole('button', { name: 'alpha-repo 31' }).closest('section'),
     ).toContainElement(screen.getByText('End of Alpha'));
+
+    // Act by excluding both unread chats while retaining their project in the filtered list.
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    const hideExternal = screen.getByLabelText('Hide external');
+    fireEvent.click(hideExternal);
+
+    // Assert the filtered header has no cues from the unfiltered query.
+    const filtered = await screen.findByRole('button', { name: 'Beta' });
+    expect(within(filtered).queryByRole('img', { name: /failed|Updated/ })).toBeNull();
+
+    // Act by restoring all matches and loading the failed card, but not the updated one.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    const restored = await screen.findByRole('button', { name: /^Beta 3/ });
+    const loadMore = screen.getByRole('button', { name: 'Load more' });
+    await waitFor(() => expect(loadMore).toBeEnabled());
+    fireEvent.click(loadMore);
+    await waitFor(() => expect(loadMore).toBeEnabled());
+
+    // Assert the failed card counts once and the opening page's still-unloaded update survives.
+    expect(within(restored).getByRole('img', { name: '1 failed' })).toBeVisible();
+    expect(within(restored).getByRole('img', { name: 'Updated' })).toBeVisible();
+
+    // Act by expanding the project before the updated card loads.
+    fireEvent.click(restored);
+
+    // Assert the failed card loaded and the expanded header ignores the unloaded update.
+    expect(await screen.findByText('Failed build')).toBeVisible();
+    expect(within(restored).queryByRole('img', { name: 'Updated' })).toBeNull();
+
+    // Act by collapsing the project and loading the updated card.
+    fireEvent.click(restored);
+    fireEvent.click(loadMore);
+
+    // Assert the collapsed cues are unchanged after both cards load.
+    await waitFor(() => expect(loadMore).not.toBeInTheDocument());
+    expect(within(restored).getByRole('img', { name: 'Updated' })).toBeVisible();
+    expect(within(restored).getByRole('img', { name: '1 failed' })).toBeVisible();
+
+    // Act by opening the updated chat.
+    fireEvent.click(restored);
+    const updatedCard = await screen.findByRole('button', {
+      name: /^(?!Actions for).*Build review/,
+    });
+    expect(within(updatedCard).getByRole('img', { name: 'Updated' })).toBeVisible();
+    fireEvent.click(updatedCard);
+
+    // Assert viewing clears the update; the failed status remains visible when collapsed.
+    await waitFor(() =>
+      expect(within(updatedCard).queryByRole('img', { name: 'Updated' })).toBeNull(),
+    );
+    fireEvent.click(restored);
+    expect(within(restored).queryByRole('img', { name: 'Updated' })).toBeNull();
+    expect(within(restored).getByRole('img', { name: '1 failed' })).toBeVisible();
+
+    // Act by refreshing the retained pages and expanding to see the new card.
     refreshed = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
-    expect(
-      (await screen.findByRole('button', { name: 'Beta 2' })).closest('section'),
-    ).toContainElement(screen.getByText('Added'));
+    const refreshedToggle = await screen.findByRole('button', { name: /^Beta 4/ });
+    fireEvent.click(refreshedToggle);
+
+    // Assert the latest totals and fetched cards are visible without repeating the overlapping card.
+    expect(refreshedToggle.closest('section')).toContainElement(screen.getByText('Added'));
     expect(screen.getAllByText('Card 29')).toHaveLength(1);
   });
 

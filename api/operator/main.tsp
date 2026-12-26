@@ -1121,6 +1121,8 @@ model WebTaskGroup {
   waiting_count: integer;
   /** Matching tasks in On hold before pagination. */
   on_hold_count: integer;
+  /** Ordered IDs of matching tasks after this page. Present only for a non-archived group whose first card is on this page and whose last card is on a later page. */
+  remaining_task_ids?: string[];
 }
 
 model WebTaskCard {

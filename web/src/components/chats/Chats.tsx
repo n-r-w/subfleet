@@ -99,24 +99,35 @@ function Card({
   );
 }
 
-// Summarize active, failed, and unread update state across hidden tasks in a project group.
-function summarizeHiddenActivity(items: TaskCard[], unseen: Map<string, string>) {
+// Summarize hidden cards and, for collapsed projects, unread activity on later pages.
+function summarizeHiddenActivity(
+  items: TaskCard[],
+  unseen: Map<string, string>,
+  unloadedIds?: string[],
+) {
   let activeCount = 0;
   let failedCount = 0;
   let unreadUpdated = false;
+
+  // A loaded card's failed status and its unread failure count as one failure together.
+  function includeOutcome(id: string, failedStatus: boolean) {
+    const outcome = unseen.get(id);
+    if (failedStatus || outcome === 'Failed') {
+      failedCount += 1;
+    } else if (outcome === 'Updated') {
+      unreadUpdated = true;
+    }
+  }
+
   for (const task of items) {
     if (task.active_count > 0) {
       activeCount += task.active_count;
     } else if (task.status === 'working' || task.waiting) {
       activeCount += 1;
     }
-    const outcome = unseen.get(task.id);
-    if (task.status === 'failed' || outcome === 'Failed') {
-      failedCount += 1;
-    } else if (outcome === 'Updated') {
-      unreadUpdated = true;
-    }
+    includeOutcome(task.id, task.status === 'failed');
   }
+  for (const id of unloadedIds ?? []) includeOutcome(id, false);
   return { activeCount, failedCount, unreadUpdated };
 }
 
@@ -296,10 +307,23 @@ export function Chats({
           </div>
         )}
         {sections.map(
-          ({ key, project, closed, extra, more, visible, hidden, empty, parked, primaryCount }) => {
-            const hiddenActivity = hidden.length
-              ? summarizeHiddenActivity(hidden, unseen)
-              : undefined;
+          ({
+            key,
+            project,
+            closed,
+            extra,
+            more,
+            visible,
+            hidden,
+            unloadedIds,
+            empty,
+            parked,
+            primaryCount,
+          }) => {
+            const hiddenActivity =
+              hidden.length || unloadedIds?.length
+                ? summarizeHiddenActivity(hidden, unseen, unloadedIds)
+                : undefined;
             return (
               <section key={key} className="sf-project-section">
                 <div className="sf-group">

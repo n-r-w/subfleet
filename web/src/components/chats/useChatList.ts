@@ -142,6 +142,13 @@ export function useChatList(selected?: string) {
   const groupSummaries = new Map(
     pages?.flatMap((page) => page.groups.map((group) => [group.key, group] as const)),
   );
+  // Only the opening page supplies a group's tail; continuation summaries still update totals.
+  const remainingByGroup = new Map<string, string[]>();
+  for (const page of pages ?? []) {
+    for (const group of page.groups) {
+      if (group.remaining_task_ids) remainingByGroup.set(group.key, group.remaining_task_ids);
+    }
+  }
   const totals = new Map(Array.from(groupSummaries, ([key, group]) => [key, group.count]));
   const groups = new Map<string, TaskCard[]>();
   for (const { group_key: key, task } of cards.values()) {
@@ -198,6 +205,11 @@ export function useChatList(selected?: string) {
         more,
         visible,
         hidden,
+        // Loaded cards already contribute their status and unread state through the hidden items.
+        unloadedIds:
+          closed && !archived
+            ? remainingByGroup.get(key)?.filter((id) => !cards.has(id))
+            : undefined,
         parked,
         primaryCount: visiblePrimary.length,
         empty: !items.length,
