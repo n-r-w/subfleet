@@ -6,18 +6,21 @@ import { type PointerEvent, useCallback, useEffect, useRef, useState } from 'rea
  * interactive container.
  */
 export interface FrozenWhilePressed<T> {
-  /** Current value, or the snapshot captured when the primary pointer went down. */
+  /** Current value, or the snapshot captured when the pointer went down. */
   value: T;
-  /** Attach to the list container to freeze updates for the duration of a primary press. */
+  /** Attach to the list container to freeze updates for the duration of a supported press. */
   onPointerDown: (event: PointerEvent) => void;
 }
 
 /**
- * Defers updates to a live-sorted list value while the primary pointer button
+ * Defers updates to a live-sorted list value while an activation or context button
  * is held down inside the container so rows do not shift between pointerdown
- * and click.
+ * and click or contextmenu.
  */
-export function useFrozenWhilePressed<T>(value: T): FrozenWhilePressed<T> {
+export function useFrozenWhilePressed<T>(
+  value: T,
+  includeSecondary = false,
+): FrozenWhilePressed<T> {
   const [frozen, setFrozen] = useState<{ snapshot: T } | null>(null);
   const latestRef = useRef(value);
   latestRef.current = value;
@@ -38,15 +41,17 @@ export function useFrozenWhilePressed<T>(value: T): FrozenWhilePressed<T> {
     releaseTimerRef.current = setTimeout(release, 0);
   }, [release]);
 
-  const onPointerDown = useCallback((event: PointerEvent) => {
-    // Only primary pointer presses produce activation clicks.
-    if (event.button !== 0) return;
-    if (releaseTimerRef.current !== null) {
-      clearTimeout(releaseTimerRef.current);
-      releaseTimerRef.current = null;
-    }
-    setFrozen({ snapshot: latestRef.current });
-  }, []);
+  const onPointerDown = useCallback(
+    (event: PointerEvent) => {
+      if (event.button !== 0 && !(includeSecondary && event.button === 2)) return;
+      if (releaseTimerRef.current !== null) {
+        clearTimeout(releaseTimerRef.current);
+        releaseTimerRef.current = null;
+      }
+      setFrozen({ snapshot: latestRef.current });
+    },
+    [includeSecondary],
+  );
 
   const isFrozen = frozen !== null;
   useEffect(() => {

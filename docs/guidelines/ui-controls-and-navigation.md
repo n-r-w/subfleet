@@ -53,6 +53,12 @@ Situational icon actions bound to a specific title, row, or card must not stay p
 - **Touch devices (`@media (hover: none)`):** keep situational controls visible and interactive without requiring hover, adding trailing clearance where floated controls would otherwise overlap content.
 - **Persistent view-level chrome stays visible:** global `TopBar` controls, panel header navigation (`←` Back, `×` Close), view-level lifecycle/context actions (`Stop`, `Archive`, `Delete`, Diff steppers/refresh, File Viewer tools), primary composer or queue-header triggers (`+`, paused `▶`), and project group header actions (`+` / `⋮`) remain visible at rest as quiet chrome. Give project actions fixed slots so hover and focus do not move project names or activity indicators.
 
+### Row context menus
+
+Right-clicking a sidebar project header, chat card, or file browser row opens its existing `⋮` actions at the pointer without activating the row. Keep the button for keyboard and touch access. Use decorative action icons and separate permanent deletion from other commands. Leave links, selections, editable content, and popover contents to the browser.
+
+In a chat context menu, **Set stage** opens a nested picker beside the highlighted item. Keep the parent menu visible until assignment succeeds or the user dismisses it. Keep the button as the anchor for button-initiated assignment and for inline deletion confirmation. Hold sidebar order through the initiating press.
+
 ## 2. Top Bar Sidebar Layout Toggles
 
 - In the right-aligned `TopBar` controls, place the Workspace board button to the left of the daemon utilities, separated by a vertical divider: `[Board] | [Reload config] [Settings] [Toggle theme] | [Chats] [Inspector]` (where the right inspector toggle controls `Activity, Changes, and Files`). Keep panel toggles together after the utility divider (including future bottom panels such as `Terminal`).

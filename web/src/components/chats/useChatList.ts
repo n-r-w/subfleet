@@ -205,7 +205,7 @@ export function useChatList(selected?: string) {
     ];
   });
   // Render and choose lifecycle neighbors from the same press-stable row order.
-  const { value: sections, onPointerDown } = useFrozenWhilePressed(projectedSections);
+  const { value: sections, onPointerDown } = useFrozenWhilePressed(projectedSections, true);
 
   function openArchive(preserveSearch = false) {
     if (!preserveSearch) setSearch('');

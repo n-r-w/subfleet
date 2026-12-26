@@ -1,12 +1,29 @@
-import { MoreOutlined } from '@ant-design/icons';
+import {
+  CopyOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  FlagOutlined,
+  InboxOutlined,
+  MoreOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  RightOutlined,
+  SettingOutlined,
+  UndoOutlined,
+} from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Dropdown, type MenuProps, Modal, Popconfirm } from 'antd';
+import { type MenuProps, Modal, Popconfirm } from 'antd';
 import { type ReactElement, useRef, useState } from 'react';
 import type { TaskCard } from '../../api/types';
 import type { LaunchPreset } from '../../state/useWorkbench';
+import { RowDropdown, useRowMenu } from '../ui/ActionRow';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
-import { StagePickerPopover } from '../workstages/StagePickerPopover';
+import {
+  STAGE_SUBMENU_CLASS,
+  StagePickerPopover,
+  TaskStageSubmenu,
+} from '../workstages/StagePickerPopover';
 import { SET_STAGE_LABEL } from '../workstages/workStageMeta';
 import { checkoutLaunchLabel, checkoutLaunchPreset } from './checkoutLaunchPreset';
 import {
@@ -88,7 +105,10 @@ const REMOVE_PROJECT = 'Remove project';
 const DELETE_PROJECT = 'Delete project permanently';
 
 // The same action targets the absolute directory of the originating row.
-const COPY_PATH = { key: 'copy-path', label: 'Copy path' };
+const COPY_PATH = { key: 'copy-path', label: 'Copy path', icon: <CopyOutlined aria-hidden /> };
+
+/** Identifies stage assignment for either trigger and the nested menu state. */
+const STAGE_KEY = 'set-stage';
 
 // Overflow item actions for the sidebar.
 export function TaskLifecycleMenu({
@@ -106,9 +126,17 @@ export function TaskLifecycleMenu({
   /** Opens the launcher at the current checkout. */
   onNewInCheckout?: (preset: LaunchPreset) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, point } = useRowMenu();
   const [deleting, setDeleting] = useState(false);
   const [pickingStage, setPickingStage] = useState(false);
+  const actions = useRef<HTMLDivElement>(null);
+  const [stageMenuOpen, setStageMenuOpen] = useState(false);
+
+  function dismissStageMenu() {
+    setOpen(false);
+    actions.current?.querySelector('button')?.focus({ preventScroll: true });
+  }
+
   const items: MenuProps['items'] = [];
   const linked = task.worktree?.is_linked;
   const checkout =
@@ -116,18 +144,53 @@ export function TaskLifecycleMenu({
   if (checkout && onNewInCheckout)
     items.push({
       key: 'launch',
+      icon: <PlusOutlined aria-hidden />,
       label: checkoutLaunchLabel(checkout),
       'data-testid': 'chat-menu-launch',
     });
   const path = task.physical_cwd || task.cwd;
   if (path) items.push(COPY_PATH);
-  if (!task.archived && task.kind === 'managed') items.push({ key: 'rename', label: 'Rename' });
-  if (!task.archived) items.push({ key: 'set-stage', label: SET_STAGE_LABEL });
-  items.push({ key: 'lifecycle', label: task.archived ? 'Restore' : 'Archive' });
+  if (!task.archived && task.kind === 'managed')
+    items.push({ key: 'rename', icon: <EditOutlined aria-hidden />, label: 'Rename' });
+  if (!task.archived) {
+    const stage = { key: STAGE_KEY, icon: <FlagOutlined aria-hidden />, label: SET_STAGE_LABEL };
+    // Use the submenu's own anchor and overflow handling, not another floating popover.
+    const picker = point && stageMenuOpen && (
+      <TaskStageSubmenu
+        taskId={task.id}
+        currentId={task.work_stage?.id}
+        onDismiss={dismissStageMenu}
+      />
+    );
+    items.push(
+      point
+        ? {
+            ...stage,
+            popupClassName: STAGE_SUBMENU_CLASS,
+            popupOffset: [5, 0],
+            children: [{ type: 'group', label: picker }],
+          }
+        : stage,
+    );
+  }
+  items.push({
+    key: 'lifecycle',
+    icon: task.archived ? <UndoOutlined aria-hidden /> : <InboxOutlined aria-hidden />,
+    label: task.archived ? 'Restore' : 'Archive',
+  });
   items.push({ type: 'divider' });
-  items.push({ key: 'delete', label: deletePermanently, danger: true });
+  items.push({
+    key: 'delete',
+    icon: <DeleteOutlined aria-hidden />,
+    label: deletePermanently,
+    danger: true,
+  });
   return (
-    <div className="sf-card-actions" data-open={open || deleting || pickingStage || undefined}>
+    <div
+      ref={actions}
+      className="sf-card-actions"
+      data-open={open || deleting || pickingStage || undefined}
+    >
       <StagePickerPopover
         taskId={task.id}
         currentId={task.work_stage?.id}
@@ -142,19 +205,25 @@ export function TaskLifecycleMenu({
             if (!next) setDeleting(false);
           }}
         >
-          <Dropdown
-            trigger={['click']}
+          <RowDropdown
             autoFocus
             disabled={deleting}
-            open={open}
             onOpenChange={(next) => {
               if (!pickingStage) setOpen(next);
             }}
             menu={{
               items,
+              triggerSubMenuAction: 'click',
+              expandIcon: (
+                <span aria-hidden>
+                  <RightOutlined />
+                </span>
+              ),
+              // AntD retains closed submenus. Unmount the picker to reset filtering and focus.
+              onOpenChange: (keys) => setStageMenuOpen(keys.includes(STAGE_KEY)),
               onClick: ({ key }) => {
                 setOpen(false);
-                if (key === 'set-stage') setPickingStage(true);
+                if (key === STAGE_KEY) setPickingStage(true);
                 else if (key === COPY_PATH.key) {
                   if (path) onCopyPath(path);
                 } else if (key === 'launch' && checkout) onNewInCheckout?.(checkout);
@@ -170,10 +239,15 @@ export function TaskLifecycleMenu({
             <IconButton
               icon={<MoreOutlined />}
               label={`Actions for ${task.title}`}
+              onContextMenu={() => {
+                // A secondary click on the trigger itself is not an outside click for its popovers.
+                setPickingStage(false);
+                setDeleting(false);
+              }}
               aria-haspopup={pickingStage ? 'dialog' : 'menu'}
               aria-expanded={open || pickingStage}
             />
-          </Dropdown>
+          </RowDropdown>
         </ConfirmItemDelete>
       </StagePickerPopover>
     </div>
@@ -199,7 +273,7 @@ export function ProjectLifecycleMenu({
   /** Opens settings for the project. */
   onOpenSettings?: (key: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const { open, setOpen } = useRowMenu();
   const summary = useQuery({
     ...projectSummaryQuery(project.key),
     staleTime: 0,
@@ -210,15 +284,23 @@ export function ProjectLifecycleMenu({
   const managed = summary.data?.managed_worktrees_count ?? 0;
   const items: MenuProps['items'] = [];
   if (project.path) items.push(COPY_PATH);
-  if (project.is_git && onOpenSettings) items.push({ key: 'settings', label: PROJECT_SETTINGS });
+  if (project.is_git && onOpenSettings)
+    items.push({ key: 'settings', icon: <SettingOutlined aria-hidden />, label: PROJECT_SETTINGS });
   if (archived) {
     items.push(
-      { key: 'restore', label: 'Restore project' },
-      { key: 'delete', label: 'Delete archived', danger: true },
+      { key: 'restore', icon: <UndoOutlined aria-hidden />, label: 'Restore project' },
+      { type: 'divider' },
+      {
+        key: 'delete',
+        icon: <DeleteOutlined aria-hidden />,
+        label: 'Delete archived',
+        danger: true,
+      },
     );
   } else if (summary.isError) {
     items.push({
       key: 'retry',
+      icon: <ReloadOutlined aria-hidden />,
       label: (
         <span className="sf-project-menu-detail">
           Retry project actions: {summary.error.message}
@@ -228,9 +310,12 @@ export function ProjectLifecycleMenu({
   } else if (!summary.data) {
     items.push({ key: 'loading', label: 'Loading project actions…', disabled: true });
   } else {
-    if (active > 0) items.push({ key: 'archive', label: 'Archive project' });
+    if (active > 0)
+      items.push({ key: 'archive', icon: <InboxOutlined aria-hidden />, label: 'Archive project' });
+    if (items.length) items.push({ type: 'divider' });
     items.push({
       key: 'delete',
+      icon: <DeleteOutlined aria-hidden />,
       label: (
         <span className="sf-project-menu-detail">
           {active || archivedCount ? DELETE_PROJECT : REMOVE_PROJECT}
@@ -242,10 +327,8 @@ export function ProjectLifecycleMenu({
     });
   }
   return (
-    <Dropdown
+    <RowDropdown
       autoFocus
-      trigger={['click']}
-      open={open}
       onOpenChange={setOpen}
       menu={{
         items,
@@ -272,7 +355,7 @@ export function ProjectLifecycleMenu({
         aria-expanded={open}
         data-open={open || undefined}
       />
-    </Dropdown>
+    </RowDropdown>
   );
 }
 

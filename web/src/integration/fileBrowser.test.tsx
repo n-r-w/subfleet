@@ -157,6 +157,28 @@ describe('Workbench Files', () => {
     expect(hostList.scrollTop).toBe(95);
   });
 
+  // Context actions use the clicked entry without changing the inspected file.
+  it('copies folder and file references by right-click without opening either', async () => {
+    // Arrange a writable chat.
+    const write = clipboard();
+    openWorkbench({ writable: true });
+    await connect();
+    for (const [name, path] of [
+      ['src', 'src/'],
+      ['main.go', 'src/main.go'],
+    ] as const) {
+      // Act on the row rather than its trailing button.
+      if (name === 'main.go') fireEvent.click(await row('src'));
+      const target = await row(name);
+      expect(fireEvent.contextMenu(target, { button: 2 })).toBe(false);
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy relative path' }));
+      // Assert the correct reference was copied without navigation.
+      expect(write).toHaveBeenLastCalledWith(path);
+      expect(await row('src')).toHaveAttribute('aria-expanded', String(name === 'main.go'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+  });
+
   // Row menus are copy-only and omit relative path on the project root directory itself.
   it('offers copy-only row menus and omits Copy relative path on the project root row', async () => {
     // Arrange an editable chat and inspect both the project root row and a child folder row.

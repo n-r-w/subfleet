@@ -41,6 +41,17 @@ function header() {
   return within(element);
 }
 
+/** Wait for the parent menu to finish its initial keyboard focus before opening its picker. */
+async function openStageSubmenu(target: HTMLElement) {
+  fireEvent.contextMenu(target, { button: 2, clientX: 75, clientY: 130 });
+  const trigger = await screen.findByRole('menuitem', { name: 'Set stage' });
+  await waitFor(() =>
+    expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement),
+  );
+  fireEvent.click(trigger);
+  return trigger;
+}
+
 describe('Workbench stages', () => {
   registerMonitorShellHooks();
   beforeEach(() => localStorage.clear());
@@ -84,18 +95,28 @@ describe('Workbench stages', () => {
 
       // Act by opening Set stage from the sidebar card menu and picking via keyboard.
       const anchor = await screen.findByRole('button', { name: `Actions for ${task.title}` });
-      fireEvent.click(anchor);
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Set stage' }));
+      if (kind === 'managed') await openStageSubmenu(anchor);
+      else {
+        fireEvent.click(anchor);
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Set stage' }));
+      }
       const search = await screen.findByRole('combobox', { name: 'Filter stages' });
       await waitFor(() => expect(search).toHaveFocus());
       fireEvent.change(search, { target: { value: 'PR' } });
       expect(screen.getAllByRole('option')).toHaveLength(1);
+      if (kind === 'managed')
+        expect(screen.getByRole('menuitem', { name: 'Set stage' })).toHaveAttribute(
+          'aria-expanded',
+          'true',
+        );
       fireEvent.keyDown(search, { key: 'ArrowDown' });
       fireEvent.keyDown(search, { key: 'Enter' });
 
       // Assert the mutation, read-only header badge, and sidebar parked fold.
       await waitFor(() => expect(put).toHaveBeenCalledWith({ stage_id: stage.id }));
       expect(await header().findByTitle(stage.name)).toBeVisible();
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(screen.queryByRole('menu')).toBeNull();
       expect(header().queryByRole('button', { name: stage.name })).toBeNull();
       const parked = await screen.findByRole('button', { name: /Waiting & on hold/ });
       expect(parked).toHaveAttribute('aria-expanded', 'false');
@@ -135,8 +156,7 @@ describe('Workbench stages', () => {
 
     // Act by using the card menu picker and ArrowUp to wrap to No stage.
     const anchor = await screen.findByRole('button', { name: `Actions for ${task.title}` });
-    fireEvent.click(anchor);
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Set stage' }));
+    const trigger = await openStageSubmenu(anchor);
     const search = await screen.findByRole('combobox', { name: 'Filter stages' });
     expect(screen.getByRole('option', { name: qa.name, selected: true })).toBeInTheDocument();
     fireEvent.keyDown(search, { key: 'ArrowUp' });
@@ -145,6 +165,7 @@ describe('Workbench stages', () => {
     // Assert the original error and badge remain; retry via the Unstaged search alias.
     expect(await screen.findByRole('alert')).toHaveTextContent('Stage changed elsewhere');
     expect(header().getByTitle(qa.name)).toBeVisible();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
     fireEvent.change(search, { target: { value: 'unstaged' } });
     expect(screen.getAllByRole('option')).toEqual([
       screen.getByRole('option', { name: 'No stage' }),
@@ -153,6 +174,9 @@ describe('Workbench stages', () => {
     await waitFor(() => expect(header().queryByTitle(qa.name)).toBeNull());
     expect(header().queryByText('Set stage')).toBeNull();
     expect(writes.mock.calls).toEqual([[{}], [{}]]);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('button', { name: `Actions for ${task.title}` })).toBeVisible();
   });
 
   // An archived task retains its stage but never exposes an assignment trigger.
@@ -178,43 +202,145 @@ describe('Workbench stages', () => {
     expect(fetch.mock.calls.some(([input]) => isCatalog(input))).toBe(false);
   });
 
-  // The card menu opens the same picker and keeps its anchor revealed until dismissal.
-  it.each(['managed', 'external'] as const)(
-    'opens Set stage from an active %s card menu',
-    async (kind) => {
-      // Arrange a staged card and its catalog.
-      globalThis.fetch = vi.fn(async (input) =>
-        Response.json(
-          isCatalog(input)
-            ? { stages: catalog }
-            : String(input).endsWith('/outcomes')
-              ? { outcomes: [] }
-              : {
-                  ...page,
-                  tasks: [{ ...page.tasks[0], task: { ...task, kind, work_stage: stage } }],
-                  groups: [{ ...page.groups[0], waiting_count: 1 }],
-                },
-        ),
-      );
-      localStorage.setItem('subfleet:fold-parked', 'false');
-      browse();
-      const anchor = await screen.findByRole('button', { name: `Actions for ${task.title}` });
+  // A repeated right-click on the button must replace its open stage picker.
+  it('switches from a button picker back to the context menu without stacking', async () => {
+    // Arrange the catalog and a chat with a button-opened picker.
+    globalThis.fetch = vi.fn(async (input) =>
+      Response.json(
+        isCatalog(input)
+          ? { stages: catalog }
+          : String(input).endsWith('/outcomes')
+            ? { outcomes: [] }
+            : page,
+      ),
+    );
+    browse();
+    const button = await screen.findByRole('button', { name: `Actions for ${task.title}` });
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Set stage' }));
+    await screen.findByRole('listbox');
 
-      // Act through the row menu then cancel with Escape.
+    // Act on the same trigger.
+    fireEvent.contextMenu(button, { button: 2 });
+
+    // Assert the new menu is the only actionable surface.
+    await screen.findByRole('menu');
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+  });
+
+  // Escape works even when no stage options have loaded.
+  it('dismisses the nested picker from its panel before the catalog arrives', async () => {
+    // Arrange a pending catalog request.
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    globalThis.fetch = vi.fn(async (input) =>
+      isCatalog(input)
+        ? pending
+        : Response.json(String(input).endsWith('/outcomes') ? { outcomes: [] } : page),
+    );
+    browse();
+    const button = await screen.findByRole('button', { name: `Actions for ${task.title}` });
+    await openStageSubmenu(button);
+    const panel = await screen.findByRole('dialog', { name: 'Set stage' });
+
+    // Act outside the still-unmounted options list.
+    panel.focus();
+    fireEvent.keyDown(panel, { key: 'Escape', keyCode: 27 });
+
+    // Assert keyboard focus returns and both surfaces close.
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(button).toHaveFocus();
+    finish(Response.json({ stages: catalog }));
+  });
+
+  // Toggling the nested picker must not strand focus on the parent or reuse a stale filter.
+  it('reopens the stage submenu with a fresh searchable catalog', async () => {
+    // Arrange a chat menu with several stages.
+    globalThis.fetch = vi.fn(async (input) =>
+      Response.json(
+        isCatalog(input)
+          ? { stages: catalog }
+          : String(input).endsWith('/outcomes')
+            ? { outcomes: [] }
+            : page,
+      ),
+    );
+    browse();
+    const trigger = await openStageSubmenu(
+      await screen.findByRole('button', { name: `Actions for ${task.title}` }),
+    );
+    const filter = await screen.findByRole('combobox', { name: 'Filter stages' });
+    fireEvent.change(filter, { target: { value: 'missing' } });
+
+    // Act by closing only the submenu and reopening it.
+    fireEvent.click(trigger);
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+    // Reopen on a subsequent frame, after the submenu has handled the closing click.
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    fireEvent.click(trigger);
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'));
+
+    // Assert a fresh list receives keyboard input.
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Filter stages' })).toHaveValue(''),
+    );
+    await waitFor(() => expect(screen.getByRole('listbox')).toHaveFocus());
+  });
+
+  // The card menu opens the same picker and keeps its anchor revealed until dismissal.
+  it.each([
+    ['managed', 'button'],
+    ['external', 'button'],
+    ['managed', 'context'],
+    ['external', 'context'],
+  ] as const)('opens Set stage from an active %s card via %s', async (kind, trigger) => {
+    // Arrange a staged card and its catalog.
+    globalThis.fetch = vi.fn(async (input) =>
+      Response.json(
+        isCatalog(input)
+          ? { stages: catalog }
+          : String(input).endsWith('/outcomes')
+            ? { outcomes: [] }
+            : {
+                ...page,
+                tasks: [{ ...page.tasks[0], task: { ...task, kind, work_stage: stage } }],
+                groups: [{ ...page.groups[0], waiting_count: 1 }],
+              },
+      ),
+    );
+    localStorage.setItem('subfleet:fold-parked', 'false');
+    browse();
+    const anchor = await screen.findByRole('button', { name: `Actions for ${task.title}` });
+
+    // Act through the row menu then cancel with Escape.
+    if (trigger === 'context') await openStageSubmenu(screen.getByTitle(stage.name));
+    else {
       fireEvent.click(anchor);
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Set stage' }));
-      const selected = await screen.findByRole('option', { name: stage.name, selected: true });
-      expect(anchor).toHaveAttribute('aria-expanded', 'true');
-      expect(anchor.closest('[data-open]')).not.toBeNull();
-      fireEvent.keyDown(selected, { key: 'Escape' });
+    }
+    const selected = await screen.findByRole('option', { name: stage.name, selected: true });
+    expect(anchor).toHaveAttribute('aria-expanded', 'true');
+    // Assert a context picker keeps its parent available; the button uses its own popover.
+    if (trigger === 'context') {
+      expect(screen.getByRole('menuitem', { name: 'Set stage' })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      expect(screen.getByRole('menuitem', { name: 'Archive' })).toBeInTheDocument();
+    } else await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
-      // Assert focus returns and the popup closes without changing the card.
-      expect(anchor).toHaveFocus();
-      expect(anchor).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByRole('dialog', { name: 'Set stage' })).not.toBeInTheDocument();
-      expect(screen.getByTitle(stage.name)).toBeVisible();
-    },
-  );
+    // Act by cancelling the assignment.
+    fireEvent.keyDown(selected, { key: 'Escape' });
+
+    // Assert focus returns and the popup closes without changing the card.
+    expect(anchor).toHaveFocus();
+    expect(anchor).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('dialog', { name: 'Set stage' })).not.toBeInTheDocument();
+    expect(screen.getByTitle(stage.name)).toBeVisible();
+  });
 
   // Lifecycle navigation follows the rendered order across the parked disclosure boundary.
   it.each([false, true])(

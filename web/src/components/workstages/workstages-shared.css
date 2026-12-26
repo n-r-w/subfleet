@@ -49,6 +49,16 @@
 .sf-stage-picker {
   width: min(244px, calc(100vw - 16px));
 }
+.sf-stage-submenu-popup .ant-dropdown-menu .ant-dropdown-menu-item-group-title {
+  padding: 0;
+}
+.sf-stage-submenu {
+  width: min(234px, calc(100vw - 26px));
+  padding: 5px 7px;
+  color: var(--sf-text);
+  font-size: 12px;
+  line-height: normal;
+}
 .sf-stage-filter-popup {
   width: min(256px, calc(100vw - 48px));
 }

@@ -6,6 +6,7 @@ import { taskPath } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { detachedCheckoutLabel, stoppedLabel, taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
+import { ActionRow } from '../ui/ActionRow';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
 import { useCopyText } from '../ui/useCopyText';
@@ -236,7 +237,7 @@ export function Chats({
   function renderCard(task: TaskCard) {
     const outcome = unseen.get(task.id);
     return (
-      <div className="sf-card-wrap" key={task.id}>
+      <ActionRow className="sf-card-wrap" key={task.id}>
         <button
           type="button"
           className="sf-card"
@@ -255,7 +256,7 @@ export function Chats({
           lifecycle={lifecycle}
           onNewInCheckout={onNewChat}
         />
-      </div>
+      </ActionRow>
     );
   }
   const showError =
@@ -302,7 +303,7 @@ export function Chats({
               : undefined;
             return (
               <section key={key} className="sf-project-section">
-                <div className="sf-group">
+                <ActionRow className="sf-group">
                   <button
                     type="button"
                     className="sf-group-toggle"
@@ -373,7 +374,7 @@ export function Chats({
                       onOpenSettings={onOpenProjectSettings}
                     />
                   </div>
-                </div>
+                </ActionRow>
                 {!closed && empty && <div className="sf-empty-project">No chats yet</div>}
                 {visible.slice(0, primaryCount).map(renderCard)}
                 {!closed && extra > 0 && (

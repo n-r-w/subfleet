@@ -241,6 +241,54 @@ function TaskStageOptions({
   );
 }
 
+/** Focus the preferred control after an overlay becomes visible, without interrupting typing. */
+function focusStagePanel(panel: HTMLDivElement) {
+  if (panel.contains(document.activeElement)) return;
+  const target = panel.querySelector<HTMLElement>(INITIAL_FOCUS_SELECTOR);
+  (target ?? panel).focus({ preventScroll: true });
+}
+
+/** Identifies the submenu portal that owns the picker's visibility. */
+export const STAGE_SUBMENU_CLASS = 'sf-stage-submenu-popup';
+
+/** Hosts the assignment controls inside the chat menu's nested popup. */
+export function TaskStageSubmenu(
+  props: Pick<StagePickerPopoverProps, 'taskId' | 'currentId' | 'onDismiss'>,
+) {
+  function attach(panel: HTMLDivElement | null) {
+    // AntD retains the hidden popup between openings. Unlike Popover, Menu has no afterOpenChange.
+    const popup = panel?.closest(`.${STAGE_SUBMENU_CLASS}`);
+    if (!panel || !popup || getComputedStyle(popup).display !== 'none') return;
+    const observer = new MutationObserver(() => {
+      if (getComputedStyle(popup).display === 'none') return;
+      observer.disconnect();
+      focusStagePanel(panel);
+    });
+    observer.observe(popup, { attributes: true, attributeFilter: ['class', 'style'] });
+    return () => observer.disconnect();
+  }
+  return (
+    <div
+      ref={attach}
+      className="sf-stage-submenu"
+      role="dialog"
+      aria-label={SET_STAGE_LABEL}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        // Search and list navigation belong to the picker, not the parent menu.
+        if (event.key !== 'Tab') event.stopPropagation();
+        // Loading and retry controls sit outside the list's own Escape handler.
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          props.onDismiss();
+        }
+      }}
+    >
+      <TaskStageOptions {...props} />
+    </div>
+  );
+}
+
 /** Anchors stage assignment to the originating control and returns focus on dismiss. */
 export function StagePickerPopover({
   taskId,
@@ -270,10 +318,7 @@ export function StagePickerPopover({
         if (!next && open) dismiss();
       }}
       afterOpenChange={(next) => {
-        if (next && panel.current && !panel.current.contains(document.activeElement)) {
-          const target = panel.current.querySelector<HTMLElement>(INITIAL_FOCUS_SELECTOR);
-          (target ?? panel.current).focus({ preventScroll: true });
-        }
+        if (next && panel.current) focusStagePanel(panel.current);
       }}
       content={
         open && (

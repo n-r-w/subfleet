@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useFrozenWhilePressed } from './useFrozenWhilePressed';
 
 function Probe({ items, onSelect }: { items: string[]; onSelect?: (item: string) => void }) {
-  const { value, onPointerDown } = useFrozenWhilePressed(items);
+  const { value, onPointerDown } = useFrozenWhilePressed(items, true);
   return (
     <ul aria-label="Items" onPointerDown={onPointerDown}>
       {value.map((item) => (
@@ -64,13 +64,32 @@ describe('useFrozenWhilePressed', () => {
     expect(screen.getAllByRole('listitem').map((el) => el.textContent)).toEqual(['B', 'A']);
   });
 
-  // Verifies non-primary presses do not freeze live updates.
-  it('ignores non-primary pointer buttons', () => {
+  // A secondary press keeps the target stable until the context menu has opened.
+  it('holds a secondary press through contextmenu and resumes after release', () => {
+    // Arrange a pending reorder.
+    vi.useFakeTimers();
+    const { rerender } = render(<Probe items={['A', 'B']} />);
+    const target = screen.getByRole('button', { name: 'A' });
+    // Act before the browser dispatches contextmenu.
+    fireEvent.pointerDown(target, { button: 2 });
+    rerender(<Probe items={['B', 'A']} />);
+    fireEvent.pointerUp(target, { button: 2 });
+    // Assert the original row is still first.
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('A');
+    // Act without a primary click.
+    fireEvent.contextMenu(target, { button: 2 });
+    act(() => vi.runAllTimers());
+    // Assert the latest order is visible.
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('B');
+  });
+
+  // Middle clicks have no row action.
+  it('ignores middle clicks', () => {
     // Arrange an initial list.
     const { rerender } = render(<Probe items={['A', 'B']} />);
 
-    // Act with a right-click pointerdown followed by a live reorder.
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'A' }), { button: 2 });
+    // Act with a middle-button pointerdown followed by a live reorder.
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'A' }), { button: 1 });
     rerender(<Probe items={['B', 'A']} />);
 
     // Assert the update applied immediately.

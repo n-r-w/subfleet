@@ -7,6 +7,54 @@ import { ALPHA_PROJECT, browse, StubEventSource } from '../test/shell';
 import { connect, typeText } from '../test/workbench';
 import { formatDateTime, formatFullDateTime } from '../utils/time';
 
+// A live update outside the originating row must not interrupt menu interaction.
+it('keeps the chat menu during unrelated scrolling and restores focus on Escape', async () => {
+  // Arrange two independent sidebar controls.
+  fleet([alpha]);
+  browse();
+  const header = await screen.findByRole('button', { name: /^alpha-repo/ });
+  const card = screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ });
+
+  // Act while another surface scrolls.
+  fireEvent.contextMenu(card, { button: 2 });
+  await screen.findByRole('menu');
+  fireEvent.scroll(header);
+
+  // Assert keyboard navigation can continue in this menu.
+  expect(screen.getByRole('menu')).toBeInTheDocument();
+
+  // Act by cancelling the menu.
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape', keyCode: 27 });
+
+  // Assert the original chat remains the keyboard target.
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  expect(card).toHaveFocus();
+});
+
+// Secondary clicks must not collapse projects or navigate to another chat.
+it('opens project and chat context menus without activating the row', async () => {
+  // Arrange a project with an idle chat.
+  fleet([alpha]);
+  browse();
+  const header = await screen.findByRole('button', { name: /^alpha-repo/ });
+  const url = location.href;
+  // Act on the project header.
+  expect(fireEvent.contextMenu(header, { button: 2 })).toBe(false);
+  // Assert the lazy project summary supplies active actions.
+  await screen.findByRole('menuitem', { name: 'Archive project' });
+  expect(header).toHaveAttribute('aria-expanded', 'true');
+  // Act on the chat and request deletion.
+  const card = screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ });
+  fireEvent.mouseDown(card, { button: 2 });
+  expect(fireEvent.contextMenu(card, { button: 2 })).toBe(false);
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete permanently' }));
+  // Assert the follow-up confirmation belongs to the original chat.
+  const confirmation = await screen.findByRole('tooltip');
+  expect(confirmation).toHaveTextContent(alpha.title);
+  expect(location.href).toBe(url);
+  expect(fireEvent.contextMenu(confirmation, { button: 2 })).toBe(true);
+});
+
 // Sidebar actions distinguish a linked checkout from its parent project.
 it('copies the project root and the chat working directory separately', async () => {
   // Arrange a chat running outside the project root.

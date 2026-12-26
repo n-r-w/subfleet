@@ -816,13 +816,15 @@
 }
 /* Workbench overlays share root tokens because their portals mount under body. */
 .ant-select-dropdown,
-.ant-dropdown .ant-dropdown-menu {
+.ant-dropdown .ant-dropdown-menu,
+.sf-stage-submenu-popup .ant-dropdown-menu {
   border: 1px solid var(--sf-border);
   border-radius: 8px;
   background: var(--sf-surface);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   padding: 4px;
 }
+.ant-dropdown-menu .ant-dropdown-menu-submenu .ant-dropdown-menu-submenu-title,
 .ant-dropdown-menu .ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled) {
   color: var(--sf-text);
   font-size: 12px;
@@ -839,6 +841,12 @@
     background: var(--sf-surface-hover);
   }
 }
+.ant-dropdown-menu .ant-dropdown-menu-submenu-title .ant-dropdown-menu-submenu-expand-icon {
+  display: inline-flex;
+  align-items: center;
+  inset-block: 0;
+}
+.ant-dropdown-menu .ant-dropdown-menu-submenu-title:is(:hover, [aria-expanded="true"]),
 .ant-dropdown-menu
   .ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled):is(
     :hover,

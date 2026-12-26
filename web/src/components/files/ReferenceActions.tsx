@@ -1,3 +1,4 @@
+import { CopyOutlined, LinkOutlined } from '@ant-design/icons';
 import { App, type MenuProps } from 'antd';
 import { buildFileReference, isStrictChildPath } from '../../utils/fileReferences';
 import { useCopyText } from '../ui/useCopyText';
@@ -34,6 +35,7 @@ export function useReferenceActions({ absPath, isDir, registeredBase }: Referenc
     const rel = buildFileReference({ absPath, isDir, baseDir: registeredBase, mode: 'relative' });
     items.push({
       key: 'copy-relative',
+      icon: <LinkOutlined aria-hidden />,
       label: labels.copyRelative,
       onClick: ({ domEvent }) => {
         domEvent.stopPropagation();
@@ -45,6 +47,7 @@ export function useReferenceActions({ absPath, isDir, registeredBase }: Referenc
     const abs = buildFileReference({ absPath, isDir, baseDir: registeredBase, mode: 'absolute' });
     items.push({
       key: 'copy-absolute',
+      icon: <CopyOutlined aria-hidden />,
       label: labels.copyAbsolute,
       onClick: ({ domEvent }) => {
         domEvent.stopPropagation();

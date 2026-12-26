@@ -2,6 +2,7 @@ import { Button, Input, Spin } from 'antd';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FileBrowserEntry } from '../../api/types';
 import { fileNameParts } from '../../utils/fileName';
+import { ActionRow } from '../ui/ActionRow';
 import { FileRowMenu } from './FileRowMenu';
 import { FileTypeIcon } from './FileTypeIcon';
 
@@ -197,7 +198,7 @@ export function FileRow({
     </>
   );
   return (
-    <div
+    <ActionRow
       className="sf-files-row"
       data-ignored={entry.ignored || undefined}
       data-active={active || undefined}
@@ -221,6 +222,6 @@ export function FileRow({
         </div>
       )}
       <FileRowMenu absPath={entry.abs_path} isDir={directory} registeredBase={registeredBase} />
-    </div>
+    </ActionRow>
   );
 }
