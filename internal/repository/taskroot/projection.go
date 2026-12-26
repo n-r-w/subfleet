@@ -17,14 +17,14 @@ const RunsCTE = `runs AS (
 // VisibleRootsCTE selects standalone runs and registered roots with observable work or a managed chat.
 const VisibleRootsCTE = `roots AS (
  SELECT o.id,o.initialized_at_ms,o.cwd,o.physical_cwd,o.git_common_dir,m.configuration,m.title,
-        o.archived_at_ms,0 AS standalone
+        o.archived_at_ms,o.work_stage_id,0 AS standalone
  FROM orchestrators o LEFT JOIN managed_chats m ON m.orchestrator_id=o.id WHERE o.parent_session_id IS NULL
  AND (m.orchestrator_id IS NOT NULL
    OR EXISTS (SELECT 1 FROM sessions WHERE orchestrator_id=o.id)
    OR EXISTS (SELECT 1 FROM workflow_runs WHERE orchestrator_id=o.id)
    OR EXISTS (SELECT 1 FROM session_activity WHERE task_id=o.id AND call_id IS NOT NULL))
  UNION ALL
- SELECT id,created_at_ms,NULL,NULL,NULL,NULL,NULL,archived_at_ms,1 FROM workflow_runs
+ SELECT id,created_at_ms,NULL,NULL,NULL,NULL,NULL,archived_at_ms,work_stage_id,1 FROM workflow_runs
  WHERE session_id IS NULL AND orchestrator_id IS NULL
  )`
 

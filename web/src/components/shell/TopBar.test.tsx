@@ -20,6 +20,9 @@ function renderTopBar(
         onToggleTheme={vi.fn()}
         onReloadConfig={postReloadFn}
         navigation={null}
+        boardOpen={false}
+        boardButtonRef={null}
+        onToggleBoard={vi.fn()}
         sending={['queue', vi.fn()]}
         onReconnect={vi.fn()}
         {...overrides}
@@ -34,6 +37,7 @@ describe('TopBar reload config and status indicators', () => {
     // Arrange one open and one closed sidebar.
     const toggle = vi.fn();
     const theme = vi.fn();
+    const toggleBoard = vi.fn();
     const updateSending = vi.fn();
     const controls = {
       fixed: true,
@@ -47,6 +51,8 @@ describe('TopBar reload config and status indicators', () => {
     };
     renderTopBar(vi.fn(), {
       onToggleTheme: theme,
+      boardOpen: true,
+      onToggleBoard: toggleBoard,
       sending: ['queue', updateSending],
       navigation: {
         chats: { ...controls, visible: true, side: 'Chats' },
@@ -60,12 +66,18 @@ describe('TopBar reload config and status indicators', () => {
     // Assert toolbar order and matching tooltip/accessible labels.
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Workspace board',
       'Reload config',
       'Settings',
       'Toggle theme',
       'Chats',
       'Activity · 2 active',
     ]);
+    const board = screen.getByRole('button', { name: 'Workspace board', pressed: true });
+    expect(board).toHaveAttribute('title', 'Close workspace board');
+    expect(board.nextElementSibling).toHaveClass('sf-view-header-divider');
+    fireEvent.click(board);
+    expect(toggleBoard).toHaveBeenCalledOnce();
     const chats = screen.getByRole('button', { name: 'Chats' });
     const activity = screen.getByRole('button', { name: 'Activity · 2 active' });
     expect(chats).toHaveAttribute('aria-expanded', 'true');

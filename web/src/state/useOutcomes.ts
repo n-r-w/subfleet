@@ -12,7 +12,8 @@ function viewed(id: string) {
   }
 }
 
-export function useOutcomes(snapshot?: TaskState) {
+/** Reads live outcomes and acknowledges only a visible, uncovered chat. */
+export function useOutcomes(snapshot?: TaskState, { covered = false } = {}) {
   const query = useQuery({
     queryKey: ['outcomes'],
     queryFn: ({ signal }) => fetchOutcomes(signal),
@@ -32,7 +33,7 @@ export function useOutcomes(snapshot?: TaskState) {
         acknowledge(event.key.slice(prefix.length), Number(event.newValue) || 0);
     }
     function onVisible() {
-      if (!id || !cursor || document.visibilityState !== 'visible') return;
+      if (covered || !id || !cursor || document.visibilityState !== 'visible') return;
       acknowledge(id, cursor);
       if (cursor > viewed(id)) {
         try {
@@ -49,7 +50,7 @@ export function useOutcomes(snapshot?: TaskState) {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('storage', onStorage);
     };
-  }, [id, cursor]);
+  }, [id, cursor, covered]);
 
   // A later success does not erase a failure that the operator hasn't seen.
   const unseen = useMemo(() => {

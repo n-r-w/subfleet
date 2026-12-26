@@ -24,7 +24,7 @@ func TestRemovedCheckoutCommands(t *testing.T) {
 	t.Parallel()
 	// Arrange an idle chat and a command rejected by the use-case checkout gate.
 	wb := NewMockWorkbenchUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, wb, nil, nil, nil)
+	svc := New(nil, nil, nil, wb, nil, nil, nil, nil)
 	ready := chat.State{
 		ContextUsage: mo.None[chat.ContextUsage](),
 		Stopping:     false,

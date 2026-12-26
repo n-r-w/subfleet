@@ -71,7 +71,7 @@ func TestWorktreeRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange one tracked checkout, another external candidate, and an admitted CAS removal.
 	mock := NewMockProjectUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, mock)
+	svc := New(nil, nil, nil, nil, nil, nil, mock, nil)
 	ctx := gomock.Any()
 	w := worktreeExample()
 	const base = "/api/v1/web/projects/p_demo/worktrees"
@@ -144,7 +144,7 @@ func TestWorktreeOperationRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange a pollable checkout with output too large for its preview.
 	mock := NewMockProjectUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, mock)
+	svc := New(nil, nil, nil, nil, nil, nil, mock, nil)
 	const opPath = "/api/v1/web/worktree-operations/provision"
 	output := "start\n" + strings.Repeat("details\n", 20000) + "end\n"
 	start := ProvisionOperation{

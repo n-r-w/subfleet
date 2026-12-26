@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
 // TestTaskWindowGrantsOnlyEmittedItems restricts file grant issuance to selected arguments and messages.
@@ -47,6 +48,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 			LatestActivityAt: time.Time{},
 			Cursor:           0,
 			Workflow:         mo.None[RunRow](),
+			WorkStage:        mo.None[workstage.Stage](),
 		},
 		Sessions:  nil,
 		Workflows: nil,

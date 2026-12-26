@@ -6,6 +6,8 @@ import type { TaskCard } from '../../api/types';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
+import { StagePickerPopover } from '../workstages/StagePickerPopover';
+import { SET_STAGE_LABEL } from '../workstages/workStageMeta';
 import { checkoutLaunchLabel, checkoutLaunchPreset } from './checkoutLaunchPreset';
 import {
   itemHasActiveWork,
@@ -106,6 +108,7 @@ export function TaskLifecycleMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [pickingStage, setPickingStage] = useState(false);
   const items: MenuProps['items'] = [];
   const linked = task.worktree?.is_linked;
   const checkout =
@@ -119,49 +122,60 @@ export function TaskLifecycleMenu({
   const path = task.physical_cwd || task.cwd;
   if (path) items.push(COPY_PATH);
   if (!task.archived && task.kind === 'managed') items.push({ key: 'rename', label: 'Rename' });
+  if (!task.archived) items.push({ key: 'set-stage', label: SET_STAGE_LABEL });
   items.push({ key: 'lifecycle', label: task.archived ? 'Restore' : 'Archive' });
   items.push({ type: 'divider' });
   items.push({ key: 'delete', label: deletePermanently, danger: true });
   return (
-    <div className="sf-card-actions" data-open={open || deleting || undefined}>
-      <ConfirmItemDelete
-        task={task}
-        lifecycle={lifecycle}
-        open={deleting}
-        onOpenChange={(next) => {
-          if (!next) setDeleting(false);
-        }}
+    <div className="sf-card-actions" data-open={open || deleting || pickingStage || undefined}>
+      <StagePickerPopover
+        taskId={task.id}
+        currentId={task.work_stage?.id}
+        open={!task.archived && pickingStage}
+        onDismiss={() => setPickingStage(false)}
       >
-        <Dropdown
-          trigger={['click']}
-          autoFocus
-          disabled={deleting}
-          open={open}
-          onOpenChange={setOpen}
-          menu={{
-            items,
-            onClick: ({ key }) => {
-              setOpen(false);
-              if (key === COPY_PATH.key) {
-                if (path) onCopyPath(path);
-              } else if (key === 'launch' && checkout) onNewInCheckout?.(checkout);
-              else if (key === 'rename') lifecycle.requestRename(task.id);
-              else if (key === 'lifecycle') {
-                if (task.archived) void lifecycle.restore(task);
-                else void lifecycle.item('archiveTask', task);
-              } else if (itemHasActiveWork(task)) void lifecycle.item('deleteTask', task);
-              else setDeleting(true);
-            },
+        <ConfirmItemDelete
+          task={task}
+          lifecycle={lifecycle}
+          open={deleting}
+          onOpenChange={(next) => {
+            if (!next) setDeleting(false);
           }}
         >
-          <IconButton
-            icon={<MoreOutlined />}
-            label={`Actions for ${task.title}`}
-            aria-haspopup="menu"
-            aria-expanded={open}
-          />
-        </Dropdown>
-      </ConfirmItemDelete>
+          <Dropdown
+            trigger={['click']}
+            autoFocus
+            disabled={deleting}
+            open={open}
+            onOpenChange={(next) => {
+              if (!pickingStage) setOpen(next);
+            }}
+            menu={{
+              items,
+              onClick: ({ key }) => {
+                setOpen(false);
+                if (key === 'set-stage') setPickingStage(true);
+                else if (key === COPY_PATH.key) {
+                  if (path) onCopyPath(path);
+                } else if (key === 'launch' && checkout) onNewInCheckout?.(checkout);
+                else if (key === 'rename') lifecycle.requestRename(task.id);
+                else if (key === 'lifecycle') {
+                  if (task.archived) void lifecycle.restore(task);
+                  else void lifecycle.item('archiveTask', task);
+                } else if (itemHasActiveWork(task)) void lifecycle.item('deleteTask', task);
+                else setDeleting(true);
+              },
+            }}
+          >
+            <IconButton
+              icon={<MoreOutlined />}
+              label={`Actions for ${task.title}`}
+              aria-haspopup={pickingStage ? 'dialog' : 'menu'}
+              aria-expanded={open || pickingStage}
+            />
+          </Dropdown>
+        </ConfirmItemDelete>
+      </StagePickerPopover>
     </div>
   );
 }

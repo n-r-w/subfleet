@@ -288,18 +288,26 @@ func TestRuntimeCases(t *testing.T) {
 	require.NoError(t, err)
 	combined, err := itestkit.ComposeRegistries(registry, sqlcheck.NewRegistry[*runtimeCase]())
 	require.NoError(t, err)
+	status := operator.DeadlineStatus{}
 	loaded, err := itestkit.LoadCasesFromSources(combined, []itestkit.SourceRoot{
 		{Name: "runtime", Source: cases, RootDir: "cases"},
 		{Name: "assignment", Source: assignmentCases(), RootDir: "."},
 		{Name: "cold resume", Source: coldResumeCases(), RootDir: "."},
-	}, defaultAwaitRetry)
+	}, defaultAwaitRetry, itestkit.WithStatusCodec(status))
 	require.NoError(t, err)
 
 	// Act and assert each ordered scenario using its JSONC expectations.
-	itestkit.RunCases(t, loaded, suite{}, suite{},
-		itestkit.WithContinueOnFailure(), itestkit.WithParallelismLimit(caseParallelism),
+	itestkit.RunCases(
+		t,
+		loaded,
+		suite{},
+		suite{},
+		itestkit.WithErrorInspector(status),
+		itestkit.WithContinueOnFailure(),
+		itestkit.WithParallelismLimit(caseParallelism),
 		itestkit.WithCaseSkip(func(info itestkit.CaseInfo) (bool, string) {
 			const reason = "abrupt restart requires -subfleet-binary"
 			return *harness.BuiltDaemon == "" && slices.Contains(info.Labels, builtDaemonLabel), reason
-		}))
+		}),
+	)
 }

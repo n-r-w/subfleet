@@ -149,6 +149,25 @@ describe('SearchSelect keyboard selection', () => {
     await waitFor(() => expect(combobox).toHaveAttribute('aria-expanded', 'false'));
   });
 
+  // Pointer selection closes the focused popup before the parent handles a later Escape.
+  it('returns focus from the popup search after pointer selection', async () => {
+    // Arrange a searchable dropdown with the popup search focused.
+    const onChange = vi.fn();
+    render(<SearchSelect aria-label="Project" value="all" options={options} onChange={onChange} />);
+    const combobox = screen.getByRole('combobox', { name: 'Project' });
+    fireEvent.mouseDown(combobox);
+    const search = await screen.findByPlaceholderText('Search…');
+    await waitFor(() => expect(search).toHaveFocus());
+
+    // Act by selecting an option with the pointer.
+    fireEvent.click(screen.getByRole('option', { name: 'Running' }));
+
+    // Assert keyboard navigation resumes from the closed trigger, not a disappearing popup.
+    expect(onChange).toHaveBeenCalledWith('active', options[1]);
+    expect(combobox).toHaveAttribute('aria-expanded', 'false');
+    expect(combobox).toHaveFocus();
+  });
+
   // Verifies Tab keeps normal focus navigation when the dropdown is closed.
   it('does not intercept Tab when closed', () => {
     // Arrange a closed dropdown.

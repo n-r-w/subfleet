@@ -41,6 +41,26 @@ func TestWorkspaceInvalidation(t *testing.T) {
 	requireOpen(t, wake)
 }
 
+// TestWorkStageInvalidation wakes fleet watchers but not workspace or per-session history watchers.
+func TestWorkStageInvalidation(t *testing.T) {
+	t.Parallel()
+	// Arrange subscribers to each observation channel.
+	service := New()
+	fleet := service.SubscribeChanges()
+	_, workspace := service.WorkspaceState()
+	history, release := service.SubscribeHistory("task")
+	t.Cleanup(release)
+
+	// Act on a committed work-stage write.
+	service.NotifyWorkStagesChanged()
+
+	// Assert only the pending fleet wake fires and its replacement remains open.
+	requireClosed(t, fleet)
+	requireOpen(t, service.SubscribeChanges())
+	requireOpen(t, workspace)
+	requireOpen(t, history)
+}
+
 // requireClosed checks for a broadcast without waiting on timers.
 func requireClosed(t *testing.T, signal <-chan struct{}) {
 	t.Helper()

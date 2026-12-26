@@ -1,0 +1,175 @@
+//go:build !integration
+
+package webmonitor
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/samber/lo"
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/domain/workstage"
+)
+
+// TestBoardProjection checks active scope, category counts, continuations, search and lane pagination.
+func TestBoardProjection(t *testing.T) {
+	t.Parallel()
+	// Arrange two staged projects, one unstaged-only project, and a registered empty project.
+	ctrl := gomock.NewController(t)
+	repo, source, probes := NewMockSessionQueryRepository(
+		ctrl,
+	), NewMockSessionSource(
+		ctrl,
+	), NewMockCheckoutInspector(
+		ctrl,
+	)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "/home/operator", probes, nil)
+	rows := []TaskRow{
+		stagedNavigationRow("a", "/alpha", 10, workstage.CategoryWaiting, 1),
+		stagedNavigationRow("c", "/alpha", 8, workstage.CategoryWaiting, 0),
+		stagedNavigationRow("b", "/alpha", 8, workstage.CategoryWaiting, 0),
+		stagedNavigationRow("u", "/alpha", 12, "", 0),
+		stagedNavigationRow("v", "/bravo", 20, "", 0),
+		stagedNavigationRow("d", "/charlie", 4, workstage.CategoryActive, 0),
+		stagedNavigationRow("archived", "/delta", 30, workstage.CategoryOnHold, 0),
+	}
+	rows[6].ArchivedAt = mo.Some(time.UnixMilli(40))
+	navigation := TaskNavigation{
+		Tasks: rows,
+		Registry: CheckoutRegistry{
+			Projects: []workspace.Project{{
+				Key: "empty", Name: "Empty", RootPath: "/empty", GitCommonDir: mo.None[string](), Explicit: true,
+				SetupScript: mo.None[string](), CreatedAtMs: 0, UpdatedAtMs: 0,
+			}},
+			Worktrees: nil,
+		},
+	}
+	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(navigation, nil).Times(6)
+	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).Times(6)
+	source.EXPECT().InspectLiveFaults().Return(nil).Times(6)
+	source.EXPECT().ChatFaults().Return(nil).Times(6)
+	query := web.BoardQuery{
+		Search:          mo.None[string](),
+		Project:         mo.None[string](),
+		ProjectSort:     web.ProjectSortLatestChat,
+		IncludeUnstaged: true,
+		CellLimit:       2,
+		LaneLimit:       1,
+		LaneOffset:      0,
+	}
+
+	// Act and assert initial choices and totals include all matching active tasks before slicing.
+	view, err := svc.GetBoard(t.Context(), query)
+	require.NoError(t, err)
+	require.Equal(t, mo.Some("/home/operator"), view.HomePath)
+	require.Equal(t, 3, view.TotalLanes)
+	require.True(t, view.HasMoreLanes)
+	require.Equal(t, 2, view.Counts.Unstaged)
+	require.Equal(t, 3, view.Counts.Staged[workstage.CategoryWaiting])
+	require.Equal(t, 1, view.Counts.Staged[workstage.CategoryActive])
+	require.Zero(t, view.Counts.Staged[workstage.CategoryOnHold])
+	require.Equal(t, []string{"bravo", "alpha", "charlie"}, projectNames(view.Projects))
+	require.Len(t, view.Lanes, 1)
+	require.Equal(t, "bravo", view.Lanes[0].Project.Name)
+	require.Equal(t, 1, view.Lanes[0].Unstaged.OrEmpty().Total)
+
+	// Act by hiding unstaged work and assert counts stay complete, with compact lane offsets.
+	query.IncludeUnstaged = false
+	view, err = svc.GetBoard(t.Context(), query)
+	require.NoError(t, err)
+	require.Equal(t, 2, view.TotalLanes)
+	require.Equal(t, 2, view.Counts.Unstaged)
+	require.Equal(t, 1, view.Lanes[0].Counts.Unstaged)
+	require.True(t, view.Lanes[0].Unstaged.IsNone())
+	require.Equal(t, "alpha", view.Lanes[0].Project.Name)
+	cell := view.Lanes[0].Staged[workstage.CategoryWaiting]
+	require.Equal(t, 3, cell.Total)
+	require.True(t, cell.HasMore)
+	require.Equal(t, []string{"c", "b"}, taskIDs(cell.Tasks))
+	query.LaneOffset = 1
+	view, err = svc.GetBoard(t.Context(), query)
+	require.NoError(t, err)
+	require.False(t, view.HasMoreLanes)
+	require.Equal(t, "charlie", view.Lanes[0].Project.Name)
+
+	// Act by focusing Alpha with a search that only matches Bravo; the focused choice remains.
+	query.Project, query.Search = mo.Some(view.Projects[1].Key), mo.Some(" BRAVO ")
+	view, err = svc.GetBoard(t.Context(), query)
+	require.NoError(t, err)
+	require.Equal(t, []string{"bravo", "alpha"}, projectNames(view.Projects))
+	require.Empty(t, view.Lanes)
+	require.Zero(t, view.Counts.Unstaged)
+
+	// Act and assert a matching focused project restricts counts but not project choices.
+	query.Search, query.LaneOffset = mo.None[string](), 0
+	view, err = svc.GetBoard(t.Context(), query)
+	require.NoError(t, err)
+	require.Equal(t, 1, view.TotalLanes)
+	require.Equal(t, 1, view.Counts.Unstaged)
+	require.Equal(t, 3, view.Counts.Staged[workstage.CategoryWaiting])
+	require.Equal(t, []string{"bravo", "alpha", "charlie"}, projectNames(view.Projects))
+
+	// Act and assert a registered empty project remains available for focus as well.
+	query.Project, query.Search = mo.Some("empty"), mo.Some("absent")
+	view, err = svc.GetBoard(t.Context(), query)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Empty"}, projectNames(view.Projects))
+	require.Empty(t, view.Lanes)
+}
+
+// TestBoardProjectionErrors preserves navigation and checkout errors rather than returning a partial board.
+func TestBoardProjectionErrors(t *testing.T) {
+	t.Parallel()
+	// Arrange failure at each boundary of the navigation read.
+	ctrl := gomock.NewController(t)
+	repo, source, probes := NewMockSessionQueryRepository(
+		ctrl,
+	), NewMockSessionSource(
+		ctrl,
+	), NewMockCheckoutInspector(
+		ctrl,
+	)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", probes, nil)
+	failure := errors.New("unavailable")
+	source.EXPECT().InspectLiveFaults().Return(nil).Times(2)
+	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{}, failure)
+	// Act and assert repository failures propagate.
+	_, err := svc.GetBoard(t.Context(), web.BoardQuery{})
+	require.ErrorIs(t, err, failure)
+	rows := []TaskRow{stagedNavigationRow("a", "/alpha", 10, workstage.CategoryWaiting, 1)}
+	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{
+		Tasks:    rows,
+		Registry: CheckoutRegistry{},
+	}, nil)
+	probes.EXPECT().InspectCheckouts(t.Context(), []string{"/alpha"}).Return(nil, failure)
+	// Act and assert checkout failures likewise propagate.
+	_, err = svc.GetBoard(t.Context(), web.BoardQuery{})
+	require.ErrorIs(t, err, failure)
+}
+
+func stagedNavigationRow(id, path string, created int64, category workstage.Category, order int) TaskRow {
+	row := navigationRow(id, path, chat.Ready, created, created, mo.None[execution.Outcome]())
+	row.WorkStage = mo.TupleToOption(workstage.Stage{
+		ID:        id + "-stage",
+		Name:      id,
+		Category:  category,
+		SortOrder: order,
+	}, category.Valid())
+	return row
+}
+
+func projectNames(projects []web.TaskProject) []string {
+	return lo.Map(projects, func(p web.TaskProject, _ int) string { return p.Name })
+}
+
+func taskIDs(tasks []web.Task) []string {
+	return lo.Map(tasks, func(task web.Task, _ int) string { return task.ID })
+}

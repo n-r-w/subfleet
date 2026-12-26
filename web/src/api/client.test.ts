@@ -11,6 +11,82 @@ import {
   WebFileApiError,
 } from './client';
 
+describe('Work-stage and board API', () => {
+  const signal = new AbortController().signal;
+
+  // Catalog and assignment calls serialize their distinct methods, bodies and escaped IDs.
+  it.each([
+    [() => workspace.fetchWorkStages(signal), '/work-stages', 'GET', undefined],
+    [
+      () => workspace.createWorkStage({ name: 'QA', category: 'waiting' }),
+      '/work-stages',
+      'POST',
+      { name: 'QA', category: 'waiting' },
+    ],
+    [
+      () => workspace.updateWorkStage('stage/a', { category: 'active' }),
+      '/work-stages/stage%2Fa',
+      'PATCH',
+      { category: 'active' },
+    ],
+    [
+      () => workspace.reorderWorkStages({ category: 'active', stage_ids: ['b', 'a'] }),
+      '/work-stages/order',
+      'PUT',
+      { category: 'active', stage_ids: ['b', 'a'] },
+    ],
+    [() => workspace.deleteWorkStage('stage/a'), '/work-stages/stage%2Fa', 'DELETE', undefined],
+    [
+      () => workspace.setTaskWorkStage('task/a', 'stage/a'),
+      '/tasks/task%2Fa/work-stage',
+      'PUT',
+      { stage_id: 'stage/a' },
+    ],
+    [() => workspace.setTaskWorkStage('task/a'), '/tasks/task%2Fa/work-stage', 'PUT', {}],
+  ] as const)('sends %s through the transport', async (call, path, method, body) => {
+    // Arrange the fetch transport and a response to pass through as JSON.
+    const payload = { example: true };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(payload));
+    // Act.
+    const result = await call();
+    // Assert the route, method, encoded body, and decoded result.
+    const [url, init] = fetch.mock.calls[0] ?? [];
+    expect(url).toBe(`/api/v1/web${path}`);
+    expect(init?.method ?? 'GET').toBe(method);
+    expect(init?.body === undefined ? undefined : JSON.parse(String(init.body))).toEqual(body);
+    if (method === 'GET') expect(init?.signal).toBe(signal);
+    expect(result).toEqual(payload);
+    fetch.mockRestore();
+  });
+
+  // The board distinguishes its server default from explicit false and preserves zero offsets.
+  it('serializes explicit board toggles and bounds', async () => {
+    // Arrange the transport.
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+    // Act with default and explicit board settings.
+    await workspace.fetchBoard({}, signal);
+    await workspace.fetchBoard(
+      {
+        q: 'a & b',
+        project: 'p/x',
+        project_sort: 'name',
+        include_unstaged: false,
+        cell_limit: 100,
+        lane_limit: 25,
+        lane_offset: 0,
+      },
+      signal,
+    );
+    // Assert default omission and explicit parameter values.
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/web/board',
+      '/api/v1/web/board?q=a+%26+b&project=p%2Fx&project_sort=name&include_unstaged=false&cell_limit=100&lane_limit=25&lane_offset=0',
+    ]);
+    expect(fetch.mock.calls[1]?.[1]?.signal).toBe(signal);
+    fetch.mockRestore();
+  });
+});
+
 describe('Workspace API', () => {
   const signal = new AbortController().signal;
   // Each operation sends the generated method, encoded path, and body.
@@ -246,17 +322,34 @@ describe('API URL builders', () => {
           project: '',
           offset: 20,
           checkout: 'main',
+          stage: ['a/b', 'none'],
+          task_sort: 'created',
+          parked_last: true,
         },
         signal,
       );
       // Assert the selected sort and applied filters reach the endpoint.
       expect(fetch).toHaveBeenCalledWith(
-        `/api/v1/web/tasks?project_sort=${sort}&q=a+%26+b&active_workflow=true&offset=20&checkout=main`,
+        `/api/v1/web/tasks?project_sort=${sort}&q=a+%26+b&active_workflow=true&offset=20&checkout=main&stage=a%2Fb&stage=none&task_sort=created&parked_last=true`,
         expect.objectContaining({ signal }),
       );
       fetch.mockRestore();
     },
   );
+
+  // Empty stage selection and disabled parked ordering do not appear in the request.
+  it('omits empty stage filters and false parked-last options', async () => {
+    // Arrange a task page response.
+    const signal = new AbortController().signal;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+    // Act and assert the resulting query parameters.
+    await fetchTasks({ stage: [], task_sort: 'stage', parked_last: false }, signal);
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/api/v1/web/tasks?task_sort=stage',
+      expect.objectContaining({ signal }),
+    );
+    fetch.mockRestore();
+  });
 
   // Verifies stream URL omits session and after_seq when no session is attached.
   it('builds stream URLs omitting unset params', () => {

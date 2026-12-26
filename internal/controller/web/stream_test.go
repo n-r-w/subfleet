@@ -172,7 +172,7 @@ func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 		AfterSeq:  0,
 	}).Return(nil, errors.New("stream open failed"))
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil)
 
 	// Act & Assert 406 on unsupported or q=0 Accept headers.
 	for _, accept := range []string{
@@ -371,7 +371,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	)
 	stream.EXPECT().Close()
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil)
 	svc.keepAliveInterval = 20 * time.Millisecond
 
 	req := httptest.NewRequestWithContext(

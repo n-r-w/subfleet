@@ -1,5 +1,6 @@
 import type {
   Chat,
+  TaskCard,
   TranscriptEntry,
   TranscriptEntryKind,
   TranscriptEntryStatus,
@@ -39,6 +40,15 @@ export function stoppedChat(chat?: Chat) {
     !chat.error &&
     (chat.outcome === 'stopped' || !!chat.stopped_by)
   );
+}
+
+/** Label when a managed chat has not been named yet. */
+const NEW_CHAT = 'New chat';
+
+/** Hides a managed chat's configuration name until the chat has a title of its own. */
+export function taskCardTitle({ kind, title, configuration }: TaskCard) {
+  const untitled = kind === 'managed' && title === configuration;
+  return { label: untitled ? NEW_CHAT : title, untitled };
 }
 
 // Neutral stop copy shared by status and settlement surfaces.

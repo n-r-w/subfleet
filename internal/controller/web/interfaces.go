@@ -14,6 +14,16 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
+// WorkStageUsecase manages the catalog and active task assignments.
+type WorkStageUsecase interface {
+	ListWorkStages(context.Context) ([]WorkStageSummary, error)
+	CreateWorkStage(context.Context, CreateWorkStageRequest) (WorkStageSummary, error)
+	UpdateWorkStage(context.Context, UpdateWorkStageRequest) (WorkStageSummary, error)
+	ReorderWorkStages(context.Context, ReorderWorkStagesRequest) ([]WorkStageSummary, error)
+	DeleteWorkStage(context.Context, string) (DeleteWorkStageResult, error)
+	SetTaskWorkStage(context.Context, string, mo.Option[string]) (SetTaskWorkStageResult, error)
+}
+
 // ProjectUsecase exposes the workspace registry, Git refs, and managed checkout operations.
 type ProjectUsecase interface {
 	ListProjects(context.Context) ([]ProjectSummary, error)
@@ -384,6 +394,7 @@ type FileUsecase interface {
 // MonitorUsecase serves read-only fleet monitoring views and unified live streams.
 type MonitorUsecase interface {
 	ListTasks(context.Context, TasksQuery) (TasksPage, error)
+	GetBoard(context.Context, BoardQuery) (BoardView, error)
 	ListTaskOutcomes(context.Context) ([]TaskOutcome, error)
 	GetTask(context.Context, TaskQuery) (TaskSnapshot, error)
 	GetSessionDetail(ctx context.Context, query SessionQuery) (SessionDetailView, error)

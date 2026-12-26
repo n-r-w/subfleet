@@ -813,6 +813,24 @@ func (e WebTaskKind) Valid() bool {
 	}
 }
 
+// Defines values for WebTaskSort.
+const (
+	WebTaskSortCreated WebTaskSort = "created"
+	WebTaskSortStage   WebTaskSort = "stage"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskSort enum.
+func (e WebTaskSort) Valid() bool {
+	switch e {
+	case WebTaskSortCreated:
+		return true
+	case WebTaskSortStage:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebTaskWorkflowStatus.
 const (
 	WebTaskWorkflowStatusActive   WebTaskWorkflowStatus = "active"
@@ -831,6 +849,30 @@ func (e WebTaskWorkflowStatus) Valid() bool {
 	case WebTaskWorkflowStatusFailed:
 		return true
 	case WebTaskWorkflowStatusReplaced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebWorkStageCategory.
+const (
+	WebWorkStageCategoryActive   WebWorkStageCategory = "active"
+	WebWorkStageCategoryOnHold   WebWorkStageCategory = "on_hold"
+	WebWorkStageCategoryResearch WebWorkStageCategory = "research"
+	WebWorkStageCategoryWaiting  WebWorkStageCategory = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the WebWorkStageCategory enum.
+func (e WebWorkStageCategory) Valid() bool {
+	switch e {
+	case WebWorkStageCategoryActive:
+		return true
+	case WebWorkStageCategoryOnHold:
+		return true
+	case WebWorkStageCategoryResearch:
+		return true
+	case WebWorkStageCategoryWaiting:
 		return true
 	default:
 		return false
@@ -1590,6 +1632,55 @@ type WebArchiveRequest struct {
 	StopActive *bool `json:"stop_active,omitempty"`
 }
 
+// WebBoardCategoryCounts Counts before hiding or slicing any board cells.
+type WebBoardCategoryCounts struct {
+	Active   int `json:"active"`
+	OnHold   int `json:"on_hold"`
+	Research int `json:"research"`
+	Unstaged int `json:"unstaged"`
+	Waiting  int `json:"waiting"`
+}
+
+// WebBoardCell Bounded slice of a project's tasks in one category.
+type WebBoardCell struct {
+	HasMore bool      `json:"has_more"`
+	Tasks   []WebTask `json:"tasks"`
+	Total   int       `json:"total"`
+}
+
+// WebBoardLane A project and its category cells.
+type WebBoardLane struct {
+	// Active Bounded slice of a project's tasks in one category.
+	Active WebBoardCell `json:"active"`
+
+	// Counts Counts before hiding or slicing any board cells.
+	Counts WebBoardCategoryCounts `json:"counts"`
+
+	// OnHold Bounded slice of a project's tasks in one category.
+	OnHold  WebBoardCell   `json:"on_hold"`
+	Project WebTaskProject `json:"project"`
+
+	// Research Bounded slice of a project's tasks in one category.
+	Research WebBoardCell `json:"research"`
+
+	// Unstaged Bounded slice of a project's tasks in one category.
+	Unstaged *WebBoardCell `json:"unstaged,omitempty"`
+
+	// Waiting Bounded slice of a project's tasks in one category.
+	Waiting WebBoardCell `json:"waiting"`
+}
+
+// WebBoardResponse Bounded overview of matching active tasks grouped by project and category.
+type WebBoardResponse struct {
+	// Counts Counts before hiding or slicing any board cells.
+	Counts       WebBoardCategoryCounts `json:"counts"`
+	HasMoreLanes bool                   `json:"has_more_lanes"`
+	HomePath     *string                `json:"home_path,omitempty"`
+	Lanes        []WebBoardLane         `json:"lanes"`
+	Projects     []WebTaskProject       `json:"projects"`
+	TotalLanes   int                    `json:"total_lanes"`
+}
+
 // WebBranchOccupancy defines model for WebBranchOccupancy.
 type WebBranchOccupancy struct {
 	Kind       WebBranchOccupancyKind `json:"kind"`
@@ -1780,6 +1871,13 @@ type WebCreateTask struct {
 	Revision      string  `json:"revision"`
 	Workflow      *string `json:"workflow,omitempty"`
 	WorktreeId    *string `json:"worktree_id,omitempty"`
+}
+
+// WebCreateWorkStage A new stage, appended to its category.
+type WebCreateWorkStage struct {
+	// Category Canonical work-stage board columns.
+	Category WebWorkStageCategory `json:"category"`
+	Name     string               `json:"name"`
 }
 
 // WebCreateWorktree defines model for WebCreateWorktree.
@@ -2162,6 +2260,13 @@ type WebReceipt struct {
 	Text        *string          `json:"text,omitempty"`
 }
 
+// WebReorderWorkStages A complete ordered permutation of a category's current stage IDs.
+type WebReorderWorkStages struct {
+	// Category Canonical work-stage board columns.
+	Category WebWorkStageCategory `json:"category"`
+	StageIds []string             `json:"stage_ids"`
+}
+
 // WebResolution defines model for WebResolution.
 type WebResolution struct {
 	Configuration string   `json:"configuration"`
@@ -2333,6 +2438,11 @@ type WebSessionSummary struct {
 	WriteFault *Failure `json:"write_fault,omitempty"`
 }
 
+// WebSetTaskWorkStage Assignment of a stage; omit stage_id or send an empty string to clear it.
+type WebSetTaskWorkStage struct {
+	StageId *string `json:"stage_id,omitempty"`
+}
+
 // WebSettings defines model for WebSettings.
 type WebSettings struct {
 	CapabilityRevision int64  `json:"capability_revision"`
@@ -2437,9 +2547,12 @@ type WebTask struct {
 	Title       string             `json:"title"`
 
 	// Waiting Actual waiting for managed Pi tasks, not merely pending background work. For other tasks, an outstanding wait by the current turn. Independent of active_count.
-	Waiting  bool             `json:"waiting"`
-	Workflow *WebTaskWorkflow `json:"workflow,omitempty"`
-	Worktree *WebTaskWorktree `json:"worktree,omitempty"`
+	Waiting bool `json:"waiting"`
+
+	// WorkStage Catalog metadata attached to a task.
+	WorkStage *WebTaskWorkStage `json:"work_stage,omitempty"`
+	Workflow  *WebTaskWorkflow  `json:"workflow,omitempty"`
+	Worktree  *WebTaskWorktree  `json:"worktree,omitempty"`
 }
 
 // WebTaskOrigin defines model for WebTask.Origin.
@@ -2517,6 +2630,12 @@ type WebTaskGroup struct {
 
 	// Key Canonical project key.
 	Key string `json:"key"`
+
+	// OnHoldCount Matching tasks in On hold before pagination.
+	OnHoldCount int `json:"on_hold_count"`
+
+	// WaitingCount Matching tasks in Waiting before pagination.
+	WaitingCount int `json:"waiting_count"`
 }
 
 // WebTaskKind defines model for WebTaskKind.
@@ -2565,6 +2684,26 @@ type WebTaskResponse struct {
 	// Timeline Chronological slice of complete logical items, newest page by default.
 	Timeline  []WebTaskActivity `json:"timeline"`
 	Workflows []WebTaskWorkflow `json:"workflows"`
+}
+
+// WebTaskSort Within-project task order.
+type WebTaskSort string
+
+// WebTaskWorkStage Catalog metadata attached to a task.
+type WebTaskWorkStage struct {
+	// Category Canonical work-stage board columns.
+	Category  WebWorkStageCategory `json:"category"`
+	Id        string               `json:"id"`
+	Name      string               `json:"name"`
+	SortOrder int                  `json:"sort_order"`
+}
+
+// WebTaskWorkStageResult The resulting task assignment.
+type WebTaskWorkStageResult struct {
+	TaskId string `json:"task_id"`
+
+	// WorkStage Catalog metadata attached to a task.
+	WorkStage *WebTaskWorkStage `json:"work_stage,omitempty"`
 }
 
 // WebTaskWorkflow defines model for WebTaskWorkflow.
@@ -2623,6 +2762,13 @@ type WebTitle struct {
 	Title       string `json:"title"`
 }
 
+// WebUpdateWorkStage Changes to a stage; at least one field is required.
+type WebUpdateWorkStage struct {
+	// Category Canonical work-stage board columns.
+	Category *WebWorkStageCategory `json:"category,omitempty"`
+	Name     *string               `json:"name,omitempty"`
+}
+
 // WebUploadWebEditMessage defines model for WebUpload<WebEditMessage>.
 type WebUploadWebEditMessage struct {
 	Images   *[]openapi_types.File `json:"images,omitempty"`
@@ -2639,6 +2785,32 @@ type WebUploadWebMessage struct {
 type WebUploadWebQueuedMessage struct {
 	Images   *[]openapi_types.File `json:"images,omitempty"`
 	Metadata WebQueuedMessage      `json:"metadata"`
+}
+
+// WebWorkStage Catalog metadata and usage across visible task roots.
+type WebWorkStage struct {
+	ActiveTaskCount   int `json:"active_task_count"`
+	ArchivedTaskCount int `json:"archived_task_count"`
+
+	// Category Canonical work-stage board columns.
+	Category  WebWorkStageCategory `json:"category"`
+	Id        string               `json:"id"`
+	Name      string               `json:"name"`
+	SortOrder int                  `json:"sort_order"`
+}
+
+// WebWorkStageCategory Canonical work-stage board columns.
+type WebWorkStageCategory string
+
+// WebWorkStageDeleteResult Stage removed and the number of visible task assignments cleared.
+type WebWorkStageDeleteResult struct {
+	ClearedCount int    `json:"cleared_count"`
+	DeletedId    string `json:"deleted_id"`
+}
+
+// WebWorkStagesResponse Catalog ordered by category and position.
+type WebWorkStagesResponse struct {
+	Stages []WebWorkStage `json:"stages"`
 }
 
 // WebWorkflowChoice defines model for WebWorkflowChoice.
@@ -2908,6 +3080,23 @@ type GetSessionDetailParams struct {
 	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// GetBoardParams defines parameters for GetBoard.
+type GetBoardParams struct {
+	Q           *string         `form:"q,omitempty" json:"q,omitempty"`
+	Project     *string         `form:"project,omitempty" json:"project,omitempty"`
+	ProjectSort *WebProjectSort `form:"project_sort,omitempty" json:"project_sort,omitempty"`
+
+	// IncludeUnstaged Include the unstaged cell and unstaged-only lanes. Defaults to true.
+	IncludeUnstaged *bool `form:"include_unstaged,omitempty" json:"include_unstaged,omitempty"`
+
+	// CellLimit Defaults to 20 across all projects or 100 when focused on a project.
+	CellLimit *int `form:"cell_limit,omitempty" json:"cell_limit,omitempty"`
+
+	// LaneLimit Defaults to 30.
+	LaneLimit  *int `form:"lane_limit,omitempty" json:"lane_limit,omitempty"`
+	LaneOffset *int `form:"lane_offset,omitempty" json:"lane_offset,omitempty"`
+}
+
 // ListDirectoriesParams defines parameters for ListDirectories.
 type ListDirectoriesParams struct {
 	// Path Absolute host directory. Omit or leave blank for the daemon user's home directory.
@@ -2962,8 +3151,17 @@ type GetTasksParams struct {
 	Q              *string         `form:"q,omitempty" json:"q,omitempty"`
 	HideExternal   *bool           `form:"hide_external,omitempty" json:"hide_external,omitempty"`
 	ActiveWorkflow *bool           `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
-	Limit          *int            `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset         *int            `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// TaskSort Within-project order in the active view. Defaults to created.
+	TaskSort *WebTaskSort `form:"task_sort,omitempty" json:"task_sort,omitempty"`
+
+	// ParkedLast Put parked work last when sorting active tasks by creation. Defaults to false.
+	ParkedLast *bool `form:"parked_last,omitempty" json:"parked_last,omitempty"`
+
+	// Stage Match any listed work-stage ID or include unstaged tasks with the token none.
+	Stage  *[]string `form:"stage,omitempty" json:"stage,omitempty"`
+	Limit  *int      `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int      `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // CreateTask409JSONResponseBody defines the 409 response body for CreateTask for application/json ContentType.
@@ -3132,8 +3330,20 @@ type EditQueuedMessageMultipartRequestBody = WebUploadWebEditMessage
 // ChangeSettingsJSONRequestBody defines body for ChangeSettings for application/json ContentType.
 type ChangeSettingsJSONRequestBody = WebSettings
 
+// SetTaskWorkStageJSONRequestBody defines body for SetTaskWorkStage for application/json ContentType.
+type SetTaskWorkStageJSONRequestBody = WebSetTaskWorkStage
+
 // SelectWorkflowJSONRequestBody defines body for SelectWorkflow for application/json ContentType.
 type SelectWorkflowJSONRequestBody = WebWorkflowChoice
+
+// CreateWorkStageJSONRequestBody defines body for CreateWorkStage for application/json ContentType.
+type CreateWorkStageJSONRequestBody = WebCreateWorkStage
+
+// ReorderWorkStagesJSONRequestBody defines body for ReorderWorkStages for application/json ContentType.
+type ReorderWorkStagesJSONRequestBody = WebReorderWorkStages
+
+// UpdateWorkStageJSONRequestBody defines body for UpdateWorkStage for application/json ContentType.
+type UpdateWorkStageJSONRequestBody = WebUpdateWorkStage
 
 // ResolveWorkspaceJSONRequestBody defines body for ResolveWorkspace for application/json ContentType.
 type ResolveWorkspaceJSONRequestBody = WebWorkspace
@@ -3897,6 +4107,9 @@ type ServerInterface interface {
 	// (DELETE /api/v1/web/archive)
 	EmptyArchive(w http.ResponseWriter, r *http.Request)
 
+	// (GET /api/v1/web/board)
+	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
+
 	// (GET /api/v1/web/directories)
 	ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams)
 
@@ -4041,8 +4254,26 @@ type ServerInterface interface {
 	// (GET /api/v1/web/tasks/{id}/stop-scope)
 	GetStopScope(w http.ResponseWriter, r *http.Request, id string, params GetStopScopeParams)
 
+	// (PUT /api/v1/web/tasks/{id}/work-stage)
+	SetTaskWorkStage(w http.ResponseWriter, r *http.Request, id string)
+
 	// (POST /api/v1/web/tasks/{id}/workflow)
 	SelectWorkflow(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/web/work-stages)
+	GetWorkStages(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/web/work-stages)
+	CreateWorkStage(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/v1/web/work-stages/order)
+	ReorderWorkStages(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/v1/web/work-stages/{id})
+	DeleteWorkStage(w http.ResponseWriter, r *http.Request, id string)
+
+	// (PATCH /api/v1/web/work-stages/{id})
+	UpdateWorkStage(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/web/workspace-resolution)
 	ResolveWorkspace(w http.ResponseWriter, r *http.Request)
@@ -4156,6 +4387,117 @@ func (siw *ServerInterfaceWrapper) EmptyArchive(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.EmptyArchive(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBoard operation middleware
+func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBoardParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project_sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "project_sort", r.URL.Query(), &params.ProjectSort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project_sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include_unstaged" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include_unstaged", r.URL.Query(), &params.IncludeUnstaged, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_unstaged"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_unstaged", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cell_limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "cell_limit", r.URL.Query(), &params.CellLimit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cell_limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cell_limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "lane_limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "lane_limit", r.URL.Query(), &params.LaneLimit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lane_limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lane_limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "lane_offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "lane_offset", r.URL.Query(), &params.LaneOffset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lane_offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lane_offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBoard(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4977,6 +5319,45 @@ func (siw *ServerInterfaceWrapper) GetTasks(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// ------------- Optional query parameter "task_sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "task_sort", r.URL.Query(), &params.TaskSort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "task_sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "parked_last" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "parked_last", r.URL.Query(), &params.ParkedLast, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "parked_last"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "parked_last", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "stage" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "stage", r.URL.Query(), &params.Stage, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stage"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stage", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "limit" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", false, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
@@ -5779,6 +6160,32 @@ func (siw *ServerInterfaceWrapper) GetStopScope(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// SetTaskWorkStage operation middleware
+func (siw *ServerInterfaceWrapper) SetTaskWorkStage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetTaskWorkStage(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SelectWorkflow operation middleware
 func (siw *ServerInterfaceWrapper) SelectWorkflow(w http.ResponseWriter, r *http.Request) {
 
@@ -5796,6 +6203,100 @@ func (siw *ServerInterfaceWrapper) SelectWorkflow(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SelectWorkflow(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkStages operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkStages(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkStages(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWorkStage operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkStage(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkStage(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReorderWorkStages operation middleware
+func (siw *ServerInterfaceWrapper) ReorderWorkStages(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReorderWorkStages(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWorkStage operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWorkStage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWorkStage(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateWorkStage operation middleware
+func (siw *ServerInterfaceWrapper) UpdateWorkStage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateWorkStage(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6022,6 +6523,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/reload", wrapper.PostReload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions/{id}", wrapper.GetSessionDetail)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/archive", wrapper.EmptyArchive)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/board", wrapper.GetBoard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/directories", wrapper.ListDirectories)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/file-availability", wrapper.GetWebFileAvailability)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
@@ -6070,7 +6572,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/restore", wrapper.RestoreTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/settings", wrapper.ChangeSettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/stop-scope", wrapper.GetStopScope)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/tasks/{id}/work-stage", wrapper.SetTaskWorkStage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/workflow", wrapper.SelectWorkflow)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/work-stages", wrapper.GetWorkStages)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/work-stages", wrapper.CreateWorkStage)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/work-stages/order", wrapper.ReorderWorkStages)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/work-stages/{id}", wrapper.DeleteWorkStage)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/work-stages/{id}", wrapper.UpdateWorkStage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/workspace-resolution", wrapper.ResolveWorkspace)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/worktree-operations/{operationId}", wrapper.CancelWorktreeOperation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/worktree-operations/{operationId}", wrapper.GetWorktreeOperation)
@@ -6232,6 +6740,56 @@ func (response EmptyArchive409JSONResponse) VisitEmptyArchiveResponse(w http.Res
 type EmptyArchive500JSONResponse WebCommandError
 
 func (response EmptyArchive500JSONResponse) VisitEmptyArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardRequestObject struct {
+	Params GetBoardParams
+}
+
+type GetBoardResponseObject interface {
+	VisitGetBoardResponse(w http.ResponseWriter) error
+}
+
+type GetBoard200JSONResponse WebBoardResponse
+
+func (response GetBoard200JSONResponse) VisitGetBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoard400JSONResponse ErrorDetail
+
+func (response GetBoard400JSONResponse) VisitGetBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoard500JSONResponse ErrorDetail
+
+func (response GetBoard500JSONResponse) VisitGetBoardResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -9593,6 +10151,85 @@ func (response GetStopScope500JSONResponse) VisitGetStopScopeResponse(w http.Res
 	return err
 }
 
+type SetTaskWorkStageRequestObject struct {
+	Id   string `json:"id"`
+	Body *SetTaskWorkStageJSONRequestBody
+}
+
+type SetTaskWorkStageResponseObject interface {
+	VisitSetTaskWorkStageResponse(w http.ResponseWriter) error
+}
+
+type SetTaskWorkStage200JSONResponse WebTaskWorkStageResult
+
+func (response SetTaskWorkStage200JSONResponse) VisitSetTaskWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTaskWorkStage400JSONResponse ErrorDetail
+
+func (response SetTaskWorkStage400JSONResponse) VisitSetTaskWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTaskWorkStage404JSONResponse ErrorDetail
+
+func (response SetTaskWorkStage404JSONResponse) VisitSetTaskWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTaskWorkStage409JSONResponse ErrorDetail
+
+func (response SetTaskWorkStage409JSONResponse) VisitSetTaskWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTaskWorkStage500JSONResponse ErrorDetail
+
+func (response SetTaskWorkStage500JSONResponse) VisitSetTaskWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SelectWorkflowRequestObject struct {
 	Id   string `json:"id"`
 	Body *SelectWorkflowJSONRequestBody
@@ -9647,6 +10284,298 @@ func (response SelectWorkflow409JSONResponse) VisitSelectWorkflowResponse(w http
 type SelectWorkflow500JSONResponse WebCommandError
 
 func (response SelectWorkflow500JSONResponse) VisitSelectWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkStagesRequestObject struct {
+}
+
+type GetWorkStagesResponseObject interface {
+	VisitGetWorkStagesResponse(w http.ResponseWriter) error
+}
+
+type GetWorkStages200JSONResponse WebWorkStagesResponse
+
+func (response GetWorkStages200JSONResponse) VisitGetWorkStagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkStages500JSONResponse ErrorDetail
+
+func (response GetWorkStages500JSONResponse) VisitGetWorkStagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkStageRequestObject struct {
+	Body *CreateWorkStageJSONRequestBody
+}
+
+type CreateWorkStageResponseObject interface {
+	VisitCreateWorkStageResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkStage201JSONResponse WebWorkStage
+
+func (response CreateWorkStage201JSONResponse) VisitCreateWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkStage400JSONResponse ErrorDetail
+
+func (response CreateWorkStage400JSONResponse) VisitCreateWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkStage409JSONResponse ErrorDetail
+
+func (response CreateWorkStage409JSONResponse) VisitCreateWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkStage500JSONResponse ErrorDetail
+
+func (response CreateWorkStage500JSONResponse) VisitCreateWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReorderWorkStagesRequestObject struct {
+	Body *ReorderWorkStagesJSONRequestBody
+}
+
+type ReorderWorkStagesResponseObject interface {
+	VisitReorderWorkStagesResponse(w http.ResponseWriter) error
+}
+
+type ReorderWorkStages200JSONResponse WebWorkStagesResponse
+
+func (response ReorderWorkStages200JSONResponse) VisitReorderWorkStagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReorderWorkStages400JSONResponse ErrorDetail
+
+func (response ReorderWorkStages400JSONResponse) VisitReorderWorkStagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReorderWorkStages409JSONResponse ErrorDetail
+
+func (response ReorderWorkStages409JSONResponse) VisitReorderWorkStagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReorderWorkStages500JSONResponse ErrorDetail
+
+func (response ReorderWorkStages500JSONResponse) VisitReorderWorkStagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkStageRequestObject struct {
+	Id string `json:"id"`
+}
+
+type DeleteWorkStageResponseObject interface {
+	VisitDeleteWorkStageResponse(w http.ResponseWriter) error
+}
+
+type DeleteWorkStage200JSONResponse WebWorkStageDeleteResult
+
+func (response DeleteWorkStage200JSONResponse) VisitDeleteWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkStage404JSONResponse ErrorDetail
+
+func (response DeleteWorkStage404JSONResponse) VisitDeleteWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkStage500JSONResponse ErrorDetail
+
+func (response DeleteWorkStage500JSONResponse) VisitDeleteWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkStageRequestObject struct {
+	Id   string `json:"id"`
+	Body *UpdateWorkStageJSONRequestBody
+}
+
+type UpdateWorkStageResponseObject interface {
+	VisitUpdateWorkStageResponse(w http.ResponseWriter) error
+}
+
+type UpdateWorkStage200JSONResponse WebWorkStage
+
+func (response UpdateWorkStage200JSONResponse) VisitUpdateWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkStage400JSONResponse ErrorDetail
+
+func (response UpdateWorkStage400JSONResponse) VisitUpdateWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkStage404JSONResponse ErrorDetail
+
+func (response UpdateWorkStage404JSONResponse) VisitUpdateWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkStage409JSONResponse ErrorDetail
+
+func (response UpdateWorkStage409JSONResponse) VisitUpdateWorkStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkStage500JSONResponse ErrorDetail
+
+func (response UpdateWorkStage500JSONResponse) VisitUpdateWorkStageResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -9989,6 +10918,9 @@ type StrictServerInterface interface {
 	// (DELETE /api/v1/web/archive)
 	EmptyArchive(ctx context.Context, request EmptyArchiveRequestObject) (EmptyArchiveResponseObject, error)
 
+	// (GET /api/v1/web/board)
+	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
+
 	// (GET /api/v1/web/directories)
 	ListDirectories(ctx context.Context, request ListDirectoriesRequestObject) (ListDirectoriesResponseObject, error)
 
@@ -10133,8 +11065,26 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/tasks/{id}/stop-scope)
 	GetStopScope(ctx context.Context, request GetStopScopeRequestObject) (GetStopScopeResponseObject, error)
 
+	// (PUT /api/v1/web/tasks/{id}/work-stage)
+	SetTaskWorkStage(ctx context.Context, request SetTaskWorkStageRequestObject) (SetTaskWorkStageResponseObject, error)
+
 	// (POST /api/v1/web/tasks/{id}/workflow)
 	SelectWorkflow(ctx context.Context, request SelectWorkflowRequestObject) (SelectWorkflowResponseObject, error)
+
+	// (GET /api/v1/web/work-stages)
+	GetWorkStages(ctx context.Context, request GetWorkStagesRequestObject) (GetWorkStagesResponseObject, error)
+
+	// (POST /api/v1/web/work-stages)
+	CreateWorkStage(ctx context.Context, request CreateWorkStageRequestObject) (CreateWorkStageResponseObject, error)
+
+	// (PUT /api/v1/web/work-stages/order)
+	ReorderWorkStages(ctx context.Context, request ReorderWorkStagesRequestObject) (ReorderWorkStagesResponseObject, error)
+
+	// (DELETE /api/v1/web/work-stages/{id})
+	DeleteWorkStage(ctx context.Context, request DeleteWorkStageRequestObject) (DeleteWorkStageResponseObject, error)
+
+	// (PATCH /api/v1/web/work-stages/{id})
+	UpdateWorkStage(ctx context.Context, request UpdateWorkStageRequestObject) (UpdateWorkStageResponseObject, error)
 
 	// (POST /api/v1/web/workspace-resolution)
 	ResolveWorkspace(ctx context.Context, request ResolveWorkspaceRequestObject) (ResolveWorkspaceResponseObject, error)
@@ -10262,6 +11212,32 @@ func (sh *strictHandler) EmptyArchive(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(EmptyArchiveResponseObject); ok {
 		if err := validResponse.VisitEmptyArchiveResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBoard operation middleware
+func (sh *strictHandler) GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams) {
+	var request GetBoardRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBoard(ctx, request.(GetBoardRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBoard")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBoardResponseObject); ok {
+		if err := validResponse.VisitGetBoardResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -11673,6 +12649,39 @@ func (sh *strictHandler) GetStopScope(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
+// SetTaskWorkStage operation middleware
+func (sh *strictHandler) SetTaskWorkStage(w http.ResponseWriter, r *http.Request, id string) {
+	var request SetTaskWorkStageRequestObject
+
+	request.Id = id
+
+	var body SetTaskWorkStageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetTaskWorkStage(ctx, request.(SetTaskWorkStageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetTaskWorkStage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetTaskWorkStageResponseObject); ok {
+		if err := validResponse.VisitSetTaskWorkStageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SelectWorkflow operation middleware
 func (sh *strictHandler) SelectWorkflow(w http.ResponseWriter, r *http.Request, id string) {
 	var request SelectWorkflowRequestObject
@@ -11699,6 +12708,151 @@ func (sh *strictHandler) SelectWorkflow(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SelectWorkflowResponseObject); ok {
 		if err := validResponse.VisitSelectWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkStages operation middleware
+func (sh *strictHandler) GetWorkStages(w http.ResponseWriter, r *http.Request) {
+	var request GetWorkStagesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWorkStages(ctx, request.(GetWorkStagesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkStages")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkStagesResponseObject); ok {
+		if err := validResponse.VisitGetWorkStagesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorkStage operation middleware
+func (sh *strictHandler) CreateWorkStage(w http.ResponseWriter, r *http.Request) {
+	var request CreateWorkStageRequestObject
+
+	var body CreateWorkStageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateWorkStage(ctx, request.(CreateWorkStageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkStage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkStageResponseObject); ok {
+		if err := validResponse.VisitCreateWorkStageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReorderWorkStages operation middleware
+func (sh *strictHandler) ReorderWorkStages(w http.ResponseWriter, r *http.Request) {
+	var request ReorderWorkStagesRequestObject
+
+	var body ReorderWorkStagesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReorderWorkStages(ctx, request.(ReorderWorkStagesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReorderWorkStages")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReorderWorkStagesResponseObject); ok {
+		if err := validResponse.VisitReorderWorkStagesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteWorkStage operation middleware
+func (sh *strictHandler) DeleteWorkStage(w http.ResponseWriter, r *http.Request, id string) {
+	var request DeleteWorkStageRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteWorkStage(ctx, request.(DeleteWorkStageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWorkStage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWorkStageResponseObject); ok {
+		if err := validResponse.VisitDeleteWorkStageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateWorkStage operation middleware
+func (sh *strictHandler) UpdateWorkStage(w http.ResponseWriter, r *http.Request, id string) {
+	var request UpdateWorkStageRequestObject
+
+	request.Id = id
+
+	var body UpdateWorkStageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateWorkStage(ctx, request.(UpdateWorkStageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateWorkStage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateWorkStageResponseObject); ok {
+		if err := validResponse.VisitUpdateWorkStageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

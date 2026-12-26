@@ -26,6 +26,8 @@ export interface BundleAssetLike {
   readonly type: 'asset';
   // Output path relative to the build directory.
   readonly fileName: string;
+  /** Emitted asset contents, including the final CSS. */
+  readonly source?: string | Uint8Array;
 }
 
 // Emitted Vite bundle item inspected by startup transfer validation.
@@ -59,6 +61,8 @@ export interface StartupBundlePolicy {
   readonly maxTotalStartupBrotliBytes: number;
   // Module matchers forbidden from appearing in any statically reachable startup chunk.
   readonly deferredModules: readonly DeferredModuleRule[];
+  /** Board and other lazy-only selectors forbidden in startup CSS. */
+  readonly deferredCssSelectors?: readonly string[];
 }
 
 // Per-file size metrics reported for each statically loaded startup asset.
@@ -135,6 +139,20 @@ export function verifyStartupBundle(
           );
         }
       }
+    }
+  }
+
+  // Vite can extract CSS even when the importing module contains no runtime code.
+  for (const fileName of startupCss) {
+    const asset = bundle[fileName];
+    const source = asset?.type === 'asset' ? asset.source : undefined;
+    if (source === undefined) continue;
+    const css = typeof source === 'string' ? source : new TextDecoder().decode(source);
+    for (const selector of policy.deferredCssSelectors ?? []) {
+      if (css.includes(selector))
+        violations.push(
+          `Deferred CSS selector "${selector}" leaked into startup stylesheet "${fileName}".`,
+        );
     }
   }
 

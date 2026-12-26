@@ -18,6 +18,10 @@ import { DisclosureSummary } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { WorkflowLabel } from '../ui/WorkflowBadge';
+import { StagePickerPopover } from '../workstages/StagePickerPopover';
+import { WorkStageBadge } from '../workstages/WorkStageBadge';
+import { WorkStageIcon } from '../workstages/WorkStageIcon';
+import { SET_STAGE_LABEL } from '../workstages/workStageMeta';
 import { WorkflowPicker } from './WorkflowPicker';
 
 // Labels for terminal metadata and chat icon states.
@@ -137,6 +141,43 @@ function title({ task, sessions }: TaskState) {
   if (sessions.length > 1 && sessions.some((s) => s.description === task.title))
     return task.workflow?.workflow_id || 'External session';
   return task.title;
+}
+
+/** Inline editable stage chip, keyed by task to keep an open picker on its owner. */
+function HeaderStage({
+  task,
+  disabled,
+}: {
+  /** Task whose current work stage is shown and edited. */
+  task: TaskState['task'];
+  /** Prevents editing while a lifecycle operation locks the task. */
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const stage = task.work_stage;
+  const label = stage?.name ?? SET_STAGE_LABEL;
+  return (
+    <StagePickerPopover
+      taskId={task.id}
+      currentId={stage?.id}
+      open={open && !disabled}
+      onDismiss={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        className="sf-stage-trigger"
+        title={label}
+        aria-haspopup="dialog"
+        aria-expanded={open && !disabled}
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
+        <WorkStageIcon category={stage?.category} size={12} />
+        <span className="sf-stage-name">{label}</span>
+        <span aria-hidden="true">▾</span>
+      </button>
+    </StagePickerPopover>
+  );
 }
 
 // Displays task identity and actions available for an inspected snapshot.
@@ -272,6 +313,11 @@ export function TaskHeader({
       metadata={
         <>
           <div className="sf-task-meta" title={workspace}>
+            {task.archived ? (
+              task.work_stage && <WorkStageBadge stage={task.work_stage} />
+            ) : (
+              <HeaderStage key={task.id} task={task} disabled={!current || !confirmed} />
+            )}
             {terminal && terminal.label !== stoppedLabel && (
               <span className="sf-meta-state" data-tone={terminal.tone}>
                 {terminal.label}

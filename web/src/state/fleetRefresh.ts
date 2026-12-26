@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 /** Query families refreshed by each cursor-free Web Workbench signal. */
 const REFRESH_MATRIX = {
-  fleet: ['tasks', 'task', 'outcomes', 'stopScope', 'worktreeCounts'],
+  fleet: ['tasks', 'task', 'outcomes', 'stopScope', 'worktreeCounts', 'board', 'workStages'],
   workspace: [
     'projects',
     'project',
@@ -16,6 +16,8 @@ const REFRESH_MATRIX = {
     'tasks',
     'task',
     'projectSummary',
+    'board',
+    'workStages',
   ],
 } as const;
 
@@ -26,6 +28,11 @@ type RefreshSignal = keyof typeof REFRESH_MATRIX | 'reconnect';
 const TRACKED_FAMILIES = new Set([...REFRESH_MATRIX.fleet, ...REFRESH_MATRIX.workspace]);
 /** A cache family refreshed by one or both signals. */
 type FleetQueryFamily = (typeof REFRESH_MATRIX)[keyof typeof REFRESH_MATRIX][number];
+
+/** Refreshes active queries in a family without interrupting an ongoing read. */
+export function invalidateQueryFamily(queryClient: QueryClient, family: FleetQueryFamily) {
+  return queryClient.invalidateQueries({ queryKey: [family] }, { cancelRefetch: false });
+}
 
 /** Narrows cache keys to the coalescer's refresh matrix. */
 function isTrackedFamily(key: unknown): key is FleetQueryFamily {
@@ -57,7 +64,7 @@ export function createFleetRefreshCoalescer(queryClient: QueryClient): FleetRefr
 
   const triggerInvalidation = (family: FleetQueryFamily): void => {
     pendingFamilies.delete(family);
-    void queryClient.invalidateQueries({ queryKey: [family] }, { cancelRefetch: false });
+    void invalidateQueryFamily(queryClient, family);
   };
 
   const scheduleTrailingFlush = (family: FleetQueryFamily): void => {

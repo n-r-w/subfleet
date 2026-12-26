@@ -3,8 +3,10 @@ package webmonitor
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
@@ -22,6 +24,28 @@ type checkoutProjection struct {
 	observed map[string]workspace.CheckoutInfo // Liveness and checkout identity keyed by original working directory.
 	index    workspace.CheckoutIndex           // Shared association rule for durable and observed ownership.
 	visible  map[string]bool                   // Persisted projects visible without task membership.
+}
+
+// loadNavigation shares the read snapshot, checkout inspection, and creation baseline for list and board.
+func (s *Service) loadNavigation(ctx context.Context) ([]web.Task, []checkoutKey, checkoutProjection, error) {
+	navigation, err := s.repo.ListTaskRows(ctx, buildFaultOverrides(s.source.InspectLiveFaults()))
+	if err != nil {
+		return nil, nil, checkoutProjection{}, err
+	}
+	rows := navigation.Tasks
+	paths := lo.Map(rows, func(row TaskRow, _ int) string { return row.PhysicalCWD })
+	checkouts, err := s.inspectCheckouts(ctx, navigation.Registry, paths)
+	if err != nil {
+		return nil, nil, checkoutProjection{}, err
+	}
+	slices.SortFunc(rows, func(a, b TaskRow) int {
+		return compareTaskCreation(a.CreatedAt, a.ID, b.CreatedAt, b.ID)
+	})
+	cards, keys := navigationCards(rows, s.source.ChatFaults(), checkouts)
+	for i := range cards {
+		s.overlayBackground(&cards[i], rows[i].Chat)
+	}
+	return cards, keys, checkouts, nil
 }
 
 // inspectCheckouts probes exact working directories and registered paths after the SQLite snapshot closes.
@@ -220,7 +244,8 @@ func emptyProjects(
 		}
 		p := projection.projects[key]
 		projects[key] = taskProject(p, true)
-		if active[key] || query.ActiveWorkflow || query.Checkout.IsSome() || query.Project.OrElse(key) != key {
+		if active[key] || query.ActiveWorkflow || query.Checkout.IsSome() || query.Project.OrElse(key) != key ||
+			query.StageFilter.Active() {
 			continue
 		}
 		empty[key] = search == "" || strings.Contains(strings.ToLower(p.Name), search) ||

@@ -351,7 +351,15 @@ describe('useWebStream hook', () => {
     });
     const stream = FakeEventSource.instances[0];
     if (!stream) throw new Error('Expected an open stream');
-    const fleet = ['tasks', 'task', 'outcomes', 'stopScope', 'worktreeCounts'];
+    const fleet = [
+      'tasks',
+      'task',
+      'outcomes',
+      'stopScope',
+      'worktreeCounts',
+      'board',
+      'workStages',
+    ];
     const workspace = [
       'projects',
       'project',
@@ -365,6 +373,8 @@ describe('useWebStream hook', () => {
       'tasks',
       'task',
       'projectSummary',
+      'board',
+      'workStages',
     ];
     const families = () =>
       new Set(invalidate.mock.calls.flatMap(([filter]) => filter?.queryKey ?? []));

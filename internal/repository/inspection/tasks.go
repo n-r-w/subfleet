@@ -11,6 +11,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workstage"
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
@@ -46,14 +47,16 @@ const taskNavigation = `, ` + taskroot.NavigationCTE + `,
  coalesce(o.managed_epoch,0),o.worktree_id,EXISTS(SELECT 1 FROM managed_calls w
  WHERE w.owner=t.id AND w.attempt_id=c.attempt_id AND ` + outstandingWait + `),
  (SELECT op.id FROM managed_operations op WHERE op.owner=t.id
- AND op.disposition='` + chat.Admitted + `' AND op.kind='` + chat.Compact + `' LIMIT 1)
+ AND op.disposition='` + chat.Admitted + `' AND op.kind='` + chat.Compact + `' LIMIT 1),
+ ws.id,coalesce(ws.name,''),coalesce(ws.category,''),coalesce(ws.sort_order,0)
  FROM navigation_roots t LEFT JOIN members m ON m.task_id=t.id
  LEFT JOIN orchestrators o ON o.id=t.id
  LEFT JOIN managed_conversations c ON c.owner=t.id
  LEFT JOIN managed_attempts a1 ON a1.owner=t.id AND a1.id=c.attempt_id
  LEFT JOIN session_activity a ON a.cursor=(SELECT max(cursor) FROM session_activity WHERE task_id=t.id)
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
- LEFT JOIN progress p ON p.task_id=t.id AND p.pos=1`
+ LEFT JOIN progress p ON p.task_id=t.id AND p.pos=1
+ LEFT JOIN work_stages ws ON ws.id=t.work_stage_id`
 
 // ListTaskRows reads only the metadata needed to search, group and slice the navigation list.
 func (s *Service) ListTaskRows(
@@ -86,6 +89,8 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 		var created, latest int64
 		var archived sql.NullInt64
 		var state chat.State
+		var stageID sql.NullString
+		var stage workstage.Stage
 
 		var run webmonitor.RunRow
 		if err = rows.Scan(
@@ -121,6 +126,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			&state.Delivery,
 			&state.Outcome,
 			&state.Epoch, &row.WorktreeID, &row.Waiting, &state.Compaction,
+			&stageID, &stage.Name, &stage.Category, &stage.SortOrder,
 		); err != nil {
 			return nil, fmt.Errorf("scan task: %w", err)
 		}
@@ -128,6 +134,8 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			state.ID = row.ID
 			row.Chat = mo.Some(state)
 		}
+		stage.ID = stageID.String
+		row.WorkStage = mo.TupleToOption(stage, stageID.Valid)
 		row.ArchivedAt = mo.TupleToOption(time.UnixMilli(archived.Int64).UTC(), archived.Valid)
 		row.CreatedAt = time.UnixMilli(created).UTC()
 		row.LatestActivityAt = time.UnixMilli(latest).UTC()

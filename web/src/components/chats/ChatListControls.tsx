@@ -1,12 +1,18 @@
 import { FolderAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input } from 'antd';
-import { useState } from 'react';
 import { listAllWorktrees } from '../../api/client';
 import { abbreviateHomePath } from '../../utils/format';
 import { SearchSelect } from '../ui/SearchSelect';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
-import { latestChatSort, projectNameSort, type useChatList } from './useChatList';
+import { StageFilterControl } from '../workstages/StageFilterControl';
+import {
+  createdTaskSort,
+  latestChatSort,
+  projectNameSort,
+  stageTaskSort,
+  type useChatList,
+} from './useChatList';
 
 // Archive navigation returns to the active chat list, not the current chat.
 const archiveTitle = 'Archive';
@@ -30,6 +36,19 @@ const PROJECT_SORT_OPTIONS = [
   { value: latestChatSort, label: 'Projects: Latest chat' },
   { value: projectNameSort, label: 'Projects: A–Z' },
 ];
+
+/** Active sort labels combine the separate persisted project and chat orders. */
+const ACTIVE_SORT_OPTIONS = (
+  [
+    { project: latestChatSort, task: stageTaskSort, label: 'Projects: Latest · by stage' },
+    { project: latestChatSort, task: createdTaskSort, label: 'Projects: Latest · newest' },
+    { project: projectNameSort, task: stageTaskSort, label: 'Projects: A–Z · by stage' },
+    { project: projectNameSort, task: createdTaskSort, label: 'Projects: A–Z · newest' },
+  ] as const
+).map((option) => ({ ...option, value: `${option.project}:${option.task}` }));
+
+/** Fold preference is independent of the set of applied filters. */
+const FOLD_PARKED_LABEL = 'Fold waiting & on hold inside projects';
 
 // Three-bar filter icon that rotates 180 degrees when the filter drawer is expanded.
 function FilterBarsIcon() {
@@ -75,8 +94,16 @@ export function ChatListControls({
     homePath,
     search,
     setSearch,
+    taskSort,
+    setTaskSort,
+    catalog,
+    selectedStages,
+    setSelectedStages,
+    filtersOpen: expanded,
+    setFiltersOpen: setExpanded,
+    foldParked,
+    setFoldParked,
   } = chatList;
-  const [expanded, setExpanded] = useState(false);
   const checkouts = useQuery({
     queryKey: ['allWorktrees'],
     queryFn: ({ signal }) => listAllWorktrees(signal),
@@ -138,11 +165,19 @@ export function ChatListControls({
           searchable={false}
           popupMatchSelectWidth={false}
           aria-label={SORT_PROJECTS}
-          value={projectSort}
-          onChange={(value) =>
-            setProjectSort(value === projectNameSort ? projectNameSort : latestChatSort)
-          }
-          options={PROJECT_SORT_OPTIONS}
+          value={archived ? projectSort : `${projectSort}:${taskSort}`}
+          onChange={(value) => {
+            if (archived)
+              setProjectSort(value === projectNameSort ? projectNameSort : latestChatSort);
+            else {
+              const selected = ACTIVE_SORT_OPTIONS.find((option) => option.value === value);
+              if (selected) {
+                setProjectSort(selected.project);
+                setTaskSort(selected.task);
+              }
+            }
+          }}
+          options={archived ? PROJECT_SORT_OPTIONS : ACTIVE_SORT_OPTIONS}
         />
         {!archived && (
           <span className="sf-filter-btn-wrap">
@@ -243,6 +278,19 @@ export function ChatListControls({
               }
             />{' '}
             Active workflow only
+          </label>
+          <StageFilterControl
+            catalog={catalog}
+            selected={selectedStages}
+            onChange={setSelectedStages}
+          />
+          <label>
+            <input
+              type="checkbox"
+              checked={foldParked}
+              onChange={(event) => setFoldParked(event.target.checked)}
+            />{' '}
+            {FOLD_PARKED_LABEL}
           </label>
           <Button
             size="small"

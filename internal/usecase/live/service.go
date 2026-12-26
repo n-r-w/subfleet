@@ -20,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/workspace"
+	workstageuc "github.com/n-r-w/subfleet/internal/usecase/workstage"
 )
 
 // Service owns observation snapshots, never execution eligibility.
@@ -57,6 +58,7 @@ var (
 	_ lifecycle.Live            = (*Service)(nil)
 	_ status.LiveObserver       = (*Service)(nil)
 	_ webmonitor.SessionSource  = (*Service)(nil)
+	_ workstageuc.Live          = (*Service)(nil)
 )
 
 // New creates a shared observation source for the daemon.
@@ -89,6 +91,13 @@ func (s *Service) NotifyWorkspaceChanged() {
 	s.workspaceRev++
 	close(s.workspaceWake)
 	s.workspaceWake = make(chan struct{})
+}
+
+// NotifyWorkStagesChanged invalidates the fleet after a committed catalog or assignment edit.
+func (s *Service) NotifyWorkStagesChanged() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.broadcastLocked()
 }
 
 // CallCommitted wakes the managed actor and task readers without retiring a storage fault.

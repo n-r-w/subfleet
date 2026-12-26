@@ -1,0 +1,487 @@
+/* Fixed columns and scroll surfaces; stage catalog size never changes the board width. */
+.sf-board {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  --sf-board-column-count: 4;
+  --sf-board-column-min: 184px;
+  --sf-board-column-gap: 8px;
+}
+
+.sf-board[data-unstaged="true"] {
+  --sf-board-column-count: 5;
+}
+
+.sf-board-search {
+  flex: 0 1 232px;
+  min-width: 100px;
+}
+
+.sf-board-scope {
+  width: clamp(120px, 21vw, 220px);
+  max-width: 100%;
+}
+
+/* Clip path prefixes, leaving the distinguishing end readable in narrow scope menus. */
+.sf-board-scope-path {
+  direction: rtl;
+  text-align: left;
+}
+
+.sf-board .sf-board-search input::placeholder {
+  color: var(--sf-text-muted);
+}
+
+.sf-board .sf-board-unstaged.ant-btn.ant-btn-sm.ant-btn-text[aria-pressed="true"] {
+  border-color: transparent;
+  color: var(--sf-text);
+  background: var(--sf-surface-hover);
+}
+
+.sf-board-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  container-type: inline-size;
+  padding: 0 12px 12px;
+}
+
+.sf-board-grid {
+  display: grid;
+  grid-template-columns: repeat(
+      var(--sf-board-column-count),
+      minmax(var(--sf-board-column-min), 1fr)
+    );
+  gap: var(--sf-board-column-gap);
+}
+
+.sf-board-sticky,
+.sf-swimlane,
+.sf-board-kanban {
+  min-width: calc(
+    var(--sf-board-column-count) *
+    (var(--sf-board-column-min) + var(--sf-board-column-gap)) -
+    var(--sf-board-column-gap)
+  );
+}
+
+.sf-board-sticky {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding-block: 8px;
+  background: var(--sf-bg);
+}
+
+.sf-board-column-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sf-text);
+  background: var(--sf-surface);
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+}
+
+.sf-board-count {
+  flex: none;
+  color: var(--sf-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.sf-board-column-heading .sf-board-count {
+  margin-inline-start: auto;
+}
+
+.sf-swimlane {
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+  border-block-start: 1px solid var(--sf-border);
+}
+
+.sf-board-lane-header,
+.sf-board-lane-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sf-board-lane-header {
+  position: sticky;
+  inset-inline-start: 0;
+  width: min(100%, 100cqw);
+  min-height: 34px;
+  justify-content: space-between;
+}
+
+.sf-board-lane-toggle,
+.sf-board-card-stage {
+  padding: 2px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--sf-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sf-board-lane-name,
+.sf-board-card-title,
+.sf-board-card-stage > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-board-lane-name {
+  font-weight: 600;
+}
+
+.sf-board-lane-chevron {
+  display: inline-flex;
+  color: var(--sf-text-muted);
+}
+
+.sf-board-lane-chevron[data-open="true"] {
+  transform: rotate(90deg);
+}
+
+.sf-board-lane-header .sf-board-focus {
+  color: var(--sf-text-muted);
+}
+
+.sf-board-lane-header .sf-board-focus:is(:hover, :focus-visible) {
+  color: var(--sf-text);
+}
+
+.sf-board-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 56px;
+  min-width: 0;
+  padding: 5px;
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sf-surface) 66%, var(--sf-bg));
+}
+
+/* The target and source change paint only, never geometry. */
+.sf-board-cell[data-drop-ready] {
+  border-color: var(--sf-hl-value);
+  background: color-mix(in srgb, var(--sf-hl-value) 8%, var(--sf-bg));
+}
+
+.sf-board-scroll[data-focused="true"] {
+  display: flex;
+  flex-direction: column;
+  padding-block-start: 8px;
+}
+
+.sf-board-kanban {
+  flex: 1;
+  min-height: 0;
+}
+
+.sf-board-kanban > .sf-board-cell {
+  min-height: 0;
+}
+
+.sf-board-column-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.sf-board-column-scroll > * {
+  flex: none;
+}
+
+.sf-board-empty,
+.sf-board-page-error {
+  padding: 12px;
+  color: var(--sf-text-muted);
+}
+
+.sf-board-page-error,
+.sf-stage-edit-error {
+  color: var(--sf-hl-keyword);
+}
+
+.sf-board-card {
+  position: relative;
+  isolation: isolate;
+  /* Reserve the single-line title and time outside the wrapping signals row. */
+  --sf-board-card-inset: 6px;
+  --sf-board-card-heading-height: 18px;
+  --sf-board-card-time-height: 16px;
+  padding: calc(var(--sf-board-card-inset) + var(--sf-board-card-heading-height) + 1px)
+    var(--sf-board-card-inset)
+    calc(var(--sf-board-card-inset) + var(--sf-board-card-time-height) + 1px);
+  min-width: 0;
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+  background: var(--sf-bg);
+}
+
+.sf-board-card:is(:hover, :focus-within) {
+  background: var(--sf-surface);
+}
+
+.sf-board-card[data-dragging] {
+  opacity: 0.45;
+}
+
+.sf-board-card-link {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--sf-text-secondary);
+  text-decoration: none;
+}
+
+/* Stretch the native link over the gaps; its content still receives tooltip hovers. */
+.sf-board-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+
+.sf-board-card-link:focus-visible::after {
+  outline: 1px solid var(--sf-hl-value);
+  outline-offset: 1px;
+}
+
+.sf-board-card-heading,
+.sf-board-card-time {
+  position: absolute;
+  inset-inline: var(--sf-board-card-inset);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+}
+
+.sf-board-card-heading {
+  inset-block-start: var(--sf-board-card-inset);
+  height: var(--sf-board-card-heading-height);
+  gap: 5px;
+}
+
+.sf-board-card-title {
+  flex: 1;
+  font-weight: 400;
+}
+
+.sf-board-card-title[data-unread="true"] {
+  font-weight: 600;
+  color: var(--sf-text);
+}
+
+.sf-board-card-link:is(:hover, :focus-visible) .sf-board-card-title {
+  color: var(--sf-text);
+  text-decoration: underline;
+}
+
+/* Link and stage trigger are peers, so full labels wrap before either has to truncate. */
+.sf-board-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  min-height: 26px;
+  padding-inline-start: 21px;
+}
+
+.sf-board-card-meta .sf-stage-anchor {
+  order: -1;
+  max-width: 100%;
+}
+
+.sf-board-card-link .sf-session-stage {
+  position: relative;
+  z-index: 1;
+}
+
+.sf-board-card-time {
+  inset-block-end: var(--sf-board-card-inset);
+  height: var(--sf-board-card-time-height);
+  padding-inline-start: 21px;
+  justify-content: space-between;
+  color: var(--sf-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-board-card-time time {
+  white-space: nowrap;
+}
+
+.sf-board-card :is(.sf-board-card-stage, .sf-board-quiet-stage) {
+  position: relative;
+  z-index: 2;
+}
+
+.sf-board-card-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 11px;
+  border: 1px solid var(--sf-border);
+  color: var(--sf-link);
+  background: color-mix(in srgb, var(--sf-link) 6%, transparent);
+}
+
+.sf-board-card-stage:is(:hover, :focus-visible),
+.sf-board-lane-toggle:hover {
+  color: var(--sf-text);
+  background: var(--sf-surface-hover);
+}
+
+.sf-board :is(.sf-board-card-stage, .sf-board-lane-toggle):focus-visible {
+  outline: 1px solid var(--sf-hl-value);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .sf-board-quiet-stage:not([data-open]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sf-board-card:is(:hover, :focus-within) .sf-board-quiet-stage {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* This picker floats above the board rather than participating in its grid. */
+.sf-drop-stage-picker {
+  position: fixed;
+  z-index: 1050;
+  box-sizing: border-box;
+  width: min(250px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 8px;
+  color: var(--sf-text);
+  background: var(--sf-surface);
+  border: 1px solid var(--sf-border);
+  border-radius: 7px;
+  box-shadow: 0 6px 24px #0004;
+}
+
+.sf-stage-manager-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(65dvh, 590px);
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.sf-stage-add,
+.sf-stage-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.sf-stage-edit-row {
+  grid-template-columns: minmax(0, 1fr) minmax(16px, max-content) max-content auto;
+  padding: 4px 6px;
+}
+
+.sf-stage-add select,
+.sf-stage-edit-row select {
+  min-height: 24px;
+  color: var(--sf-text);
+  background: var(--sf-bg);
+  border: 1px solid var(--sf-border);
+  border-radius: 5px;
+  font: inherit;
+}
+
+.sf-stage-row-actions {
+  display: flex;
+}
+
+.sf-stage-manager-group {
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+}
+
+.sf-stage-manager-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px;
+  background: var(--sf-surface);
+  font-size: 13px;
+}
+
+.sf-stage-manager-empty {
+  padding: 6px;
+  color: var(--sf-text-muted);
+}
+
+.sf-stage-edit-error {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+
+@media (max-width: 660px) {
+  .sf-board .sf-board-header {
+    flex-wrap: wrap;
+  }
+
+  .sf-board .sf-board-header > h1 {
+    flex-basis: calc(100% - 32px);
+  }
+
+  .sf-board-search {
+    flex: 1 1 100px;
+  }
+
+  .sf-board-scope {
+    flex: 1 1 106px;
+    min-width: 106px;
+  }
+}
+
+@media (max-width: 640px) {
+  .sf-board {
+    --sf-board-column-min: 248px;
+  }
+}
+
+@media (max-width: 420px) {
+  .sf-board-search {
+    flex-basis: 100%;
+  }
+
+  .sf-stage-edit-row {
+    grid-template-columns: minmax(0, 1fr) max-content auto;
+  }
+
+  .sf-stage-edit-row > input {
+    grid-column: 1 / -1;
+  }
+}

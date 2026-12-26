@@ -12,6 +12,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// Query token for unstaged tasks and sort diagnostics shared by navigation endpoints.
+const (
+	unstagedFilterToken = "none"
+	invalidProjectSort  = "invalid project_sort %q"
+	invalidTaskSort     = "invalid task_sort %q"
+)
+
 // GetTasks returns matching tasks, group counts and an independent project selector.
 func (s *Service) GetTasks(
 	ctx context.Context,
@@ -20,7 +27,11 @@ func (s *Service) GetTasks(
 	p := req.Params
 	sort := lo.FromPtrOr(p.ProjectSort, webapi.WebProjectSortLatestChat)
 	if !sort.Valid() {
-		return webapi.GetTasks400JSONResponse{Error: fmt.Sprintf("invalid project_sort %q", sort)}, nil
+		return webapi.GetTasks400JSONResponse{Error: fmt.Sprintf(invalidProjectSort, sort)}, nil
+	}
+	taskSort := lo.FromPtrOr(p.TaskSort, webapi.WebTaskSortCreated)
+	if !taskSort.Valid() {
+		return webapi.GetTasks400JSONResponse{Error: fmt.Sprintf(invalidTaskSort, taskSort)}, nil
 	}
 	limit, offset := lo.FromPtrOr(p.Limit, defaultSessionsLimit), lo.FromPtr(p.Offset)
 	if limit < minSessionsLimit || limit > maxSessionsLimit || offset < 0 {
@@ -30,6 +41,9 @@ func (s *Service) GetTasks(
 		Checkout:       mo.EmptyableToOption(lo.FromPtr(p.Checkout)),
 		Archived:       lo.FromPtr(p.Archived),
 		ProjectSort:    ProjectSort(sort),
+		TaskSort:       TaskSort(taskSort),
+		ParkedLast:     lo.FromPtr(p.ParkedLast),
+		StageFilter:    decodeStageFilter(lo.FromPtr(p.Stage)),
 		Project:        mo.EmptyableToOption(lo.FromPtr(p.Project)),
 		Search:         mo.EmptyableToOption(lo.FromPtr(p.Q)),
 		HideExternal:   lo.FromPtr(p.HideExternal),
@@ -53,8 +67,10 @@ func (s *Service) GetTasks(
 		}),
 		Groups: lo.Map(page.Groups, func(group TaskGroup, _ int) webapi.WebTaskGroup {
 			return webapi.WebTaskGroup{
-				Key:   group.Key,
-				Count: group.Count,
+				Key:          group.Key,
+				Count:        group.Count,
+				WaitingCount: group.WaitingCount,
+				OnHoldCount:  group.OnHoldCount,
 			}
 		}),
 		Projects: lo.Map(
@@ -65,6 +81,19 @@ func (s *Service) GetTasks(
 		Matching: page.Matching,
 		HasMore:  page.HasMore,
 	}, nil
+}
+
+// decodeStageFilter distinguishes the exact wire token from case-sensitive catalog IDs.
+func decodeStageFilter(values []string) StageFilter {
+	var filter StageFilter
+	for _, value := range values {
+		if value == unstagedFilterToken {
+			filter.IncludeUnstaged = true
+		} else {
+			filter.StageIDs = append(filter.StageIDs, value)
+		}
+	}
+	return filter
 }
 
 // GetTaskOutcomes deliberately takes no list filters or pagination.
@@ -155,6 +184,7 @@ func mapTask(task *Task) webapi.WebTask {
 		Waiting:          task.Waiting,
 		Background:       background,
 		Id:               task.ID,
+		WorkStage:        mapTaskWorkStage(task.WorkStage),
 		Kind:             webapi.WebTaskKind(task.Kind),
 		Title:            task.Title,
 		Status:           webapi.WebTaskStatus(task.Status),

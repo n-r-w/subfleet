@@ -142,6 +142,9 @@ type ClientInterface interface {
 	// EmptyArchive performs a DELETE /api/v1/web/archive (the `EmptyArchive` operationId) request.
 	EmptyArchive(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetBoard performs a GET /api/v1/web/board (the `GetBoard` operationId) request.
+	GetBoard(ctx context.Context, params *GetBoardParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListDirectories performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 	ListDirectories(ctx context.Context, params *ListDirectoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -410,6 +413,14 @@ type ClientInterface interface {
 	// GetStopScope performs a GET /api/v1/web/tasks/{id}/stop-scope (the `GetStopScope` operationId) request.
 	GetStopScope(ctx context.Context, id string, params *GetStopScopeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// SetTaskWorkStageWithBody performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request,
+	// with any type of body and a specified content type.
+	SetTaskWorkStageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetTaskWorkStage performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request.
+	// Takes a body of the `application/json` content type.
+	SetTaskWorkStage(ctx context.Context, id string, body SetTaskWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// SelectWorkflowWithBody performs a POST /api/v1/web/tasks/{id}/workflow (the `SelectWorkflow` operationId) request,
 	// with any type of body and a specified content type.
 	SelectWorkflowWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -417,6 +428,36 @@ type ClientInterface interface {
 	// SelectWorkflow performs a POST /api/v1/web/tasks/{id}/workflow (the `SelectWorkflow` operationId) request.
 	// Takes a body of the `application/json` content type.
 	SelectWorkflow(ctx context.Context, id string, body SelectWorkflowJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWorkStages performs a GET /api/v1/web/work-stages (the `GetWorkStages` operationId) request.
+	GetWorkStages(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWorkStageWithBody performs a POST /api/v1/web/work-stages (the `CreateWorkStage` operationId) request,
+	// with any type of body and a specified content type.
+	CreateWorkStageWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWorkStage performs a POST /api/v1/web/work-stages (the `CreateWorkStage` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CreateWorkStage(ctx context.Context, body CreateWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReorderWorkStagesWithBody performs a PUT /api/v1/web/work-stages/order (the `ReorderWorkStages` operationId) request,
+	// with any type of body and a specified content type.
+	ReorderWorkStagesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReorderWorkStages performs a PUT /api/v1/web/work-stages/order (the `ReorderWorkStages` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ReorderWorkStages(ctx context.Context, body ReorderWorkStagesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteWorkStage performs a DELETE /api/v1/web/work-stages/{id} (the `DeleteWorkStage` operationId) request.
+	DeleteWorkStage(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateWorkStageWithBody performs a PATCH /api/v1/web/work-stages/{id} (the `UpdateWorkStage` operationId) request,
+	// with any type of body and a specified content type.
+	UpdateWorkStageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateWorkStage performs a PATCH /api/v1/web/work-stages/{id} (the `UpdateWorkStage` operationId) request.
+	// Takes a body of the `application/json` content type.
+	UpdateWorkStage(ctx context.Context, id string, body UpdateWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ResolveWorkspaceWithBody performs a POST /api/v1/web/workspace-resolution (the `ResolveWorkspace` operationId) request,
 	// with any type of body and a specified content type.
@@ -604,6 +645,19 @@ func (c *Client) GetSessionEvents(ctx context.Context, id string, params *GetSes
 // EmptyArchive performs a DELETE /api/v1/web/archive (the `EmptyArchive` operationId) request.
 func (c *Client) EmptyArchive(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewEmptyArchiveRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetBoard performs a GET /api/v1/web/board (the `GetBoard` operationId) request.
+func (c *Client) GetBoard(ctx context.Context, params *GetBoardParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetBoardRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1592,6 +1646,34 @@ func (c *Client) GetStopScope(ctx context.Context, id string, params *GetStopSco
 	return c.Client.Do(req)
 }
 
+// SetTaskWorkStageWithBody performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) SetTaskWorkStageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetTaskWorkStageRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetTaskWorkStage performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) SetTaskWorkStage(ctx context.Context, id string, body SetTaskWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetTaskWorkStageRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // SelectWorkflowWithBody performs a POST /api/v1/web/tasks/{id}/workflow (the `SelectWorkflow` operationId) request,
 // with any type of body and a specified content type.
 func (c *Client) SelectWorkflowWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1610,6 +1692,116 @@ func (c *Client) SelectWorkflowWithBody(ctx context.Context, id string, contentT
 // Takes a body of the `application/json` content type.
 func (c *Client) SelectWorkflow(ctx context.Context, id string, body SelectWorkflowJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSelectWorkflowRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWorkStages performs a GET /api/v1/web/work-stages (the `GetWorkStages` operationId) request.
+func (c *Client) GetWorkStages(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkStagesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWorkStageWithBody performs a POST /api/v1/web/work-stages (the `CreateWorkStage` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CreateWorkStageWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWorkStageRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWorkStage performs a POST /api/v1/web/work-stages (the `CreateWorkStage` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CreateWorkStage(ctx context.Context, body CreateWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWorkStageRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReorderWorkStagesWithBody performs a PUT /api/v1/web/work-stages/order (the `ReorderWorkStages` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ReorderWorkStagesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReorderWorkStagesRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReorderWorkStages performs a PUT /api/v1/web/work-stages/order (the `ReorderWorkStages` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ReorderWorkStages(ctx context.Context, body ReorderWorkStagesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReorderWorkStagesRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteWorkStage performs a DELETE /api/v1/web/work-stages/{id} (the `DeleteWorkStage` operationId) request.
+func (c *Client) DeleteWorkStage(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteWorkStageRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateWorkStageWithBody performs a PATCH /api/v1/web/work-stages/{id} (the `UpdateWorkStage` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) UpdateWorkStageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateWorkStageRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateWorkStage performs a PATCH /api/v1/web/work-stages/{id} (the `UpdateWorkStage` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) UpdateWorkStage(ctx context.Context, id string, body UpdateWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateWorkStageRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2200,6 +2392,132 @@ func NewEmptyArchiveRequest(server string) (*http.Request, error) {
 	}
 
 	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetBoardRequest constructs an http.Request for the GetBoard method
+func NewGetBoardRequest(server string, params *GetBoardParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/board"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Q != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Project != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "project", *params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ProjectSort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "project_sort", *params.ProjectSort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.IncludeUnstaged != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include_unstaged", *params.IncludeUnstaged, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.CellLimit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "cell_limit", *params.CellLimit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.LaneLimit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "lane_limit", *params.LaneLimit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.LaneOffset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "lane_offset", *params.LaneOffset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -3651,6 +3969,42 @@ func NewGetTasksRequest(server string, params *GetTasksParams) (*http.Request, e
 
 		}
 
+		if params.TaskSort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "task_sort", *params.TaskSort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ParkedLast != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "parked_last", *params.ParkedLast, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Stage != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "stage", *params.Stage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Limit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
@@ -4812,6 +5166,53 @@ func NewGetStopScopeRequest(server string, id string, params *GetStopScopeParams
 	return req, nil
 }
 
+// NewSetTaskWorkStageRequest calls the generic SetTaskWorkStage builder with application/json body
+func NewSetTaskWorkStageRequest(server string, id string, body SetTaskWorkStageJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetTaskWorkStageRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewSetTaskWorkStageRequestWithBody constructs an http.Request for the SetTaskWorkStage method, with any body, and a specified content type
+func NewSetTaskWorkStageRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/work-stage"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewSelectWorkflowRequest calls the generic SelectWorkflow builder with application/json body
 func NewSelectWorkflowRequest(server string, id string, body SelectWorkflowJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -4850,6 +5251,194 @@ func NewSelectWorkflowRequestWithBody(server string, id string, contentType stri
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetWorkStagesRequest constructs an http.Request for the GetWorkStages method
+func NewGetWorkStagesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/work-stages"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateWorkStageRequest calls the generic CreateWorkStage builder with application/json body
+func NewCreateWorkStageRequest(server string, body CreateWorkStageJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateWorkStageRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateWorkStageRequestWithBody constructs an http.Request for the CreateWorkStage method, with any body, and a specified content type
+func NewCreateWorkStageRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/work-stages"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewReorderWorkStagesRequest calls the generic ReorderWorkStages builder with application/json body
+func NewReorderWorkStagesRequest(server string, body ReorderWorkStagesJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReorderWorkStagesRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewReorderWorkStagesRequestWithBody constructs an http.Request for the ReorderWorkStages method, with any body, and a specified content type
+func NewReorderWorkStagesRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/work-stages/order"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteWorkStageRequest constructs an http.Request for the DeleteWorkStage method
+func NewDeleteWorkStageRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/work-stages/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateWorkStageRequest calls the generic UpdateWorkStage builder with application/json body
+func NewUpdateWorkStageRequest(server string, id string, body UpdateWorkStageJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateWorkStageRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewUpdateWorkStageRequestWithBody constructs an http.Request for the UpdateWorkStage method, with any body, and a specified content type
+func NewUpdateWorkStageRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/work-stages/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -5365,6 +5954,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	EmptyArchiveWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*EmptyArchiveResponse, error)
 
+	// GetBoardWithResponse performs a GET /api/v1/web/board (the `GetBoard` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetBoardWithResponse(ctx context.Context, params *GetBoardParams, reqEditors ...RequestEditorFn) (*GetBoardResponse, error)
+
 	// ListDirectoriesWithResponse performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -5735,6 +6329,16 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetStopScopeWithResponse(ctx context.Context, id string, params *GetStopScopeParams, reqEditors ...RequestEditorFn) (*GetStopScopeResponse, error)
 
+	// SetTaskWorkStageWithBodyWithResponse performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SetTaskWorkStageWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetTaskWorkStageResponse, error)
+
+	// SetTaskWorkStageWithResponse performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	SetTaskWorkStageWithResponse(ctx context.Context, id string, body SetTaskWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*SetTaskWorkStageResponse, error)
+
 	// SelectWorkflowWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/workflow (the `SelectWorkflow` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -5744,6 +6348,46 @@ type ClientWithResponsesInterface interface {
 	// SelectWorkflowWithResponse performs a POST /api/v1/web/tasks/{id}/workflow (the `SelectWorkflow` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	SelectWorkflowWithResponse(ctx context.Context, id string, body SelectWorkflowJSONRequestBody, reqEditors ...RequestEditorFn) (*SelectWorkflowResponse, error)
+
+	// GetWorkStagesWithResponse performs a GET /api/v1/web/work-stages (the `GetWorkStages` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWorkStagesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetWorkStagesResponse, error)
+
+	// CreateWorkStageWithBodyWithResponse performs a POST /api/v1/web/work-stages (the `CreateWorkStage` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateWorkStageWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkStageResponse, error)
+
+	// CreateWorkStageWithResponse performs a POST /api/v1/web/work-stages (the `CreateWorkStage` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CreateWorkStageWithResponse(ctx context.Context, body CreateWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkStageResponse, error)
+
+	// ReorderWorkStagesWithBodyWithResponse performs a PUT /api/v1/web/work-stages/order (the `ReorderWorkStages` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReorderWorkStagesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReorderWorkStagesResponse, error)
+
+	// ReorderWorkStagesWithResponse performs a PUT /api/v1/web/work-stages/order (the `ReorderWorkStages` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ReorderWorkStagesWithResponse(ctx context.Context, body ReorderWorkStagesJSONRequestBody, reqEditors ...RequestEditorFn) (*ReorderWorkStagesResponse, error)
+
+	// DeleteWorkStageWithResponse performs a DELETE /api/v1/web/work-stages/{id} (the `DeleteWorkStage` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteWorkStageWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteWorkStageResponse, error)
+
+	// UpdateWorkStageWithBodyWithResponse performs a PATCH /api/v1/web/work-stages/{id} (the `UpdateWorkStage` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UpdateWorkStageWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateWorkStageResponse, error)
+
+	// UpdateWorkStageWithResponse performs a PATCH /api/v1/web/work-stages/{id} (the `UpdateWorkStage` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	UpdateWorkStageWithResponse(ctx context.Context, id string, body UpdateWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateWorkStageResponse, error)
 
 	// ResolveWorkspaceWithBodyWithResponse performs a POST /api/v1/web/workspace-resolution (the `ResolveWorkspace` operationId) request,
 	// with any type of body and a specified content type.
@@ -6267,6 +6911,61 @@ func (r EmptyArchiveResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r EmptyArchiveResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetBoardResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebBoardResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetBoardResponse) GetJSON200() *WebBoardResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetBoardResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetBoardResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetBoardResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetBoardResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetBoardResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetBoardResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -9561,6 +10260,75 @@ func (r GetStopScopeResponse) ContentType() string {
 	return ""
 }
 
+type SetTaskWorkStageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTaskWorkStageResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetTaskWorkStageResponse) GetJSON200() *WebTaskWorkStageResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SetTaskWorkStageResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r SetTaskWorkStageResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SetTaskWorkStageResponse) GetJSON409() *ErrorDetail {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r SetTaskWorkStageResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r SetTaskWorkStageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetTaskWorkStageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetTaskWorkStageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetTaskWorkStageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type SelectWorkflowResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -9617,6 +10385,302 @@ func (r SelectWorkflowResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r SelectWorkflowResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWorkStagesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebWorkStagesResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWorkStagesResponse) GetJSON200() *WebWorkStagesResponse {
+	return r.JSON200
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetWorkStagesResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkStagesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkStagesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkStagesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkStagesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateWorkStageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WebWorkStage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateWorkStageResponse) GetJSON201() *WebWorkStage {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateWorkStageResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateWorkStageResponse) GetJSON409() *ErrorDetail {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateWorkStageResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateWorkStageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateWorkStageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateWorkStageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateWorkStageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReorderWorkStagesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebWorkStagesResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReorderWorkStagesResponse) GetJSON200() *WebWorkStagesResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ReorderWorkStagesResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ReorderWorkStagesResponse) GetJSON409() *ErrorDetail {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ReorderWorkStagesResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ReorderWorkStagesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReorderWorkStagesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReorderWorkStagesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReorderWorkStagesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteWorkStageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebWorkStageDeleteResult
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteWorkStageResponse) GetJSON200() *WebWorkStageDeleteResult {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteWorkStageResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DeleteWorkStageResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteWorkStageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteWorkStageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteWorkStageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteWorkStageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateWorkStageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebWorkStage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateWorkStageResponse) GetJSON200() *WebWorkStage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateWorkStageResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateWorkStageResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r UpdateWorkStageResponse) GetJSON409() *ErrorDetail {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UpdateWorkStageResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateWorkStageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateWorkStageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateWorkStageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateWorkStageResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -10274,6 +11338,17 @@ func (c *ClientWithResponses) EmptyArchiveWithResponse(ctx context.Context, reqE
 		return nil, err
 	}
 	return ParseEmptyArchiveResponse(rsp)
+}
+
+// GetBoardWithResponse performs a GET /api/v1/web/board (the `GetBoard` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetBoardWithResponse(ctx context.Context, params *GetBoardParams, reqEditors ...RequestEditorFn) (*GetBoardResponse, error) {
+	rsp, err := c.GetBoard(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetBoardResponse(rsp)
 }
 
 // ListDirectoriesWithResponse performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
@@ -11072,6 +12147,28 @@ func (c *ClientWithResponses) GetStopScopeWithResponse(ctx context.Context, id s
 	return ParseGetStopScopeResponse(rsp)
 }
 
+// SetTaskWorkStageWithBodyWithResponse performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SetTaskWorkStageWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetTaskWorkStageResponse, error) {
+	rsp, err := c.SetTaskWorkStageWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetTaskWorkStageResponse(rsp)
+}
+
+// SetTaskWorkStageWithResponse performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SetTaskWorkStageWithResponse(ctx context.Context, id string, body SetTaskWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*SetTaskWorkStageResponse, error) {
+	rsp, err := c.SetTaskWorkStage(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetTaskWorkStageResponse(rsp)
+}
+
 // SelectWorkflowWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/workflow (the `SelectWorkflow` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -11092,6 +12189,94 @@ func (c *ClientWithResponses) SelectWorkflowWithResponse(ctx context.Context, id
 		return nil, err
 	}
 	return ParseSelectWorkflowResponse(rsp)
+}
+
+// GetWorkStagesWithResponse performs a GET /api/v1/web/work-stages (the `GetWorkStages` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWorkStagesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetWorkStagesResponse, error) {
+	rsp, err := c.GetWorkStages(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkStagesResponse(rsp)
+}
+
+// CreateWorkStageWithBodyWithResponse performs a POST /api/v1/web/work-stages (the `CreateWorkStage` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateWorkStageWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkStageResponse, error) {
+	rsp, err := c.CreateWorkStageWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWorkStageResponse(rsp)
+}
+
+// CreateWorkStageWithResponse performs a POST /api/v1/web/work-stages (the `CreateWorkStage` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateWorkStageWithResponse(ctx context.Context, body CreateWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkStageResponse, error) {
+	rsp, err := c.CreateWorkStage(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWorkStageResponse(rsp)
+}
+
+// ReorderWorkStagesWithBodyWithResponse performs a PUT /api/v1/web/work-stages/order (the `ReorderWorkStages` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReorderWorkStagesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReorderWorkStagesResponse, error) {
+	rsp, err := c.ReorderWorkStagesWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReorderWorkStagesResponse(rsp)
+}
+
+// ReorderWorkStagesWithResponse performs a PUT /api/v1/web/work-stages/order (the `ReorderWorkStages` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReorderWorkStagesWithResponse(ctx context.Context, body ReorderWorkStagesJSONRequestBody, reqEditors ...RequestEditorFn) (*ReorderWorkStagesResponse, error) {
+	rsp, err := c.ReorderWorkStages(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReorderWorkStagesResponse(rsp)
+}
+
+// DeleteWorkStageWithResponse performs a DELETE /api/v1/web/work-stages/{id} (the `DeleteWorkStage` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteWorkStageWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteWorkStageResponse, error) {
+	rsp, err := c.DeleteWorkStage(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteWorkStageResponse(rsp)
+}
+
+// UpdateWorkStageWithBodyWithResponse performs a PATCH /api/v1/web/work-stages/{id} (the `UpdateWorkStage` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateWorkStageWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateWorkStageResponse, error) {
+	rsp, err := c.UpdateWorkStageWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateWorkStageResponse(rsp)
+}
+
+// UpdateWorkStageWithResponse performs a PATCH /api/v1/web/work-stages/{id} (the `UpdateWorkStage` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateWorkStageWithResponse(ctx context.Context, id string, body UpdateWorkStageJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateWorkStageResponse, error) {
+	rsp, err := c.UpdateWorkStage(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateWorkStageResponse(rsp)
 }
 
 // ResolveWorkspaceWithBodyWithResponse performs a POST /api/v1/web/workspace-resolution (the `ResolveWorkspace` operationId) request,
@@ -11557,6 +12742,46 @@ func ParseEmptyArchiveResponse(rsp *http.Response) (*EmptyArchiveResponse, error
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetBoardResponse parses an HTTP response from a GetBoardWithResponse call
+func ParseGetBoardResponse(rsp *http.Response) (*GetBoardResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetBoardResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebBoardResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -14090,6 +15315,60 @@ func ParseGetStopScopeResponse(rsp *http.Response) (*GetStopScopeResponse, error
 	return response, nil
 }
 
+// ParseSetTaskWorkStageResponse parses an HTTP response from a SetTaskWorkStageWithResponse call
+func ParseSetTaskWorkStageResponse(rsp *http.Response) (*SetTaskWorkStageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetTaskWorkStageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTaskWorkStageResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseSelectWorkflowResponse parses an HTTP response from a SelectWorkflowWithResponse call
 func ParseSelectWorkflowResponse(rsp *http.Response) (*SelectWorkflowResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -14127,6 +15406,227 @@ func ParseSelectWorkflowResponse(rsp *http.Response) (*SelectWorkflowResponse, e
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkStagesResponse parses an HTTP response from a GetWorkStagesWithResponse call
+func ParseGetWorkStagesResponse(rsp *http.Response) (*GetWorkStagesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkStagesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebWorkStagesResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateWorkStageResponse parses an HTTP response from a CreateWorkStageWithResponse call
+func ParseCreateWorkStageResponse(rsp *http.Response) (*CreateWorkStageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateWorkStageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WebWorkStage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReorderWorkStagesResponse parses an HTTP response from a ReorderWorkStagesWithResponse call
+func ParseReorderWorkStagesResponse(rsp *http.Response) (*ReorderWorkStagesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReorderWorkStagesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebWorkStagesResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteWorkStageResponse parses an HTTP response from a DeleteWorkStageWithResponse call
+func ParseDeleteWorkStageResponse(rsp *http.Response) (*DeleteWorkStageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteWorkStageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebWorkStageDeleteResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateWorkStageResponse parses an HTTP response from a UpdateWorkStageWithResponse call
+func ParseUpdateWorkStageResponse(rsp *http.Response) (*UpdateWorkStageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateWorkStageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebWorkStage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

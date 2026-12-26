@@ -280,7 +280,9 @@ it.each([false, true])(
         if (path.startsWith('tasks?'))
           return Response.json({
             tasks: [],
-            groups: registered ? [{ key: project, count: 0 }] : [],
+            groups: registered
+              ? [{ key: project, count: 0, waiting_count: 0, on_hold_count: 0 }]
+              : [],
             projects: registered ? [{ ...alpha.project, registered: true }] : [],
             total: 0,
             matching: 0,

@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
 // ProjectSort chooses the order of project sections in task navigation.
@@ -22,12 +23,38 @@ const (
 	ProjectSortName       ProjectSort = "name"
 )
 
+// TaskSort chooses the order of active tasks inside each project.
+type TaskSort string
+
+// Active task order modes.
+const (
+	TaskSortCreated TaskSort = "created"
+	TaskSortStage   TaskSort = "stage"
+)
+
+// StageFilter selects tasks matching any of the listed IDs or an absent stage.
+type StageFilter struct {
+	// StageIDs lists eligible assigned stages.
+	StageIDs []string
+	// IncludeUnstaged also admits tasks with no assignment.
+	IncludeUnstaged bool
+}
+
+// Active reports whether a stage restriction was requested.
+func (f StageFilter) Active() bool { return len(f.StageIDs) > 0 || f.IncludeUnstaged }
+
 // TasksQuery filters the entire navigation list before slicing it into pages.
 type TasksQuery struct {
 	// Archived selects archived instead of active tasks.
 	Archived bool
 	// ProjectSort selects the order of the project sections.
 	ProjectSort ProjectSort
+	// TaskSort selects the within-project order for active tasks.
+	TaskSort TaskSort
+	// ParkedLast places parked tasks after the other active tasks under creation sorting.
+	ParkedLast bool
+	// StageFilter limits results by work-stage assignment.
+	StageFilter StageFilter
 	// Project optionally filters tasks by canonical project key.
 	Project mo.Option[string]
 	// Checkout limits results to the main checkout or a registered worktree ID.
@@ -146,6 +173,8 @@ type Task struct {
 	Project TaskProject
 	// Worktree records the associated checkout when the task has a known directory.
 	Worktree mo.Option[TaskWorktree]
+	// WorkStage is the operator-assigned catalog stage, if any.
+	WorkStage mo.Option[workstage.Stage]
 	// ActiveCount is the number of currently active sessions in the task.
 	ActiveCount int
 	// CreatedAt is when the chat or standalone workflow run was created.
@@ -162,6 +191,10 @@ type TaskGroup struct {
 	Key string
 	// Count is the total number of matching tasks in this group.
 	Count int
+	// WaitingCount counts matches in Waiting across all pages.
+	WaitingCount int
+	// OnHoldCount counts matches in On hold across all pages.
+	OnHoldCount int
 }
 
 // TasksPage includes unfiltered choices even for an empty search result.

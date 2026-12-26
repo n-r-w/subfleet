@@ -4,6 +4,7 @@ package operator
 
 import (
 	"encoding/json/v2"
+	"maps"
 	"slices"
 	"testing"
 
@@ -37,6 +38,7 @@ type webOperation struct {
 		Name     string    `yaml:"name"`
 		In       string    `yaml:"in"`
 		Required bool      `yaml:"required"`
+		Explode  *bool     `yaml:"explode"`
 		Schema   webSchema `yaml:"schema"`
 	} `yaml:"parameters"`
 	RequestBody struct {
@@ -275,7 +277,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.Contains(t, resource.Get.Responses, "200")
 	}
 
-	// Assert the task list accepts optional project sorting.
+	// Assert the task list accepts optional sorting and repeated stage filters.
 	taskList := contract.Paths["/api/v1/web/tasks"].Get
 	queries := make(map[string]webSchema)
 	var queryNames []string
@@ -284,14 +286,49 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		require.False(t, param.Required)
 		queries[param.Name] = param.Schema
 		queryNames = append(queryNames, param.Name)
+		if param.Name == "stage" {
+			// Query form serialization explodes arrays by default when not explicit.
+			require.True(t, param.Explode == nil || *param.Explode)
+		}
 	}
 	require.ElementsMatch(t, []string{
 		"archived", "project_sort", "project", "checkout", "q", "hide_external", "active_workflow", "limit", "offset",
+		"task_sort", "parked_last", "stage",
 	}, queryNames)
+	require.Equal(t, "array", queries["stage"].Type)
+	require.Equal(t, "string", queries["stage"].Items.Type)
+	require.Equal(t, "boolean", queries["parked_last"].Type)
+	require.Equal(t, "#/components/schemas/WebTaskSort", queries["task_sort"].Ref)
+	require.Equal(t, []string{"created", "stage"}, contract.Components.Schemas["WebTaskSort"].Enum)
 	require.Equal(t, "#/components/schemas/WebProjectSort", queries["project_sort"].Ref)
 	projectSort := contract.Components.Schemas["WebProjectSort"]
 	require.Equal(t, []string{"latest_chat", "name"}, projectSort.Enum)
 	require.Equal(t, []string{"WebProjectSortLatestChat", "WebProjectSortName"}, projectSort.EnumNames)
+
+	// Assert catalog, assignment, and board routes publish their exact application statuses.
+	stages := contract.Paths["/api/v1/web/work-stages"]
+	stage := contract.Paths["/api/v1/web/work-stages/{id}"]
+	for _, route := range []struct {
+		op       *webOperation
+		id       string
+		statuses []string
+	}{
+		{stages.Get, "GetWorkStages", []string{"200", "500"}},
+		{stages.Post, "CreateWorkStage", []string{"201", "400", "409", "500"}},
+		{stage.Patch, "UpdateWorkStage", []string{"200", "400", "404", "409", "500"}},
+		{contract.Paths["/api/v1/web/work-stages/order"].Put, "ReorderWorkStages", []string{"200", "400", "409", "500"}},
+		{stage.Delete, "DeleteWorkStage", []string{"200", "404", "500"}},
+		{
+			contract.Paths["/api/v1/web/tasks/{id}/work-stage"].Put, "SetTaskWorkStage",
+			[]string{"200", "400", "404", "409", "500"},
+		},
+		{contract.Paths["/api/v1/web/board"].Get, "GetBoard", []string{"200", "400", "500"}},
+	} {
+		require.NotNil(t, route.op, route.id)
+		require.Equal(t, route.id, route.op.OperationID)
+		require.Contains(t, route.op.Tags, "web")
+		require.ElementsMatch(t, route.statuses, slices.Collect(maps.Keys(route.op.Responses)))
+	}
 
 	sessionDetailOp := contract.Paths["/api/v1/sessions/{id}"].Get
 	require.NotNil(t, sessionDetailOp)

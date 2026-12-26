@@ -40,6 +40,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
 	workspacerepo "github.com/n-r-w/subfleet/internal/repository/workspace"
+	workstagerepo "github.com/n-r-w/subfleet/internal/repository/workstage"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -55,6 +56,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 	workspaceuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
+	workstageuc "github.com/n-r-w/subfleet/internal/usecase/workstage"
 )
 
 const (
@@ -249,6 +251,7 @@ func New(
 		workbench.NewReviewer(queries, projectdir.NewReview(hostFiles), git),
 		lifecycleuc.New(lifecyclerepo.New(db, executionStore), executor, observations, webFiles, workflows),
 		workspaces,
+		workstageuc.New(workstagerepo.New(db), observations),
 	)
 	var webHandler http.Handler
 	if webListener != nil {

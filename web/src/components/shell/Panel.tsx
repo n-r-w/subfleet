@@ -40,6 +40,7 @@ function Splitter({ panel }: { panel: PanelState }) {
   );
 }
 
+/** Keeps the pane mounted across responsive layout and cover changes. */
 export function Panel({
   panel,
   title,
@@ -70,7 +71,7 @@ export function Panel({
       hidden={!visible}
       style={fixed ? { flexBasis: panel.width } : undefined}
       inert={inert}
-      className={`sf-side ${overlay ? 'sf-float' : ''}`}
+      className={`sf-side${side === 'Activity' ? ' sf-panel-right' : ''}${overlay ? ' sf-float' : ''}`}
     >
       {(title || overlay) && (
         <header className="sf-row">

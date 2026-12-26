@@ -1,8 +1,11 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { fetchTasks } from '../../api/client';
-import type { ProjectSort, TaskCard, TaskFilters } from '../../api/types';
+import type { ProjectSort, TaskCard, TaskFilters, TaskSort } from '../../api/types';
+import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
 import { usePreference, useStoredValue } from '../../state/usePreference';
+import { useWorkStages } from '../../state/useWorkStages';
+import { isParkedStage, UNSTAGED_STAGE_TOKEN } from '../workstages/workStageMeta';
 
 // Maximum initially visible rows per project when not searching.
 const projectLimit = 6;
@@ -11,6 +14,22 @@ const projectLimit = 6;
 const projectSortPreference = 'subfleet:project-sort';
 export const latestChatSort = 'latest_chat';
 export const projectNameSort = 'name';
+
+/** Active in-project order and parked disclosure preferences. */
+const taskSortPreference = 'subfleet:task-sort';
+const foldParkedPreference = 'subfleet:fold-parked';
+const expandedParkedPreference = 'subfleet:expanded-parked-projects';
+
+/** Defaults to stage ordering and retains newest order as the alternate. */
+export const stageTaskSort = 'stage';
+/** Uses creation time inside each project, without live activity reshuffling. */
+export const createdTaskSort = 'created';
+
+/** Parses persisted project disclosure keys. */
+function parseProjectKeys(raw: string): string[] {
+  const value: unknown = JSON.parse(raw);
+  return Array.isArray(value) ? value.filter((key) => typeof key === 'string') : [];
+}
 
 // Toggle membership in a sidebar disclosure set.
 function toggle(keys: string[], key: string) {
@@ -24,16 +43,32 @@ export function useChatList(selected?: string) {
     latestChatSort,
     projectNameSort,
   );
-  const [filters, setFilters] = useState<Omit<TaskFilters, 'project_sort'>>({});
+  const [taskSort, setTaskSort] = usePreference<TaskSort>(
+    taskSortPreference,
+    stageTaskSort,
+    createdTaskSort,
+  );
+  const [foldParked, setFoldParked] = useStoredValue(
+    foldParkedPreference,
+    true,
+    (raw) => raw !== 'false',
+  );
+  const [expandedParked, setExpandedParked] = useStoredValue<string[]>(
+    expandedParkedPreference,
+    [],
+    parseProjectKeys,
+    JSON.stringify,
+  );
+  const [filters, setFilters] = useState<
+    Omit<TaskFilters, 'project_sort' | 'task_sort' | 'parked_last'>
+  >({});
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const archived = filters.archived === true;
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useStoredValue<string[]>(
     'subfleet:collapsed-projects',
     [],
-    (raw) => {
-      const value = JSON.parse(raw);
-      return Array.isArray(value) ? value : [];
-    },
+    parseProjectKeys,
     JSON.stringify,
   );
   const [archiveCollapsed, setArchiveCollapsed] = useState<string[]>([]);
@@ -47,11 +82,41 @@ export function useChatList(selected?: string) {
     return () => clearTimeout(timer);
   }, [search]);
 
+  const selectedStages = filters.stage ?? [];
+  const hasStageFilter = selectedStages.some((id) => id !== UNSTAGED_STAGE_TOKEN);
+  const catalog = useWorkStages((!archived && filtersOpen) || hasStageFilter);
+  useEffect(() => {
+    // A cached result or failed background refresh is not evidence that a selection was deleted.
+    if (!hasStageFilter || !catalog.isSuccess || !catalog.isFetchedAfterMount || catalog.isFetching)
+      return;
+    const valid = new Set(catalog.data.stages.map((stage) => stage.id));
+    setFilters((prev) => {
+      const stage = prev.stage?.filter((id) => id === UNSTAGED_STAGE_TOKEN || valid.has(id));
+      return stage?.length === prev.stage?.length
+        ? prev
+        : { ...prev, stage: stage?.length ? stage : undefined };
+    });
+  }, [
+    catalog.data,
+    catalog.isSuccess,
+    catalog.isFetchedAfterMount,
+    catalog.isFetching,
+    hasStageFilter,
+  ]);
+
+  const folding = !archived && foldParked && !filters.q && selectedStages.length === 0;
+  const parkedLast = folding && taskSort === createdTaskSort;
+  const request = {
+    ...filters,
+    project_sort: projectSort,
+    task_sort: archived ? createdTaskSort : taskSort,
+    parked_last: parkedLast,
+  };
   const list = useInfiniteQuery({
-    queryKey: ['tasks', filters, projectSort],
+    queryKey: ['tasks', request],
     initialPageParam: 0,
     queryFn: ({ signal, pageParam }) =>
-      fetchTasks({ ...filters, project_sort: projectSort, limit: 30, offset: pageParam }, signal),
+      fetchTasks({ ...request, limit: 30, offset: pageParam }, signal),
     getNextPageParam: (last, _pages, offset) =>
       last.has_more ? offset + last.tasks.length : undefined,
   });
@@ -68,14 +133,16 @@ export function useChatList(selected?: string) {
     filters.checkout,
     filters.active_workflow,
     filters.hide_external,
+    selectedStages.length > 0,
   ].filter(Boolean).length;
 
   const cards = new Map(
     pages?.flatMap((page) => page.tasks.map((card) => [card.task.id, card] as const)),
   );
-  const totals = new Map(
-    pages?.flatMap((page) => page.groups.map((group) => [group.key, group.count] as const)),
+  const groupSummaries = new Map(
+    pages?.flatMap((page) => page.groups.map((group) => [group.key, group] as const)),
   );
+  const totals = new Map(Array.from(groupSummaries, ([key, group]) => [key, group.count]));
   const groups = new Map<string, TaskCard[]>();
   for (const { group_key: key, task } of cards.values()) {
     const group = groups.get(key) ?? [];
@@ -87,27 +154,58 @@ export function useChatList(selected?: string) {
   const keys = [...new Set([...totals.keys(), ...groups.keys()])].filter(
     (key) => groups.has(key) || (totals.get(key) === 0 && projects.get(key)?.registered),
   );
-  const sections = keys.flatMap((key) => {
+  const projectedSections = keys.flatMap((key) => {
     const items = groups.get(key) ?? [];
     const project = projects.get(key) ?? items[0]?.project;
     if (!project) return [];
     const closed = (archived ? archiveCollapsed : collapsed).includes(key);
-    const extra = !filters.q ? Math.max(0, items.length - projectLimit) : 0;
+    const parkedCards = folding
+      ? items.filter((task) => isParkedStage(task.work_stage?.category))
+      : [];
+    const primary = parkedCards.length
+      ? items.filter((task) => !isParkedStage(task.work_stage?.category))
+      : items;
+    const extra =
+      !filters.q && !selectedStages.length ? Math.max(0, primary.length - projectLimit) : 0;
     const more = full.includes(key);
-    let visible = items;
-    if (closed) visible = [];
+    let visiblePrimary = primary;
+    if (closed) visiblePrimary = [];
     else if (extra && !more) {
-      visible = items.slice(0, projectLimit);
-      const current = items.find((task) => task.id === selected);
-      if (current && !visible.includes(current)) visible[projectLimit - 1] = current;
+      visiblePrimary = primary.slice(0, projectLimit);
+      const current = primary.find((task) => task.id === selected);
+      if (current && !visiblePrimary.includes(current)) visiblePrimary[projectLimit - 1] = current;
     }
-    const hidden = closed
-      ? items
-      : visible.length < items.length
-        ? items.filter((task) => !visible.includes(task))
-        : [];
-    return [{ key, project, closed, extra, more, visible, hidden, empty: !items.length }];
+    const { waiting_count: waiting = 0, on_hold_count: onHold = 0 } = groupSummaries.get(key) ?? {};
+    const parkedOpen = !closed && expandedParked.includes(key);
+    const parked =
+      folding && (parkedCards.length > 0 || waiting + onHold > 0)
+        ? {
+            open: parkedOpen,
+            cards: parkedCards,
+            waiting,
+            onHold,
+            remaining: Math.max(0, waiting + onHold - parkedCards.length),
+          }
+        : undefined;
+    const visible = parked?.open ? [...visiblePrimary, ...parked.cards] : visiblePrimary;
+    const hidden = closed ? items : primary.filter((task) => !visiblePrimary.includes(task));
+    return [
+      {
+        key,
+        project,
+        closed,
+        extra,
+        more,
+        visible,
+        hidden,
+        parked,
+        primaryCount: visiblePrimary.length,
+        empty: !items.length,
+      },
+    ];
   });
+  // Render and choose lifecycle neighbors from the same press-stable row order.
+  const { value: sections, onPointerDown } = useFrozenWhilePressed(projectedSections);
 
   function openArchive(preserveSearch = false) {
     if (!preserveSearch) setSearch('');
@@ -148,9 +246,25 @@ export function useChatList(selected?: string) {
     search,
     setSearch,
     sections,
+    onPointerDown,
+    listScope: JSON.stringify(request),
     totals,
     projectSort,
     setProjectSort,
+    taskSort,
+    setTaskSort,
+    catalog,
+    selectedStages,
+    setSelectedStages: (stage: string[]) =>
+      setFilters((prev) => ({
+        ...prev,
+        stage: stage.length ? [...new Set(stage)].sort() : undefined,
+      })),
+    filtersOpen,
+    setFiltersOpen,
+    foldParked,
+    setFoldParked,
+    toggleParked: (key: string) => setExpandedParked(toggle(expandedParked, key)),
     first,
     archivedCount,
     activeFilterCount,

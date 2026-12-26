@@ -3,6 +3,36 @@ import type { components, operations } from './schema.gen';
 export type ProjectSort = components['schemas']['WebProjectSort'];
 /** Query parameters for project-grouped chat navigation. */
 export type TaskFilters = NonNullable<operations['GetTasks']['parameters']['query']>;
+
+/** Work-stage and board contracts generated from the Operator API. */
+export type WorkStageCategory = components['schemas']['WebWorkStageCategory'];
+/** Assignment shown on a task. */
+export type TaskWorkStage = components['schemas']['WebTaskWorkStage'];
+/** Catalog entry including usage counts. */
+export type WorkStage = components['schemas']['WebWorkStage'];
+/** Within-project ordering for active tasks. */
+export type TaskSort = components['schemas']['WebTaskSort'];
+/** Catalog list or reorder response. */
+export type WorkStagesResponse = components['schemas']['WebWorkStagesResponse'];
+/** New catalog entry. */
+export type CreateWorkStageRequest = components['schemas']['WebCreateWorkStage'];
+/** Partial catalog entry update. */
+export type UpdateWorkStageRequest = components['schemas']['WebUpdateWorkStage'];
+/** Complete ordering for one category. */
+export type ReorderWorkStagesRequest = components['schemas']['WebReorderWorkStages'];
+/** Catalog removal and cleared assignment count. */
+export type WorkStageDeleteResult = components['schemas']['WebWorkStageDeleteResult'];
+/** Updated task assignment. */
+export type TaskWorkStageResult = components['schemas']['WebTaskWorkStageResult'];
+/** Filters and bounds for the board projection. */
+export type BoardFilters = NonNullable<operations['GetBoard']['parameters']['query']>;
+/** Bounded project-by-stage board projection. */
+export type BoardResponse = components['schemas']['WebBoardResponse'];
+/** One project row in the board. */
+export type BoardLane = components['schemas']['WebBoardLane'];
+/** One category slice inside a project row. */
+export type BoardCell = components['schemas']['WebBoardCell'];
+/** Matching totals before slicing or hiding unstaged work. */
 export type DirectoryListing = components['schemas']['WebDirectoryListing'];
 export type LaunchOptions = components['schemas']['WebLaunchOptions'];
 export type Workspace = components['schemas']['WebWorkspace'];
