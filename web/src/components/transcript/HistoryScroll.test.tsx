@@ -81,15 +81,32 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
     await new Promise(requestAnimationFrame);
     el.scrollTop = 300;
     fireEvent.scroll(el);
-    // Act grow the pending footer alone, without scrolling or resizing the viewport.
-    const footer = container.querySelector('.sf-message-prompt')?.parentElement;
+    const footer = screen.getByText('Pending message').closest('article')?.parentElement;
     if (!footer) throw new Error('Missing footer');
     Object.defineProperty(footer, 'offsetParent', { value: el });
-    vi.spyOn(footer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, 80));
+    const notifyFooter = callbacks.get(footer);
+    if (!notifyFooter) throw new Error('Missing footer resize observation');
+    const footerRect = vi.spyOn(footer, 'getBoundingClientRect');
+    footerRect.mockReturnValue(new DOMRect(0, 0, 500, 0));
+    await act(async () => {
+      notifyFooter();
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+
+    // Act grow only the footer. Without a notification the new height is silent.
+    footerRect.mockReturnValue(new DOMRect(0, 0, 500, 80));
     height = 980;
-    fireEvent.scroll(el);
-    callbacks.get(footer)?.();
-    // Assert the latest content remains visible.
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    // Assert no already queued work pinned to the new height.
+    expect(el.scrollTop).toBe(300);
+
+    // Act deliver only the footer measurement, without dispatching a scroll event.
+    act(notifyFooter);
+    // Assert the footer notification pins to the new bottom.
     await waitFor(() => expect(el.scrollTop).toBe(380));
     // Act shrink the viewport during delivery.
     viewportHeight = 560;

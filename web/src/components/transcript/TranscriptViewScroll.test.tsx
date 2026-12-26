@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../../api/types';
 import { renderStream as render } from '../../test/virtual';
@@ -44,17 +44,31 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
   const entries = Array.from({ length: 200 }, (_, index) =>
     makeEntry(index + 1, { kind: 'thinking', text: `Passage ${index + 1}` }),
   );
-  const pane = (atHead: boolean, pagingError?: Error) => (
+  const head = Array.from({ length: 200 }, (_, index) =>
+    makeEntry(index + 1, { kind: 'answer', text: `Archived reply ${index + 1}` }),
+  );
+  const live = Array.from({ length: 200 }, (_, index) =>
+    makeEntry(index + 401, { kind: 'answer', text: `Live reply ${index + 1}` }),
+  );
+  const pane = (cut: 'initial' | 'head' | 'live', pagingError?: Error) => (
     <TranscriptView
       sessionId="s"
-      entries={entries}
+      entries={cut === 'head' ? head : cut === 'live' ? live : entries}
       subagentRoles={{}}
       positions={positions}
       pagingError={pagingError}
-      pages={{ before: !atHead, after: atHead, busy: false, older, newer, top, latest }}
+      pages={{
+        before: cut !== 'head',
+        after: cut === 'head',
+        busy: false,
+        older,
+        newer,
+        top,
+        latest,
+      }}
     />
   );
-  const { rerender, unmount } = render(pane(false));
+  const { rerender, unmount } = render(pane('initial'));
   const viewport = () => screen.getByTestId('transcript-scroll-container');
   expect(viewport().querySelectorAll('article')).toHaveLength(0);
   fireEvent.click(await screen.findByRole('button', { name: /200 thoughts/ }));
@@ -69,7 +83,7 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
   fireEvent.scroll(viewport());
   fireEvent.click(await screen.findByRole('button', { name: 'Jump to top' }));
   await waitFor(() => expect(top).toHaveBeenCalledOnce());
-  rerender(pane(true));
+  rerender(pane('head'));
   mockScrollMetrics(viewport(), { scrollHeight: 1000, clientHeight: 400, scrollTop: 0 });
   fireEvent.scroll(viewport());
   viewport().scrollTop = 600;
@@ -80,23 +94,27 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
   await waitFor(() => expect(newer).toHaveBeenCalledOnce());
   expect(latest).not.toHaveBeenCalled();
 
+  // Arrange a visible archived passage at the current offset.
+  expect(await within(viewport()).findByText('Archived reply 18')).toBeVisible();
   // Act by jumping across skipped pages while the live page request fails.
-  const detached = viewport();
   fireEvent.click(await screen.findByRole('button', { name: 'Jump to latest' }));
   await waitFor(() => expect(latest).toHaveBeenCalledOnce());
-  rerender(pane(true, new Error('Offline')));
-  // Assert the failed request left the reader in the same window and did not drain skipped pages.
-  expect(viewport()).toBe(detached);
-  expect(detached.scrollTop).toBe(600);
+  rerender(pane('head', new Error('Offline')));
+  // Assert the failed request preserved the current passage and offset without draining skipped pages.
+  expect(within(viewport()).getByText('Archived reply 18')).toBeVisible();
+  expect(viewport().scrollTop).toBe(600);
   expect(newer).toHaveBeenCalledOnce();
   expect(older).not.toHaveBeenCalled();
 
-  // Act by retrying the direct jump and closing the now-attached view.
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  await waitFor(() => expect(viewport()).not.toBe(detached));
-  rerender(pane(false));
+  // Act by retrying the direct jump and delivering the requested live cut.
+  await act(async () => {
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button'));
+  });
+  await waitFor(() => expect(latest).toHaveBeenCalledTimes(2));
+  rerender(pane('live'));
+  // Assert the live end is shown and follow intent persists when the view closes.
+  await waitFor(() => expect(within(viewport()).getByText('Live reply 200')).toBeVisible());
   unmount();
-  // Assert the successful request restored follow intent.
   expect(positions.get('s')?.autoFollow).toBe(true);
 });
 
