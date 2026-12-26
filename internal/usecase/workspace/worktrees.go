@@ -281,6 +281,28 @@ func checkoutObservation(
 
 // ValidateWorktreeForLaunch verifies project association, ready status, and a live physical working directory.
 func (s *Service) ValidateWorktreeForLaunch(ctx context.Context, key, id, cwd string) (workspace.Worktree, error) {
+	w, err := s.readyWorktree(ctx, key, id)
+	if err != nil {
+		return workspace.Worktree{}, err
+	}
+	if cwd == "" {
+		cwd = w.Path
+	}
+	physical, err := s.dirs.ResolveWorkingDirectory(cwd)
+	if errors.Is(err, fs.ErrNotExist) {
+		return workspace.Worktree{}, workspace.ErrWorktreeRemoved
+	}
+	if err != nil {
+		return workspace.Worktree{}, err
+	}
+	if originErr := s.validateWorktreeOrigin(ctx, w, physical); originErr != nil {
+		return workspace.Worktree{}, originErr
+	}
+	return w, nil
+}
+
+// readyWorktree checks the durable project association and availability before validating live identity.
+func (s *Service) readyWorktree(ctx context.Context, key, id string) (workspace.Worktree, error) {
 	w, err := s.repo.GetWorktree(ctx, id)
 	if err != nil {
 		return workspace.Worktree{}, err
@@ -294,27 +316,19 @@ func (s *Service) ValidateWorktreeForLaunch(ctx context.Context, key, id, cwd st
 	if w.Status != workspace.WorktreeStatusReady {
 		return workspace.Worktree{}, workspace.ErrWorktreeBusy
 	}
-	if cwd == "" {
-		cwd = w.Path
-	}
-	physical, err := s.dirs.ResolveWorkingDirectory(cwd)
-	if errors.Is(err, fs.ErrNotExist) {
-		return workspace.Worktree{}, workspace.ErrWorktreeRemoved
-	}
-	if err != nil {
-		return workspace.Worktree{}, err
-	}
-	if physical != w.Path && !workspace.IsStrictlyInside(physical, w.Path) {
-		return workspace.Worktree{}, workspace.ErrWorktreeNotFound
-	}
-	p, err := s.repo.GetProject(ctx, key)
-	if err != nil {
-		return workspace.Worktree{}, err
-	}
-	if verifyErr := s.verifyLinkedOrigin(ctx, p, w.Path, physical); verifyErr != nil {
-		return workspace.Worktree{}, verifyErr
-	}
 	return w, nil
+}
+
+// validateWorktreeOrigin checks membership and linked identity of an already resolved physical directory.
+func (s *Service) validateWorktreeOrigin(ctx context.Context, w workspace.Worktree, physical string) error {
+	if physical != w.Path && !workspace.IsStrictlyInside(physical, w.Path) {
+		return workspace.ErrWorktreeNotFound
+	}
+	p, err := s.repo.GetProject(ctx, w.ProjectKey)
+	if err != nil {
+		return err
+	}
+	return s.verifyLinkedOrigin(ctx, p, w.Path, physical)
 }
 
 // verifyLinkedCheckout requires the registered path to remain a linked checkout of the same repository.

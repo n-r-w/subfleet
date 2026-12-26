@@ -180,7 +180,50 @@ func TestInspectProtectedCheckout(t *testing.T) {
 			// Act on the allowed checkout root.
 			_, err := s.InspectCheckout(t.Context(), linked)
 			// Assert the policy error is not hidden by discovery fallback.
-			require.True(t, hostfile.IsProtected(err), "%v", err)
+			require.ErrorIs(t, err, wsuc.ErrWorkingDirectoryProtected)
+		})
+	}
+}
+
+// TestInspectCheckoutFallbackPolicy checks both Git-reported paths after a gitfile parser fallback.
+func TestInspectCheckoutFallbackPolicy(t *testing.T) {
+	t.Parallel()
+	// Arrange disjoint Git directories and a Git-readable marker that requires fallback.
+	storage, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	common := filepath.Join(storage, "denied-checkout-common")
+	root := repo(t, "--separate-git-dir", common)
+	linked := filepath.Join(storage, "linked")
+	fixtureGit(t, root, "worktree", "add", "-qb", "feature", linked)
+	metadata := filepath.Join(storage, "denied-checkout-gitdir")
+	require.NoError(t, os.Rename(fixtureGit(t, linked, "rev-parse", "--absolute-git-dir"), metadata))
+	put(t, metadata, "commondir", common+"\n")
+	put(t, linked, ".git", "gitdir: "+metadata+"\n\n")
+
+	// Act on both checkouts without restrictions.
+	service := New(hostfile.New(), 0)
+	main, err := service.InspectCheckout(t.Context(), root)
+	require.NoError(t, err)
+	linkedInfo, err := service.InspectCheckout(t.Context(), linked)
+
+	// Assert separate and linked metadata still resolve to their shared identity.
+	require.NoError(t, err)
+	require.False(t, main.IsLinked)
+	require.True(t, linkedInfo.IsLinked)
+	require.Equal(t, common, main.GitCommonDir.OrEmpty())
+	require.Equal(t, main.GitCommonDir, linkedInfo.GitCommonDir)
+
+	for _, blocked := range []string{metadata, common} {
+		t.Run(filepath.Base(blocked), func(t *testing.T) {
+			t.Parallel()
+			// Arrange policy to refuse only the selected directory, not the physical checkout.
+			service := New(hostfile.New(func(path string) bool { return path == blocked }), 0)
+
+			// Act on the checkout whose gitfile requires fallback.
+			_, err := service.InspectCheckout(t.Context(), linked)
+
+			// Assert the fallback propagates policy refusal to workspace.
+			require.ErrorIs(t, err, wsuc.ErrWorkingDirectoryProtected)
 		})
 	}
 }

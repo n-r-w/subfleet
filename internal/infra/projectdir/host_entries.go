@@ -16,7 +16,6 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
-	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
 // Browser result limits distinguish folder browsing from interactive completion.
@@ -145,7 +144,7 @@ func (s *Browser) readHostEntries(
 		}
 		path := filepath.Join(display, name)
 		info, childErr := s.hostChild(filepath.Join(physical, name), appendHostName(traversal, name))
-		if unavailableEntry(childErr) || errors.Is(childErr, webfile.ErrPermission) {
+		if unavailableEntry(childErr) || errors.Is(childErr, fs.ErrPermission) {
 			continue
 		}
 		if childErr != nil {

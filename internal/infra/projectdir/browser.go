@@ -30,9 +30,6 @@ func NewBrowser(files *hostfile.Service, homePath string) *Browser {
 	}
 }
 
-// HomePath returns the daemon's home directory when known.
-func (s *Browser) HomePath() string { return s.homePath }
-
 // ValidateProjectFile checks project containment before admitting a file open.
 func (s *Browser) ValidateProjectFile(ctx context.Context, root, relPath string) (_ string, err error) {
 	if !validProjectPath(relPath) {

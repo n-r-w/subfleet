@@ -31,7 +31,7 @@ func (s *Review) Search(ctx context.Context, cwd, query string, limit int) (work
 	limit = max(0, min(limit, completionLimit))
 	switch {
 	case query == "~":
-		return s.mentionShortcut(s.browser.HomePath(), query, homePrefix, limit)
+		return s.mentionShortcut(s.browser.homePath, query, homePrefix, limit)
 	case query == "..":
 		return s.mentionShortcut(filepath.Dir(cwd), query, parentPrefix, limit)
 	case strings.HasPrefix(query, homePrefix), strings.HasPrefix(query, parentPrefix), strings.HasPrefix(query, "/"):
@@ -79,34 +79,21 @@ func (s *Review) mentionShortcut(absPath, name, nav string, limit int) (workbenc
 // hostMentions completes an explicitly host-scoped path, retaining the user's navigation prefix.
 func (s *Review) hostMentions(ctx context.Context, cwd, query string, limit int) (workbench.MentionResult, error) {
 	dir, fragment := splitMentionPath(query)
-	if strings.HasPrefix(dir, homePrefix) && s.browser.HomePath() == "" {
-		return emptyMentions(), nil
-	}
 	raw := dir
 	if strings.HasPrefix(dir, parentPrefix) {
 		raw = strings.TrimSuffix(cwd, "/") + "/" + dir
 	}
-	raw, err := s.browser.expandHostPath(raw)
-	if unavailableMentionPath(err) {
-		return emptyMentions(), nil
-	}
-	if err != nil {
-		return workbench.MentionResult{}, err
-	}
-	physical, display, traversal, err := s.browser.hostDirectory(raw)
+	// A present prefix selects completion mode even when the fragment is empty.
+	listing, err := s.browser.ListHostEntries(ctx, raw, strings.HasPrefix(fragment, "."), false, mo.Some(fragment))
 	if unavailableMentionPath(err) {
 		return emptyMentions(), nil
 	}
 	if err != nil {
 		return workbench.MentionResult{}, mentionPathError(err)
 	}
-	entries, err := s.browser.readHostEntries(
-		ctx, physical, display, traversal, strings.HasPrefix(fragment, "."), false, fragment,
-	)
-	if err != nil {
-		return workbench.MentionResult{}, mentionPathError(err)
-	}
-	return mentionEntries(entries[:min(len(entries), limit)], dir, dir, len(entries) > limit), nil
+	return mentionEntries(
+		listing.Entries[:min(len(listing.Entries), limit)], dir, dir, listing.Truncated || len(listing.Entries) > limit,
+	), nil
 }
 
 // projectMentions distinguishes an explicit empty folder from a query requiring ranked fallback.

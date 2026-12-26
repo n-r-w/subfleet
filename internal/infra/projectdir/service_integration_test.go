@@ -121,6 +121,29 @@ func TestResolveGitCommonDir(t *testing.T) {
 	require.ErrorContains(t, brokenErr, "discover Git common directory")
 }
 
+// TestResolveGitCommonDirProtected refuses the metadata path reported by Git.
+func TestResolveGitCommonDirProtected(t *testing.T) {
+	t.Parallel()
+	// Arrange a repository whose marker follows a link to synthetic Git metadata.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	checkout := filepath.Join(root, "checkout")
+	blocked := filepath.Join(root, "denied-picker-metadata")
+	require.NoError(t, os.Mkdir(checkout, 0o700))
+	runGit(t, checkout, "init")
+	marker := filepath.Join(checkout, ".git")
+	require.NoError(t, os.Rename(marker, blocked))
+	require.NoError(t, os.Symlink(blocked, marker))
+	service := New(hostfile.New(func(path string) bool { return path == blocked }))
+
+	// Act on the checkout while its metadata remains usable by the Git subprocess.
+	common, err := service.ResolveGitCommonDir(t.Context(), checkout)
+
+	// Assert the Go resolver refuses the synthetic root instead of publishing its identity.
+	require.True(t, common.IsNone())
+	require.True(t, hostfile.IsProtected(err), "%v", err)
+}
+
 // runGit executes a git command in dir and fails the test with its combined output on error.
 func runGit(t *testing.T, dir string, args ...string) {
 	t.Helper()

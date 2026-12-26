@@ -97,20 +97,6 @@ func (m *MockBrowserFS) EXPECT() *MockBrowserFSMockRecorder {
 	return m.recorder
 }
 
-// HomePath mocks base method.
-func (m *MockBrowserFS) HomePath() string {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "HomePath")
-	ret0, _ := ret[0].(string)
-	return ret0
-}
-
-// HomePath indicates an expected call of HomePath.
-func (mr *MockBrowserFSMockRecorder) HomePath() *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HomePath", reflect.TypeOf((*MockBrowserFS)(nil).HomePath))
-}
-
 // ListHostEntries mocks base method.
 func (m *MockBrowserFS) ListHostEntries(ctx context.Context, rawPath string, showHidden, dirsOnly bool, prefix mo.Option[string]) (HostListing, error) {
 	m.ctrl.T.Helper()

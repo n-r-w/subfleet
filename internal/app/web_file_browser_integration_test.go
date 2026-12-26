@@ -61,12 +61,14 @@ func checkBrowserParity(t *testing.T, endpoint viewerEndpoint, cwd, protected st
 		Scope:  operator.WebOpenFileScopeHost,
 		Path:   filepath.Join(cwd, "source.go"),
 	})
-	// Assert the new grant uses the usual task attribution and token-only read path.
+	// Assert the new grant uses the usual task attribution.
 	require.NoError(t, err)
 	require.NotNil(t, opened.JSON200, string(opened.Body))
 	require.Equal(t, id, opened.JSON200.Origin.Id)
 	require.Equal(t, operator.WebFileOriginTask, opened.JSON200.Origin.Kind)
+	// Act on the content endpoint with the issued token.
 	_, body := viewerRequest(t, endpoint, http.MethodGet, viewerAPI+opened.JSON200.Token+"/content", nil, http.StatusOK)
+	// Assert the token authorizes reading the selected file.
 	require.Contains(t, string(body), "package main")
 
 	// Act on a deliberately absent child to distinguish policy refusal from probing a missing target.
@@ -76,6 +78,7 @@ func checkBrowserParity(t *testing.T, endpoint viewerEndpoint, cwd, protected st
 		DirsOnly:   nil,
 		Prefix:     nil,
 	})
+	// Assert the path is protected rather than missing.
 	require.NoError(t, err)
 	require.NotNil(t, denied.JSON403, string(denied.Body))
 	require.Equal(t, operator.WebFileBrowserErrorProtectedPath, denied.JSON403.Code)

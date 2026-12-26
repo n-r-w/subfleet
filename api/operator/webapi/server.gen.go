@@ -2112,7 +2112,7 @@ type WebMentions struct {
 	// Items Matching file and directory suggestions.
 	Items []WebMentionItem `json:"items"`
 
-	// Truncated Whether the result limit omitted matches.
+	// Truncated Whether suggestions may be incomplete because the scan budget or result cap was reached.
 	Truncated bool `json:"truncated"`
 }
 
@@ -2259,7 +2259,7 @@ type WebProjectSearchResponse struct {
 	// RootPath Absolute path of the chat's verified working directory.
 	RootPath string `json:"root_path"`
 
-	// Truncated Whether the search limits prevented returning all matches.
+	// Truncated Whether search results may be incomplete because the scan budget or result cap was reached.
 	Truncated bool `json:"truncated"`
 }
 

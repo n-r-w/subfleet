@@ -45,7 +45,7 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 		files.EXPECT().Search(ctx, "/member", "", maxMentions).Return(MentionResult{}, nil),
 	)
 
-	// Act on the task-only target, then select an explicit member session.
+	// Act on the task-only target.
 	root, err := reviewer.Mentions(ctx, web.ReviewTarget{
 		TaskID:    "task",
 		SessionID: mo.None[string](),
@@ -67,10 +67,12 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 		},
 		root.Items,
 	)
+	// Act on an explicitly selected member session.
 	member, err := reviewer.Mentions(ctx, web.ReviewTarget{
 		TaskID:    "task",
 		SessionID: mo.Some("member"),
 	}, "")
+	// Assert completion uses the member's checked origin, not the registered task base.
 	require.NoError(t, err)
 	require.Equal(t, "/member", member.BasePath)
 	require.Empty(t, member.Items)

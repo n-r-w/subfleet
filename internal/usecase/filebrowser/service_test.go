@@ -32,18 +32,22 @@ func TestBrowserUsesTaskOrigin(t *testing.T) {
 		files.EXPECT().ResolveHostPath("~/notes.txt").Return("/home/notes.txt", nil))
 	tasks.EXPECT().TaskExists(ctx, "missing").Return(false, nil)
 
-	// Act on project and host selections.
+	// Act on the task's Project tree.
 	tree, err := svc.TaskFileTree(ctx, "project", "", false)
 	// Assert the project is anchored to the registered subdirectory.
 	require.NoError(t, err)
 	require.Equal(t, "/checkout/sub", tree.RootPath)
-	_, err = svc.ResolveProjectFile(ctx, "host", "notes.txt")
-	require.ErrorIs(t, err, web.ErrBrowserNoWorkingDirectory)
-	path, err := svc.ResolveHostFile(ctx, "host", "~/notes.txt")
-	// Assert host admission needs only a visible task, and unknown task IDs never probe a path.
-	require.NoError(t, err)
+	// Act on Project and Host selections for a task with no registered directory.
+	_, projectErr := svc.ResolveProjectFile(ctx, "host", "notes.txt")
+	path, hostErr := svc.ResolveHostFile(ctx, "host", "~/notes.txt")
+	// Assert only Project admission needs a registered base.
+	require.ErrorIs(t, projectErr, web.ErrBrowserNoWorkingDirectory)
+	require.NoError(t, hostErr)
 	require.Equal(t, "/home/notes.txt", path)
+
+	// Act on a Host selection for an unknown task.
 	_, err = svc.ResolveHostFile(ctx, "missing", "/notes.txt")
+	// Assert admission stops before probing the path.
 	require.ErrorIs(t, err, web.ErrUnknownTask)
 }
 

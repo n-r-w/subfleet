@@ -59,13 +59,18 @@ func (s *Service) Open(ctx context.Context, path string) (webfile.HostFile, erro
 	if !info.Mode().IsRegular() {
 		return webfile.HostFile{}, webfile.ErrNonRegular
 	}
+	return openNoFollow(resolved)
+}
+
+// openNoFollow opens a resolved path without following a replacement leaf or blocking on a FIFO.
+func openNoFollow(resolved string) (webfile.HostFile, error) {
 	const flags = os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
 	//nolint:gosec // G304: grant path checked before each symlink hop and after resolution.
 	f, err := os.OpenFile(resolved, flags, 0)
 	if err != nil {
 		return webfile.HostFile{}, hostError(err)
 	}
-	info, err = f.Stat()
+	info, err := f.Stat()
 	if err != nil {
 		return webfile.HostFile{}, errors.Join(hostError(err), f.Close())
 	}

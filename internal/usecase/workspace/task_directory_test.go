@@ -79,7 +79,6 @@ func TestResolveTaskDirectoryPreservesBoundSubdirectory(t *testing.T) {
 		m.repo.EXPECT().RegisteredTaskCheckout(ctx, "task").Return(checkout, nil),
 		m.dirs.EXPECT().ResolveWorkingDirectory(subdir).Return(subdir, nil),
 		m.repo.EXPECT().GetWorktree(ctx, worktree.ID).Return(worktree, nil),
-		m.dirs.EXPECT().ResolveWorkingDirectory(subdir).Return(subdir, nil),
 		m.repo.EXPECT().GetProject(ctx, project.Key).Return(project, nil),
 		m.git.EXPECT().InspectCheckout(ctx, subdir).Return(workspace.CheckoutInfo{
 			Root:          worktree.Path,

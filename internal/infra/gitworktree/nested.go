@@ -100,7 +100,7 @@ func (s *Service) isSubmoduleMarker(ctx context.Context, root, dir, oid string, 
 	if err != nil {
 		return false
 	}
-	gitDir, common, err := checkoutGitDirs(ctx, root)
+	gitDir, common, err := s.checkoutGitDirs(ctx, root)
 	return err == nil && (workspace.IsStrictlyInside(target, filepath.Join(gitDir, moduleStore)) ||
 		workspace.IsStrictlyInside(target, filepath.Join(common, moduleStore))) && s.isIndependentGitDir(target)
 }

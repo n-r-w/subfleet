@@ -18,7 +18,7 @@ type ReviewTarget struct {
 type Mentions struct {
 	BasePath  string        // Verified physical directory for relative references.
 	Items     []MentionItem // Matching files and directories.
-	Truncated bool          // Additional matches were omitted.
+	Truncated bool          // Results may be incomplete because of the scan budget or result cap.
 }
 
 // MentionItem separates the referenced target from the composer navigation prefix.

@@ -52,8 +52,8 @@ var (
 // New constructs the local project-directory adapter.
 func New(files *hostfile.Service) *Service { return &Service{files: files} }
 
-// ResolveGitCommonDir returns the physical Git common directory, or no value outside a repository.
-func (*Service) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error) {
+// ResolveGitCommonDir returns the policy-checked Git common directory, or no value outside a repository.
+func (s *Service) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	const absolute, commonDir = "--path-format=absolute", "--git-common-dir"
@@ -74,7 +74,7 @@ func (*Service) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[
 		}
 		return mo.None[string](), fmt.Errorf("discover Git common directory: %w", errors.Join(err, ctx.Err()))
 	}
-	path, err := filepath.EvalSymlinks(strings.TrimSuffix(string(out), "\n"))
+	path, _, err := s.files.ResolvePath(strings.TrimSuffix(string(out), "\n"))
 	if err != nil {
 		return mo.None[string](), fmt.Errorf("resolve Git common directory: %w", err)
 	}

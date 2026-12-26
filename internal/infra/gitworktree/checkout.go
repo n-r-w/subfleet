@@ -14,7 +14,6 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
-	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
@@ -49,7 +48,7 @@ func (s *Service) ResolveMainCheckout(ctx context.Context, path string) (wsuc.Ma
 	if stripLineEnding(out) == gitTrue {
 		return wsuc.MainCheckoutInfo{}, workspace.ErrBareRepositoryUnsupported
 	}
-	gitDir, common, err := checkoutGitDirs(ctx, path)
+	gitDir, common, err := s.checkoutGitDirs(ctx, path)
 	if err != nil {
 		return wsuc.MainCheckoutInfo{}, err
 	}
@@ -102,13 +101,13 @@ func (s *Service) mainRoot(ctx context.Context, path, gitDir, common string) (st
 	return root, err
 }
 
-// checkoutGitDirs queries each Git directory separately because paths may contain newlines.
-func checkoutGitDirs(ctx context.Context, path string) (gitDir, common string, err error) {
+// checkoutGitDirs queries each Git directory separately and resolves it under host policy.
+func (s *Service) checkoutGitDirs(ctx context.Context, path string) (gitDir, common string, err error) {
 	out, err := gitAt(ctx, localTimeout, path, revParse, gitDirectoryFlag)
 	if err != nil {
 		return "", "", err
 	}
-	gitDir, err = physicalDirectory(stripLineEnding(out))
+	gitDir, err = s.checkoutDirectory(stripLineEnding(out))
 	if err != nil {
 		return "", "", err
 	}
@@ -116,7 +115,7 @@ func checkoutGitDirs(ctx context.Context, path string) (gitDir, common string, e
 	if err != nil {
 		return "", "", err
 	}
-	common, err = physicalDirectory(stripLineEnding(out))
+	common, err = s.checkoutDirectory(stripLineEnding(out))
 	return gitDir, common, err
 }
 
@@ -181,7 +180,7 @@ func (s *Service) inspectCheckout(
 		}
 		marker := filepath.Join(dir, dotGit)
 		if s.files.IsDenied(marker) {
-			return workspace.CheckoutInfo{}, webfile.ErrDenied
+			return workspace.CheckoutInfo{}, wsuc.ErrWorkingDirectoryProtected
 		}
 		entry, statErr := os.Lstat(marker)
 		if statErr == nil {
@@ -224,7 +223,7 @@ func (s *Service) markedCheckout(
 		return workspace.CheckoutInfo{}, err
 	}
 	if err != nil {
-		gitDir, common, err = checkoutGitDirs(ctx, root)
+		gitDir, common, err = s.checkoutGitDirs(ctx, root)
 		if err != nil {
 			return workspace.CheckoutInfo{}, err
 		}

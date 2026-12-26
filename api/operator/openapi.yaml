@@ -5294,7 +5294,7 @@ components:
           description: Matching file and directory suggestions.
         truncated:
           type: boolean
-          description: Whether the result limit omitted matches.
+          description: Whether suggestions may be incomplete because the scan budget or result cap was reached.
       description: Bounded composer suggestions anchored to the verified working directory.
     WebMessage:
       type: object
@@ -5528,7 +5528,7 @@ components:
           description: Matching files and directories.
         truncated:
           type: boolean
-          description: Whether the search limits prevented returning all matches.
+          description: Whether search results may be incomplete because the scan budget or result cap was reached.
       description: Bounded search results within a project's verified working directory.
     WebProjectSetupScript:
       type: object

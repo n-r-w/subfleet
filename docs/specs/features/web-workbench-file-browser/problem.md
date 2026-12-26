@@ -3,7 +3,7 @@
 ## Key definitions and abbreviations
 
 - **Web Workbench**: Subfleet's browser-based operator interface for running and inspecting managed chats, external sessions, Git changes, and transcripts.
-- **Chat working directory**: The active chat's canonical physical working directory (`physical_cwd`, falling back to `cwd`), including its bound Git worktree when applicable.
+- [Registered working directory](terms.md#terminology)
 - **File reference**: A path string copied to the clipboard or inserted into a chat draft, optionally suffixed with an inclusive 1-based line or line-range locator (`#L12` or `#L31-L45`) for plain text, source code, or raw Markdown/HTML files.
 - **RM10 viewer**: The existing Web Monitor file viewer serving syntax-highlighted text, Markdown/HTML Preview and Raw views, images, PDF open-in-tab, binary/oversized fallbacks, copy contents, download, and separate browser tab routes (`/files/:token`).
 

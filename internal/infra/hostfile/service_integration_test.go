@@ -159,26 +159,17 @@ func TestOpenRegularOnly(t *testing.T) {
 // TestNoFollow rejects a leaf replaced by a symlink after the final metadata check.
 func TestNoFollow(t *testing.T) {
 	t.Parallel()
-	// Arrange a deterministic replacement at the final policy check.
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	require.NoError(t, err)
-	path := filepath.Join(root, "leaf")
+	// Arrange a resolved regular file, then substitute a symlink at the checked path.
+	path := filepath.Join(t.TempDir(), "leaf")
 	require.NoError(t, os.WriteFile(path, nil, 0o600))
-	// The unchanged candidate is checked before each component probe and once after the leaf probe.
-	finalCheck := strings.Count(path, "/") + 1
-	checks := 0
-	svc := New(func(candidate string) bool {
-		if candidate == path {
-			checks++
-			if checks == finalCheck {
-				require.NoError(t, os.Remove(path))
-				require.NoError(t, os.Symlink("missing", path))
-			}
-		}
-		return false
-	})
-	// Act during the replacement.
-	_, err = svc.Open(t.Context(), path)
+	resolved, info, err := New().ResolvePath(path)
+	require.NoError(t, err)
+	require.True(t, info.Mode().IsRegular())
+	require.NoError(t, os.Remove(resolved))
+	require.NoError(t, os.Symlink("missing", resolved))
+
+	// Act on the already resolved path after the replacement.
+	_, err = openNoFollow(resolved)
 	// Assert the kernel refused to follow the new link, even to a missing target.
 	require.ErrorIs(t, err, webfile.ErrDenied)
 	require.ErrorIs(t, err, syscall.ELOOP)

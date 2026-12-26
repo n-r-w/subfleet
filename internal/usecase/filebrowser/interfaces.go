@@ -36,7 +36,6 @@ type BrowserFS interface {
 		prefix mo.Option[string],
 	) (HostListing, error)
 	ResolveHostPath(rawPath string) (string, error)
-	HomePath() string
 }
 
 // EntryKind identifies a directory or a regular file.

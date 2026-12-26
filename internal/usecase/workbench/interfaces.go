@@ -95,7 +95,7 @@ type MentionEntry struct {
 // MentionResult contains bounded suggestions from a verified directory.
 type MentionResult struct {
 	Entries   []MentionEntry // Matching entries.
-	Truncated bool           // Additional matches were omitted.
+	Truncated bool           // Results may be incomplete because of the scan budget or result cap.
 }
 
 // ReviewFiles reads the host checkout without using project identity as a path.

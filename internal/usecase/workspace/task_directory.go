@@ -45,13 +45,12 @@ func (s *Service) ResolveTaskDirectory(ctx context.Context, id string) (string, 
 		return "", web.ErrBrowserStaleCheckout
 	}
 	if worktreeID, bound := checkout.WorktreeID.Get(); bound {
-		if _, checkErr := s.ValidateWorktreeForLaunch(
-			ctx,
-			checkout.ProjectKey,
-			worktreeID,
-			checkout.PhysicalCWD,
-		); checkErr != nil {
-			return "", taskDirectoryError(checkErr)
+		w, lookupErr := s.readyWorktree(ctx, checkout.ProjectKey, worktreeID)
+		if lookupErr != nil {
+			return "", taskDirectoryError(lookupErr)
+		}
+		if originErr := s.validateWorktreeOrigin(ctx, w, physical); originErr != nil {
+			return "", taskDirectoryError(originErr)
 		}
 	}
 	return checkout.PhysicalCWD, nil

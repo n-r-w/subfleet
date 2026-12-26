@@ -29,16 +29,18 @@ func TestBrowserProjectAndHost(t *testing.T) {
 		root,
 	)
 
-	// Act on project listing and file admission.
+	// Act on the project listing.
 	tree, err := browser.ListProjectTree(t.Context(), root, "", true)
 	// Assert only the real directory crosses the project boundary.
 	require.NoError(t, err)
 	require.Len(t, tree.Entries, 1)
 	require.Equal(t, "docs", tree.Entries[0].Name)
-	_, err = browser.ValidateProjectFile(t.Context(), root, "alias/readme.md")
-	require.ErrorIs(t, err, filebrowser.ErrNotRegular)
-	_, err = browser.ValidateProjectFile(t.Context(), root, "secret.txt")
-	require.ErrorIs(t, err, filebrowser.ErrProtected)
+	// Act on the alias and protected file directly.
+	_, aliasErr := browser.ValidateProjectFile(t.Context(), root, "alias/readme.md")
+	_, protectedErr := browser.ValidateProjectFile(t.Context(), root, "secret.txt")
+	// Assert each inadmissible path retains its own classification.
+	require.ErrorIs(t, aliasErr, filebrowser.ErrNotRegular)
+	require.ErrorIs(t, protectedErr, filebrowser.ErrProtected)
 
 	// Act on a host completion under the same root.
 	listing, err := browser.ListHostEntries(t.Context(), "~", false, true, mo.Some("ali"))
@@ -97,6 +99,45 @@ func TestBrowserSearchSubmoduleIgnore(t *testing.T) {
 	require.True(t, result.Entries[2].Ignored)
 }
 
+// TestBrowserGitExclusions distinguishes tracked matches from both Git exclusion sources.
+func TestBrowserGitExclusions(t *testing.T) {
+	t.Parallel()
+	// Arrange a staged file before adding a rule that also matches an untracked sibling.
+	root := reviewDir(t)
+	runGit(t, root, "init")
+	writeReviewFile(t, root, "tracked-match.txt", "staged")
+	runGit(t, root, "add", "tracked-match.txt")
+	writeReviewFile(t, root, ".gitignore", "*tracked-match.txt\n")
+	writeReviewFile(t, root, "untracked-match.txt", "ignored")
+	writeReviewFile(t, root, ".git/info/exclude", "excluded-match.txt\n")
+	writeReviewFile(t, root, "excluded-match.txt", "excluded")
+	browser := NewBrowser(hostfile.New(), root)
+
+	for _, includeIgnored := range []bool{false, true} {
+		// Act on both browsing routes with the same ignore setting.
+		tree, err := browser.ListProjectTree(t.Context(), root, "", includeIgnored)
+		require.NoError(t, err)
+		search, err := browser.SearchProjectFiles(t.Context(), root, "match.txt", includeIgnored, 100)
+		require.NoError(t, err)
+
+		// Assert the staged match is always unmarked; only the toggle admits either exclusion.
+		expected := map[string]bool{"tracked-match.txt": false}
+		if includeIgnored {
+			expected["untracked-match.txt"] = true
+			expected["excluded-match.txt"] = true
+		}
+		for _, entries := range [][]filebrowser.Entry{tree.Entries, search.Entries} {
+			flags := make(map[string]bool)
+			for _, entry := range entries {
+				if entry.Name != ".gitignore" {
+					flags[entry.Path] = entry.Ignored
+				}
+			}
+			require.Equal(t, expected, flags, "include_ignored=%t", includeIgnored)
+		}
+	}
+}
+
 // TestBrowserAliasedChildren checks intermediate path policy in every Host listing reader.
 func TestBrowserAliasedChildren(t *testing.T) {
 	t.Parallel()
@@ -127,7 +168,20 @@ func TestBrowserAliasedChildren(t *testing.T) {
 		require.Equal(t, "public", host.Entries[0].Name)
 		require.Equal(t, "public", dirs.Entries[0].Name)
 		require.Equal(t, "public", mentions.Entries[0].Name)
+		require.Equal(t, mo.Some(path+"/public/"), mentions.Entries[0].NavPath)
 	}
+
+	// Act with an unavailable home and a caller limit below the host completion cap.
+	missingHome, err := NewReview(files, "").Search(t.Context(), root, "~/", 100)
+	require.NoError(t, err)
+	limited, err := review.Search(t.Context(), root, alias+"/", 0)
+
+	// Assert that unavailable home is empty and a capped available listing is truncated.
+	require.NoError(t, err)
+	require.Empty(t, missingHome.Entries)
+	require.False(t, missingHome.Truncated)
+	require.Empty(t, limited.Entries)
+	require.True(t, limited.Truncated)
 }
 
 // TestBrowserUnreadableChild keeps a readable sibling available while preserving direct permission errors.

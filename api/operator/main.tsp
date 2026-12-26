@@ -1865,7 +1865,7 @@ model WebMentions {
   base_path: string;
   /** Matching file and directory suggestions. */
   items: WebMentionItem[];
-  /** Whether the result limit omitted matches. */
+  /** Whether suggestions may be incomplete because the scan budget or result cap was reached. */
   truncated: boolean;
 }
 
@@ -2323,7 +2323,7 @@ model WebProjectSearchResponse {
   root_path: string;
   /** Matching files and directories. */
   entries: WebFileBrowserEntry[];
-  /** Whether the search limits prevented returning all matches. */
+  /** Whether search results may be incomplete because the scan budget or result cap was reached. */
   truncated: boolean;
 }
 

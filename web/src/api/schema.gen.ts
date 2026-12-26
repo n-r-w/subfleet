@@ -1920,7 +1920,7 @@ export interface components {
             base_path: string;
             /** @description Matching file and directory suggestions. */
             items: components["schemas"]["WebMentionItem"][];
-            /** @description Whether the result limit omitted matches. */
+            /** @description Whether suggestions may be incomplete because the scan budget or result cap was reached. */
             truncated: boolean;
         };
         WebMessage: {
@@ -2030,7 +2030,7 @@ export interface components {
             root_path: string;
             /** @description Matching files and directories. */
             entries: components["schemas"]["WebFileBrowserEntry"][];
-            /** @description Whether the search limits prevented returning all matches. */
+            /** @description Whether search results may be incomplete because the scan budget or result cap was reached. */
             truncated: boolean;
         };
         WebProjectSetupScript: {
