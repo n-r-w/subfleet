@@ -4,18 +4,13 @@
 
 Add a collapsible, resizable bottom terminal panel to Web Workbench with multi-tab shell sessions anchored to the active chat or subagent worktree directory, lazy-loaded browser emulation (`@xterm/xterm` + fit/web-links addons), and daemon-managed PTY sessions (`creack/pty`) over Origin-checked WebSockets with ring-buffer replay across tab switches and page reloads. Place the `Terminal` layout toggle inside the right-aligned Top Bar layout control group (`Chats`, `Terminal`, `Activity` in left / bottom / right order).
 
-## RM14[planned]: Web Workbench project file browser
+## RM14[implemented]: Web Workbench project and host file browser
 
-Start with a read-only `Files` tab alongside `Activity` and `Changes` in the right panel. Show the active project or selected worktree as a lazily expanded tree with filename and path search. Open files in one reusable preview tab beside `Chat` in the center, keeping the tree and message composer available. Reuse the `RM10` viewer, including open in a separate browser tab and download.
+Read-only `Files` tab alongside `Activity` and `Changes` in the right panel, switching independently between a lazily expanded `Project` tree (rooted at the active chat's verified working directory with filename/path search, refresh, Git-ignored toggle, and row action menus) and a single-folder `File system` host browser (`RM14.1`: editable path with completion, breadcrumbs, Back/Forward/Up/Home history, recent folders, current-folder filter, and show-hidden toggle) without changing the chat's working directory.
 
-Copy a file or directory path or insert it at the draft caret without sending. For plain text and source files only, select a line or range to include `#L12` or `#L31-L45` (use Raw for Markdown and HTML). Offer relative and absolute paths, defaulting to paths relative to the chat's working directory inside it and absolute paths outside it.
+Files open in one reusable center preview tab beside `Chat` (keeping the tree, reading position, and message composer active) reusing the `RM10` viewer (`Preview`/`Raw`, syntax highlighting, copy contents, download, and open in a separate browser tab). Supports interactive line and range selection (`#L12` / `#L31-L45`) on plain text/source and `Raw` Markdown/HTML, copy and caret-preserving draft insertion of relative or absolute paths (defaulting to relative inside the chat's working directory and absolute outside, with round-trip quoting for spaces, separators, and literal `#`), and extended `@` direct path navigation (`RM14.2`: `@internal/`, `@./`, `@../`, `@~/`, `@/` with `ArrowRight` / `›` folder drill-down distinct from `Enter`/`Tab` insertion).
 
-**Planned extensions:**
-
-- **RM14.1: File system navigation.** Switch `Files` between the project tree and a folder-by-folder browser on the Subfleet host. Support editable paths with completion, breadcrumbs, navigation history and recent folders. Preserve each view's position independently without changing the chat's working directory.
-- **RM14.2: Quick path insertion.** Extend `@` in the composer to navigate directories and complete paths directly, including `@internal/`, `@../`, `@~/` and `@/`, while retaining workspace filename search.
-
-See the [interaction guide and design sketches](specs/features/web-workbench-file-browser/mockup.html) for the complete flow from browsing to inserting a reference, including preview reuse, path choices and open design questions.
+See [problem.md](specs/features/web-workbench-file-browser/problem.md), [terms.md](specs/features/web-workbench-file-browser/terms.md), [prd.md](specs/features/web-workbench-file-browser/prd.md), [solution.md](specs/features/web-workbench-file-browser/solution.md), [plan.md](specs/features/web-workbench-file-browser/plan.md), and the [conceptual flow sketches](specs/features/web-workbench-file-browser/mockup.html).
 
 ## RM17[planned]: Web frontend structural and test refactoring
 

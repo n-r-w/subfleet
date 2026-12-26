@@ -426,6 +426,14 @@ The File Viewer previews Markdown, source code, images, and sandboxed HTML, and 
 
 In **Changes**, check the branch and path of the chat's current checkout before opening a diff. Review staged, unstaged and untracked files separately. A shared checkout includes everyone's edits. To review another linked worktree of the same repository used by a subagent in this chat, open it under **Subagent checkouts** (deleted ones appear under **Removed subagent checkouts**), then use the back action to return to the chat's own checkout. Changes shows current Git state, not authorship or a saved snapshot. An unavailable preview does not mean the checkout is clean.
 
+In **Files**, browse read-only project or host files without leaving the chat or changing its working directory:
+
+- **Project** shows the active chat's checkout (including its bound worktree) as a lazily expanded tree with filename/path search, refresh, and a **Show Git-ignored files** option. If the worktree is removed or unavailable, Workbench reports it rather than substituting the main checkout.
+- **File system** browses one folder at a time on the Subfleet daemon host using clickable breadcrumbs, an editable path bar with completion (`~/` supported), **Back**, **Forward**, **Up**, **Home**, **Recent** folders, current-folder filtering, and a **Show hidden files** option. Switching between **Project** and **File system** preserves each view's position independently.
+- Clicking a file opens it in a single reusable preview tab beside **Chat**, keeping the message composer live at the bottom and restoring your chat reading position when you switch back to **Chat** or close the preview.
+- In plain text/source views and **Raw** Markdown or HTML views, click a line number, Shift-click for an inclusive range, or select source text to build a `#L12` or `#L31-L36` reference. Use **Insert into chat** to insert the reference at your draft caret without sending, or **Copy** to put it on the clipboard (both offer **Relative path** and **Absolute path**, defaulting to relative inside the chat's working directory and absolute outside it). Row `⋮` menus also copy or insert file and folder paths without opening a preview; read-only chats omit **Insert into chat** while keeping **Copy**.
+- In the composer, type `@` to search workspace files or navigate directories directly with `@internal/`, `@./`, `@../`, `@~/`, and `@/`. Press **Enter** or **Tab** to insert the highlighted file or folder path, or press **Right arrow** (`→`) or click `›` on a folder suggestion to continue browsing into it.
+
 #### Archive or delete work
 
 - Use **⋯ → Archive** on a managed chat or external session to remove it from the active list without losing its history. For idle items, **Undo** restores the item you just archived. New activity from an external client automatically returns its session to the active list.
@@ -435,7 +443,7 @@ In **Changes**, check the branch and path of the chat's current checkout before 
 
 #### Trusted LAN access
 
-Workbench defaults to loopback. **Anyone who can reach a LAN listener can launch and stop work, read files and reload configuration without authentication.** Agents can modify files and run commands with their configured permissions on the daemon host. Only expose Workbench to trusted devices. To enable it, configure `server.web` and restart the daemon:
+Workbench defaults to loopback. **Anyone who can reach a LAN listener can launch and stop work, browse and preview host files through Workbench, and reload configuration without authentication.** Agents can modify files and run commands with their configured permissions on the daemon host. Only expose Workbench to trusted devices. To enable it, configure `server.web` and restart the daemon:
 
 ```yaml
 server:
