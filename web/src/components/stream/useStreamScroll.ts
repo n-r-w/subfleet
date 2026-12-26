@@ -131,6 +131,18 @@ interface HistoryScrollOptions {
   target?: HistoryTarget | null;
 }
 
+// Display density and the last measured layout, tracked separately from ordinal seeks.
+interface HistoryScale {
+  /** First rank of the measured window. */
+  before: number;
+  /** Committed rank count of the measured window. */
+  within: number;
+  /** Number of displayed rows, including expanded headers. */
+  rows: number;
+  /** Estimated list height per committed rank. */
+  pixelsPerRank: number;
+}
+
 // Coordinate physical scroll measurements with bounded automatic and intentional paging.
 export function useStreamScroll(
   pages: StreamOptions,
@@ -153,7 +165,7 @@ export function useStreamScroll(
     detached: false,
   });
   const [visibleRanks, setVisibleRanks] = useState<HistorySpan>();
-  const [pixelsPerRank, setPixelsPerRank] = useState<number>();
+  const [historyScale, setHistoryScale] = useState<HistoryScale>();
   const pending = useRef<object | undefined>(undefined);
   const budget = useRef(UNDERFILL_CAP);
   const direction = useRef<Direction>(pages.after ? 'newer' : 'older');
@@ -173,8 +185,8 @@ export function useStreamScroll(
       input.current = undefined;
     },
   );
-  const options = useRef({ pages, error, itemCount: items.length, history, seek, pixelsPerRank });
-  options.current = { pages, error, itemCount: items.length, history, seek, pixelsPerRank };
+  const options = useRef({ pages, error, itemCount: items.length, history, seek, historyScale });
+  options.current = { pages, error, itemCount: items.length, history, seek, historyScale };
   const scrollByKey = useRef<(next: Direction, page: boolean) => void>(undefined);
   const geometryFrame = useRef(0);
   const retryAction = useRef<(() => void) | undefined>(undefined);
@@ -183,18 +195,23 @@ export function useStreamScroll(
   }, []);
   const measure = useCallback(() => {
     if (!viewport) return;
-    const { history, pages, seek, pixelsPerRank } = options.current;
+    const { history, pages, seek, historyScale } = options.current;
     seek.place(viewport);
     if (history?.position) {
       const { position, spans } = history;
       const next = visibleHistory(viewport, spans);
       setVisibleRanks((old) => (old?.start === next?.start && old?.end === next?.end ? old : next));
-      if (pixelsPerRank === undefined && next && position.within > 0) {
-        const list = historyList(viewport);
-        const height = list?.style.visibility !== 'hidden' ? list?.offsetHeight : 0;
-        // Sample the whole first measured window, including virtual padding and excluding the
-        // footer. Keep that reference so a denser page or sparse visible span cannot resize the thumb.
-        if (height) setPixelsPerRank((previous) => previous ?? height / position.within);
+      const { before, within } = position;
+      const sameWindow = historyScale?.before === before && historyScale.within === within;
+      const rows = spans.length;
+      if (next && within > 0 && (!sameWindow || rows !== historyScale?.rows)) {
+        // A row-count change at unchanged ranks is a new display layout (e.g. group disclosure).
+        // Across rank windows, record the new layout without importing its page density.
+        const resample = !historyScale || sameWindow;
+        const list = resample ? historyList(viewport) : null;
+        const height = list && list.style.visibility !== 'hidden' ? list.offsetHeight : 0;
+        const pixelsPerRank = resample ? height / within : historyScale?.pixelsPerRank;
+        if (pixelsPerRank) setHistoryScale({ before, within, rows, pixelsPerRank });
       }
     }
     const { scrollTop, scrollHeight, clientHeight } = viewport;
@@ -622,7 +639,7 @@ export function useStreamScroll(
   // Display size estimates physical coverage, but rail progress and seeks use ordinal geometry.
   const estimatedHeight = local
     ? geometry.scrollHeight
-    : total * (pixelsPerRank ?? STREAM_DEFAULT_ITEM_HEIGHT);
+    : total * (historyScale?.pixelsPerRank ?? STREAM_DEFAULT_ITEM_HEIGHT);
   const share = unit(geometry.clientHeight / Math.max(1, estimatedHeight));
   const range = local ? max : Math.max(0, total - (end - start));
   const progress =

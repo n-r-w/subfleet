@@ -117,6 +117,86 @@ it('keeps the thumb scale during ordinary scrolling and adjacent paging', () => 
   expect(result.current.scrollbar?.share).toBeGreaterThan(firstShare * 1.25);
 });
 
+// Disclosure changes the displayed layout, not the ordinal window.
+it.each([400, 150])('recalibrates a folded history with a %ipx viewport', (clientHeight) => {
+  // Arrange a fully loaded history with ten ranks folded into a single display row.
+  const node = document.createElement('div');
+  const list = document.createElement('div');
+  list.dataset.testid = 'virtuoso-item-list';
+  node.append(list);
+  let listHeight = 0;
+  Object.defineProperties(node, {
+    clientHeight: { value: clientHeight },
+    scrollHeight: { get: () => Math.max(clientHeight, listHeight) },
+  });
+  Object.defineProperty(list, 'offsetHeight', { get: () => listHeight });
+  const renderRows = (heights: number[]) => {
+    let offset = 0;
+    list.replaceChildren(
+      ...heights.map((height, index) => {
+        const top = offset;
+        offset += height;
+        const row = document.createElement('div');
+        row.dataset.index = String(index);
+        vi.spyOn(row, 'getBoundingClientRect').mockImplementation(
+          () => new DOMRect(0, top - node.scrollTop, 400, height),
+        );
+        return row;
+      }),
+    );
+    listHeight = offset;
+  };
+  const group = Array.from({ length: 10 }, (_, index) => index + 2);
+  const position = {
+    before: 0,
+    within: 12,
+    after: 0,
+    indices: new Map([1, ...group, 12].map((cursor) => [cursor, cursor - 1])),
+  };
+  const collapsed = [[1], group, [12]];
+  const expanded = [[1], [], ...group.map((cursor) => [cursor]), [12]];
+  renderRows([50, 100, 50]);
+  const { result, rerender } = renderHook(
+    (rows) =>
+      useStreamScroll(
+        { before: false, after: false, busy: false, initialFollowing: false },
+        rows,
+        undefined,
+        {
+          position,
+          spans: historySpans(position, rows),
+        },
+      ),
+    { initialProps: collapsed },
+  );
+  act(() => result.current.scrollerRef(node));
+  const collapsedShare = result.current.scrollbar?.share;
+  if (clientHeight > listHeight) expect(collapsedShare).toBeUndefined();
+  else expect(collapsedShare).toBeCloseTo(clientHeight / listHeight);
+
+  // Act by opening the group without changing the rank window.
+  renderRows([50, 100, ...group.map(() => 100), 50]);
+  rerender(expanded);
+  fireEvent.scroll(node);
+  // Assert the expanded history has usable rail travel, including on first overflow.
+  const expandedShare = clientHeight / listHeight;
+  expect(result.current.scrollbar?.share).toBeCloseTo(expandedShare);
+
+  // Act as the virtualizer refines its row measurements during ordinary traversal.
+  renderRows([50, 100, ...group.map(() => 160), 50]);
+  node.scrollTop = 500;
+  fireEvent.scroll(node);
+  // Assert estimate corrections alone do not resize the thumb.
+  expect(result.current.scrollbar?.share).toBeCloseTo(expandedShare);
+
+  // Act by closing the group; assert the original coverage is restored.
+  renderRows([50, 100, 50]);
+  node.scrollTop = 0;
+  rerender(collapsed);
+  fireEvent.scroll(node);
+  expect(result.current.scrollbar?.share).toBe(collapsedShare);
+});
+
 // A measuring virtualizer can have no sized items even when it has rows to render.
 it.each([0, 1])('handles an unmeasured virtual viewport with %i logical rows', async (count) => {
   // Arrange identical viewport geometry for a deliberate empty list and an unmeasured list.
