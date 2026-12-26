@@ -236,7 +236,7 @@
   color: light-dark(#946000, #eab650);
 }
 [data-entity="worktree"] {
-  color: light-dark(#08796f, #60c8bb);
+  color: light-dark(#ac226f, #f28bc8);
 }
 .sf-inline-worktree {
   margin-inline-end: 4px;
