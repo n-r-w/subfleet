@@ -225,6 +225,7 @@ Adapt [mockup.html](mockup.html) to existing Ant Design / `SearchSelect` / `Icon
 - Existing `managed_chats.controls` JSON rows without `provisional` or `hold` decode cleanly with Go zero values.
 - `api/operator/main.tsp` changes regenerate Go and TypeScript bindings together via `task generate` and embed the SPA via `task build-web`.
 - Update existing tests encoding migration count, legacy `WebLaunchOptions` shape, or old blocked-`Starting` assumptions alongside new fake-CLI unit, integration, and `itestkit` E2E tests covering `SCN.01`-`SCN.13`.
+- **Sequencing overlap:** Do not run in parallel with `RM26` ([post-rm12-execution-refactoring](../post-rm12-execution-refactoring/proposal.md); shared managed execution and driver files: `chat_actor.go`, `chat_events.go`, `controls.go`, `pi/*`, `acp/*`) or `RM17` ([web-frontend-refactoring](../web-frontend-refactoring/proposal.md); shared `web/src/components/` files and tests); sequence them explicitly.
 
 ## Security Considerations
 

@@ -1,11 +1,20 @@
-# Issues
+# Subfleet Issues
 
-| ID | Status | Issue |
-| --- | --- | --- |
-| ISS.41 | Open | [Artificial host image limits](web-image-limits-and-attachment-ux/problem.md) (visual attachment and queue-editor UI defects consolidated into `RM21`) |
-| ISS.44 | Canceled | [Inconsistent icons and verbose status and badge labels in `subfleet watch`](watch-tui-icons-and-labels/problem.md) (removed in `RM27`) |
-| ISS.46 | Superseded | [Main Chat mixes child subagent workflow transitions into the parent stream, overloads entity icons, and formats delegation and wait rows inconsistently](../features/web-workbench-visual-rebuild/problem.md) (consolidated into `RM21`) |
-| ISS.48 | Open | [Unread chat indicator triggers on internal subagent and workflow activity during active work](web-chat-unread-indicator/problem.md) |
-| ISS.49 | Open | [Antigravity steering can cut off a subagent or report delivery too early in chat](acp-antigravity-steering-delivery/problem.md) |
-| ISS.51 | Open | [Outgoing messages in Web Workbench can disappear, repeat or reach the wrong reply](web-outgoing-messages/problem.md) |
-| ISS.52 | Open | [Main Chat and Subagent Detail stop following live output without user input](web-stream-auto-follow/problem.md) |
+## Rules
+
+- Keep this file as a concise index table (`ID`, `Status`, `Summary`, `Docs`): one row per issue with a brief summary (plus an optional note in parentheses) and links to its documents under `docs/specs/issues/<slug>/` (or to the superseding feature document when consolidated).
+- Use one of the statuses: `Open`, `Fixed`, `Canceled`, `Superseded`.
+- Do not write detailed problem descriptions, reproduction steps, root causes, or fix plans in this file. Store all issue documents (`problem.md`, `terms.md`, `prd.md`, `solution.md`) and artefacts (mockups, screenshots, evidence) inside `docs/specs/issues/<slug>/`, not under `docs/artefacts/` (reserve `docs/artefacts/` for cross-cutting research).
+- Keep rows ordered by `ISS.<NN>` identifier and never reuse existing IDs; archive resolved rows separately when cleaning up completed history.
+
+## Items
+
+| ID | Status | Summary | Docs |
+| --- | --- | --- | --- |
+| ISS.41 | Open | Artificial host image limits (visual attachment and queue-editor UI defects consolidated into `RM21`) | [problem](web-image-limits-and-attachment-ux/problem.md) |
+| ISS.44 | Canceled | Inconsistent icons and verbose status and badge labels in `subfleet watch` (removed in `RM27`) | [problem](watch-tui-icons-and-labels/problem.md) |
+| ISS.46 | Superseded | Main Chat mixes child subagent workflow transitions into the parent stream, overloads entity icons, and formats delegation and wait rows inconsistently (consolidated into `RM21`) | [problem](../features/web-workbench-visual-rebuild/problem.md) |
+| ISS.48 | Open | Unread chat indicator triggers on internal subagent and workflow activity during active work | [problem](web-chat-unread-indicator/problem.md) |
+| ISS.49 | Open | Antigravity steering can cut off a subagent or report delivery too early in chat | [problem](acp-antigravity-steering-delivery/problem.md) |
+| ISS.51 | Open | Outgoing messages in Web Workbench can disappear, repeat or reach the wrong reply | [problem](web-outgoing-messages/problem.md), [terms](web-outgoing-messages/terms.md), [prd](web-outgoing-messages/prd.md), [scenarios](web-outgoing-messages/scenarios.md), [solution](web-outgoing-messages/solution.md), [mockup](web-outgoing-messages/mockup.html) |
+| ISS.52 | Open | Main Chat and Subagent Detail stop following live output without user input | [problem](web-stream-auto-follow/problem.md), [solution](web-stream-auto-follow/solution.md) |
