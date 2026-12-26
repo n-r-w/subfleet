@@ -638,7 +638,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit. */
+        /** @description Unfiltered marks for non-archived tasks with a recorded settlement, workflow exit, or qualifying reply. */
         get: operations["GetTaskOutcomes"];
         put?: never;
         post?: never;
@@ -2580,12 +2580,23 @@ export interface components {
             task_ids: string[];
             archived: boolean;
         };
-        /** @description Compare both cursors to the last viewed snapshot cursor for this task. */
+        /** @description Checkout freshness and unread attention on the task activity sequence. */
         WebTaskOutcome: {
             id: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Latest subtree settlement or workflow exit; zero if none.
+             */
             cursor: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Latest event requiring operator attention; zero if none.
+             */
+            attention_cursor: number;
+            /**
+             * Format: int64
+             * @description Latest failure requiring operator attention; omitted if none.
+             */
             failure_cursor?: number;
         };
         WebTaskOutcomesResponse: {

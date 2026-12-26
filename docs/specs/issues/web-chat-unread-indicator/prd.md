@@ -24,7 +24,7 @@ Apply one unread rule to cards, collapsed projects and the closed Chats count. P
 
 ### Functional Requirements
 
-- [ ] FRQ.01 (Decided under delegated authority): In managed chats, notify only on root settlements and nonblank root replies, including short pre-tool messages. Only root failures count as failed.
+- [ ] FRQ.01 (Decided under delegated authority): In managed chats, notify only on root settlements and nonblank root replies, including short pre-tool messages. Only root failures count as failed, including failed startup. A stopped turn is an update, not a failure.
 - [ ] FRQ.02 (Decided under delegated authority): In external sessions, notify only on root workflow exit or delegated failure at any depth.
 - [ ] FRQ.03 (Decided under delegated authority): Preserve unseen failure priority across later updates until viewed. Count each unread chat once.
 - [ ] FRQ.04 (Decided under delegated authority): Refresh Changes on subtree settlements and workflow exits regardless of unread state, not on reply text alone.

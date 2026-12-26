@@ -148,11 +148,12 @@ type TaskRecord struct {
 	Workflows []RunRow        // Workflow runs associated with the task.
 }
 
-// OutcomeRow keeps the latest failure noticeable even when another child finishes later.
+// OutcomeRow separates checkout freshness from operator attention for a task.
 type OutcomeRow struct {
-	ID            string           // Task identifier.
-	Cursor        int64            // Latest committed cursor for the task.
-	FailureCursor mo.Option[int64] // Cursor of the latest failure event, if any.
+	ID              string           // Task root identifier.
+	Cursor          int64            // Latest subtree settlement or workflow exit; zero if none.
+	AttentionCursor int64            // Latest event requiring operator attention; zero if none.
+	FailureCursor   mo.Option[int64] // Latest failure requiring operator attention, if any.
 }
 
 // SessionPosition associates a transcript event with its task cursor and any committed settlement.

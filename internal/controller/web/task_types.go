@@ -219,13 +219,15 @@ type TasksPage struct {
 	HasMore bool
 }
 
-// TaskOutcome supplies the two high-water marks compared against local read state.
+// TaskOutcome separates checkout freshness from unread attention.
 type TaskOutcome struct {
 	// ID is the task root identifier.
 	ID string
-	// Cursor is the highest observed activity cursor for the task.
+	// Cursor is the latest subtree settlement or workflow exit; zero if none.
 	Cursor int64
-	// FailureCursor is the highest observed failure cursor when any failure occurred.
+	// AttentionCursor is the latest event requiring operator attention; zero if none.
+	AttentionCursor int64
+	// FailureCursor is the latest failure requiring operator attention, if any.
 	FailureCursor mo.Option[int64]
 }
 

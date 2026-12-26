@@ -173,7 +173,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
   // Verifies project headers surface compact active/failed indicators only when matching tasks are hidden.
   it('shows compact activity indicators on collapsed projects and hidden Show more items', async () => {
-    // Arrange a project with 7 tasks: visible active/failed cards and one hidden active card under Show more.
+    // Arrange visible active and failed cards and a hidden working chat with a reply but no settlement.
     localStorage.clear();
     const items = [
       {
@@ -185,11 +185,20 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         group_key: 'a',
         task: { ...task, id: `t-${i + 3}`, active_count: 0, status: 'finished' as const },
       })),
-      { group_key: 'a', task: { ...task, id: 't-7', active_count: 0, status: 'working' as const } },
+      {
+        group_key: 'a',
+        task: { ...task, id: 't-7', kind: 'managed', active_count: 0, status: 'working' },
+      },
     ];
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
-      if (url.includes('/outcomes')) return Response.json({ outcomes: [{ id: 't-7', cursor: 5 }] });
+      if (url.includes('/outcomes'))
+        return Response.json({
+          outcomes: [
+            { id: 't-1', cursor: 4, attention_cursor: 0 },
+            { id: 't-7', cursor: 0, attention_cursor: 5 },
+          ],
+        });
       if (url.includes('/tasks/t-1')) return Response.json(detail);
       return Response.json({
         ...page,
@@ -215,6 +224,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(cardCount).toHaveTextContent(/^2$/);
     expect(cardCount).toHaveAttribute('aria-label', '2 active');
     expect(cardCount.querySelector('[data-entity="subagent"]')).not.toBeNull();
+    const activeCard = screen.getByRole('button', { name: /2 active/ });
+    expect(within(activeCard).queryByRole('img', { name: 'Updated' })).toBeNull();
 
     // Act by expanding Show more so all 7 tasks are visible.
     fireEvent.click(screen.getByText('Show more (1)'));
@@ -400,7 +411,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = new URL(String(input), location.origin);
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({
-          outcomes: failure ? [{ id: 'b', cursor: 9, failure_cursor: 8 }] : [],
+          outcomes: failure ? [{ id: 'b', cursor: 9, attention_cursor: 9, failure_cursor: 8 }] : [],
         });
       if (url.pathname.endsWith('/worktrees')) return Response.json([]);
       if (url.pathname.endsWith('/b')) return Response.json({ ...detail, task: other });

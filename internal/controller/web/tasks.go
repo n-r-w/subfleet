@@ -109,9 +109,10 @@ func (s *Service) GetTaskOutcomes(
 	return webapi.GetTaskOutcomes200JSONResponse{
 		Outcomes: lo.Map(marks, func(mark TaskOutcome, _ int) webapi.WebTaskOutcome {
 			return webapi.WebTaskOutcome{
-				Id:            mark.ID,
-				Cursor:        mark.Cursor,
-				FailureCursor: mark.FailureCursor.ToPointer(),
+				Id:              mark.ID,
+				Cursor:          mark.Cursor,
+				AttentionCursor: mark.AttentionCursor,
+				FailureCursor:   mark.FailureCursor.ToPointer(),
 			}
 		}),
 	}, nil

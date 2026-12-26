@@ -254,11 +254,12 @@ func TestTaskBrowsing(t *testing.T) {
 
 	// Act without any navigation filters.
 	marks, err := monitor.ListTaskOutcomes(ctx)
-	// Assert an unseen failure survives a later successful result in the same task.
+	// Assert a later successful delegation advances freshness but not attention on an external task.
 	require.NoError(t, err)
 	require.Len(t, marks, 1)
 	require.Equal(t, "orch-1", marks[0].ID)
 	require.Equal(t, snapshot.Timeline[1].Cursor, marks[0].Cursor)
+	require.Equal(t, snapshot.Timeline[0].Cursor, marks[0].AttentionCursor)
 	require.Equal(t, snapshot.Timeline[0].Cursor, marks[0].FailureCursor.MustGet())
 
 	// Act by reading migrated history alongside a new call with canonical server identity.
@@ -338,6 +339,7 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Equal(t, mo.Some("user"), settled.Timeline[2].StoppedBy)
 	require.Len(t, marks, 1)
 	require.Equal(t, settled.Timeline[3].Cursor, marks[0].Cursor)
+	require.Equal(t, marks[0].Cursor, marks[0].AttentionCursor)
 	require.Equal(t, mo.Some(marks[0].Cursor), marks[0].FailureCursor)
 
 	// Act by opening the historical run directly.

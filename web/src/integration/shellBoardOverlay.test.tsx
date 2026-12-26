@@ -59,8 +59,13 @@ describe('Workspace board shell', () => {
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({
           outcomes: [
-            { id: task.id, cursor: detail.cursor, failure_cursor: detail.cursor },
-            { id: other.id, cursor: 1 },
+            {
+              id: task.id,
+              cursor: detail.cursor,
+              attention_cursor: detail.cursor,
+              failure_cursor: detail.cursor,
+            },
+            { id: other.id, cursor: 1, attention_cursor: 1 },
           ],
         });
       return Response.json(url.pathname.endsWith(task.id) ? detail : page);
@@ -108,8 +113,8 @@ describe('Workspace board shell', () => {
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({
           outcomes: [
-            { id: task.id, cursor, failure_cursor: cursor },
-            { id: other.id, cursor: updatedCursor },
+            { id: task.id, cursor, attention_cursor: cursor, failure_cursor: cursor },
+            { id: other.id, cursor: updatedCursor, attention_cursor: updatedCursor },
           ],
         });
       if (url.pathname.endsWith(other.id))

@@ -535,11 +535,16 @@ agents:
 	}
 	require.Positive(t, settlement)
 	checkActionReplay(t, ctx, client, taskReader, after.JSON200)
+
+	// Act by reading the unfiltered outcome summary after the delegation settles.
 	outcomes, err := client.GetTaskOutcomesWithResponse(ctx)
+	// Assert delegate success advances checkout freshness without alerting the operator.
 	require.NoError(t, err)
 	require.NotNil(t, outcomes.JSON200)
 	require.Len(t, outcomes.JSON200.Outcomes, 1)
 	require.Equal(t, settlement, outcomes.JSON200.Outcomes[0].Cursor)
+	require.Zero(t, outcomes.JSON200.Outcomes[0].AttentionCursor)
+	require.Nil(t, outcomes.JSON200.Outcomes[0].FailureCursor)
 
 	// Act through the owning external MCP client, not the web listener.
 	callMCPTool(t, ctx, mcpSession, "workflow_exit", map[string]any{
@@ -547,7 +552,7 @@ agents:
 	})
 	closed, err := client.GetTaskWithResponse(ctx, "orch-1", &operator.GetTaskParams{})
 
-	// Assert the workflow closure advances the unseen cursor without changing session history.
+	// Assert the external root exit advances both checkout freshness and attention without changing session history.
 	require.NoError(t, err)
 	require.NotNil(t, closed.JSON200)
 	require.Equal(t, "exited", string(closed.JSON200.Task.Workflow.Status))
@@ -555,6 +560,7 @@ agents:
 	outcomes, err = client.GetTaskOutcomesWithResponse(ctx)
 	require.NoError(t, err)
 	require.Equal(t, closed.JSON200.Cursor, outcomes.JSON200.Outcomes[0].Cursor)
+	require.Equal(t, closed.JSON200.Cursor, outcomes.JSON200.Outcomes[0].AttentionCursor)
 
 	// Act by opening the unified SSE stream for the session from after_seq=0.
 	streamCtx1, cancelStream1 := context.WithCancel(ctx)

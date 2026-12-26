@@ -324,7 +324,7 @@ type ClientInterface interface {
 
 	// GetTaskOutcomes performs a GET /api/v1/web/tasks/outcomes (the `GetTaskOutcomes` operationId) request.
 	//
-	// Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit.
+	// Unfiltered marks for non-archived tasks with a recorded settlement, workflow exit, or qualifying reply.
 	GetTaskOutcomes(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteTask performs a DELETE /api/v1/web/tasks/{id} (the `DeleteTask` operationId) request.
@@ -1324,7 +1324,7 @@ func (c *Client) CreateTask(ctx context.Context, body CreateTaskJSONRequestBody,
 
 // GetTaskOutcomes performs a GET /api/v1/web/tasks/outcomes (the `GetTaskOutcomes` operationId) request.
 //
-// Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit.
+// Unfiltered marks for non-archived tasks with a recorded settlement, workflow exit, or qualifying reply.
 func (c *Client) GetTaskOutcomes(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetTaskOutcomesRequest(c.Server)
 	if err != nil {
@@ -6582,7 +6582,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetTaskOutcomesWithResponse performs a GET /api/v1/web/tasks/outcomes (the `GetTaskOutcomes` operationId) request.
 	//
-	// Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit.
+	// Unfiltered marks for non-archived tasks with a recorded settlement, workflow exit, or qualifying reply.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetTaskOutcomesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTaskOutcomesResponse, error)
@@ -12604,7 +12604,7 @@ func (c *ClientWithResponses) CreateTaskWithResponse(ctx context.Context, body C
 
 // GetTaskOutcomesWithResponse performs a GET /api/v1/web/tasks/outcomes (the `GetTaskOutcomes` operationId) request.
 //
-// Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit.
+// Unfiltered marks for non-archived tasks with a recorded settlement, workflow exit, or qualifying reply.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetTaskOutcomesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTaskOutcomesResponse, error) {
