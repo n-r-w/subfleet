@@ -44,6 +44,9 @@ func (s *Service) IsDenied(path string) bool {
 	return false
 }
 
+// IsProtected reports whether host policy rejected a path resolution.
+func IsProtected(err error) bool { return errors.Is(err, webfile.ErrDenied) }
+
 // Open never follows a swapped final symlink or waits for a FIFO writer.
 func (s *Service) Open(ctx context.Context, path string) (webfile.HostFile, error) {
 	if err := ctx.Err(); err != nil {
@@ -77,7 +80,7 @@ func (s *Service) Open(ctx context.Context, path string) (webfile.HostFile, erro
 }
 
 // ResolvePath returns the policy-checked physical path and its filesystem metadata.
-func (s *Service) ResolvePath(raw string) (string, os.FileInfo, error) {
+func (s *Service) ResolvePath(raw string) (physical string, metadata os.FileInfo, err error) {
 	const root = "/"
 	if !filepath.IsAbs(raw) {
 		return "", nil, webfile.ErrDenied
@@ -96,23 +99,18 @@ func (s *Service) ResolvePath(raw string) (string, os.FileInfo, error) {
 			continue
 		}
 
-		// Check the full candidate, not its prefix: denied parents may contain allowed subtrees.
-		if s.IsDenied(filepath.Join(resolved, pending)) {
-			return "", nil, webfile.ErrDenied
-		}
 		next := filepath.Join(resolved, component)
-		parentNext := startsWithParent(rest)
-		// The cleaned candidate drops a component immediately followed by dot-dot.
-		if parentNext && s.IsDenied(next) {
-			return "", nil, webfile.ErrDenied
-		}
-		entry, err := os.Lstat(next)
-		if err != nil {
-			return "", nil, hostError(err)
+		entry, probeErr := s.inspectHop(filepath.Join(resolved, pending), next)
+		if probeErr != nil {
+			return "", nil, probeErr
 		}
 		if entry.Mode()&os.ModeSymlink == 0 {
 			if more && !entry.IsDir() {
-				return "", nil, hostError(&os.PathError{Op: "lstat", Path: next, Err: syscall.ENOTDIR})
+				return "", nil, hostError(&os.PathError{
+					Op:   "lstat",
+					Path: next,
+					Err:  syscall.ENOTDIR,
+				})
 			}
 			resolved, info = next, entry
 			continue
@@ -122,45 +120,56 @@ func (s *Service) ResolvePath(raw string) (string, os.FileInfo, error) {
 		if hops > maxSymlinkHops {
 			return "", nil, webfile.ErrDenied
 		}
-		target, err := os.Readlink(next)
-		if err != nil {
-			return "", nil, hostError(err)
+		target, linkErr := os.Readlink(next)
+		if linkErr != nil {
+			return "", nil, hostError(linkErr)
 		}
 		if filepath.IsAbs(target) {
 			resolved, target = root, strings.TrimPrefix(target, root)
-		}
-		// A following dot-dot can hide the target from the full-candidate policy check.
-		if parentNext && s.IsDenied(filepath.Join(resolved, target)) {
-			return "", nil, webfile.ErrDenied
 		}
 		remaining, info = target, nil
 		if more {
 			remaining += root + rest
 		}
+		// A traversal that leaves the rewritten target must not hide a denied hop.
+		targetPath := filepath.Join(resolved, target)
+		if s.deniesDetour(filepath.Join(resolved, remaining), targetPath) {
+			return "", nil, webfile.ErrDenied
+		}
 	}
 
+	return s.finishPath(resolved, info)
+}
+
+// inspectHop checks the full candidate and any detour it hides before accessing a component.
+func (s *Service) inspectHop(candidate, hop string) (os.FileInfo, error) {
+	// Denied parents may contain allowed subtrees, so do not deny prefixes indiscriminately.
+	if s.IsDenied(candidate) || s.deniesDetour(candidate, hop) {
+		return nil, webfile.ErrDenied
+	}
+	info, err := os.Lstat(hop)
+	return info, hostError(err)
+}
+
+// finishPath checks the final destination and obtains metadata if traversal did not retain it.
+func (s *Service) finishPath(resolved string, info os.FileInfo) (physical string, metadata os.FileInfo, err error) {
 	if s.IsDenied(resolved) {
 		return "", nil, webfile.ErrDenied
 	}
 	if info == nil {
 		// Root and paths ending in dot-dot may not have retained metadata.
-		var err error
-		info, err = os.Lstat(resolved)
-		if err != nil {
-			return "", nil, hostError(err)
+		var statErr error
+		info, statErr = os.Lstat(resolved)
+		if statErr != nil {
+			return "", nil, hostError(statErr)
 		}
 	}
 	return resolved, info, nil
 }
 
-// startsWithParent reports whether the first effective component is dot-dot.
-func startsWithParent(path string) bool {
-	for component := range strings.SplitSeq(path, "/") {
-		if component != "" && component != "." {
-			return component == ".."
-		}
-	}
-	return false
+// deniesDetour checks a hop separately when later parent segments leave its subtree.
+func (s *Service) deniesDetour(candidate, hop string) bool {
+	return candidate != hop && !strings.HasPrefix(candidate, strings.TrimSuffix(hop, "/")+"/") && s.IsDenied(hop)
 }
 
 // hostError wraps OS filesystem errors with domain sentinel causes while preserving the original error.

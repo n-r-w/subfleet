@@ -273,7 +273,17 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 	var suggestions webapi.WebMentions
 	require.NoError(t, json.UnmarshalRead(member.Body, &suggestions))
 	closeBody(t, member)
-	require.Equal(t, []string{"member.txt"}, suggestions.Paths)
+	require.Equal(t, projectDir, suggestions.BasePath)
+	require.Len(t, suggestions.Items, 1)
+	require.Equal(t, filepath.Join(projectDir, "member.txt"), suggestions.Items[0].AbsPath)
+	// Act on the observed task without an explicit session.
+	tree := doHTTPRequest(t, ctx, client, http.MethodGet, taskURL+"/files/tree", lanHost, nil)
+	// Assert an observed directory cannot become a registered Project scope.
+	var browserError webapi.WebFileBrowserError
+	require.Equal(t, http.StatusUnprocessableEntity, tree.StatusCode)
+	require.NoError(t, json.UnmarshalRead(tree.Body, &browserError))
+	closeBody(t, tree)
+	require.Equal(t, webapi.WebFileBrowserErrorNoWorkingDirectory, browserError.Code)
 
 	// Act with a valid managed command against an external task on the trusted LAN.
 	media, body := upload.Body(t, map[string]string{"operation_id": "external", "text": "ignored"})

@@ -34,17 +34,47 @@ func (s *Reviewer) resolve(ctx context.Context, target web.ReviewTarget) ([]Revi
 	return origins, index, nil
 }
 
-// Mentions searches only inside the actual session directory.
+// Mentions uses the registered task directory unless an explicit member was selected.
 func (s *Reviewer) Mentions(ctx context.Context, target web.ReviewTarget, query string) (web.Mentions, error) {
-	origins, i, err := s.resolve(ctx, target)
+	cwd, err := s.mentionDirectory(ctx, target)
 	if err != nil {
 		return web.Mentions{}, err
 	}
-	paths, more, err := s.files.Search(ctx, origins[i].PhysicalCWD, query, maxMentions)
+	matches, err := s.files.Search(ctx, cwd, query, maxMentions)
+	if err != nil {
+		return web.Mentions{}, err
+	}
+	items := make([]web.MentionItem, 0, len(matches.Entries))
+	for _, entry := range matches.Entries {
+		kind := web.FileEntryFile
+		if entry.IsDir {
+			kind = web.FileEntryDir
+		}
+		items = append(items, web.MentionItem{
+			AbsPath: entry.AbsPath,
+			NavPath: entry.NavPath,
+			Name:    entry.Name,
+			Parent:  entry.Parent,
+			Kind:    kind,
+		})
+	}
 	return web.Mentions{
-		Paths:     paths,
-		Truncated: more,
-	}, err
+		BasePath:  cwd,
+		Items:     items,
+		Truncated: matches.Truncated,
+	}, nil
+}
+
+// mentionDirectory preserves explicit member lookup and verifies registered task-only origins.
+func (s *Reviewer) mentionDirectory(ctx context.Context, target web.ReviewTarget) (string, error) {
+	if target.SessionID.IsNone() {
+		return s.tasks.ResolveTaskDirectory(ctx, target.TaskID)
+	}
+	origins, i, err := s.resolve(ctx, target)
+	if err != nil {
+		return "", err
+	}
+	return origins[i].PhysicalCWD, nil
 }
 
 // Changes compares only the selected checkout. Other locations can fail independently.

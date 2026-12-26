@@ -71,7 +71,7 @@
     // Act on the original linked checkout after both repositories have been used.
     {"id":"child-mentions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/mentions","query":{"q":["check"],"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]},"path_params":{"task":"orch-1"},"capture_headers":["Mcp-Session-Id"]},
       // Assert child review uses the linked root and rejects invalid or unauthorized targets.
-      "expect":{"status":200,"media_type":"application/json","body":{"paths":["reports/check.txt"],"truncated":false},"headers":{"Mcp-Session-Id":[]}}},
+      "expect":{"status":200,"media_type":"application/json","body":{"base_path":"{{steps.linked.response.cwd}}","items":[{"abs_path":"{{steps.linked.response.cwd}}/reports/check.txt","name":"check.txt","parent":"reports/","kind":"file"}],"truncated":false},"headers":{"Mcp-Session-Id":[]}}},
     {"id":"child-changes","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","query":{"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]},"path_params":{"task":"orch-1"}},
       "expect_mode":"partial","expect":{"status":200,"body":{"root":"{{steps.linked.response.cwd}}","root_branch":"main","root_path":"{{steps.root.response.cwd}}","unborn":false,"restricted":false,"workspaces":[{"physical_cwd":"{{steps.root.response.cwd}}","root":"{{steps.root.response.cwd}}","shared":false,"session_id":{"$absent":true}},{"physical_cwd":"{{steps.linked.response.cwd}}","root":"{{steps.linked.response.cwd}}","shared":true,"session_count":2,"session_id":"{{steps.root-task.response.body.sessions.0.id}}"}],"files":[{"path":"reports/check.txt","index":{"lines":{"added":1,"removed":1}},"worktree":{"lines":{"added":1,"removed":1}}}]}}},
     {"id":"child-diff","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/diff","query":{"root":["{{steps.linked.response.cwd}}"],"path":["reports/check.txt"],"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]},"path_params":{"task":"orch-1"}},
@@ -91,5 +91,5 @@
     // Assert the protected file and its contents are no longer available through any review endpoint.
     {"id":"check-protected-diff","kind":"verify","handler":"Verify","request":{"actual":"{{steps.protected-diff.response}}","expected":{"status":403,"media_type":"application/json","body":{"code":"protected","error":{"$not_empty":true}},"headers":{"Mcp-Session-Id":[]}},"not_contains":["staged linked","edited linked"]}}
   ],
-  "assert":{"code":"OK","response_from_step":"protected-mentions","response":{"status":200,"media_type":"application/json","body":{"paths":[],"truncated":false},"headers":{"Mcp-Session-Id":[]}}}
+  "assert":{"code":"OK","response_from_step":"protected-mentions","response":{"status":200,"media_type":"application/json","body":{"base_path":"{{steps.linked.response.cwd}}","items":[],"truncated":false},"headers":{"Mcp-Session-Id":[]}}}
 }

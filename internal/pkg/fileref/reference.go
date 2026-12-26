@@ -248,17 +248,17 @@ func appendBareFileRefs(targets []string, input string) []string {
 // trimFileToken strips sentence punctuation and unmatched closing delimiters without losing balanced brackets.
 func trimFileToken(token string) string {
 	const punctuation = ".,;!?:"
-	const open, close = "([{", ")]}"
+	const opening, closing = "([{", ")]}"
 	token = strings.TrimRight(strings.TrimLeft(token, "({"), punctuation)
-	var extra [len(close)]int
-	var counted [len(close)]bool
-	for len(token) != 0 {
-		i := strings.IndexByte(close, token[len(token)-1])
+	var extra [len(closing)]int
+	var counted [len(closing)]bool
+	for token != "" {
+		i := strings.IndexByte(closing, token[len(token)-1])
 		if i < 0 {
 			break
 		}
 		if !counted[i] {
-			extra[i] = strings.Count(token, close[i:i+1]) - strings.Count(token, open[i:i+1])
+			extra[i] = strings.Count(token, closing[i:i+1]) - strings.Count(token, opening[i:i+1])
 			counted[i] = true
 		}
 		if extra[i] <= 0 {

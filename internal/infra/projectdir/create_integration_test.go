@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 )
 
 // TestCreateProjectDirectory keeps partial work private and never replaces an existing destination.
@@ -18,7 +20,7 @@ func TestCreateProjectDirectory(t *testing.T) {
 	// Arrange a sibling path and a simulated checkout that has written some content.
 	parent := t.TempDir()
 	dest := filepath.Join(parent, "demo")
-	s := New()
+	s := New(hostfile.New())
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	// Act by canceling as the checkout returns.

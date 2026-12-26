@@ -1,0 +1,67 @@
+{
+  "name": "Workbench file browser verifies project origins, host policy and bounded completion",
+  "steps": [
+    // Arrange a linked checkout, including its real .git file, a separate registered subdirectory and an empty directory.
+    {"id":"repo","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"repo","alias":"repo-alias"}},
+    {"id":"git","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.repo.response.cwd}}","branch":"main"}},
+    {"id":"linked","kind":"prepare","handler":"AddGitWorktree","request":{"root":"{{steps.repo.response.cwd}}","before_ack":"control"}},
+    {"id":"docs","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"repo-linked/docs","alias":"repo-linked/docs-alias"}},
+    {"id":"empty","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"repo-linked/docs/empty","alias":"empty-alias"}},
+    {"id":"example","kind":"prepare","handler":"WriteReloadFile","request":{"path":"repo-linked/docs/example.txt","content":"example browser text\n"}},
+    {"id":"ignore","kind":"prepare","handler":"WriteReloadFile","request":{"path":"repo-linked/.gitignore","content":"*.tmp\n"}},
+    {"id":"ignored","kind":"prepare","handler":"WriteReloadFile","request":{"path":"repo-linked/docs/ignored.tmp","content":"ignored fixture"}},
+    {"id":"dotfile","kind":"prepare","handler":"WriteReloadFile","request":{"path":"repo-linked/docs/.visible","content":"visible fixture"}},
+    {"id":"folders","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"folders","alias":"folders-alias"}},
+    {"id":"completion","kind":"prepare","handler":"CreateCompletionFolders","request":{"path":"{{steps.folders.response.cwd}}","count":102}},
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
+    {"id":"register","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{"cwd":"{{steps.linked.response.cwd}}"}}},
+
+    // Act on an initialized root before any observable activity makes it visible.
+    {"id":"invisible","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/files/tree"},"expect_mode":"partial","expect":{"status":404,"body":{"code":"unknown_task"}}},
+    {"id":"visible","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.register.response.structured.orchestrator_token}}","subagent":"missing","cwd":"{{steps.linked.response.cwd}}","description":"Make the root visible","prompt":"probe:File browser"}},"expect_mode":"partial","expect":{"is_error":true}},
+    // Assert tree and ranked search admit real entries, never the linked .git marker or its sibling symlink.
+    {"id":"tree","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/files/tree"},"expect_mode":"partial","expect":{"status":200,"body":{"root_path":"{{steps.linked.response.cwd}}","path":"","entries":{"$contains_items":[{"name":"docs","kind":"dir","path":"docs"}]},"truncated":false}}},
+    {"id":"boundary","kind":"verify","handler":"Verify","request":{"actual":"{{steps.tree.response.body.entries}}","expected":{"$not_empty":true},"not_contains":["\"name\":\".git\"","docs-alias"]}},
+    {"id":"hidden-ignored","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/files/search","query":{"q":["ignored.tmp"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[],"truncated":false}}},
+    {"id":"shown-ignored","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/files/search","query":{"q":["ignored.tmp"],"include_ignored":["true"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[{"path":"docs/ignored.tmp","ignored":true}],"truncated":false}}},
+    {"id":"marker-open","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"project","path":".git"}},"expect_mode":"partial","expect":{"status":400}},
+
+    // Act on direct Project and Host completion, then open a browsed file and consume the resulting RM10 token.
+    {"id":"mentions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/mentions","query":{"q":["docs/"]}},"expect_mode":"partial","expect":{"status":200,"body":{"base_path":"{{steps.linked.response.cwd}}","items":[{"kind":"dir","name":"empty","nav_path":"docs/empty/"},{"kind":"file","name":".visible"},{"kind":"file","name":"example.txt"}],"truncated":false}}},
+    {"id":"empty-mentions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/mentions","query":{"q":["docs/empty/"]}},"expect_mode":"partial","expect":{"status":200,"body":{"items":[],"truncated":false}}},
+    {"id":"parent-mentions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/mentions","query":{"q":["../folders/"]}},"expect_mode":"partial","expect":{"status":200,"body":{"items":{"$contains_items":[{"name":"folder-000","nav_path":"../folders/folder-000/"}]},"truncated":true}}},
+    {"id":"open","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"project","path":"docs/example.txt"}},"expect_mode":"partial","expect":{"status":200,"body":{"token":{"$not_empty":true},"origin":{"kind":"task","id":"orch-1"},"path":"{{steps.docs.response.cwd}}/example.txt","text":"example browser text\n"}}},
+    {"id":"inspect","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}","path_params":{"token":"{{steps.open.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"text":"example browser text\n","origin":{"kind":"task","id":"orch-1"}}}},
+
+    // Assert unfiltered browsing uses a larger limit than both forms of directory completion.
+    {"id":"unfiltered","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.folders.response.cwd}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":{"$contains_items":[{"name":"folder-101"}]},"truncated":false}}},
+    {"id":"dirs-only","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.folders.response.cwd}}"],"dirs_only":["true"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":{"$contains_items":[{"name":"folder-099"}]},"truncated":true}}},
+    {"id":"blank-prefix","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.folders.response.cwd}}"],"prefix":[""]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":"{{steps.dirs-only.response.body.entries}}","truncated":true}}},
+    {"id":"prefilter","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.folders.response.cwd}}"],"prefix":["101"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[{"name":"folder-101"}],"truncated":false}}},
+    {"id":"not-dir","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.docs.response.cwd}}/example.txt"]}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"not_directory"}}},
+
+    // Arrange a task registered inside the linked checkout. Assert it never sees the worktree root's siblings.
+    {"id":"register-sub","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{"cwd":"{{steps.docs.response.cwd}}"}}},
+    {"id":"sub-visible","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.register-sub.response.structured.orchestrator_token}}","subagent":"missing","cwd":"{{steps.docs.response.cwd}}","description":"Make the subdirectory visible","prompt":"probe:Subdirectory"}},"expect_mode":"partial","expect":{"is_error":true}},
+    {"id":"sub-root","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-2/files/tree"},"expect_mode":"partial","expect":{"status":200,"body":{"root_path":"{{steps.docs.response.cwd}}","entries":[{"path":"empty"},{"path":".visible"},{"path":"example.txt"}]}}},
+
+    // Act after moving the registered subdirectory aside and replacing it with a different canonical target.
+    {"id":"stale","kind":"prepare","handler":"WorktreeAlias","request":{"path":"{{steps.docs.response.cwd}}","target":"{{steps.folders.response.cwd}}","undo":false}},
+    {"id":"stale-root","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-2/files/tree"},"expect_mode":"partial","expect":{"status":409,"body":{"code":"stale_checkout"}}},
+    {"id":"restore","kind":"prepare","handler":"WorktreeAlias","request":{"path":"{{steps.docs.response.cwd}}","target":"{{steps.folders.response.cwd}}","undo":true}},
+
+    // Act after a reload denies a synthetic directory. Assert pre-probe denial of an absent child and all visible aliases.
+    {"id":"protect","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: tmux, profile: antigravity, data_dir: repo-linked/docs}\n"}},
+    {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200}},
+    {"id":"protected-root","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-2/files/tree"},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path"}}},
+    {"id":"protected-missing","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.docs.response.alias}}/missing"]}},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path"}}},
+    {"id":"protected-pick","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.linked.response.cwd}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[]}}},
+    {"id":"protected-open","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"host","path":"{{steps.docs.response.alias}}/missing"}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"grant_invalid"}}},
+
+    // Remove the registered checkout externally. Assert the project cannot fall back to main.
+    {"id":"gone","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.linked.response.cwd}}","name":"","remove":true}},
+    {"id":"missing-root","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/files/tree"},"expect_mode":"partial","expect":{"status":422,"body":{"code":"missing_directory"}}}
+  ]
+}

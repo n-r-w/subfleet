@@ -10,6 +10,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -57,8 +58,10 @@ type Service struct {
 
 // Service supplies the workspace operations needed by Workbench.
 var (
-	_ workbench.Workspaces = (*Service)(nil)
-	_ web.ProjectUsecase   = (*Service)(nil)
+	_ workbench.Workspaces            = (*Service)(nil)
+	_ web.ProjectUsecase              = (*Service)(nil)
+	_ filebrowser.TaskWorkspaces      = (*Service)(nil)
+	_ workbench.TaskDirectoryVerifier = (*Service)(nil)
 )
 
 // New supplies the workspace ports and immutable daemon settings.

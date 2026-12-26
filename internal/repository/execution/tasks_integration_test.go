@@ -413,7 +413,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.NoError(t, err)
 	reader := inspection.New(db.Reader)
 	monitor := newCheckoutMonitor(reader, source, nil, nil, "")
-	server := httptest.NewServer(web.New(monitor, nil, nil, nil, nil, nil, nil))
+	server := httptest.NewServer(web.New(monitor, nil, nil, nil, nil, nil, nil, nil))
 	defer server.Close()
 	client, err := operator.NewClientWithResponses(server.URL)
 	require.NoError(t, err)

@@ -372,8 +372,21 @@ type ReviewUsecase interface {
 	Diff(context.Context, ReviewTarget, string, string) (review.Diff, error)
 }
 
-// FileUsecase inspects and opens only transcript-authorized files.
+// FileBrowserUsecase lists host and project paths for the Workbench.
+type FileBrowserUsecase interface {
+	TaskFileTree(ctx context.Context, taskID, path string, includeIgnored bool) (ProjectTreeResult, error)
+	SearchTaskFiles(ctx context.Context, taskID, query string, includeIgnored bool) (ProjectSearchResult, error)
+	ListHostEntries(
+		ctx context.Context,
+		path string,
+		showHidden, dirsOnly bool,
+		prefix mo.Option[string],
+	) (HostEntriesResult, error)
+}
+
+// FileUsecase issues browser grants and serves files authorized by transcript or browser grants.
 type FileUsecase interface {
+	OpenBrowserFile(ctx context.Context, req OpenBrowserFileRequest) (FileInspectView, error)
 	AvailableFiles(ctx context.Context, tokens []string) []string
 	InspectFile(ctx context.Context, token string) (FileInspectView, error)
 	OpenFile(ctx context.Context, token string) (OpenedFile, error)

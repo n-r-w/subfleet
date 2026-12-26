@@ -13,6 +13,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -42,42 +43,41 @@ func (s *Service) ListDirectories(
 			targetPath,
 		)
 	}
-	path, err := s.listingPath(targetPath)
+	browser := NewBrowser(s.files, home)
+	physical, path, err := browser.hostDirectory(targetPath)
 	if err != nil {
-		return workbench.DirectoryListing{}, listingError(err)
+		return workbench.DirectoryListing{}, listingError(fmt.Errorf("list directory %q: %w", targetPath, err))
 	}
-	children, err := os.ReadDir(path)
+	children, err := hostEntryNames(physical)
 	if err != nil {
 		return workbench.DirectoryListing{}, listingError(err)
 	}
 	entries := make([]workbench.DirectoryEntry, 0)
-	for _, child := range children {
+	for _, name := range children {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return workbench.DirectoryListing{}, ctxErr
 		}
-		if !showHidden && strings.HasPrefix(child.Name(), ".") {
+		if !showHidden && strings.HasPrefix(name, ".") {
 			continue
 		}
-		childPath := filepath.Join(path, child.Name())
-		if !child.IsDir() {
-			if child.Type()&os.ModeSymlink == 0 {
-				continue
-			}
-			info, statErr := os.Stat(childPath)
-			if statErr != nil || !info.IsDir() {
-				continue
-			}
+		childPath := filepath.Join(path, name)
+		childPhysical := filepath.Join(physical, name)
+		info, statErr := browser.hostChild(childPhysical, childPath)
+		if statErr != nil || !info.IsDir() {
+			continue
 		}
-		_, gitErr := os.Stat(filepath.Join(childPath, gitDir))
+		_, _, gitErr := s.files.ResolvePath(filepath.Join(childPath, gitDir))
 		entries = append(entries, workbench.DirectoryEntry{
-			Name:  child.Name(),
+			Name:  name,
 			Path:  childPath,
 			IsGit: gitErr == nil,
 		})
 	}
-	// ReadDir supplies exact-name order, retained for entries with equal folded names.
-	slices.SortStableFunc(entries, func(a, b workbench.DirectoryEntry) int {
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	slices.SortFunc(entries, func(a, b workbench.DirectoryEntry) int {
+		return cmp.Or(
+			strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
+			strings.Compare(a.Name, b.Name),
+		)
 	})
 	parent := filepath.Dir(path)
 	return workbench.DirectoryListing{
@@ -90,7 +90,7 @@ func (s *Service) ListDirectories(
 }
 
 // FilterExistingDirectories returns live directory paths in input order without duplicates.
-func (*Service) FilterExistingDirectories(ctx context.Context, paths []string) []string {
+func (s *Service) FilterExistingDirectories(ctx context.Context, paths []string) []string {
 	live := make([]string, 0, len(paths))
 	seen := make(map[string]struct{}, len(paths))
 	for _, path := range paths {
@@ -101,26 +101,18 @@ func (*Service) FilterExistingDirectories(ctx context.Context, paths []string) [
 			continue
 		}
 		seen[path] = struct{}{}
-		if info, err := os.Stat(path); err == nil && info.IsDir() {
+		if _, info, err := s.files.ResolvePath(path); err == nil && info.IsDir() {
 			live = append(live, path)
 		}
 	}
 	return live
 }
 
-// listingPath resolves parent-segment traversal physically while keeping ordinary paths lexical.
-func (s *Service) listingPath(target string) (string, error) {
-	// The host must follow links before evaluating parent segments, just as at launch.
-	if slices.Contains(strings.Split(target, string(filepath.Separator)), "..") {
-		return s.ResolveWorkingDirectory(target)
-	}
-	return filepath.Clean(target), nil
-}
-
 // listingError wraps expected filesystem input errors with workbench.ErrInvalidDirectory.
 func listingError(err error) error {
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.ENOTDIR) ||
-		errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENAMETOOLONG) || errors.Is(err, syscall.EINVAL) {
+		errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENAMETOOLONG) || errors.Is(err, syscall.EINVAL) ||
+		errors.Is(err, filebrowser.ErrProtected) || errors.Is(err, filebrowser.ErrNotDirectory) {
 		return fmt.Errorf("%w: %w", workbench.ErrInvalidDirectory, err)
 	}
 	return err

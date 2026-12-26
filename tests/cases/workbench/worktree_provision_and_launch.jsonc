@@ -142,6 +142,10 @@
     {"id":"removed-checkout","kind":"verify","handler":"WorktreeFile","request":{"path":"{{steps.ready.response.body.worktree.path}}","name":"","remove":false},"expect_mode":"partial","expect":{"exists":false}},
     {"id":"kept-branch","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["show-ref","--verify","--quiet","refs/heads/wt/renamed"],"allow_failure":false}},
     {"id":"removed-registry","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT status FROM worktrees","format":"column"},"expect":{"values":["removed"]}},
+    // Act after an unrelated directory reuses the path. Assert the durable binding still prevents Project browsing.
+    {"id":"replacement-dir","kind":"prepare","handler":"CreateCompletionFolders","request":{"path":"{{steps.ready.response.body.worktree.path}}","count":1}},
+    {"id":"removed-project-tree","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/files/tree","path_params":{"task":"{{steps.chat-a.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"missing_directory"}}},
+    {"id":"remove-replacement-dir","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.ready.response.body.worktree.path}}","name":"","remove":true}},
 
     // Act with a remote-only direct checkout and then a failed setup script. Assert tracking, occupancy and rollback including full output.
     {"id":"remove-workspace-a","kind":"action","handler":"ReadSSE","request":{"name":"tab-a","event":"workspace_changed","count":1,"timeout_ms":20000}},

@@ -20,7 +20,7 @@ func TestReviewCheckoutContext(t *testing.T) {
 	t.Parallel()
 	// Arrange an alternate checkout with a different branch and two represented sessions.
 	r := NewMockReviewUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, r, nil, nil)
+	svc := New(nil, nil, nil, nil, r, nil, nil, nil)
 	result := Changes{
 		Status:          review.Status{},
 		RootBranch:      mo.Some("root-topic"),

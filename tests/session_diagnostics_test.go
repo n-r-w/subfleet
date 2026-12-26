@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 
 	"github.com/n-r-w/subfleet/internal/repository/registration"
@@ -73,7 +74,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, db.Close()) })
 			repo := executionrepo.New(db, nil)
 			queries := inspection.New(db.Reader)
-			dirs := projectdir.New()
+			dirs := projectdir.New(hostfile.New())
 			cat := catalog.New(cfg, nil)
 			observations := live.New()
 			sessions := executionuc.New(

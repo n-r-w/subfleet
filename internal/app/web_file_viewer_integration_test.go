@@ -64,7 +64,10 @@ func TestWebFileViewer(t *testing.T) {
 			require.NoError(t, os.Mkdir(filepath.Dir(report), 0o700))
 			require.NoError(t, os.WriteFile(secret, []byte("synthetic only"), 0o600))
 			require.NoError(t, os.Symlink(secret, filepath.Join(cwd, "alias.txt")))
+			require.NoError(t, os.Symlink(data, filepath.Join(cwd, "protected-folder")))
 			require.NoError(t, os.Mkdir(filepath.Join(cwd, "folder"), 0o700))
+			// The legacy picker must ignore a Git marker that resolves into the synthetic denied tree.
+			require.NoError(t, os.Symlink(secret, filepath.Join(cwd, "folder", ".git")))
 			require.NoError(t, os.Symlink("deleted.txt", filepath.Join(cwd, "linked.txt")))
 			require.NoError(t, os.Symlink("absent.txt", filepath.Join(cwd, "broken.txt")))
 			for _, name := range []string{"deleted.txt", "private.txt", "replaced.txt"} {
@@ -167,6 +170,7 @@ agents:
 				endpoint := viewerAddress(t, daemon, mode)
 				var links map[string]string
 				id, links = liveViewerLinks(t, ctx, daemon, endpoint, cwd, promptURI, targets)
+				checkBrowserParity(t, endpoint, cwd, data)
 				old = links[viewerSource]
 				oldHTML = links[active.target]
 				// Act on candidate links before attempting to open any of them.

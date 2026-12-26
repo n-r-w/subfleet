@@ -1,0 +1,118 @@
+package filebrowser
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"strings"
+
+	"github.com/samber/lo"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+)
+
+// SearchLimit bounds the number of returned project matches.
+const SearchLimit = 100
+
+// TaskFileTree lists one directory in the task's verified working directory.
+func (s *Service) TaskFileTree(
+	ctx context.Context,
+	taskID, path string,
+	includeIgnored bool,
+) (web.ProjectTreeResult, error) {
+	root, err := s.tasks.ResolveTaskDirectory(ctx, taskID)
+	if err != nil {
+		return web.ProjectTreeResult{}, listingError(err)
+	}
+	listing, err := s.files.ListProjectTree(ctx, root, path, includeIgnored)
+	if err != nil {
+		return web.ProjectTreeResult{}, listingError(err)
+	}
+	return web.ProjectTreeResult{
+		RootPath:  listing.RootPath,
+		Path:      listing.Path,
+		Entries:   mapEntries(listing.Entries),
+		Truncated: listing.Truncated,
+	}, nil
+}
+
+// SearchTaskFiles returns ranked entries in the task's verified working directory.
+func (s *Service) SearchTaskFiles(
+	ctx context.Context,
+	taskID, query string,
+	includeIgnored bool,
+) (web.ProjectSearchResult, error) {
+	if strings.ContainsRune(query, 0) {
+		return web.ProjectSearchResult{}, web.ErrBrowserInvalidInput
+	}
+	root, err := s.tasks.ResolveTaskDirectory(ctx, taskID)
+	if err != nil {
+		return web.ProjectSearchResult{}, listingError(err)
+	}
+	listing, err := s.files.SearchProjectFiles(ctx, root, query, includeIgnored, SearchLimit)
+	if err != nil {
+		return web.ProjectSearchResult{}, listingError(err)
+	}
+	return web.ProjectSearchResult{
+		RootPath:  listing.RootPath,
+		Entries:   mapEntries(listing.Entries),
+		Truncated: listing.Truncated,
+	}, nil
+}
+
+// ListHostEntries lists immediate host entries independently of any task checkout.
+func (s *Service) ListHostEntries(
+	ctx context.Context,
+	path string,
+	showHidden, dirsOnly bool,
+	prefix mo.Option[string],
+) (web.HostEntriesResult, error) {
+	listing, err := s.files.ListHostEntries(ctx, path, showHidden, dirsOnly, prefix)
+	if err != nil {
+		return web.HostEntriesResult{}, listingError(err)
+	}
+	return web.HostEntriesResult{
+		Path:       listing.Path,
+		ParentPath: listing.ParentPath,
+		IsRoot:     listing.IsRoot,
+		HomePath:   listing.HomePath,
+		Entries:    mapEntries(listing.Entries),
+		Truncated:  listing.Truncated,
+	}, nil
+}
+
+// mapEntries converts filesystem entries to the browser use case contract.
+func mapEntries(entries []Entry) []web.FileBrowserEntry {
+	return lo.Map(entries, func(entry Entry, _ int) web.FileBrowserEntry {
+		return web.FileBrowserEntry{
+			Name:    entry.Name,
+			Path:    entry.Path,
+			AbsPath: entry.AbsPath,
+			Kind:    web.FileEntryKind(entry.Kind),
+			Ignored: entry.Ignored,
+			Size:    entry.Size,
+		}
+	})
+}
+
+// listingError translates only classification, preserving the original cause for diagnostics.
+func listingError(err error) error {
+	switch {
+	case errors.Is(err, web.ErrBrowserMissingDirectory):
+		return err
+	case errors.Is(err, ErrInvalidPath):
+		return errors.Join(web.ErrBrowserInvalidInput, err)
+	case errors.Is(err, ErrProtected):
+		return errors.Join(web.ErrBrowserProtectedPath, err)
+	case errors.Is(err, ErrNotDirectory), errors.Is(err, ErrNotRegular):
+		return errors.Join(web.ErrBrowserNotDirectory, err)
+	case errors.Is(err, fs.ErrNotExist):
+		return errors.Join(web.ErrBrowserNotFound, err)
+	case errors.Is(err, fs.ErrPermission):
+		return errors.Join(web.ErrBrowserPermissionDenied, err)
+	default:
+		return err
+	}
+}

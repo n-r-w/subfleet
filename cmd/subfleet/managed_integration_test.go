@@ -26,6 +26,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
@@ -97,7 +98,7 @@ func TestManagedBridge(t *testing.T) {
 		// Arrange a registered directory where fresh Git discovery fails.
 		gitFile := filepath.Join(dir, ".git")
 		require.NoError(t, os.WriteFile(gitFile, []byte("gitdir: missing\n"), 0o600))
-		_, gitErr := projectdir.New().ResolveGitCommonDir(ctx, dir)
+		_, gitErr := projectdir.New(hostfile.New()).ResolveGitCommonDir(ctx, dir)
 		require.Error(t, gitErr)
 		assertOrigin := func(id string) {
 			t.Helper()
@@ -359,7 +360,7 @@ func newManagedRuntime(t *testing.T, ctx context.Context, cfg config.Config) *ma
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	registrations := registration.New(db)
 	require.NoError(t, registrations.ResetManaged(ctx))
-	dirs, observations := projectdir.New(), live.New()
+	dirs, observations := projectdir.New(hostfile.New()), live.New()
 	auth := orchestrator.New(registrations, dirs, observations, time.Now)
 	peer := pi.New()
 	roles := catalog.New(cfg, map[driver.Kind]catalog.AvailabilityChecker{driver.PiRPC: peer})

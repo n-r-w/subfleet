@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -25,7 +26,7 @@ func TestListDirectories(t *testing.T) {
 	require.NoError(t, os.WriteFile(child("file"), nil, 0o600))
 	require.NoError(t, os.Symlink(child("alpha"), child("link")))
 	require.NoError(t, os.Symlink(child("missing"), child("broken")))
-	svc := New()
+	svc := New(hostfile.New())
 
 	// Act with default visibility.
 	listing, err := svc.ListDirectories(t.Context(), dir+"/.", false)
@@ -100,7 +101,9 @@ func TestFilterExistingDirectories(t *testing.T) {
 	require.NoError(t, os.Symlink(missing, broken))
 
 	// Act on a recent-directory list with duplicates and stale entries.
-	got := New().FilterExistingDirectories(t.Context(), []string{missing, second, file, link, broken, first, second})
+	got := New(
+		hostfile.New(),
+	).FilterExistingDirectories(t.Context(), []string{missing, second, file, link, broken, first, second})
 
 	// Assert a stable order and that live links retain their supplied paths.
 	require.Equal(t, []string{second, link, first}, got)
@@ -112,7 +115,7 @@ func TestDirectoryHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	// Act on whitespace.
-	listing, err := New().ListDirectories(t.Context(), "  ", false)
+	listing, err := New(hostfile.New()).ListDirectories(t.Context(), "  ", false)
 	// Assert blank input selects home.
 	require.NoError(t, err)
 	require.Equal(t, home, listing.Path)
@@ -121,7 +124,7 @@ func TestDirectoryHome(t *testing.T) {
 	// Arrange no available home.
 	t.Setenv("HOME", "")
 	// Act without a path.
-	listing, err = New().ListDirectories(t.Context(), "", false)
+	listing, err = New(hostfile.New()).ListDirectories(t.Context(), "", false)
 	// Assert fallback to root does not invent a home or parent.
 	require.NoError(t, err)
 	require.Equal(t, "/", listing.Path)

@@ -34,18 +34,22 @@ const (
 	topLevel        = "--show-toplevel"
 	revParseCommand = "rev-parse"
 	noIndex         = "--no-index"
+	checkIgnore     = "check-ignore"
+	stdinPaths      = "--stdin"
 )
 
 // errOutputLimit indicates that Git output exceeded the configured byte cap.
 var errOutputLimit = errors.New("exceeded Git output limit")
 
 // Review applies the same host policy as the transcript viewer.
-type Review struct{ files *hostfile.Service }
+type Review struct{ browser *Browser }
 
 var _ workbench.ReviewFiles = (*Review)(nil)
 
 // NewReview creates a read-only checkout adapter.
-func NewReview(files *hostfile.Service) *Review { return &Review{files: files} }
+func NewReview(files *hostfile.Service, homePath string) *Review {
+	return &Review{browser: NewBrowser(files, homePath)}
+}
 
 // Reject a replaced directory rather than following an old physical location
 // into a different checkout.
@@ -53,15 +57,18 @@ func (s *Review) directory(cwd string) error {
 	if !filepath.IsAbs(cwd) {
 		return review.ErrUnknownDirectory
 	}
-	if s.files.IsDenied(cwd) {
-		return review.ErrProtected
+	actual, info, err := s.browser.files.ResolvePath(cwd)
+	if hostfile.IsProtected(err) {
+		return errors.Join(review.ErrProtected, err)
 	}
-	actual, err := New().ResolveWorkingDirectory(cwd)
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.Join(review.ErrMissingDirectory, err)
 	}
 	if err != nil {
 		return err
+	}
+	if !info.IsDir() {
+		return review.ErrMissingDirectory
 	}
 	if actual != cwd {
 		return review.ErrStale
@@ -128,8 +135,8 @@ func readGit(ctx context.Context, dir string, in io.Reader, consume func(io.Read
 	defer cancel()
 	const configFlag = "-c"
 	options := []string{noPager, configFlag, noMonitor}
-	// Status builds its own literal exclusions. All other paths must be literal by default.
-	if args[0] != statusCommand {
+	// Status builds its own literal exclusions. Check-ignore does not accept literal-pathspecs mode.
+	if args[0] != statusCommand && args[0] != checkIgnore {
 		options = append(options, literalPaths)
 	}
 	//nolint:gosec // G204: fixed Git commands; literal paths come only from the current status or index.
@@ -179,7 +186,7 @@ func gitResult(args []string, in io.Reader, diagnostic []byte, err error) error 
 		return errors.Join(review.ErrGitUnavailable, err)
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		if exit.ExitCode() == 1 && in != nil && slices.Contains(args, noIndex) {
+		if exit.ExitCode() == 1 && in != nil && (args[0] == checkIgnore || slices.Contains(args, noIndex)) {
 			return nil
 		}
 		if outsideRepository.Match(diagnostic) {

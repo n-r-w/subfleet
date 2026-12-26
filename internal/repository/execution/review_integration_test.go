@@ -21,7 +21,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
+	workspacerepo "github.com/n-r-w/subfleet/internal/repository/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
+	workspaceuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // TestReviewScope reads a nested checkout independently and rechecks authorization after each selection.
@@ -67,7 +69,10 @@ func TestReviewScope(t *testing.T) {
 	require.NoError(t, err)
 	denied := false
 	files := hostfile.New(func(path string) bool { return denied && strings.HasSuffix(path, "/file") })
-	svc := workbench.NewReviewer(inspection.New(state.Reader), projectdir.NewReview(files), gitworktree.New(files, 0))
+	checkout := gitworktree.New(files, 0)
+	dirs := projectdir.New(files)
+	tasks := workspaceuc.New(workspaceuc.Options{}, workspacerepo.New(state, nil), checkout, dirs, nil, nil, nil, nil)
+	svc := workbench.NewReviewer(inspection.New(state.Reader), projectdir.NewReview(files, ""), checkout, tasks)
 	task := web.ReviewTarget{
 		TaskID:    "orch-1",
 		SessionID: mo.None[string](),
@@ -113,10 +118,14 @@ func TestReviewScope(t *testing.T) {
 	// Act and assert workspace-relative mentions, not repository-wide or sibling matches.
 	matches, err := svc.Mentions(ctx, shared, "")
 	require.NoError(t, err)
-	require.Equal(t, []string{"file"}, matches.Paths)
+	require.Equal(t, sub, matches.BasePath)
+	require.Len(t, matches.Items, 1)
+	require.Equal(t, filepath.Join(sub, "file"), matches.Items[0].AbsPath)
 	matches, err = svc.Mentions(ctx, member, "UNI")
 	require.NoError(t, err)
-	require.Equal(t, []string{"unique"}, matches.Paths)
+	require.Equal(t, linked, matches.BasePath)
+	require.Len(t, matches.Items, 1)
+	require.Equal(t, filepath.Join(linked, "unique"), matches.Items[0].AbsPath)
 	// Act and assert that neither arbitrary checkouts nor sessions outside this lineage are selectable.
 	_, err = svc.Diff(ctx, member, mainDir, "sub/file")
 	require.ErrorIs(t, err, review.ErrStale)
@@ -134,7 +143,7 @@ func TestReviewScope(t *testing.T) {
 		TaskID:    "orch-2",
 		SessionID: mo.None[string](),
 	}, "")
-	require.ErrorIs(t, err, review.ErrUnknownDirectory)
+	require.ErrorIs(t, err, web.ErrBrowserNoWorkingDirectory)
 	// Act after a policy change without changing the status row.
 	denied = true
 	diff, err := svc.Diff(ctx, member, linked, "sub/file")
@@ -143,5 +152,5 @@ func TestReviewScope(t *testing.T) {
 	require.Empty(t, diff.Worktree)
 	matches, err = svc.Mentions(ctx, shared, "")
 	require.NoError(t, err)
-	require.Empty(t, matches.Paths)
+	require.Empty(t, matches.Items)
 }

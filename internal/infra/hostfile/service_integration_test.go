@@ -29,12 +29,19 @@ func TestOpenSymlinks(t *testing.T) {
 	require.NoError(t, os.WriteFile(report, []byte("report"), 0o600))
 	denied := filepath.Join(protected, "missing")
 	for name, target := range map[string]string{
-		"file": denied, "dir": protected, "denied-chain": "file", "safe": "private/brain/report", "chain": "safe", "loop": "loop",
+		"file":         denied,
+		"dir":          protected,
+		"denied-chain": "file",
+		"safe":         "private/brain/report",
+		"chain":        "safe",
+		"loop":         "loop",
 	} {
 		require.NoError(t, os.Symlink(target, filepath.Join(root, name)))
 	}
 	svc := New(func(path string) bool { return strings.HasPrefix(path, protected) && path != report })
-	for _, path := range []string{denied, "relative", root + "/file", root + "/denied-chain", root + "/dir/missing", root + "/loop"} {
+	for _, path := range []string{
+		denied, "relative", root + "/file", root + "/denied-chain", root + "/dir/missing", root + "/loop",
+	} {
 		// Act on direct, indirect and looping denied references.
 		_, openErr := svc.Open(t.Context(), path)
 		// Assert denial even though the destination does not exist.
@@ -71,7 +78,10 @@ func TestResolvePathPhysicalParent(t *testing.T) {
 	require.NoError(t, os.WriteFile(physical, []byte("physical"), 0o600))
 	for name, target := range map[string]string{
 		"relative": "../peer/other/sub", "absolute": sub, "protected": denied,
-		"protected-hop": denied + "/../target",
+		"protected-hop":    denied + "/../target",
+		"protected-detour": denied + "/child/../../target",
+		"to-absent-child":  denied + "/child",
+		"detour-chain":     "to-absent-child",
 	} {
 		require.NoError(t, os.Symlink(target, filepath.Join(child, name)))
 	}
@@ -84,7 +94,11 @@ func TestResolvePathPhysicalParent(t *testing.T) {
 		require.Equal(t, physical, resolved)
 		require.True(t, info.Mode().IsRegular())
 	}
-	for _, path := range []string{child + "/protected/../target", child + "/protected-hop", denied + "/../target"} {
+	for _, path := range []string{
+		child + "/protected/../target", child + "/protected-hop", denied + "/../target",
+		denied + "/child/../../target", child + "/protected/child/../../target",
+		child + "/protected-detour", child + "/detour-chain/../../target",
+	} {
 		// Act on raw paths where dot-dot would hide a protected hop if cleaned first.
 		_, _, err = svc.ResolvePath(path)
 		// Assert policy rejects the missing hop before an Lstat could return not found.

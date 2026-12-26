@@ -20,7 +20,7 @@ func reviewTarget(id string, session *string) ReviewTarget {
 	}
 }
 
-// GetMentions returns workspace-relative suggestions for the selected member.
+// GetMentions returns structured path suggestions and their reference base.
 func (s *Service) GetMentions(
 	ctx context.Context,
 	req webapi.GetMentionsRequestObject,
@@ -29,7 +29,16 @@ func (s *Service) GetMentions(
 	matches, err := s.reviewer.Mentions(ctx, reviewTarget(req.Id, p.SessionId), lo.FromPtr(p.Q))
 	if err == nil {
 		return webapi.GetMentions200JSONResponse{
-			Paths:     append([]string{}, matches.Paths...),
+			BasePath: matches.BasePath,
+			Items: lo.Map(matches.Items, func(item MentionItem, _ int) webapi.WebMentionItem {
+				return webapi.WebMentionItem{
+					AbsPath: item.AbsPath,
+					Kind:    webapi.WebFileEntryKind(item.Kind),
+					Name:    item.Name,
+					NavPath: item.NavPath.ToPointer(),
+					Parent:  optionalStringPtr(item.Parent),
+				}
+			}),
 			Truncated: matches.Truncated,
 		}, nil
 	}
@@ -184,13 +193,13 @@ func reviewCode(err error) (code webapi.WebReviewErrorCode, status int) {
 		return webapi.WebReviewErrorCodeUnknownTask, http.StatusNotFound
 	case errors.Is(err, ErrUnknownSession):
 		return webapi.WebReviewErrorCodeUnknownSession, http.StatusNotFound
-	case errors.Is(err, review.ErrProtected):
+	case errors.Is(err, review.ErrProtected), errors.Is(err, ErrBrowserProtectedPath):
 		return webapi.WebReviewErrorCodeProtected, http.StatusForbidden
-	case errors.Is(err, review.ErrStale):
+	case errors.Is(err, review.ErrStale), errors.Is(err, ErrBrowserStaleCheckout):
 		return webapi.WebReviewErrorCodeStale, http.StatusConflict
-	case errors.Is(err, review.ErrUnknownDirectory):
+	case errors.Is(err, review.ErrUnknownDirectory), errors.Is(err, ErrBrowserNoWorkingDirectory):
 		return webapi.WebReviewErrorCodeUnknownDirectory, http.StatusUnprocessableEntity
-	case errors.Is(err, review.ErrMissingDirectory):
+	case errors.Is(err, review.ErrMissingDirectory), errors.Is(err, ErrBrowserMissingDirectory):
 		return webapi.WebReviewErrorCodeMissingDirectory, http.StatusUnprocessableEntity
 	case errors.Is(err, review.ErrNotRepository):
 		return webapi.WebReviewErrorCodeNotRepository, http.StatusUnprocessableEntity

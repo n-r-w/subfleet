@@ -42,15 +42,16 @@ const (
 
 // Service serves the Web Monitor SPA, Web REST endpoints, reload endpoint, and unified SSE stream.
 type Service struct {
-	apiMux    *http.ServeMux
-	monitor   MonitorUsecase
-	workbench WorkbenchUsecase
-	lifecycle LifecycleUsecase
-	projects  ProjectUsecase
-	reviewer  ReviewUsecase
-	files     FileUsecase
-	reloader  ReloadUsecase
-	assets    fs.FS
+	apiMux      *http.ServeMux
+	monitor     MonitorUsecase
+	workbench   WorkbenchUsecase
+	lifecycle   LifecycleUsecase
+	projects    ProjectUsecase
+	reviewer    ReviewUsecase
+	files       FileUsecase
+	fileBrowser FileBrowserUsecase
+	reloader    ReloadUsecase
+	assets      fs.FS
 	// keepAliveInterval sets the pause between SSE keepalive comments.
 	keepAliveInterval time.Duration
 	// writeTimeout bounds each SSE frame write and flush.
@@ -72,13 +73,14 @@ func New(
 	reviewer ReviewUsecase,
 	lifecycle LifecycleUsecase,
 	projects ProjectUsecase,
+	fileBrowser FileBrowserUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
 		// Embedded dist/ directory is verified at compile time via //go:embed dist.
 		panic(err)
 	}
-	return newWithAssets(monitor, files, reloader, workbench, reviewer, lifecycle, projects, sub)
+	return newWithAssets(monitor, files, reloader, workbench, reviewer, lifecycle, projects, fileBrowser, sub)
 }
 
 // newWithAssets constructs a Service backed by the supplied SPA filesystem.
@@ -90,6 +92,7 @@ func newWithAssets(
 	reviewer ReviewUsecase,
 	lifecycle LifecycleUsecase,
 	projects ProjectUsecase,
+	fileBrowser FileBrowserUsecase,
 	assets fs.FS,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
@@ -108,6 +111,7 @@ func newWithAssets(
 		projects:          projects,
 		reviewer:          reviewer,
 		files:             files,
+		fileBrowser:       fileBrowser,
 		reloader:          reloader,
 		assets:            assets,
 		keepAliveInterval: defaultKeepAlive,

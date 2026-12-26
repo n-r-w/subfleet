@@ -32,7 +32,7 @@ func TestDeletionInvalidatesOpenStreams(t *testing.T) {
 	signals := live.New()
 	repo, views := store.New(db, nil), inspection.New(db.Reader)
 	executor := uc.New(repo, views, nil, nil, nil, signals, nil)
-	files := webfile.New(nil, time.Now, "")
+	files := webfile.New(nil, time.Now, "", nil)
 	service := tasklifecycle.New(lifecycle.New(db, repo), executor, signals, files, &workflow.Service{})
 	browser := newCheckoutMonitor(views, signals, nil, files, "")
 	inspect := operator.New(views, signals, nil, nil, nil, nil)
@@ -113,7 +113,7 @@ func TestDeleteRetainedRuntimeFailure(t *testing.T) {
 		lifecycle.New(db, repo),
 		executor,
 		signals,
-		webfile.New(nil, time.Now, ""),
+		webfile.New(nil, time.Now, "", nil),
 		&workflow.Service{},
 	)
 

@@ -592,7 +592,13 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 	}{
 		{"GetTaskFileTree", "WebProjectTreeResponse", "WebFileBrowserError", []string{"id", "path", "include_ignored"}, true},
 		{"SearchTaskFiles", "WebProjectSearchResponse", "WebFileBrowserError", []string{"id", "q", "include_ignored"}, true},
-		{"ListHostEntries", "WebHostEntriesResponse", "WebFileBrowserError", []string{"path", "show_hidden", "dirs_only", "prefix"}, false},
+		{
+			"ListHostEntries",
+			"WebHostEntriesResponse",
+			"WebFileBrowserError",
+			[]string{"path", "show_hidden", "dirs_only", "prefix"},
+			false,
+		},
 		{"OpenWebFile", "WebFileResponse", "WebFileErrorDetail", nil, true},
 	} {
 		op := ops[route.id]
@@ -686,12 +692,18 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 	}{
 		{"WebFileEntryKind", []string{"file", "dir"}, []string{"WebFileEntryFile", "WebFileEntryDir"}},
 		{"WebOpenFileScope", []string{"project", "host"}, []string{"WebOpenFileScopeProject", "WebOpenFileScopeHost"}},
-		{"WebFileBrowserErrorCode",
-			[]string{"unknown_task", "not_found", "no_working_directory", "missing_directory", "stale_checkout",
-				"protected_path", "permission_denied", "not_directory", "internal_error"},
-			[]string{"WebFileBrowserErrorUnknownTask", "WebFileBrowserErrorNotFound", "WebFileBrowserErrorNoWorkingDirectory",
+		{
+			"WebFileBrowserErrorCode",
+			[]string{
+				"unknown_task", "not_found", "no_working_directory", "missing_directory", "stale_checkout",
+				"protected_path", "permission_denied", "not_directory", "internal_error",
+			},
+			[]string{
+				"WebFileBrowserErrorUnknownTask", "WebFileBrowserErrorNotFound", "WebFileBrowserErrorNoWorkingDirectory",
 				"WebFileBrowserErrorMissingDirectory", "WebFileBrowserErrorStaleCheckout", "WebFileBrowserErrorProtectedPath",
-				"WebFileBrowserErrorPermissionDenied", "WebFileBrowserErrorNotDirectory", "WebFileBrowserErrorInternalError"}},
+				"WebFileBrowserErrorPermissionDenied", "WebFileBrowserErrorNotDirectory", "WebFileBrowserErrorInternalError",
+			},
+		},
 	} {
 		require.Equal(t, enum.values, schemas[enum.model].Enum)
 		require.Equal(t, enum.names, schemas[enum.model].EnumNames)

@@ -1,4 +1,4 @@
-// Package webfile authorizes and inspects host files referenced by served transcripts.
+// Package webfile authorizes and inspects host files selected in the browser or referenced in transcripts.
 package webfile
 
 import (
@@ -16,6 +16,12 @@ var (
 	ErrPermission = errors.New("host permission denied")
 	ErrNonRegular = errors.New("non-regular host file")
 )
+
+// BrowserPathResolver admits requested paths before any browser grant is issued.
+type BrowserPathResolver interface {
+	ResolveProjectFile(ctx context.Context, taskID, relPath string) (string, error)
+	ResolveHostFile(ctx context.Context, taskID, hostPath string) (string, error)
+}
 
 // HostFileReader checks policy without I/O during projection and again when opening.
 type HostFileReader interface {

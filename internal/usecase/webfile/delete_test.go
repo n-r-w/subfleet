@@ -19,7 +19,7 @@ func TestRevokeOrigins(t *testing.T) {
 	reader := NewMockHostFileReader(gomock.NewController(t))
 	reader.EXPECT().IsDenied("/example").Return(false).Times(3)
 	reader.EXPECT().IsRegular("/example").Return(true)
-	svc := New(reader, time.Now, "")
+	svc := New(reader, time.Now, "", nil)
 	task := svc.IssueGrant(web.FileOrigin{
 		Kind: web.FileOriginTask,
 		ID:   "orch-1",

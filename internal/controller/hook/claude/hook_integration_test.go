@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 
 	"github.com/samber/mo"
@@ -252,7 +253,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 	agents := cataloguc.New(cfg, map[driver.Kind]cataloguc.AvailabilityChecker{
 		driver.PiRPC: checker,
 	})
-	dirs := projectdir.New()
+	dirs := projectdir.New(hostfile.New())
 	runs := runstore.New(db)
 	repo := executionrepo.New(db, runs)
 	queries := inspection.New(db.Reader)

@@ -3,6 +3,7 @@
 package fileref
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -48,7 +49,13 @@ func TestLiteralReferences(t *testing.T) {
 		{input: "See docs/c#guide.md#L12.", raw: "docs/c#guide.md#L12", path: "docs/c#guide.md", start: 12, end: 0},
 		{input: "[see internal/retry.go#L31].", raw: "internal/retry.go#L31", path: "internal/retry.go", start: 31, end: 0},
 		{input: "{internal/retry.go#L31}.", raw: "internal/retry.go#L31", path: "internal/retry.go", start: 31, end: 0},
-		{input: "([see internal/retry.go#L31].).", raw: "internal/retry.go#L31", path: "internal/retry.go", start: 31, end: 0},
+		{
+			input: "([see internal/retry.go#L31].).",
+			raw:   "internal/retry.go#L31",
+			path:  "internal/retry.go",
+			start: 31,
+			end:   0,
+		},
 		{input: "routes/[id]/page.tsx", raw: "routes/[id]/page.tsx", path: "routes/[id]/page.tsx", start: 0, end: 0},
 		{input: "scripts/deploy#L10", raw: "scripts/deploy#L10", path: "scripts/deploy", start: 10, end: 0},
 		{input: `".env"`, raw: ".env", path: ".env", start: 0, end: 0},
@@ -56,7 +63,13 @@ func TestLiteralReferences(t *testing.T) {
 		{input: `"#notes.md"`, raw: "#notes.md", path: "#notes.md", start: 0, end: 0},
 		{input: `"docs/My Notes.md#L12-L15"`, raw: "docs/My Notes.md#L12-L15", path: "docs/My Notes.md", start: 12, end: 15},
 		{input: `"docs/O'Brien.md#L4"`, raw: "docs/O'Brien.md#L4", path: "docs/O'Brien.md", start: 4, end: 0},
-		{input: `"docs/Release Notes.rstx"`, raw: "docs/Release Notes.rstx", path: "docs/Release Notes.rstx", start: 0, end: 0},
+		{
+			input: `"docs/Release Notes.rstx"`,
+			raw:   "docs/Release Notes.rstx",
+			path:  "docs/Release Notes.rstx",
+			start: 0,
+			end:   0,
+		},
 		{input: "`docs/\"draft\".md#L3`", raw: `docs/"draft".md#L3`, path: `docs/"draft".md`, start: 3, end: 0},
 		{input: "`go test ./foo.go`", raw: "./foo.go", path: "foo.go", start: 0, end: 0},
 		{input: "`go test ./foo.go`", raw: "go test ./foo.go", path: "go test ./foo.go", start: 0, end: 0},
@@ -64,10 +77,7 @@ func TestLiteralReferences(t *testing.T) {
 		// Arrange the candidate in both transcript forms.
 		for _, targets := range [][]Target{PlainTargets(tc.input), MarkdownTargets(tc.input)} {
 			// Act by resolving the candidates in encounter order as the grant issuer does.
-			refs := make(map[string]Ref)
-			for raw, ref := range Resolve(targets, "/repo", "") {
-				refs[raw] = ref
-			}
+			refs := maps.Collect(Resolve(targets, "/repo", ""))
 			// Assert the literal filename and locator survive extraction.
 			require.Contains(t, refs, tc.raw, tc.input)
 			ref := refs[tc.raw]
@@ -83,7 +93,11 @@ func TestDelimitedReferenceLimits(t *testing.T) {
 	t.Parallel()
 	// Arrange ineligible candidates and an adjacent valid path in a delimited span.
 	input := `"https://example.org/a" "//host/share" "./dir/" "dir/#L1" ".." "docs/*.md" "x...y" example.org/deploy#L10` +
-		" \"\x00bad\" \"" + strings.Repeat("a", MaxPathBytes+1) + "\" `go test ./foo.go? ./bar.go`\n\"several\nwords\""
+		" \"\x00bad\" \"" + strings.Repeat(
+		"a",
+		MaxPathBytes+1,
+	) +
+		"\" `go test ./foo.go? ./bar.go`\n\"several\nwords\""
 	// Act on the transcript candidates.
 	var found []string
 	for raw := range Resolve(PlainTargets(input), "/repo", "") {

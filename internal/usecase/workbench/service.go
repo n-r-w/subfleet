@@ -25,16 +25,23 @@ type Reviewer struct {
 	origins  ReviewOrigins
 	files    ReviewFiles
 	checkout RootCheckoutReader
+	tasks    TaskDirectoryVerifier
 }
 
 var _ web.ReviewUsecase = (*Reviewer)(nil)
 
 // NewReviewer binds host reads to durable origins.
-func NewReviewer(origins ReviewOrigins, files ReviewFiles, checkout RootCheckoutReader) *Reviewer {
+func NewReviewer(
+	origins ReviewOrigins,
+	files ReviewFiles,
+	checkout RootCheckoutReader,
+	tasks TaskDirectoryVerifier,
+) *Reviewer {
 	return &Reviewer{
 		origins:  origins,
 		files:    files,
 		checkout: checkout,
+		tasks:    tasks,
 	}
 }
 
@@ -64,9 +71,9 @@ func New(c Catalog, d Directories, r Inspection, e Execution, f Fleet, w Workspa
 
 // Operator recovery guidance messages returned in CommandError responses.
 const (
-	review   = "Review the current selection and try again."
-	invalid  = "Correct this field and try again."
-	conflict = "Refresh this task and check the previous submission."
+	reviewSelection = "Review the current selection and try again."
+	invalid         = "Correct this field and try again."
+	conflict        = "Refresh this task and check the previous submission."
 )
 
 // reject wraps a cause in a web.CommandError carrying the offending field and recovery action.
@@ -102,7 +109,11 @@ func (s *Service) ResolveWorkspace(ctx context.Context, w web.Workspace) (web.Re
 	}
 	c := s.catalog.LaunchOptions()
 	if c.Revision != w.Revision || !slices.Contains(c.Names, w.Configuration) {
-		return web.Resolution{}, reject("configuration", errors.New("configuration changed or unavailable"), review)
+		return web.Resolution{}, reject(
+			"configuration",
+			errors.New("configuration changed or unavailable"),
+			reviewSelection,
+		)
 	}
 	physical, err := s.dirs.ResolveWorkingDirectory(w.CWD)
 	if err != nil {
@@ -165,7 +176,7 @@ func (s *Service) Stop(
 	case errors.Is(err, chat.ErrConflict):
 		err = reject("operation_id", err, conflict)
 	case errors.Is(err, branch.ErrChanged), errors.Is(err, branch.ErrUnknown), errors.Is(err, chat.ErrUnknown):
-		err = reject("scope_token", err, review)
+		err = reject("scope_token", err, reviewSelection)
 	}
 	return r, current, err
 }
@@ -296,10 +307,10 @@ func (s *Service) create(ctx context.Context, i chat.Intent, c web.Command) (cha
 		return chat.Receipt{}, err
 	}
 	if w.PhysicalCWD != c.PhysicalCWD {
-		return chat.Receipt{}, reject("cwd", errors.New("workspace target changed"), review)
+		return chat.Receipt{}, reject("cwd", errors.New("workspace target changed"), reviewSelection)
 	}
 	if c.Workflow != "" && !slices.Contains(w.Workflows, c.Workflow) {
-		return chat.Receipt{}, reject("workflow", errors.New("workflow is not permitted"), review)
+		return chat.Receipt{}, reject("workflow", errors.New("workflow is not permitted"), reviewSelection)
 	}
 	project, err := s.workspaces.LaunchProject(ctx, w.PhysicalCWD)
 	if err != nil {

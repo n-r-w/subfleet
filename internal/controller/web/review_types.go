@@ -14,12 +14,20 @@ type ReviewTarget struct {
 	SessionID mo.Option[string]
 }
 
-// Mentions contains paths relative to the selected physical directory.
+// Mentions contains path suggestions and their reference base.
 type Mentions struct {
-	// Paths holds matching workspace-relative file paths.
-	Paths []string
-	// Truncated reports whether additional matches were omitted.
-	Truncated bool
+	BasePath  string        // Verified physical directory for relative references.
+	Items     []MentionItem // Matching files and directories.
+	Truncated bool          // Additional matches were omitted.
+}
+
+// MentionItem separates the referenced target from the composer navigation prefix.
+type MentionItem struct {
+	AbsPath string            // Absolute path of the target.
+	NavPath mo.Option[string] // Prefix for expanding a directory in the composer.
+	Name    string            // Displayed basename.
+	Parent  string            // Displayed parent directory, if any.
+	Kind    FileEntryKind     // File or directory.
 }
 
 // ReviewWorkspace identifies a review location even when discovery failed.
