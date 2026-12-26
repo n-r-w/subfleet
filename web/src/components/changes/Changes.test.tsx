@@ -11,8 +11,8 @@ import { useCheckout } from './Changes';
 vi.mock('../../api/client', () => ({ fetchChanges: vi.fn(), fetchOutcomes: vi.fn() }));
 
 // Only a settlement refreshes Changes, even if a reply becomes unread in a detached timeline.
-it.each(['ready', 'pending success', 'pending failure'] as const)(
-  'refreshes checkout on settlement but not on the first reply (initial read: %s)',
+it.each(['ready', 'pending success', 'pending failure', 'pending across tabs'] as const)(
+  'refreshes checkout on settlement but not on the first reply (%s)',
   async (initial) => {
     // Arrange a historical task window with no prior outcome.
     const client = new QueryClient();
@@ -47,13 +47,13 @@ it.each(['ready', 'pending success', 'pending failure'] as const)(
     const wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
-    const { result } = renderHook(
-      () => {
+    const { result, rerender } = renderHook(
+      ({ changesOpen }) => {
         const outcomes = useOutcomes(snapshot);
-        const checkout = useCheckout(snapshot, undefined, true, outcomes.outcomeCursor);
-        return { ...outcomes, changes: checkout.data };
+        const checkout = useCheckout(snapshot, undefined, changesOpen, outcomes.outcomeCursor);
+        return { ...outcomes, changes: checkout.data, isFetching: checkout.isFetching };
       },
-      { wrapper },
+      { wrapper, initialProps: { changesOpen: true } },
     );
     await waitFor(() => expect(fetchChanges).toHaveBeenCalledTimes(1));
     if (initial === 'ready') await waitFor(() => expect(result.current.changes).toEqual(stale));
@@ -78,9 +78,16 @@ it.each(['ready', 'pending success', 'pending failure'] as const)(
     await waitFor(() => expect(result.current.outcomeCursor).toBe(124));
     expect(result.current.unseen.get('detached')).toBe('Updated');
 
+    if (initial === 'pending across tabs') {
+      // Act: switch to Activity and back while the settled checkout's first read is pending.
+      rerender({ changesOpen: false });
+      rerender({ changesOpen: true });
+    }
+
     if (initial !== 'ready') {
-      // Assert a cold read is still in flight, then release its stale result or failure.
+      // Assert the cold read has not been duplicated before releasing its stale result or failure.
       expect(fetchChanges).toHaveBeenCalledTimes(1);
+      // Act: complete the original read after the settlement.
       finishInitial(
         initial === 'pending failure' ? Promise.reject(new Error('initial read failed')) : stale,
       );
@@ -91,5 +98,20 @@ it.each(['ready', 'pending success', 'pending failure'] as const)(
       expect(result.current.changes?.files.map(({ path }) => path)).toEqual(['result.txt']),
     );
     expect(fetchChanges).toHaveBeenCalledTimes(2);
+
+    if (initial === 'ready') {
+      // Act: switch away with cached data and no new settlement.
+      rerender({ changesOpen: false });
+      // Assert leaving does not request anything.
+      expect(fetchChanges).toHaveBeenCalledTimes(2);
+
+      // Act: reopen Changes normally.
+      rerender({ changesOpen: true });
+      // Assert reopening uses only the usual stale-cache read.
+      await waitFor(() => {
+        expect(fetchChanges).toHaveBeenCalledTimes(3);
+        expect(result.current.isFetching).toBe(false);
+      });
+    }
   },
 );

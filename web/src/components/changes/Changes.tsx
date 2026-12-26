@@ -50,7 +50,8 @@ export function useCheckout(
 ) {
   const task = snapshot?.task.id;
   const queryKey = ['changes', task, session, snapshot?.sessions.map((member) => member.id)];
-  const activeKey = enabled && task ? hashKey(queryKey) : undefined;
+  const key = hashKey(queryKey);
+  const activeKey = enabled && task ? key : undefined;
   const query = useQuery({
     queryKey,
     enabled: activeKey !== undefined,
@@ -69,16 +70,14 @@ export function useCheckout(
   const waitingForInitialRead = query.data === undefined && query.fetchStatus !== 'idle';
   const last = useRef({ key: activeKey, cursor: outcomeCursor });
   useEffect(() => {
-    // Opening or switching checkouts starts its own read; only refresh a continuing observation.
+    // TanStack reuses a cold read across tab changes. Keep its cursor until that read ends.
+    const sameCheckout = last.current.key === key;
+    if (sameCheckout && waitingForInitialRead) return;
     const needsRefresh =
-      activeKey !== undefined &&
-      last.current.key === activeKey &&
-      last.current.cursor !== outcomeCursor;
-    // TanStack reuses an in-flight read without cached data. Keep the cursor pending until it ends.
-    if (needsRefresh && waitingForInitialRead) return;
+      activeKey !== undefined && sameCheckout && last.current.cursor !== outcomeCursor;
     last.current = { key: activeKey, cursor: outcomeCursor };
     if (needsRefresh) void refetch();
-  }, [activeKey, outcomeCursor, refetch, waitingForInitialRead]);
+  }, [activeKey, key, outcomeCursor, refetch, waitingForInitialRead]);
   return query;
 }
 
