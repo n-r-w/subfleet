@@ -266,7 +266,7 @@ web/src/
     3. Selects `classify := p.session.ClassifyTurn` (upgraded to `cs.ClassifyCompaction` when `p.session` implements `CompactionSession`) and calls `p.sub.Compact(ctx, p.rpc, p.sessionID, cp.CompactionCommand(), classify)` (sharing the bare `session/prompt` exchange with `State.Command`):
        - If `outcome.Failure != nil` and `outcome.NonResumable`: returns the raw failure and records `p.loss` (retiring the poisoned handle instead of keeping it as a healthy refusal).
        - If `outcome.Failure != nil` (resumable) or `stop != StopReasonEndTurn`: returns `RefusalError` with the diagnostic text.
-       - If RPC fails: `RefusalError` on `refused("", err)`, else transport error.
+       - On a correlated `framing.RPCError`, flushes buffered text and classifies the error before the refusal-code fallback. A non-resumable failure follows the retirement path above; otherwise `refused("", err)` yields `RefusalError`, and all other call errors are returned unchanged.
     4. On confirmed success, when `cp.SuppressCompactionUsage()` is true, emits `NewContextUsageEvent(epoch, mo.None[chat.ContextUsage]())` so known-stale pre-compaction usage is cleared until the next turn reports fresh usage (failed compaction retains prior usage).
 
 #### 3. Web Workbench UI (`web/src/`)
@@ -295,7 +295,7 @@ web/src/
   - Props: `{ usage, compactSupported, canCompact, onCompact }`.
   - Ring trigger remains a non-focusable `<span className="sf-context-ring">` with `<meter>`, identical geometry and tone thresholds.
   - Controlled state `popoverOpen` and `confirmOpen`; when `!canCompact && confirmOpen`, reset `confirmOpen` to `false` (matching `Composer`'s render-time state reset so availability returning later cannot unexpectedly resurrect an old confirmation):
-    - Outer `Popover`: `trigger={['hover', 'click']}`, `open={popoverOpen || confirmOpen}`, `onOpenChange={(next) => { if (confirmOpen && !next) return; setPopoverOpen(next); }}`.
+    - Outer `Popover`: uses `trigger={['hover', 'click']}` on `(hover: hover)` devices and `trigger="click"` on non-hover touch devices, `open={popoverOpen || confirmOpen}`, and pins hover-leave dismissal while `confirmOpen` is active, right after `Cancel`/`Escape` dismisses the portaled `Popconfirm` under the pointer, or after a hybrid touch tap until non-touch re-entry, ring re-tap, or click-away.
     - Title: `<div className="sf-context-header" ref={headerRef}><span>Context window</span>{compactSupported && <Popconfirm ...><IconButton label="Compact context" icon={<CompressOutlined />} disabled={!canCompact} data-open={confirmOpen || undefined} /></Popconfirm>}</div>`.
     - Inner `Popconfirm`: `placement="topRight"`, `title="Compact context?"`, `description="The assistant may forget some details."`, `okText="Compact"`, `cancelText="Cancel"` (primary blue `Compact` button, default AntD warning icon, matching `dark.png` and `light.png`), `afterOpenChange` focusing `Cancel`, `usePopconfirmEscape` closing only `Popconfirm` and returning focus to the icon button.
     - `Popconfirm.onOpenChange(next, event)`: when `next` is `false`, closes `confirmOpen`; if `event?.target` is a `Node` outside `.ant-popconfirm`, outside the usage `.ant-popover`, and outside the trigger ring (genuine click-away), also closes `popoverOpen`. Clicking `Cancel` or pressing `Escape` closes only `Popconfirm`.

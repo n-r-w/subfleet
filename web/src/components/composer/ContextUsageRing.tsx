@@ -1,6 +1,6 @@
 import { CompressOutlined } from '@ant-design/icons';
 import { Popconfirm, Popover, type TooltipRef } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Chat } from '../../api/types';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
@@ -8,6 +8,9 @@ import { IconButton } from '../ui/ViewHeader';
 // Shared labels and grouping keep counts stable across browser locales.
 const title = 'Context window';
 const counts = new Intl.NumberFormat('en-US');
+
+// Hover triggering is useful only when the primary input supports it.
+const hoverQuery = '(hover: hover)';
 
 // The pointer trigger and confirmation use the same copy in every chat state.
 const compactLabel = 'Compact context';
@@ -32,6 +35,7 @@ interface Props {
 export function ContextUsageRing({ usage, compactSupported, canCompact, onCompact }: Props) {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [hoverCapable, setHoverCapable] = useState(true);
   const ringRef = useRef<HTMLSpanElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLSpanElement>(null);
@@ -47,6 +51,10 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
       keepOpenOnLeave.current = true;
     }
   }
+  // Non-touch re-entry restores normal hover-leave dismissal.
+  const releasePin = useCallback(({ pointerType }: Pick<PointerEvent, 'pointerType'>) => {
+    if (pointerType !== 'touch') keepOpenOnLeave.current = false;
+  }, []);
   // A confirmation cannot outlive the availability it was opened against.
   if (!canCompact && confirmOpen) setConfirmOpen(false);
   usePopconfirmEscape(confirmOpen, () => {
@@ -55,22 +63,30 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
     confirmation.current?.nativeElement?.focus();
   });
   useEffect(() => {
-    if (!popoverOpen && !confirmOpen) return;
-    const popup = headerRef.current?.closest('.ant-popover');
-    // Returning to the usage surface or ring restores normal hover-leave dismissal.
-    function releasePin() {
-      keepOpenOnLeave.current = false;
+    const media = window.matchMedia?.(hoverQuery);
+    if (!media) return;
+    function updateHover({ matches }: MediaQueryList | MediaQueryListEvent) {
+      setHoverCapable(matches);
     }
+    updateHover(media);
+    media.addEventListener('change', updateHover);
+    return () => media.removeEventListener('change', updateHover);
+  }, []);
+  useEffect(() => {
+    if (!popoverOpen && !confirmOpen) return;
+    const popup = headerRef.current?.closest<HTMLElement>('.ant-popover');
     // AntD reports a visibility change without its cause. Only a pointer outside both
     // portaled surfaces and the ring should dismiss the usage detail as well.
-    function dismissOutside({ target }: PointerEvent) {
+    function dismissOutside({ target, pointerType }: PointerEvent) {
       if (!(target instanceof Node)) return;
       if (confirmRef.current?.closest('.ant-popconfirm')?.contains(target)) return;
       if (
         headerRef.current?.closest('.ant-popover')?.contains(target) ||
         ringRef.current?.contains(target)
       ) {
-        keepOpenOnLeave.current = false;
+        if (popoverOpen && (pointerType !== 'touch' || ringRef.current?.contains(target))) {
+          keepOpenOnLeave.current = false;
+        }
         return;
       }
       keepOpenOnLeave.current = false;
@@ -83,7 +99,7 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
       document.removeEventListener('pointerdown', dismissOutside, true);
       popup?.removeEventListener('pointerenter', releasePin);
     };
-  }, [popoverOpen, confirmOpen]);
+  }, [popoverOpen, confirmOpen, releasePin]);
   const actual = Math.round((100 * usage.used_tokens) / usage.limit_tokens);
   const percent = Math.min(100, actual);
   const tone =
@@ -98,12 +114,14 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
   return (
     <Popover
       fresh
-      trigger={['hover', 'click']}
+      trigger={hoverCapable ? ['hover', 'click'] : 'click'}
       open={popoverOpen || confirmOpen}
       onOpenChange={(open) => {
-        // Keep the usage surface in place while crossing into or dismissing the confirmation.
-        if (!open && (confirmOpen || keepOpenOnLeave.current)) return;
-        keepOpenOnLeave.current = false;
+        // Ignore hover dismissal during confirmation or while pinned after touch or Cancel.
+        if (!open) {
+          if (confirmOpen || keepOpenOnLeave.current) return;
+          keepOpenOnLeave.current = false;
+        }
         setPopoverOpen(open);
       }}
       title={
@@ -155,9 +173,13 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
       <span
         className="sf-context-ring"
         ref={ringRef}
-        onPointerEnter={() => {
-          keepOpenOnLeave.current = false;
+        onPointerDown={(event) => {
+          // A compatibility mouse leave must not immediately undo a touch open.
+          if (event.pointerType === 'touch' && !popoverOpen && !confirmOpen) {
+            keepOpenOnLeave.current = true;
+          }
         }}
+        onPointerEnter={releasePin}
       >
         <meter aria-label={title} value={percent} min={0} max={100} aria-valuetext={detail} />
         <svg viewBox="0 0 26 26" aria-hidden="true" fill="none" strokeWidth="2">

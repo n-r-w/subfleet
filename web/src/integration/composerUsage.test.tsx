@@ -1,9 +1,134 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Chat } from '../api/types';
 import { changed, controls, working } from '../test/composer';
 import { browse } from '../test/shell';
 import { connect, managed, peer, ready, typeText } from '../test/workbench';
+
+// Desktop scenarios can hover unless a test opts into touch-only input.
+let hoverCapable: boolean;
+beforeEach(() => {
+  hoverCapable = true;
+  const matchMedia = window.matchMedia.bind(window);
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+    const result = matchMedia(query);
+    if (query === '(hover: hover)') {
+      Object.defineProperty(result, 'matches', { value: hoverCapable });
+    }
+    return result;
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+// Mount a busy chat with usage and record compaction submissions.
+async function browseTouchChat() {
+  const mutations: string[] = [];
+  peer((path, body) => {
+    if (path === 'tasks/orch-alpha')
+      return Response.json({
+        ...managed,
+        chat: {
+          ...working,
+          controls: { ...controls, compact: true, can_compact: true },
+          context_usage: { used_tokens: 82, limit_tokens: 100 },
+        },
+      });
+    if (path === 'tasks/orch-alpha/compact' && body.operation_id) {
+      mutations.push(path);
+      return Response.json({
+        task_id: managed.task.id,
+        disposition: 'admitted',
+        operation_id: body.operation_id,
+      });
+    }
+  });
+  browse('/tasks/orch-alpha');
+  await connect();
+  const meter = await screen.findByRole('meter', { name: 'Context window' });
+  const ring = meter.closest('.sf-context-ring') ?? meter;
+  return { ring, mutations };
+}
+
+// Dispatch the pointer and click portions of a touch tap in order.
+function tap(target: Element) {
+  fireEvent.pointerDown(target, { pointerType: 'touch' });
+  fireEvent.click(target);
+}
+
+// Let the popover's delayed hover action settle before checking that it stayed open.
+async function compatibilityLeave(ring: Element) {
+  vi.useFakeTimers();
+  try {
+    fireEvent.mouseLeave(ring);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+// Touch-only devices keep usage open through Cancel and submit only on confirmation.
+it('keeps touch-only usage open after a compatibility leave and Cancel', async () => {
+  // Arrange a busy chat on a non-hover device.
+  hoverCapable = false;
+  const { ring, mutations } = await browseTouchChat();
+
+  // Act and assert: tap once, then allow the compatibility leave to settle.
+  tap(ring);
+  const trigger = await screen.findByRole('button', { name: 'Compact context' });
+  await compatibilityLeave(ring);
+  await waitFor(() => expect(trigger).toBeVisible());
+
+  // Act and assert: Cancel closes only the confirmation without submitting.
+  tap(trigger);
+  const cancel = await screen.findByRole('button', { name: 'Cancel' });
+  tap(cancel);
+  await waitFor(() => expect(cancel).not.toBeVisible());
+  expect(trigger).toBeVisible();
+  expect(mutations).toEqual([]);
+
+  // Act and assert: confirming closes both surfaces and submits exactly once.
+  tap(trigger);
+  const compact = await screen.findByRole('button', { name: 'Compact' });
+  tap(compact);
+  await waitFor(() => {
+    expect(compact).not.toBeVisible();
+    expect(trigger).not.toBeVisible();
+    expect(mutations).toEqual(['tasks/orch-alpha/compact']);
+  });
+});
+
+// Hybrid devices distinguish a touch-opened popover from subsequent mouse use.
+it('pins hybrid touch taps until a deliberate dismissal or mouse re-entry', async () => {
+  // Arrange a busy chat on a hover-capable device.
+  const { ring } = await browseTouchChat();
+
+  // Act and assert: touch re-entry and compatibility leave do not dismiss a tap.
+  tap(ring);
+  const trigger = await screen.findByRole('button', { name: 'Compact context' });
+  fireEvent.pointerOver(ring, { pointerType: 'touch' });
+  await compatibilityLeave(ring);
+  await waitFor(() => expect(trigger).toBeVisible());
+
+  // Act and assert: tapping the ring again toggles it closed.
+  tap(ring);
+  await waitFor(() => expect(trigger).not.toBeVisible());
+
+  // Act and assert: tapping outside also closes a touch-opened popover.
+  tap(ring);
+  await waitFor(() => expect(trigger).toBeVisible());
+  tap(screen.getByLabelText('Instruction'));
+  await waitFor(() => expect(trigger).not.toBeVisible());
+
+  // Act and assert: mouse re-entry restores normal hover-leave dismissal.
+  tap(ring);
+  await waitFor(() => expect(trigger).toBeVisible());
+  fireEvent.pointerOver(ring, { pointerType: 'mouse' });
+  fireEvent.mouseLeave(ring);
+  await waitFor(() => expect(trigger).not.toBeVisible());
+});
 
 it('refreshes and clears context usage without advancing the transcript', async () => {
   // Arrange a managed task with no initial estimate.
