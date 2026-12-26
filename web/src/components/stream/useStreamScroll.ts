@@ -363,13 +363,27 @@ export function useStreamScroll(
         (!gesture.direction || gesture.direction === next);
       const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight - top);
       const prevBottom = Math.max(0, height - clientHeight - last);
-      // An upward clamp is not travel into history. Allow small wheel movement to accumulate
-      // inside the tolerance without treating it as a pause or snapping it back every frame.
+      // An upward clamp is not travel into history. For gentle wheel input, count only the
+      // physical movement and any uninterrupted previous nudge, not a gap opened by layout.
       if (userScroll && next === 'older' && bottom > prevBottom) {
-        if (gesture.gentleWheel && following.current && bottom <= SCROLL_THRESHOLD_PX) {
-          if (height === viewport.scrollHeight && clientHeight === viewport.clientHeight)
-            wheelNudge.current = { scrollTop: top, scrollHeight: height, clientHeight };
-        } else pauseFollow();
+        const nudge = wheelNudge.current;
+        const priorTravel =
+          nudge?.scrollTop === last ? nudge.scrollHeight - nudge.clientHeight - last : 0;
+        if (
+          !gesture.gentleWheel ||
+          !following.current ||
+          priorTravel + (last - top) > SCROLL_THRESHOLD_PX
+        ) {
+          pauseFollow();
+        } else if (
+          bottom <= SCROLL_THRESHOLD_PX &&
+          prevBottom <= priorTravel + TAIL_PIN_EPSILON_PX &&
+          height === viewport.scrollHeight &&
+          clientHeight === viewport.clientHeight
+        ) {
+          // Hold a nudge only if layout has not opened a gap that needs a pin.
+          wheelNudge.current = { scrollTop: top, scrollHeight: height, clientHeight };
+        }
       }
       // Compare with geometry sampled at input time, including any silent growth before the gesture.
       if (

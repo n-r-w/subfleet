@@ -261,6 +261,48 @@ it('pauses only when upward input reaches the outer stream', () => {
   }
 });
 
+// A live update must not turn a small wheel nudge into deliberate travel away from the tail.
+it.each([
+  { timing: 'before', growth: 40 },
+  { timing: 'during', growth: 40 },
+  { timing: 'before', growth: 5 },
+])('keeps following when $growth px grows $timing wheel travel', async ({ timing, growth }) => {
+  // Arrange a live viewport initially pinned to the tail.
+  const viewport = document.createElement('div');
+  let scrollHeight = 1000;
+  Object.defineProperties(viewport, {
+    clientHeight: { value: 400 },
+    scrollHeight: { get: () => scrollHeight },
+  });
+  viewport.scrollTop = 600;
+  const items = ['row'];
+  const { result } = renderHook(() =>
+    useStreamScroll({ before: false, after: false, busy: false }, items),
+  );
+  act(() => result.current.scrollerRef(viewport));
+
+  // Act by growing the content before wheel input or before its native scroll callback.
+  if (timing === 'before') scrollHeight += growth;
+  fireEvent.wheel(viewport, { deltaY: -10 });
+  if (timing === 'during') scrollHeight += growth;
+  viewport.scrollTop = 590;
+  fireEvent.scroll(viewport);
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+  });
+
+  // Assert the new content is pinned without needing Jump to latest.
+  expect(viewport.scrollTop).toBe(600 + growth);
+  expect(result.current.showLatest).toBe(false);
+
+  // Act by measuring another append without a user gesture.
+  scrollHeight += 50;
+  act(() => result.current.listChanged());
+  // Assert the stream still follows subsequent output.
+  await waitFor(() => expect(viewport.scrollTop).toBe(650 + growth));
+  expect(result.current.showLatest).toBe(false);
+});
+
 // Upward navigation keys cancel follow immediately when there is somewhere to scroll.
 it.each([{ key: 'ArrowUp' }, { key: 'PageUp' }, { key: 'Home' }, { key: ' ', shiftKey: true }])(
   'pauses follow for upward navigation ($key) only when available',
