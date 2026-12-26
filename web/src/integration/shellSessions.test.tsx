@@ -130,6 +130,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     Object.defineProperties(scroll, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
     scroll.scrollTop = 600;
     fireEvent.scroll(scroll);
+    fireEvent.wheel(scroll, { deltaY: -582 });
     scroll.scrollTop = 18;
     fireEvent.scroll(scroll);
     fireEvent.click(screen.getByText('switch session'));

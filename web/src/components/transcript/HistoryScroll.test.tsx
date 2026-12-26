@@ -2,6 +2,69 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Activity } from '../../api/types';
 import { history } from './historyTestUtils';
+import { mockScrollMetrics } from './transcriptTestUtils';
+
+// A reader returns to the saved passage, then can move on without a correction taking them back.
+it.each(['text', 'thinking'] as const)(
+  'restores a saved %s passage after reopening the timeline',
+  async (kind) => {
+    // Arrange equally sized virtual rows with a distinct marker for each passage.
+    const rows: Activity[] = Array.from({ length: 81 }, (_, cursor) => ({
+      cursor,
+      created_at: '2026-12-21T01:21:38Z',
+      kind: cursor === 50 ? kind : 'text',
+      chat: { attempt_id: 1, item_id: String(cursor), text: `Passage ${cursor}` },
+    }));
+    const { close, container, update } = history(rows.slice(0, -1));
+    await screen.findByText('Passage 79');
+    const viewport = container.querySelector<HTMLElement>('.sf-timeline');
+    if (!viewport) throw new Error('Missing timeline');
+    mockScrollMetrics(viewport, { scrollHeight: 3200, clientHeight: 600, scrollTop: 2600 });
+    const selector = kind === 'thinking' ? 'pre' : undefined;
+
+    // Act by scrolling up and opening the passage if it is in a step disclosure.
+    fireEvent.wheel(viewport, { deltaY: -600 });
+    viewport.scrollTop = 2000;
+    fireEvent.scroll(viewport);
+    const body = await screen.findByText('Passage 50', { selector });
+    const passage = body.closest<HTMLElement>('[data-anchor]');
+    if (!passage) throw new Error('Missing reading anchor');
+    if (kind === 'thinking') {
+      const summary = passage.querySelector('summary');
+      if (!summary) throw new Error('Missing step disclosure');
+      fireEvent.click(summary);
+      await waitFor(() => expect(body.closest('details')).toHaveAttribute('open'));
+    }
+
+    // Act by leaving the view with the passage partially scrolled and returning after an append.
+    vi.spyOn(passage, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -7, 500, 50));
+    fireEvent.scroll(viewport);
+    close();
+    update(rows);
+
+    // Assert the reopened window contains the saved passage, including its open disclosure.
+    const restored = await screen.findByText('Passage 50', { selector });
+    if (kind === 'thinking') expect(restored.closest('details')).toHaveAttribute('open');
+    await waitFor(() => expect(restored).toBeVisible());
+    expect(screen.queryByText('Passage 0')).not.toBeInTheDocument();
+    expect(screen.queryByText('Passage 80')).not.toBeInTheDocument();
+
+    // Act by reading an earlier passage before an activity correction retracts the saved member.
+    const reopened = container.querySelector<HTMLElement>('.sf-timeline');
+    if (!reopened) throw new Error('Missing reopened timeline');
+    mockScrollMetrics(reopened, { scrollHeight: 3240, clientHeight: 600, scrollTop: 2000 });
+    fireEvent.wheel(reopened, { deltaY: -800 });
+    reopened.scrollTop = 1200;
+    fireEvent.scroll(reopened);
+    expect(await screen.findByText('Passage 34')).toBeVisible();
+    update(rows.filter((row) => row.cursor !== 50));
+
+    // Assert the saved offset was not replayed, then report the resulting scroll position to Virtuoso.
+    expect(reopened.scrollTop).not.toBe(2000);
+    fireEvent.scroll(reopened);
+    expect(await screen.findByText('Passage 34')).toBeVisible();
+  },
+);
 
 // Only readers at the end should move when layout measurements change.
 it('follows resize until scrolling up and resumes at Latest', async () => {
@@ -19,7 +82,7 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
     },
   );
   try {
-    const { container, findByTitle, setFollowing } = history();
+    const { container, findByTitle, isFollowing } = history();
     fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
     await findByTitle(/Short/);
     const el = container.querySelector<HTMLElement>('.sf-timeline');
@@ -33,15 +96,32 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
     await new Promise(requestAnimationFrame);
     el.scrollTop = 300;
     fireEvent.scroll(el);
-    // Act grow the pending footer alone, without scrolling or resizing the viewport.
-    const footer = container.querySelector('.sf-message-prompt')?.parentElement;
+    const footer = screen.getByText('Pending message').closest('article')?.parentElement;
     if (!footer) throw new Error('Missing footer');
     Object.defineProperty(footer, 'offsetParent', { value: el });
-    vi.spyOn(footer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, 80));
+    const notifyFooter = callbacks.get(footer);
+    if (!notifyFooter) throw new Error('Missing footer resize observation');
+    const footerRect = vi.spyOn(footer, 'getBoundingClientRect');
+    footerRect.mockReturnValue(new DOMRect(0, 0, 500, 0));
+    await act(async () => {
+      notifyFooter();
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+
+    // Act grow only the footer. Without a notification the new height is silent.
+    footerRect.mockReturnValue(new DOMRect(0, 0, 500, 80));
     height = 980;
-    fireEvent.scroll(el);
-    callbacks.get(footer)?.();
-    // Assert the latest content remains visible.
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    // Assert no already queued work pinned to the new height.
+    expect(el.scrollTop).toBe(300);
+
+    // Act deliver only the footer measurement, without dispatching a scroll event.
+    act(notifyFooter);
+    // Assert the footer notification pins to the new bottom.
     await waitFor(() => expect(el.scrollTop).toBe(380));
     // Act shrink the viewport during delivery.
     viewportHeight = 560;
@@ -53,7 +133,7 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
     el.scrollTop = 320;
     fireEvent.scroll(el);
     // Assert layout clamp does not cancel follow.
-    expect(setFollowing).not.toHaveBeenCalledWith(false);
+    expect(isFollowing()).toBe(true);
     // Act: the footer disappears and its replacement grows before the clamp's scroll event.
     height = 820;
     el.scrollTop = height - viewportHeight;
@@ -62,7 +142,14 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
     fireEvent.scroll(el);
     // Assert: the queued follow still brings the replacement into view.
     await waitFor(() => expect(el.scrollTop).toBe(420));
-    expect(setFollowing).not.toHaveBeenCalledWith(false);
+    expect(isFollowing()).toBe(true);
+    // Act: a late virtualizer correction moves the offset up after the previous pin has run.
+    await new Promise(requestAnimationFrame);
+    el.scrollTop = 320;
+    fireEvent.scroll(el);
+    // Assert: geometry alone does not detach, and the next frame restores the latest content.
+    await waitFor(() => expect(el.scrollTop).toBe(420));
+    expect(isFollowing()).toBe(true);
     // Act: scroll away while another pin is pending, then resize again.
     viewportHeight = 540;
     callbacks.get(el)?.();
@@ -74,13 +161,14 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
     callbacks.get(el)?.();
     // Assert the passage is preserved past the scheduled frame.
     await new Promise(requestAnimationFrame);
-    expect(setFollowing).toHaveBeenLastCalledWith(false);
+    expect(isFollowing()).toBe(false);
     expect(el.scrollTop).toBe(100);
     // Act return to the bottom.
+    fireEvent.wheel(el, { deltaY: 400 });
     el.scrollTop = 500;
     fireEvent.scroll(el);
     // Assert following is restored.
-    expect(setFollowing).toHaveBeenLastCalledWith(true);
+    expect(isFollowing()).toBe(true);
   } finally {
     vi.unstubAllGlobals();
   }
@@ -91,7 +179,7 @@ it.each([false, true])(
   'handles silent timeline growth with downward wheel input = %s',
   async (wheel) => {
     // Arrange a history timeline paused 10px above bottom (scrollHeight 1200, clientHeight 600, max 600, top 590).
-    const { container, findByTitle, setFollowing } = history();
+    const { container, findByTitle, isFollowing } = history();
     fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
     await findByTitle(/Short/);
     const el = container.querySelector<HTMLElement>('.sf-timeline');
@@ -105,13 +193,13 @@ it.each([false, true])(
     el.scrollTop = 600;
     fireEvent.scroll(el);
 
-    // Act by pausing follow with a small upward touch scroll.
-    fireEvent.touchMove(el);
+    // Act by pausing follow with a small upward drag.
+    fireEvent.mouseDown(el, { button: 0 });
     el.scrollTop = 590;
     fireEvent.scroll(el);
+    fireEvent.mouseUp(window);
+    expect(isFollowing()).toBe(false);
     fireEvent(el, new Event('scrollend'));
-    expect(setFollowing).toHaveBeenLastCalledWith(false);
-    setFollowing.mockClear();
 
     // Act after silent growth, either returning toward the tail or compensating without user input.
     height = 1240;
@@ -119,7 +207,7 @@ it.each([false, true])(
     el.scrollTop = 630;
     fireEvent.scroll(el);
     // Assert only the genuine gesture resumes follow.
-    expect(setFollowing.mock.calls.some(([value]) => value === true)).toBe(wheel);
+    expect(isFollowing()).toBe(wheel);
   },
 );
 
@@ -134,7 +222,7 @@ it('cancels follow on a gentle upward wheel tick within the bottom threshold', a
       chat: { attempt_id: 1, item_id: 'a', text: 'Answer' },
     },
   ];
-  const { container, setFollowing, update } = history(rows);
+  const { container, isFollowing, update } = history(rows);
   const el = container.querySelector<HTMLElement>('.sf-timeline');
   if (!el) throw new Error('Missing timeline');
   let height = 1000;
@@ -168,7 +256,7 @@ it('cancels follow on a gentle upward wheel tick within the bottom threshold', a
   });
 
   // Assert follow was paused, scroll stayed put, and both floating navigation controls appeared.
-  expect(setFollowing).toHaveBeenLastCalledWith(false);
+  expect(isFollowing()).toBe(false);
   expect(el.scrollTop).toBe(590);
   expect(screen.getByRole('button', { name: 'Jump to top' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
@@ -242,7 +330,7 @@ it('does not re-enable follow when scrollHeight shrinks to clamp scrollTop, and 
       chat: { attempt_id: 1, item_id: 'a', text: 'Answer' },
     },
   ];
-  const { container, setFollowing, update } = history(rows);
+  const { container, isFollowing, update } = history(rows);
   const el = container.querySelector<HTMLElement>('.sf-timeline');
   if (!el) throw new Error('Missing timeline');
   let height = 2000;
@@ -252,10 +340,10 @@ it('does not re-enable follow when scrollHeight shrinks to clamp scrollTop, and 
   });
   el.scrollTop = 1600;
   fireEvent.scroll(el);
+  fireEvent.wheel(el, { deltaY: -600 });
   el.scrollTop = 1000;
   fireEvent.scroll(el);
-  expect(setFollowing).toHaveBeenLastCalledWith(false);
-  setFollowing.mockClear();
+  expect(isFollowing()).toBe(false);
 
   // Act by shrinking scrollHeight so the browser clamps scrollTop down to newMax (bottom === 0).
   height = 1100;
@@ -278,15 +366,16 @@ it('does not re-enable follow when scrollHeight shrinks to clamp scrollTop, and 
   });
 
   // Assert follow was not re-enabled by the shrink clamp.
-  expect(setFollowing).not.toHaveBeenCalledWith(true);
+  expect(isFollowing()).toBe(false);
   expect(el.scrollTop).toBe(700);
 
   // Act by scrolling downward to the bottom.
+  fireEvent.keyDown(el, { key: 'End' });
   el.scrollTop = 1100;
   fireEvent.scroll(el);
 
   // Assert follow resumes on genuine downward arrival at the bottom.
-  expect(setFollowing).toHaveBeenLastCalledWith(true);
+  expect(isFollowing()).toBe(true);
 });
 
 // Scrolling upward away from bottom still pauses follow even when scrollHeight shrinks simultaneously.
@@ -300,7 +389,7 @@ it('pauses follow when scrolling upward away from bottom while scrollHeight shri
       chat: { attempt_id: 1, item_id: 'a', text: 'Answer' },
     },
   ];
-  const { container, setFollowing } = history(rows);
+  const { container, isFollowing } = history(rows);
   const el = container.querySelector<HTMLElement>('.sf-timeline');
   if (!el) throw new Error('Missing timeline');
   let height = 2000;
@@ -311,13 +400,15 @@ it('pauses follow when scrolling upward away from bottom while scrollHeight shri
   el.scrollTop = 1600;
   fireEvent.scroll(el);
 
-  // Act by shrinking scrollHeight while scrolling upward further than the shrink.
+  // Act by shrinking scrollHeight while dragging upward further than the shrink.
+  fireEvent.mouseDown(el, { button: 0 });
   height = 1800;
   el.scrollTop = 1200;
   fireEvent.scroll(el);
+  fireEvent.mouseUp(window);
 
   // Assert follow is paused immediately.
-  expect(setFollowing).toHaveBeenLastCalledWith(false);
+  expect(isFollowing()).toBe(false);
 });
 
 // Single-click Jump to latest settles to the real bottom even as unmeasured tail items grow scrollHeight.
@@ -331,7 +422,7 @@ it('settles Jump to latest to the true bottom on one click while height grows, a
       chat: { attempt_id: 1, item_id: 'a', text: 'Answer' },
     },
   ];
-  const { container, setFollowing } = history(rows);
+  const { container, isFollowing } = history(rows);
   const el = container.querySelector<HTMLElement>('.sf-timeline');
   if (!el) throw new Error('Missing timeline');
   let height = 1000;
@@ -341,9 +432,10 @@ it('settles Jump to latest to the true bottom on one click while height grows, a
   });
   el.scrollTop = 600;
   fireEvent.scroll(el);
+  fireEvent.wheel(el, { deltaY: -500 });
   el.scrollTop = 100;
   fireEvent.scroll(el);
-  expect(setFollowing).toHaveBeenLastCalledWith(false);
+  expect(isFollowing()).toBe(false);
   const latest = await screen.findByRole('button', { name: 'Jump to latest' });
 
   // Act by clicking Jump to latest once, then simulating Virtuoso landing short and measuring taller tail rows.
@@ -359,11 +451,12 @@ it('settles Jump to latest to the true bottom on one click while height grows, a
   });
 
   // Assert one click resumes follow, reaches the updated bottom, and hides Jump to latest.
-  expect(setFollowing).toHaveBeenLastCalledWith(true);
+  expect(isFollowing()).toBe(true);
   expect(el.scrollTop).toBe(1000);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull());
 
   // Act by scrolling away, clicking Jump to latest again, and immediately interrupting with an upward wheel gesture.
+  fireEvent.wheel(el, { deltaY: -500 });
   el.scrollTop = 100;
   fireEvent.scroll(el);
   const latestAgain = await screen.findByRole('button', { name: 'Jump to latest' });
@@ -376,6 +469,6 @@ it('settles Jump to latest to the true bottom on one click while height grows, a
   });
 
   // Assert genuine user upward input cancels the tail jump immediately.
-  expect(setFollowing).toHaveBeenLastCalledWith(false);
+  expect(isFollowing()).toBe(false);
   expect(el.scrollTop).toBe(80);
 });

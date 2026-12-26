@@ -1,4 +1,5 @@
-import { useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { FlatIndexLocationWithAlign } from 'react-virtuoso';
 
 // Virtuoso reserves lower indices for rows prepended to the initial page.
 const INITIAL_INDEX = 1_000_000;
@@ -43,4 +44,45 @@ export function useStreamIndex(rows: readonly IndexedRow[], version: number | st
     previous.current = { indices, version, origin };
   }
   return { origin: previous.current.origin, indices };
+}
+
+// A detached stream's saved member and physical fallback, independent of the view.
+interface SavedReadingPosition {
+  /** First visible source member when known. */
+  anchor?: string;
+  /** Offset into that member. */
+  offset: number;
+  /** Offset into the loaded window when the member cannot be resolved. */
+  top: number;
+}
+
+// Align the final row with the viewport bottom on arrival at the live tail.
+const TAIL_ITEM: FlatIndexLocationWithAlign = { index: 'LAST', align: 'end' };
+
+// Choose the saved target once; live membership updates must not restore it again.
+export function useStreamInitialTarget(
+  placement: {
+    /** Virtual list mount, incremented after a disjoint page jump. */
+    version: number;
+    /** Whether this mount starts at the live tail. */
+    atTail: boolean;
+  },
+  indices: ReadonlyMap<string, number>,
+  saved: SavedReadingPosition | undefined,
+  restoreOffset: (offset: number | undefined) => void,
+  seekIndex?: number,
+) {
+  const [initialReading] = useState(() => {
+    if (placement.atTail || !saved) return undefined;
+    const index = saved.anchor ? indices.get(saved.anchor) : undefined;
+    return index === undefined
+      ? { top: saved.top }
+      : { item: { index, align: 'start' as const, offset: saved.offset } };
+  });
+
+  // Explicit page jumps choose the head or tail of the replacement window, never saved history.
+  const reading = placement.version === 0 && seekIndex === undefined ? initialReading : undefined;
+  const fallbackTop = reading?.top;
+  useLayoutEffect(() => restoreOffset(fallbackTop), [restoreOffset, fallbackTop]);
+  return seekIndex ?? (placement.atTail ? TAIL_ITEM : reading?.item);
 }

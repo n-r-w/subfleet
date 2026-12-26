@@ -1,6 +1,5 @@
 import { LoadingOutlined } from '@ant-design/icons';
-import { useLayoutEffect, useRef, useState } from 'react';
-import type { VirtuosoHandle } from 'react-virtuoso';
+import { useLayoutEffect, useRef } from 'react';
 import type { FileRequest } from '../../state/sourceFiles';
 import type { TaskState } from '../../state/taskHistory';
 import { useDelayedValue } from '../../state/useDelayedValue';
@@ -222,17 +221,6 @@ export function Timeline({
       <span>{visibleProgress}</span>
     </div>
   );
-  const list = useRef<VirtuosoHandle>(null);
-  const [following, setFollowing] = useState(() => !snapshot.has_after && !positions.has(task.id));
-  const [jump, setJump] = useState({ version: 0, top: snapshot.has_after });
-  // Recreate Virtuoso only after an intentional disjoint navigation lands.
-  const navigate = async (top: boolean) => {
-    const moved = await (top ? jumpToTop() : jumpToLatest());
-    if (!moved) return;
-    positions.delete(task.id);
-    setFollowing(!top);
-    setJump((old) => ({ version: old.version + 1, top }));
-  };
   return (
     <>
       <TaskHeader
@@ -247,12 +235,9 @@ export function Timeline({
       />
       {showHistory ? (
         <History
-          windowVersion={jump.version}
           historyPosition={historyPosition}
           seekHistory={seekHistory}
           historyTarget={historyTarget}
-          startAtTop={jump.top}
-          settlingTail={jump.version > 0 && !jump.top}
           visible={visible}
           hasMore={snapshot.has_before}
           loadOlder={async () => {
@@ -261,15 +246,12 @@ export function Timeline({
           loadNewer={async () => {
             await loadNewer();
           }}
-          jumpTop={() => navigate(true)}
-          jumpLatest={() => navigate(false)}
+          jumpTop={jumpToTop}
+          jumpLatest={jumpToLatest}
           setVisibleEnd={setVisibleEnd}
           pagingError={pagingError}
           loadingOlder={busy || !work.live}
           pagingBusy={busy}
-          list={list}
-          following={!snapshot.has_after && following}
-          setFollowing={setFollowing}
           snapshot={snapshot}
           onSelect={onSelect}
           positions={positions}

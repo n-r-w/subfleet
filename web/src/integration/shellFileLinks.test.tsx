@@ -186,8 +186,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await screen.findByRole('link', { name: 'report' });
     expect(screen.getByText('absent')).not.toHaveAttribute('href');
     Object.defineProperties(scroll, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    // Act by deliberately moving away from live output before opening the file.
     scroll.scrollTop = 600;
     fireEvent.scroll(scroll);
+    fireEvent.wheel(scroll, { deltaY: -585 });
     scroll.scrollTop = 15;
     fireEvent.scroll(scroll);
     const report = await screen.findByRole('link', { name: 'report' });
@@ -362,8 +364,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         scrollHeight: { value: 1200 },
         clientHeight: { value: 300 },
       });
+      // Act by deliberately moving away from live output before opening the expired grant.
       scroll.scrollTop = 900;
       fireEvent.scroll(scroll);
+      fireEvent.wheel(scroll, { deltaY: -885 });
       scroll.scrollTop = 15;
       fireEvent.scroll(scroll);
       // Availability may replace the Markdown DOM after the wait; click the current grant node.

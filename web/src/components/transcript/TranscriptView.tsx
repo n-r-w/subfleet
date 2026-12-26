@@ -1,6 +1,6 @@
 import { Empty, Tag } from 'antd';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
+import { Virtuoso } from 'react-virtuoso';
 import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../../api/types';
 import { sessionEntryKey } from '../../state/sessionCache';
 import { type OpenFile, useSessionFiles } from '../../state/sourceFiles';
@@ -25,15 +25,12 @@ import { DiagnosticRow } from '../stream/DiagnosticRow';
 import { FloatingScrollNav } from '../stream/FloatingScrollNav';
 import { displayCursors, type HistoryNavigation, historySpans } from '../stream/historyCoordinates';
 import { StepGroupRow } from '../stream/StepGroupRow';
-import { useHistorySeek } from '../stream/useHistorySeek';
 import { useStepGroups } from '../stream/useStepGroups';
-import { useStreamIndex } from '../stream/useStreamIndex';
+import { useStreamIndex, useStreamInitialTarget } from '../stream/useStreamIndex';
 import {
-  nextStreamFollow,
   STREAM_DEFAULT_ITEM_HEIGHT,
   type StreamPages,
   useStreamScroll,
-  useTailJump,
 } from '../stream/useStreamScroll';
 import { CopyButton } from '../ui/CopyButton';
 import { Chevron } from '../ui/Disclosure';
@@ -163,29 +160,6 @@ export function TranscriptView({
   const viewportId = useId();
   const [saved] = useState(() => positions?.get(sessionId));
   const [overrides, setOverrides] = useState<Record<string, boolean>>(saved?.overrides ?? {});
-  const [autoFollow, setAutoFollow] = useState(saved?.autoFollow ?? !pages?.after);
-  // Tracks explicit cross-page remounts and whether the remount targets the live tail.
-  const [jump, setJump] = useState({ version: 0, tail: false });
-  const list = useRef<VirtuosoHandle>(null);
-  const scroll = useRef<HTMLElement | null>(null);
-  const tailFrame = useRef(0);
-  const tailJump = useTailJump();
-  const following = useRef(autoFollow && !pages?.after);
-  if (pages?.after) following.current = false;
-  const pauseFollow = useCallback(() => {
-    tailJump.cancel();
-    cancelAnimationFrame(tailFrame.current);
-    following.current = false;
-    setAutoFollow(false);
-  }, [tailJump]);
-  const resumeFollow = useCallback(() => {
-    following.current = true;
-    setAutoFollow(true);
-  }, []);
-  const anchor = useRef<{ key: string; offset: number } | undefined>(undefined);
-  const priorTop = useRef(0);
-  const priorMax = useRef(0);
-
   // Persist explicit folds, not a snapshot of the keys that existed before a live patch.
   const visible = useMemo(
     () =>
@@ -325,177 +299,65 @@ export function TranscriptView({
         : [],
     [historyPosition, rendered],
   );
-  const recordScrollPosition = (el: HTMLElement) => {
-    priorTop.current = el.scrollTop;
-    priorMax.current = Math.max(0, el.scrollHeight - el.clientHeight);
-  };
-  const seek = useHistorySeek(
-    historyTarget,
-    seekHistory,
-    spans,
-    jump.version,
-    () => {
-      anchor.current = undefined;
-      pauseFollow();
-    },
-    recordScrollPosition,
-  );
-  if (seek.landing?.pending) following.current = false;
-  const virtualKey = `${jump.version}:${seek.landing?.version ?? ''}`;
-  const { origin, indices } = useStreamIndex(rendered, virtualKey);
-  const pinLatest = () => {
-    anchor.current = undefined;
-    resumeFollow();
-    tailJump.start();
-    // Pin physically without starting Virtuoso's un-cancellable scrollToIndex retry timer.
-    followTailRef.current();
-    scheduleFollowTailRef.current();
-  };
-  const navigate = async (top: boolean) => {
-    const action = top ? pages?.top : pages?.latest;
-    if (action) {
-      const moved = await action();
-      if (moved !== true) return;
-    }
-    anchor.current = undefined;
-    priorTop.current = 0;
-    priorMax.current = 0;
-    following.current = !top;
-    setAutoFollow(!top);
-    if (action) {
-      if (!top) tailJump.start();
-      setJump((old) => ({ version: old.version + 1, tail: !top }));
-    } else {
-      const el = scroll.current;
-      if (el) el.scrollTop = 0;
-      nav.measure();
-      list.current?.scrollToIndex({ index: 0, align: 'start' });
-    }
-  };
-  // Hook callbacks run on the scroller and need the latest follow/report closures.
-  const followTailRef = useRef<() => void>(() => {});
-  const scheduleFollowTailRef = useRef<() => void>(() => {});
-  const reportRef = useRef<() => void>(() => {});
+  const reading = useRef({
+    top: saved?.top ?? 0,
+    anchor: saved?.anchor,
+    offset: saved?.offset ?? 0,
+  });
   const nav = useStreamScroll(
     {
+      ...pages,
       before: pages?.before ?? false,
       after: pages?.after ?? false,
       busy: pages?.busy ?? false,
-      older: pages?.older,
-      newer: pages?.newer,
-      top: () => navigate(true),
-      latest: () => navigate(false),
-      pinLatest: !pages?.busy && !historyTarget ? pinLatest : undefined,
-      onUserScrollUp: () => {
-        seek.interrupt();
-        pauseFollow();
+      initialFollowing: saved?.autoFollow,
+      onViewportChange: (el, following) => {
+        const rect = el.getBoundingClientRect();
+        const nodes = [...el.querySelectorAll<HTMLElement>('[data-member]')].filter((node) => {
+          const bounds = node.getBoundingClientRect();
+          return bounds.bottom > rect.top && bounds.top < rect.bottom;
+        });
+        const first = nodes[0];
+        const last = nodes.at(-1);
+        if (!following)
+          reading.current = {
+            top: el.scrollTop,
+            anchor: first?.dataset.member,
+            offset: first ? rect.top - first.getBoundingClientRect().top : 0,
+          };
+        if (first && last)
+          setViewport?.(
+            Number(first.dataset.cursor),
+            Number(last.dataset.cursorEnd ?? last.dataset.cursor),
+            following,
+          );
       },
-      onUserScrollBottom: () => {
-        if (following.current) return;
-        resumeFollow();
-        reportRef.current();
-      },
-      onResize: () => followTailRef.current(),
     },
     rendered,
     pagingError,
     {
       position: historyPosition,
       spans,
-      seek: seek.seek,
-      isPlacing: seek.isPlacing,
-      pausedSeek: Boolean(seek.landing && !autoFollow),
-      place: seek.place,
-      onLocalScroll: recordScrollPosition,
+      seek: seekHistory,
+      target: historyTarget,
     },
   );
-  const report = useCallback(() => {
-    const el = scroll.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const nodes = [...el.querySelectorAll<HTMLElement>('[data-member]')].filter((node) => {
-      const bounds = node.getBoundingClientRect();
-      return bounds.bottom > rect.top && bounds.top < rect.bottom;
-    });
-    const first = nodes[0],
-      last = nodes.at(-1);
-    if (first?.dataset.member)
-      anchor.current = {
-        key: first.dataset.member,
-        offset: rect.top - first.getBoundingClientRect().top,
-      };
-    if (first && last)
-      setViewport?.(
-        Number(first.dataset.cursor),
-        Number(last.dataset.cursorEnd ?? last.dataset.cursor),
-        following.current,
-      );
-  }, [setViewport]);
-  reportRef.current = report;
-  const { measure, listChanged, scrollerRef: navScrollerRef } = nav;
-  // Keep scrollerRef stable so Virtuoso does not detach and re-attach its scroll listener on every render.
-  const setScrollerRef = useCallback(
-    (node: HTMLElement | Window | null) => {
-      scroll.current = node instanceof HTMLElement ? node : null;
-      navScrollerRef(node);
-    },
-    [navScrollerRef],
-  );
-  const followTail = useCallback(() => {
-    if (following.current && scroll.current) {
-      scroll.current.scrollTop = scroll.current.scrollHeight;
-      priorTop.current = scroll.current.scrollTop;
-      priorMax.current = Math.max(0, scroll.current.scrollHeight - scroll.current.clientHeight);
-    }
-    measure();
-    report();
-  }, [measure, report]);
-  const scheduleFollowTail = useCallback(() => {
-    if (!following.current) return;
-    cancelAnimationFrame(tailFrame.current);
-    tailFrame.current = requestAnimationFrame(() => {
-      if (!following.current) return;
-      followTail();
-      const el = scroll.current;
-      if (el) {
-        const max = Math.max(0, el.scrollHeight - el.clientHeight);
-        tailJump.noteAtBottom(Math.max(0, max - el.scrollTop));
-      }
-    });
-  }, [followTail, tailJump]);
-  followTailRef.current = followTail;
-  scheduleFollowTailRef.current = scheduleFollowTail;
-  useLayoutEffect(() => {
-    if (rendered.length) followTail();
-    if (jump.version > 0 && jump.tail && following.current) scheduleFollowTail();
-  }, [rendered, jump, followTail, scheduleFollowTail]);
-  useLayoutEffect(() => {
-    if (
-      !seek.landing &&
-      jump.version === 0 &&
-      saved &&
-      !saved.autoFollow &&
-      !saved.anchor &&
-      scroll.current
-    ) {
-      scroll.current.scrollTop = saved.top;
-      priorTop.current = saved.top;
-      measure();
-    }
-  }, [measure, saved, jump.version, seek.landing]);
-  const latestPosition = useRef({ overrides, autoFollow });
-  latestPosition.current = { overrides, autoFollow };
+  const { measure, listChanged, placement, virtualKey, seekIndex, isFollowing, restoreOffset } =
+    nav;
+  const { origin, indices } = useStreamIndex(rendered, virtualKey);
+  const initialTarget = useStreamInitialTarget(placement, indices, saved, restoreOffset, seekIndex);
+  const latestOverrides = useRef(overrides);
+  latestOverrides.current = overrides;
   useLayoutEffect(
     () => () => {
-      cancelAnimationFrame(tailFrame.current);
+      const autoFollow = isFollowing();
       positions?.set(sessionId, {
-        ...latestPosition.current,
-        top: priorTop.current,
-        anchor: anchor.current?.key,
-        offset: anchor.current?.offset ?? 0,
+        ...(autoFollow ? { top: 0, offset: 0 } : reading.current),
+        overrides: latestOverrides.current,
+        autoFollow,
       });
     },
-    [positions, sessionId],
+    [isFollowing, positions, sessionId],
   );
 
   // Render the visible row and keep its disclosure separate from copy and timing controls.
@@ -707,8 +569,6 @@ export function TranscriptView({
       ) : null,
     };
   }
-  const savedIndex =
-    !seek.landing && jump.version === 0 && saved?.anchor ? (indices.get(saved.anchor) ?? -1) : -1;
   return (
     <FloatingScrollNav
       className="sf-transcript-wrapper"
@@ -718,7 +578,6 @@ export function TranscriptView({
       viewportId={viewportId}
     >
       <Virtuoso
-        ref={list}
         key={virtualKey}
         id={viewportId}
         components={{ Footer: TranscriptFooter }}
@@ -729,64 +588,11 @@ export function TranscriptView({
         defaultItemHeight={STREAM_DEFAULT_ITEM_HEIGHT}
         firstItemIndex={origin}
         computeItemKey={(index) => rendered[index - origin]?.key ?? index}
-        initialTopMostItemIndex={
-          seek.landing
-            ? (seek.landing.row?.index ?? 0)
-            : savedIndex >= 0
-              ? { index: savedIndex, align: 'start', offset: saved?.offset }
-              : following.current && !jump.tail
-                ? { index: 'LAST', align: 'end' }
-                : 0
-        }
-        scrollerRef={setScrollerRef}
-        onScroll={() => {
-          const el = scroll.current;
-          if (!el) return;
-          const top = el.scrollTop;
-          const max = Math.max(0, el.scrollHeight - el.clientHeight);
-          const prevTop = priorTop.current;
-          const prevMax = priorMax.current;
-          priorTop.current = top;
-          priorMax.current = max;
-          if (seek.landing?.pending) {
-            report();
-            return;
-          }
-          const jumpAction = tailJump.handleScroll({ top, max, prevTop, prevMax });
-          if (jumpAction === 'repin') {
-            scheduleFollowTail();
-            report();
-            return;
-          }
-          if (jumpAction === 'ignore') {
-            report();
-            return;
-          }
-          const transition = nextStreamFollow({
-            following: following.current,
-            hasAfter: !!pages?.after,
-            top,
-            max,
-            prevTop,
-            prevMax,
-          });
-          if (transition === 'pause') pauseFollow();
-          else if (transition === 'resume' && !seek.landing) resumeFollow();
-          report();
-        }}
-        rangeChanged={() => {
-          report();
-          listChanged();
-        }}
-        itemsRendered={() => {
-          listChanged();
-          if (tailJump.active.current) scheduleFollowTail();
-        }}
-        totalListHeightChanged={() => {
-          listChanged();
-          if (tailJump.active.current) tailJump.noteGrowth();
-          followTail();
-        }}
+        initialTopMostItemIndex={initialTarget}
+        scrollerRef={nav.scrollerRef}
+        rangeChanged={measure}
+        itemsRendered={listChanged}
+        totalListHeightChanged={listChanged}
         itemContent={(index) => {
           const virtual = rendered[index - origin];
           if (!virtual) return null;

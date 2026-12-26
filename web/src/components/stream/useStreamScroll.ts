@@ -1,18 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   type HistoryPosition,
   type HistorySpan,
+  type HistoryTarget,
   historyList,
   unit,
   visibleHistory,
 } from './historyCoordinates';
+import { useHistorySeek } from './useHistorySeek';
 
 // Proximity to an edge in CSS pixels.
 const SCROLL_THRESHOLD_PX = 20;
-// Quiet period after reaching the bottom before ending programmatic tail-jump settling.
-const TAIL_SETTLE_QUIET_MS = 200;
-// Upper bound on programmatic tail-jump settling so continuous layout churn cannot hold it indefinitely.
-const TAIL_SETTLE_CAP_MS = 1200;
 // Residual distance allowed after scrollTop clamping on fractional-DPI displays.
 const TAIL_PIN_EPSILON_PX = 2;
 // Default virtualized row estimate shared across stream renderers.
@@ -21,156 +19,16 @@ export const STREAM_DEFAULT_ITEM_HEIGHT = 40;
 const UNDERFILL_CAP = 2;
 // Native scroll events may arrive after the wheel, key, or pointer event that initiated them.
 const SCROLL_INPUT_MS = 250;
-// Physical travel for an arrow key on the overlay; page keys use the viewport height.
+// Physical travel for an arrow key on the rail; page keys use the viewport height.
 const ARROW_SCROLL_PX = 40;
+// Empty geometry before the first ranked window is rendered.
+const NO_SPANS: readonly (HistorySpan | undefined)[] = [];
 // Virtuoso's probe rows have zero known size until the virtualizer measures them.
 const MEASURED_ITEM = '[data-known-size]:not([data-known-size="0"])';
-
-// Scroll positions and window state evaluated to update tail-follow behavior.
-export interface StreamFollowParams {
-  /** Whether tail auto-follow is currently active. */
-  following: boolean;
-  /** Whether newer pages exist after the loaded window. */
-  hasAfter: boolean;
-  /** Current scrollTop offset. */
-  top: number;
-  /** Current maximum scrollable offset. */
-  max: number;
-  /** Previous scrollTop offset. */
-  prevTop: number;
-  /** Previous maximum scrollable offset. */
-  prevMax: number;
-}
 
 // A return toward the tail must make progress and land within the follow threshold.
 function approachesTail(bottom: number, prevBottom: number) {
   return bottom < prevBottom && bottom <= SCROLL_THRESHOLD_PX;
-}
-
-// Determine whether a scroll event should pause, resume, or preserve tail follow.
-export function nextStreamFollow({
-  following,
-  hasAfter,
-  top,
-  max,
-  prevTop,
-  prevMax,
-}: StreamFollowParams): 'pause' | 'resume' | 'keep' {
-  const bottom = Math.max(0, max - top);
-  const prevBottom = Math.max(0, prevMax - prevTop);
-  const movedUp = top < prevTop;
-  const movedDown = top > prevTop;
-  const awayFromBottom = bottom > prevBottom + 1;
-  if (hasAfter) return 'pause';
-  if (following) {
-    // Pure bottom layout clamps keep bottom <= SCROLL_THRESHOLD_PX; genuine upward travel cancels follow even during shrink.
-    return movedUp && awayFromBottom && bottom > SCROLL_THRESHOLD_PX ? 'pause' : 'keep';
-  }
-  // Require progress toward the bottom (or exact arrival from a prior bottom clamp) so upward size compensation cannot resume follow.
-  return movedDown && (approachesTail(bottom, prevBottom) || (bottom === 0 && prevBottom === 0))
-    ? 'resume'
-    : 'keep';
-}
-
-// Coordinates programmatic Jump to latest settling across virtualized height updates.
-export function useTailJump(initiallyActive = false) {
-  const active = useRef(initiallyActive);
-  // Becomes true only after a post-jump frame or scroll confirms arrival at the bottom.
-  const settled = useRef(false);
-  const quietTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const capTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const cancel = useCallback(() => {
-    active.current = false;
-    settled.current = false;
-    if (quietTimer.current !== null) {
-      clearTimeout(quietTimer.current);
-      quietTimer.current = null;
-    }
-    if (capTimer.current !== null) {
-      clearTimeout(capTimer.current);
-      capTimer.current = null;
-    }
-  }, []);
-
-  const start = useCallback(() => {
-    cancel();
-    active.current = true;
-    capTimer.current = setTimeout(cancel, TAIL_SETTLE_CAP_MS);
-  }, [cancel]);
-
-  // Arm or extend the short quiet timer once the viewport is within the bottom threshold.
-  const noteAtBottom = useCallback(
-    (bottom: number) => {
-      if (!active.current || bottom > SCROLL_THRESHOLD_PX) return;
-      settled.current = true;
-      if (quietTimer.current !== null) clearTimeout(quietTimer.current);
-      quietTimer.current = setTimeout(cancel, TAIL_SETTLE_QUIET_MS);
-    },
-    [cancel],
-  );
-
-  // Keep the settle window open when newly mounted tail items change list height.
-  const noteGrowth = useCallback(() => {
-    if (!active.current) return;
-    settled.current = false;
-    if (quietTimer.current !== null) {
-      clearTimeout(quietTimer.current);
-      quietTimer.current = null;
-    }
-  }, []);
-
-  // Arm the cap timer if mounted directly into a cross-page tail jump, and clean up on unmount.
-  useEffect(() => {
-    if (initiallyActive) start();
-    return cancel;
-  }, [initiallyActive, start, cancel]);
-
-  // Inspect a scroll update during programmatic settling: repin when short of bottom, or cancel on upward jump from settled bottom.
-  const handleScroll = useCallback(
-    ({
-      top,
-      max,
-      prevTop,
-      prevMax,
-    }: Pick<StreamFollowParams, 'top' | 'max' | 'prevTop' | 'prevMax'>):
-      | 'ignore'
-      | 'repin'
-      | 'fallthrough' => {
-      if (!active.current) return 'fallthrough';
-      const bottom = Math.max(0, max - top);
-      const prevBottom = Math.max(0, prevMax - prevTop);
-      // An upward scroll after settling at bottom with unchanged height is not tail growth.
-      if (
-        settled.current &&
-        prevBottom <= SCROLL_THRESHOLD_PX &&
-        top < prevTop &&
-        max === prevMax
-      ) {
-        cancel();
-        return 'fallthrough';
-      }
-      if (bottom > TAIL_PIN_EPSILON_PX || max !== prevMax) {
-        noteGrowth();
-        return 'repin';
-      }
-      noteAtBottom(bottom);
-      return 'ignore';
-    },
-    [cancel, noteAtBottom, noteGrowth],
-  );
-
-  return useMemo(
-    () => ({
-      active,
-      start,
-      cancel,
-      noteAtBottom,
-      noteGrowth,
-      handleScroll,
-    }),
-    [start, cancel, noteAtBottom, noteGrowth, handleScroll],
-  );
 }
 
 // Geometry is measured at the scroll viewport, not at an overscanned virtual row.
@@ -201,7 +59,7 @@ export function streamEdges(
   };
 }
 
-// Load and jump actions are supplied by whichever stream owns pagination.
+// Window availability and requests supplied by the stream's pagination owner.
 export interface StreamPages {
   /** Whether another page exists before the window. */
   before: boolean;
@@ -213,18 +71,22 @@ export interface StreamPages {
   older?: () => void | Promise<void>;
   /** Load an adjacent newer page. */
   newer?: () => void | Promise<void>;
-  /** Navigate to the beginning. */
-  top?: () => unknown;
-  /** Replace the window with the live tail. */
-  latest?: () => unknown;
-  /** Pin an already attached window without replacing it. */
-  pinLatest?: () => void;
-  /** Called synchronously when user input scrolls upward so callers can cancel tail follow. */
-  onUserScrollUp?: () => void;
-  /** Called when downward user input brings the viewport within the live-tail threshold. */
-  onUserScrollBottom?: () => void;
-  /** Called when the scroll viewport is resized. */
-  onResize?: () => void;
+  /** Load the first window; return true only when it replaces the previous window. */
+  top?: () => Promise<boolean | undefined>;
+  /** Load the live window; return true only when it replaces the previous window. */
+  latest?: () => Promise<boolean | undefined>;
+}
+
+// View-specific consumers of viewport geometry and scroll intent.
+interface StreamOptions extends StreamPages {
+  /** Whether this stream should restore follow intent instead of reading history. */
+  initialFollowing?: boolean;
+  /** Whether another surface covers the stream and must suppress navigation. */
+  covered?: boolean;
+  /** Reports the current viewport and the authoritative follow intent. */
+  onViewportChange?: (viewport: HTMLElement, following: boolean) => void;
+  /** Preserves the reading offset when the viewport changes size. */
+  onResize?: (viewport: HTMLElement, following: boolean) => void;
 }
 
 // The current continuation direction, determined by the last navigation action.
@@ -232,113 +94,162 @@ type Direction = 'older' | 'newer';
 
 // Native input that can move the viewport to an edge.
 interface ScrollInput {
-  /** Direction of wheel/key movement; touch can move either way. */
+  /** Wheel, key or touch direction; a scrollbar drag may move either way. */
   direction?: Direction;
-  /** Expiration if no scroll arrives. */
+  /** Expiration if no scroll arrives, or Infinity while dragging the scrollbar. */
   until: number;
 }
 
-// Let nested vertical scrollers consume a wheel gesture until their matching edge.
-function innerCanScroll(event: WheelEvent, viewport: HTMLElement) {
+// Let nested vertical scrollers consume gestures until their matching edge.
+function innerCanScroll(target: EventTarget | null, viewport: HTMLElement, next: Direction) {
   for (
-    let element = event.target instanceof Element ? event.target : null;
+    let element = target instanceof Element ? target : null;
     element && element !== viewport;
     element = element.parentElement
   ) {
     const { scrollHeight, scrollTop, clientHeight } = element;
     if (scrollHeight <= clientHeight + 1) continue;
-    const { overflowY } = getComputedStyle(element);
-    if (
-      (overflowY === 'auto' || overflowY === 'scroll') &&
-      (event.deltaY < 0 ? scrollTop > 0 : scrollTop + clientHeight < scrollHeight - 1)
-    )
-      return true;
+    const { overflowY, overscrollBehaviorY } = getComputedStyle(element);
+    if (overflowY !== 'auto' && overflowY !== 'scroll') continue;
+    if (overscrollBehaviorY === 'contain' || overscrollBehaviorY === 'none') return true;
+    if (next === 'older' ? scrollTop > 0 : scrollTop + clientHeight < scrollHeight - 1) return true;
   }
   return false;
 }
 
-// Renderer-supplied ordinal geometry and navigation on top of physical scrolling.
+// Renderer-supplied ordinal geometry and navigation.
 interface HistoryScrollOptions {
   /** Loaded window scale. */
   position?: HistoryPosition;
-  /** Visible member spans indexed by virtual list row. */
+  /** Source spans in virtual row order. */
   spans: readonly (HistorySpan | undefined)[];
-  /** An interior seek can pause follow even when the physical viewport is at its tail. */
-  pausedSeek: boolean;
-  /** Opens a destination window with its within-rank fraction. */
-  seek?: (position: number) => Promise<boolean>;
-  /** Whether a replaced window still needs to land before an adjacent read can move its rows. */
-  isPlacing: () => boolean;
-  /** Applies a successful seek after Virtuoso has measured its destination. */
-  place: (viewport: HTMLElement) => void;
-  /** Records a programmatic local offset without resuming follow. */
-  onLocalScroll: (viewport: HTMLElement) => void;
+  /** Requests an ordinal destination. */
+  seek?: (index: number) => Promise<boolean>;
+  /** Accepted replacement window target. */
+  target?: HistoryTarget | null;
 }
 
 // Coordinate physical scroll measurements with bounded automatic and intentional paging.
 export function useStreamScroll(
-  pages: StreamPages,
+  pages: StreamOptions,
   items: readonly unknown[],
   error?: Error,
   history?: HistoryScrollOptions,
 ) {
+  const following = useRef(pages.initialFollowing ?? !pages.after);
+  const isFollowing = useCallback(() => following.current, []);
+  // Initial placement is fixed for this virtualizer mount, even if follow intent later changes.
+  const [placement, setPlacement] = useState(() => ({
+    version: 0,
+    atTail: following.current && !pages.after,
+  }));
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
-  const [geometry, setGeometry] = useState<StreamGeometry>({
+  const [geometry, setGeometry] = useState({
     scrollTop: 0,
     scrollHeight: 0,
     clientHeight: 0,
+    pausedSeek: false,
   });
   const [visibleRanks, setVisibleRanks] = useState<HistorySpan>();
   const pending = useRef<object | undefined>(undefined);
   const budget = useRef(UNDERFILL_CAP);
   const direction = useRef<Direction>(pages.after ? 'newer' : 'older');
   const feedbackAtTop = useRef(!pages.after);
-  const options = useRef({ pages, error, itemCount: items.length, history });
-  options.current = { pages, error, itemCount: items.length, history };
   const input = useRef<ScrollInput | undefined>(undefined);
+  const seek = useHistorySeek(
+    history?.target,
+    history?.seek,
+    history?.spans ?? NO_SPANS,
+    placement.version,
+    () => {
+      following.current = false;
+    },
+    () => {
+      input.current = undefined;
+    },
+  );
+  const options = useRef({ pages, error, itemCount: items.length, history, seek });
+  options.current = { pages, error, itemCount: items.length, history, seek };
   const scrollByKey = useRef<(next: Direction, page: boolean) => void>(undefined);
-  const fillFrame = useRef(0);
-  const failedAction = useRef<(() => unknown) | undefined>(undefined);
+  const geometryFrame = useRef(0);
+  const retryAction = useRef<(() => void) | undefined>(undefined);
   const scrollerRef = useCallback((node: HTMLElement | Window | null) => {
     setViewport(node instanceof HTMLElement ? node : null);
   }, []);
   const measure = useCallback(() => {
     if (!viewport) return;
-    const { history } = options.current;
-    history?.place(viewport);
+    const { history, pages, seek } = options.current;
+    seek.place(viewport);
     if (history?.position) {
       const next = visibleHistory(viewport, history.spans);
       setVisibleRanks((old) => (old?.start === next?.start && old?.end === next?.end ? old : next));
     }
     const { scrollTop, scrollHeight, clientHeight } = viewport;
+    // A clamped interior landing can need Latest even when its offset did not change.
+    const pausedSeek = Boolean(seek.landing && !following.current);
     setGeometry((old) =>
       old.scrollTop === scrollTop &&
       old.scrollHeight === scrollHeight &&
-      old.clientHeight === clientHeight
+      old.clientHeight === clientHeight &&
+      old.pausedSeek === pausedSeek
         ? old
-        : { scrollTop, scrollHeight, clientHeight },
+        : { scrollTop, scrollHeight, clientHeight, pausedSeek },
     );
+    if (!pages.covered && !seek.isPlacing()) pages.onViewportChange?.(viewport, following.current);
   }, [viewport]);
+  const pauseFollow = useCallback(() => {
+    options.current.seek.interrupt();
+    if (following.current) {
+      following.current = false;
+      measure();
+    }
+  }, [measure]);
+  const restoreOffset = useCallback(
+    (offset: number | undefined) => {
+      if (!viewport || offset === undefined) return;
+      viewport.scrollTop = offset;
+      measure();
+    },
+    [viewport, measure],
+  );
   const run = useCallback(
-    async (action: (() => unknown) | undefined, next: Direction, user: boolean, jump = false) => {
-      if (!action || (!jump && (pending.current || options.current.pages.busy))) return;
+    async (
+      action: (() => unknown) | undefined,
+      next: Direction,
+      user: boolean,
+      jump?: 'top' | 'latest' | 'seek',
+    ): Promise<void> => {
+      const { pages, seek } = options.current;
+      if (
+        !action ||
+        pages.covered ||
+        (!jump && (pending.current || pages.busy || seek.isPlacing()))
+      )
+        return;
       input.current = undefined;
+      if (jump === 'top') pauseFollow();
       if (user) budget.current = UNDERFILL_CAP;
       direction.current = next;
       feedbackAtTop.current = jump ? next === 'newer' : next === 'older';
-      failedAction.current = action;
+      retryAction.current = () => void run(action, next, true, jump);
       const ticket = {};
       pending.current = ticket;
       try {
-        await action();
+        const moved = await action();
+        // Seeks are placed from the accepted ordinal target, not as edge jumps.
+        if ((jump === 'top' || jump === 'latest') && moved === true && pending.current === ticket) {
+          following.current = jump === 'latest';
+          setPlacement((old) => ({ version: old.version + 1, atTail: jump === 'latest' }));
+        }
       } finally {
         if (pending.current === ticket) {
           pending.current = undefined;
-          measure();
+          // A successful window jump reports from the replacement viewport, not the old rows.
+          if (!jump) measure();
         }
       }
     },
-    [measure],
+    [measure, pauseFollow],
   );
   const continueAt = useCallback(
     (next: Direction, user: boolean) => {
@@ -350,16 +261,22 @@ export function useStreamScroll(
   );
 
   const listChanged = useCallback(() => {
-    if (!viewport || fillFrame.current) return;
-    fillFrame.current = requestAnimationFrame(() => {
-      fillFrame.current = 0;
+    if (!viewport || geometryFrame.current) return;
+    // Virtuoso reports both rendered list and footer measurements. Coalesce them with viewport changes.
+    geometryFrame.current = requestAnimationFrame(() => {
+      geometryFrame.current = 0;
+      const { pages, error, itemCount, seek } = options.current;
+      if (pages.covered) return;
+      if (following.current && !pages.after && !seek.isPlacing() && viewport.clientHeight > 0) {
+        const max = viewport.scrollHeight - viewport.clientHeight;
+        if (max - viewport.scrollTop > TAIL_PIN_EPSILON_PX) viewport.scrollTop = max;
+      }
       measure();
-      const { pages, error, itemCount, history } = options.current;
       if (
         pages.busy ||
         error ||
         pending.current ||
-        history?.isPlacing() ||
+        seek.isPlacing() ||
         !viewport.clientHeight ||
         viewport.scrollHeight > viewport.clientHeight ||
         budget.current <= 0 ||
@@ -372,65 +289,157 @@ export function useStreamScroll(
     });
   }, [viewport, measure, continueAt]);
 
+  const requiresLatest = useCallback(() => {
+    const { pages, error } = options.current;
+    // Even an attached cut needs an owner request to supersede a move or clear its failure.
+    return pages.after || Boolean(pending.current || error);
+  }, []);
+  const jump = useCallback(
+    (target: 'top' | 'latest') => {
+      const { pages, seek } = options.current;
+      if (pages.covered) return;
+      const action = target === 'top' ? pages.top : requiresLatest() ? pages.latest : undefined;
+      if (action) {
+        void run(action, target === 'top' ? 'newer' : 'older', true, target);
+      } else if (target === 'top' || !requiresLatest()) {
+        input.current = undefined;
+        seek.interrupt();
+        following.current = target === 'latest';
+        if (target === 'top' && viewport) viewport.scrollTop = 0;
+        measure();
+        listChanged();
+      }
+    },
+    [viewport, run, measure, listChanged, requiresLatest],
+  );
+
   useLayoutEffect(() => {
     if (!viewport) return;
     let last = viewport.scrollTop;
     let height = viewport.scrollHeight;
+    let clientHeight = viewport.clientHeight;
+    let touchY: number | undefined;
     const nearTop = () => viewport.scrollTop <= SCROLL_THRESHOLD_PX;
     const nearBottom = () =>
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= SCROLL_THRESHOLD_PX;
-    const arm = (direction?: Direction) => {
+    const arm = (direction?: Direction, dragging = false) => {
       last = viewport.scrollTop;
       height = viewport.scrollHeight;
+      clientHeight = viewport.clientHeight;
       input.current = {
         direction,
-        until: performance.now() + SCROLL_INPUT_MS,
+        until: dragging ? Infinity : performance.now() + SCROLL_INPUT_MS,
       };
     };
     const scrollEnd = () => {
-      input.current = undefined;
+      if (input.current?.until !== Infinity) input.current = undefined;
     };
     const scroll = () => {
       const top = viewport.scrollTop;
       const next = top < last ? 'older' : top > last ? 'newer' : undefined;
       const gesture = input.current;
       const userScroll =
+        !options.current.pages.covered &&
         next &&
         gesture &&
         gesture.until >= performance.now() &&
         (!gesture.direction || gesture.direction === next);
       const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight - top);
-      const prevBottom = Math.max(0, height - viewport.clientHeight - last);
-      // Pause follow on genuine upward touch travel even when virtual row heights shift, while ignoring shrink clamps.
-      if (userScroll && next === 'older' && bottom > prevBottom)
-        options.current.pages.onUserScrollUp?.();
+      const prevBottom = Math.max(0, height - clientHeight - last);
+      // Touch and scrollbar input must actually move away from the bottom, not just accompany a clamp.
+      if (userScroll && next === 'older' && bottom > prevBottom) pauseFollow();
       // Compare with geometry sampled at input time, including any silent growth before the gesture.
       if (
         userScroll &&
         next === 'newer' &&
         !options.current.pages.after &&
+        !options.current.seek.isPlacing() &&
         approachesTail(bottom, prevBottom)
       )
-        options.current.pages.onUserScrollBottom?.();
+        following.current = true;
       // Ignore layout jumps, but allow small estimate corrections during virtual scrolling.
       if (userScroll && Math.abs(height - viewport.scrollHeight) <= SCROLL_THRESHOLD_PX) {
-        arm(gesture.direction);
+        arm(gesture.direction, gesture.until === Infinity);
         if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
       }
       last = top;
       height = viewport.scrollHeight;
+      clientHeight = viewport.clientHeight;
+      // A late virtualizer scroll can invalidate the last correction with no size notification.
       measure();
+      if (following.current && !options.current.pages.after && bottom > TAIL_PIN_EPSILON_PX)
+        listChanged();
+    };
+    const wheel = (event: WheelEvent) => {
+      if (!event.deltaY) return;
+      const next = event.deltaY < 0 ? 'older' : 'newer';
+      if (
+        options.current.pages.covered ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        innerCanScroll(event.target, viewport, next)
+      ) {
+        input.current = undefined;
+        return;
+      }
+      arm(next);
+      noteDirectInput(next);
+      if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
+    };
+    const touchStart = (event: TouchEvent) => {
+      touchY = event.touches.length === 1 ? event.touches[0]?.clientY : undefined;
+      input.current = undefined;
+    };
+    const touchMove = (event: TouchEvent) => {
+      const previousY = touchY;
+      touchY = event.touches.length === 1 ? event.touches[0]?.clientY : undefined;
+      if (touchY === undefined || event.defaultPrevented) {
+        input.current = undefined;
+      } else if (previousY !== undefined && touchY !== previousY) {
+        const next = touchY > previousY ? 'older' : 'newer';
+        if (innerCanScroll(event.target, viewport, next)) input.current = undefined;
+        else arm(next);
+      }
+    };
+    const touchCancel = () => {
+      input.current = undefined;
+      touchY = undefined;
+    };
+    const pointer = (event: MouseEvent) => {
+      if (event.button === 0 && event.target === viewport) arm(undefined, true);
+    };
+    const mouseUp = () => {
+      // The final drag scroll can be delivered after mouseup.
+      if (input.current?.until === Infinity)
+        input.current = { direction: undefined, until: performance.now() + SCROLL_INPUT_MS };
+    };
+    const noteDirectInput = (next: Direction) => {
+      const { pages, seek } = options.current;
+      if (next === 'older' && (viewport.scrollTop > 0 || pages.before)) {
+        pauseFollow();
+      } else if (
+        next === 'newer' &&
+        !pages.after &&
+        !seek.isPlacing() &&
+        !following.current &&
+        viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= TAIL_PIN_EPSILON_PX
+      ) {
+        // A reader can already be at the exact bottom after a clamp, with no possible downward scroll event.
+        following.current = true;
+        measure();
+      }
     };
     scrollByKey.current = (next, page) => {
-      const { pages, history } = options.current;
-      if (!viewport.clientHeight || history?.isPlacing()) return;
+      const { pages, seek } = options.current;
+      if (pages.covered || !viewport.clientHeight) return;
+      noteDirectInput(next);
+      if (seek.isPlacing()) return;
       const top = viewport.scrollTop;
       const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
       const distance = page ? viewport.clientHeight : ARROW_SCROLL_PX;
       const older = next === 'older';
       const destination = Math.max(0, Math.min(max, top + (older ? -distance : distance)));
-      // A focused overlay has no native scroll action. Feed its physical move into the
-      // same directional follow and paging checks as viewport input.
+      // The focused rail has no native scroll action; use the same physical paging checks.
       if (older ? destination < top : destination > top) {
         arm(next);
         viewport.scrollTop = destination;
@@ -439,34 +448,16 @@ export function useStreamScroll(
           return;
         }
       }
-      if (older ? nearTop() : nearBottom()) {
-        if (older && pages.before) pages.onUserScrollUp?.();
-        if (!older && !pages.after) pages.onUserScrollBottom?.();
-        continueAt(next, true);
-      }
+      if (older ? nearTop() : nearBottom()) continueAt(next, true);
     };
-    const wheel = (event: WheelEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        !event.deltaY ||
-        innerCanScroll(event, viewport)
-      )
-        return;
-      const next = event.deltaY < 0 ? 'older' : 'newer';
-      if (next === 'older' && (viewport.scrollTop > 0 || options.current.pages.before))
-        options.current.pages.onUserScrollUp?.();
-      arm(next);
-      if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
-    };
-    const touch = () => arm();
     const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+      const { target } = event;
+      // Space activates row controls, while editors and form fields own their navigation keys.
       if (
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.metaKey ||
-        event.target !== viewport
+        (event.key === ' ' && target !== viewport) ||
+        (target instanceof HTMLElement && target.isContentEditable) ||
+        (target instanceof Element && target.closest('input, select, textarea'))
       )
         return;
       const { pages } = options.current;
@@ -475,12 +466,22 @@ export function useStreamScroll(
         event.key === 'PageUp' ||
         event.key === 'ArrowUp' ||
         (event.key === ' ' && event.shiftKey);
-      if (isScrollUpKey && (viewport.scrollTop > 0 || pages.before)) {
-        pages.onUserScrollUp?.();
+      const next = isScrollUpKey
+        ? 'older'
+        : ['End', 'PageDown', 'ArrowDown', ' '].includes(event.key)
+          ? 'newer'
+          : undefined;
+      if (pages.covered || !next || innerCanScroll(target, viewport, next)) return;
+      // End targets the live tail, which can move as the virtualizer measures the last rows.
+      if (event.key === 'End' && !pages.after && (!following.current || requiresLatest())) {
+        event.preventDefault();
+        jump('latest');
+        return;
       }
+      noteDirectInput(next);
       if (event.key === 'Home' && nearTop() && pages.before && pages.top) {
         event.preventDefault();
-        void run(pages.top, 'newer', true, true);
+        jump('top');
       } else if (
         (event.key === 'PageUp' ||
           event.key === 'ArrowUp' ||
@@ -497,32 +498,31 @@ export function useStreamScroll(
       ) {
         event.preventDefault();
         continueAt('newer', true);
-      } else if (['Home', 'PageUp', 'ArrowUp'].includes(event.key)) {
-        arm('older');
-      } else if (['End', 'PageDown', 'ArrowDown'].includes(event.key)) {
-        arm('newer');
-      } else if (event.key === ' ') {
-        arm(event.shiftKey ? 'older' : 'newer');
-      }
+      } else arm(next);
     };
     const resize = new ResizeObserver(() => {
-      options.current.pages.onResize?.();
+      const { pages, seek } = options.current;
+      if (!pages.covered && !seek.isPlacing()) pages.onResize?.(viewport, following.current);
       listChanged();
     });
     resize.observe(viewport);
-    // Virtuoso reveals its initial index after settling; that style change can happen without a new row range.
+    // The virtualizer can reveal its initial rows without emitting a new range.
     const list = options.current.history && historyList(viewport);
     const reveal = list && new MutationObserver(listChanged);
     if (reveal && list) reveal.observe(list, { attributes: true, attributeFilter: ['style'] });
     viewport.addEventListener('scroll', scroll);
     viewport.addEventListener('scrollend', scrollEnd);
     viewport.addEventListener('wheel', wheel, { passive: true });
-    viewport.addEventListener('touchmove', touch, { passive: true });
+    viewport.addEventListener('touchstart', touchStart, { passive: true });
+    viewport.addEventListener('touchmove', touchMove, { passive: true });
+    viewport.addEventListener('touchcancel', touchCancel);
+    viewport.addEventListener('mousedown', pointer);
+    window.addEventListener('mouseup', mouseUp);
     viewport.addEventListener('keydown', key);
     measure();
     return () => {
-      cancelAnimationFrame(fillFrame.current);
-      fillFrame.current = 0;
+      cancelAnimationFrame(geometryFrame.current);
+      geometryFrame.current = 0;
       input.current = undefined;
       scrollByKey.current = undefined;
       resize.disconnect();
@@ -530,12 +530,16 @@ export function useStreamScroll(
       viewport.removeEventListener('scroll', scroll);
       viewport.removeEventListener('scrollend', scrollEnd);
       viewport.removeEventListener('wheel', wheel);
-      viewport.removeEventListener('touchmove', touch);
+      viewport.removeEventListener('touchstart', touchStart);
+      viewport.removeEventListener('touchmove', touchMove);
+      viewport.removeEventListener('touchcancel', touchCancel);
+      viewport.removeEventListener('mousedown', pointer);
+      window.removeEventListener('mouseup', mouseUp);
       viewport.removeEventListener('keydown', key);
     };
-  }, [viewport, measure, listChanged, continueAt, run]);
+  }, [viewport, measure, listChanged, continueAt, jump, requiresLatest, pauseFollow]);
 
-  const { before, after, busy } = pages;
+  const { before, after, busy, covered } = pages;
   const position = history?.position;
   const spans = history?.spans;
   useLayoutEffect(() => {
@@ -545,16 +549,13 @@ export function useStreamScroll(
     void after;
     void busy;
     void error;
+    void covered;
     void position;
     void spans;
     listChanged();
-  }, [items, before, after, busy, error, position, spans, listChanged]);
-  const jumpTop = () => void run(pages.top, 'newer', true, true);
-  const jumpLatest = () => {
-    // During another move or after failure, End must supersede the owner's request or error.
-    const pin = !after && !pending.current && !error ? pages.pinLatest : undefined;
-    void run(pin ?? pages.latest, 'older', true, true);
-  };
+  }, [items, before, after, busy, covered, error, position, spans, listChanged]);
+  const jumpTop = () => jump('top');
+  const jumpLatest = () => jump('latest');
   const total = position ? position.before + position.within + position.after : 0;
   const max = Math.max(0, geometry.scrollHeight - geometry.clientHeight);
   // Without unloaded rows, pixel navigation covers a tall entry or uncommitted content.
@@ -569,7 +570,7 @@ export function useStreamScroll(
   const progress =
     !after && max > 0 && geometry.scrollTop >= max - 1 ? 1 : unit(start / Math.max(1e-6, range));
   const scrollbar =
-    position && history && (before || after || max > 1)
+    !covered && position && history && (before || after || max > 1)
       ? {
           progress,
           share,
@@ -580,13 +581,13 @@ export function useStreamScroll(
             if (destination <= 0) return jumpTop();
             if (destination >= scale) return jumpLatest();
             if (local && viewport) {
-              pages.onUserScrollUp?.();
+              input.current = undefined;
+              pauseFollow();
               viewport.scrollTop = destination;
-              history.onLocalScroll(viewport);
               measure();
             } else if (history.seek) {
-              const action = () => options.current.history?.seek?.(destination);
-              void run(action, destination < start ? 'newer' : 'older', true, true);
+              const action = () => options.current.seek.seek?.(destination);
+              void run(action, destination < start ? 'newer' : 'older', true, 'seek');
             }
           },
           jumpTop,
@@ -596,14 +597,21 @@ export function useStreamScroll(
   const edges = streamEdges(geometry, before, after);
   return {
     ...edges,
-    showLatest: edges.showLatest || Boolean(scrollbar && history?.pausedSeek),
+    showLatest:
+      edges.showLatest || geometry.pausedSeek || Boolean(pages.latest && requiresLatest()),
     scrollbar,
+    // Adjacent reads keep the same mount; accepted replacements get a distinct virtual list.
+    virtualKey: `${placement.version}:${seek.landing?.version ?? ''}`,
+    seekIndex: seek.landing && (seek.landing.row?.index ?? 0),
     feedbackAtTop: feedbackAtTop.current,
     scrollerRef,
     measure,
     listChanged,
+    restoreOffset,
+    placement,
+    isFollowing,
     jumpTop,
     jumpLatest,
-    retry: () => void run(failedAction.current, direction.current, true),
+    retry: () => retryAction.current?.(),
   };
 }
