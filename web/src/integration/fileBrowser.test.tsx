@@ -1,9 +1,12 @@
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { board, boardTask, lane, stages } from '../test/board';
+import { controls } from '../test/composer';
 import { base, inspect, notes, openWorkbench, recentKey } from '../test/fileBrowser';
 import { registerMonitorShellHooks } from '../test/monitorShell';
-import { connect, typeText } from '../test/workbench';
+import { detail, StubEventSource } from '../test/shell';
+import { connect, managed, ready, typeText } from '../test/workbench';
 
 // Scopes inspector controls apart from the center and the top bar.
 const inspector = () => within(screen.getByRole('complementary', { name: 'Activity' }));
@@ -591,5 +594,220 @@ describe('Workbench Files', () => {
     expect(screen.queryByRole('complementary', { name: 'Activity' })).toBeNull();
     expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('See src/other.go');
     expect(screen.getByRole('tab', { name: 'main.go' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  // Narrow-screen preview insertion applies immediately without deferring until a later board close.
+  it('inserts from a narrow center preview immediately and does not replay on board dismissal', async () => {
+    // Arrange a narrow editable chat whose Files drawer is dismissed after opening main.go.
+    vi.stubGlobal('innerWidth', 390);
+    openWorkbench({
+      writable: true,
+      override: (url) => {
+        if (url.pathname.endsWith('/board')) return Response.json(board([lane(boardTask)]));
+        if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+        return undefined;
+      },
+    });
+    await connect();
+    const draft = await screen.findByRole('textbox', { name: 'Instruction' });
+    typeText(draft, 'See');
+    fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, and Files' }));
+    await openFile('main.go');
+    expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
+    expect(screen.queryByRole('complementary', { name: 'Activity' })).toBeNull();
+
+    // Act by inserting directly from the uncovered center preview.
+    fireEvent.click(reference().getByRole('button', { name: 'Insert into chat' }));
+
+    // Assert the draft updates immediately.
+    expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('See src/main.go');
+    expect(draft).toHaveFocus();
+
+    // Act by replacing the draft with /compact and opening then dismissing Workspace board.
+    const view = EditorView.findFromDOM(draft) as EditorView;
+    act(() => {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '/compact' } });
+    });
+    const trigger = screen.getByRole('button', { name: 'Workspace board' });
+    fireEvent.click(trigger);
+    const frame = await screen.findByRole('region', { name: 'Workspace board' });
+    fireEvent.keyDown(frame, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Workspace board' })).toBeNull(),
+    );
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+
+    // Assert toggling Workspace board performs no stale deferred insertion.
+    expect(view.state.doc.toString()).toBe('/compact');
+  });
+
+  // Returning from Workspace board to a center file preview keeps unseen chat outcomes unread until Chat is shown.
+  it('does not acknowledge unread chat outcomes while hidden behind center file preview', async () => {
+    // Arrange a visible chat, open a file preview, and prepare a later failed outcome cursor.
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const seenKey = 'subfleet:viewed:orch-alpha';
+    let cursor = detail.cursor;
+    let failedCursor: number | undefined;
+    openWorkbench({
+      writable: true,
+      override: (url) => {
+        if (url.pathname.endsWith('/board'))
+          return Response.json(
+            board([lane({ ...boardTask, id: 'orch-alpha' })], {
+              counts: { ...board().counts, unstaged: 1 },
+            }),
+          );
+        if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+        if (url.pathname.endsWith('/outcomes'))
+          return Response.json({
+            outcomes: [
+              {
+                id: 'orch-alpha',
+                cursor,
+                ...(failedCursor ? { failure_cursor: failedCursor } : {}),
+              },
+            ],
+          });
+        if (url.pathname.endsWith('/tasks/orch-alpha') && failedCursor)
+          return Response.json({
+            ...managed,
+            task: { ...managed.task, origin: 'registered', physical_cwd: base },
+            cursor,
+          });
+        return undefined;
+      },
+    });
+    await connect();
+    const stream = StubEventSource.instances.at(-1);
+    if (!stream) throw new Error('Missing stream instance');
+    await waitFor(() => expect(localStorage.getItem(seenKey)).toBe(String(detail.cursor)));
+    await openFile('main.go');
+    expect(await screen.findByRole('tab', { name: 'main.go' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    // Act by opening Board, delivering a newer failure, and closing Board back to the file preview.
+    const trigger = screen.getByRole('button', { name: 'Workspace board' });
+    fireEvent.click(trigger);
+    await screen.findByRole('region', { name: 'Workspace board' });
+    cursor = detail.cursor + 1;
+    failedCursor = cursor;
+    act(() => {
+      stream.emitEvent('task_changed', { task_id: 'orch-alpha' });
+      stream.emitEvent('fleet_changed', {});
+    });
+    const boardScope = within(screen.getByRole('region', { name: 'Workspace board' }));
+    expect(await boardScope.findByRole('img', { name: 'Failed' })).toBeVisible();
+    fireEvent.click(boardScope.getByRole('button', { name: 'Close workspace board' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Workspace board' })).toBeNull(),
+    );
+
+    // Assert the unread failure survives while preview covers Chat.
+    expect(localStorage.getItem(seenKey)).toBe(String(detail.cursor));
+
+    // Act by reopening Board to verify the unread marker, then closing Board and selecting Chat.
+    fireEvent.click(trigger);
+    const reopened = within(await screen.findByRole('region', { name: 'Workspace board' }));
+    expect(await reopened.findByRole('img', { name: 'Failed' })).toBeVisible();
+    fireEvent.click(reopened.getByRole('button', { name: 'Close workspace board' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Workspace board' })).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
+
+    // Assert selecting the Chat tab acknowledges the unseen failure cursor.
+    await waitFor(() => expect(localStorage.getItem(seenKey)).toBe(String(cursor)));
+  });
+
+  // Inserting a file reference after /compact keeps argument validation active, while pointer compaction preserves a reference draft.
+  it('enforces /compact validation on inserted references and preserves a reference draft on pointer compaction', async () => {
+    // Arrange a compaction-capable chat with context usage and an open file preview.
+    const mutations: string[] = [];
+    let settledOperation: string | undefined;
+    const compactManaged = {
+      ...managed,
+      task: {
+        ...managed.task,
+        origin: 'registered' as const,
+        physical_cwd: base,
+      },
+      chat: {
+        ...ready,
+        context_usage: { used_tokens: 12000, limit_tokens: 32000 },
+        controls: {
+          ...controls,
+          compact: true,
+          can_compact: true,
+          queue: [],
+          commands: [],
+        },
+      },
+    };
+    openWorkbench({
+      writable: true,
+      override: (url, init) => {
+        if (init?.method === 'POST' && url.pathname.includes('/tasks/orch-alpha/')) {
+          mutations.push(url.pathname);
+          const body = JSON.parse(String(init.body ?? '{}')) as { operation_id?: string };
+          return Response.json(
+            {
+              task_id: 'orch-alpha',
+              epoch: 1,
+              kind: 'compact',
+              operation_id: body.operation_id ?? 'op-compact',
+              disposition: 'admitted',
+            },
+            { status: 202 },
+          );
+        }
+        if (url.pathname.includes('/operations/')) {
+          const operationId = url.pathname.split('/').at(-1) ?? 'op-compact';
+          settledOperation = operationId;
+          return Response.json({
+            task_id: 'orch-alpha',
+            epoch: 1,
+            kind: 'compact',
+            operation_id: operationId,
+            disposition: 'completed',
+          });
+        }
+        if (url.pathname.endsWith('/tasks/orch-alpha')) return Response.json(compactManaged);
+        return undefined;
+      },
+    });
+    await connect();
+    const draft = await screen.findByRole('textbox', { name: 'Instruction' });
+    await openFile('main.go');
+    expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
+
+    // Act by inserting a preview reference onto /compact without submitting.
+    typeText(draft, '/compact');
+    fireEvent.click(reference().getByRole('button', { name: 'Insert into chat' }));
+
+    // Assert /compact rejects trailing file references and never sends a prompt.
+    const view = EditorView.findFromDOM(draft) as EditorView;
+    expect(view.state.doc.toString()).toBe('/compact src/main.go');
+    expect(await screen.findByText('/compact does not take arguments.')).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Compact\b/ })).toBeDisabled();
+    expect(mutations).toEqual([]);
+
+    // Act by replacing the draft with a regular prompt + reference and confirming pointer compaction.
+    act(() => {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: 'Review src/main.go' },
+      });
+    });
+    fireEvent.mouseEnter(screen.getByRole('meter', { name: 'Context window' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Compact context' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Compact' }));
+
+    // Assert pointer compaction settles through the receipt poll without erasing the reference-bearing draft.
+    await waitFor(() => expect(mutations).toEqual(['/api/v1/web/tasks/orch-alpha/compact']));
+    await waitFor(() => expect(settledOperation).toBeDefined(), { timeout: 4000 });
+    expect(view.state.doc.toString()).toBe('Review src/main.go');
   });
 });

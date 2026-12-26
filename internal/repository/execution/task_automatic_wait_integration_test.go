@@ -107,26 +107,69 @@ func TestAutomaticWaitJournal(t *testing.T) {
 		require.True(t, event.Activity.IsNone())
 	}
 
-	// Act by entering a wait for both sources and read the Operator list response.
+	// Act by entering a wait for both sources with a Research stage and read list, detail, and board responses.
+	const (
+		allTasksPath      = "/api/v1/web/tasks"
+		filteredTasksPath = "/api/v1/web/tasks?stage=research&stage=none"
+		detailTaskPath    = "/api/v1/web/tasks/orch-1"
+		boardPath         = "/api/v1/web/board"
+	)
+	_, err = writer.ExecContext(ctx, `UPDATE work_stages SET sort_order=3 WHERE id='research';
+ UPDATE orchestrators SET work_stage_id='research' WHERE id='orch-1';`)
+	require.NoError(t, err)
 	parked := chat.BackgroundProgress{
 		Waiting:   true,
 		Subagents: 2,
 		Commands:  1,
 	}
 	source.PublishBackgroundProgress(query.ID, 7, 1, parked)
-	response = httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/web/tasks", nil))
-	tasks, err := operator.ParseGetTasksResponse(response.Result())
-
-	// Assert the list includes both counts and the live waiting phase.
+	allTasksRec := httptest.NewRecorder()
+	handler.ServeHTTP(allTasksRec, httptest.NewRequestWithContext(ctx, http.MethodGet, allTasksPath, nil))
+	allTasks, err := operator.ParseGetTasksResponse(allTasksRec.Result())
 	require.NoError(t, err)
-	require.NotNil(t, tasks.JSON200, string(tasks.Body))
-	require.Len(t, tasks.JSON200.Tasks, 1)
-	require.Equal(t, &operator.WebTaskBackground{
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, filteredTasksPath, nil))
+	tasks, err := operator.ParseGetTasksResponse(response.Result())
+	require.NoError(t, err)
+	detailRec := httptest.NewRecorder()
+	handler.ServeHTTP(detailRec, httptest.NewRequestWithContext(ctx, http.MethodGet, detailTaskPath, nil))
+	detailResp, err := operator.ParseGetTaskResponse(detailRec.Result())
+	require.NoError(t, err)
+	boardRec := httptest.NewRecorder()
+	handler.ServeHTTP(boardRec, httptest.NewRequestWithContext(ctx, http.MethodGet, boardPath, nil))
+	boardResp, err := operator.ParseGetBoardResponse(boardRec.Result())
+	require.NoError(t, err)
+
+	// Assert list, detail, and board carry live background/waiting with work_stage; board groups by stage category.
+	wantBackground := &operator.WebTaskBackground{
 		Commands:  1,
 		Subagents: 2,
-	}, tasks.JSON200.Tasks[0].Task.Background)
-	require.True(t, tasks.JSON200.Tasks[0].Task.Waiting)
+	}
+	wantStage := &operator.WebTaskWorkStage{
+		Id:        "research",
+		Name:      "Research",
+		Category:  operator.WebWorkStageCategoryResearch,
+		SortOrder: 3,
+	}
+	for _, listResp := range []*operator.GetTasksResponse{allTasks, tasks} {
+		require.NotNil(t, listResp.JSON200, string(listResp.Body))
+		require.Len(t, listResp.JSON200.Tasks, 1)
+		require.Equal(t, wantBackground, listResp.JSON200.Tasks[0].Task.Background)
+		require.True(t, listResp.JSON200.Tasks[0].Task.Waiting)
+		require.Equal(t, wantStage, listResp.JSON200.Tasks[0].Task.WorkStage)
+	}
+	require.NotNil(t, detailResp.JSON200, string(detailResp.Body))
+	require.Equal(t, wantBackground, detailResp.JSON200.Task.Background)
+	require.True(t, detailResp.JSON200.Task.Waiting)
+	require.Equal(t, wantStage, detailResp.JSON200.Task.WorkStage)
+	require.NotNil(t, boardResp.JSON200, string(boardResp.Body))
+	require.Equal(t, 1, boardResp.JSON200.Counts.Research)
+	require.Equal(t, 0, boardResp.JSON200.Counts.Waiting)
+	require.Len(t, boardResp.JSON200.Lanes, 1)
+	require.Len(t, boardResp.JSON200.Lanes[0].Research.Tasks, 1)
+	require.Equal(t, wantBackground, boardResp.JSON200.Lanes[0].Research.Tasks[0].Background)
+	require.True(t, boardResp.JSON200.Lanes[0].Research.Tasks[0].Waiting)
+	require.Equal(t, wantStage, boardResp.JSON200.Lanes[0].Research.Tasks[0].WorkStage)
 	source.ClearBackgroundProgress(query.ID, 7)
 
 	// Act by finishing one observation with accounting and another with an original error.

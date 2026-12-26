@@ -731,3 +731,59 @@ func TestCreateOrchestratorRollsBackCommit(t *testing.T) {
 	require.NoError(t, retryErr)
 	requireOwner(t, db, owner.TokenHash, "orch-1")
 }
+
+// TestOpenUpgradesMaster026ToWorkStages027 upgrades a master v026 DB, preserving tool_background and seeding stages.
+func TestOpenUpgradesMaster026ToWorkStages027(t *testing.T) {
+	t.Parallel()
+	// Arrange a database migrated through master's 026_tool_background.sql with a flagged background event.
+	dir := t.TempDir()
+	writer := openMigrationDB(t, dir)
+	provider, err := goose.NewProvider(
+		goose.DialectSQLite3, writer, os.DirFS("../sqlite/migrations"), goose.WithDisableGlobalRegistry(true),
+	)
+	require.NoError(t, err)
+	_, err = provider.UpTo(t.Context(), 26)
+	require.NoError(t, err)
+	seedOrchestrator(t, writer, "orch-1", mo.None[string]())
+	const seedBackground = `INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','Review');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,1,'ready');
+ INSERT INTO managed_attempts(owner,id,delivery) VALUES('orch-1',1,'acknowledged');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body,tool_background)
+ VALUES(1,'orch-1',1,'tool_call','bg-1','launch',1);`
+	_, err = writer.ExecContext(t.Context(), seedBackground)
+	require.NoError(t, err)
+
+	// Act by opening the database through normal startup so 027_work_stages.sql applies automatically.
+	repo, err := dbstate.New(t.Context(), dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, repo.Close()) })
+
+	// Assert full 0..27 migration history, preserved tool_background flag, and seeded stages.
+	requireAppliedMigrations(t, readHistory(t, writer))
+	var backgroundFlag int
+	require.NoError(t, writer.QueryRowContext(
+		t.Context(), `SELECT tool_background FROM managed_events WHERE id=1`,
+	).Scan(&backgroundFlag))
+	require.Equal(t, 1, backgroundFlag)
+	var stageCount int
+	require.NoError(t, writer.QueryRowContext(t.Context(), `SELECT count(*) FROM work_stages`).Scan(&stageCount))
+	require.Equal(t, 4, stageCount)
+
+	// Act by assigning a seeded stage to the upgraded root and then deleting that stage.
+	require.NoError(t, repo.Transact(t.Context(), func(tx *sql.Tx) error {
+		if _, execErr := tx.ExecContext(
+			t.Context(), `UPDATE orchestrators SET work_stage_id='research' WHERE id='orch-1'`,
+		); execErr != nil {
+			return execErr
+		}
+		_, execErr := tx.ExecContext(t.Context(), `DELETE FROM work_stages WHERE id='research'`)
+		return execErr
+	}))
+
+	// Assert ON DELETE SET NULL clears the root assignment without removing the orchestrator.
+	var stageID sql.NullString
+	require.NoError(t, repo.Reader.QueryRowContext(
+		t.Context(), `SELECT work_stage_id FROM orchestrators WHERE id='orch-1'`,
+	).Scan(&stageID))
+	require.False(t, stageID.Valid)
+}

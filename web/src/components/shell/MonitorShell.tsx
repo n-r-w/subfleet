@@ -211,7 +211,11 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   });
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
   const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
-  const { unseen, error, outcomeCursor } = useOutcomes(snapshot, { covered: boardOpen });
+  const showingPreview =
+    fileBrowser.state.previewStack.length > 0 && fileBrowser.state.centerTab === 'preview';
+  const { unseen, error, outcomeCursor } = useOutcomes(snapshot, {
+    covered: boardOpen || showingPreview,
+  });
   const { chats, activity, overlay, dismiss } = panels;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
   const lifecycle = useTaskLifecycle({
@@ -307,13 +311,13 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const insertReference =
     inserter && inserter.id === id
       ? (value: string) => {
-          if (activity.fixed && !reviewing && !boardOpen) {
+          if (!overlay && !reviewing && !boardOpen) {
             liveInserter.current?.insert(value);
             return;
           }
           pendingReference.current = { id: inserter.id, value };
           if (reviewing) route.tab('files');
-          if (!activity.fixed) dismiss();
+          if (overlay) dismiss();
         }
       : undefined;
 

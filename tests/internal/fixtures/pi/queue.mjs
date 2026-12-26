@@ -222,9 +222,10 @@ for await (const input of createInterface({input:process.stdin})) {
         backgroundCommands();
       } else if (req.message === 'correlate workflow tools') {
         correlateTools();
+      } else if (manualCompaction && req.message !== 'hold reply' || attachments && req.message === 'edited' ||
+          writes.length > 1 && writes[0].text?.startsWith('/skill:')) {
+        settle();
       }
-      if (manualCompaction && req.message !== 'hold reply' || attachments && req.message === 'edited' ||
-          writes.length > 1 && writes[0].text?.startsWith('/skill:')) settle();
       break;
     }
     case 'clear_queue': reply({steering:[],followUp:[]}); break;
