@@ -18,6 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
 // TestTaskOrdering orders projects and chats by creation, not live activity or outcome.
@@ -95,6 +96,9 @@ func TestTaskOrdering(t *testing.T) {
 		page, err := svc.ListTasks(t.Context(), web.TasksQuery{
 			Archived:       false,
 			ProjectSort:    tc.projectSort,
+			TaskSort:       web.TaskSortCreated,
+			ParkedLast:     false,
+			StageFilter:    web.StageFilter{},
 			Checkout:       mo.None[string](),
 			Project:        mo.None[string](),
 			Search:         mo.None[string](),
@@ -134,6 +138,100 @@ func TestTaskOrdering(t *testing.T) {
 	}
 }
 
+// TestTaskStageOrdering filters and sorts within projects before pagination without perturbing project order.
+func TestTaskStageOrdering(t *testing.T) {
+	t.Parallel()
+	// Arrange a newer parked Alpha task, mixed stages, an empty registry project and an archived pair.
+	ctrl := gomock.NewController(t)
+	repo, source, probes := NewMockSessionQueryRepository(
+		ctrl,
+	), NewMockSessionSource(
+		ctrl,
+	), NewMockCheckoutInspector(
+		ctrl,
+	)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", probes, nil)
+	rows := []TaskRow{
+		stagedNavigationRow("a", "/alpha", 10, workstage.CategoryWaiting, 1),
+		stagedNavigationRow("b", "/alpha", 7, workstage.CategoryActive, 1),
+		stagedNavigationRow("c", "/alpha", 4, workstage.CategoryActive, 0),
+		stagedNavigationRow("d", "/alpha", 8, workstage.CategoryResearch, 0),
+		stagedNavigationRow("e", "/alpha", 9, "", 0),
+		stagedNavigationRow("f", "/alpha", 11, workstage.CategoryOnHold, 0),
+		stagedNavigationRow("g", "/bravo", 8, workstage.CategoryActive, 0),
+		stagedNavigationRow("h", "/alpha", 2, workstage.CategoryOnHold, 0),
+		stagedNavigationRow("i", "/alpha", 1, workstage.CategoryActive, 0),
+	}
+	rows[7].ArchivedAt, rows[8].ArchivedAt = mo.Some(time.UnixMilli(12)), mo.Some(time.UnixMilli(12))
+	registry := CheckoutRegistry{
+		Projects: []workspace.Project{{
+			Key: "empty", Name: "Empty", RootPath: "/empty", GitCommonDir: mo.None[string](), Explicit: true,
+			SetupScript: mo.None[string](), CreatedAtMs: 0, UpdatedAtMs: 0,
+		}},
+		Worktrees: nil,
+	}
+	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{
+		Tasks:    rows,
+		Registry: registry,
+	}, nil).Times(4)
+	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).Times(4)
+	source.EXPECT().InspectLiveFaults().Return(nil).Times(4)
+	source.EXPECT().ChatFaults().Return(nil).Times(4)
+	query := web.TasksQuery{
+		Archived:       false,
+		ProjectSort:    web.ProjectSortLatestChat,
+		TaskSort:       web.TaskSortStage,
+		ParkedLast:     false,
+		StageFilter:    web.StageFilter{},
+		Project:        mo.None[string](),
+		Checkout:       mo.None[string](),
+		Search:         mo.None[string](),
+		HideExternal:   false,
+		ActiveWorkflow: false,
+		Limit:          5,
+		Offset:         0,
+	}
+
+	// Act and assert stage order, exact pre-page parked totals, and project recency independence.
+	page, err := svc.ListTasks(t.Context(), query)
+	require.NoError(t, err)
+	require.Equal(t, []string{"c", "b", "d", "e", "a"}, taskIDs(page.Tasks))
+	require.Equal(t, "c-stage", page.Tasks[0].WorkStage.OrEmpty().ID)
+	require.Equal(t, []string{"alpha", "bravo", "Empty"}, projectNames(page.Projects))
+	require.Equal(t, 6, page.Groups[0].Count)
+	require.Equal(t, 1, page.Groups[0].WaitingCount)
+	require.Equal(t, 1, page.Groups[0].OnHoldCount)
+	require.True(t, page.HasMore)
+
+	// Act and assert parked-last creation order pages the non-parked partition first.
+	query.TaskSort, query.ParkedLast = web.TaskSortCreated, true
+	page, err = svc.ListTasks(t.Context(), query)
+	require.NoError(t, err)
+	require.Equal(t, []string{"e", "d", "b", "c", "f"}, taskIDs(page.Tasks))
+
+	// Act and assert the stage OR filter suppresses empty sections but not project choices or the text-only hint.
+	query.StageFilter = web.StageFilter{
+		StageIDs:        []string{"a-stage"},
+		IncludeUnstaged: true,
+	}
+	query.Search = mo.Some("alpha")
+	page, err = svc.ListTasks(t.Context(), query)
+	require.NoError(t, err)
+	require.Equal(t, []string{"e", "a"}, taskIDs(page.Tasks))
+	require.Len(t, page.Groups, 1)
+	require.Equal(t, 1, page.Groups[0].WaitingCount)
+	require.Zero(t, page.Groups[0].OnHoldCount)
+	require.Equal(t, []string{"alpha", "bravo", "Empty"}, projectNames(page.Projects))
+	require.Equal(t, mo.Some(int32(2)), page.ArchiveMatches)
+
+	// Act and assert Archive ignores task ordering preferences and retains stages.
+	query.Archived, query.TaskSort, query.StageFilter = true, web.TaskSortStage, web.StageFilter{}
+	page, err = svc.ListTasks(t.Context(), query)
+	require.NoError(t, err)
+	require.Equal(t, []string{"h", "i"}, taskIDs(page.Tasks))
+	require.Equal(t, workstage.CategoryOnHold, page.Tasks[0].WorkStage.OrEmpty().Category)
+}
+
 // blankCheckoutObservations supplies one plain-directory result per requested path.
 func blankCheckoutObservations(_ context.Context, paths []string) ([]workspace.CheckoutInfo, error) {
 	return make([]workspace.CheckoutInfo, len(paths)), nil
@@ -164,8 +262,14 @@ func TestArchiveSearchHint(t *testing.T) {
 	source.EXPECT().ChatFaults().Return(nil)
 	// Act through active search with external cards hidden and a term only found in Archive.
 	page, err := svc.ListTasks(t.Context(), web.TasksQuery{
-		Archived:       false,
-		ProjectSort:    web.ProjectSortLatestChat,
+		Archived:    false,
+		ProjectSort: web.ProjectSortLatestChat,
+		TaskSort:    web.TaskSortCreated,
+		ParkedLast:  false,
+		StageFilter: web.StageFilter{
+			StageIDs:        []string{"unknown"},
+			IncludeUnstaged: false,
+		},
 		Project:        mo.None[string](),
 		Search:         mo.Some("ARCHIVE"),
 		Checkout:       mo.None[string](),
@@ -287,5 +391,6 @@ func navigationRow(
 		LatestActivityAt: time.UnixMilli(latest),
 		Cursor:           0,
 		Workflow:         mo.None[RunRow](),
+		WorkStage:        mo.None[workstage.Stage](),
 	}
 }

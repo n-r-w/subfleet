@@ -95,6 +95,9 @@ func TestTaskBrowsing(t *testing.T) {
 		Checkout:       mo.None[string](),
 		Archived:       false,
 		ProjectSort:    web.ProjectSortLatestChat,
+		TaskSort:       web.TaskSortCreated,
+		ParkedLast:     false,
+		StageFilter:    web.StageFilter{},
 		Project:        mo.None[string](),
 		Search:         mo.None[string](),
 		HideExternal:   false,
@@ -413,7 +416,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.NoError(t, err)
 	reader := inspection.New(db.Reader)
 	monitor := newCheckoutMonitor(reader, source, nil, nil, "")
-	server := httptest.NewServer(web.New(monitor, nil, nil, nil, nil, nil, nil))
+	server := httptest.NewServer(web.New(monitor, nil, nil, nil, nil, nil, nil, nil))
 	defer server.Close()
 	client, err := operator.NewClientWithResponses(server.URL)
 	require.NoError(t, err)

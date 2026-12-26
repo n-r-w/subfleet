@@ -24,6 +24,120 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
+// MockWorkStageUsecase is a mock of WorkStageUsecase interface.
+type MockWorkStageUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockWorkStageUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockWorkStageUsecaseMockRecorder is the mock recorder for MockWorkStageUsecase.
+type MockWorkStageUsecaseMockRecorder struct {
+	mock *MockWorkStageUsecase
+}
+
+// NewMockWorkStageUsecase creates a new mock instance.
+func NewMockWorkStageUsecase(ctrl *gomock.Controller) *MockWorkStageUsecase {
+	mock := &MockWorkStageUsecase{ctrl: ctrl}
+	mock.recorder = &MockWorkStageUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockWorkStageUsecase) EXPECT() *MockWorkStageUsecaseMockRecorder {
+	return m.recorder
+}
+
+// CreateWorkStage mocks base method.
+func (m *MockWorkStageUsecase) CreateWorkStage(arg0 context.Context, arg1 CreateWorkStageRequest) (WorkStageSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateWorkStage", arg0, arg1)
+	ret0, _ := ret[0].(WorkStageSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateWorkStage indicates an expected call of CreateWorkStage.
+func (mr *MockWorkStageUsecaseMockRecorder) CreateWorkStage(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateWorkStage", reflect.TypeOf((*MockWorkStageUsecase)(nil).CreateWorkStage), arg0, arg1)
+}
+
+// DeleteWorkStage mocks base method.
+func (m *MockWorkStageUsecase) DeleteWorkStage(arg0 context.Context, arg1 string) (DeleteWorkStageResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteWorkStage", arg0, arg1)
+	ret0, _ := ret[0].(DeleteWorkStageResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteWorkStage indicates an expected call of DeleteWorkStage.
+func (mr *MockWorkStageUsecaseMockRecorder) DeleteWorkStage(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteWorkStage", reflect.TypeOf((*MockWorkStageUsecase)(nil).DeleteWorkStage), arg0, arg1)
+}
+
+// ListWorkStages mocks base method.
+func (m *MockWorkStageUsecase) ListWorkStages(arg0 context.Context) ([]WorkStageSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListWorkStages", arg0)
+	ret0, _ := ret[0].([]WorkStageSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListWorkStages indicates an expected call of ListWorkStages.
+func (mr *MockWorkStageUsecaseMockRecorder) ListWorkStages(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListWorkStages", reflect.TypeOf((*MockWorkStageUsecase)(nil).ListWorkStages), arg0)
+}
+
+// ReorderWorkStages mocks base method.
+func (m *MockWorkStageUsecase) ReorderWorkStages(arg0 context.Context, arg1 ReorderWorkStagesRequest) ([]WorkStageSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReorderWorkStages", arg0, arg1)
+	ret0, _ := ret[0].([]WorkStageSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReorderWorkStages indicates an expected call of ReorderWorkStages.
+func (mr *MockWorkStageUsecaseMockRecorder) ReorderWorkStages(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReorderWorkStages", reflect.TypeOf((*MockWorkStageUsecase)(nil).ReorderWorkStages), arg0, arg1)
+}
+
+// SetTaskWorkStage mocks base method.
+func (m *MockWorkStageUsecase) SetTaskWorkStage(arg0 context.Context, arg1 string, arg2 mo.Option[string]) (SetTaskWorkStageResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetTaskWorkStage", arg0, arg1, arg2)
+	ret0, _ := ret[0].(SetTaskWorkStageResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetTaskWorkStage indicates an expected call of SetTaskWorkStage.
+func (mr *MockWorkStageUsecaseMockRecorder) SetTaskWorkStage(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetTaskWorkStage", reflect.TypeOf((*MockWorkStageUsecase)(nil).SetTaskWorkStage), arg0, arg1, arg2)
+}
+
+// UpdateWorkStage mocks base method.
+func (m *MockWorkStageUsecase) UpdateWorkStage(arg0 context.Context, arg1 UpdateWorkStageRequest) (WorkStageSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateWorkStage", arg0, arg1)
+	ret0, _ := ret[0].(WorkStageSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateWorkStage indicates an expected call of UpdateWorkStage.
+func (mr *MockWorkStageUsecaseMockRecorder) UpdateWorkStage(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateWorkStage", reflect.TypeOf((*MockWorkStageUsecase)(nil).UpdateWorkStage), arg0, arg1)
+}
+
 // MockProjectUsecase is a mock of ProjectUsecase interface.
 type MockProjectUsecase struct {
 	ctrl     *gomock.Controller
@@ -810,6 +924,21 @@ func NewMockMonitorUsecase(ctrl *gomock.Controller) *MockMonitorUsecase {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockMonitorUsecase) EXPECT() *MockMonitorUsecaseMockRecorder {
 	return m.recorder
+}
+
+// GetBoard mocks base method.
+func (m *MockMonitorUsecase) GetBoard(arg0 context.Context, arg1 BoardQuery) (BoardView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetBoard", arg0, arg1)
+	ret0, _ := ret[0].(BoardView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetBoard indicates an expected call of GetBoard.
+func (mr *MockMonitorUsecaseMockRecorder) GetBoard(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetBoard", reflect.TypeOf((*MockMonitorUsecase)(nil).GetBoard), arg0, arg1)
 }
 
 // GetSessionDetail mocks base method.

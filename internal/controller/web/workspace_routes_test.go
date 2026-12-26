@@ -177,7 +177,7 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 		for _, f := range r.fails {
 			mock := NewMockProjectUsecase(gomock.NewController(t))
 			r.arrange(mock, f.cause)
-			svc := New(nil, nil, nil, nil, nil, nil, mock)
+			svc := New(nil, nil, nil, nil, nil, nil, mock, nil)
 
 			// Act by calling the generated HTTP route.
 			got := workspaceHTTP(t, svc, r.method, r.path, r.json)

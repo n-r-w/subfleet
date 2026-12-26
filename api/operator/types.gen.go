@@ -804,6 +804,24 @@ func (e WebTaskKind) Valid() bool {
 	}
 }
 
+// Defines values for WebTaskSort.
+const (
+	WebTaskSortCreated WebTaskSort = "created"
+	WebTaskSortStage   WebTaskSort = "stage"
+)
+
+// Valid indicates whether the value is a known member of the WebTaskSort enum.
+func (e WebTaskSort) Valid() bool {
+	switch e {
+	case WebTaskSortCreated:
+		return true
+	case WebTaskSortStage:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebTaskWorkflowStatus.
 const (
 	WebTaskWorkflowStatusActive   WebTaskWorkflowStatus = "active"
@@ -822,6 +840,30 @@ func (e WebTaskWorkflowStatus) Valid() bool {
 	case WebTaskWorkflowStatusFailed:
 		return true
 	case WebTaskWorkflowStatusReplaced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebWorkStageCategory.
+const (
+	WebWorkStageCategoryActive   WebWorkStageCategory = "active"
+	WebWorkStageCategoryOnHold   WebWorkStageCategory = "on_hold"
+	WebWorkStageCategoryResearch WebWorkStageCategory = "research"
+	WebWorkStageCategoryWaiting  WebWorkStageCategory = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the WebWorkStageCategory enum.
+func (e WebWorkStageCategory) Valid() bool {
+	switch e {
+	case WebWorkStageCategoryActive:
+		return true
+	case WebWorkStageCategoryOnHold:
+		return true
+	case WebWorkStageCategoryResearch:
+		return true
+	case WebWorkStageCategoryWaiting:
 		return true
 	default:
 		return false
@@ -1572,6 +1614,55 @@ type WebArchiveRequest struct {
 	StopActive *bool `json:"stop_active,omitempty"`
 }
 
+// WebBoardCategoryCounts Counts before hiding or slicing any board cells.
+type WebBoardCategoryCounts struct {
+	Active   int `json:"active"`
+	OnHold   int `json:"on_hold"`
+	Research int `json:"research"`
+	Unstaged int `json:"unstaged"`
+	Waiting  int `json:"waiting"`
+}
+
+// WebBoardCell Bounded slice of a project's tasks in one category.
+type WebBoardCell struct {
+	HasMore bool      `json:"has_more"`
+	Tasks   []WebTask `json:"tasks"`
+	Total   int       `json:"total"`
+}
+
+// WebBoardLane A project and its category cells.
+type WebBoardLane struct {
+	// Active Bounded slice of a project's tasks in one category.
+	Active WebBoardCell `json:"active"`
+
+	// Counts Counts before hiding or slicing any board cells.
+	Counts WebBoardCategoryCounts `json:"counts"`
+
+	// OnHold Bounded slice of a project's tasks in one category.
+	OnHold  WebBoardCell   `json:"on_hold"`
+	Project WebTaskProject `json:"project"`
+
+	// Research Bounded slice of a project's tasks in one category.
+	Research WebBoardCell `json:"research"`
+
+	// Unstaged Bounded slice of a project's tasks in one category.
+	Unstaged *WebBoardCell `json:"unstaged,omitempty"`
+
+	// Waiting Bounded slice of a project's tasks in one category.
+	Waiting WebBoardCell `json:"waiting"`
+}
+
+// WebBoardResponse Bounded overview of matching active tasks grouped by project and category.
+type WebBoardResponse struct {
+	// Counts Counts before hiding or slicing any board cells.
+	Counts       WebBoardCategoryCounts `json:"counts"`
+	HasMoreLanes bool                   `json:"has_more_lanes"`
+	HomePath     *string                `json:"home_path,omitempty"`
+	Lanes        []WebBoardLane         `json:"lanes"`
+	Projects     []WebTaskProject       `json:"projects"`
+	TotalLanes   int                    `json:"total_lanes"`
+}
+
 // WebBranchOccupancy defines model for WebBranchOccupancy.
 type WebBranchOccupancy struct {
 	Kind       WebBranchOccupancyKind `json:"kind"`
@@ -1743,6 +1834,13 @@ type WebCreateTask struct {
 	Revision      string  `json:"revision"`
 	Workflow      *string `json:"workflow,omitempty"`
 	WorktreeId    *string `json:"worktree_id,omitempty"`
+}
+
+// WebCreateWorkStage A new stage, appended to its category.
+type WebCreateWorkStage struct {
+	// Category Canonical work-stage board columns.
+	Category WebWorkStageCategory `json:"category"`
+	Name     string               `json:"name"`
 }
 
 // WebCreateWorktree defines model for WebCreateWorktree.
@@ -2125,6 +2223,13 @@ type WebReceipt struct {
 	Text        *string          `json:"text,omitempty"`
 }
 
+// WebReorderWorkStages A complete ordered permutation of a category's current stage IDs.
+type WebReorderWorkStages struct {
+	// Category Canonical work-stage board columns.
+	Category WebWorkStageCategory `json:"category"`
+	StageIds []string             `json:"stage_ids"`
+}
+
 // WebResolution defines model for WebResolution.
 type WebResolution struct {
 	Configuration string   `json:"configuration"`
@@ -2296,6 +2401,11 @@ type WebSessionSummary struct {
 	WriteFault *Failure `json:"write_fault,omitempty"`
 }
 
+// WebSetTaskWorkStage Assignment of a stage; omit stage_id or send an empty string to clear it.
+type WebSetTaskWorkStage struct {
+	StageId *string `json:"stage_id,omitempty"`
+}
+
 // WebSettings defines model for WebSettings.
 type WebSettings struct {
 	CapabilityRevision int64  `json:"capability_revision"`
@@ -2397,9 +2507,12 @@ type WebTask struct {
 	Title       string             `json:"title"`
 
 	// Waiting An outstanding wait by this task's current turn, independent of active_count.
-	Waiting  bool             `json:"waiting"`
-	Workflow *WebTaskWorkflow `json:"workflow,omitempty"`
-	Worktree *WebTaskWorktree `json:"worktree,omitempty"`
+	Waiting bool `json:"waiting"`
+
+	// WorkStage Catalog metadata attached to a task.
+	WorkStage *WebTaskWorkStage `json:"work_stage,omitempty"`
+	Workflow  *WebTaskWorkflow  `json:"workflow,omitempty"`
+	Worktree  *WebTaskWorktree  `json:"worktree,omitempty"`
 }
 
 // WebTaskOrigin defines model for WebTask.Origin.
@@ -2468,6 +2581,12 @@ type WebTaskGroup struct {
 
 	// Key Canonical project key.
 	Key string `json:"key"`
+
+	// OnHoldCount Matching tasks in On hold before pagination.
+	OnHoldCount int `json:"on_hold_count"`
+
+	// WaitingCount Matching tasks in Waiting before pagination.
+	WaitingCount int `json:"waiting_count"`
 }
 
 // WebTaskKind defines model for WebTaskKind.
@@ -2516,6 +2635,26 @@ type WebTaskResponse struct {
 	// Timeline Chronological slice of complete logical items, newest page by default.
 	Timeline  []WebTaskActivity `json:"timeline"`
 	Workflows []WebTaskWorkflow `json:"workflows"`
+}
+
+// WebTaskSort Within-project task order.
+type WebTaskSort string
+
+// WebTaskWorkStage Catalog metadata attached to a task.
+type WebTaskWorkStage struct {
+	// Category Canonical work-stage board columns.
+	Category  WebWorkStageCategory `json:"category"`
+	Id        string               `json:"id"`
+	Name      string               `json:"name"`
+	SortOrder int                  `json:"sort_order"`
+}
+
+// WebTaskWorkStageResult The resulting task assignment.
+type WebTaskWorkStageResult struct {
+	TaskId string `json:"task_id"`
+
+	// WorkStage Catalog metadata attached to a task.
+	WorkStage *WebTaskWorkStage `json:"work_stage,omitempty"`
 }
 
 // WebTaskWorkflow defines model for WebTaskWorkflow.
@@ -2574,6 +2713,13 @@ type WebTitle struct {
 	Title       string `json:"title"`
 }
 
+// WebUpdateWorkStage Changes to a stage; at least one field is required.
+type WebUpdateWorkStage struct {
+	// Category Canonical work-stage board columns.
+	Category *WebWorkStageCategory `json:"category,omitempty"`
+	Name     *string               `json:"name,omitempty"`
+}
+
 // WebUploadWebEditMessage defines model for WebUpload<WebEditMessage>.
 type WebUploadWebEditMessage struct {
 	Images   *[]openapi_types.File `json:"images,omitempty"`
@@ -2590,6 +2736,32 @@ type WebUploadWebMessage struct {
 type WebUploadWebQueuedMessage struct {
 	Images   *[]openapi_types.File `json:"images,omitempty"`
 	Metadata WebQueuedMessage      `json:"metadata"`
+}
+
+// WebWorkStage Catalog metadata and usage across visible task roots.
+type WebWorkStage struct {
+	ActiveTaskCount   int `json:"active_task_count"`
+	ArchivedTaskCount int `json:"archived_task_count"`
+
+	// Category Canonical work-stage board columns.
+	Category  WebWorkStageCategory `json:"category"`
+	Id        string               `json:"id"`
+	Name      string               `json:"name"`
+	SortOrder int                  `json:"sort_order"`
+}
+
+// WebWorkStageCategory Canonical work-stage board columns.
+type WebWorkStageCategory string
+
+// WebWorkStageDeleteResult Stage removed and the number of visible task assignments cleared.
+type WebWorkStageDeleteResult struct {
+	ClearedCount int    `json:"cleared_count"`
+	DeletedId    string `json:"deleted_id"`
+}
+
+// WebWorkStagesResponse Catalog ordered by category and position.
+type WebWorkStagesResponse struct {
+	Stages []WebWorkStage `json:"stages"`
 }
 
 // WebWorkflowChoice defines model for WebWorkflowChoice.
@@ -2881,6 +3053,23 @@ type GetSessionEventsParams struct {
 	LastEventID  *string `json:"Last-Event-ID,omitempty"`
 }
 
+// GetBoardParams defines parameters for GetBoard.
+type GetBoardParams struct {
+	Q           *string         `form:"q,omitempty" json:"q,omitempty"`
+	Project     *string         `form:"project,omitempty" json:"project,omitempty"`
+	ProjectSort *WebProjectSort `form:"project_sort,omitempty" json:"project_sort,omitempty"`
+
+	// IncludeUnstaged Include the unstaged cell and unstaged-only lanes. Defaults to true.
+	IncludeUnstaged *bool `form:"include_unstaged,omitempty" json:"include_unstaged,omitempty"`
+
+	// CellLimit Defaults to 20 across all projects or 100 when focused on a project.
+	CellLimit *int `form:"cell_limit,omitempty" json:"cell_limit,omitempty"`
+
+	// LaneLimit Defaults to 30.
+	LaneLimit  *int `form:"lane_limit,omitempty" json:"lane_limit,omitempty"`
+	LaneOffset *int `form:"lane_offset,omitempty" json:"lane_offset,omitempty"`
+}
+
 // ListDirectoriesParams defines parameters for ListDirectories.
 type ListDirectoriesParams struct {
 	// Path Absolute host directory. Omit or leave blank for the daemon user's home directory.
@@ -2948,8 +3137,17 @@ type GetTasksParams struct {
 	Q              *string         `form:"q,omitempty" json:"q,omitempty"`
 	HideExternal   *bool           `form:"hide_external,omitempty" json:"hide_external,omitempty"`
 	ActiveWorkflow *bool           `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
-	Limit          *int            `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset         *int            `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// TaskSort Within-project order in the active view. Defaults to created.
+	TaskSort *WebTaskSort `form:"task_sort,omitempty" json:"task_sort,omitempty"`
+
+	// ParkedLast Put parked work last when sorting active tasks by creation. Defaults to false.
+	ParkedLast *bool `form:"parked_last,omitempty" json:"parked_last,omitempty"`
+
+	// Stage Match any listed work-stage ID or include unstaged tasks with the token none.
+	Stage  *[]string `form:"stage,omitempty" json:"stage,omitempty"`
+	Limit  *int      `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int      `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // CreateTask409JSONResponseBody defines the 409 response body for CreateTask for application/json ContentType.
@@ -3132,8 +3330,20 @@ type EditQueuedMessageMultipartRequestBody = WebUploadWebEditMessage
 // ChangeSettingsJSONRequestBody defines body for ChangeSettings for application/json ContentType.
 type ChangeSettingsJSONRequestBody = WebSettings
 
+// SetTaskWorkStageJSONRequestBody defines body for SetTaskWorkStage for application/json ContentType.
+type SetTaskWorkStageJSONRequestBody = WebSetTaskWorkStage
+
 // SelectWorkflowJSONRequestBody defines body for SelectWorkflow for application/json ContentType.
 type SelectWorkflowJSONRequestBody = WebWorkflowChoice
+
+// CreateWorkStageJSONRequestBody defines body for CreateWorkStage for application/json ContentType.
+type CreateWorkStageJSONRequestBody = WebCreateWorkStage
+
+// ReorderWorkStagesJSONRequestBody defines body for ReorderWorkStages for application/json ContentType.
+type ReorderWorkStagesJSONRequestBody = WebReorderWorkStages
+
+// UpdateWorkStageJSONRequestBody defines body for UpdateWorkStage for application/json ContentType.
+type UpdateWorkStageJSONRequestBody = WebUpdateWorkStage
 
 // ResolveWorkspaceJSONRequestBody defines body for ResolveWorkspace for application/json ContentType.
 type ResolveWorkspaceJSONRequestBody = WebWorkspace

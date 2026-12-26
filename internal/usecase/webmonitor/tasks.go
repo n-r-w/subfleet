@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/samber/mo"
@@ -15,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workstage"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
 
@@ -31,25 +33,14 @@ const (
 
 // ListTasks filters the unified navigation projection before grouping and paging.
 func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.TasksPage, error) {
-	navigation, err := s.repo.ListTaskRows(ctx, buildFaultOverrides(s.source.InspectLiveFaults()))
+	cards, keys, checkouts, err := s.loadNavigation(ctx)
 	if err != nil {
 		return web.TasksPage{}, err
 	}
-	rows := navigation.Tasks
-	paths := lo.Map(rows, func(row TaskRow, _ int) string { return row.PhysicalCWD })
-	checkouts, err := s.inspectCheckouts(ctx, navigation.Registry, paths)
-	if err != nil {
-		return web.TasksPage{}, err
-	}
-	// Preserve this order within each section before pagination.
-	slices.SortFunc(rows, func(a, b TaskRow) int {
-		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(b.ID, a.ID))
-	})
-	cards, keys := navigationCards(rows, s.source.ChatFaults(), checkouts)
 	projects := make(map[string]web.TaskProject)
 	active := make(map[string]bool)
-	matches := make([]web.Task, 0, len(rows))
-	search := strings.ToLower(strings.TrimSpace(query.Search.OrEmpty()))
+	matches := make([]web.Task, 0, len(cards))
+	search := normalizeTaskSearch(query.Search)
 	var total int
 	var archivedCount, archiveMatches int32
 	for i := range cards {
@@ -76,7 +67,7 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	}
 	empties := emptyProjects(checkouts, query, search, active, projects)
 	choices := lo.Values(projects)
-	ordered, groups := groupTasks(matches, query.ProjectSort, choices, empties)
+	ordered, groups := groupTasks(matches, query, choices, empties)
 	start := min(query.Offset, len(ordered))
 	end := start + min(query.Limit, len(ordered)-start)
 	return web.TasksPage{
@@ -95,11 +86,31 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 // groupTasks orders the project choices and flattens matching groups for pagination.
 func groupTasks(
 	matches []web.Task,
-	projectSort web.ProjectSort,
+	query web.TasksQuery,
 	projects []web.TaskProject,
 	empties map[string]bool,
 ) ([]web.Task, []web.TaskGroup) {
 	byProject := lo.GroupBy(matches, func(task web.Task) string { return task.Project.Key })
+	// Determine project recency before any within-project stage movement.
+	sortTaskProjects(projects, byProject, query.ProjectSort)
+	groups := make([]web.TaskGroup, 0, len(projects))
+	ordered := make([]web.Task, 0, len(matches))
+	for _, project := range projects {
+		cards := byProject[project.Key]
+		if len(cards) == 0 && !empties[project.Key] {
+			continue
+		}
+		groups = append(groups, countTaskGroup(project.Key, cards))
+		if !query.Archived {
+			sortActiveTasks(cards, query.TaskSort, query.ParkedLast)
+		}
+		ordered = append(ordered, cards...)
+	}
+	return ordered, groups
+}
+
+// sortTaskProjects orders the choices using pre-reorder creation-sorted matches.
+func sortTaskProjects(projects []web.TaskProject, byProject map[string][]web.Task, projectSort web.ProjectSort) {
 	slices.SortFunc(projects, func(a, b web.TaskProject) int {
 		if projectSort != web.ProjectSortName {
 			// Cards already descend by creation time, so each first match is the newest.
@@ -113,20 +124,80 @@ func groupTasks(
 		}
 		return cmp.Or(comparePresence(a.Path.IsSome(), b.Path.IsSome()), compareProjectNames(a, b))
 	})
-	groups := make([]web.TaskGroup, 0, len(projects))
-	ordered := make([]web.Task, 0, len(matches))
-	for _, project := range projects {
-		cards := byProject[project.Key]
-		if len(cards) == 0 && !empties[project.Key] {
-			continue
-		}
-		groups = append(groups, web.TaskGroup{
-			Key:   project.Key,
-			Count: len(cards),
-		})
-		ordered = append(ordered, cards...)
+}
+
+// countTaskGroup counts matched parked work before the flat page is sliced.
+func countTaskGroup(key string, cards []web.Task) web.TaskGroup {
+	group := web.TaskGroup{
+		Key:          key,
+		Count:        len(cards),
+		WaitingCount: 0,
+		OnHoldCount:  0,
 	}
-	return ordered, groups
+	for i := range cards {
+		switch cards[i].WorkStage.OrEmpty().Category {
+		case workstage.CategoryWaiting:
+			group.WaitingCount++
+		case workstage.CategoryOnHold:
+			group.OnHoldCount++
+		case workstage.CategoryResearch, workstage.CategoryActive:
+			// Non-parked categories contribute only to the overall group count.
+		}
+	}
+	return group
+}
+
+// sortActiveTasks adds active-only stage order or a stable parked partition to creation order.
+func sortActiveTasks(cards []web.Task, order web.TaskSort, parkedLast bool) {
+	switch {
+	case order == web.TaskSortStage:
+		slices.SortFunc(cards, func(a, b web.Task) int {
+			return cmp.Or(cmp.Compare(sidebarTier(a.WorkStage), sidebarTier(b.WorkStage)), compareCellCards(a, b))
+		})
+	case parkedLast:
+		slices.SortStableFunc(cards, func(a, b web.Task) int {
+			return comparePresence(
+				!a.WorkStage.OrEmpty().Category.IsParked(),
+				!b.WorkStage.OrEmpty().Category.IsParked(),
+			)
+		})
+	}
+}
+
+// Sidebar stage tiers prioritize non-parked work independently of the board column order.
+const (
+	sidebarActive = iota
+	sidebarResearch
+	sidebarUnstaged
+	sidebarWaiting
+	sidebarOnHold
+)
+
+// sidebarTier is the navigation-specific priority, not the board's column order.
+func sidebarTier(stage mo.Option[workstage.Stage]) int {
+	switch stage.OrEmpty().Category {
+	case workstage.CategoryActive:
+		return sidebarActive
+	case workstage.CategoryResearch:
+		return sidebarResearch
+	case workstage.CategoryWaiting:
+		return sidebarWaiting
+	case workstage.CategoryOnHold:
+		return sidebarOnHold
+	default:
+		return sidebarUnstaged
+	}
+}
+
+// compareCellCards makes board cells and the sidebar's category continuations identical.
+func compareCellCards(a, b web.Task) int {
+	return cmp.Or(cmp.Compare(a.WorkStage.OrEmpty().SortOrder, b.WorkStage.OrEmpty().SortOrder),
+		compareTaskCreation(a.CreatedAt, a.ID, b.CreatedAt, b.ID))
+}
+
+// compareTaskCreation orders newest creation first, then descending ID.
+func compareTaskCreation(a time.Time, aID string, b time.Time, bID string) int {
+	return cmp.Or(b.Compare(a), cmp.Compare(bID, aID))
 }
 
 // comparePresence puts entries with the relevant value before entries without it.
@@ -162,7 +233,23 @@ func matchesTaskQuery(card *web.Task, query web.TasksQuery, search string, main 
 	if query.ActiveWorkflow && card.Workflow.OrEmpty().Status != workflow.Active {
 		return false
 	}
-	return search == "" || matchesTask(card, search)
+	return matchesStageFilter(card.WorkStage, query.StageFilter) && (search == "" || matchesTask(card, search))
+}
+
+// matchesStageFilter applies an optional OR across stage IDs and the unstaged state.
+func matchesStageFilter(assignment mo.Option[workstage.Stage], filter web.StageFilter) bool {
+	if !filter.Active() {
+		return true
+	}
+	if stage, assigned := assignment.Get(); assigned {
+		return slices.Contains(filter.StageIDs, stage.ID)
+	}
+	return filter.IncludeUnstaged
+}
+
+// normalizeTaskSearch prepares the shared sidebar and board text search.
+func normalizeTaskSearch(search mo.Option[string]) string {
+	return strings.ToLower(strings.TrimSpace(search.OrEmpty()))
 }
 
 // matchesTask reports whether any searchable field on the task card contains the lowercased query.
@@ -236,6 +323,7 @@ func taskCard(row *TaskRow) web.Task {
 		PhysicalCWD:      mo.EmptyableToOption(row.PhysicalCWD),
 		Project:          project,
 		Worktree:         mo.None[web.TaskWorktree](),
+		WorkStage:        row.WorkStage,
 		ActiveCount:      row.ActiveCount,
 		CreatedAt:        row.CreatedAt,
 		LatestActivityAt: row.LatestActivityAt,

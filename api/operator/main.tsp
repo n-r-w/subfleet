@@ -1084,6 +1084,7 @@ model WebTask {
   latest_activity_at: utcDateTime;
   workflow?: WebTaskWorkflow;
   worktree?: WebTaskWorktree;
+  work_stage?: WebTaskWorkStage;
 }
 
 model WebTaskWorktree {
@@ -1102,6 +1103,10 @@ model WebTaskGroup {
   /** Canonical project key. */
   key: string;
   count: integer;
+  /** Matching tasks in Waiting before pagination. */
+  waiting_count: integer;
+  /** Matching tasks in On hold before pagination. */
+  on_hold_count: integer;
 }
 
 model WebTaskCard {
@@ -1817,9 +1822,194 @@ op getTasks(
   @query q?: string,
   @query hide_external?: boolean,
   @query active_workflow?: boolean,
+  /** Within-project order in the active view. Defaults to created. */
+  @query task_sort?: WebTaskSort,
+  /** Put parked work last when sorting active tasks by creation. Defaults to false. */
+  @query parked_last?: boolean,
+  /** Match any listed work-stage ID or include unstaged tasks with the token none. */
+  @query(#{explode: true}) stage?: string[],
   @query @minValue(1) @maxValue(200) limit?: integer,
   @query @minValue(0) offset?: integer,
 ): WebTasksResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+/** Canonical work-stage board columns. */
+@extension("x-enum-varnames", #["WebWorkStageCategoryResearch", "WebWorkStageCategoryActive", "WebWorkStageCategoryWaiting", "WebWorkStageCategoryOnHold"])
+enum WebWorkStageCategory {
+  research,
+  active,
+  waiting,
+  on_hold,
+}
+
+/** Within-project task order. */
+@extension("x-enum-varnames", #["WebTaskSortCreated", "WebTaskSortStage"])
+enum WebTaskSort {
+  created,
+  stage,
+}
+
+/** Catalog metadata attached to a task. */
+model WebTaskWorkStage {
+  id: string;
+  name: string;
+  category: WebWorkStageCategory;
+  sort_order: integer;
+}
+
+/** Catalog metadata and usage across visible task roots. */
+model WebWorkStage extends WebTaskWorkStage {
+  active_task_count: integer;
+  archived_task_count: integer;
+}
+
+/** Catalog ordered by category and position. */
+model WebWorkStagesResponse {
+  stages: WebWorkStage[];
+}
+
+/** A new stage, appended to its category. */
+model WebCreateWorkStage {
+  name: string;
+  category: WebWorkStageCategory;
+}
+
+/** Changes to a stage; at least one field is required. */
+model WebUpdateWorkStage {
+  name?: string;
+  category?: WebWorkStageCategory;
+}
+
+/** A complete ordered permutation of a category's current stage IDs. */
+model WebReorderWorkStages {
+  category: WebWorkStageCategory;
+  stage_ids: string[];
+}
+
+/** Stage removed and the number of visible task assignments cleared. */
+model WebWorkStageDeleteResult {
+  deleted_id: string;
+  cleared_count: integer;
+}
+
+/** Assignment of a stage; omit stage_id or send an empty string to clear it. */
+model WebSetTaskWorkStage {
+  stage_id?: string;
+}
+
+/** The resulting task assignment. */
+model WebTaskWorkStageResult {
+  task_id: string;
+  work_stage?: WebTaskWorkStage;
+}
+
+/** Counts before hiding or slicing any board cells. */
+model WebBoardCategoryCounts {
+  research: integer;
+  active: integer;
+  waiting: integer;
+  on_hold: integer;
+  unstaged: integer;
+}
+
+/** Bounded slice of a project's tasks in one category. */
+model WebBoardCell {
+  tasks: WebTask[];
+  total: integer;
+  has_more: boolean;
+}
+
+/** A project and its category cells. */
+model WebBoardLane {
+  project: WebTaskProject;
+  counts: WebBoardCategoryCounts;
+  unstaged?: WebBoardCell;
+  research: WebBoardCell;
+  active: WebBoardCell;
+  waiting: WebBoardCell;
+  on_hold: WebBoardCell;
+}
+
+/** Bounded overview of matching active tasks grouped by project and category. */
+model WebBoardResponse {
+  home_path?: string;
+  counts: WebBoardCategoryCounts;
+  projects: WebTaskProject[];
+  lanes: WebBoardLane[];
+  total_lanes: integer;
+  has_more_lanes: boolean;
+}
+
+@get
+@route("/api/v1/web/work-stages")
+@operationId("GetWorkStages")
+@tag("web")
+op getWorkStages(): WebWorkStagesResponse
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@post
+@route("/api/v1/web/work-stages")
+@operationId("CreateWorkStage")
+@tag("web")
+op createWorkStage(@body stage: WebCreateWorkStage): { @statusCode status: 201; @body stage: WebWorkStage; }
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@patch
+@route("/api/v1/web/work-stages/{id}")
+@operationId("UpdateWorkStage")
+@tag("web")
+op updateWorkStage(@path id: string, @body stage: WebUpdateWorkStage): WebWorkStage
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@put
+@route("/api/v1/web/work-stages/order")
+@operationId("ReorderWorkStages")
+@tag("web")
+op reorderWorkStages(@body order: WebReorderWorkStages): WebWorkStagesResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@delete
+@route("/api/v1/web/work-stages/{id}")
+@operationId("DeleteWorkStage")
+@tag("web")
+op deleteWorkStage(@path id: string): WebWorkStageDeleteResult
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@put
+@route("/api/v1/web/tasks/{id}/work-stage")
+@operationId("SetTaskWorkStage")
+@tag("web")
+op setTaskWorkStage(@path id: string, @body stage: WebSetTaskWorkStage): WebTaskWorkStageResult
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/web/board")
+@operationId("GetBoard")
+@tag("web")
+op getBoard(
+  @query q?: string,
+  @query project?: string,
+  @query project_sort?: WebProjectSort,
+  /** Include the unstaged cell and unstaged-only lanes. Defaults to true. */
+  @query include_unstaged?: boolean,
+  /** Defaults to 20 across all projects or 100 when focused on a project. */
+  @query @minValue(1) @maxValue(200) cell_limit?: integer,
+  /** Defaults to 30. */
+  @query @minValue(1) @maxValue(200) lane_limit?: integer,
+  @query @minValue(0) lane_offset?: integer,
+): WebBoardResponse
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 

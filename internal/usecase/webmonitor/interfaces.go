@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=webmonitor -build_constraint=!integration
@@ -73,6 +74,9 @@ type TaskRow struct {
 	CreatedAt, LatestActivityAt                            time.Time             // Creation and latest activity times.
 	Cursor                                                 int64                 // Latest committed task cursor.
 	Workflow                                               mo.Option[RunRow]     // Current workflow run, if any.
+
+	// WorkStage is the catalog entry assigned to the root, if any.
+	WorkStage mo.Option[workstage.Stage]
 }
 
 // RunRow identifies a saved standalone or delegated workflow and its current progress.

@@ -144,6 +144,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/directories": {
         parameters: {
             query?: never;
@@ -854,6 +870,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/tasks/{id}/work-stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["SetTaskWorkStage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/tasks/{id}/workflow": {
         parameters: {
             query?: never;
@@ -868,6 +900,54 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/work-stages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetWorkStages"];
+        put?: never;
+        post: operations["CreateWorkStage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/work-stages/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["ReorderWorkStages"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/work-stages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["DeleteWorkStage"];
+        options?: never;
+        head?: never;
+        patch: operations["UpdateWorkStage"];
         trace?: never;
     };
     "/api/v1/web/workspace-resolution": {
@@ -1486,6 +1566,39 @@ export interface components {
         WebArchiveRequest: {
             stop_active?: boolean;
         };
+        /** @description Counts before hiding or slicing any board cells. */
+        WebBoardCategoryCounts: {
+            research: number;
+            active: number;
+            waiting: number;
+            on_hold: number;
+            unstaged: number;
+        };
+        /** @description Bounded slice of a project's tasks in one category. */
+        WebBoardCell: {
+            tasks: components["schemas"]["WebTask"][];
+            total: number;
+            has_more: boolean;
+        };
+        /** @description A project and its category cells. */
+        WebBoardLane: {
+            project: components["schemas"]["WebTaskProject"];
+            counts: components["schemas"]["WebBoardCategoryCounts"];
+            unstaged?: components["schemas"]["WebBoardCell"];
+            research: components["schemas"]["WebBoardCell"];
+            active: components["schemas"]["WebBoardCell"];
+            waiting: components["schemas"]["WebBoardCell"];
+            on_hold: components["schemas"]["WebBoardCell"];
+        };
+        /** @description Bounded overview of matching active tasks grouped by project and category. */
+        WebBoardResponse: {
+            home_path?: string;
+            counts: components["schemas"]["WebBoardCategoryCounts"];
+            projects: components["schemas"]["WebTaskProject"][];
+            lanes: components["schemas"]["WebBoardLane"][];
+            total_lanes: number;
+            has_more_lanes: boolean;
+        };
         WebBranchOccupancy: {
             /** @enum {string} */
             kind: "main_checkout" | "registered_worktree" | "external_worktree";
@@ -1634,6 +1747,11 @@ export interface components {
             physical_cwd: string;
             workflow?: string;
         } & components["schemas"]["WebWorkspace"];
+        /** @description A new stage, appended to its category. */
+        WebCreateWorkStage: {
+            name: string;
+            category: components["schemas"]["WebWorkStageCategory"];
+        };
         WebCreateWorktree: {
             operation_id: string;
             project_key?: string;
@@ -1931,6 +2049,11 @@ export interface components {
             run_id?: string;
             text?: string;
         } & components["schemas"]["WebIntent"];
+        /** @description A complete ordered permutation of a category's current stage IDs. */
+        WebReorderWorkStages: {
+            category: components["schemas"]["WebWorkStageCategory"];
+            stage_ids: string[];
+        };
         WebResolution: {
             physical_cwd: string;
             workflows: string[];
@@ -2077,6 +2200,10 @@ export interface components {
             /** Format: date-time */
             latest_activity_at: string;
         };
+        /** @description Assignment of a stage; omit stage_id or send an empty string to clear it. */
+        WebSetTaskWorkStage: {
+            stage_id?: string;
+        };
         WebSettings: {
             /** Format: int64 */
             epoch: number;
@@ -2174,6 +2301,7 @@ export interface components {
             latest_activity_at: string;
             workflow?: components["schemas"]["WebTaskWorkflow"];
             worktree?: components["schemas"]["WebTaskWorktree"];
+            work_stage?: components["schemas"]["WebTaskWorkStage"];
         };
         WebTaskActivity: {
             action?: components["schemas"]["WebAction"];
@@ -2219,6 +2347,10 @@ export interface components {
             /** @description Canonical project key. */
             key: string;
             count: number;
+            /** @description Matching tasks in Waiting before pagination. */
+            waiting_count: number;
+            /** @description Matching tasks in On hold before pagination. */
+            on_hold_count: number;
         };
         /** @enum {string} */
         WebTaskKind: "external" | "managed";
@@ -2258,6 +2390,23 @@ export interface components {
             timeline: components["schemas"]["WebTaskActivity"][];
             has_before: boolean;
             has_after: boolean;
+        };
+        /**
+         * @description Within-project task order.
+         * @enum {string}
+         */
+        WebTaskSort: "created" | "stage";
+        /** @description Catalog metadata attached to a task. */
+        WebTaskWorkStage: {
+            id: string;
+            name: string;
+            category: components["schemas"]["WebWorkStageCategory"];
+            sort_order: number;
+        };
+        /** @description The resulting task assignment. */
+        WebTaskWorkStageResult: {
+            task_id: string;
+            work_stage?: components["schemas"]["WebTaskWorkStage"];
         };
         WebTaskWorkflow: {
             run_id: string;
@@ -2303,6 +2452,11 @@ export interface components {
         WebTitle: {
             title: string;
         } & components["schemas"]["WebIntent"];
+        /** @description Changes to a stage; at least one field is required. */
+        WebUpdateWorkStage: {
+            name?: string;
+            category?: components["schemas"]["WebWorkStageCategory"];
+        };
         "WebUpload<WebEditMessage>": {
             metadata: components["schemas"]["WebEditMessage"];
             images?: string[];
@@ -2314,6 +2468,25 @@ export interface components {
         "WebUpload<WebQueuedMessage>": {
             metadata: components["schemas"]["WebQueuedMessage"];
             images?: string[];
+        };
+        /** @description Catalog metadata and usage across visible task roots. */
+        WebWorkStage: {
+            active_task_count: number;
+            archived_task_count: number;
+        } & components["schemas"]["WebTaskWorkStage"];
+        /**
+         * @description Canonical work-stage board columns.
+         * @enum {string}
+         */
+        WebWorkStageCategory: "research" | "active" | "waiting" | "on_hold";
+        /** @description Stage removed and the number of visible task assignments cleared. */
+        WebWorkStageDeleteResult: {
+            deleted_id: string;
+            cleared_count: number;
+        };
+        /** @description Catalog ordered by category and position. */
+        WebWorkStagesResponse: {
+            stages: components["schemas"]["WebWorkStage"][];
         };
         WebWorkflowChoice: {
             workflow: string;
@@ -2926,6 +3099,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    GetBoard: {
+        parameters: {
+            query?: {
+                q?: string;
+                project?: string;
+                project_sort?: components["schemas"]["WebProjectSort"];
+                /** @description Include the unstaged cell and unstaged-only lanes. Defaults to true. */
+                include_unstaged?: boolean;
+                /** @description Defaults to 20 across all projects or 100 when focused on a project. */
+                cell_limit?: number;
+                /** @description Defaults to 30. */
+                lane_limit?: number;
+                lane_offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebBoardResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };
@@ -4508,6 +4730,12 @@ export interface operations {
                 q?: string;
                 hide_external?: boolean;
                 active_workflow?: boolean;
+                /** @description Within-project order in the active view. Defaults to created. */
+                task_sort?: components["schemas"]["WebTaskSort"];
+                /** @description Put parked work last when sorting active tasks by creation. Defaults to false. */
+                parked_last?: boolean;
+                /** @description Match any listed work-stage ID or include unstaged tasks with the token none. */
+                stage?: string[];
                 limit?: number;
                 offset?: number;
             };
@@ -5703,6 +5931,68 @@ export interface operations {
             };
         };
     };
+    SetTaskWorkStage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSetTaskWorkStage"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskWorkStageResult"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
     SelectWorkflow: {
         parameters: {
             query?: never;
@@ -5752,6 +6042,239 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    GetWorkStages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkStagesResponse"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    CreateWorkStage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebCreateWorkStage"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded and a new resource has been created as a result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkStage"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    ReorderWorkStages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebReorderWorkStages"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkStagesResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    DeleteWorkStage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkStageDeleteResult"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    UpdateWorkStage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebUpdateWorkStage"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkStage"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };

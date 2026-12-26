@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -18,6 +19,7 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workstage"
 )
 
 const expectedCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
@@ -224,7 +226,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 		SubagentRoles: nil,
 	}, nil)
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil)
 
 	// Act for missing, failing, and present sessions.
 	rec404 := httptest.NewRecorder()
@@ -289,7 +291,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	require.False(t, hasSecondWaitResp, "absent wait result response must be omitted")
 }
 
-// TestTaskWireOutcome preserves managed outcomes without changing status or adding an external outcome.
+// TestTaskWireOutcome verifies optional outcomes and work stages remain independent of lifecycle status.
 func TestTaskWireOutcome(t *testing.T) {
 	t.Parallel()
 	// Arrange task headers whose lifecycle status is independent of the recorded outcome.
@@ -304,20 +306,26 @@ func TestTaskWireOutcome(t *testing.T) {
 		{kind: TaskExternal, status: "external", outcome: mo.None[execution.Outcome]()},
 	} {
 		task := Task{
-			ArchivedAt:       mo.None[time.Time](),
-			Waiting:          false,
-			ID:               "task",
-			Title:            "Task",
-			Status:           tc.status,
-			Outcome:          tc.outcome,
-			Origin:           "unknown",
-			Kind:             tc.kind,
-			Configuration:    mo.None[string](),
-			Initiator:        mo.None[string](),
-			CWD:              mo.None[string](),
-			PhysicalCWD:      mo.None[string](),
-			Project:          TaskProject{},
-			Worktree:         mo.None[TaskWorktree](),
+			ArchivedAt:    mo.None[time.Time](),
+			Waiting:       false,
+			ID:            "task",
+			Title:         "Task",
+			Status:        tc.status,
+			Outcome:       tc.outcome,
+			Origin:        "unknown",
+			Kind:          tc.kind,
+			Configuration: mo.None[string](),
+			Initiator:     mo.None[string](),
+			CWD:           mo.None[string](),
+			PhysicalCWD:   mo.None[string](),
+			Project:       TaskProject{},
+			Worktree:      mo.None[TaskWorktree](),
+			WorkStage: mo.TupleToOption(workstage.Stage{
+				ID:        "qa",
+				Name:      "QA",
+				Category:  workstage.CategoryWaiting,
+				SortOrder: 1,
+			}, tc.kind == TaskManaged),
 			ActiveCount:      0,
 			CreatedAt:        time.Time{},
 			LatestActivityAt: time.Time{},
@@ -337,29 +345,53 @@ func TestTaskWireOutcome(t *testing.T) {
 		} else {
 			require.NotContains(t, body, "outcome")
 		}
+		if tc.kind == TaskManaged {
+			require.Equal(
+				t,
+				map[string]any{"id": "qa", "name": "QA", "category": "waiting", "sort_order": float64(1)},
+				body["work_stage"],
+			)
+		} else {
+			require.NotContains(t, body, "work_stage")
+		}
 	}
 }
 
-// TestTasksProjectSort defaults to latest-chat order, forwards name order, and rejects invalid values.
+// TestTasksProjectSort checks project and stage ordering, filtering, and validation at the HTTP boundary.
 func TestTasksProjectSort(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		query string
-		sort  ProjectSort
-		code  int
+		query       string
+		sort        ProjectSort
+		taskSort    TaskSort
+		parkedLast  bool
+		stageFilter StageFilter
+		code        int
 	}{
-		{query: "", sort: ProjectSortLatestChat, code: http.StatusOK},
-		{query: "?project_sort=name", sort: ProjectSortName, code: http.StatusOK},
-		{query: "?project_sort=other", sort: "", code: http.StatusBadRequest},
-		{query: "?project_sort=", sort: "", code: http.StatusBadRequest},
+		{"", ProjectSortLatestChat, TaskSortCreated, false, StageFilter{}, http.StatusOK},
+		{"?project_sort=name", ProjectSortName, TaskSortCreated, false, StageFilter{}, http.StatusOK},
+		{
+			query: "?task_sort=stage&parked_last=true&stage=qa&stage=none&stage=None",
+			sort:  ProjectSortLatestChat, taskSort: TaskSortStage, parkedLast: true, stageFilter: StageFilter{
+				StageIDs:        []string{"qa", "None"},
+				IncludeUnstaged: true,
+			}, code: http.StatusOK,
+		},
+		{"?project_sort=other", "", "", false, StageFilter{}, http.StatusBadRequest},
+		{"?project_sort=", "", "", false, StageFilter{}, http.StatusBadRequest},
+		{"?task_sort=other", "", "", false, StageFilter{}, http.StatusBadRequest},
 	} {
 		// Arrange the HTTP boundary and accept only the expected query in the monitor.
 		ctrl := gomock.NewController(t)
 		monitor := NewMockMonitorUsecase(ctrl)
-		svc := New(monitor, NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil)
+		svc := New(monitor, NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil, nil)
 		if tc.code == http.StatusOK {
 			monitor.EXPECT().ListTasks(t.Context(), gomock.Cond(func(query TasksQuery) bool {
-				return query.ProjectSort == tc.sort
+				sortMatches := query.ProjectSort == tc.sort && query.TaskSort == tc.taskSort &&
+					query.ParkedLast == tc.parkedLast
+				filterMatches := query.StageFilter.IncludeUnstaged == tc.stageFilter.IncludeUnstaged &&
+					slices.Equal(query.StageFilter.StageIDs, tc.stageFilter.StageIDs)
+				return sortMatches && filterMatches
 			})).Return(TasksPage{}, nil)
 		}
 
@@ -380,7 +412,7 @@ func TestTimelineParametersRejectInvalidBounds(t *testing.T) {
 	// Arrange a server whose monitor must not be called for invalid pagination.
 	ctrl := gomock.NewController(t)
 	svc := New(NewMockMonitorUsecase(ctrl),
-		NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil)
+		NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil, nil)
 
 	for _, path := range []string{"/api/v1/sessions/sf-1", "/api/v1/web/tasks/orch-1"} {
 		for _, query := range []string{
@@ -411,7 +443,7 @@ func TestPostReloadStatusesAndCrossOriginProtection(t *testing.T) {
 		reloader.EXPECT().Reload(gomock.Any()).Return(nil, nil),
 	)
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil)
 	protected := http.NewCrossOriginProtection().Handler(svc)
 
 	// Act & Assert 200 with warning, 400 on error, 503 on ErrReloadClosed.
@@ -481,6 +513,7 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 		monitor,
 		NewMockFileUsecase(ctrl),
 		reloader,
+		nil,
 		nil,
 		nil,
 		nil,
@@ -593,6 +626,7 @@ func TestNewWithAssetsPanicsWhenIndexMissing(t *testing.T) {
 			monitor,
 			NewMockFileUsecase(ctrl),
 			reloader,
+			nil,
 			nil,
 			nil,
 			nil,
