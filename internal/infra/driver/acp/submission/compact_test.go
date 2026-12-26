@@ -28,6 +28,17 @@ func TestCompactPrompt(t *testing.T) {
 		Message: "test method not found",
 		Data:    nil,
 	}
+	invalidParams, internalError := -32602, -32603
+	invalidParamsRPC := framing.RPCError{
+		Code:    &invalidParams,
+		Message: "test invalid params",
+		Data:    nil,
+	}
+	internalRPC := framing.RPCError{
+		Code:    &internalError,
+		Message: "test internal error",
+		Data:    nil,
+	}
 	for _, tc := range []struct {
 		name, stop        string
 		rpcError, failure error
@@ -47,6 +58,15 @@ func TestCompactPrompt(t *testing.T) {
 			failure: nil, poisoned: false, refusal: true,
 		},
 		{name: "RPC refusal", stop: "", rpcError: rpcRefusal, failure: nil, poisoned: false, refusal: true},
+		{name: "invalid params refusal", stop: "", rpcError: invalidParamsRPC, failure: nil, poisoned: false, refusal: true},
+		{
+			name: "poisoned invalid params", stop: "", rpcError: invalidParamsRPC,
+			failure: failure, poisoned: true, refusal: false,
+		},
+		{
+			name: "poisoned internal error", stop: "", rpcError: internalRPC,
+			failure: failure, poisoned: true, refusal: false,
+		},
 		{name: "transport", stop: "", rpcError: transport, failure: nil, poisoned: false, refusal: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,6 +87,7 @@ func TestCompactPrompt(t *testing.T) {
 				Write:            nil,
 				Emit:             nil,
 			}
+			const notice = "pending assistant text"
 			called := false
 			call := func(ctx context.Context, method string, params any) (jsontext.Value, error) {
 				called = true
@@ -75,10 +96,17 @@ func TestCompactPrompt(t *testing.T) {
 				raw, err := json.Marshal(params)
 				require.NoError(t, err)
 				require.JSONEq(t, `{"sessionId":"one","prompt":[{"type":"text","text":"/compact"}]}`, string(raw))
+				st.Coalescer.Handle(
+					jsontext.Value(`{"sessionId":"one","update":{"sessionUpdate":"agent_message_chunk",`+
+						`"content":{"type":"text","text":"`+notice+`"}}}`),
+					true,
+				)
 				return jsontext.Value(`{"stopReason":"` + tc.stop + `"}`), tc.rpcError
 			}
 			classify := func(in submission.TurnInput) submission.TurnOutcome {
 				require.Equal(t, tc.stop, in.StopReason)
+				require.Equal(t, tc.rpcError, in.RPCError)
+				require.Equal(t, notice, in.AccumulatedText)
 				return submission.TurnOutcome{
 					Response:     "",
 					Failure:      tc.failure,
@@ -98,6 +126,9 @@ func TestCompactPrompt(t *testing.T) {
 			require.Equal(t, tc.refusal, refusal)
 			if tc.failure != nil {
 				require.ErrorIs(t, err, tc.failure)
+				if tc.poisoned {
+					require.Equal(t, tc.failure, err)
+				}
 			} else if tc.rpcError != nil {
 				require.ErrorContains(t, err, tc.rpcError.Error())
 			} else if !tc.refusal {

@@ -22,11 +22,25 @@ import (
 // TestManagedCompactionLifecycle verifies exact usage emission and retirement of a poisoned handle.
 func TestManagedCompactionLifecycle(t *testing.T) {
 	t.Parallel()
+	t.Run("end turn notice", func(t *testing.T) {
+		t.Parallel()
+		assertPoisonedCompaction(t, `notice '⚠ agent executor error: INVALID_THINKING_SIGNATURE'`,
+			"INVALID_THINKING_SIGNATURE")
+	})
+	t.Run("correlated RPC error", func(t *testing.T) {
+		t.Parallel()
+		const cause = "Failed to rebuild agent: corrupted trajectory"
+		assertPoisonedCompaction(t, `rpc_error -32603 '`+cause+`'; continue`, cause)
+	})
+}
+
+// assertPoisonedCompaction exercises the same lifecycle for each terminal poison signal.
+func assertPoisonedCompaction(t *testing.T, poisonReply, cause string) {
+	t.Helper()
+	// Arrange a native peer that reports the old footprint, then succeeds, refuses, and finally loses continuity.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-
-	// Arrange a native peer that reports the old footprint, then succeeds, refuses, and finally loses continuity.
-	compactor, observed := openCompactionPeer(t, ctx, driver.Antigravity)
+	compactor, observed := openCompactionPeer(t, ctx, driver.Antigravity, poisonReply)
 
 	// Act and assert: empty end_turn succeeds, a filtered warning refuses without retiring, and poison retires.
 	require.NoError(t, compactor.Compact(ctx))
@@ -36,8 +50,16 @@ func TestManagedCompactionLifecycle(t *testing.T) {
 	require.ErrorContains(t, err, "⚠ Individual quota reached.")
 	err = compactor.Compact(ctx)
 	_, refused = errors.AsType[executionuc.RefusalError](err)
+	require.True(t, refused, "%v", err)
+	require.ErrorContains(t, err, "test invalid params")
+
+	// Act by requesting compaction when the peer can no longer rebuild the session.
+	err = compactor.Compact(ctx)
+
+	// Assert the poison is not a healthy refusal and the original diagnostic survives.
+	_, refused = errors.AsType[executionuc.RefusalError](err)
 	require.False(t, refused)
-	require.ErrorContains(t, err, "INVALID_THINKING_SIGNATURE")
+	require.ErrorContains(t, err, cause)
 
 	// Assert the ordered stream reports only pre-compaction usage and one clear, never stale usage or ordinary output.
 	var usage []executionuc.DriverEvent
@@ -52,10 +74,16 @@ func TestManagedCompactionLifecycle(t *testing.T) {
 			case event.Kind == executionuc.Output, event.Kind == executionuc.TurnSettled:
 				t.Fatalf("compaction emitted an ordinary turn event: %v", event.Kind)
 			case event.Kind == executionuc.ObservationLost:
-				require.ErrorContains(t, event.Cause, "INVALID_THINKING_SIGNATURE")
+				require.ErrorContains(t, event.Cause, cause)
 				require.Len(t, usage, 2)
 				require.EqualValues(t, 750, usage[0].ContextUsage.MustGet().UsedTokens)
 				require.True(t, usage[1].ContextUsage.IsNone())
+
+				// Act by retrying on the same handle after observation loss.
+				retryErr := compactor.Compact(ctx)
+
+				// Assert retirement rejects reuse; the peer would return success if prompted again.
+				require.ErrorIs(t, retryErr, err)
 				return
 			}
 		case <-ctx.Done():
@@ -71,7 +99,7 @@ func TestGenericRejectsNativeCompaction(t *testing.T) {
 	defer cancel()
 
 	// Arrange the same native peer under the generic profile, which has no compaction hook.
-	compactor, _ := openCompactionPeer(t, ctx, driver.Generic)
+	compactor, _ := openCompactionPeer(t, ctx, driver.Generic, ":")
 
 	// Act by attempting compaction directly on the driver handle.
 	err := compactor.Compact(ctx)
@@ -84,12 +112,13 @@ func TestGenericRejectsNativeCompaction(t *testing.T) {
 
 // openCompactionPeer binds a scripted subprocess and collects ordered driver events.
 func openCompactionPeer(
-	t *testing.T, ctx context.Context, kind driver.ProfileKind,
+	t *testing.T, ctx context.Context, kind driver.ProfileKind, poisonReply string,
 ) (executionuc.ManagedCompactor, <-chan executionuc.DriverEvent) {
 	t.Helper()
-	const peer = `#!/bin/sh
+	peer := `#!/bin/sh
 round=0
 reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1"; }
+rpc_error() { printf '{"jsonrpc":"2.0","id":%s,"error":{"code":%s,"message":"%s"}}\n' "$id" "$1" "$2"; }
 update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"native","update":%s}}\n' "$1"; }
 notice() {
   update "$(printf '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s"}}' "$1")"
@@ -106,7 +135,8 @@ while IFS= read -r line; do
       update '{"sessionUpdate":"usage_update","size":1000,"used":850}'
       case "$round" in
         2) notice '⚠ Individual quota reached.' ;;
-        3) notice '⚠ agent executor error: INVALID_THINKING_SIGNATURE' ;;
+        3) rpc_error -32602 'test invalid params'; continue ;;
+        4) ` + poisonReply + ` ;;
       esac
       reply '{"stopReason":"end_turn"}' ;;
   esac

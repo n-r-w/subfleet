@@ -262,7 +262,11 @@ func (p *protocol) command(ctx context.Context, action chat.Action) error {
 	defer cancel()
 	p.commandActive = true
 	defer func() { p.commandActive = false }()
-	return p.sub.Command(cmd, p.rpc, p.sessionID, action.Text)
+	nonResumable, err := p.sub.Command(cmd, p.rpc, p.sessionID, action.Text)
+	if nonResumable {
+		p.loss = p.withStderr(err)
+	}
+	return err
 }
 
 // compactionCommand resolves the optional native command shared by discovery and execution.

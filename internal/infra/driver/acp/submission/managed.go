@@ -113,13 +113,11 @@ func appendImageBlocks(blocks []promptBlock, images []chat.ImageInput) []promptB
 	return blocks
 }
 
-// Command keeps an advertised native command outside ordinary input and workflow delivery.
-func (s *State) Command(ctx context.Context, call handshake.CallFunc, sessionID, text string) error {
-	nonResumable, err := s.runNativePrompt(ctx, call, sessionID, text, s.Classify)
-	if nonResumable {
-		return executionuc.RefusalError{Cause: err}
-	}
-	return err
+// Command runs an advertised native command outside ordinary delivery and reports lost session continuity.
+func (s *State) Command(
+	ctx context.Context, call handshake.CallFunc, sessionID, text string,
+) (nonResumable bool, err error) {
+	return s.runNativePrompt(ctx, call, sessionID, text, s.Classify)
 }
 
 // Compact runs a native compaction exchange, distinguishing non-resumable failures from refusals.
@@ -140,23 +138,31 @@ func (s *State) runNativePrompt(
 		Prompt:    []promptBlock{textBlock(text)},
 	}
 	raw, err := call(ctx, framing.MethodSessionPrompt, params)
+	stop, rpcErr := "", err
+	if err == nil {
+		stop = decodeStopReason(raw)
+		rpcErr = incompleteTurn(stop)
+	} else if _, ok := errors.AsType[framing.RPCError](err); !ok {
+		return false, err
+	}
+
+	// Correlated errors can carry session-loss evidence even when their code normally means refusal.
+	s.Coalescer.Flush()
+	outcome := classify(TurnInput{
+		StopReason:      stop,
+		RPCError:        rpcErr,
+		AccumulatedText: s.Coalescer.AccumulatedText(),
+	})
+	if outcome.Failure != nil && outcome.NonResumable {
+		return true, outcome.Failure
+	}
 	if err != nil {
 		if refused("", err) {
 			return false, executionuc.RefusalError{Cause: err}
 		}
 		return false, err
 	}
-	s.Coalescer.Flush()
-	stop := decodeStopReason(raw)
-	outcome := classify(TurnInput{
-		StopReason:      stop,
-		RPCError:        incompleteTurn(stop),
-		AccumulatedText: s.Coalescer.AccumulatedText(),
-	})
 	if outcome.Failure != nil {
-		if outcome.NonResumable {
-			return true, outcome.Failure
-		}
 		return false, executionuc.RefusalError{Cause: outcome.Failure}
 	}
 	if stop != StopReasonEndTurn {
