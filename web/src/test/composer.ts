@@ -22,6 +22,8 @@ export const limits = {
 export const controls = {
   queue: [item, { ...item, id: 6, text: 'Later', images: [] }],
   can_queue: true,
+  compact: false,
+  can_compact: false,
   can_resume: false,
   steer: true,
   can_steer: true,

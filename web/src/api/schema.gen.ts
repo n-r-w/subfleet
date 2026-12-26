@@ -646,6 +646,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/tasks/{id}/compact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CompactTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/tasks/{id}/diff": {
         parameters: {
             query?: never;
@@ -1596,6 +1612,13 @@ export interface components {
             recovery: string;
             current?: components["schemas"]["WebChat"];
         };
+        /** @description Request native context compaction against the observed capability snapshot. */
+        WebCompact: {
+            /** Format: int64 */
+            epoch: number;
+            /** Format: int64 */
+            capability_revision: number;
+        } & components["schemas"]["WebIntent"];
         /** @description Most recent context footprint, not cumulative billing usage. */
         WebContextUsage: {
             /** Format: int64 */
@@ -1618,6 +1641,12 @@ export interface components {
             can_queue: boolean;
             can_steer: boolean;
             steer: boolean;
+            /** @description Whether the native session supports manual compaction. */
+            compact: boolean;
+            /** @description Whether a new compaction can be admitted now. */
+            can_compact: boolean;
+            /** @description True while compaction occupies the ready handle. */
+            compacting?: boolean;
             can_select_workflow: boolean;
             /** Format: int64 */
             capability_revision: number;
@@ -4933,6 +4962,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+        };
+    };
+    CompactTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebCompact"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"] | components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
                 };
             };
         };

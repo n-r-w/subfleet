@@ -151,6 +151,7 @@ func TestThinkingCacheObservedAndCapabilitiesPrecedence(t *testing.T) {
 		caps:          handshake.AgentCapabilities{},
 		sessionID:     "sess-1",
 		commandActive: false,
+		suppressUsage: false,
 		items:         managedItems{},
 		options: []handshake.ConfigOption{
 			{

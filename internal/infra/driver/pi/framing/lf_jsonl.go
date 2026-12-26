@@ -12,6 +12,8 @@ import (
 const (
 	// CommandPrompt submits a turn or steers a streaming one.
 	CommandPrompt = "prompt"
+	// CommandCompact rewrites context in place without submitting input.
+	CommandCompact = "compact"
 	// CommandGetCommands lists invocation names available in the running process.
 	CommandGetCommands = "get_commands"
 	// CommandGetState queries the loaded conversation without sending input.

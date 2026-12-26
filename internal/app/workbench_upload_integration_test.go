@@ -248,6 +248,7 @@ func startingUploadPeer(t *testing.T, dir, scenario string) (
 				request:        req,
 				events:         events,
 				commandStarted: nil,
+				steerStarted:   nil,
 			}:
 			case <-ctx.Done():
 				return nil, ctx.Err()

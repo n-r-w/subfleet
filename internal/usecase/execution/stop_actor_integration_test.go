@@ -52,6 +52,7 @@ func StopWithBufferedCommand(t *testing.T, s *Service, opened chat.Receipt, comm
 	require.Len(t, admitted.Members, 1)
 	a.jobs <- chatJob{
 		model:    "",
+		compact:  "",
 		action:   command.ID,
 		attempt:  0,
 		settings: 0,

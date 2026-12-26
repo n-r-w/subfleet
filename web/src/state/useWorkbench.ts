@@ -291,7 +291,7 @@ export function useWorkbench(
       const waiting =
         receipt.disposition === 'admitted' &&
         !accepted &&
-        ['send', 'resume', 'steer', 'command'].includes(intent.kind);
+        ['send', 'resume', 'steer', 'command', 'compact'].includes(intent.kind);
       if (waiting) pending[op.id] = { ...op, receipt };
       else delete pending[op.id];
       const failed = waiting
@@ -370,7 +370,7 @@ export function useWorkbench(
       ? retry.source
       : intent.kind === 'edit' || intent.kind === 'cancel_edit'
         ? current.current.edits[key]
-        : 'images' in intent
+        : 'images' in intent || (intent.kind === 'compact' && intent.fromDraft === true)
           ? current.current.drafts[key]
           : undefined;
     const op: Operation = { id: retry?.id ?? randomId(), intent, source };

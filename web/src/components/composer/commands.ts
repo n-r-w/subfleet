@@ -1,4 +1,4 @@
-import type { Chat } from '../../api/types';
+import type { Chat, Controls } from '../../api/types';
 import type { Draft } from '../../state/useWorkbench';
 
 function isWordBoundary(orig: string, pos: number): boolean {
@@ -95,6 +95,20 @@ export function rankCommands<T extends { name: string }>(commands: T[], query: s
 export function leadingToken(text: string): string {
   if (!text.startsWith('/')) return '';
   return text.split(/\s+/, 1)[0] ?? '';
+}
+
+// The reserved Workbench command and its slash-menu entry.
+const compactCommand = '/compact';
+export const compactCommandOption = {
+  name: compactCommand,
+  kind: 'standalone',
+  source: 'subfleet',
+  description: 'Compact conversation context',
+} satisfies Controls['commands'][number];
+
+// Reserve compaction even when the editor does not recognize it as a menu command.
+export function hasCompactPrefix(text: string): boolean {
+  return leadingToken(text.trimStart()).toLowerCase() === compactCommand;
 }
 
 // Bind the leading token at offset 0 once. Editing arguments must not adopt a newer advertisement.

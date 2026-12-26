@@ -125,6 +125,8 @@ type ManagedChange struct {
 	Pending                   mo.Option[chat.Message]  // Touched item for receipt and blob reconciliation.
 	Restored                  []chat.Message           // Definitely unsent members returned to pending.
 	Remove                    bool                     // True to delete Pending from the queue.
+	CompactionResult          string                   // Terminal disposition for the admitted compaction.
+	CompactionError           string                   // Diagnostic for an unsuccessful compaction.
 	ActionResult, ActionError string                   // Disposition and diagnostic for the active steer/command.
 	Workflow                  mo.Option[workflow.Run]  // Workflow run replacement committed with the change.
 }

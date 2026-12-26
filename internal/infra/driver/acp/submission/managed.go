@@ -113,8 +113,24 @@ func appendImageBlocks(blocks []promptBlock, images []chat.ImageInput) []promptB
 	return blocks
 }
 
-// Command keeps an advertised native command outside ordinary input and workflow delivery.
-func (s *State) Command(ctx context.Context, call handshake.CallFunc, sessionID, text string) error {
+// Command runs an advertised native command outside ordinary delivery and reports lost session continuity.
+func (s *State) Command(
+	ctx context.Context, call handshake.CallFunc, sessionID, text string,
+) (nonResumable bool, err error) {
+	return s.runNativePrompt(ctx, call, sessionID, text, s.Classify)
+}
+
+// Compact runs a native compaction exchange, distinguishing non-resumable failures from refusals.
+func (s *State) Compact(
+	ctx context.Context, call handshake.CallFunc, sessionID, text string, classify func(TurnInput) TurnOutcome,
+) (nonResumable bool, err error) {
+	return s.runNativePrompt(ctx, call, sessionID, text, classify)
+}
+
+// runNativePrompt sends only the native command and classifies its correlated response.
+func (s *State) runNativePrompt(
+	ctx context.Context, call handshake.CallFunc, sessionID, text string, classify func(TurnInput) TurnOutcome,
+) (nonResumable bool, err error) {
 	s.BeforeTurn()
 	s.Coalescer.Reset()
 	params := promptParams{
@@ -122,26 +138,42 @@ func (s *State) Command(ctx context.Context, call handshake.CallFunc, sessionID,
 		Prompt:    []promptBlock{textBlock(text)},
 	}
 	raw, err := call(ctx, framing.MethodSessionPrompt, params)
-	if err != nil {
-		if refused("", err) {
-			return executionuc.RefusalError{Cause: err}
-		}
-		return err
+	stop, rpcErr := "", err
+	if err == nil {
+		stop = decodeStopReason(raw)
+		rpcErr = incompleteTurn(stop)
+	} else if _, ok := errors.AsType[framing.RPCError](err); !ok {
+		return false, err
 	}
+
+	// Correlated errors can carry session-loss evidence even when their code normally means refusal.
 	s.Coalescer.Flush()
-	stop := decodeStopReason(raw)
-	outcome := s.Classify(TurnInput{
+	outcome := classify(TurnInput{
 		StopReason:      stop,
-		RPCError:        incompleteTurn(stop),
+		RPCError:        rpcErr,
 		AccumulatedText: s.Coalescer.AccumulatedText(),
 	})
+	if outcome.Failure != nil && outcome.NonResumable {
+		return true, outcome.Failure
+	}
+	if err != nil {
+		// Use the original RPC code for disposition, but preserve the profile's diagnostic.
+		cause := err
+		if outcome.Failure != nil {
+			cause = outcome.Failure
+		}
+		if refused("", err) {
+			return false, executionuc.RefusalError{Cause: cause}
+		}
+		return false, cause
+	}
 	if outcome.Failure != nil {
-		return executionuc.RefusalError{Cause: outcome.Failure}
+		return false, executionuc.RefusalError{Cause: outcome.Failure}
 	}
 	if stop != StopReasonEndTurn {
-		return executionuc.RefusalError{Cause: fmt.Errorf("ACP command stopped: %s", stop)}
+		return false, executionuc.RefusalError{Cause: fmt.Errorf("ACP command stopped: %s", stop)}
 	}
-	return nil
+	return false, nil
 }
 
 // Only end_turn is success. In particular, output truncated at a token or

@@ -314,6 +314,39 @@ it('passes directory, task creation and changes checkout fields on the wire', as
   }
 });
 
+// Compaction's draft origin stays in the client journal, not on the wire.
+it('posts a compact request without its local draft marker', async () => {
+  // Arrange an admitted response.
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(
+      Response.json({ operation_id: 'compact-1', disposition: 'admitted' }, { status: 202 }),
+    );
+  try {
+    // Act via the journaled client entry point.
+    await workspace.submit(
+      {
+        kind: 'compact',
+        task: 'task/id',
+        body: { epoch: 1, capability_revision: 4 },
+        fromDraft: true,
+      },
+      'compact-1',
+    );
+    // Assert the encoded route, method, and exact JSON body.
+    const [url, init] = fetch.mock.calls[0] ?? [];
+    expect(url).toBe('/api/v1/web/tasks/task%2Fid/compact');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      operation_id: 'compact-1',
+      epoch: 1,
+      capability_revision: 4,
+    });
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
 describe('JSON API errors', () => {
   // The client presents diagnostics and optional recovery as separate sentences.
   it.each([

@@ -1359,6 +1359,12 @@ model WebResumeQueue extends WebIntent {
   revision: int64;
 }
 
+/** Request native context compaction against the observed capability snapshot. */
+model WebCompact extends WebIntent {
+  epoch: int64;
+  capability_revision: int64;
+}
+
 model WebSettings extends WebIntent {
   epoch: int64;
   capability_revision: int64;
@@ -1431,6 +1437,12 @@ model WebControls {
   can_queue: boolean;
   can_steer: boolean;
   steer: boolean;
+  /** Whether the native session supports manual compaction. */
+  compact: boolean;
+  /** Whether a new compaction can be admitted now. */
+  can_compact: boolean;
+  /** True while compaction occupies the ready handle. */
+  compacting?: boolean;
   can_select_workflow: boolean;
   capability_revision: int64;
   models: WebModelChoice[];
@@ -1696,6 +1708,15 @@ op cancelEdit(@path id: string, @body input: WebPauseQueue): { @statusCode statu
 @operationId("ResumeQueue")
 @tag("web")
 op resumeQueue(@path id: string, @body input: WebResumeQueue): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/tasks/{id}/compact")
+@operationId("CompactTask")
+@tag("web")
+op compactTask(@path id: string, @body input: WebCompact): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
   | { @statusCode status: 409; @body detail: WebCommandError | WebWorkspaceError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };

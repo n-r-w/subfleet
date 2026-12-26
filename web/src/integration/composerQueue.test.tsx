@@ -194,6 +194,15 @@ describe('Managed composer', () => {
     expect(screen.queryByLabelText('Queued message')).toBeNull();
     fireEvent.click(toggle);
     const field = await screen.findByLabelText('Queued message');
+    // Act: try reserved commands in the edit card.
+    for (const text of [' /compact', '/COMPACT']) {
+      typeText(field, text);
+      // Assert that neither form can be saved as queued text.
+      expect(screen.getByRole('alert')).toBeVisible();
+      expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(mutations).toHaveLength(0);
+    }
     // Act: invalidate the target from another tab.
     typeText(field, 'Replace');
     version++;

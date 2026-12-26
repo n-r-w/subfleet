@@ -203,7 +203,7 @@ func settleManagedStop(
 // stopping its handle leaves unconfirmed delivery uncertain on that receipt.
 func (s *Service) actionDisposition(ctx context.Context, id string, r *branch.Result) error {
 	_, action, err := s.views.ReadReceipt(ctx, id)
-	if err != nil || action.Kind != chat.Native {
+	if err != nil || (action.Kind != chat.Native && action.Kind != chat.Compact) {
 		return err
 	}
 	r.Disposition = branch.Stopped
@@ -231,7 +231,7 @@ func signalStop(a *chatActor, forceClose bool) error {
 func (a *chatActor) interrupt(ctx context.Context) {
 	// Stop may win the pump select even though the command already replied.
 	// Settle that reply normally, but never wait for an outstanding command.
-	if a.record.State.Active.OrEmpty().Kind == chat.Native {
+	if a.record.State.Active.OrEmpty().Kind == chat.Native || a.record.State.Compacting() {
 		select {
 		case job := <-a.jobs:
 			a.finishJob(ctx, job)
@@ -347,6 +347,7 @@ func stopChat(r ManagedRecord, cause error, interruptedAnswerID mo.Option[string
 	}
 	input := r.resolveTerminalInput()
 	c := releaseChat(r)
+	abandonCompaction(&c, r.State, !input)
 	v := &c.Record.State
 	if r.State.Status == chat.Starting {
 		c.FinishOpen = branch.Stopped

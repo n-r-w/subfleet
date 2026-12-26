@@ -1703,6 +1703,13 @@ type WebCommandError struct {
 	Recovery string   `json:"recovery"`
 }
 
+// WebCompact Request native context compaction against the observed capability snapshot.
+type WebCompact struct {
+	CapabilityRevision int64  `json:"capability_revision"`
+	Epoch              int64  `json:"epoch"`
+	OperationId        string `json:"operation_id"`
+}
+
 // WebContextUsage Most recent context footprint, not cumulative billing usage.
 type WebContextUsage struct {
 	LimitTokens int64 `json:"limit_tokens"`
@@ -1711,16 +1718,25 @@ type WebContextUsage struct {
 
 // WebControls defines model for WebControls.
 type WebControls struct {
-	ActiveOperation    *string            `json:"active_operation,omitempty"`
+	ActiveOperation *string `json:"active_operation,omitempty"`
+
+	// CanCompact Whether a new compaction can be admitted now.
+	CanCompact         bool               `json:"can_compact"`
 	CanQueue           bool               `json:"can_queue"`
 	CanResume          bool               `json:"can_resume"`
 	CanSelectWorkflow  bool               `json:"can_select_workflow"`
 	CanSteer           bool               `json:"can_steer"`
 	CapabilityRevision int64              `json:"capability_revision"`
 	Commands           []WebNativeCommand `json:"commands"`
-	Desired            *WebSelection      `json:"desired,omitempty"`
-	Editing            *bool              `json:"editing,omitempty"`
-	Effective          *WebSelection      `json:"effective,omitempty"`
+
+	// Compact Whether the native session supports manual compaction.
+	Compact bool `json:"compact"`
+
+	// Compacting True while compaction occupies the ready handle.
+	Compacting *bool         `json:"compacting,omitempty"`
+	Desired    *WebSelection `json:"desired,omitempty"`
+	Editing    *bool         `json:"editing,omitempty"`
+	Effective  *WebSelection `json:"effective,omitempty"`
 
 	// Images Available for ordinary input on the desired (otherwise effective) model.
 	Images           *WebImageLimits     `json:"images,omitempty"`
@@ -2998,6 +3014,11 @@ type GetChangesParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
+// CompactTask409JSONResponseBody defines the 409 response body for CompactTask for application/json ContentType.
+type CompactTask409JSONResponseBody struct {
+	union json.RawMessage
+}
+
 // GetDiffParams defines parameters for GetDiff.
 type GetDiffParams struct {
 	// Root Expected root from Changes, not authority to select a checkout.
@@ -3131,6 +3152,9 @@ type RenameTaskJSONRequestBody = WebTitle
 
 // ArchiveTaskJSONRequestBody defines body for ArchiveTask for application/json ContentType.
 type ArchiveTaskJSONRequestBody = WebArchiveRequest
+
+// CompactTaskJSONRequestBody defines body for CompactTask for application/json ContentType.
+type CompactTaskJSONRequestBody = WebCompact
 
 // SendMessageMultipartRequestBody defines body for SendMessage for multipart/form-data ContentType.
 type SendMessageMultipartRequestBody = WebUploadWebMessage
@@ -3285,6 +3309,68 @@ func (t CreateTask409JSONResponseBody) MarshalJSON() ([]byte, error) {
 }
 
 func (t *CreateTask409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the CompactTask409JSONResponseBody as a WebCommandError
+func (t CompactTask409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the CompactTask409JSONResponseBody as the provided WebCommandError
+func (t *CompactTask409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the CompactTask409JSONResponseBody, using the provided WebCommandError
+func (t *CompactTask409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the CompactTask409JSONResponseBody as a WebWorkspaceError
+func (t CompactTask409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the CompactTask409JSONResponseBody as the provided WebWorkspaceError
+func (t *CompactTask409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the CompactTask409JSONResponseBody, using the provided WebWorkspaceError
+func (t *CompactTask409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CompactTask409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CompactTask409JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

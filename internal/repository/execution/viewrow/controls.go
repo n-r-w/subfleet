@@ -45,6 +45,13 @@ func Controls(ctx context.Context, tx *sql.Tx, state *chat.State) (err error) {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	const compact = `SELECT id FROM managed_operations WHERE owner=? AND disposition=? AND kind=? LIMIT 1`
+	var compactID string
+	readErr := tx.QueryRowContext(ctx, compact, state.ID, chat.Admitted, chat.Compact).Scan(&compactID)
+	if readErr != nil && !errors.Is(readErr, sql.ErrNoRows) {
+		return readErr
+	}
+	state.Compaction = mo.EmptyableToOption(compactID)
 	const pending = `SELECT id,revision,body,images,binding FROM managed_messages WHERE owner=? AND pending=1 ORDER BY id`
 	state.Queue, err = Messages(ctx, tx, pending, state.ID)
 	return err

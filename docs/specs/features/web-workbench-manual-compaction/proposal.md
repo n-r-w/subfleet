@@ -16,6 +16,6 @@ Let users free up context in the current managed chat on every backend that supp
 - Approved dark theme design: [dark.png](dark.png)
 - Approved light theme design: [light.png](light.png)
 
-## Open Questions
+## Status
 
-Formal specifications (`problem.md`, `terms.md`, `prd.md`, `solution.md`) have not yet been authored.
+Superseded historical proposal for `RM42`; see the implemented specifications in [problem.md](problem.md), [terms.md](terms.md), [prd.md](prd.md), and [solution.md](solution.md).

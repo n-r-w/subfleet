@@ -158,6 +158,26 @@ func (t *Transport) Command(ctx context.Context, action chat.Action) error {
 	return err
 }
 
+// Compact rewrites the loaded session's context without submitting input.
+func (t *Transport) Compact(ctx context.Context) error {
+	idleCtx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
+	_, err := t.idle(idleCtx)
+	cancel()
+	if err != nil {
+		return uc.RefusalError{Cause: err}
+	}
+	call, err := newRPCCall(framing.CommandCompact, "", "", "")
+	if err != nil {
+		return err
+	}
+	// The native ACK includes the result of summarization, not just admission.
+	if requestErr := t.request(ctx, call); requestErr != nil {
+		return requestErr
+	}
+	t.refreshUsage(ctx)
+	return nil
+}
+
 // ClearQueue removes native pending input before interrupting the active run.
 func (t *Transport) ClearQueue(ctx context.Context) error {
 	return t.query(ctx, clearQueue, nil)

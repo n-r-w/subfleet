@@ -170,6 +170,7 @@ export function submit(intent: Intent, operation_id: string) {
     });
   }
   const action = {
+    compact: '/compact',
     create: '',
     rename: '',
     open: '/open',

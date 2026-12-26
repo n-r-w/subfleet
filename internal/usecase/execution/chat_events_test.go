@@ -148,6 +148,7 @@ func TestBackgroundProgressRetirement(t *testing.T) {
 					handle:   h,
 					model:    "",
 					action:   "",
+					compact:  "",
 					attempt:  0,
 					settings: 0,
 					err:      nil,
@@ -709,6 +710,39 @@ func TestLateModelOverflow(t *testing.T) {
 			}
 			require.Equal(t, switched, state.CanResume())
 			require.Equal(t, !switched, state.Overflow() != "")
+		}
+	}
+}
+
+// TestCompactionTurnSettlement verifies pending compaction fences queue dispatch and does not survive Stop.
+func TestCompactionTurnSettlement(t *testing.T) {
+	t.Parallel()
+	for _, stopping := range []bool{false, true} {
+		// Arrange a successful reply with compaction admitted while working.
+		var r ManagedRecord
+		r.State.Status = chat.Working
+		r.State.Stopping = stopping
+		r.State.Compaction = mo.Some("compact")
+		r.State.Queue = []chat.Message{r.State.NewMessage("follow-up", nil)}
+		var event DriverEvent
+		var result execution.Settlement
+		result.Response = "preserved reply"
+		event.Result = mo.Some(result)
+
+		// Act by settling the reply.
+		c, err := settlementChange(r, event)
+
+		// Assert the reply is preserved and the queue is not claimed before compaction.
+		require.NoError(t, err)
+		require.Equal(t, "preserved reply", c.Item.Text)
+		require.True(t, c.Following.IsNone())
+		require.Len(t, c.Record.State.Queue, 1)
+		if stopping {
+			require.True(t, c.Record.State.Compaction.IsNone())
+			require.Equal(t, chat.Failed, c.CompactionResult)
+			require.True(t, c.Record.State.Controls.Held())
+		} else {
+			require.True(t, c.Record.State.ReadyForCompaction())
 		}
 	}
 }

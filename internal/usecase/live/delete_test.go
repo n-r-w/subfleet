@@ -39,6 +39,7 @@ func TestForgetTasksDeliversEachBatch(t *testing.T) {
 		Blocked:      false,
 		Controls:     chat.Controls{},
 		Queue:        nil,
+		Compaction:   mo.None[string](),
 		Active:       mo.None[chat.Action](),
 	})
 	svc.PublishFault(delegation.View{

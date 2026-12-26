@@ -96,18 +96,8 @@ func storeControls(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev, v 
 	if err := storePending(ctx, tx, c, v); err != nil {
 		return err
 	}
-	if c.ActionResult != "" {
-		const finish = `UPDATE managed_operations SET disposition=?,diagnostic=nullif(?,'') WHERE id=? AND owner=?`
-		if _, err := tx.ExecContext(
-			ctx,
-			finish,
-			c.ActionResult,
-			c.ActionError,
-			prev.Active.OrEmpty().ID,
-			v.ID,
-		); err != nil {
-			return err
-		}
+	if err := finishControlReceipts(ctx, tx, c, prev); err != nil {
+		return err
 	}
 	if reflect.DeepEqual(prev.Controls, v.Controls) {
 		return nil
@@ -119,4 +109,20 @@ func storeControls(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev, v 
 	const update = `UPDATE managed_chats SET controls=? WHERE orchestrator_id=?`
 	_, err = tx.ExecContext(ctx, update, string(data), v.ID)
 	return err
+}
+
+// finishControlReceipts settles independent operation slots in the same writer transaction.
+func finishControlReceipts(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev chat.State) error {
+	const finish = `UPDATE managed_operations SET disposition=?,diagnostic=nullif(?,'') WHERE id=? AND owner=?`
+	if c.ActionResult != "" {
+		if _, err := tx.ExecContext(ctx, finish, c.ActionResult, c.ActionError, prev.Active.OrEmpty().ID,
+			prev.ID); err != nil {
+			return err
+		}
+	}
+	if c.CompactionResult != "" {
+		_, err := tx.ExecContext(ctx, finish, c.CompactionResult, c.CompactionError, prev.Compaction.OrEmpty(), prev.ID)
+		return err
+	}
+	return nil
 }

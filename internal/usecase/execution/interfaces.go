@@ -51,6 +51,11 @@ type ManagedSelector interface {
 	SelectSettings(context.Context, chat.Selection) error
 }
 
+// ManagedCompactor compacts a live session without submitting an ordinary turn.
+type ManagedCompactor interface {
+	Compact(context.Context) error
+}
+
 // BindingIssuer supplies one launch-scoped bridge proof for a managed open.
 type BindingIssuer interface {
 	IssueBinding() ManagedProof

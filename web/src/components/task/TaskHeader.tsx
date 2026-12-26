@@ -42,6 +42,8 @@ function terminalState({ chat, task }: TaskState) {
   if (!chat) return undefined;
   if (chat.status === 'failed')
     return { label: chat.attempt_id ? failedLabel : launchFailedLabel, tone: 'red' };
+  // Diagnostics from the prior reply do not describe the active compaction.
+  if (chat.controls?.compacting) return undefined;
   if (chat.error) return { label: failedLabel, tone: 'red' };
   if (stoppedChat(chat)) return { label: stoppedLabel, tone: 'muted' };
   if ((chat.status === 'released' || chat.status === 'ready') && chat.outcome === 'failed')
@@ -53,7 +55,13 @@ function terminalState({ chat, task }: TaskState) {
 function iconState({ chat, task }: TaskState, terminal: ReturnType<typeof terminalState>) {
   if (terminal?.tone === 'red') return failedLabel;
   if (terminal?.label === stoppedLabel) return stoppedLabel;
-  if (!terminal && (task.waiting || chat?.status === 'working' || chat?.status === 'starting'))
+  if (
+    !terminal &&
+    (task.waiting ||
+      chat?.status === 'working' ||
+      chat?.status === 'starting' ||
+      chat?.controls?.compacting)
+  )
     return workingLabel;
   return readyLabel;
 }
@@ -362,6 +370,7 @@ export function ChatNotice({
             !chat.can_send &&
             !chat.can_open &&
             !chat.stopping &&
+            !chat.controls?.compacting &&
             ' Start a new chat to continue.'}
           {chat.error && (
             <details>

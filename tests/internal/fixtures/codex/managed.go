@@ -167,6 +167,7 @@ func RunManagedPeer(t *testing.T) {
 	home := os.Getenv("CODEX_HOME")
 	_, traceErr := os.Stat(filepath.Join(home, managedLifecycleFile))
 	trace := traceErr == nil
+	compactGate := openCompactionGate(t, home)
 	require.True(t, trace || errors.Is(traceErr, os.ErrNotExist), "inspect lifecycle marker: %v", traceErr)
 	var turn, prompt, answer string
 	turns := 0
@@ -234,8 +235,12 @@ func RunManagedPeer(t *testing.T) {
 				"serverInfo": client.InitializeResult().ServerInfo, "tools": tools,
 			}}})
 		case framing.TurnStart:
-			if trace {
-				recordManagedWire(t, home, managedInput(t, req.Method, p))
+			if trace || compactGate != nil {
+				observation := managedInput(t, req.Method, p)
+				if compactGate != nil {
+					observation[compactionGuidanceKey] = hasCompactionGuidance(t, p)
+				}
+				recordManagedWire(t, home, observation)
 			}
 			turns++
 			const turnID = "turn-%d"
@@ -243,6 +248,10 @@ func RunManagedPeer(t *testing.T) {
 			reply(map[string]any{"turn": map[string]string{"id": turn}})
 			managedUserItem(t, thread, turn, p)
 			prompt = p["input"].([]any)[0].(map[string]any)["text"].(string)
+			if compactGate != nil {
+				managedCompactionAnswer(t, compactGate, thread, turn, prompt)
+				continue
+			}
 			switch prompt {
 			case managedFailInterrupt:
 				// Hold without producing events that could race the settlement write fault.
@@ -254,6 +263,11 @@ func RunManagedPeer(t *testing.T) {
 			default:
 				managedAnswer(t, thread, turn, prompt)
 			}
+		case framing.ThreadCompactStart:
+			require.NotNil(t, compactGate)
+			require.Equal(t, map[string]any{framing.NativeThreadKey: thread}, p)
+			turns++
+			managedCompaction(t, home, thread, fmt.Sprintf(compactionTurnID, turns), reply)
 		case framing.TurnSteer:
 			if trace {
 				recordManagedWire(t, home, managedInput(t, req.Method, p))

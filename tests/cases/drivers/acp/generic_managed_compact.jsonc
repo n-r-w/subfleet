@@ -1,0 +1,21 @@
+{
+  "name": "acp generic managed compact",
+  "steps": [
+    // Arrange a generic ACP managed chat with a real case-local bridge.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_generic"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareACP","request":{}},
+    {"id":"workdir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"managed-compaction"}},
+    {"id":"configure","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [worker, explicit_worker]}","to":"orchestrator:\n  agents: [worker]\n  managed: {coding: {backend: generic_default}}"}},
+    {"id":"daemon","kind":"action","handler":"Start","request":{}},
+    {"id":"fleet","kind":"action","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    // Act by creating a managed chat through the Operator API.
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},"expect_mode":"partial","expect":{"status":200}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"create","configuration":"coding","cwd":"{{steps.workdir.response.cwd}}","physical_cwd":"{{steps.workdir.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":202}},
+    // Assert that generic ACP is ready but cannot compact.
+    {"id":"ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready","controls":{"compact":false,"can_compact":false}}}},"timeout_ms":10000}},
+    // Act by requesting compaction against the current epoch and capability revision.
+    {"id":"unsupported-compact","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/compact","path_params":{"task":"{{steps.create.response.body.task_id}}"},"body":{"operation_id":"unsupported-compact","epoch":"{{steps.ready.response.body.chat.epoch}}","capability_revision":"{{steps.ready.response.body.chat.controls.capability_revision}}"},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":409}},
+    // Assert an unsupported request did not reach the peer as a native prompt.
+    {"id":"wire","kind":"verify","handler":"ObserveACP","request":{"cwd":"{{steps.workdir.response.cwd}}"},"expect_mode":"partial","expect":{"gone":false,"requests":["initialize","session/new"]}}
+  ]
+}

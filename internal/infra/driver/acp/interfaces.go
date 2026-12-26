@@ -144,6 +144,20 @@ type Profile interface {
 	NormalizeToolResult(payload updates.ToolResultPayload) updates.NormalizedToolResult
 }
 
+// CompactionProfile optionally declares native context compaction support for an ACP profile.
+type CompactionProfile interface {
+	// CompactionCommand returns the exact native command text sent over session/prompt.
+	CompactionCommand() string
+	// SuppressCompactionUsage reports whether usage_update notifications emitted during compaction are stale.
+	SuppressCompactionUsage() bool
+}
+
+// CompactionSession optionally specializes compaction turn classification on the bound ACP session.
+type CompactionSession interface {
+	// ClassifyCompaction classifies the outcome of a native compaction exchange.
+	ClassifyCompaction(in submission.TurnInput) submission.TurnOutcome
+}
+
 // Session owns per-launch profile resources, CLI arguments, turn filtering, and turn classification.
 type Session interface {
 	LaunchArgs() ([]string, error)

@@ -44,12 +44,14 @@ type launchSession struct {
 	lastTransientVerification bool
 }
 
+// Optional and required ACP session contracts implemented by Antigravity.
 var (
-	_ acp.Session        = (*launchSession)(nil)
-	_ acp.ManagedSession = (*launchSession)(nil)
-	_ acp.StreamFilter   = (*launchSession)(nil)
-	_ acp.SessionOpener  = (*launchSession)(nil)
-	_ acp.TurnRetrier    = (*launchSession)(nil)
+	_ acp.CompactionSession = (*launchSession)(nil)
+	_ acp.Session           = (*launchSession)(nil)
+	_ acp.ManagedSession    = (*launchSession)(nil)
+	_ acp.StreamFilter      = (*launchSession)(nil)
+	_ acp.SessionOpener     = (*launchSession)(nil)
+	_ acp.TurnRetrier       = (*launchSession)(nil)
 )
 
 // LaunchArgs builds the agy acp CLI arguments including its private diagnostic log file and optional --agent flag.
@@ -175,6 +177,17 @@ func (s *launchSession) ClassifyTurn(in submission.TurnInput) submission.TurnOut
 	result := classifyTurn(in, rawText, attemptText, s.logPath, s.logOffset)
 	s.lastTransientVerification = result.transientVerification
 	return result.outcome
+}
+
+// ClassifyCompaction classifies a native compaction response.
+func (s *launchSession) ClassifyCompaction(in submission.TurnInput) submission.TurnOutcome {
+	out := s.ClassifyTurn(in)
+	// Antigravity replies with text on an otherwise successful end_turn to reject compaction.
+	text := strings.TrimSpace(in.AccumulatedText)
+	if out.Failure == nil && in.StopReason == submission.StopReasonEndTurn && text != "" {
+		out.Failure = errors.New(text)
+	}
+	return out
 }
 
 // PlanTurnRetry schedules an in-turn retry when the previous attempt failed with transient Verification Required.

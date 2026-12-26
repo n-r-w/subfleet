@@ -41,6 +41,16 @@ export type Intent =
   | { kind: 'resume'; task: string; body: Body<'WebResumeQueue'> }
   | { kind: 'settings'; task: string; body: Body<'WebSettings'> }
   | { kind: 'workflow'; task: string; body: Body<'WebWorkflowChoice'> }
+  | {
+      kind: 'compact';
+      task: string;
+      body: Body<'WebCompact'>;
+      /**
+       * Client-only journal metadata: true associates the submitted slash draft for clearing on
+       * admission; false or omitted preserves any composer draft.
+       */
+      fromDraft?: boolean;
+    }
   | { kind: 'open'; task: string; body?: never };
 /** Project contract from the Operator API. */
 export type Project = components['schemas']['WebProject'];

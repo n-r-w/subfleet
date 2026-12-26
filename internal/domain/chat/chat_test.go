@@ -211,6 +211,7 @@ func TestSendReadiness(t *testing.T) {
 			Status:     tc.status,
 			Blocked:    tc.blocked,
 			Stopping:   tc.stopping,
+			Compaction: mo.None[string](),
 			Active:     mo.TupleToOption(Action{}, tc.active),
 			ID:         "chat",
 			Epoch:      1,
@@ -268,6 +269,43 @@ func TestStartingQueue(t *testing.T) {
 	require.False(t, s.CanSend())
 	require.False(t, s.CanSteer())
 	require.False(t, s.CanResume())
+}
+
+// TestCompactionGuards verifies the admitted operation prevents a queue claim but accepts follow-ups.
+func TestCompactionGuards(t *testing.T) {
+	t.Parallel()
+	// Arrange a capable ready chat.
+	var state State
+	state.Status = Ready
+	state.Controls.Capabilities.Compact = true
+	// Assert admission is available before a request is pending.
+	require.True(t, state.CanCompact())
+
+	// Act by admitting compaction on the ready handle.
+	state.Compaction = mo.Some("operation")
+	// Assert dispatch and follow-up availability without ordinary sends or idle work.
+	require.True(t, state.ReadyForCompaction())
+	require.True(t, state.Compacting())
+	require.True(t, state.CanQueue())
+	require.True(t, state.HasWork())
+	require.False(t, state.CanCompact())
+	require.False(t, state.CanSend())
+	require.False(t, state.ReadyIdle())
+}
+
+// TestReservedCompact rejects a leading command anywhere in a frozen group, but permits prose.
+func TestReservedCompact(t *testing.T) {
+	t.Parallel()
+	// Arrange ordinary prose and a reserved command with whitespace, case and arguments.
+	var state State
+	var message Message
+	message.Text = "Discuss /compact today"
+	require.NoError(t, state.CheckPrompts([]Message{message}))
+	reserved := message
+	reserved.Text = " \t/COMPACT extra"
+	// Act and assert that neither the head nor a trailing reserved command can be sent.
+	require.ErrorIs(t, state.CheckPrompts([]Message{reserved, message}), ErrReservedCompact)
+	require.ErrorIs(t, state.CheckPrompts([]Message{message, reserved}), ErrReservedCompact)
 }
 
 // TestMessageTitle verifies auto-generated titles preserve full lines up to 256 runes

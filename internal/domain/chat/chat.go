@@ -23,6 +23,7 @@ const (
 	Open     = "open"
 	Send     = "send"
 	Rename   = "rename"
+	Compact  = "compact"
 	Admitted = "admitted"
 	Done     = "completed"
 )
@@ -35,6 +36,18 @@ var (
 	ErrConflict    = errors.New("operation ID was used for another intent")
 	ErrUnavailable = errors.New("conversation is not available for this operation")
 )
+
+// ErrReservedCompact directs ordinary prompt callers to the dedicated operation.
+var ErrReservedCompact = errors.New("use the compact action instead of sending /compact as a prompt")
+
+// compactCommand is the reserved leading command token.
+const compactCommand = "/compact"
+
+// HasCompactPrefix reports whether the first token is the reserved command.
+func HasCompactPrefix(text string) bool {
+	fields := strings.Fields(text)
+	return len(fields) != 0 && strings.EqualFold(fields[0], compactCommand)
+}
 
 // ContextUsage estimates the current footprint, not cumulative session cost.
 type ContextUsage struct {
@@ -72,6 +85,23 @@ type State struct {
 	Queue []Message
 	// Active holds the in-flight steer or native command when present.
 	Active mo.Option[Action]
+	// Compaction identifies the admitted native compaction, if any.
+	Compaction mo.Option[string]
+}
+
+// CanCompact reports whether this snapshot permits a new compaction.
+func (s State) CanCompact() bool {
+	return !s.Stopping && s.Controls.Capabilities.Compact && s.Compaction.IsNone() &&
+		(s.Active.IsNone() || s.InFlight()) &&
+		(s.Status == Ready || s.InFlight() || (!s.Blocked && s.Status == Released))
+}
+
+// Compacting reports whether compaction occupies a ready handle.
+func (s State) Compacting() bool { return s.Status == Ready && s.Compaction.IsSome() }
+
+// ReadyForCompaction reports whether the actor can start the admitted compaction.
+func (s State) ReadyForCompaction() bool {
+	return !s.Stopping && s.Compacting() && s.Active.IsNone()
 }
 
 // pendingStart identifies an admitted direct turn waiting for its handle to become ready.
@@ -79,13 +109,13 @@ func (s State) pendingStart() bool { return s.Status == Starting && s.Delivery =
 
 // CanSend permits a direct turn once the handle is ready or a released chat can reopen.
 func (s State) CanSend() bool {
-	return !s.Stopping && s.Active.IsNone() &&
+	return !s.Stopping && s.Active.IsNone() && s.Compaction.IsNone() &&
 		(s.Status == Ready || !s.Blocked && s.Status == Released)
 }
 
 // ReadyIdle requires a live idle handle, not just a recoverable chat.
 func (s State) ReadyIdle() bool {
-	return !s.Stopping && s.Status == Ready && s.Active.IsNone()
+	return !s.Stopping && s.Status == Ready && s.Active.IsNone() && s.Compaction.IsNone()
 }
 
 // CanOpen excludes lost continuity and live handles.
@@ -99,7 +129,7 @@ func (s State) InFlight() bool { return s.Status == Working }
 // HasWork includes launch and native actions as well as an unfinished turn.
 // Stop covers this work even when a fence is already installed.
 func (s State) HasWork() bool {
-	return s.Status == Starting || s.InFlight() || s.Active.IsSome()
+	return s.Status == Starting || s.InFlight() || s.Active.IsSome() || s.Compaction.IsSome()
 }
 
 // Title bounds the first nonblank line to a generous word-aware limit without altering the message.

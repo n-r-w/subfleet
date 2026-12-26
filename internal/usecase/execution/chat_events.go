@@ -37,30 +37,36 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 		return nil
 	}
 	err := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
-		if r.State.Stopping && !e.drainable() {
-			return ManagedChange{}, ErrStaleHandle
-		}
-		if e.Kind == CapabilitiesChanged {
-			return a.replaceCapabilities(r, e.Capabilities)
-		}
-		if e.handleEvent() {
-			return handleEvent(r, e)
-		}
-		if !r.State.InFlight() || e.AttemptID != r.State.Version.AttemptID {
-			return ManagedChange{}, ErrStaleHandle
-		}
-		return inputEvent(r, e)
+		return a.eventChange(r, e)
 	})
 	if err != nil {
 		return err
 	}
-	if e.Kind == TurnSettled && a.record.State.Delivery == execution.Preparing {
+	if e.Kind == TurnSettled &&
+		(a.record.State.Delivery == execution.Preparing || a.record.State.ReadyForCompaction()) {
 		a.wake()
 	}
 	if e.Kind == RetryInput {
 		return errRetryDenied
 	}
 	return nil
+}
+
+// eventChange routes a single driver observation to handle or attempt state transitions.
+func (a *chatActor) eventChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
+	if r.State.Stopping && !e.drainable() {
+		return ManagedChange{}, ErrStaleHandle
+	}
+	if e.Kind == CapabilitiesChanged {
+		return a.replaceCapabilities(r, e.Capabilities)
+	}
+	if e.handleEvent() {
+		return handleEvent(r, e)
+	}
+	if !r.State.InFlight() || e.AttemptID != r.State.Version.AttemptID {
+		return ManagedChange{}, ErrStaleHandle
+	}
+	return inputEvent(r, e)
 }
 
 // backgroundActive excludes new, stopped, and retired attempts from live telemetry.
@@ -257,6 +263,10 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		c.ActionResult = chat.Failed
 		c.ActionError = "turn ended before delivery"
 	}
+	// The completed turn still proves this compaction had not started when Stop fenced it.
+	if r.State.Stopping && r.State.Compaction.IsSome() {
+		finishCompaction(&c, chat.Failed, "conversation stopped before compaction started", true)
+	}
 	if msg, claimed := c.Record.State.Claim(false); claimed {
 		c.Following = mo.Some(begin(c.Record, msg, true))
 	}
@@ -357,6 +367,7 @@ func failChat(r ManagedRecord, cause error) ManagedChange {
 	v := &c.Record.State
 	c.Revoke = true
 	abandonAction(&c)
+	abandonCompaction(&c, r.State, false)
 	c.holdQueue()
 	v.Blocked = false
 	v.Diagnostic = cause.Error()
@@ -389,12 +400,13 @@ func (a *chatActor) available(caps chat.Capabilities) chat.Capabilities {
 	if _, ok := a.handle.(ManagedSteerer); !ok {
 		caps.Steer = false
 	}
-	if _, ok := a.handle.(ManagedCommander); !ok {
-		caps.Commands = slices.DeleteFunc(
-			slices.Clone(caps.Commands),
-			func(c chat.Command) bool { return c.Kind != chat.PromptBound },
-		)
+	if _, ok := a.handle.(ManagedCompactor); !ok {
+		caps.Compact = false
 	}
+	_, commander := a.handle.(ManagedCommander)
+	caps.Commands = slices.DeleteFunc(slices.Clone(caps.Commands), func(c chat.Command) bool {
+		return chat.HasCompactPrefix(c.Name) || (!commander && c.Kind != chat.PromptBound)
+	})
 	if _, ok := a.handle.(ManagedSelector); !ok {
 		caps.Models = nil
 	}

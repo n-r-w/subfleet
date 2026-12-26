@@ -97,6 +97,7 @@ const sending = 'Sending…';
 const waitingForSubagents = 'Waiting for subagents…';
 const working = 'Working…';
 const waiting = 'Waiting…';
+const compacting = 'Compacting context…';
 
 // Pending categories and their English labels, in display order.
 const backgroundLabels = {
@@ -117,6 +118,7 @@ const formatSending = (target?: string) => (target ? `Sending to ${target}…` :
 // Reports the current phase of the managed chat.
 function chatProgress(snapshot: TaskState): string | undefined {
   const chat = snapshot.chat;
+  if (chat?.status === 'ready' && chat.controls?.compacting) return compacting;
   if (!chat || (chat.status !== 'starting' && chat.status !== 'working')) {
     return undefined;
   }

@@ -1712,6 +1712,13 @@ type WebCommandError struct {
 	Recovery string   `json:"recovery"`
 }
 
+// WebCompact Request native context compaction against the observed capability snapshot.
+type WebCompact struct {
+	CapabilityRevision int64  `json:"capability_revision"`
+	Epoch              int64  `json:"epoch"`
+	OperationId        string `json:"operation_id"`
+}
+
 // WebContextUsage Most recent context footprint, not cumulative billing usage.
 type WebContextUsage struct {
 	LimitTokens int64 `json:"limit_tokens"`
@@ -1720,16 +1727,25 @@ type WebContextUsage struct {
 
 // WebControls defines model for WebControls.
 type WebControls struct {
-	ActiveOperation    *string            `json:"active_operation,omitempty"`
+	ActiveOperation *string `json:"active_operation,omitempty"`
+
+	// CanCompact Whether a new compaction can be admitted now.
+	CanCompact         bool               `json:"can_compact"`
 	CanQueue           bool               `json:"can_queue"`
 	CanResume          bool               `json:"can_resume"`
 	CanSelectWorkflow  bool               `json:"can_select_workflow"`
 	CanSteer           bool               `json:"can_steer"`
 	CapabilityRevision int64              `json:"capability_revision"`
 	Commands           []WebNativeCommand `json:"commands"`
-	Desired            *WebSelection      `json:"desired,omitempty"`
-	Editing            *bool              `json:"editing,omitempty"`
-	Effective          *WebSelection      `json:"effective,omitempty"`
+
+	// Compact Whether the native session supports manual compaction.
+	Compact bool `json:"compact"`
+
+	// Compacting True while compaction occupies the ready handle.
+	Compacting *bool         `json:"compacting,omitempty"`
+	Desired    *WebSelection `json:"desired,omitempty"`
+	Editing    *bool         `json:"editing,omitempty"`
+	Effective  *WebSelection `json:"effective,omitempty"`
 
 	// Images Available for ordinary input on the desired (otherwise effective) model.
 	Images           *WebImageLimits     `json:"images,omitempty"`
@@ -2972,6 +2988,11 @@ type GetChangesParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
+// CompactTask409JSONResponseBody defines the 409 response body for CompactTask for application/json ContentType.
+type CompactTask409JSONResponseBody struct {
+	union json.RawMessage
+}
+
 // GetDiffParams defines parameters for GetDiff.
 type GetDiffParams struct {
 	// Root Expected root from Changes, not authority to select a checkout.
@@ -3083,6 +3104,9 @@ type RenameTaskJSONRequestBody = WebTitle
 
 // ArchiveTaskJSONRequestBody defines body for ArchiveTask for application/json ContentType.
 type ArchiveTaskJSONRequestBody = WebArchiveRequest
+
+// CompactTaskJSONRequestBody defines body for CompactTask for application/json ContentType.
+type CompactTaskJSONRequestBody = WebCompact
 
 // SendMessageMultipartRequestBody defines body for SendMessage for multipart/form-data ContentType.
 type SendMessageMultipartRequestBody = WebUploadWebMessage
@@ -3237,6 +3261,68 @@ func (t CreateTask409JSONResponseBody) MarshalJSON() ([]byte, error) {
 }
 
 func (t *CreateTask409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebCommandError returns the union data inside the CompactTask409JSONResponseBody as a WebCommandError
+func (t CompactTask409JSONResponseBody) AsWebCommandError() (WebCommandError, error) {
+	var body WebCommandError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebCommandError overwrites any union data inside the CompactTask409JSONResponseBody as the provided WebCommandError
+func (t *CompactTask409JSONResponseBody) FromWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebCommandError performs a merge with any union data inside the CompactTask409JSONResponseBody, using the provided WebCommandError
+func (t *CompactTask409JSONResponseBody) MergeWebCommandError(v WebCommandError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebWorkspaceError returns the union data inside the CompactTask409JSONResponseBody as a WebWorkspaceError
+func (t CompactTask409JSONResponseBody) AsWebWorkspaceError() (WebWorkspaceError, error) {
+	var body WebWorkspaceError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebWorkspaceError overwrites any union data inside the CompactTask409JSONResponseBody as the provided WebWorkspaceError
+func (t *CompactTask409JSONResponseBody) FromWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebWorkspaceError performs a merge with any union data inside the CompactTask409JSONResponseBody, using the provided WebWorkspaceError
+func (t *CompactTask409JSONResponseBody) MergeWebWorkspaceError(v WebWorkspaceError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CompactTask409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CompactTask409JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -3909,6 +3995,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/tasks/{id}/changes)
 	GetChanges(w http.ResponseWriter, r *http.Request, id string, params GetChangesParams)
+
+	// (POST /api/v1/web/tasks/{id}/compact)
+	CompactTask(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /api/v1/web/tasks/{id}/diff)
 	GetDiff(w http.ResponseWriter, r *http.Request, id string, params GetDiffParams)
@@ -5157,6 +5246,32 @@ func (siw *ServerInterfaceWrapper) GetChanges(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// CompactTask operation middleware
+func (siw *ServerInterfaceWrapper) CompactTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompactTask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetDiff operation middleware
 func (siw *ServerInterfaceWrapper) GetDiff(w http.ResponseWriter, r *http.Request) {
 
@@ -5940,6 +6055,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.RenameTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/archive", wrapper.ArchiveTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/changes", wrapper.GetChanges)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/compact", wrapper.CompactTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff", wrapper.GetDiff)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/images/{part}", wrapper.GetMessageImage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/mentions", wrapper.GetMentions)
@@ -8391,6 +8507,71 @@ func (response GetChanges503JSONResponse) VisitGetChangesResponse(w http.Respons
 	return err
 }
 
+type CompactTaskRequestObject struct {
+	Id   string `json:"id"`
+	Body *CompactTaskJSONRequestBody
+}
+
+type CompactTaskResponseObject interface {
+	VisitCompactTaskResponse(w http.ResponseWriter) error
+}
+
+type CompactTask202JSONResponse WebReceipt
+
+func (response CompactTask202JSONResponse) VisitCompactTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompactTask400JSONResponse WebCommandError
+
+func (response CompactTask400JSONResponse) VisitCompactTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompactTask409JSONResponse = CompactTask409JSONResponseBody
+
+func (response CompactTask409JSONResponse) VisitCompactTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompactTask500JSONResponse WebCommandError
+
+func (response CompactTask500JSONResponse) VisitCompactTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetDiffRequestObject struct {
 	Id     string `json:"id"`
 	Params GetDiffParams
@@ -9907,6 +10088,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/tasks/{id}/changes)
 	GetChanges(ctx context.Context, request GetChangesRequestObject) (GetChangesResponseObject, error)
 
+	// (POST /api/v1/web/tasks/{id}/compact)
+	CompactTask(ctx context.Context, request CompactTaskRequestObject) (CompactTaskResponseObject, error)
+
 	// (GET /api/v1/web/tasks/{id}/diff)
 	GetDiff(ctx context.Context, request GetDiffRequestObject) (GetDiffResponseObject, error)
 
@@ -11022,6 +11206,39 @@ func (sh *strictHandler) GetChanges(w http.ResponseWriter, r *http.Request, id s
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetChangesResponseObject); ok {
 		if err := validResponse.VisitGetChangesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CompactTask operation middleware
+func (sh *strictHandler) CompactTask(w http.ResponseWriter, r *http.Request, id string) {
+	var request CompactTaskRequestObject
+
+	request.Id = id
+
+	var body CompactTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CompactTask(ctx, request.(CompactTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompactTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompactTaskResponseObject); ok {
+		if err := validResponse.VisitCompactTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

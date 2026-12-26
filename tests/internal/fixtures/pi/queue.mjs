@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync, readFileSync, writeFileSync, watch} from 'node:fs';
 import {createInterface} from 'node:readline';
+import {join, dirname} from 'node:path';
 
 if (process.argv.includes('--version')) {
   console.log('1.10.0');
@@ -38,10 +39,13 @@ const model = {contextWindow:32000,provider:'local',id:'fixture',input:['text','
   inputLimits:{images:{maxPerMessage:attachments ? 2 : 1},maxRequestBytes:attachments ? 4096 : 350}};
 const resumed = existsSync('history');
 const writes = [];
+const manualCompaction = existsSync('manual-compact');
+let statsTokens = 12;
 let active = false;
 let thinkingLevel = 'high';
 function settle(compaction) {
   active = false;
+  if (manualCompaction) statsTokens = 456;
   line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],usage:{totalTokens:compaction ? 31000 : 456},stopReason:'stop'}});
   if (compaction) {
     const aborted = compaction === 'cancel compaction';
@@ -136,7 +140,21 @@ for await (const input of createInterface({input:process.stdin})) {
   const req = JSON.parse(input);
   const reply = data => line({type:'response',id:req.id,command:req.type,success:true,data});
   switch (req.type) {
-    case 'get_session_stats': reply({contextUsage:{tokens:12,contextWindow:32000}}); break;
+    case 'get_session_stats': reply({contextUsage:{tokens:statsTokens,contextWindow:32000}}); break;
+    case 'compact': {
+      if (!manualCompaction || active || 'message' in req) throw Error('unexpected manual compaction');
+      writes.push({command:req.type});
+      writeFileSync('writes.json',JSON.stringify(writes));
+      if (existsSync('refuse-compact')) {
+        line({type:'compaction_end',reason:'manual',aborted:false,willRetry:false});
+        line({type:'response',id:req.id,command:req.type,success:false,error:'Already compacted'});
+        break;
+      }
+      statsTokens = null;
+      line({type:'compaction_end',reason:'manual',aborted:false,willRetry:false,result:{summary:'short'}});
+      reply();
+      break;
+    }
     case 'get_state': reply({model,thinkingLevel,isStreaming:active,messageCount:resumed ? 2 : 0,sessionId,sessionFile:process.cwd()+'/history'}); break;
     case 'get_available_models': reply({models:[model]}); break;
     case 'get_available_thinking_levels': reply({levels:['high','low']}); break;
@@ -173,6 +191,10 @@ for await (const input of createInterface({input:process.stdin})) {
         // A ready foreign peer must not overwrite the PID of the peer receiving prompts.
         writeFileSync('queue-writer.pid',String(process.pid));
       }
+      if (manualCompaction) {
+        // Observe fixture-authored stage data, not the driver's generated wording.
+        write.workflow = readFileSync(join(dirname(extension),'guidance'),'utf8').includes('STAGE-COMPACT-FIXTURE');
+      }
       writes.push(write);
       writeFileSync('writes.json',JSON.stringify(writes));
       if (req.message === '/fixture') {
@@ -201,7 +223,8 @@ for await (const input of createInterface({input:process.stdin})) {
       } else if (req.message === 'correlate workflow tools') {
         correlateTools();
       }
-      if (attachments && req.message === 'edited' || writes.length > 1 && writes[0].text.startsWith('/skill:')) settle();
+      if (manualCompaction && req.message !== 'hold reply' || attachments && req.message === 'edited' ||
+          writes.length > 1 && writes[0].text?.startsWith('/skill:')) settle();
       break;
     }
     case 'clear_queue': reply({steering:[],followUp:[]}); break;
