@@ -1,5 +1,6 @@
-import { Button } from 'antd';
+import { Button, type MenuProps } from 'antd';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { PointDropdown, type PointMenuAnchor, useDismissPointMenuOnScroll } from '../ui/ActionRow';
 import { highlightCodeLines, MAX_VISIBLE_LINES } from './highlight';
 
 const PREVIOUS = 'Previous';
@@ -7,6 +8,9 @@ const NEXT = 'Next';
 
 /** Accessible identity for a selectable source line. */
 const lineLabel = (number: number) => `Line ${number}`;
+
+/** Accessible name of the selected-line context menu. */
+const lineActionsLabel = 'Highlighted line actions';
 
 /** Inclusive source line range, independent of incoming navigation locators. */
 export interface LineRange {
@@ -20,6 +24,8 @@ export interface LineRange {
 interface CodeViewerProps {
   /** Current interactive range. */
   selectedRange?: LineRange;
+  /** Actions for the active selection, if the caller offers them. */
+  lineActions?: MenuProps['items'];
   /** Whether the incoming locator also paints a non-interactive highlight. */
   highlightLocator?: boolean;
   onSelectRange?: (range?: LineRange) => void;
@@ -28,6 +34,33 @@ interface CodeViewerProps {
   lineStart?: number;
   lineEnd?: number;
   scrollNonce: number;
+}
+
+/** Finds the owning source row, excluding native DOM or portal content outside this table. */
+function sourceRow(node: Node, table: HTMLTableElement) {
+  const element = node instanceof Element ? node : node.parentElement;
+  const row = element?.closest('tr[data-line]');
+  return row?.closest('table') === table ? row : undefined;
+}
+
+/** Leaves right-click on the actual highlighted substring to the browser. */
+function hitsNativeSelection(x: number, y: number) {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return false;
+  return Array.from(selection.getRangeAt(0).getClientRects()).some(
+    ({ left, right, top, bottom }) => x >= left && x <= right && y >= top && y <= bottom,
+  );
+}
+
+/** Browser context-menu shortcuts used on the focused gutter button. */
+function isContextMenuKey(event: React.KeyboardEvent) {
+  return event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
+}
+
+/** Context anchor tied to the exact active selection. */
+interface SourceMenuAnchor extends PointMenuAnchor {
+  /** Selection whose actions are presented by the menu. */
+  range: LineRange;
 }
 
 /** Keeps source DOM nodes stable when only the active line selection changes. */
@@ -50,9 +83,30 @@ export function CodeViewer({
   scrollNonce,
   highlightLocator = true,
   selectedRange,
+  lineActions,
   onSelectRange,
 }: CodeViewerProps) {
   const anchor = useRef<number>(undefined);
+  const [menuAnchor, setMenuAnchor] = useState<SourceMenuAnchor>();
+  // Reconcile before rendering so a changed range cannot reuse an old anchor.
+  const openMenu =
+    lineActions?.length && menuAnchor?.range === selectedRange ? menuAnchor : undefined;
+  if (menuAnchor && !openMenu) setMenuAnchor(undefined);
+  const dismissMenu = () => setMenuAnchor(undefined);
+  useDismissPointMenuOnScroll(openMenu?.origin, dismissMenu);
+  const isSelected = (number: number) =>
+    !!selectedRange && number >= selectedRange.start && number <= selectedRange.end;
+  const lineMenuOrigin = (row?: Element) => {
+    if (!lineActions?.length || !isSelected(Number(row?.getAttribute('data-line')))) return;
+    return row?.querySelector<HTMLButtonElement>('.sf-line-select');
+  };
+  const dismissWithEscape = (event: React.KeyboardEvent) => {
+    if (!openMenu || event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    openMenu.origin.focus({ preventScroll: true });
+    dismissMenu();
+  };
   const selectLine = (line: number, extend: boolean) => {
     if (extend && selectedRange) {
       const first = anchor.current ?? selectedRange.start;
@@ -73,7 +127,10 @@ export function CodeViewer({
   const [position, setPosition] = useState({ scrollNonce, lineCount, page: 0 });
   const page =
     position.scrollNonce === scrollNonce && position.lineCount === lineCount ? position.page : 0;
-  const goTo = (page: number) => setPosition({ scrollNonce, lineCount, page });
+  const goTo = (page: number) => {
+    dismissMenu();
+    setPosition({ scrollNonce, lineCount, page });
+  };
   const center = lineStart && lineStart <= lineCount ? lineStart - 1 : 0;
   const origin = Math.max(
     0,
@@ -97,13 +154,8 @@ export function CodeViewer({
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !selection.rangeCount) return;
     const range = selection.getRangeAt(0);
-    const lineOf = (node: Node) => {
-      const el = node instanceof Element ? node : node.parentElement;
-      const row = el?.closest('tr[data-line]');
-      return row?.closest('table') === event.currentTarget
-        ? Number(row?.getAttribute('data-line'))
-        : 0;
-    };
+    const lineOf = (node: Node) =>
+      Number(sourceRow(node, event.currentTarget)?.getAttribute('data-line'));
     const a = lineOf(range.startContainer);
     const b = lineOf(range.endContainer);
     if (!a || !b) return;
@@ -113,8 +165,32 @@ export function CodeViewer({
   const table = (
     <table
       className="sf-source"
-      onMouseUp={onSelectRange ? captureSelection : undefined}
-      onKeyUp={onSelectRange ? captureSelection : undefined}
+      onMouseUp={(event) => {
+        if (onSelectRange && event.button === 0) captureSelection(event);
+      }}
+      onKeyUp={(event) => {
+        if (onSelectRange && !openMenu && !isContextMenuKey(event) && event.key !== 'Escape')
+          captureSelection(event);
+      }}
+      onKeyDown={(event) => {
+        dismissWithEscape(event);
+        if (!selectedRange || !isContextMenuKey(event) || !(event.target instanceof Element))
+          return;
+        const origin = lineMenuOrigin(sourceRow(event.target, event.currentTarget));
+        if (!origin || origin !== event.target) return;
+        event.preventDefault();
+        const rect = origin.getBoundingClientRect();
+        setMenuAnchor({ origin, left: rect.right, top: rect.bottom, range: selectedRange });
+      }}
+      onContextMenu={(event) => {
+        dismissMenu();
+        if (!selectedRange || event.defaultPrevented || !(event.target instanceof Element)) return;
+        const origin = lineMenuOrigin(sourceRow(event.target, event.currentTarget));
+        if (!origin || event.target.closest('a[href]')) return;
+        if (event.target.closest('td') && hitsNativeSelection(event.clientX, event.clientY)) return;
+        event.preventDefault();
+        setMenuAnchor({ origin, left: event.clientX, top: event.clientY, range: selectedRange });
+      }}
     >
       <tbody>
         {lines.slice(start, end).map((html, index) => {
@@ -124,8 +200,7 @@ export function CodeViewer({
             lineStart !== undefined &&
             number >= lineStart &&
             number <= (lineEnd ?? lineStart);
-          const selected =
-            !!selectedRange && number >= selectedRange.start && number <= selectedRange.end;
+          const selected = isSelected(number);
           return (
             <tr
               key={number}
@@ -141,6 +216,7 @@ export function CodeViewer({
                     data-line={number}
                     aria-label={lineLabel(number)}
                     aria-pressed={selected}
+                    aria-haspopup={selected && lineActions?.length ? 'menu' : undefined}
                     onClick={(event) => selectLine(number, event.shiftKey)}
                   >
                     {number}
@@ -156,22 +232,37 @@ export function CodeViewer({
       </tbody>
     </table>
   );
-  if (lineCount <= MAX_VISIBLE_LINES) return table;
-
   return (
     <>
-      <nav className="sf-source-pages" ref={controls}>
-        <Button size="small" disabled={start === 0} onClick={() => goTo(page - 1)}>
-          {PREVIOUS}
-        </Button>
-        <span>
-          Lines {start + 1}–{end} of {lineCount}
-        </span>
-        <Button size="small" disabled={end === lineCount} onClick={() => goTo(page + 1)}>
-          {NEXT}
-        </Button>
-      </nav>
+      {lineCount > MAX_VISIBLE_LINES && (
+        <nav className="sf-source-pages" ref={controls}>
+          <Button size="small" disabled={start === 0} onClick={() => goTo(page - 1)}>
+            {PREVIOUS}
+          </Button>
+          <span>
+            Lines {start + 1}–{end} of {lineCount}
+          </span>
+          <Button size="small" disabled={end === lineCount} onClick={() => goTo(page + 1)}>
+            {NEXT}
+          </Button>
+        </nav>
+      )}
       {table}
+      {openMenu && (
+        <PointDropdown
+          anchor={openMenu}
+          menu={{
+            items: lineActions,
+            'aria-label': lineActionsLabel,
+            onKeyDown: dismissWithEscape,
+          }}
+          onOpenChange={(open, { source }) => {
+            if (open) return;
+            if (source === 'menu') openMenu.origin.focus({ preventScroll: true });
+            dismissMenu();
+          }}
+        />
+      )}
     </>
   );
 }

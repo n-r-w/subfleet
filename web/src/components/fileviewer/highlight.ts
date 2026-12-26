@@ -73,14 +73,29 @@ export function splitHighlightedLines(html: string): string[] {
   });
 }
 
+/** Line separators recognized by both rendering and source copy. */
+const sourceLineBreak = /\r\n?|\n/g;
+
 /** Normalizes line breaks without adding a source row after a terminal newline. */
 function normalizeSource(text: string) {
-  return text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+  return text.replace(sourceLineBreak, '\n').replace(/\n$/, '');
 }
 
 /** Counts actual lines using the same boundaries as the source table. */
 export function countSourceLines(text: string) {
   return text ? normalizeSource(text).split('\n').length : 0;
+}
+
+/** Copies full inclusive source lines, retaining internal separators but omitting the last line's terminator. */
+export function sourceExcerpt(text: string, range: { start: number; end: number }) {
+  let line = 1;
+  let start = 0;
+  for (const separator of text.matchAll(sourceLineBreak)) {
+    if (line === range.end) return text.slice(start, separator.index);
+    line += 1;
+    if (line === range.start) start = separator.index + separator[0].length;
+  }
+  return text.slice(start);
 }
 
 /** Escapes and optionally highlights source for rendering one table cell per line. */

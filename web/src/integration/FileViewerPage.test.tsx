@@ -116,6 +116,49 @@ describe('standalone viewer', () => {
     });
   });
 
+  // Standalone range actions leave selected characters native and recover denied excerpt copy.
+  it('copies standalone highlighted lines without overriding native substring Copy', async () => {
+    // Arrange a located source range containing a blank line and mixed line separators.
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Denied'));
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const text = 'before\r\n  alpha\r\n\rbeta\nafter\n';
+    open(Response.json({ ...file, preview_kind: 'text', text }), '#L2-L4');
+    const source = await screen.findByRole('cell', { name: 'alpha' });
+    const node = source.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(node, 2);
+    range.setEnd(node, 5);
+    Object.assign(range, { getClientRects: () => [new DOMRect(10, 10, 30, 20)] });
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    // Act and assert: secondary release and click on the substring keep selection and browser Copy.
+    fireEvent.mouseUp(source, { button: 2 });
+    expect(fireEvent.contextMenu(source, { button: 2, clientX: 15, clientY: 15 })).toBe(true);
+    expect(selection?.toString()).toBe('alp');
+    expect(screen.getByRole('button', { name: 'L2-4' })).toBeVisible();
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    // Act and assert: a hit elsewhere in the source cell offers only the absolute range reference.
+    expect(fireEvent.contextMenu(source, { button: 2, clientX: 45, clientY: 15 })).toBe(false);
+    const absolute = await screen.findByRole('menuitem', { name: 'Copy absolute line reference' });
+    expect(screen.queryByRole('menuitem', { name: 'Copy relative line reference' })).toBeNull();
+    fireEvent.click(absolute);
+    expect(writeText).toHaveBeenLastCalledWith(`${file.path}#L2-L4`);
+
+    // Act and assert: menu dismissal leaves the manual fallback mounted with the complete lines.
+    const gutter = screen.getByRole('button', { name: 'Line 2' });
+    fireEvent.contextMenu(gutter, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy contents' }));
+    expect(writeText).toHaveBeenLastCalledWith('  alpha\r\n\rbeta');
+    const field = await screen.findByRole('textbox', { name: 'Text to copy' });
+    expect(field).toHaveValue('  alpha\n\nbeta');
+  });
+
   it('follows nested Markdown links and preserves scroll position across browser Back', async () => {
     // Arrange a Markdown document linking to another document, a local image, and a missing file.
     const managed = { ...file, origin: { kind: 'task', id: 'task one' } };

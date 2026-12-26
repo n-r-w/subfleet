@@ -1,7 +1,7 @@
 import { App as AntApp } from 'antd';
 import { useId } from 'react';
-import { buildFileReference, isStrictChildPath } from '../../utils/fileReferences';
 import { useCopyText } from '../ui/useCopyText';
+import { copyableReferences, type ReferenceActionsProps } from './ReferenceActions';
 
 /** Copy-path control labels and clipboard confirmation copy. */
 const copyPathLabels = {
@@ -14,15 +14,7 @@ const copyPathLabels = {
 } as const;
 
 /** Path context for compact icon-only relative and absolute copy controls. */
-export interface PathCopyButtonsProps {
-  /** Absolute host path of the displayed file or directory. */
-  absPath?: string;
-  /** Project or checkout root enabling the relative-path button for strict children. */
-  baseDir?: string;
-  /** Whether formatted paths should carry a trailing directory slash. */
-  isDir?: boolean;
-  /** Optional inclusive source line range appended to copied file paths. */
-  lineRange?: { start: number; end: number };
+interface PathCopyButtonsProps extends ReferenceActionsProps {
   /** Shared AntD toast key so adjacent header copy buttons replace each other's notices. */
   noticeKey?: string;
 }
@@ -39,13 +31,13 @@ export function PathCopyButtons({
   const fallbackKey = useId();
   const copyNotice = noticeKey ?? fallbackKey;
   const { copy, manualDialog } = useCopyText();
-  if (!absPath) return null;
-
-  const showRelative = !!baseDir && isStrictChildPath(absPath, baseDir);
-  const relativeRef = showRelative
-    ? buildFileReference({ absPath, baseDir, isDir, lineRange, mode: 'relative' })
-    : undefined;
-  const absoluteRef = buildFileReference({ absPath, baseDir, isDir, lineRange, mode: 'absolute' });
+  const { relative: relativeRef, absolute: absoluteRef } = copyableReferences({
+    absPath,
+    baseDir,
+    isDir,
+    lineRange,
+  });
+  if (!absoluteRef) return null;
 
   async function copyValue(value: string, notice: string) {
     message.destroy(copyNotice);

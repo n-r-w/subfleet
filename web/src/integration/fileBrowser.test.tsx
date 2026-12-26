@@ -75,9 +75,34 @@ describe('Workbench Files', () => {
     expect(fetcher.mock.calls.filter(([url]) => url.includes('/files/browser-grant'))).toHaveLength(
       0,
     );
+    // Act and assert: a reverse selection supports the same path payloads and a distinct excerpt.
+    fireEvent.click(await line(3));
+    fireEvent.click(await line(2), { shiftKey: true });
+    const gutter = await line(2);
+    const source = within(screen.getByRole('table')).getByText('third');
+    expect(fireEvent.contextMenu(source, { button: 2 })).toBe(false);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy relative line reference' }));
+    expect(write).toHaveBeenLastCalledWith('src/main.go#L2-L3');
+    expect(fireEvent.contextMenu(gutter, { button: 2 })).toBe(false);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy absolute line reference' }));
+    expect(write).toHaveBeenLastCalledWith(`${base}/src/main.go#L2-L3`);
+    fireEvent.keyDown(gutter, { key: 'F10', shiftKey: true });
+    fireEvent.keyDown(await screen.findByRole('menu', { name: 'Highlighted line actions' }), {
+      key: 'Escape',
+    });
+    expect(screen.queryByRole('menu', { name: 'Highlighted line actions' })).toBeNull();
+    expect(gutter).toHaveFocus();
+    fireEvent.keyDown(gutter, { key: 'ContextMenu' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy contents' }));
+    expect(write).toHaveBeenLastCalledWith('second\nthird');
+    expect(gutter).toHaveAttribute('aria-pressed', 'true');
+    expect(fireEvent.contextMenu(await line(1), { button: 2 })).toBe(true);
+    fireEvent.click(drawer().getByRole('button', { name: 'Copy file contents' }));
+    expect(write).toHaveBeenLastCalledWith('first\nsecond\nthird');
     // Act and assert: clearing selection removes the chip and restores whole-file copying.
     fireEvent.click(drawer().getByRole('button', { name: 'Clear line selection' }));
-    expect(drawer().queryByRole('button', { name: 'L1-3' })).toBeNull();
+    expect(drawer().queryByRole('button', { name: 'L2-3' })).toBeNull();
+    expect(fireEvent.contextMenu(source, { button: 2 })).toBe(true);
     fireEvent.click(copyRel);
     expect(write).toHaveBeenLastCalledWith('src/main.go');
   });
@@ -385,7 +410,12 @@ describe('Workbench Files', () => {
     expect(write).toHaveBeenLastCalledWith('src/page.html#L1');
     fireEvent.click(drawer().getByRole('button', { name: 'Copy file contents' }));
     expect(write).toHaveBeenLastCalledWith('<p>Hello</p>');
-    // Act and assert: Preview uses the refreshed response and drops the line selection.
+    fireEvent.contextMenu(await line(1), { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy relative line reference' }));
+    expect(write).toHaveBeenLastCalledWith('src/page.html#L1');
+    fireEvent.contextMenu(await line(1), { button: 2 });
+    await screen.findByRole('menuitem', { name: 'Copy contents' });
+    // Act and assert: Preview uses the refreshed response and drops the line selection and its menu.
     fireEvent.click(drawer().getByText('Preview', { exact: true }));
     await waitFor(() =>
       expect(screen.getByTitle(htmlFrame)).toHaveAttribute(
@@ -393,6 +423,7 @@ describe('Workbench Files', () => {
         '/api/v1/web/files/html-2/preview',
       ),
     );
+    expect(screen.queryByRole('menu', { name: 'Highlighted line actions' })).toBeNull();
     fireEvent.click(drawer().getByRole('button', { name: 'Copy relative path' }));
     expect(write).toHaveBeenLastCalledWith('src/page.html');
     expect(drawer().getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(

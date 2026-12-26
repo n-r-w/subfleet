@@ -1,4 +1,4 @@
-import { Button, Spin } from 'antd';
+import { Button, type MenuProps, Spin } from 'antd';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { buildFileContentUrl, WebFileApiError } from '../../api/client';
 import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
@@ -41,6 +41,8 @@ interface BodyProps {
   isBrowserOpen?: boolean;
   /** Interactive selection, separate from a file locator. */
   selectedRange?: LineRange;
+  /** Context actions for the current source selection. */
+  lineActions?: MenuProps['items'];
   /** Whether the incoming locator highlights rows before the user selects or clears lines. */
   highlightLocator?: boolean;
   onSelectRange?: (range?: LineRange) => void;
@@ -133,6 +135,7 @@ export function FileViewerBody({
   error,
   isBrowserOpen,
   selectedRange,
+  lineActions,
   highlightLocator,
   onSelectRange,
   onRetry,
@@ -195,6 +198,7 @@ export function FileViewerBody({
         scrollNonce={scrollNonce}
         highlightLocator={highlightLocator}
         selectedRange={selectedRange}
+        lineActions={lineActions}
         onSelectRange={file.text ? onSelectRange : undefined}
       />
     );

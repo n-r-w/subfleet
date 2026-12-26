@@ -3,7 +3,7 @@ import { App, type MenuProps } from 'antd';
 import { buildFileReference, isStrictChildPath } from '../../utils/fileReferences';
 import { useCopyText } from '../ui/useCopyText';
 
-/** File identity used by inline copy-path row menus. */
+/** File identity and optional line range shared by path copy surfaces. */
 export interface ReferenceActionsProps {
   /** Absolute path of the currently actionable file or directory. */
   absPath?: string;
@@ -11,53 +11,61 @@ export interface ReferenceActionsProps {
   isDir?: boolean;
   /** Base directory that enables relative path copying for strict children. */
   baseDir?: string;
+  /** Inclusive line range appended to both references. */
+  lineRange?: { start: number; end: number };
 }
 
-/** Copy-only menu labels for file and folder rows. */
-const labels = {
-  copyRelative: 'Copy relative path',
-  copyAbsolute: 'Copy absolute path',
-  copiedRelative: 'Copied relative path',
-  copiedAbsolute: 'Copied absolute path',
+/** Resolves the same eligible references for the toolbar and context menus. */
+export function copyableReferences(options: ReferenceActionsProps) {
+  const { absPath, baseDir } = options;
+  if (!absPath) return {};
+  const target = { ...options, absPath };
+  return {
+    relative:
+      baseDir && isStrictChildPath(absPath, baseDir)
+        ? buildFileReference({ ...target, mode: 'relative' })
+        : undefined,
+    absolute: buildFileReference({ ...target, mode: 'absolute' }),
+  };
+}
+
+/** Menu command labels and feedback for whole paths and line references. */
+const pathLabels = {
+  relative: ['Copy relative path', 'Copied relative path'],
+  absolute: ['Copy absolute path', 'Copied absolute path'],
+} as const;
+const lineLabels = {
+  relative: ['Copy relative line reference', 'Copied relative line reference'],
+  absolute: ['Copy absolute line reference', 'Copied absolute line reference'],
 } as const;
 
 /** Builds copy-only menu choices from the shared reference formatter. */
-export function useReferenceActions({ absPath, isDir, baseDir }: ReferenceActionsProps) {
+export function useReferenceActions(options: ReferenceActionsProps, noticeKey?: string) {
   const { message } = App.useApp();
   const { copy, manualDialog } = useCopyText();
 
-  async function copyReference(text: string, notice: string) {
-    if (await copy(text)) void message.success(notice);
+  async function copyValue(text: string, notice: string) {
+    if (noticeKey) message.destroy(noticeKey);
+    if (await copy(text)) void message.success({ key: noticeKey, content: notice });
   }
 
+  const references = copyableReferences(options);
+  const labels = options.lineRange ? lineLabels : pathLabels;
   const items: NonNullable<MenuProps['items']> = [];
-  if (absPath && baseDir && isStrictChildPath(absPath, baseDir)) {
-    const rel = buildFileReference({ absPath, isDir, baseDir, mode: 'relative' });
+  for (const mode of ['relative', 'absolute'] as const) {
+    const reference = references[mode];
+    if (!reference) continue;
+    const [label, notice] = labels[mode];
     items.push({
-      key: 'copy-relative',
-      icon: <LinkOutlined aria-hidden />,
-      label: labels.copyRelative,
+      key: `copy-${mode}`,
+      icon: mode === 'relative' ? <LinkOutlined aria-hidden /> : <CopyOutlined aria-hidden />,
+      label,
       onClick: ({ domEvent }) => {
         domEvent.stopPropagation();
-        void copyReference(rel.text, labels.copiedRelative);
-      },
-    });
-  }
-  if (absPath) {
-    const abs = buildFileReference({ absPath, isDir, baseDir, mode: 'absolute' });
-    items.push({
-      key: 'copy-absolute',
-      icon: <CopyOutlined aria-hidden />,
-      label: labels.copyAbsolute,
-      onClick: ({ domEvent }) => {
-        domEvent.stopPropagation();
-        void copyReference(abs.text, labels.copiedAbsolute);
+        void copyValue(reference.text, notice);
       },
     });
   }
 
-  return {
-    items,
-    manualDialog,
-  };
+  return { items, copyValue, manualDialog };
 }

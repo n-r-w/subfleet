@@ -1,6 +1,5 @@
 import { CloseOutlined, CopyOutlined, DownloadOutlined, ExportOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Segmented } from 'antd';
-import { useId } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { FileTypeIcon } from '../files/FileTypeIcon';
@@ -42,6 +41,8 @@ interface HeaderProps {
   lineEnd?: number;
   // Selected source range appended to copied file paths.
   selectedRange?: LineRange;
+  /** Shared toast identity for toolbar and selected-line copy actions. */
+  copyNotice: string;
   /** Surface owning the toolbar. */
   presentation: ViewerPresentation;
   /** Chat directory used to enable relative-path copying for project files. */
@@ -111,6 +112,7 @@ export function FileViewerHeader({
   lineStart,
   lineEnd,
   selectedRange,
+  copyNotice,
   presentation,
   registeredBase,
   mode,
@@ -122,7 +124,6 @@ export function FileViewerHeader({
   onClose,
 }: HeaderProps) {
   const { message } = AntApp.useApp();
-  const copyNotice = useId();
   const { copy, manualDialog } = useCopyText();
   const handleCopyContents = async (value: string) => {
     message.destroy(copyNotice);

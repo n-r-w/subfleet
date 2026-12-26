@@ -1,9 +1,11 @@
+import { CopyOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { buildFileContentUrl, fetchWebFile, openWebFile, WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import type { FileTarget } from '../../state/sourceFiles';
+import { useReferenceActions } from '../files/ReferenceActions';
 import type { LineRange } from './CodeViewer';
 import { FileViewerBody, showsSource } from './FileViewerBody';
 import {
@@ -12,7 +14,14 @@ import {
   startNativeDownload,
   type ViewerPresentation,
 } from './FileViewerHeader';
-import { countSourceLines } from './highlight';
+import { countSourceLines, sourceExcerpt } from './highlight';
+
+/** Menu copy and confirmation labels for complete selected lines. */
+const lineCopyLabels = {
+  action: 'Copy contents',
+  single: 'Copied selected line',
+  multiple: 'Copied selected lines',
+} as const;
 
 /** Identifies a browser open whose POST response is already a complete inspection. */
 export interface BrowserRequest {
@@ -186,6 +195,29 @@ export function FileViewer({
 
   const loaded = refreshingPreview ? undefined : inspected;
   const loadedPath = loaded?.path;
+  const copyNotice = useId();
+  const lineRange = loaded && showsSource(loaded.preview_kind, mode) ? selectedRange : undefined;
+  const { items, copyValue, manualDialog } = useReferenceActions(
+    { absPath: lineRange ? loadedPath : undefined, baseDir: registeredBase, lineRange },
+    copyNotice,
+  );
+  const source = loaded?.text;
+  if (lineRange && source) {
+    items.push(
+      { type: 'divider' },
+      {
+        key: 'copy-contents',
+        icon: <CopyOutlined aria-hidden />,
+        label: lineCopyLabels.action,
+        onClick: ({ domEvent }) => {
+          domEvent.stopPropagation();
+          const notice =
+            lineRange.start === lineRange.end ? lineCopyLabels.single : lineCopyLabels.multiple;
+          void copyValue(sourceExcerpt(source, lineRange), notice);
+        },
+      },
+    );
+  }
   useLayoutEffect(() => {
     onLoadedPath?.(loadedPath);
   }, [loadedPath, onLoadedPath]);
@@ -270,13 +302,15 @@ export function FileViewer({
 
   return (
     <div ref={viewer} className="sf-viewer">
+      {manualDialog}
       <FileViewerHeader
+        copyNotice={copyNotice}
         file={inspected}
         onDownloadFailure={recoverDownload}
         error={error instanceof WebFileApiError ? error : undefined}
         lineStart={activeStart}
         lineEnd={activeEnd}
-        selectedRange={loaded ? selectedRange : undefined}
+        selectedRange={lineRange}
         presentation={surface}
         registeredBase={registeredBase}
         mode={mode}
@@ -296,8 +330,9 @@ export function FileViewer({
           error={error}
           isBrowserOpen={isBrowserOpen}
           onRetry={() => void refetch()}
-          selectedRange={selectedRange}
-          highlightLocator={!locatorDismissed && !selectedRange}
+          selectedRange={lineRange}
+          lineActions={items.length ? items : undefined}
+          highlightLocator={!locatorDismissed && !lineRange}
           onSelectRange={setSelectedRange}
           mode={mode}
           refreshingPreview={refreshingPreview}
