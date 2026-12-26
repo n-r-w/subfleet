@@ -155,16 +155,7 @@ func (a *chatActor) openAttempt(
 	if bindErr := NewLaunchBoundEvent(req.Epoch, prepared).Publish(ctx, a.events); bindErr != nil {
 		return nil, bindErr
 	}
-	// Publish the effective ceiling before the process can discover or call bridge tools.
-	var driverLimit mo.Option[time.Duration]
-	if limited, ok := d.(WaitLimitedDriver); ok {
-		driverLimit = limited.ManagedWaitLimit(prepared)
-	}
-	if a.proof.SetWaitLimit != nil {
-		seconds, configured := r.Settings.Choice.MaxWaitSeconds.Get()
-		configuredLimit := mo.TupleToOption(time.Duration(seconds)*time.Second, configured)
-		a.proof.SetWaitLimit(delegation.NewWaitPolicy(driverLimit).Tighten(configuredLimit).Max())
-	}
+	a.setBridgePolicy(d, prepared, r.Settings.Choice.MaxWaitSeconds)
 	h, err := d.OpenManaged(ctx, prepared, ManagedOpen{
 		Request:     req,
 		Proof:       proof,
@@ -180,6 +171,23 @@ func (a *chatActor) openAttempt(
 		err = h.ConfirmResume(ctx, req)
 	}
 	return h, err
+}
+
+// setBridgePolicy installs live policy before the native process can discover or call bridge tools.
+func (a *chatActor) setBridgePolicy(d ManagedDriver, prepared PreparedLaunch, configuredSeconds mo.Option[int]) {
+	if a.proof.SetAutomaticDelivery != nil {
+		automatic, ok := d.(AutomaticDeliveryDriver)
+		a.proof.SetAutomaticDelivery(ok && automatic.AutomaticManagedDelivery(prepared))
+	}
+	var driverLimit mo.Option[time.Duration]
+	if limited, ok := d.(WaitLimitedDriver); ok {
+		driverLimit = limited.ManagedWaitLimit(prepared)
+	}
+	if a.proof.SetWaitLimit != nil {
+		seconds, configured := configuredSeconds.Get()
+		configuredLimit := mo.TupleToOption(time.Duration(seconds)*time.Second, configured)
+		a.proof.SetWaitLimit(delegation.NewWaitPolicy(driverLimit).Tighten(configuredLimit).Max())
+	}
 }
 
 // openGuidance prepends configured orchestrator instructions ahead of workflow guidance.

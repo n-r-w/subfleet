@@ -476,6 +476,30 @@ func (mr *MockChatSignalsMockRecorder) ChatFaults() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ChatFaults", reflect.TypeOf((*MockChatSignals)(nil).ChatFaults))
 }
 
+// ClearBackgroundProgress mocks base method.
+func (m *MockChatSignals) ClearBackgroundProgress(owner string, epoch int64) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "ClearBackgroundProgress", owner, epoch)
+}
+
+// ClearBackgroundProgress indicates an expected call of ClearBackgroundProgress.
+func (mr *MockChatSignalsMockRecorder) ClearBackgroundProgress(owner, epoch any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearBackgroundProgress", reflect.TypeOf((*MockChatSignals)(nil).ClearBackgroundProgress), owner, epoch)
+}
+
+// PublishBackgroundProgress mocks base method.
+func (m *MockChatSignals) PublishBackgroundProgress(owner string, epoch, attemptID int64, progress chat.BackgroundProgress) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "PublishBackgroundProgress", owner, epoch, attemptID, progress)
+}
+
+// PublishBackgroundProgress indicates an expected call of PublishBackgroundProgress.
+func (mr *MockChatSignalsMockRecorder) PublishBackgroundProgress(owner, epoch, attemptID, progress any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PublishBackgroundProgress", reflect.TypeOf((*MockChatSignals)(nil).PublishBackgroundProgress), owner, epoch, attemptID, progress)
+}
+
 // PublishChatFault mocks base method.
 func (m *MockChatSignals) PublishChatFault(arg0 chat.State) {
 	m.ctrl.T.Helper()

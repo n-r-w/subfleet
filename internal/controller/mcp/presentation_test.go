@@ -29,7 +29,7 @@ func TestPresentToolErrorKeepsServerCause(t *testing.T) {
 	original := fmt.Errorf("reserve session: %w", cause)
 
 	// Act by building the tool error.
-	result := reportToolFailure(t.Context(), toolStart, original)
+	result := reportToolFailure(t.Context(), nil, toolStart, original)
 
 	// Assert the SDK retains the original error for server-side inspection.
 	require.Same(t, original, result.GetError())
@@ -55,7 +55,7 @@ func TestWorkflowRefusal(t *testing.T) {
 	}
 
 	// Act through the same error path as a refused move.
-	result := reportToolFailure(t.Context(), toolTransition, refusal)
+	result := reportToolFailure(t.Context(), nil, toolTransition, refusal)
 
 	// Assert the server retains the chain and both public fields carry only the authorized details.
 	require.True(t, result.IsError)
@@ -78,7 +78,7 @@ func TestMisplacedBearerAdvice(t *testing.T) {
 	cause := delegation.UnknownSession.WithCause(original)
 
 	// Act through the same rejection path as an authenticated status lookup.
-	result := reportToolFailure(t.Context(), toolStatus, cause)
+	result := reportToolFailure(t.Context(), nil, toolStatus, cause)
 
 	// Assert the operator retains the complete diagnosis, while the caller receives no part of the bad ID.
 	require.True(t, result.IsError)
@@ -101,7 +101,7 @@ func TestDelegationRejectionWithoutCause(t *testing.T) {
 	rejection := delegation.BlankMessage.WithDiagnostic(diagnostic)
 
 	// Act by presenting that rejection.
-	result := reportToolFailure(t.Context(), toolSend, rejection)
+	result := reportToolFailure(t.Context(), nil, toolSend, rejection)
 
 	// Assert the operator still sees the cause-less diagnostic, while the caller receives a correction.
 	require.EqualError(t, result.GetError(), diagnostic)
@@ -124,7 +124,7 @@ func TestPresentSendErrorWithKnownEffects(t *testing.T) {
 	}
 
 	// Act by presenting the failed send.
-	result := reportToolFailure(t.Context(), toolSend, failure)
+	result := reportToolFailure(t.Context(), nil, toolSend, failure)
 
 	// Assert the public payloads agree and only the server retains the driver failure.
 	require.True(t, result.IsError)
@@ -139,6 +139,44 @@ func TestPresentSendErrorWithKnownEffects(t *testing.T) {
 	require.True(t, ok)
 	require.JSONEq(t, string(body), content.Text)
 	require.Equal(t, failure, result.GetError())
+}
+
+// TestAutomaticErrorDisposition verifies that only eligible failures carry a structured disposition.
+func TestAutomaticErrorDisposition(t *testing.T) {
+	t.Parallel()
+	// Arrange automatic and ordinary callers and representative rejection reasons.
+	for _, automatic := range []bool{false, true} {
+		ctx := context.WithValue(t.Context(), managedKey{}, ManagedPrincipal{
+			Binding: delegation.ManagedBinding{
+				Owner:             "orch-1",
+				Epoch:             1,
+				AutomaticDelivery: automatic,
+			},
+			HasSessions: false,
+			HasRuns:     false,
+			ToolsListed: nil,
+			WaitPolicy:  delegation.WaitPolicy{},
+		})
+		for reason, disposition := range map[delegation.RejectionReason]string{
+			delegation.UnreadResult: "unread", delegation.SendDeliveryUnknown: "uncertain",
+			delegation.PreviousMessagePending: "", delegation.BlankMessage: "",
+		} {
+			// Act by presenting the typed rejection for a send.
+			result := reportToolFailure(ctx, nil, toolSend, reason.WithDiagnostic("internal detail"))
+			// Assert the disposition is only in structured content for automatic callers.
+			body, err := json.Marshal(result.StructuredContent)
+			require.NoError(t, err)
+			var fields map[string]string
+			require.NoError(t, json.Unmarshal(body, &fields))
+			if automatic && disposition != "" {
+				require.Equal(t, disposition, fields["disposition"])
+			} else {
+				require.NotContains(t, fields, "disposition")
+			}
+			require.Empty(t, result.Meta)
+			require.NotContains(t, result.Content[0].(*mcp.TextContent).Text, `"disposition"`)
+		}
+	}
 }
 
 // TestReportToolFailureLogsContext records original diagnostics and selected metadata without dumping inputs.
@@ -163,7 +201,7 @@ func TestReportToolFailureLogsContext(t *testing.T) {
 	})
 
 	// Act by logging the tool failure with the selected attributes.
-	reportToolFailure(ctx, toolStart, errors.New("backend unavailable"), attrs...)
+	reportToolFailure(ctx, nil, toolStart, errors.New("backend unavailable"), attrs...)
 
 	// Assert the warning includes call metadata and the error without collecting the owner credential.
 	require.NotContains(t, buf.String(), secretToken)
@@ -189,7 +227,7 @@ func TestReportToolFailureLogsContext(t *testing.T) {
 		IDs:            ids,
 		Seconds:        nil,
 	})
-	reportToolFailure(ctx, toolWait, errors.New("bad ID "+otherToken), attrs...)
+	reportToolFailure(ctx, nil, toolWait, errors.New("bad ID "+otherToken), attrs...)
 
 	// Assert the logged batch preserves ordinary IDs and leaves the original arguments untouched.
 	require.NotContains(t, buf.String(), secretToken)
@@ -213,7 +251,7 @@ func TestWorkflowUnavailablePresentationAndLogging(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	// Act by reporting plain workflow.ErrWorkflowsUnavailable.
-	unavailableResult := reportToolFailure(t.Context(), toolWorkflowList, workflow.ErrWorkflowsUnavailable)
+	unavailableResult := reportToolFailure(t.Context(), nil, toolWorkflowList, workflow.ErrWorkflowsUnavailable)
 
 	// Assert the public message is explicit, server error is preserved, and a WARN log is emitted.
 	require.True(t, unavailableResult.IsError)
@@ -235,7 +273,7 @@ func TestWorkflowUnavailablePresentationAndLogging(t *testing.T) {
 	}
 
 	// Act by reporting the workflow operation error.
-	opResult := reportToolFailure(t.Context(), toolInspect, opErr)
+	opResult := reportToolFailure(t.Context(), nil, toolInspect, opErr)
 
 	// Assert the public reply carries workflow advice without emitting a duplicate WARN log.
 	require.True(t, opResult.IsError)

@@ -32,6 +32,11 @@ type WaitLimitedDriver interface {
 	ManagedWaitLimit(prepared PreparedLaunch) mo.Option[time.Duration]
 }
 
+// AutomaticDeliveryDriver optionally enables automatic background result delivery for a prepared managed launch.
+type AutomaticDeliveryDriver interface {
+	AutomaticManagedDelivery(prepared PreparedLaunch) bool
+}
+
 // ManagedOpen supplies the proof only to the scoped bridge, never to the prompt.
 // Guidance includes the frozen instructions and current workflow, ready for native setup.
 type ManagedOpen struct {
@@ -154,6 +159,8 @@ type ManagedServices struct {
 
 // ChatSignals wakes observers and exposes unresolved managed execution faults.
 type ChatSignals interface {
+	PublishBackgroundProgress(owner string, epoch, attemptID int64, progress chat.BackgroundProgress)
+	ClearBackgroundProgress(owner string, epoch int64)
 	CallCommitted(string)
 	PublishChatFault(chat.State)
 	ChatFaults() map[string]chat.State

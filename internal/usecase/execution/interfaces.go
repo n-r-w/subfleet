@@ -58,12 +58,13 @@ type BindingIssuer interface {
 
 // ManagedProof stays with the handle. Persist only Verifier; retire on every exit path.
 type ManagedProof struct {
-	Proof, Verifier string                                  // Raw bridge proof and persisted verifier.
-	RetryProof      func() (string, bool)                   // Rotates the bridge proof for a retry open.
-	SetWaitLimit    func(mo.Option[time.Duration])          // Sets the live bridge wait ceiling.
-	Ready           <-chan struct{}                         // Closed after the first bound tool listing.
-	ListedTools     func(context.Context) ([]string, error) // Lists tools on the bound MCP connection.
-	Retire          func()                                  // Invalidates the proof on open error or exit.
+	Proof, Verifier      string                                  // Raw bridge proof and persisted verifier.
+	RetryProof           func() (string, bool)                   // Rotates the bridge proof for a retry open.
+	SetWaitLimit         func(mo.Option[time.Duration])          // Sets the live bridge wait ceiling.
+	SetAutomaticDelivery func(bool)                              // Sets the live bridge delivery capability.
+	Ready                <-chan struct{}                         // Closed after the first bound tool listing.
+	ListedTools          func(context.Context) ([]string, error) // Lists tools on the bound MCP connection.
+	Retire               func()                                  // Invalidates the proof on open error or exit.
 }
 
 // LivePublisher receives observations after execution decisions and journal writes.

@@ -53,7 +53,7 @@ func (a *actor) isStopObservation(ev DriverEvent) bool {
 // applyCurrent maps protocol events to domain transitions in stream order.
 func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 	switch ev.Kind {
-	case ContextUsageUpdated:
+	case ContextUsageUpdated, BackgroundProgressChanged:
 		return nil
 	case CapabilitiesChanged:
 		return ErrStaleHandle

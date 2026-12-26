@@ -291,6 +291,7 @@ type BranchObservationStore interface {
 
 // SessionSource exposes live write faults and fleet/session notification subscriptions.
 type SessionSource interface {
+	BackgroundProgress(owner string, epoch, attemptID int64) mo.Option[chat.BackgroundProgress]
 	ChatFaults() map[string]chat.State
 	InspectLiveFaults() map[string]delegation.View
 	SubscribeChanges() <-chan struct{}

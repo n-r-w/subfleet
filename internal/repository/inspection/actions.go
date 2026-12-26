@@ -23,7 +23,10 @@ func verifiedToolsSQL() string {
 	return `('` + strings.Join(delegation.VerifiedTools(), `','`) + `')`
 }
 
-// outstandingWait matches a wait tool invocation that does not yet have a recorded tool_result row.
+// visibleDiagnosticTool excludes private observations from failed action projections.
+const visibleDiagnosticTool = `t.tool<>'` + delegation.AutomaticWait + `'`
+
+// outstandingWait matches a manual wait tool invocation that does not yet have a recorded tool_result row.
 const outstandingWait = `w.tool='` + delegation.Wait + `' AND NOT EXISTS (
  SELECT 1 FROM session_activity r WHERE r.call_id=w.id AND r.phase='tool_result')`
 

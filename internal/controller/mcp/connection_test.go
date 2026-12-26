@@ -146,9 +146,9 @@ func TestManagedPrincipalBinding(t *testing.T) {
 	// Arrange two authenticated epochs of the same owner and an independent managed caller.
 	usecase := NewMockUsecase(gomock.NewController(t))
 	for proof, binding := range map[string]delegation.ManagedBinding{
-		"original": {Owner: "orch-1", Epoch: 1},
-		"reopened": {Owner: "orch-1", Epoch: 2},
-		"other":    {Owner: "orch-2", Epoch: 1},
+		"original": {Owner: "orch-1", Epoch: 1, AutomaticDelivery: false},
+		"reopened": {Owner: "orch-1", Epoch: 2, AutomaticDelivery: false},
+		"other":    {Owner: "orch-2", Epoch: 1, AutomaticDelivery: false},
 	} {
 		usecase.EXPECT().VerifyBinding(gomock.Any(), proof).Return(ManagedPrincipal{
 			Binding:     binding,

@@ -138,7 +138,7 @@ func readJournalAttempts(
  LEFT JOIN session_activity a ON ` + workflowEffectPosition + ` AND a.run_id=t.target_id
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
  WHERE t.owner=? AND t.attempt_id IN (SELECT value FROM json_each(?))
- AND t.caller_session IS NULL AND t.tool NOT IN ` + verifiedToolsSQL() + `
+ AND t.caller_session IS NULL AND ` + visibleDiagnosticTool + ` AND t.tool NOT IN ` + verifiedToolsSQL() + `
  AND (eff.cursor IS NOT NULL OR coalesce(r.diagnostic,'')!='')
  ORDER BY i.cursor`
 	rows, err := tx.QueryContext(ctx, query, owner, ids)

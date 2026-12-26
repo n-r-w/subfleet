@@ -20,14 +20,15 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
-// TestWaitDiscoveryAndOmission checks that per-session discovery never changes SDK call defaults.
+// TestWaitDiscoveryAndOmission verifies private wait discovery, raw calls and structured error scope.
 func TestWaitDiscoveryAndOmission(t *testing.T) {
 	t.Parallel()
 	// Arrange one SDK registry shared by concurrent clients with distinct policies.
 	const proof = "bounded-test-proof"
 	binding := delegation.ManagedBinding{
-		Owner: "orch-1",
-		Epoch: 1,
+		Owner:             "orch-1",
+		Epoch:             1,
+		AutomaticDelivery: true,
 	}
 	policy := delegation.NewWaitPolicy(mo.Some(150 * time.Second))
 	var continues atomic.Bool
@@ -136,6 +137,25 @@ func TestWaitDiscoveryAndOmission(t *testing.T) {
 			require.Empty(t, reply.Results)
 			require.Equal(t, []string{target}, reply.InactiveSessionIDs)
 			require.NotEmpty(t, reply.Notice)
+
+			// Act by attempting a follow-up that the service rejects as unread.
+			const message = "Follow up"
+			usecase.EXPECT().SendSubagent(gomock.Any(), tc.caller, target, message).
+				Return(delegation.UnreadResult.WithDiagnostic("unread test result"))
+			//nolint:exhaustruct_v5 // The SDK defaults optional request metadata.
+			result, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: toolSend, Arguments: map[string]any{
+				"orchestrator_token": tc.caller.Credentials.Token, "session_id": target, "message": message,
+			}})
+			// Assert the adapter-only field travels in structured content, not text or metadata.
+			require.NoError(t, err)
+			require.True(t, result.IsError)
+			require.Empty(t, result.Meta)
+			require.NotContains(t, result.Content[0].(*mcp.TextContent).Text, `"disposition"`)
+			if tc.managed {
+				require.Equal(t, "unread", result.StructuredContent.(map[string]any)["disposition"])
+			} else {
+				require.NotContains(t, result.StructuredContent, "disposition")
+			}
 		})
 	}
 }

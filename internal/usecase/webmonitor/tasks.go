@@ -71,6 +71,7 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 		total++
 		projects[card.Project.Key] = card.Project
 		if matchesTaskQuery(card, query, search, keys[i].main) {
+			s.overlayBackground(card, rows[i].Chat)
 			matches = append(matches, *card)
 		}
 	}
@@ -224,6 +225,7 @@ func taskCard(row *TaskRow) web.Task {
 	return web.Task{
 		ArchivedAt:       row.ArchivedAt,
 		Waiting:          row.Waiting && row.Chat.OrEmpty().Status == chat.Working,
+		Background:       mo.None[chat.BackgroundProgress](),
 		ID:               row.ID,
 		Title:            title,
 		Kind:             kind,
@@ -240,6 +242,19 @@ func taskCard(row *TaskRow) web.Task {
 		CreatedAt:        row.CreatedAt,
 		LatestActivityAt: row.LatestActivityAt,
 		Workflow:         mo.TupleToOption(taskWorkflow(&current), ok),
+	}
+}
+
+// overlayBackground uses only live telemetry from the committed active task scope.
+func (s *Service) overlayBackground(card *web.Task, state mo.Option[chat.State]) {
+	chatState, ok := state.Get()
+	if !ok || !chatState.InFlight() || chatState.Stopping || chatState.Epoch <= 0 || chatState.Version.AttemptID <= 0 {
+		return
+	}
+	progress := s.source.BackgroundProgress(card.ID, chatState.Epoch, chatState.Version.AttemptID)
+	if snapshot, found := progress.Get(); found {
+		card.Background = progress
+		card.Waiting = snapshot.Waiting
 	}
 }
 
@@ -318,6 +333,7 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	if err != nil {
 		return web.TaskSnapshot{}, err
 	}
+	s.overlayBackground(&card, record.Task.Chat)
 	return web.TaskSnapshot{
 		Chat:      record.Task.Chat,
 		Task:      card,

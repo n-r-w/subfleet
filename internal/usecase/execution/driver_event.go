@@ -39,6 +39,9 @@ const (
 	CapabilitiesChanged                        // CapabilitiesChanged replaces session options, never proving execution.
 	ContextUsageUpdated                        // Handle-scoped snapshot or explicit invalidation.
 	ObservationLost                            // ObservationLost reports a lost stream without proof of process exit.
+
+	// BackgroundProgressChanged carries live attempt telemetry from an automatic delivery driver.
+	BackgroundProgressChanged
 )
 
 // ErrStaleHandle denies an effect or observation outside its eligible handle, attempt or phase.
@@ -52,7 +55,9 @@ type DriverState struct {
 
 // DriverEvent carries one variant and an optional durability barrier.
 type DriverEvent struct {
-	ContextUsage mo.Option[chat.ContextUsage] // None clears a previously known snapshot.
+	// BackgroundProgress supplies the authoritative snapshot for BackgroundProgressChanged.
+	BackgroundProgress chat.BackgroundProgress
+	ContextUsage       mo.Option[chat.ContextUsage] // None clears a previously known snapshot.
 	// InterruptedAnswerID is set only for a provider-confirmed unfinished answer at settlement.
 	InterruptedAnswerID mo.Option[string]
 	Capabilities        chat.Capabilities // Updated session capabilities for CapabilitiesChanged events.
@@ -85,6 +90,7 @@ func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 // newObservation creates an ordered, unacknowledged handle event.
 func newObservation(kind DriverEventKind, epoch uint64) DriverEvent {
 	return DriverEvent{
+		BackgroundProgress:  chat.BackgroundProgress{},
 		ContextUsage:        mo.None[chat.ContextUsage](),
 		InterruptedAnswerID: mo.None[string](),
 		ItemID:              "",
@@ -110,6 +116,13 @@ func newObservation(kind DriverEventKind, epoch uint64) DriverEvent {
 func (ev DriverEvent) ForAttempt(id int64) DriverEvent {
 	ev.AttemptID = id
 	return ev
+}
+
+// NewBackgroundProgressEvent constructs a live snapshot for a managed input attempt.
+func NewBackgroundProgressEvent(epoch uint64, attemptID int64, progress chat.BackgroundProgress) DriverEvent {
+	event := newObservation(BackgroundProgressChanged, epoch).ForAttempt(attemptID)
+	event.BackgroundProgress = progress
+	return event
 }
 
 // NewContextUsageEvent publishes telemetry without a durability barrier.

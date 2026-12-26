@@ -234,7 +234,8 @@ done
 				case executionuc.TurnSettled:
 					close(settled)
 					return
-				case executionuc.ContextUsageUpdated, executionuc.CapabilitiesChanged, executionuc.PrepareEffect,
+				case executionuc.ContextUsageUpdated, executionuc.BackgroundProgressChanged,
+					executionuc.CapabilitiesChanged, executionuc.PrepareEffect,
 					executionuc.DispatchEffect,
 					executionuc.TurnEffect,
 					executionuc.RetryInput,

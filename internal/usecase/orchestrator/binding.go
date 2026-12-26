@@ -20,6 +20,8 @@ type bridgeListing struct {
 	publish func([]string)
 	// maxWait holds the effective ceiling for this live attempt.
 	maxWait mo.Option[time.Duration]
+	// automaticDelivery is the capability of the live launch attempt.
+	automaticDelivery bool
 }
 
 // attemptDiscovery holds the readiness signal and discovered tool names for one launch attempt.
@@ -42,10 +44,11 @@ func (s *Service) IssueBinding() executionuc.ManagedProof {
 		ready: make(chan struct{}),
 		tools: nil,
 	}
-	makeListing := func(state *attemptDiscovery, maxWait mo.Option[time.Duration]) bridgeListing {
+	makeListing := func(state *attemptDiscovery, maxWait mo.Option[time.Duration], automatic bool) bridgeListing {
 		return bridgeListing{
-			verifier: verifier,
-			maxWait:  maxWait,
+			verifier:          verifier,
+			maxWait:           maxWait,
+			automaticDelivery: automatic,
 			publish: func(names []string) {
 				state.tools = names
 				close(state.ready)
@@ -57,7 +60,7 @@ func (s *Service) IssueBinding() executionuc.ManagedProof {
 		}
 	}
 	s.mu.Lock()
-	s.listings[attempt] = makeListing(current, mo.None[time.Duration]())
+	s.listings[attempt] = makeListing(current, mo.None[time.Duration](), false)
 	s.mu.Unlock()
 	return executionuc.ManagedProof{
 		Proof:    proof,
@@ -79,8 +82,16 @@ func (s *Service) IssueBinding() executionuc.ManagedProof {
 				ready: make(chan struct{}),
 				tools: nil,
 			}
-			s.listings[attempt] = makeListing(current, old.maxWait)
+			s.listings[attempt] = makeListing(current, old.maxWait, old.automaticDelivery)
 			return next, true
+		},
+		SetAutomaticDelivery: func(enabled bool) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if listing, live := s.listings[attempt]; live {
+				listing.automaticDelivery = enabled
+				s.listings[attempt] = listing
+			}
 		},
 		SetWaitLimit: func(limit mo.Option[time.Duration]) {
 			s.mu.Lock()
@@ -137,6 +148,7 @@ func (s *Service) VerifyBinding(ctx context.Context, proof string) (mcp.Verified
 	if owner.Binding.Owner == "" {
 		return mcp.VerifiedBinding{}, delegation.InvalidOrchestratorToken.WithDiagnostic(invalid)
 	}
+	owner.Binding.AutomaticDelivery = listing.automaticDelivery
 	return mcp.VerifiedBinding{
 		Binding:     owner.Binding,
 		HasSessions: owner.HasSessions,

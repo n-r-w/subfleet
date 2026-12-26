@@ -39,8 +39,9 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 	usecase.EXPECT().ToolAccess(gomock.Any(), gomock.Any()).Return(fullAccess, nil).AnyTimes()
 	usecase.EXPECT().VerifyBinding(gomock.Any(), proof).Return(ManagedPrincipal{
 		Binding: delegation.ManagedBinding{
-			Owner: "orch-1",
-			Epoch: 1,
+			Owner:             "orch-1",
+			Epoch:             1,
+			AutomaticDelivery: false,
 		},
 		HasRuns:     false,
 		HasSessions: false,

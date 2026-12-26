@@ -265,6 +265,7 @@ func (a *chatActor) interrupt(ctx context.Context) {
 
 // release retires the bridge and driver. Lifecycle release distinguishes a failed close from a failed drain.
 func (a *chatActor) release(ctx context.Context) {
+	a.clearBackgroundProgress()
 	a.proof.Retire()
 	if a.cancelWork != nil {
 		a.cancelWork()

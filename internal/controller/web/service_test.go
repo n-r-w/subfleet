@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
@@ -329,6 +331,7 @@ func TestTaskWireOutcome(t *testing.T) {
 		task := Task{
 			ArchivedAt:       mo.None[time.Time](),
 			Waiting:          false,
+			Background:       mo.None[chat.BackgroundProgress](),
 			ID:               "task",
 			Title:            "Task",
 			Status:           tc.status,
@@ -354,6 +357,7 @@ func TestTaskWireOutcome(t *testing.T) {
 		require.NoError(t, json.Unmarshal(encoded, &body))
 
 		// Assert terminal values are preserved verbatim and absence means no key, not null.
+		require.NotContains(t, body, "background")
 		require.Equal(t, tc.status, body["status"])
 		if outcome, ok := tc.outcome.Get(); ok {
 			require.Equal(t, string(outcome), body["outcome"])
@@ -361,6 +365,22 @@ func TestTaskWireOutcome(t *testing.T) {
 			require.NotContains(t, body, "outcome")
 		}
 	}
+}
+
+// TestTaskWireBackground preserves zero counts and waiting in the shared list and detail header.
+func TestTaskWireBackground(t *testing.T) {
+	t.Parallel()
+	// Arrange a working snapshot that has no outstanding work.
+	var task Task
+	task.Background = mo.Some(chat.BackgroundProgress{})
+	// Act through the same mapper used by both task endpoints.
+	wire := mapTask(&task)
+	// Assert present zero counts, distinct from a missing snapshot.
+	require.Equal(t, &webapi.WebTaskBackground{
+		Subagents: 0,
+		Commands:  0,
+	}, wire.Background)
+	require.False(t, wire.Waiting)
 }
 
 // TestTasksProjectSort defaults to latest-chat order, forwards name order, and rejects invalid values.

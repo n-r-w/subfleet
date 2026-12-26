@@ -17,10 +17,12 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
-// errorOutput is the entire public payload of a failed tool call.
+// errorOutput holds the public message and any private structured delivery instruction.
 type errorOutput struct {
 	// Error carries the agent-facing failure message.
 	Error string `json:"error"`
+	// Disposition is private structured guidance for the automatic result adapter.
+	Disposition string `json:"disposition,omitempty"`
 }
 
 const (
@@ -65,7 +67,7 @@ func addTool[In, Out any](
 			logToolCall(ctx, tool.Name, attrs)
 			out, err := run(ctx, req, in)
 			if err != nil {
-				return reportToolFailure(ctx, tool.Name, err, attrs...), out, nil
+				return reportToolFailure(ctx, req, tool.Name, err, attrs...), out, nil
 			}
 			return nil, out, nil
 		},
@@ -92,7 +94,7 @@ func (s *Service) presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler
 				const unknown = "Choose a tool from tools/list and use its listed arguments."
 				return nil, protocolAdvice(protocol.Code, unknown)
 			}
-			return reportToolFailure(ctx, tool, err), nil
+			return reportToolFailure(ctx, call, tool, err), nil
 		}
 		reply, isToolResult := result.(*mcp.CallToolResult)
 		if isToolResult && reply.IsError && reply.StructuredContent == nil {
@@ -102,7 +104,7 @@ func (s *Service) presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler
 			message := input.forCaller(tool, requestShape(ctx, call)).advice(tool, call.Params.Arguments)
 			// SDK validation errors can quote argument values. Only the operator gets the diagnostic.
 			logToolFailure(ctx, tool, reply.GetError())
-			return errorOutput{Error: message}.result(reply.GetError()), nil
+			return errorAdvice(message).result(reply.GetError()), nil
 		}
 		return result, nil
 	}
@@ -151,13 +153,16 @@ func callLogAttrs(ctx context.Context, in any) []slog.Attr {
 }
 
 // reportToolFailure logs the diagnostic and presents only agent-relevant information.
-func reportToolFailure(ctx context.Context, tool string, cause error, extra ...slog.Attr) *mcp.CallToolResult {
+func reportToolFailure(
+	ctx context.Context, req mcp.Request, tool string, cause error, extra ...slog.Attr,
+) *mcp.CallToolResult {
 	// The workflow owner logs operational failures with their original attribution.
 	if failure, ok := errors.AsType[workflow.OperationError](cause); ok {
-		return errorOutput{Error: workflowErrorMessage(failure)}.result(cause)
+		return errorAdvice(workflowErrorMessage(failure)).result(cause)
 	}
 	logToolFailure(ctx, tool, cause, extra...)
-	return errorOutput{Error: toolErrorMessage(tool, cause)}.result(cause)
+	principal, verified := managedPrincipal(ctx, req)
+	return toolErrorAdvice(tool, cause, verified && principal.Binding.AutomaticDelivery).result(cause)
 }
 
 // logToolFailure records the original cause independently of the caller's reply.
@@ -170,10 +175,18 @@ func logToolFailure(ctx context.Context, tool string, cause error, extra ...slog
 	slog.LogAttrs(ctx, slog.LevelWarn, toolFailureLogged, attrs...)
 }
 
-// result sends identical public representations and retains the original error on the server.
+// errorAdvice constructs an ordinary tool error without adapter instructions.
+func errorAdvice(message string) errorOutput {
+	return errorOutput{
+		Error:       message,
+		Disposition: "",
+	}
+}
+
+// result keeps adapter instructions outside public text and preserves the original server error.
 func (payload errorOutput) result(cause error) *mcp.CallToolResult {
 	// Public messages are valid UTF-8 strings and cannot fail to marshal.
-	body, _ := json.Marshal(payload)
+	body, _ := json.Marshal(errorAdvice(payload.Error))
 	//nolint:exhaustruct_v5 // The SDK defaults optional metadata and multi-round-trip fields.
 	result := &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}, StructuredContent: payload, IsError: false,
@@ -195,43 +208,60 @@ const (
 	callFailed = "Could not complete the tool call."
 )
 
-// toolErrorMessage selects the public action from known request or delivery facts, not diagnostic text.
-func toolErrorMessage(tool string, cause error) string {
+// toolErrorAdvice classifies failures from request or delivery facts, never diagnostic text.
+func toolErrorAdvice(tool string, cause error, automatic bool) errorOutput {
 	if invalid, ok := errors.AsType[invalidToolArgumentError](cause); ok {
-		return string(invalid)
+		return errorAdvice(string(invalid))
 	}
 	if invalid, ok := errors.AsType[delegation.WaitTimeoutError](cause); ok {
 		const bounded = "timeout_seconds must be greater than 0 and at most %g; omit it to use the default."
 		const unbounded = "timeout_seconds must be greater than 0; omit it to use the default."
 		if ceiling, boundedPolicy := invalid.Policy.Max().Get(); boundedPolicy {
-			return fmt.Sprintf(bounded, ceiling.Seconds())
+			return errorAdvice(fmt.Sprintf(bounded, ceiling.Seconds()))
 		}
-		return unbounded
+		return errorAdvice(unbounded)
 	}
 	if errors.Is(cause, workflow.ErrWorkflowsUnavailable) {
 		const unavailable = "Workflows are unavailable."
-		return unavailable
+		return errorAdvice(unavailable)
 	}
 	if rejection, ok := errors.AsType[delegation.RejectionError](cause); ok {
-		return rejectionAgentAdvice(rejection.Reason())
+		return rejectionAdvice(rejection.Reason(), automatic)
 	}
 	if failure, ok := errors.AsType[execution.FailureError](cause); ok {
 		const verifySentEffects = "The message may have taken effect without starting a new task. " +
 			"Check for effects before repeating it."
 		switch {
 		case tool == toolSend && failure.Uncertain:
-			return uncertainSendAdvice
+			return deliveryAdvice(uncertainSendAdvice, uncertainDisposition, automatic)
 		case tool == toolSend && failure.MayHaveEffects:
-			return verifySentEffects
+			return errorAdvice(verifySentEffects)
 		case tool == toolStart && (failure.Uncertain || failure.MayHaveEffects):
-			return uncertainStartAdvice
+			return deliveryAdvice(uncertainStartAdvice, uncertainDisposition, automatic)
 		}
 	}
-	return toolFailureMessage(tool)
+	return errorAdvice(toolFailureMessage(tool))
 }
 
-// rejectionAgentAdvice translates delegation reasons into instructions for the MCP caller.
-func rejectionAgentAdvice(reason delegation.RejectionReason) string {
+// Dispositions understood by the automatic delivery adapter.
+const (
+	unreadDisposition    = "unread"
+	uncertainDisposition = "uncertain"
+)
+
+// deliveryAdvice attaches a structured instruction only for automatic callers.
+func deliveryAdvice(message, disposition string, automatic bool) errorOutput {
+	if !automatic {
+		return errorAdvice(message)
+	}
+	return errorOutput{
+		Error:       message,
+		Disposition: disposition,
+	}
+}
+
+// rejectionAdvice translates a typed delegation rejection for its caller.
+func rejectionAdvice(reason delegation.RejectionReason, automatic bool) errorOutput {
 	const (
 		invalidToken   = "Invalid orchestrator_token. Use the token from init or session context."
 		unknownSession = "Unknown session. Use a session_id returned by subagent_start with this orchestrator_token."
@@ -249,30 +279,43 @@ func rejectionAgentAdvice(reason delegation.RejectionReason) string {
 		unreadResult = "This message was not sent because the session has an unread result. " +
 			"Call subagent_wait before sending a follow-up."
 
+		automaticPending = "This message was not sent because a previous message is still pending. " +
+			"Its result will arrive automatically."
+		automaticUnread = "This message was not sent because the session has an unread result. " +
+			"The result will arrive automatically."
+
 		invalidSession = "This session is unavailable. Ask the parent to check its status."
 		pendingSession = "Task acceptance is pending. Wait briefly, then retry this call."
 	)
-	advice := [...]string{
-		delegation.InvalidSession:           invalidSession,
-		delegation.PendingSession:           pendingSession,
-		delegation.InvalidOrchestratorToken: invalidToken,
-		delegation.UnknownSession:           unknownSession,
-		delegation.UnavailableRole:          chooseRole,
-		delegation.DelegationDepthExceeded:  depthReached,
-		delegation.InvalidWorkingDirectory:  invalidCWD,
-		delegation.BlankDescription:         emptySummary,
-		delegation.BlankPrompt:              emptyPrompt,
-		delegation.BlankSessionID:           emptySessionID,
-		delegation.BlankMessage:             emptyMessage,
-		delegation.SessionNotResumable:      cannotResume,
-		delegation.PreviousMessagePending:   pendingMessage,
-		delegation.SendDeliveryUnknown:      uncertainSendAdvice,
-		delegation.StartOutcomeUnknown:      uncertainStartAdvice,
-		delegation.StopOutcomeUnknown:       uncertainStopAdvice,
-		delegation.UnreadResult:             unreadResult,
+	if automatic {
+		if reason == delegation.PreviousMessagePending {
+			return errorAdvice(automaticPending)
+		}
+		if reason == delegation.UnreadResult {
+			return deliveryAdvice(automaticUnread, unreadDisposition, true)
+		}
+	}
+	advice := [...]errorOutput{
+		delegation.InvalidSession:           errorAdvice(invalidSession),
+		delegation.PendingSession:           errorAdvice(pendingSession),
+		delegation.InvalidOrchestratorToken: errorAdvice(invalidToken),
+		delegation.UnknownSession:           errorAdvice(unknownSession),
+		delegation.UnavailableRole:          errorAdvice(chooseRole),
+		delegation.DelegationDepthExceeded:  errorAdvice(depthReached),
+		delegation.InvalidWorkingDirectory:  errorAdvice(invalidCWD),
+		delegation.BlankDescription:         errorAdvice(emptySummary),
+		delegation.BlankPrompt:              errorAdvice(emptyPrompt),
+		delegation.BlankSessionID:           errorAdvice(emptySessionID),
+		delegation.BlankMessage:             errorAdvice(emptyMessage),
+		delegation.SessionNotResumable:      errorAdvice(cannotResume),
+		delegation.PreviousMessagePending:   errorAdvice(pendingMessage),
+		delegation.UnreadResult:             errorAdvice(unreadResult),
+		delegation.SendDeliveryUnknown:      deliveryAdvice(uncertainSendAdvice, uncertainDisposition, automatic),
+		delegation.StartOutcomeUnknown:      deliveryAdvice(uncertainStartAdvice, uncertainDisposition, automatic),
+		delegation.StopOutcomeUnknown:       deliveryAdvice(uncertainStopAdvice, uncertainDisposition, automatic),
 	}
 	if reason == 0 || int(reason) >= len(advice) {
-		return callFailed
+		return errorAdvice(callFailed)
 	}
 	return advice[reason]
 }

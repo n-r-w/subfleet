@@ -15,6 +15,149 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// TestManagedBackgroundProgress verifies that only matching active attempts publish live work.
+func TestManagedBackgroundProgress(t *testing.T) {
+	t.Parallel()
+	// Arrange a matching working chat with a dispatch still awaiting acknowledgment.
+	var actor chatActor
+	actor.id, actor.epoch = "chat", 2
+	actor.record.State.ID, actor.record.State.Epoch = actor.id, actor.epoch
+	actor.record.State.Status = chat.Working
+	actor.record.State.Delivery = execution.Dispatching
+	actor.record.State.Version.AttemptID = 3
+	actor.manager = &Service{}
+	ctrl := gomock.NewController(t)
+	signals := NewMockChatSignals(ctrl)
+	store := NewMockManagedRepository(ctrl)
+	publisher := NewMockLivePublisher(ctrl)
+	actor.manager.managed.services.Signals = signals
+	actor.manager.managed.services.Store = store
+	actor.manager.live = publisher
+	progress := chat.BackgroundProgress{
+		Waiting:   true,
+		Subagents: 1,
+		Commands:  2,
+	}
+
+	// Act and assert that stale or inactive notifications cannot publish or prove acceptance.
+	ctx := t.Context()
+	require.ErrorIs(t, actor.event(ctx, NewBackgroundProgressEvent(1, 3, progress)), ErrStaleHandle)
+	require.ErrorIs(t, actor.event(ctx, NewBackgroundProgressEvent(2, 1, progress)), ErrStaleHandle)
+	actor.record.State.ID = "other"
+	require.ErrorIs(t, actor.event(ctx, NewBackgroundProgressEvent(2, 3, progress)), ErrStaleHandle)
+	actor.record.State.ID = actor.id
+
+	// Act and assert that valid telemetry publishes without advancing delivery.
+	signals.EXPECT().PublishBackgroundProgress(actor.id, int64(2), int64(3), progress)
+	require.NoError(t, actor.event(ctx, NewBackgroundProgressEvent(2, 3, progress)))
+	require.Equal(t, execution.Dispatching, actor.record.State.Delivery)
+
+	// Act and assert that a stop fence rejects further updates without allowing the driver to reopen the scope.
+	actor.record.State.Stopping = true
+	require.ErrorIs(t, actor.event(ctx, NewBackgroundProgressEvent(2, 3, progress)), ErrStaleHandle)
+	actor.record.State.Stopping = false
+
+	// Arrange the next native steer delivery and settlement on the same attempt.
+	var steer chat.Action
+	steer.Kind, steer.ID = chat.Steer, "steer"
+	actor.record.State.Active = mo.Some(steer)
+	store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ string, _ mo.Option[chat.Intent], decide ChatDecision) (chat.Receipt, bool, error) {
+			c, err := decide(actor.record)
+			return chat.Receipt{}, c.Record.State.ID != "", err
+		},
+	).Times(2)
+	publisher.EXPECT().ExecutionCommitted(actor.id).Times(2)
+
+	// Act by observing the steer delivery and assert it leaves the existing snapshot scoped to the same attempt.
+	delivered := NewBarrierEvent(SteeringDelivered, 2).ForAttempt(3)
+	delivered.ItemID = steer.ID
+	require.NoError(t, actor.event(ctx, delivered))
+	require.Equal(t, int64(3), actor.record.State.Version.AttemptID)
+
+	// Act by settling and assert the live snapshot is cleared and no late progress is accepted.
+	signals.EXPECT().ClearBackgroundProgress(actor.id, int64(2))
+	settlement := execution.Settlement{
+		Response:     "Done",
+		Failure:      nil,
+		Stopped:      false,
+		NonResumable: false,
+	}
+	require.NoError(t, actor.event(ctx, NewSettlementEvent(2, settlement).ForAttempt(3)))
+	require.ErrorIs(t, actor.event(ctx, NewBackgroundProgressEvent(2, 3, progress)), ErrStaleHandle)
+}
+
+// TestBackgroundProgressRetirement checks Stop, observation loss, and handle replacement clear live telemetry.
+func TestBackgroundProgressRetirement(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"stop", "loss", "replace"} {
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a live attempt that has published progress.
+			ctrl := gomock.NewController(t)
+			var actor chatActor
+			actor.id, actor.epoch = "chat", 1
+			actor.record.State.ID, actor.record.State.Epoch = actor.id, actor.epoch
+			actor.record.State.Status = chat.Working
+			actor.record.State.Delivery = execution.Acknowledged
+			actor.record.State.Version.AttemptID = 2
+			actor.manager = &Service{}
+			signals := NewMockChatSignals(ctrl)
+			store := NewMockManagedRepository(ctrl)
+			publisher := NewMockLivePublisher(ctrl)
+			actor.manager.managed.services.Signals = signals
+			actor.manager.managed.services.Store = store
+			actor.manager.live = publisher
+			ctx := t.Context()
+			progress := chat.BackgroundProgress{
+				Waiting:   true,
+				Subagents: 1,
+				Commands:  0,
+			}
+			signals.EXPECT().PublishBackgroundProgress(actor.id, int64(1), int64(2), progress)
+			require.NoError(t, actor.event(ctx, NewBackgroundProgressEvent(1, 2, progress)))
+			if reason != "replace" {
+				reads := 1
+				if reason == "stop" {
+					reads = 2
+					actor.record.State.Stopping = true
+				}
+				apply := func(
+					_ context.Context, _ string, _ mo.Option[chat.Intent], decide ChatDecision,
+				) (chat.Receipt, bool, error) {
+					c, err := decide(actor.record)
+					return chat.Receipt{}, c.Record.State.ID != "", err
+				}
+				store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), gomock.Any()).
+					DoAndReturn(apply).Times(reads)
+				publisher.EXPECT().ExecutionCommitted(actor.id)
+			}
+			// Assert each lifecycle path withdraws the snapshot exactly once.
+			signals.EXPECT().ClearBackgroundProgress(actor.id, int64(1))
+			// Act by processing the handle transition through its normal actor entry point.
+			switch reason {
+			case "stop":
+				actor.handleStop(ctx, stopRequest{})
+				require.Equal(t, chat.Released, actor.record.State.Status)
+			case "loss":
+				require.NoError(t, actor.event(ctx, NewObservationLostEvent(1, errors.New("lost handle"))))
+				require.Equal(t, chat.Failed, actor.record.State.Status)
+			case "replace":
+				h := NewMockAgentHandle(ctrl)
+				require.True(t, actor.finishJob(ctx, chatJob{
+					handle:   h,
+					model:    "",
+					action:   "",
+					attempt:  0,
+					settings: 0,
+					err:      nil,
+				}))
+				require.Same(t, h, actor.handle)
+			}
+		})
+	}
+}
+
 // TestUsageObservations accepts a valid zero, deduplicates it and clears stale usage.
 func TestUsageObservations(t *testing.T) {
 	t.Parallel()

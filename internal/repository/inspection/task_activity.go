@@ -186,7 +186,8 @@ func taskSlice(
  WHERE a.task_id=? AND (
  (a.call_id IS NOT NULL AND t.caller_session IS NULL AND t.tool IN ` + verifiedToolsSQL() + `
  AND (? OR a.phase='tool_call'))
- OR (a.call_id IS NOT NULL AND t.caller_session IS NULL AND t.tool NOT IN ` + verifiedToolsSQL() + `
+ OR (a.call_id IS NOT NULL AND t.caller_session IS NULL AND ` + visibleDiagnosticTool + `
+ AND t.tool NOT IN ` + verifiedToolsSQL() + `
  AND a.phase='tool_result'
  AND a.diagnostic IS NOT NULL AND a.diagnostic!='' AND NOT EXISTS (
  SELECT 1 FROM session_activity effect WHERE effect.call_id=a.call_id AND effect.phase='tool_effect'))

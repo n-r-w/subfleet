@@ -142,11 +142,18 @@ func mapTask(task *Task) webapi.WebTask {
 	if w, ok := task.Workflow.Get(); ok {
 		run = new(mapTaskWorkflow(&w))
 	}
+	var background *webapi.WebTaskBackground
+	if p, ok := task.Background.Get(); ok {
+		background = &webapi.WebTaskBackground{
+			Commands:  p.Commands,
+			Subagents: p.Subagents,
+		}
+	}
 	return webapi.WebTask{
 		Archived:         task.ArchivedAt.IsSome(),
 		ArchivedAt:       task.ArchivedAt.ToPointer(),
 		Waiting:          task.Waiting,
-		Background:       nil,
+		Background:       background,
 		Id:               task.ID,
 		Kind:             webapi.WebTaskKind(task.Kind),
 		Title:            task.Title,

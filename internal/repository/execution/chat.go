@@ -295,8 +295,9 @@ func storeChat(ctx context.Context, tx *sql.Tx, prev uc.ManagedRecord, c uc.Mana
 	}
 	if c.Revoke {
 		if err := registration.RevokeManaged(ctx, tx, delegation.ManagedBinding{
-			Owner: id,
-			Epoch: v.Epoch,
+			Owner:             id,
+			Epoch:             v.Epoch,
+			AutomaticDelivery: false,
 		}); err != nil {
 			return v, err
 		}

@@ -133,8 +133,9 @@ func TestServiceDelegation(t *testing.T) {
 				Token:     managedMarker,
 			},
 			Binding: mo.Some(delegation.ManagedBinding{
-				Owner: "orch-1",
-				Epoch: 1,
+				Owner:             "orch-1",
+				Epoch:             1,
+				AutomaticDelivery: false,
 			}),
 			WaitPolicy: delegation.NewWaitPolicy(mo.Some(150 * time.Second)),
 		}
@@ -223,6 +224,54 @@ func TestServiceDelegation(t *testing.T) {
 				require.Equal(t, mcpcontroller.WaitResult(waited), got)
 			})
 		}
+	})
+
+	t.Run("automatic wait journals private observation", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a verified automatic caller and the normal owned-session wait contract.
+		m := newTestMocks(t)
+		caller := creds
+		caller.Credentials.Token = managedMarker
+		binding := delegation.ManagedBinding{
+			Owner:             "orch-1",
+			Epoch:             1,
+			AutomaticDelivery: true,
+		}
+		caller.Binding = mo.Some(binding)
+		want := WaitResult{
+			Results:          nil,
+			InactiveLocalIDs: []string{"local-1"},
+			TimedOut:         false,
+		}
+		req := mcpcontroller.WaitRequest{
+			LocalIDs: want.InactiveLocalIDs,
+			Timeout:  mo.Some(time.Second),
+		}
+		m.sessions.EXPECT().FlushManagedOutput(t.Context(), binding).Return(nil)
+		m.calls.EXPECT().BeginCall(t.Context(), CallOwner{
+			Owner: binding.Owner,
+			Epoch: mo.Some(binding.Epoch),
+		},
+			gomock.Any(), Invocation{
+				Tool:     delegation.AutomaticWait,
+				LocalIDs: req.LocalIDs,
+				Timeout:  time.Second,
+			})
+		m.status.EXPECT().Wait(t.Context(), binding.Owner, WaitRequest{
+			LocalIDs: req.LocalIDs,
+			Timeout:  time.Second,
+		}, nil).Return(want, nil)
+		m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Any(), CallCompletion{
+			Wait:       mo.Some(want),
+			Canceled:   false,
+			Diagnostic: "",
+		})
+		m.signals.EXPECT().CallCommitted(binding.Owner).Times(2)
+		// Act through the same wait use case as a manual caller.
+		got, err := m.service.WaitSubagents(t.Context(), caller, req, nil)
+		// Assert normal delivery with private journal attribution.
+		require.NoError(t, err)
+		require.Equal(t, mcpcontroller.WaitResult(want), got)
 	})
 
 	t.Run("wait subagents translates progress callback", func(t *testing.T) {

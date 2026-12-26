@@ -54,7 +54,7 @@ func (s *Service) listTools(
 	access, err := s.usecase.ToolAccess(admitted, boundSession(admitted))
 	if err != nil {
 		if rejected, ok := errors.AsType[delegation.RejectionError](err); ok {
-			return nil, protocolAdvice(jsonrpc.CodeInvalidParams, rejectionAgentAdvice(rejected.Reason()))
+			return nil, protocolAdvice(jsonrpc.CodeInvalidParams, rejectionAdvice(rejected.Reason(), false).Error)
 		}
 		const failed = "resolve tool access"
 		slog.WarnContext(ctx, failed, "error", err)
@@ -69,11 +69,45 @@ func (s *Service) listTools(
 			managed:   managed && principal.Binding.Owner != "",
 		})
 		projectWaitSchema(list.Tools, principal.WaitPolicy.Tighten(access.WaitPolicy.Max()))
+		if principal.Binding.AutomaticDelivery {
+			projectAutomaticDescriptions(list.Tools)
+		}
 		if managed {
 			principal.ToolsListed(lo.Map(list.Tools, func(tool *mcp.Tool, _ int) string { return tool.Name }))
 		}
 	}
 	return result, err
+}
+
+// projectAutomaticDescriptions adds result guidance without mutating registered tools.
+func projectAutomaticDescriptions(tools []*mcp.Tool) {
+	const (
+		delivery = " Results arrive automatically. Do not retry work stopped by the user unless asked."
+		send     = "Send a follow-up message to an idle, suspended, or running session in the background. " +
+			"If a prior result is unread, it will arrive automatically before you can send another task. " +
+			"If delivery is uncertain, check subagent_status before retrying to avoid duplicate messages."
+		status = "Show summary status and outcome for one session or all your sessions. " +
+			"Answers arrive automatically, not in this response."
+		stop = "Stop work in a subagent session and return its outcome without response text. " +
+			"A successful stop consumes stopped or failed outcomes. An unread completed answer arrives automatically. " +
+			"If the result is uncertain, check subagent_status. Do not retry user-stopped work unless asked."
+	)
+	for i, tool := range tools {
+		projected := *tool
+		switch tool.Name {
+		case toolStart:
+			projected.Description = startDescription + delivery
+		case toolSend:
+			projected.Description = send
+		case toolStatus:
+			projected.Description = status
+		case toolStop:
+			projected.Description = stop
+		default:
+			continue
+		}
+		tools[i] = &projected
+	}
 }
 
 // continues identifies operations available independently of current start grants.
@@ -217,7 +251,7 @@ func (s *Service) getPrompt(
 // previewProtocolError translates workflow preview authorization errors into JSON-RPC advice.
 func previewProtocolError(err error) error {
 	if rejected, ok := errors.AsType[delegation.RejectionError](err); ok {
-		return protocolAdvice(jsonrpc.CodeInvalidParams, rejectionAgentAdvice(rejected.Reason()))
+		return protocolAdvice(jsonrpc.CodeInvalidParams, rejectionAdvice(rejected.Reason(), false).Error)
 	}
 	return protocolAdvice(jsonrpc.CodeInternalError, previewUnavailable)
 }

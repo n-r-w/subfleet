@@ -183,8 +183,9 @@ func TestManagedPromptPreview(t *testing.T) {
 	usecase := NewMockUsecase(mocks)
 	usecase.EXPECT().VerifyBinding(gomock.Any(), proof).Return(ManagedPrincipal{
 		Binding: delegation.ManagedBinding{
-			Owner: "orch-1",
-			Epoch: 1,
+			Owner:             "orch-1",
+			Epoch:             1,
+			AutomaticDelivery: false,
 		},
 		HasRuns:     false,
 		HasSessions: false,

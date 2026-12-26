@@ -24,25 +24,26 @@ type stopRequest struct {
 
 // chatActor owns the live handle, event pump, and command serialization for one managed conversation.
 type chatActor struct {
-	stop            chan stopRequest   // Receives explicit stop requests.
-	cancelWork      context.CancelFunc // Cancels the active background submission, action, or setting job.
-	stopErr         error              // Joined error accumulated during stop drain or close.
-	forceClosing    bool               // Lifecycle stop settles durable release only after a successful close.
-	manager         *Service
-	id              string              // Durable managed conversation ID.
-	epoch           int64               // Generation epoch matching the active bridge binding.
-	proof           ManagedProof        // Launch-scoped bridge proof retired when the actor exits.
-	events          chan DriverEvent    // Ordered event stream from the managed driver.
-	deltas          chatDeltas          // Buffered text or thinking delta chunks awaiting flush.
-	thinking        thinkingStream      // Cross-chunk plain text normalizer for live thinking items.
-	barriers        chan (<-chan error) // Output flush rendezvous offered while pumping.
-	input, done     chan struct{}       // Dispatch wake signal and actor-exit completion channel.
-	record          ManagedRecord       // Latest durable record snapshot observed by the actor.
-	handle          AgentHandle         // Live managed driver handle owned exclusively by this actor.
-	fault           error               // Pinned storage fault terminating the actor pump.
-	jobs            chan chatJob        // Completion channel for the single background worker job.
-	busy            bool                // True while a background open, submit, action, or setting job runs.
-	appliedSettings int64               // Settings revision already applied or skipped for this handle generation.
+	stop              chan stopRequest   // Receives explicit stop requests.
+	cancelWork        context.CancelFunc // Cancels the active background submission, action, or setting job.
+	stopErr           error              // Joined error accumulated during stop drain or close.
+	forceClosing      bool               // Lifecycle stop settles durable release only after a successful close.
+	manager           *Service
+	id                string              // Durable managed conversation ID.
+	epoch             int64               // Generation epoch matching the active bridge binding.
+	proof             ManagedProof        // Launch-scoped bridge proof retired when the actor exits.
+	events            chan DriverEvent    // Ordered event stream from the managed driver.
+	deltas            chatDeltas          // Buffered text or thinking delta chunks awaiting flush.
+	thinking          thinkingStream      // Cross-chunk plain text normalizer for live thinking items.
+	barriers          chan (<-chan error) // Output flush rendezvous offered while pumping.
+	input, done       chan struct{}       // Dispatch wake signal and actor-exit completion channel.
+	record            ManagedRecord       // Latest durable record snapshot observed by the actor.
+	handle            AgentHandle         // Live managed driver handle owned exclusively by this actor.
+	fault             error               // Pinned storage fault terminating the actor pump.
+	jobs              chan chatJob        // Completion channel for the single background worker job.
+	busy              bool                // True while a background open, submit, action, or setting job runs.
+	backgroundAttempt int64               // Attempt with a published snapshot, if any.
+	appliedSettings   int64               // Settings revision already applied or skipped for this handle generation.
 
 	// pendingCaps holds the latest capability announcement awaiting handle readiness.
 	pendingCaps mo.Option[chat.Capabilities]
@@ -111,7 +112,15 @@ func (a *chatActor) apply(ctx context.Context, decide ChatDecision) error {
 		a.record = committedRecord
 		a.manager.live.ExecutionCommitted(a.id)
 	}
+	a.reconcileBackground()
 	return err
+}
+
+// reconcileBackground retires telemetry when a committed transition ends or replaces the input scope.
+func (a *chatActor) reconcileBackground() {
+	if a.backgroundAttempt != 0 && (a.fault != nil || !a.backgroundActive(a.backgroundAttempt)) {
+		a.clearBackgroundProgress()
+	}
 }
 
 // observeChat refreshes the actor's record snapshot without mutating durable state.
@@ -214,6 +223,7 @@ func (a *chatActor) pumpStep(
 
 // handleStop flushes buffered output before interrupting the active turn or closing the handle.
 func (a *chatActor) handleStop(ctx context.Context, request stopRequest) {
+	a.clearBackgroundProgress()
 	a.forceClosing = request.forceClose
 	if err := a.flush(ctx); err != nil {
 		a.stopErr = err
@@ -349,6 +359,7 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) bool {
 		return false
 	}
 	if job.handle != nil {
+		a.clearBackgroundProgress()
 		a.handle = job.handle
 	}
 	if job.settings != 0 {

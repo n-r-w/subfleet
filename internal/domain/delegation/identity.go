@@ -53,6 +53,8 @@ type ManagedBinding struct {
 	Owner string
 	// Epoch is the handle generation number bound to this launch.
 	Epoch int64
+	// AutomaticDelivery enables private observation for this live handle.
+	AutomaticDelivery bool
 }
 
 // Credentials identifies the owner and the agent acting for it.

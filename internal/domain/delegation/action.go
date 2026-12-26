@@ -18,6 +18,9 @@ const (
 	ToolEffect execution.EventKind = "tool_effect"
 )
 
+// AutomaticWait is an internal journal operation, not a public MCP tool name.
+const AutomaticWait = "automatic_wait"
+
 // VerifiedTools lists operations with a durable verified call journal.
 func VerifiedTools() []string { return []string{Start, Send, Stop, Wait} }
 

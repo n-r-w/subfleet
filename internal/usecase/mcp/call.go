@@ -39,6 +39,9 @@ func (s *Service) beginCall(
 		return SessionCall{}, nil
 	}
 	if bound {
+		if b.AutomaticDelivery && call.Tool == delegation.Wait {
+			call.Tool = delegation.AutomaticWait
+		}
 		if err := s.sessions.FlushManagedOutput(ctx, b); err != nil {
 			return SessionCall{}, err
 		}

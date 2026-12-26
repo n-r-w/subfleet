@@ -28,6 +28,14 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 	if a.epoch <= 0 || e.HandleEpoch != uint64(a.epoch) {
 		return ErrStaleHandle
 	}
+	if e.Kind == BackgroundProgressChanged {
+		if !a.backgroundActive(e.AttemptID) {
+			return ErrStaleHandle
+		}
+		a.manager.managed.services.Signals.PublishBackgroundProgress(a.id, a.epoch, e.AttemptID, e.BackgroundProgress)
+		a.backgroundAttempt = e.AttemptID
+		return nil
+	}
 	err := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
 		if r.State.Stopping && !e.drainable() {
 			return ManagedChange{}, ErrStaleHandle
@@ -53,6 +61,23 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 		return errRetryDenied
 	}
 	return nil
+}
+
+// backgroundActive excludes new, stopped, and retired attempts from live telemetry.
+func (a *chatActor) backgroundActive(attempt int64) bool {
+	state := &a.record.State
+	return state.ID == a.id && state.Epoch == a.epoch && state.InFlight() && !state.Stopping &&
+		attempt > 0 && state.Version.AttemptID == attempt &&
+		(state.Delivery == execution.Dispatching || state.Delivery == execution.Acknowledged)
+}
+
+// clearBackgroundProgress withdraws the last published observation from this handle.
+func (a *chatActor) clearBackgroundProgress() {
+	if a.backgroundAttempt == 0 {
+		return
+	}
+	a.backgroundAttempt = 0
+	a.manager.managed.services.Signals.ClearBackgroundProgress(a.id, a.epoch)
 }
 
 // handleEvent reports whether an event targets the handle lifecycle rather than a specific attempt.
@@ -125,7 +150,7 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		return ManagedChange{}, ErrStaleHandle
 	}
 	switch e.Kind {
-	case ContextUsageUpdated, CapabilitiesChanged,
+	case ContextUsageUpdated, CapabilitiesChanged, BackgroundProgressChanged,
 		PrepareEffect,
 		LaunchBound,
 		BackendSessionBound,

@@ -86,8 +86,10 @@ func (s *Service) FinishCall(ctx context.Context, id string, completion mcp.Call
 			}
 			diagnostic = ""
 		case diagnostic == "" && waited:
-			const timeout = `UPDATE managed_calls SET timed_out=? WHERE id=? AND tool=?`
-			if _, err := tx.ExecContext(ctx, timeout, result.TimedOut, id, delegation.Wait); err != nil {
+			const timeout = `UPDATE managed_calls SET timed_out=? WHERE id=? AND tool IN (?,?)`
+			if _, err := tx.ExecContext(
+				ctx, timeout, result.TimedOut, id, delegation.Wait, delegation.AutomaticWait,
+			); err != nil {
 				return err
 			}
 			const inactive = "UPDATE call_targets SET inactive=1 WHERE call_id=? AND local_id=?"

@@ -20,6 +20,7 @@ import (
 	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	workspace "github.com/n-r-w/subfleet/internal/domain/workspace"
+	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -444,6 +445,20 @@ func NewMockSessionSource(ctrl *gomock.Controller) *MockSessionSource {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockSessionSource) EXPECT() *MockSessionSourceMockRecorder {
 	return m.recorder
+}
+
+// BackgroundProgress mocks base method.
+func (m *MockSessionSource) BackgroundProgress(owner string, epoch, attemptID int64) mo.Option[chat.BackgroundProgress] {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BackgroundProgress", owner, epoch, attemptID)
+	ret0, _ := ret[0].(mo.Option[chat.BackgroundProgress])
+	return ret0
+}
+
+// BackgroundProgress indicates an expected call of BackgroundProgress.
+func (mr *MockSessionSourceMockRecorder) BackgroundProgress(owner, epoch, attemptID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BackgroundProgress", reflect.TypeOf((*MockSessionSource)(nil).BackgroundProgress), owner, epoch, attemptID)
 }
 
 // ChatFaults mocks base method.

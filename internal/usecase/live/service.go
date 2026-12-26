@@ -34,6 +34,8 @@ type Service struct {
 	workspaceWake chan struct{}
 	// chatFaults tracks active chat durability failures keyed by session ID.
 	chatFaults map[string]chat.State
+	// background tracks the latest active snapshot for each managed owner.
+	background map[string]backgroundSnapshot
 	// faults tracks active execution write faults keyed by session ID.
 	faults map[string]delegation.View
 	// hints tracks live attach hints keyed by session ID.
@@ -65,6 +67,7 @@ func New() *Service {
 		workspaceRev:  0,
 		workspaceWake: make(chan struct{}),
 		chatFaults:    make(map[string]chat.State),
+		background:    make(map[string]backgroundSnapshot),
 		faults:        make(map[string]delegation.View),
 		hints:         make(map[string]execution.AttachHint),
 		history:       make(map[string]map[chan struct{}]struct{}),
@@ -142,6 +145,11 @@ func (s *Service) NotifyTasksChanged(taskIDs []string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.notifyTasksChangedLocked(taskIDs)
+}
+
+// notifyTasksChangedLocked wakes readers without creating any activity cursor.
+func (s *Service) notifyTasksChangedLocked(taskIDs []string) {
 	for _, id := range taskIDs {
 		s.signalHistoryLocked(id)
 	}

@@ -225,8 +225,9 @@ func TestRetiredDiscovery(t *testing.T) {
 	issued := service.IssueBinding()
 	repo.EXPECT().LookupBinding(gomock.Any(), issued.Verifier).Return(BoundOwner{
 		Binding: delegation.ManagedBinding{
-			Owner: "orch-1",
-			Epoch: 1,
+			Owner:             "orch-1",
+			Epoch:             1,
+			AutomaticDelivery: false,
 		},
 		HasSessions: false,
 		HasRuns:     false,
@@ -278,8 +279,9 @@ func TestRetryProofAfterDiscoveryRotatesAttempt(t *testing.T) {
 	issued := service.IssueBinding()
 	repo.EXPECT().LookupBinding(gomock.Any(), issued.Verifier).Return(BoundOwner{
 		Binding: delegation.ManagedBinding{
-			Owner: "orch-1",
-			Epoch: 1,
+			Owner:             "orch-1",
+			Epoch:             1,
+			AutomaticDelivery: false,
 		},
 		HasSessions: false,
 		HasRuns:     false,
@@ -291,6 +293,7 @@ func TestRetryProofAfterDiscoveryRotatesAttempt(t *testing.T) {
 	// Set a ceiling after discovery has already cleared the one-shot callback.
 	limit := mo.Some(150 * time.Second)
 	issued.SetWaitLimit(limit)
+	issued.SetAutomaticDelivery(true)
 	select {
 	case <-issued.Ready:
 	default:
@@ -316,6 +319,7 @@ func TestRetryProofAfterDiscoveryRotatesAttempt(t *testing.T) {
 	secondCaller, err := service.VerifyBinding(t.Context(), replacement)
 	require.NoError(t, err)
 	require.Equal(t, limit, secondCaller.MaxWait)
+	require.True(t, secondCaller.Binding.AutomaticDelivery)
 	secondCaller.ToolsListed([]string{"init", "workflow_find"})
 
 	// Assert attempt #2 inventory is returned without panicking on the already-closed Ready channel.

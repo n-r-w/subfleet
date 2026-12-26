@@ -42,8 +42,9 @@ func BindManaged(ctx context.Context, tx *sql.Tx, owner, verifier string) (deleg
 		return delegation.ManagedBinding{}, fmt.Errorf("bind managed owner %s: %w", owner, err)
 	}
 	return delegation.ManagedBinding{
-		Owner: owner,
-		Epoch: epoch,
+		Owner:             owner,
+		Epoch:             epoch,
+		AutomaticDelivery: false,
 	}, nil
 }
 

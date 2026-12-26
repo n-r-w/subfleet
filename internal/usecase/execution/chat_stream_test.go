@@ -30,8 +30,9 @@ func TestIndependentManagedFlush(t *testing.T) {
 		result := make(chan error, 1)
 		go func() {
 			result <- s.FlushManagedOutput(t.Context(), delegation.ManagedBinding{
-				Owner: owner,
-				Epoch: 1,
+				Owner:             owner,
+				Epoch:             1,
+				AutomaticDelivery: false,
 			})
 		}()
 		return result

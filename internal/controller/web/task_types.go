@@ -118,8 +118,10 @@ type TaskWorkflow struct {
 type Task struct {
 	// ArchivedAt is set only when the task is archived.
 	ArchivedAt mo.Option[time.Time]
-	// Waiting reports whether the task is awaiting operator input or action.
+	// Waiting reports whether the active chat is waiting for background results.
 	Waiting bool
+	// Background is the current automatic background snapshot, if known.
+	Background mo.Option[chat.BackgroundProgress]
 	// ID is the task root identifier.
 	ID string
 	// Title is the display title of the task.
