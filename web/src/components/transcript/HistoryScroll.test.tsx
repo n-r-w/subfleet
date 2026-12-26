@@ -4,37 +4,52 @@ import type { Activity } from '../../api/types';
 import { history } from './historyTestUtils';
 import { mockScrollMetrics } from './transcriptTestUtils';
 
-// A reader returns to the same part of a long timeline even if new answers arrived while away.
-it('restores a saved reading passage after reopening the timeline', async () => {
-  // Arrange equally sized virtual rows with a distinct marker for each answer.
-  const rows: Activity[] = Array.from({ length: 81 }, (_, cursor) => ({
-    cursor,
-    created_at: '2026-12-21T01:21:38Z',
-    kind: 'text',
-    chat: { attempt_id: 1, item_id: String(cursor), text: `Answer ${cursor}` },
-  }));
-  const { close, container, update } = history(rows.slice(0, -1));
-  await screen.findByText('Answer 79');
-  const viewport = container.querySelector<HTMLElement>('.sf-timeline');
-  if (!viewport) throw new Error('Missing timeline');
-  mockScrollMetrics(viewport, { scrollHeight: 3200, clientHeight: 600, scrollTop: 2600 });
+// A reader returns to the same answer or opened step even if new answers arrived while away.
+it.each(['text', 'thinking'] as const)(
+  'restores a saved %s passage after reopening the timeline',
+  async (kind) => {
+    // Arrange equally sized virtual rows with a distinct marker for each passage.
+    const rows: Activity[] = Array.from({ length: 81 }, (_, cursor) => ({
+      cursor,
+      created_at: '2026-12-21T01:21:38Z',
+      kind: cursor === 50 ? kind : 'text',
+      chat: { attempt_id: 1, item_id: String(cursor), text: `Passage ${cursor}` },
+    }));
+    const { close, container, update } = history(rows.slice(0, -1));
+    await screen.findByText('Passage 79');
+    const viewport = container.querySelector<HTMLElement>('.sf-timeline');
+    if (!viewport) throw new Error('Missing timeline');
+    mockScrollMetrics(viewport, { scrollHeight: 3200, clientHeight: 600, scrollTop: 2600 });
+    const selector = kind === 'thinking' ? 'pre' : undefined;
 
-  // Act by scrolling up and giving the reading passage a measured offset.
-  fireEvent.wheel(viewport, { deltaY: -600 });
-  viewport.scrollTop = 2000;
-  fireEvent.scroll(viewport);
-  const passage = (await screen.findByText('Answer 50')).closest<HTMLElement>('[data-anchor]');
-  if (!passage) throw new Error('Missing reading anchor');
-  vi.spyOn(passage, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -7, 500, 50));
-  fireEvent.scroll(viewport);
-  close();
-  update(rows);
+    // Act by scrolling up and opening the passage if it is in a step disclosure.
+    fireEvent.wheel(viewport, { deltaY: -600 });
+    viewport.scrollTop = 2000;
+    fireEvent.scroll(viewport);
+    const body = await screen.findByText('Passage 50', { selector });
+    const passage = body.closest<HTMLElement>('[data-anchor]');
+    if (!passage) throw new Error('Missing reading anchor');
+    if (kind === 'thinking') {
+      const summary = passage.querySelector('summary');
+      if (!summary) throw new Error('Missing step disclosure');
+      fireEvent.click(summary);
+      await waitFor(() => expect(body.closest('details')).toHaveAttribute('open'));
+    }
 
-  // Assert the reopened window contains the saved passage, not the head or new answer.
-  await waitFor(() => expect(screen.getByText('Answer 50')).toBeVisible());
-  expect(screen.queryByText('Answer 0')).not.toBeInTheDocument();
-  expect(screen.queryByText('Answer 80')).not.toBeInTheDocument();
-});
+    // Act by leaving the view with the passage partially scrolled and returning after an append.
+    vi.spyOn(passage, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -7, 500, 50));
+    fireEvent.scroll(viewport);
+    close();
+    update(rows);
+
+    // Assert the reopened window contains the saved passage, including its open disclosure.
+    const restored = await screen.findByText('Passage 50', { selector });
+    if (kind === 'thinking') expect(restored.closest('details')).toHaveAttribute('open');
+    await waitFor(() => expect(restored).toBeVisible());
+    expect(screen.queryByText('Passage 0')).not.toBeInTheDocument();
+    expect(screen.queryByText('Passage 80')).not.toBeInTheDocument();
+  },
+);
 
 // Only readers at the end should move when layout measurements change.
 it('follows resize until scrolling up and resumes at Latest', async () => {

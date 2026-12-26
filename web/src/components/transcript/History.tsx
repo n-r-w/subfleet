@@ -98,7 +98,7 @@ function ActivityItem({
   subagentRoles: Record<string, string>;
   pending: boolean;
   now: number;
-  /** Preserves individual disclosure while Virtuoso unmounts group children. */
+  /** Shares step disclosure choices across row virtualization and reading restoration. */
   openItems: Set<string>;
 }) {
   const { chat, kind } = row;
@@ -437,6 +437,8 @@ interface HistoryPosition {
   offset: number;
   /** Physical viewport offset when no member can be restored. */
   top: number;
+  /** Keys of open step disclosures, applied before measuring the restored passage. */
+  openItems: Set<string>;
 }
 
 // Tasks absent from the map have no saved reading position.
@@ -531,7 +533,8 @@ export function History({
   visible?: boolean;
 }) {
   const id = snapshot.task.id;
-  const [openItems] = useState(() => new Set<string>());
+  const [saved] = useState(() => positions.get(id));
+  const [openItems] = useState(() => saved?.openItems ?? new Set<string>());
   const { rows } = snapshot.history;
   const { timeline, chat, task } = snapshot;
   const settledAttempts = useMemo(() => {
@@ -603,7 +606,6 @@ export function History({
     [isPending, subagentRoles],
   );
   const { rows: rendered, toggle } = useStepGroups(items, classify, expandedMembers);
-  const [saved] = useState(() => positions.get(id));
   const nav = useStreamScroll(
     {
       initialFollowing: saved ? false : undefined,
@@ -628,8 +630,9 @@ export function History({
             key: first.dataset.anchor,
             offset: rectTop - first.getBoundingClientRect().top,
             top: el.scrollTop,
+            openItems,
           });
-        else if (!positions.has(id)) positions.set(id, { offset: 0, top: el.scrollTop });
+        else if (!positions.has(id)) positions.set(id, { offset: 0, top: el.scrollTop, openItems });
       },
       onResize: (el, following) => {
         if (following) return;

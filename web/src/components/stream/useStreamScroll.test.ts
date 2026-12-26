@@ -206,13 +206,14 @@ it.each(['older', 'newer'] as const)(
   },
 );
 
-// Nested scrolling and zoom leave the outer stream following.
-it('pauses only when upward wheel input reaches the outer stream', () => {
+// Nested scrolling, control activation and zoom leave the outer stream following.
+it('pauses only when upward input reaches the outer stream', () => {
   // Arrange an overflowing viewport with a nested scrollable payload.
   const viewport = document.createElement('div');
   const payload = document.createElement('pre');
-  const content = document.createElement('span');
-  viewport.append(payload);
+  const content = document.createElement('button');
+  const editor = document.createElement('textarea');
+  viewport.append(payload, editor);
   payload.append(content);
   payload.style.overflowY = 'auto';
   Object.defineProperties(viewport, {
@@ -231,15 +232,27 @@ it('pauses only when upward wheel input reaches the outer stream', () => {
   act(() => result.current.scrollerRef(viewport));
   document.body.append(viewport);
   try {
-    // Act with wheel-up consumed by the payload.
+    // Act with wheel-up and a navigation key consumed by the payload.
+    content.focus();
     fireEvent.wheel(content, { deltaY: -40 });
+    fireEvent.keyDown(content, { key: 'PageUp' });
     // Assert the outer stream keeps following.
     expect(result.current.isFollowing()).toBe(true);
 
-    // Act with zoom and with a chained wheel at the inner boundary.
+    // Act with zoom, editing, button activation, and modified or prevented navigation.
     payload.scrollTop = 0;
     fireEvent.wheel(content, { deltaY: -40, ctrlKey: true });
+    editor.focus();
+    fireEvent.keyDown(editor, { key: 'Home' });
+    content.focus();
+    fireEvent.keyDown(content, { key: ' ', shiftKey: true });
+    fireEvent.keyDown(content, { key: 'Home', ctrlKey: true });
+    content.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+    fireEvent.keyDown(content, { key: 'Home' });
+    // Assert none of these inputs detaches the stream.
     expect(result.current.isFollowing()).toBe(true);
+
+    // Act with a chained wheel at the inner boundary.
     fireEvent.wheel(content, { deltaY: -40 });
     // Assert only the outer scroll gesture pauses follow.
     expect(result.current.isFollowing()).toBe(false);
@@ -251,9 +264,12 @@ it('pauses only when upward wheel input reaches the outer stream', () => {
 // Upward navigation keys cancel follow immediately when there is somewhere to scroll.
 it.each([{ key: 'ArrowUp' }, { key: 'PageUp' }, { key: 'Home' }, { key: ' ', shiftKey: true }])(
   'pauses follow for upward navigation ($key) only when available',
-  (key) => {
-    // Arrange a viewport initially at the very top without an older page.
+  async (key) => {
+    // Arrange a viewport initially at the very top without an older page and with a row control.
     const viewport = document.createElement('div');
+    const control = document.createElement('button');
+    viewport.append(control);
+    const target = key.key === ' ' ? viewport : control;
     Object.defineProperties(viewport, {
       clientHeight: { value: 300 },
       scrollHeight: { value: 600 },
@@ -263,12 +279,20 @@ it.each([{ key: 'ArrowUp' }, { key: 'PageUp' }, { key: 'Home' }, { key: ' ', shi
     );
     act(() => result.current.scrollerRef(viewport));
     // Act with the upward key at the top and then lower in the stream.
-    fireEvent.keyDown(viewport, key);
+    fireEvent.keyDown(target, key);
     expect(result.current.isFollowing()).toBe(true);
     viewport.scrollTop = 300;
-    fireEvent.keyDown(viewport, key);
+    fireEvent.keyDown(target, key);
     // Assert only the available upward navigation pauses follow.
     expect(result.current.isFollowing()).toBe(false);
+
+    // Act by requesting the live end from the same focus target while still away from the tail.
+    viewport.scrollTop = 150;
+    fireEvent.scroll(viewport);
+    fireEvent.keyDown(target, { key: 'End' });
+    // Assert End resumes follow and reaches the live bottom without relying on native geometry.
+    expect(result.current.isFollowing()).toBe(true);
+    await waitFor(() => expect(viewport.scrollTop).toBe(300));
   },
 );
 

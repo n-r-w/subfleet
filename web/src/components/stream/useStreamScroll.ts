@@ -347,12 +347,13 @@ export function useStreamScroll(pages: StreamOptions, items: readonly unknown[],
       }
     };
     const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+      const { target } = event;
+      // Space activates row controls, while editors and form fields own their navigation keys.
       if (
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.metaKey ||
-        event.target !== viewport
+        (event.key === ' ' && target !== viewport) ||
+        (target instanceof HTMLElement && target.isContentEditable) ||
+        (target instanceof Element && target.closest('input, select, textarea'))
       )
         return;
       const { pages } = options.current;
@@ -366,7 +367,13 @@ export function useStreamScroll(pages: StreamOptions, items: readonly unknown[],
         : ['End', 'PageDown', 'ArrowDown', ' '].includes(event.key)
           ? 'newer'
           : undefined;
-      if (!next) return;
+      if (!next || innerCanScroll(target, viewport, next)) return;
+      // End targets the live tail, which can move as the virtualizer measures the last rows.
+      if (event.key === 'End' && !pages.after && !following.current) {
+        event.preventDefault();
+        jump('latest');
+        return;
+      }
       noteDirectInput(next);
       if (event.key === 'Home' && nearTop() && pages.before && pages.top) {
         event.preventDefault();
