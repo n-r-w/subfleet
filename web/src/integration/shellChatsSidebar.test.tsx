@@ -350,9 +350,16 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       group_key: alphaKey,
       task: { ...task, id: String(i), title: `Card ${i}` },
     }));
-    const beta = { ...task, project, id: '31', title: 'Start of Beta', kind: 'managed' };
-    const failed = { ...task, project, id: '32', title: 'Failed build', status: 'failed' };
-    const updated = { ...task, project, id: '33', title: 'Build review' };
+    const beta = {
+      ...task,
+      project,
+      id: '31',
+      title: 'Start of Beta',
+      kind: 'managed',
+      status: 'created',
+    };
+    const failed = { ...beta, id: '32', title: 'Failed build', status: 'failed' };
+    const updated = { ...beta, id: '33', title: 'Build review', status: 'finished' };
     const betaTotal = { key: 'b', count: 3, waiting_count: 0, on_hold_count: 0 };
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
@@ -368,7 +375,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.pathname.endsWith(`/tasks/${updated.id}`))
         return Response.json({ ...detail, task: updated });
       if (url.searchParams.get('project_sort') !== 'latest_chat') return Response.json(page);
-      if (url.searchParams.has('hide_external')) {
+      if (url.searchParams.get('q') === beta.title) {
         return Response.json({
           ...page,
           groups: [{ ...betaTotal, count: 1 }],
@@ -447,17 +454,16 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       screen.getByRole('button', { name: 'alpha-repo 31' }).closest('section'),
     ).toContainElement(screen.getByText('End of Alpha'));
 
-    // Act by excluding both unread chats while retaining their project in the filtered list.
-    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    const hideExternal = screen.getByLabelText('Hide external');
-    fireEvent.click(hideExternal);
+    // Act by searching for the one Beta chat without unread activity.
+    const search = screen.getByRole('textbox', { name: 'Search chats' });
+    fireEvent.change(search, { target: { value: beta.title } });
 
     // Assert the filtered header has no cues from the unfiltered query.
     const filtered = await screen.findByRole('button', { name: 'Beta' });
     expect(within(filtered).queryByRole('img', { name: /failed|Updated/ })).toBeNull();
 
-    // Act by restoring all matches and loading the failed card, but not the updated one.
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    // Act by clearing the search and loading the failed card, but not the updated one.
+    fireEvent.change(search, { target: { value: '' } });
     const restored = await screen.findByRole('button', { name: /^Beta 3/ });
     const loadMore = screen.getByRole('button', { name: 'Load more' });
     await waitFor(() => expect(loadMore).toBeEnabled());
@@ -486,9 +492,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
     // Act by opening the updated chat.
     fireEvent.click(restored);
-    const updatedCard = await screen.findByRole('button', {
-      name: /^(?!Actions for).*Build review/,
-    });
+    const updatedCard = (await screen.findByText(updated.title)).closest('button');
+    if (!updatedCard) throw new Error('Expected the chat title to be inside its button');
     expect(within(updatedCard).getByRole('img', { name: 'Updated' })).toBeVisible();
     fireEvent.click(updatedCard);
 
@@ -511,7 +516,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.getAllByText('Card 29')).toHaveLength(1);
   });
 
+  // A failure outside the active filter is signaled without changing the filtered list.
   it('paginates by server offset, filters before paging and reveals hidden failures without changing filters', async () => {
+    // Arrange two pages of external chats and a failure that arrives later.
     localStorage.clear();
     const other = { ...task, id: 'b', title: 'Review patch' };
     let failure = false;
@@ -537,15 +544,24 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       });
     });
     browse();
+
+    // Act by loading the next page.
     fireEvent.click(await screen.findByText('Load more'));
+    // Assert the second chat is visible.
     expect(await screen.findByText('Review patch')).toBeVisible();
+
+    // Act by hiding external chats.
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
     fireEvent.click(screen.getByLabelText('Hide external'));
+    // Assert neither chat matches the filter.
     expect(await screen.findByText('No matching chats')).toBeVisible();
+
+    // Act by closing the sidebar, delivering the live failure, and reopening it via the alert.
     fireEvent.click(screen.getByRole('button', { name: 'Chats' }));
     failure = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
     fireEvent.click(await screen.findByRole('button', { name: /Chats.*1.*failure/i }));
+    // Assert the alert clears without changing the filter.
     expect(screen.queryByRole('button', { name: /failed outside filter/i })).toBeNull();
     expect(screen.getByLabelText('Hide external')).toBeChecked();
   });
