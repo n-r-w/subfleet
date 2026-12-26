@@ -51,7 +51,6 @@ interface ProjectProps {
   /** Persistent Project view state. */
   state: ProjectFilesState;
   update: (change: (state: ProjectFilesState) => ProjectFilesState) => void;
-  onInsertReference?: (reference: string) => void;
   onOpen: (path: string, name: string) => void;
   onSwitch: () => void;
 }
@@ -59,7 +58,7 @@ interface ProjectProps {
 /** Caches each explicitly expanded directory until the operator refreshes. */
 function useProjectFolder({ taskId, state, registeredBase }: ProjectProps, path: string) {
   return useQuery({
-    queryKey: ['projectFiles', taskId, path, state.includeIgnored, state.refreshNonce],
+    queryKey: ['projectFiles', taskId, path, state.includeIgnored],
     queryFn: ({ signal }) =>
       fetchTaskFileTree(
         taskId,
@@ -130,7 +129,6 @@ function ProjectRows({
               expanded={expanded}
               active={project.activePath === entry.abs_path}
               registeredBase={project.registeredBase}
-              onInsertReference={project.onInsertReference}
               onActivate={() => {
                 if (entry.kind === 'file') {
                   project.onOpen(entry.path, entry.name);
@@ -155,13 +153,12 @@ function ProjectRows({
 
 /** Keeps tree and ranked search positions separate so clearing Search restores the tree. */
 export function ProjectTree(project: ProjectProps) {
-  const { taskId, registeredBase, state, update, onSwitch, onOpen, onInsertReference, activePath } =
-    project;
+  const { taskId, registeredBase, state, update, onSwitch, onOpen, activePath } = project;
   const root = useProjectFolder(project, '');
   const input = state.searchOpen ? state.searchQuery.trim() : '';
   const query = useFileFilter(input);
   const search = useQuery({
-    queryKey: ['projectSearch', taskId, query, state.includeIgnored, state.refreshNonce],
+    queryKey: ['projectSearch', taskId, query, state.includeIgnored],
     queryFn: ({ signal }) =>
       searchTaskFiles(taskId, { q: query, includeIgnored: state.includeIgnored }, signal),
     enabled: !!registeredBase && !!query && !!root.data && !root.error,
@@ -183,8 +180,8 @@ export function ProjectTree(project: ProjectProps) {
       <div className="sf-files-root">
         <FileRow
           entry={{ kind: 'dir', name: folderName, path: '', abs_path: directory }}
+          folderOpen
           registeredBase={registeredBase}
-          onInsertReference={onInsertReference}
         />
       </div>
       {state.searchOpen && (
@@ -225,7 +222,6 @@ export function ProjectTree(project: ProjectProps) {
                     entry={entry}
                     parent={entry.path.slice(0, entry.path.lastIndexOf('/') + 1)}
                     registeredBase={registeredBase}
-                    onInsertReference={onInsertReference}
                     active={activePath === entry.abs_path}
                     onActivate={
                       entry.kind === 'file'

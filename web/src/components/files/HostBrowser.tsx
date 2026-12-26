@@ -49,14 +49,13 @@ interface HostProps {
   recent: string[];
   remember: (path: string) => void;
   onOpen: (path: string, name: string) => void;
-  onInsertReference?: (reference: string) => void;
   /** Explicit request to visit the registered directory from the toolbar. */
   workingDirectoryRequest: number;
 }
 
-/** Host directory key includes all filters and manual refresh identity. */
+/** Host directory key includes folder location, hidden toggle, and prefix filter. */
 const folderKey = (state: HostFilesState, path?: string, prefix?: string) =>
-  ['hostFiles', path, state.showHidden, state.refreshNonce, prefix] as const;
+  ['hostFiles', path, state.showHidden, prefix] as const;
 
 /** History handling for ordinary navigation and traversal of existing entries. */
 type VisitKind = 'new' | 'back' | 'forward' | 'initial';
@@ -82,7 +81,6 @@ export function HostBrowser({
   recent,
   remember,
   onOpen,
-  onInsertReference,
   workingDirectoryRequest,
 }: HostProps) {
   const client = useQueryClient();
@@ -334,7 +332,6 @@ export function HostBrowser({
                   entry={entry}
                   active={activePath === entry.abs_path}
                   registeredBase={registeredBase}
-                  onInsertReference={onInsertReference}
                   onActivate={() =>
                     entry.kind === 'dir'
                       ? void visit(entry.abs_path)

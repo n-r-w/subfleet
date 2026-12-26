@@ -1,4 +1,5 @@
 import { DownOutlined, MoreOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { Button, Dropdown, type MenuProps } from 'antd';
 import { useState } from 'react';
 import type {
@@ -39,10 +40,9 @@ interface FilesPaneProps {
   recent: string[];
   remember: (path: string) => void;
   onOpen: (scope: 'project' | 'host', path: string, name: string) => void;
-  onInsertReference?: (reference: string) => void;
 }
 
-/** Right inspector showing the selected browser without changing the center preview. */
+/** Right inspector showing the selected browser and refreshing active listings in place. */
 export function FilesPane({
   taskId,
   registeredBase,
@@ -52,23 +52,46 @@ export function FilesPane({
   recent,
   remember,
   onOpen,
-  onInsertReference,
 }: FilesPaneProps) {
+  const queryClient = useQueryClient();
   const [workingDirectoryRequest, setWorkingDirectoryRequest] = useState(0);
   const project = state.mode === 'project';
   const visible = project ? state.project : state.host;
+  const fetchingProjectTree = useIsFetching({ queryKey: ['projectFiles', taskId] });
+  const fetchingProjectSearch = useIsFetching({ queryKey: ['projectSearch', taskId] });
+  const fetchingHost = useIsFetching({ queryKey: ['hostFiles'] });
+  const refreshing = project ? fetchingProjectTree + fetchingProjectSearch > 0 : fetchingHost > 0;
   const setMode = (mode: FileBrowserMode) => update((old) => ({ ...old, mode }));
   const updateProject = (change: (old: ProjectFilesState) => ProjectFilesState) =>
     update((old) => ({ ...old, project: change(old.project) }));
   const updateHost = (change: (old: HostFilesState) => HostFilesState) =>
     update((old) => ({ ...old, host: change(old.host) }));
-  const changeVisible = (action: 'search' | 'refresh') => {
-    const change = <T extends ProjectFilesState | HostFilesState>(old: T): T =>
-      action === 'refresh'
-        ? { ...old, refreshNonce: old.refreshNonce + 1 }
-        : { ...old, searchOpen: !old.searchOpen, searchQuery: '' };
-    if (project) updateProject(change);
-    else updateHost(change);
+  const toggleSearch = () => {
+    const toggle = <T extends ProjectFilesState | HostFilesState>(old: T): T => ({
+      ...old,
+      searchOpen: !old.searchOpen,
+      searchQuery: '',
+    });
+    if (project) updateProject(toggle);
+    else updateHost(toggle);
+  };
+  const refreshVisible = () => {
+    // Refetch active queries in place so expanded branches and scroll position remain mounted.
+    if (project) {
+      void queryClient.invalidateQueries({
+        queryKey: ['projectFiles', taskId],
+        refetchType: 'active',
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['projectSearch', taskId],
+        refetchType: 'active',
+      });
+    } else {
+      void queryClient.invalidateQueries({
+        queryKey: ['hostFiles'],
+        refetchType: 'active',
+      });
+    }
   };
   const options: MenuProps = project
     ? {
@@ -133,13 +156,14 @@ export function FilesPane({
             icon={<SearchOutlined />}
             aria-pressed={visible.searchOpen}
             disabled={project && !registeredBase}
-            onClick={() => changeVisible('search')}
+            onClick={toggleSearch}
           />
           <IconButton
             label={labels.refresh}
             icon={<ReloadOutlined />}
+            loading={refreshing}
             disabled={project && !registeredBase}
-            onClick={() => changeVisible('refresh')}
+            onClick={refreshVisible}
           />
           <Dropdown trigger={['click']} placement="bottomRight" menu={options}>
             <IconButton label={labels.options} icon={<MoreOutlined />} />
@@ -155,7 +179,6 @@ export function FilesPane({
           onSwitch={() => setMode('filesystem')}
           activePath={activePath}
           onOpen={(path, name) => onOpen('project', path, name)}
-          onInsertReference={onInsertReference}
         />
       ) : (
         <HostBrowser
@@ -167,7 +190,6 @@ export function FilesPane({
           remember={remember}
           workingDirectoryRequest={workingDirectoryRequest}
           onOpen={(path, name) => onOpen('host', path, name)}
-          onInsertReference={onInsertReference}
         />
       )}
     </div>

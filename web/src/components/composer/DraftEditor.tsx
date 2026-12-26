@@ -11,7 +11,7 @@ import {
   selectedCompletion,
   startCompletion,
 } from '@codemirror/autocomplete';
-import { history, historyKeymap, insertNewline, isolateHistory } from '@codemirror/commands';
+import { history, historyKeymap, insertNewline } from '@codemirror/commands';
 import {
   EditorState,
   Prec,
@@ -30,7 +30,7 @@ import {
   type Tooltip,
   tooltips,
 } from '@codemirror/view';
-import { type Ref, type RefObject, useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { fetchMentions } from '../../api/client';
 import type { Controls } from '../../api/types';
 import { buildFileReference, canDrillMentionPath } from '../../utils/fileReferences';
@@ -113,12 +113,6 @@ function renderCommandBody(meta: CommandMeta): HTMLElement {
   return row;
 }
 
-/** Live actions owned by the mounted draft editor. */
-export interface DraftEditorHandle {
-  /** Inserts a literal reference at the current selection without submitting. */
-  insertReference: (reference: string) => void;
-}
-
 // Draft editor configuration; completion does not depend on the presence of Cancel.
 interface Props {
   disabled?: boolean;
@@ -133,8 +127,6 @@ interface Props {
   commands?: Controls['commands'];
   attach: (files: File[]) => void;
   editor?: RefObject<EditorView | null>;
-  /** Optional imperative actions for the mounted editor. */
-  ref?: Ref<DraftEditorHandle>;
 }
 
 // Inserts an explicit mention or command trigger at the current selection with surrounding spacing when needed.
@@ -266,25 +258,6 @@ function drillMention(view: EditorView, completion: Completion): boolean {
   return startCompletion(view);
 }
 
-// Inserts one independently undoable edit at the live selection and focuses the draft.
-function insertReference(view: EditorView, reference: string) {
-  if (view.state.readOnly || !reference) return;
-  const { from, to } = view.state.selection.main;
-  const before = from > 0 ? view.state.sliceDoc(from - 1, from) : '';
-  const after = view.state.sliceDoc(to, to + 1);
-  // Square brackets can be literal filename characters, unlike the other opening delimiters.
-  const lead = before && !/[\s({]/.test(before) ? ' ' : '';
-  const trail = after && !/[\s.,;:!?)\]}]/.test(after) ? ' ' : '';
-  view.dispatch({
-    changes: { from, to, insert: `${lead}${reference}${trail}` },
-    selection: { anchor: from + lead.length + reference.length },
-    annotations: isolateHistory.of('full'),
-    scrollIntoView: true,
-    userEvent: 'input',
-  });
-  view.focus();
-}
-
 // Keeps CodeMirror synchronized with its owning draft without taking over submission.
 export function DraftEditor(props: Props) {
   const node = useRef<HTMLDivElement>(null);
@@ -293,15 +266,6 @@ export function DraftEditor(props: Props) {
   const disabled = !!props.disabled;
   const placeholderText = props.placeholderText;
   const completionMode = props.completionMode ?? 'all';
-  useImperativeHandle(
-    props.ref,
-    () => ({
-      insertReference(reference) {
-        if (view.current) insertReference(view.current, reference);
-      },
-    }),
-    [],
-  );
   useLayoutEffect(() => {
     const parent = node.current;
     if (!parent) return;

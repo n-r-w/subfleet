@@ -1,13 +1,19 @@
-import { CopyOutlined, DownloadOutlined, ExpandOutlined, ExportOutlined } from '@ant-design/icons';
+import {
+  CloseOutlined,
+  CopyOutlined,
+  DownloadOutlined,
+  ExpandOutlined,
+  ExportOutlined,
+} from '@ant-design/icons';
 import { App as AntApp, Button, Segmented } from 'antd';
 import { useId } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
-import { isInsideDirectory, relativeFilePath } from '../../utils/fileReferences';
-import { abbreviateHomePath } from '../../utils/format';
-import { PathLabel } from '../files/PathLabel';
+import { FileTypeIcon } from '../files/FileTypeIcon';
+import { PathCopyButtons } from '../files/PathCopyButtons';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
+import type { LineRange } from './CodeViewer';
 import { FileViewerReturn } from './FileViewerReturn';
 import { buildFilePreviewUrl } from './HtmlPreview';
 import './FileViewerHeader.css';
@@ -15,7 +21,6 @@ import { isPlainClick } from './linkText';
 
 // Labels shared by file utilities and lightweight viewer states.
 const downloadLabel = 'Download';
-const copyLabel = 'Copy';
 const copyContentsLabel = 'Copy file contents';
 const copiedContents = 'Copied file contents';
 const openLabel = 'Open in new tab';
@@ -23,13 +28,14 @@ const openRenderedLabel = 'Open rendered page in new tab';
 const previewLabel = 'Preview';
 const rawLabel = 'Raw';
 const jumpLabel = 'Jump to line';
+const clearLineLabel = 'Clear line selection';
 const fileTitle = 'File viewer';
 
 // Presentation modes for files with both rendered and raw views.
 export type PreviewMode = 'preview' | 'raw';
 
 /** Surface that owns the viewer toolbar and navigation. */
-export type ViewerPresentation = 'standalone' | 'drawer' | 'center';
+export type ViewerPresentation = 'standalone' | 'drawer';
 
 // File identity, rendering state, and actions for the viewer toolbar.
 interface HeaderProps {
@@ -37,18 +43,21 @@ interface HeaderProps {
   file?: WebFileResponse;
   // Failed inspection details used to retain the file's context.
   error?: WebFileApiError;
-  // First line of the optional source locator.
+  // Active line selection or incoming locator shown in the header chip.
   lineStart?: number;
-  // Inclusive last line of the optional source range.
+  // Inclusive last line of the active range when distinct from lineStart.
   lineEnd?: number;
+  // Selected source range appended to copied file paths.
+  selectedRange?: LineRange;
   /** Surface owning the toolbar. */
   presentation: ViewerPresentation;
-  /** Chat directory used to abbreviate paths within the checkout. */
+  /** Chat directory used to enable relative-path copying for project files. */
   registeredBase?: string;
   // Active presentation mode.
   mode: PreviewMode;
   onModeChange: (mode: PreviewMode) => void;
   onJump: () => void;
+  onClearSelection?: () => void;
   onDownloadFailure: () => void;
   onBack?: () => void;
   onClose?: () => void;
@@ -102,20 +111,19 @@ export function Download({ token, compact = false, onFailure }: DownloadProps) {
   );
 }
 
-// Confirmation shown when the viewer copies text without manual recovery.
-const COPY_SUCCESS = 'Copied';
-
-// Renders file actions and navigation for standalone and drawer previews.
+// Renders file actions, path copy buttons, line chip, and navigation in the top bar.
 export function FileViewerHeader({
   file,
   error,
   lineStart,
   lineEnd,
+  selectedRange,
   presentation,
   registeredBase,
   mode,
   onModeChange,
   onJump,
+  onClearSelection,
   onDownloadFailure,
   onBack,
   onClose,
@@ -123,42 +131,45 @@ export function FileViewerHeader({
   const { message } = AntApp.useApp();
   const copyNotice = useId();
   const { copy, manualDialog } = useCopyText();
-  const center = presentation === 'center';
-  const handleCopy = async (value: string) => {
+  const handleCopyContents = async (value: string) => {
     message.destroy(copyNotice);
-    if (await copy(value))
-      void message.success({ key: copyNotice, content: center ? copiedContents : COPY_SUCCESS });
+    if (await copy(value)) void message.success({ key: copyNotice, content: copiedContents });
   };
   const path = file?.path ?? error?.path;
   const origin = file?.origin ?? error?.origin;
   const html = file?.preview_kind === 'html';
   const switchable = file?.preview_kind === 'markdown' || html;
   const copyable = file?.preview_kind === 'text' || switchable;
-  const openRendered = html && (presentation === 'standalone' || (center && mode === 'preview'));
-  const displayPath =
-    path &&
-    (registeredBase && isInsideDirectory(path, registeredBase)
-      ? relativeFilePath(path, registeredBase)
-      : abbreviateHomePath(path, file?.home_path));
-  const label = lineStart ? `L${lineStart}${lineEnd ? `-${lineEnd}` : ''}` : '';
+  const openRendered =
+    html && (presentation === 'standalone' || (mode === 'preview' && !lineStart));
+  const label = lineStart
+    ? `L${lineStart}${lineEnd && lineEnd !== lineStart ? `-${lineEnd}` : ''}`
+    : '';
   const name = file?.name ?? path?.split('/').pop() ?? fileTitle;
+  const routeLineEnd = lineEnd && lineEnd !== lineStart ? lineEnd : undefined;
   return (
     <>
       {manualDialog}
       <ViewHeader
-        className={center ? 'sf-viewer-header sf-viewer-header-center' : 'sf-viewer-header'}
+        className="sf-viewer-header"
         onBack={onBack}
-        onClose={center ? undefined : onClose}
+        onClose={onClose}
         heading={
           <>
-            <strong title={center ? path : name} className="sf-viewer-name">
-              {center ? <PathLabel path={displayPath ?? name} /> : name}
+            {file && <FileTypeIcon kind="file" name={name} size={16} />}
+            <strong title={path ?? name} className="sf-viewer-name">
+              {name}
             </strong>
-            {label &&
-              copyable &&
-              (center ? (
-                <span className="sf-line-chip">{label}</span>
-              ) : (
+            {path && (
+              <PathCopyButtons
+                absPath={path}
+                baseDir={registeredBase}
+                lineRange={selectedRange}
+                noticeKey={copyNotice}
+              />
+            )}
+            {label && copyable && (
+              <span className="sf-line-chip-group">
                 <Button
                   className="sf-line-chip"
                   size="small"
@@ -168,7 +179,19 @@ export function FileViewerHeader({
                 >
                   {label}
                 </Button>
-              ))}
+                {onClearSelection && (
+                  <button
+                    type="button"
+                    className="sf-line-chip-clear"
+                    aria-label={clearLineLabel}
+                    title={clearLineLabel}
+                    onClick={onClearSelection}
+                  >
+                    <CloseOutlined />
+                  </button>
+                )}
+              </span>
+            )}
             {file && (
               <span className="sf-viewer-size" title={`${file.size} bytes`}>
                 {formatSize(file.size)}
@@ -191,32 +214,30 @@ export function FileViewerHeader({
                   ]}
                 />
               ) : null}
-              {file && copyable ? (
+              {copyable ? (
                 <IconButton
                   icon={<CopyOutlined />}
-                  label={center ? copyContentsLabel : copyLabel}
+                  label={copyContentsLabel}
                   disabled={!file.text}
-                  onClick={() => handleCopy(file.text ?? '')}
+                  onClick={() => handleCopyContents(file.text ?? '')}
                 />
               ) : null}
-              {file ? (
-                <>
-                  <Download compact token={file.token} onFailure={onDownloadFailure} />
-                  <IconButton
-                    icon={openRendered ? <ExpandOutlined /> : <ExportOutlined />}
-                    label={openRendered && !center ? openRenderedLabel : openLabel}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    href={
-                      file.preview_kind === 'pdf'
-                        ? buildFileContentUrl(file.token, false)
-                        : openRendered
-                          ? buildFilePreviewUrl(file.token)
-                          : buildFileViewerRoute(file.token, lineStart, lineEnd)
-                    }
-                  />
-                </>
-              ) : null}
+              <Download compact token={file.token} onFailure={onDownloadFailure} />
+              <IconButton
+                icon={openRendered ? <ExpandOutlined /> : <ExportOutlined />}
+                label={
+                  openRendered && presentation === 'standalone' ? openRenderedLabel : openLabel
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                href={
+                  file.preview_kind === 'pdf'
+                    ? buildFileContentUrl(file.token, false)
+                    : openRendered
+                      ? buildFilePreviewUrl(file.token)
+                      : buildFileViewerRoute(file.token, lineStart, routeLineEnd)
+                }
+              />
             </>
           )
         }
@@ -224,19 +245,6 @@ export function FileViewerHeader({
           presentation === 'standalone' && !onBack && !onClose ? (
             <FileViewerReturn origin={origin} />
           ) : undefined
-        }
-        metadata={
-          path && !center ? (
-            <button
-              type="button"
-              className="sf-viewer-path"
-              title={path}
-              aria-label={`Copy path: ${path}`}
-              onClick={() => handleCopy(path)}
-            >
-              {abbreviateHomePath(path, file?.home_path)}
-            </button>
-          ) : null
         }
       />
     </>

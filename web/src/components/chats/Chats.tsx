@@ -382,31 +382,35 @@ export function Chats({
                   </Button>
                 )}
                 {!closed && parked && (
-                  <>
+                  <div className="sf-parked-group">
                     <ParkedToggle
                       parked={parked}
                       selected={selected}
                       unseen={unseen}
                       onToggle={() => chatList.toggleParked(key)}
                     />
-                    {visible.slice(primaryCount).map(renderCard)}
-                    {parked.open && parked.remaining > 0 && list.hasNextPage && (
-                      <div className="sf-parked-continuation">
-                        {list.isFetchNextPageError && (
-                          <small role="alert">{list.error?.message}</small>
+                    {parked.open && (
+                      <div className="sf-parked-items">
+                        {visible.slice(primaryCount).map(renderCard)}
+                        {parked.remaining > 0 && list.hasNextPage && (
+                          <div className="sf-parked-continuation">
+                            {list.isFetchNextPageError && (
+                              <small role="alert">{list.error?.message}</small>
+                            )}
+                            <Button
+                              type="text"
+                              size="small"
+                              loading={list.isFetchingNextPage}
+                              disabled={list.isFetching && !list.isFetchingNextPage}
+                              onClick={() => void list.fetchNextPage()}
+                            >
+                              {list.isFetchNextPageError ? RETRY : LOAD_MORE} ({parked.remaining})
+                            </Button>
+                          </div>
                         )}
-                        <Button
-                          type="text"
-                          size="small"
-                          loading={list.isFetchingNextPage}
-                          disabled={list.isFetching && !list.isFetchingNextPage}
-                          onClick={() => void list.fetchNextPage()}
-                        >
-                          {list.isFetchNextPageError ? RETRY : LOAD_MORE} ({parked.remaining})
-                        </Button>
                       </div>
                     )}
-                  </>
+                  </div>
                 )}
               </section>
             );

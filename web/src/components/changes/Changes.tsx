@@ -7,7 +7,10 @@ import type { Changes, Diff } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
 import { type Review, rootCheckoutLabel } from '../../state/useReview';
+import { isInsideDirectory, normalizePosixPath } from '../../utils/fileReferences';
 import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
+import { FileTypeIcon } from '../files/FileTypeIcon';
+import { PathCopyButtons } from '../files/PathCopyButtons';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
@@ -255,28 +258,41 @@ export function ChangeList({
           {selected?.shared && <div>Shared worktree · Includes changes by others.</div>}
           {data.restricted && <div>Restricted paths omitted by host policy.</div>}
           {!data.files.length && !data.restricted && <div>No local changes.</div>}
-          {[...dirs].map(([dir, files]) => (
-            <details open key={dir}>
-              <DisclosureSummary className="sf-changes-directory">
-                {dir}
-                {files.length > 1 && <span className="sf-count">{files.length}</span>}
-              </DisclosureSummary>
-              {files.map((file) => (
-                <button
-                  key={file.path}
-                  type="button"
-                  className="sf-file-row"
-                  aria-current={review.path === file.path && review.root === data.root}
-                  title={[file.original, file.path].filter(Boolean).join(' → ')}
-                  onClick={() => open(data.root, file.path)}
-                >
-                  <span>{file.path.slice(file.path.lastIndexOf('/') + 1)}</span>
-                  <Layers file={file} />
-                  {file.preview !== 'text' && <small>{previews[file.preview]}</small>}
-                </button>
-              ))}
-            </details>
-          ))}
+          {[...dirs].map(([dir, files]) => {
+            const folderName = dir === './' ? '' : (dir.replace(/\/$/, '').split('/').pop() ?? '');
+            return (
+              <details open key={dir}>
+                <DisclosureSummary className="sf-changes-directory">
+                  <span className="sf-changes-folder-open" aria-hidden="true">
+                    <FileTypeIcon kind="dir" name={folderName} open size={16} />
+                  </span>
+                  <span className="sf-changes-folder-closed" aria-hidden="true">
+                    <FileTypeIcon kind="dir" name={folderName} open={false} size={16} />
+                  </span>
+                  <span className="sf-changes-dir-name">{dir}</span>
+                  {files.length > 1 && <span className="sf-count">{files.length}</span>}
+                </DisclosureSummary>
+                {files.map((file) => {
+                  const basename = file.path.slice(file.path.lastIndexOf('/') + 1);
+                  return (
+                    <button
+                      key={file.path}
+                      type="button"
+                      className="sf-file-row"
+                      aria-current={review.path === file.path && review.root === data.root}
+                      title={[file.original, file.path].filter(Boolean).join(' → ')}
+                      onClick={() => open(data.root, file.path)}
+                    >
+                      <FileTypeIcon kind="file" name={basename} size={16} />
+                      <span className="sf-file-row-name">{basename}</span>
+                      <Layers file={file} />
+                      {file.preview !== 'text' && <small>{previews[file.preview]}</small>}
+                    </button>
+                  );
+                })}
+              </details>
+            );
+          })}
         </>
       )}
       {other.length > 0 && (
@@ -357,10 +373,24 @@ export function DiffView({
   review,
   checkout,
   theme,
-  back,
-}: Props & { task: string; theme: ThemeMode; back?: () => void }) {
+  registeredBase,
+  onClose,
+}: Props & {
+  task: string;
+  theme: ThemeMode;
+  /** Registered working directory for computing relative copy paths when applicable. */
+  registeredBase?: string;
+  /** Closes the unified right drawer showing this diff. */
+  onClose?: () => void;
+}) {
   const { path, root } = review;
   const basenameStart = (path?.lastIndexOf('/') ?? -1) + 1;
+  const filename = path?.slice(basenameStart) ?? '';
+  const absPath = root && path ? normalizePosixPath(`${root}/${path}`) : undefined;
+  const copyBase =
+    registeredBase && absPath && isInsideDirectory(absPath, registeredBase)
+      ? registeredBase
+      : (root ?? undefined);
   const { data, error, refetch } = checkout;
   const files = data?.files ?? [];
   const index = files.findIndex((file) => file.path === path);
@@ -394,15 +424,17 @@ export function DiffView({
     <section aria-label="Diff" tabIndex={-1} ref={focus} className="sf-diff">
       <ViewHeader
         className="sf-diff-head"
-        onBack={back}
+        onClose={onClose}
         heading={
           <>
-            <strong title={`${root}/${path}`}>
+            {filename && <FileTypeIcon kind="file" name={filename} size={16} />}
+            <strong title={absPath ?? path ?? undefined}>
               {!!basenameStart && (
                 <span className="sf-diff-directory">{path?.slice(0, basenameStart)}</span>
               )}
-              <span className="sf-diff-filename">{path?.slice(basenameStart)}</span>
+              <span className="sf-diff-filename">{filename}</span>
             </strong>
+            <PathCopyButtons absPath={absPath} baseDir={copyBase} />
             {branch && (
               <span className="sf-pill sf-diff-branch" title={branch}>
                 {branch}

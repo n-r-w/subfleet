@@ -44,6 +44,13 @@ export function isInsideDirectory(absPath: string, baseDir: string): boolean {
   return !!base && (path === base || path.startsWith(base === '/' ? base : `${base}/`));
 }
 
+/** Reports whether absPath is a strict descendant of baseDir rather than the directory itself. */
+export function isStrictChildPath(absPath: string, baseDir: string): boolean {
+  const path = normalizePosixPath(absPath);
+  const base = normalizePosixPath(baseDir);
+  return !!base && path !== base && path.startsWith(base === '/' ? base : `${base}/`);
+}
+
 /** Computes the POSIX relative path, including a directory slash when requested. */
 export function relativeFilePath(absPath: string, baseDir: string, isDir = false): string {
   const parts = normalizePosixPath(absPath).split('/').filter(Boolean);

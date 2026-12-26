@@ -28,7 +28,7 @@ import { useTask } from '../../state/useTask';
 import { useWebStream } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
 import { useWorkbench } from '../../state/useWorkbench';
-import { ChangeList, DiffView, useCheckout } from '../changes/Changes';
+import { ChangeList, useCheckout } from '../changes/Changes';
 import { Chats } from '../chats/Chats';
 import { Launch } from '../chats/Launch';
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
@@ -58,13 +58,6 @@ const inspectorTabs = {
   changes: 'Changes',
   files: 'Files',
 };
-
-/** An insertion is usable only while the editor that registered it belongs to this task. */
-interface ActiveInserter {
-  /** Task whose main editor registered the callback. */
-  id?: string;
-  insert: (reference: string) => void;
-}
 
 // Owns scope review and receipt state for a single session route.
 function BranchHeader({
@@ -136,26 +129,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const owner = sessionDetail?.session.root_orchestrator_id;
   const id = taskId || owner;
   const fileBrowser = useFileBrowser(id);
-  const previewId = fileBrowser.state.previewStack.at(-1)?.requestId;
-  const [loadedPreview, setLoadedPreview] = useState<{ id?: number; path: string }>();
-  const previewPath = loadedPreview?.id === previewId ? loadedPreview?.path : undefined;
-  const reportPreviewPath = useCallback(
-    (path?: string) => {
-      setLoadedPreview(path === undefined ? undefined : { id: previewId, path });
-    },
-    [previewId],
-  );
-  const [inserter, setInserter] = useState<ActiveInserter>();
-  const liveInserter = useRef<ActiveInserter>(undefined);
-  const pendingReference = useRef<{ id: ActiveInserter['id']; value: string }>(undefined);
-  const registerInserter = useCallback(
-    (insert?: ActiveInserter['insert']) => {
-      const next = insert ? { id, insert } : undefined;
-      liveInserter.current = next;
-      setInserter(next);
-    },
-    [id],
-  );
+  const [loadedPreviewPath, setLoadedPreviewPath] = useState<string>();
+  const reportPreviewPath = useCallback((path?: string) => {
+    setLoadedPreviewPath(path);
+  }, []);
   const chatList = useChatList(id);
   const { homePath } = chatList;
   const {
@@ -211,10 +188,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   });
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
   const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
-  const showingPreview =
-    fileBrowser.state.previewStack.length > 0 && fileBrowser.state.centerTab === 'preview';
   const { unseen, error, outcomeCursor } = useOutcomes(snapshot, {
-    covered: boardOpen || showingPreview,
+    covered: boardOpen,
   });
   const { chats, activity, overlay, dismiss } = panels;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
@@ -267,7 +242,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             family === 'stopScope' ||
             family === 'projectFiles' ||
             family === 'projectSearch' ||
-            family === 'centerFile') &&
+            family === 'browserFile') &&
           deleted.has(key));
     void queryClient.cancelQueries({ predicate });
     queryClient.removeQueries({ predicate });
@@ -301,33 +276,31 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   }, [id, taskNotFound]);
   const failures = [...unseen.values()].filter((label) => label === 'Failed').length;
   const route = useReview(id, sessionId);
-  const reviewing = !!sessionId || !!route.path;
+  const viewingSession = !!sessionId;
+  const drawerOpen = route.files.length > 0 || fileBrowser.previewStack.length > 0 || !!route.path;
+  const previewPath =
+    route.files.length > 0 || fileBrowser.previewStack.length > 0 ? loadedPreviewPath : undefined;
   const checkout = useCheckout(
     snapshot,
     route.worktree,
     (activity.visible && route.panel === 'changes') || !!route.path,
     outcomeCursor,
   );
-  const insertReference =
-    inserter && inserter.id === id
-      ? (value: string) => {
-          if (!overlay && !reviewing && !boardOpen) {
-            liveInserter.current?.insert(value);
-            return;
-          }
-          pendingReference.current = { id: inserter.id, value };
-          if (reviewing) route.tab('files');
-          if (overlay) dismiss();
-        }
-      : undefined;
 
   function openBrowserFile(scope: 'project' | 'host', path: string, name: string) {
-    if (reviewing) route.tab('files');
+    if (route.files.length) route.closeFiles();
+    else if (route.path) route.closeDiff();
     if (!activity.fixed) dismiss();
     fileBrowser.open(scope, path, name);
   }
 
+  function openTranscriptFile(request: Parameters<typeof route.openFile>[0]) {
+    fileBrowser.close();
+    route.openFile(request);
+  }
+
   const handleSelectSession = (target: string) => {
+    fileBrowser.close();
     dismiss();
     route.select(target);
   };
@@ -336,7 +309,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
 
   const returnFocus = useRef<Element | null>(null);
   useLayoutEffect(() => {
-    if (reviewing) {
+    if (viewingSession) {
       returnFocus.current ??= document.activeElement;
       if (sessionId || !review.current?.contains(document.activeElement))
         review.current?.focus({ preventScroll: true });
@@ -347,34 +320,18 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       if (document.activeElement === document.body)
         inspectorButton.current?.focus({ preventScroll: true });
     }
-  }, [reviewing, sessionId]);
+  }, [viewingSession, sessionId]);
   function closeBoard() {
     setBoardOpen(false);
     boardButtonRef.current?.focus({ preventScroll: true });
   }
 
-  useLayoutEffect(() => {
-    const pending = pendingReference.current;
-    if (!pending) return;
-    if (pending.id !== id) {
-      pendingReference.current = undefined;
-      return;
-    }
-    if (boardOpen || reviewing || overlay) return;
-    // Schedule after React has removed inertness and restored review/overlay focus.
-    const frame = requestAnimationFrame(() => {
-      pendingReference.current = undefined;
-      const current = liveInserter.current;
-      if (current && current.id === pending.id) current.insert(pending.value);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [id, boardOpen, reviewing, overlay]);
   useEffect(() => {
     function handleEscape(event: KeyboardEvent) {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
-        route.files.length ||
+        drawerOpen ||
         Array.from(document.querySelectorAll('[role="dialog"], [role="menu"]')).some(
           (dialog) =>
             !dialog.closest('[inert]') &&
@@ -384,7 +341,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         return;
       if (boardOpen) closeBoard();
       else if (overlay) closeOverlay();
-      else if (reviewing) route.close();
+      else if (viewingSession) route.close();
     }
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
@@ -457,7 +414,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         <TranscriptView
           key={sessionId}
           positions={positions}
-          onOpenFile={route.openFile}
+          onOpenFile={openTranscriptFile}
           onSelect={handleSelectSession}
           history={sessionDetail.history}
           sessionId={sessionDetail.session.id}
@@ -525,7 +482,35 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         boardButtonRef={boardButtonRef}
         onToggleBoard={() => (boardOpen ? closeBoard() : setBoardOpen(true))}
       />
-      <FileViewerDrawer review={route} taskId={id} sessionId={sessionId} />
+      <FileViewerDrawer
+        review={route}
+        taskId={id}
+        sessionId={sessionId}
+        registeredBase={registeredBase}
+        onLoadedPath={reportPreviewPath}
+        browser={
+          id && fileBrowser.previewStack.length > 0
+            ? {
+                taskId: id,
+                stack: fileBrowser.previewStack,
+                positions: fileBrowser.previewPositions,
+                onBack: fileBrowser.back,
+                onClose: fileBrowser.close,
+                onOpenNested: fileBrowser.openNested,
+              }
+            : undefined
+        }
+        diff={
+          id
+            ? {
+                taskId: id,
+                checkout,
+                session: route.worktree,
+                theme: themeMode,
+              }
+            : undefined
+        }
+      />
 
       <div className="sf-work" ref={panels.container}>
         {overlay && (
@@ -559,7 +544,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           />
         </Panel>
         <main inert={boardOpen || !!overlay}>
-          <section className="sf-task" inert={reviewing} key={id}>
+          <section className="sf-task" inert={viewingSession} key={id}>
             {readError && (
               <div role="alert">
                 {readError.message}{' '}
@@ -577,30 +562,18 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             ) : (
               snapshot && (
                 <Timeline
-                  visible={!boardOpen && !reviewing && !overlay && route.files.length === 0}
+                  visible={!boardOpen && !viewingSession && !overlay && !drawerOpen}
                   homePath={homePath}
                   snapshot={snapshot}
                   work={work}
                   lifecycle={lifecycle}
                   positions={historyPositions}
                   expandedMembers={taskGroupMembers}
-                  onFile={route.openFile}
+                  onFile={openTranscriptFile}
                   current={confirmed}
                   mounted={mounted}
                   onSelect={handleSelectSession}
                   busy={loading}
-                  previewStack={fileBrowser.state.previewStack}
-                  centerTab={fileBrowser.state.centerTab}
-                  registeredBase={registeredBase}
-                  previewPath={previewPath}
-                  previewPositions={fileBrowser.previewPositions}
-                  onSelectCenterTab={fileBrowser.selectTab}
-                  onClosePreview={fileBrowser.close}
-                  onBackPreview={fileBrowser.back}
-                  onOpenNestedFile={fileBrowser.openNested}
-                  onRegisterReferenceInserter={registerInserter}
-                  onInsertReference={insertReference}
-                  onLoadedPreviewPath={reportPreviewPath}
                   loadOlder={loadOlder}
                   loadNewer={loadNewer}
                   jumpToTop={jumpToTop}
@@ -611,41 +584,22 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               )
             )}
           </section>
-          {reviewing && (
-            <section
-              aria-label={sessionId ? 'Session detail' : 'File review'}
-              ref={review}
-              tabIndex={-1}
-              className="sf-review"
-            >
-              {sessionId && (
-                <BranchHeader
-                  key={sessionId}
-                  sessionId={sessionId}
-                  task={id ?? ''}
-                  chat={wrongOwner ? undefined : branchChat}
-                  current={confirmed}
-                  detail={detailNotFound || wrongOwner ? undefined : sessionDetail}
-                  snapshot={snapshot}
-                  homePath={homePath}
-                  work={work}
-                  onSelect={handleSelectSession}
-                  onBack={route.back}
-                />
-              )}
-              {sessionId
-                ? renderDetailPane()
-                : id && (
-                    <DiffView
-                      key={`${route.worktree ?? ''}:${route.path ?? ''}`}
-                      checkout={checkout}
-                      task={id}
-                      session={route.worktree}
-                      review={route}
-                      theme={themeMode}
-                      back={route.back}
-                    />
-                  )}
+          {viewingSession && (
+            <section aria-label="Session detail" ref={review} tabIndex={-1} className="sf-review">
+              <BranchHeader
+                key={sessionId}
+                sessionId={sessionId}
+                task={id ?? ''}
+                chat={wrongOwner ? undefined : branchChat}
+                current={confirmed}
+                detail={detailNotFound || wrongOwner ? undefined : sessionDetail}
+                snapshot={snapshot}
+                homePath={homePath}
+                work={work}
+                onSelect={handleSelectSession}
+                onBack={route.back}
+              />
+              {renderDetailPane()}
             </section>
           )}
         </main>
@@ -695,7 +649,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               recent={fileBrowser.recent}
               remember={fileBrowser.remember}
               onOpen={openBrowserFile}
-              onInsertReference={insertReference}
             />
           ) : snapshot && route.panel === 'changes' ? (
             <ChangeList
@@ -704,9 +657,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               review={route}
               session={route.worktree}
               open={(targetRoot, path) => {
+                fileBrowser.close();
                 dismiss();
                 if (!sessionId && route.root === targetRoot && route.path === path) {
-                  route.close();
+                  route.closeDiff();
                   return;
                 }
                 route.diff(targetRoot, path);

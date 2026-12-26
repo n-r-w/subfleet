@@ -75,7 +75,7 @@ export function useReview(task?: string, session?: string) {
   function openFile(request: FileRequest) {
     const params = new URLSearchParams(query);
     const source = request.sourceRef;
-    for (const key of ['arg', 'item', 'slot']) params.delete(key);
+    for (const key of ['arg', 'item', 'slot', 'diff', 'root']) params.delete(key);
     params.set('source', String(source.cursor));
     params.set('file', source.rawTarget);
     if (source.kind === 'task') params.set('item', source.item);
@@ -115,6 +115,16 @@ export function useReview(task?: string, session?: string) {
     if (fileDepth && fileDepth >= files.length) void navigate(-fileDepth);
     else visit(location.pathname, inspector(), true, 0);
   }
+  function closeDiff() {
+    if (depth && path) {
+      void navigate(-1);
+      return;
+    }
+    const params = new URLSearchParams(query);
+    params.delete('diff');
+    params.delete('root');
+    visit(location.pathname, params, true, 0);
+  }
   return {
     panel,
     worktree,
@@ -125,6 +135,7 @@ export function useReview(task?: string, session?: string) {
     selectWorktree,
     tab,
     diff,
+    closeDiff,
     back,
     close,
     files,

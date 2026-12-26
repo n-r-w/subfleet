@@ -1,9 +1,9 @@
-import { FileOutlined, FolderOutlined } from '@ant-design/icons';
 import { Button, Input, Spin } from 'antd';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FileBrowserEntry } from '../../api/types';
 import { fileNameParts } from '../../utils/fileName';
 import { FileRowMenu } from './FileRowMenu';
+import { FileTypeIcon } from './FileTypeIcon';
 
 /** Read state copy shared by the two browser views. */
 export const browserLabels = {
@@ -145,12 +145,13 @@ interface FileRowProps {
   depth?: number;
   /** Disclosure state, only for expandable folders. */
   expanded?: boolean;
+  /** Overrides folder icon open state for non-expandable rows such as the project root. */
+  folderOpen?: boolean;
   /** Whether this row matches the current inspected file. */
   active?: boolean;
   /** Registered chat directory for optional relative actions. */
   registeredBase?: string;
   onActivate?: () => void;
-  onInsertReference?: (reference: string) => void;
 }
 
 /** Inline inset shared by a tree row and its nested feedback. */
@@ -164,10 +165,10 @@ export function FileRow({
   parent,
   depth = 0,
   expanded,
+  folderOpen,
   active,
   registeredBase,
   onActivate,
-  onInsertReference,
 }: FileRowProps) {
   const directory = entry.kind === 'dir';
   const [head, tail] = fileNameParts(entry.name);
@@ -176,7 +177,12 @@ export function FileRow({
       <span className="sf-files-chevron" aria-hidden="true">
         {expanded === undefined ? '' : expanded ? '⌄' : '›'}
       </span>
-      {directory ? <FolderOutlined /> : <FileOutlined />}
+      <FileTypeIcon
+        kind={directory ? 'dir' : 'file'}
+        name={entry.name}
+        open={directory ? (folderOpen ?? expanded ?? false) : undefined}
+        size={16}
+      />
       <span title={entry.name} className="sf-files-name sf-file-name-parts">
         <span className="sf-file-name-head">{head}</span>
         <span className="sf-file-name-tail">
@@ -214,12 +220,7 @@ export function FileRow({
           {content}
         </div>
       )}
-      <FileRowMenu
-        absPath={entry.abs_path}
-        isDir={directory}
-        registeredBase={registeredBase}
-        onInsertReference={onInsertReference}
-      />
+      <FileRowMenu absPath={entry.abs_path} isDir={directory} registeredBase={registeredBase} />
     </div>
   );
 }

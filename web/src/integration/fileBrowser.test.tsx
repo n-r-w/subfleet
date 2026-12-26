@@ -1,15 +1,14 @@
 import { EditorView } from '@codemirror/view';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { board, boardTask, lane, stages } from '../test/board';
-import { controls } from '../test/composer';
 import { base, inspect, notes, openWorkbench, recentKey } from '../test/fileBrowser';
 import { registerMonitorShellHooks } from '../test/monitorShell';
-import { detail, StubEventSource } from '../test/shell';
-import { connect, managed, ready, typeText } from '../test/workbench';
+import { connect, typeText } from '../test/workbench';
 
-// Scopes inspector controls apart from the center and the top bar.
+// Scopes inspector controls apart from the main timeline and the right preview drawer.
 const inspector = () => within(screen.getByRole('complementary', { name: 'Activity' }));
+// Scopes controls rendered inside the unified right-side sliding drawer.
+const drawer = () => within(screen.getByRole('dialog'));
 // Reads a file or directory row's semantic activation button.
 const row = (name: string) => inspector().findByRole('button', { name });
 // Activates a file beneath the standard fixture directory.
@@ -29,11 +28,9 @@ function clipboard() {
   vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
   return writeText;
 }
-// Targets the reference bar separately from the contents toolbar.
-const reference = () => within(screen.getByRole('group', { name: 'File reference' }));
 // Selects an original file line in the inspectable source view.
 const line = (number: number) => screen.findByRole('button', { name: `Line ${number}` });
-// Distinguishes the HTML frame from the preview tab's path tooltip.
+// Distinguishes the HTML frame from the filename tooltip.
 const htmlFrame = (title: string, element: Element | null) =>
   title === 'page.html' && element instanceof HTMLIFrameElement;
 
@@ -44,34 +41,45 @@ beforeEach(() => {
 });
 
 describe('Workbench Files', () => {
-  // The right inspector lazily expands a directory and opens one center preview.
-  it('expands project folders and opens a selectable preview without inspecting the grant twice', async () => {
+  // The right inspector lazily expands a directory and opens the unified right drawer.
+  it('expands project folders, opens the unified right drawer, and copies selected line ranges from the header', async () => {
     // Arrange the selected registered chat at its Files URL.
+    const write = clipboard();
     const fetcher = openWorkbench();
     // Act and assert: the child fetch begins only after expanding its parent.
     const folder = await row('src');
     expect(fetcher.mock.calls.some(([url]) => url.includes('path=src'))).toBe(false);
     fireEvent.click(folder);
     fireEvent.click(await row('main.go'));
-    // Assert the loaded preview is selectable and uses the POST response.
-    expect(await screen.findByRole('tab', { name: 'main.go' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    fireEvent.click(await line(2));
-    const label = await reference().findByRole('button', { name: 'src/main.go#L2' });
-    expect(label).toBeVisible();
-    fireEvent.click(label);
-    await waitFor(() =>
-      expect(screen.getByText('src/main.go#L2', { selector: 'code' })).toBeVisible(),
-    );
-    expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
+    // Assert the file opens in the right drawer with no center tabs or bottom reference bar.
+    expect(screen.queryByRole('tablist', { name: 'Chat and file preview' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'File reference' })).toBeNull();
+    const copyRel = await drawer().findByRole('button', { name: 'Copy relative path' });
+    const copyAbs = drawer().getByRole('button', { name: 'Copy absolute path' });
+    fireEvent.click(copyRel);
+    expect(write).toHaveBeenLastCalledWith('src/main.go');
+    fireEvent.click(copyAbs);
+    expect(write).toHaveBeenLastCalledWith(`${base}/src/main.go`);
+    // Act and assert: multi-line Shift+Click selection updates the header chip and copied paths.
+    fireEvent.click(await line(1));
+    fireEvent.click(await line(3), { shiftKey: true });
+    expect(drawer().getByRole('button', { name: 'L1-3' })).toBeVisible();
+    fireEvent.click(copyRel);
+    expect(write).toHaveBeenLastCalledWith('src/main.go#L1-L3');
+    fireEvent.click(copyAbs);
+    expect(write).toHaveBeenLastCalledWith(`${base}/src/main.go#L1-L3`);
+    expect(drawer().getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
       'href',
-      '/files/browser-grant#L2',
+      '/files/browser-grant#L1-L3',
     );
     expect(fetcher.mock.calls.filter(([url]) => url.includes('/files/browser-grant'))).toHaveLength(
       0,
     );
+    // Act and assert: clearing selection removes the chip and restores whole-file copying.
+    fireEvent.click(drawer().getByRole('button', { name: 'Clear line selection' }));
+    expect(drawer().queryByRole('button', { name: 'L1-3' })).toBeNull();
+    fireEvent.click(copyRel);
+    expect(write).toHaveBeenLastCalledWith('src/main.go');
   });
 
   // Ranked search preserves the expanded tree and its separate offset.
@@ -105,86 +113,105 @@ describe('Workbench Files', () => {
     expect(await row('ignored.txt')).toBeVisible();
   });
 
-  // Row menus operate on the selected row without opening it.
-  it('copies and inserts a folder at the live draft caret without sending or previewing it', async () => {
-    // Arrange the editable main chat with an existing draft and caret.
-    const write = clipboard();
-    const fetcher = openWorkbench({ writable: true });
-    await connect();
-    const draft = await screen.findByRole('textbox', { name: 'Instruction' });
-    typeText(draft, 'Compare  with notes.');
-    const view = EditorView.findFromDOM(draft);
-    act(() => view?.dispatch({ selection: { anchor: 8 } }));
+  // Refresh refetches mounted folders in place without unmounting rows or resetting scrollTop.
+  it('preserves scroll position and expanded DOM across Refresh in Project and File system modes', async () => {
+    // Arrange an expanded Project tree scrolled down, and track tree fetches.
+    let rootFetches = 0;
+    let hostFetches = 0;
+    openWorkbench({
+      override: (url) => {
+        if (url.pathname.endsWith('/files/tree') && !url.searchParams.get('path')) rootFetches++;
+        if (url.pathname.endsWith('/fs/entries') && !url.searchParams.get('dirs_only'))
+          hostFetches++;
+        return undefined;
+      },
+    });
     const folder = await row('src');
-    const menu = within(folder.parentElement as HTMLElement).getByRole('button', {
+    fireEvent.click(folder);
+    const child = await row('main.go');
+    const list = inspector().getByRole('region', { name: 'Project files' });
+    list.scrollTop = 140;
+    fireEvent.scroll(list);
+    const fetchesBefore = rootFetches;
+
+    // Act by clicking Refresh in Project mode.
+    fireEvent.click(await row('Refresh'));
+    await waitFor(() => expect(rootFetches).toBeGreaterThan(fetchesBefore));
+
+    // Assert the tree stayed mounted and kept the exact scroll offset.
+    expect(await row('main.go')).toBe(child);
+    expect(list.scrollTop).toBe(140);
+
+    // Act: switch to File system, scroll down, and click Refresh.
+    await switchMode('File system');
+    const hostFile = await row('host.go');
+    const hostList = inspector().getByRole('region', { name: 'Host files' });
+    hostList.scrollTop = 95;
+    fireEvent.scroll(hostList);
+    const hostBefore = hostFetches;
+    fireEvent.click(await row('Refresh'));
+    await waitFor(() => expect(hostFetches).toBeGreaterThan(hostBefore));
+
+    // Assert the host list stayed mounted and kept its scroll offset.
+    expect(await row('host.go')).toBe(hostFile);
+    expect(hostList.scrollTop).toBe(95);
+  });
+
+  // Row menus are copy-only and omit relative path on the project root directory itself.
+  it('offers copy-only row menus and omits Copy relative path on the project root row', async () => {
+    // Arrange an editable chat and inspect both the project root row and a child folder row.
+    const write = clipboard();
+    openWorkbench({ writable: true });
+    await connect();
+    const rootHeader = document.querySelector<HTMLElement>('.sf-files-root');
+    if (!rootHeader) throw new Error('Missing project root header');
+    const rootMenu = within(rootHeader).getByRole('button', { name: 'File actions' });
+
+    // Act and assert: the project root exposes only Copy absolute path (no relative "." or Insert).
+    fireEvent.click(rootMenu);
+    const rootAbs = await screen.findByRole('menuitem', { name: 'Copy absolute path' });
+    expect(screen.queryByRole('menuitem', { name: 'Copy relative path' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Insert into chat/ })).toBeNull();
+    fireEvent.click(rootAbs);
+    expect(write).toHaveBeenLastCalledWith(`${base}/`);
+
+    // Act and assert: a child folder offers both Copy relative path and Copy absolute path without expanding.
+    const folder = await row('src');
+    const childMenu = within(folder.parentElement as HTMLElement).getByRole('button', {
       name: 'File actions',
     });
-    // Act and assert: copy the absolute directory reference without activating the row.
-    fireEvent.click(menu);
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy: Absolute path' }));
-    expect(write).toHaveBeenLastCalledWith(`${base}/src/`);
+    fireEvent.click(childMenu);
+    const childRel = await screen.findByRole('menuitem', { name: 'Copy relative path' });
+    expect(screen.queryByRole('menuitem', { name: /Insert into chat/ })).toBeNull();
+    fireEvent.click(childRel);
+    expect(write).toHaveBeenLastCalledWith('src/');
     expect(folder).toHaveAttribute('aria-expanded', 'false');
-    // Act and assert: insert the relative reference at the live caret without sending.
-    fireEvent.click(menu);
-    fireEvent.click(
-      await screen.findByRole('menuitem', { name: 'Insert into chat: Relative path' }),
-    );
-    expect(view?.state.doc.toString()).toBe('Compare src/ with notes.');
-    expect(draft).toHaveFocus();
-    expect(screen.queryByRole('tablist', { name: 'Chat and file preview' })).toBeNull();
-    expect(fetcher.mock.calls.some(([url]) => url.endsWith('/messages'))).toBe(false);
+
+    fireEvent.click(childMenu);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy absolute path' }));
+    expect(write).toHaveBeenLastCalledWith(`${base}/src/`);
   });
 
-  // Desktop row insertion leaves center review before focusing the main draft.
-  it('returns from desktop diff review to the focused draft on row Insert', async () => {
-    // Arrange the editable chat behind the review, keeping the Files panel open.
-    openWorkbench({
-      path: '/tasks/orch-alpha?panel=files&root=base&diff=src/main.go',
-      writable: true,
-    });
-    await connect();
-    const folder = await row('src');
-    // Act on the row menu without opening the folder.
-    fireEvent.click(
-      within(folder.parentElement as HTMLElement).getByRole('button', { name: 'File actions' }),
-    );
-    fireEvent.click(
-      await screen.findByRole('menuitem', { name: 'Insert into chat: Relative path' }),
-    );
-    // Assert review no longer makes the draft inert and the reference is inserted there.
-    const draft = await screen.findByRole('textbox', { name: 'Instruction' });
-    await waitFor(() => {
-      expect(draft.closest('[inert]')).toBeNull();
-      expect(draft).toHaveFocus();
-    });
-    expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('src/');
-  });
-
-  // Center tabs preserve the live draft and the still-open inspection when focus moves between them.
-  it('switches between Chat and preview without rebuilding the draft or rereading the file', async () => {
-    // Arrange a writable chat with a draft and an active source selection.
-    const fetcher = openWorkbench({ writable: true });
+  // Opening and closing the right drawer keeps the underlying chat and live draft untouched.
+  it('keeps the live draft mounted while opening, inspecting, and closing the right drawer', async () => {
+    // Arrange a writable chat with an active draft.
+    openWorkbench({ writable: true });
     const draft = await screen.findByRole('textbox', { name: 'Instruction' });
     typeText(draft, 'Keep this draft');
+
+    // Act by opening a file in the right drawer, then closing it.
     await openFile('main.go');
-    fireEvent.click(await line(2));
-    // Act and assert: Chat becomes visible while the preview is outside keyboard navigation.
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
-    expect(screen.getByRole('tabpanel', { name: 'Chat' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Line 2' })).toBeNull();
+    expect(await drawer().findByRole('button', { name: 'Copy relative path' })).toBeVisible();
+    fireEvent.click(drawer().getByRole('button', { name: 'Close' }));
+
+    // Assert the drawer closes cleanly and the live draft editor remained mounted intact.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('textbox', { name: 'Instruction' })).toBe(draft);
-    // Act and assert: returning to the same preview preserves the selected line and inspection.
-    fireEvent.click(screen.getByRole('tab', { name: 'main.go' }));
-    expect(await reference().findByRole('button', { name: 'src/main.go#L2' })).toBeVisible();
-    expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/files/open'))).toHaveLength(1);
-    // Act and assert: closing the preview restores the chat and keeps the editor contents.
-    fireEvent.click(screen.getByRole('button', { name: 'Close preview' }));
-    expect(screen.queryByRole('tab', { name: 'main.go' })).toBeNull();
     expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('Keep this draft');
   });
 
-  // A second open replaces the single preview and suppresses stale actions immediately.
-  it('clears selected lines and references while a replacement file loads', async () => {
+  // A second open replaces the drawer content and suppresses stale copy actions while loading.
+  it('clears selected lines and path copy actions while a replacement file loads', async () => {
     // Arrange a pending second inspection and select lines in the initial document.
     let deliver: (response: Response) => void = () => {};
     const delayed = new Promise<Response>((resolve) => {
@@ -199,21 +226,25 @@ describe('Workbench Files', () => {
     await openFile('main.go');
     fireEvent.click(await line(1));
     fireEvent.click(await line(3), { shiftKey: true });
-    expect(reference().getByRole('button', { name: 'src/main.go#L1-L3' })).toBeVisible();
+    expect(drawer().getByRole('button', { name: 'L1-3' })).toBeVisible();
+
     // Act by selecting a different file while its daemon response is pending.
     await openFile('other.go');
-    // Assert exactly one preview tab and no stale reference or selection actions.
-    expect(screen.getAllByRole('tab')).toHaveLength(2);
-    expect(screen.getByRole('tab', { name: 'other.go' })).toHaveAttribute('aria-selected', 'true');
-    expect(reference().queryByRole('button', { name: /main.go/ })).toBeNull();
-    expect(reference().getByRole('button', { name: 'Copy' })).toBeDisabled();
-    // Act and assert: completing the replacement starts with a whole-file reference.
+
+    // Assert no stale selection or main.go copy buttons remain during the pending load.
+    expect(drawer().queryByRole('button', { name: 'L1-3' })).toBeNull();
+    expect(drawer().queryByRole('button', { name: 'Copy relative path' })).toBeNull();
+
+    // Act and assert: completing the replacement starts at whole-file scope.
     deliver(Response.json(inspect('other.go')));
-    expect(await reference().findByRole('button', { name: 'src/other.go' })).toBeVisible();
+    expect(await drawer().findByRole('button', { name: 'Copy relative path' })).toHaveAttribute(
+      'title',
+      'Copy relative path: src/other.go',
+    );
     expect(await line(1)).toHaveAttribute('aria-pressed', 'false');
   });
 
-  // Markdown switches between rendered and selectable source, and nested navigation stays in one tab.
+  // Markdown switches between rendered and selectable source, and nested navigation stays in one drawer.
   it.each([
     [undefined, 'L2'],
     [8, 'L2-L3'],
@@ -221,6 +252,7 @@ describe('Workbench Files', () => {
     'clears Markdown picks and follows a nested link with end %s',
     async (end, locator) => {
       // Arrange a single-line link or a range extending beyond the three-line file.
+      const write = clipboard();
       const target = `main.go#L2${end ? `-L${end}` : ''}`;
       openWorkbench({
         override: (url, init) =>
@@ -237,41 +269,45 @@ describe('Workbench Files', () => {
       await openFile('guide.md');
       const nested = await screen.findByRole('link', { name: 'Nested' });
       expect(screen.queryByRole('button', { name: 'Line 1' })).toBeNull();
+
       // Act and assert: raw source is selectable; returning to Preview clears it.
-      fireEvent.click(screen.getByText('Raw', { exact: true }));
+      fireEvent.click(drawer().getByText('Raw', { exact: true }));
       fireEvent.click(await line(1));
-      expect(reference().getByRole('button', { name: 'src/guide.md#L1' })).toBeVisible();
-      fireEvent.click(screen.getByText('Preview', { exact: true }));
-      expect(await reference().findByRole('button', { name: 'src/guide.md' })).toBeVisible();
-      // Act: open the nested file, then go back in the same preview tab.
+      fireEvent.click(drawer().getByRole('button', { name: 'Copy relative path' }));
+      expect(write).toHaveBeenLastCalledWith('src/guide.md#L1');
+      fireEvent.click(drawer().getByText('Preview', { exact: true }));
+      fireEvent.click(drawer().getByRole('button', { name: 'Copy relative path' }));
+      expect(write).toHaveBeenLastCalledWith('src/guide.md');
+
+      // Act: open the nested file, then go back in the same drawer.
       expect(nested).not.toBeInTheDocument();
       fireEvent.click(await screen.findByRole('link', { name: 'Nested' }));
+
       // Assert the incoming locator is an actionable selection and can be cleared.
-      expect(
-        await reference().findByRole('button', { name: `src/main.go#${locator}` }),
-      ).toBeVisible();
+      const chipText = locator.replace('-L', '-');
+      expect(await drawer().findByRole('button', { name: chipText })).toBeVisible();
       expect(await line(3)).toHaveAttribute('aria-pressed', end ? 'true' : 'false');
       const selected = await line(2);
       expect(selected).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByText(locator.replace('-L', '-'), { exact: true })).toBeVisible();
-      fireEvent.click(reference().getByRole('button', { name: 'Clear line selection' }));
-      expect(reference().getByRole('button', { name: 'src/main.go' })).toBeVisible();
+      fireEvent.click(drawer().getByRole('button', { name: 'Copy relative path' }));
+      expect(write).toHaveBeenLastCalledWith(`src/main.go#${locator}`);
+      fireEvent.click(drawer().getByRole('button', { name: 'Clear line selection' }));
+      expect(drawer().queryByRole('button', { name: chipText })).toBeNull();
       expect(selected).toHaveAttribute('aria-pressed', 'false');
-      expect(screen.queryByText(locator.replace('-L', '-'), { exact: true })).toBeNull();
-      expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
+      expect(drawer().getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
         'href',
         '/files/nested-grant',
       );
-      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-      // Assert the parent Markdown is rendered again without creating another tab.
+      fireEvent.click(drawer().getByRole('button', { name: 'Back' }));
+
+      // Assert the parent Markdown is rendered again in the same drawer.
       expect(await screen.findByRole('link', { name: 'Nested' })).toBeVisible();
-      expect(screen.getAllByRole('tab')).toHaveLength(2);
     },
   );
 
-  // HTML reinspection on Raw-to-Preview reconciles the grant; source and references copy differently.
+  // HTML reinspection on Raw-to-Preview reconciles the grant; source and path copy stay separate.
   it('refreshes HTML Preview and keeps contents copy separate from path copy', async () => {
-    // Arrange two versions of an HTML file, and the real clipboard action with a stub transport.
+    // Arrange two versions of an HTML file and a real clipboard spy.
     const write = clipboard();
     let version = 0;
     openWorkbench({
@@ -288,29 +324,30 @@ describe('Workbench Files', () => {
       'src',
       '/api/v1/web/files/html-1/preview',
     );
-    // Act and assert: raw line selection can copy the reference or copy the raw document.
-    fireEvent.click(screen.getByText('Raw', { exact: true }));
+    // Act and assert: raw line selection copies path+line or raw document contents separately.
+    fireEvent.click(drawer().getByText('Raw', { exact: true }));
     fireEvent.click(await line(1));
-    fireEvent.click(reference().getByRole('button', { name: 'Copy' }));
+    fireEvent.click(drawer().getByRole('button', { name: 'Copy relative path' }));
     expect(write).toHaveBeenLastCalledWith('src/page.html#L1');
-    fireEvent.click(screen.getByRole('button', { name: 'Copy file contents' }));
+    fireEvent.click(drawer().getByRole('button', { name: 'Copy file contents' }));
     expect(write).toHaveBeenLastCalledWith('<p>Hello</p>');
     // Act and assert: Preview uses the refreshed response and drops the line selection.
-    fireEvent.click(screen.getByText('Preview', { exact: true }));
+    fireEvent.click(drawer().getByText('Preview', { exact: true }));
     await waitFor(() =>
       expect(screen.getByTitle(htmlFrame)).toHaveAttribute(
         'src',
         '/api/v1/web/files/html-2/preview',
       ),
     );
-    expect(reference().getByRole('button', { name: 'src/page.html' })).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
+    fireEvent.click(drawer().getByRole('button', { name: 'Copy relative path' }));
+    expect(write).toHaveBeenLastCalledWith('src/page.html');
+    expect(drawer().getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
       'href',
       '/api/v1/web/files/html-2/preview',
     );
   });
 
-  // Browser-open errors and expired downloads recover through the browser request, not the transcript.
+  // Browser-open errors and expired downloads recover through the browser request.
   it('retries a browser-open error and recovers a failed download probe with a fresh grant', async () => {
     // Arrange a failing first open followed by successful inspections and a rejected download preflight.
     let opens = 0;
@@ -333,14 +370,14 @@ describe('Workbench Files', () => {
       },
     });
     await openFile('main.go');
-    // Assert a blocked open disables references and gives recovery in this viewer.
+    // Assert a blocked open offers Retry directly inside the drawer.
     const failure = await screen.findByRole('alert');
     expect(failure).toHaveAttribute('data-code', 'grant_invalid');
-    expect(reference().getByRole('button', { name: 'Copy' })).toBeDisabled();
-    // Act and assert: Retry restores the reference, and download uses a fresh browser grant.
+    expect(drawer().queryByRole('button', { name: 'Copy relative path' })).toBeNull();
+    // Act and assert: Retry restores path copy controls, and download uses a fresh browser grant.
     fireEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
-    expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
-    fireEvent.click(screen.getByRole('link', { name: 'Download' }));
+    expect(await drawer().findByRole('button', { name: 'Copy relative path' })).toBeVisible();
+    fireEvent.click(drawer().getByRole('link', { name: 'Download' }));
     await waitFor(() => expect(nativeDownload).toHaveBeenCalledOnce());
     expect(nativeDownload.mock.instances[0]).toHaveAttribute(
       'href',
@@ -370,17 +407,16 @@ describe('Workbench Files', () => {
     });
     await openFile('main.go');
     fireEvent.click(await line(3));
-    // Act and assert: failed reinspection disables the reference until Retry succeeds.
-    fireEvent.click(screen.getByRole('link', { name: 'Download' }));
+    // Act and assert: failed reinspection shows error until Retry succeeds.
+    fireEvent.click(drawer().getByRole('link', { name: 'Download' }));
     const failure = await screen.findByRole('alert');
     expect(failure).toHaveAttribute('data-code', 'file_not_found');
-    expect(reference().getByRole('button', { name: 'Copy' })).toBeDisabled();
     fireEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
-    // Assert the replacement is opened at whole-file scope, without a stale URL fragment.
-    expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
+    // Assert the replacement opens at whole-file scope, without a stale URL fragment.
+    expect(await drawer().findByRole('button', { name: 'Copy relative path' })).toBeVisible();
     expect(await line(1)).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByRole('button', { name: 'Line 3' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
+    expect(drawer().getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
       'href',
       '/files/browser-grant',
     );
@@ -468,9 +504,10 @@ describe('Workbench Files', () => {
     expect(inspector().queryByRole('listbox', { name: 'Folder completions' })).toBeNull();
   });
 
-  // Host path completion and history do not replace the independently opened center preview.
-  it('uses the working directory, completes paths, opens typed files, and preserves both browser modes', async () => {
+  // Host path completion and history keep the right drawer independent and omit relative copy outside the project.
+  it('uses the working directory, completes paths, opens typed files in the drawer, and preserves both browser modes', async () => {
     // Arrange an expanded Project tree, then switch to File system for the first time.
+    const write = clipboard();
     const fetcher = openWorkbench();
     fireEvent.click(await row('src'));
     await row('other.go');
@@ -492,12 +529,16 @@ describe('Workbench Files', () => {
     expect(path).toHaveValue(`${notes}/`);
     fireEvent.keyDown(path, { key: 'Enter' });
     expect(await row('draft.txt')).toBeVisible();
-    // Act and assert: an edited file path opens the file and keeps its containing directory active.
+    // Act and assert: an edited file path opens in the drawer with absolute-only path copy (outside project).
     fireEvent.click(await row('Edit folder path'));
     const file = inspector().getByRole('combobox', { name: 'Host path' });
     fireEvent.change(file, { target: { value: '~/notes/draft.txt' } });
     fireEvent.keyDown(file, { key: 'Enter' });
-    expect(await screen.findByRole('button', { name: `${notes}/draft.txt` })).toBeVisible();
+    const hostDrawer = within(await screen.findByRole('dialog'));
+    const absBtn = await hostDrawer.findByRole('button', { name: 'Copy absolute path' });
+    expect(hostDrawer.queryByRole('button', { name: 'Copy relative path' })).toBeNull();
+    fireEvent.click(absBtn);
+    expect(write).toHaveBeenLastCalledWith(`${notes}/draft.txt`);
     expect(inspector().getByRole('button', { name: 'notes' })).toHaveAttribute(
       'aria-current',
       'location',
@@ -514,13 +555,13 @@ describe('Workbench Files', () => {
         ),
       ).toBe(true),
     );
-    // Act and assert: switching modes leaves the preview open and restores host filter and Project disclosure.
+    // Act and assert: switching modes leaves the drawer open and restores host filter and Project disclosure.
     await switchMode('Project');
     expect(await row('src')).toHaveAttribute('aria-expanded', 'true');
     expect(await row('other.go')).toBeVisible();
     await switchMode('File system');
     expect(inspector().getByRole('textbox', { name: 'Filter this folder' })).toHaveValue('draft');
-    expect(reference().getByRole('button', { name: `${notes}/draft.txt` })).toBeVisible();
+    expect(drawer().getByRole('button', { name: 'Copy absolute path' })).toBeVisible();
     // Act and assert: traverse history, Up, a breadcrumb, and persisted Recent folders.
     fireEvent.click(await row('Back'));
     const hostList = within(inspector().getByRole('region', { name: 'Host files' }));
@@ -542,32 +583,31 @@ describe('Workbench Files', () => {
     expect(JSON.parse(localStorage.getItem(recentKey) ?? '[]')[0]).toBe(notes);
   });
 
-  // External and archived chats retain Copy without offering insertion into a hidden or read-only editor.
+  // External and archived chats keep copy-only row menus and drawer path copy buttons.
   it.each([{ writable: false }, { writable: true, archived: true }])(
-    'keeps reference copying in a read-only chat (%o)',
+    'keeps copy-only path actions in a read-only chat (%o)',
     async (options) => {
       // Arrange a read-only chat and its file inspector.
       const write = clipboard();
       openWorkbench(options);
-      // Act: inspect the row actions, then open the file.
+      // Act: inspect the row actions, then open the file in the right drawer.
       const folder = await row('src');
       fireEvent.click(
         within(folder.parentElement as HTMLElement).getByRole('button', { name: 'File actions' }),
       );
-      const copy = await screen.findByRole('menuitem', { name: 'Copy: Absolute path' });
+      const copy = await screen.findByRole('menuitem', { name: 'Copy absolute path' });
       await waitFor(() => expect(copy).toBeVisible());
       expect(screen.queryByRole('menuitem', { name: /Insert into chat/ })).toBeNull();
       await openFile('main.go');
-      // Assert Copy remains the primary bar action and writes the expected relative reference.
-      expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
-      expect(reference().queryByRole('button', { name: 'Insert into chat' })).toBeNull();
-      fireEvent.click(reference().getByRole('button', { name: 'Copy' }));
+      // Assert the header exposes relative copy and writes the expected relative path.
+      const rel = await drawer().findByRole('button', { name: 'Copy relative path' });
+      fireEvent.click(rel);
       expect(write).toHaveBeenLastCalledWith('src/main.go');
     },
   );
 
-  // At narrow widths both open and row insertion dismiss the overlay, with focus restored after dismissal.
-  it('dismisses the narrow Files overlay on open and on row Insert', async () => {
+  // At narrow widths opening a file dismisses the floating Files overlay and opens the right drawer.
+  it('dismisses the narrow Files overlay when opening a file in the right drawer', async () => {
     // Arrange an editable chat with a floating inspector and draft.
     vi.stubGlobal('innerWidth', 390);
     openWorkbench({ writable: true });
@@ -575,239 +615,15 @@ describe('Workbench Files', () => {
     const draft = await screen.findByRole('textbox', { name: 'Instruction' });
     typeText(draft, 'See');
     const toggle = () => screen.getByRole('button', { name: 'Activity, Changes, and Files' });
-    // Act and assert: opening a file dismisses the overlay and keeps the editor mounted.
+    // Act and assert: opening a file dismisses the overlay and opens the unified drawer.
     fireEvent.click(toggle());
     await openFile('main.go');
-    expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
+    expect(await drawer().findByRole('button', { name: 'Copy relative path' })).toBeVisible();
     expect(screen.queryByRole('complementary', { name: 'Activity' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Instruction' })).toBe(draft);
-    // Act and assert: reopen on the previous tree and return focus from the row menu to the draft.
-    fireEvent.click(toggle());
-    const item = await row('other.go');
-    fireEvent.click(
-      within(item.parentElement as HTMLElement).getByRole('button', { name: 'File actions' }),
-    );
-    fireEvent.click(
-      await screen.findByRole('menuitem', { name: 'Insert into chat: Relative path' }),
-    );
-    await waitFor(() => expect(draft).toHaveFocus());
-    expect(screen.queryByRole('complementary', { name: 'Activity' })).toBeNull();
-    expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('See src/other.go');
-    expect(screen.getByRole('tab', { name: 'main.go' })).toHaveAttribute('aria-selected', 'true');
-  });
-
-  // Narrow-screen preview insertion applies immediately without deferring until a later board close.
-  it('inserts from a narrow center preview immediately and does not replay on board dismissal', async () => {
-    // Arrange a narrow editable chat whose Files drawer is dismissed after opening main.go.
-    vi.stubGlobal('innerWidth', 390);
-    openWorkbench({
-      writable: true,
-      override: (url) => {
-        if (url.pathname.endsWith('/board')) return Response.json(board([lane(boardTask)]));
-        if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
-        return undefined;
-      },
-    });
-    await connect();
-    const draft = await screen.findByRole('textbox', { name: 'Instruction' });
-    typeText(draft, 'See');
-    fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, and Files' }));
-    await openFile('main.go');
-    expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
-    expect(screen.queryByRole('complementary', { name: 'Activity' })).toBeNull();
-
-    // Act by inserting directly from the uncovered center preview.
-    fireEvent.click(reference().getByRole('button', { name: 'Insert into chat' }));
-
-    // Assert the draft updates immediately.
-    expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('See src/main.go');
-    expect(draft).toHaveFocus();
-
-    // Act by replacing the draft with /compact and opening then dismissing Workspace board.
-    const view = EditorView.findFromDOM(draft) as EditorView;
-    act(() => {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '/compact' } });
-    });
-    const trigger = screen.getByRole('button', { name: 'Workspace board' });
-    fireEvent.click(trigger);
-    const frame = await screen.findByRole('region', { name: 'Workspace board' });
-    fireEvent.keyDown(frame, { key: 'Escape' });
-    await waitFor(() =>
-      expect(screen.queryByRole('region', { name: 'Workspace board' })).toBeNull(),
-    );
-    await act(async () => {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-    });
-
-    // Assert toggling Workspace board performs no stale deferred insertion.
-    expect(view.state.doc.toString()).toBe('/compact');
-  });
-
-  // Returning from Workspace board to a center file preview keeps unseen chat outcomes unread until Chat is shown.
-  it('does not acknowledge unread chat outcomes while hidden behind center file preview', async () => {
-    // Arrange a visible chat, open a file preview, and prepare a later failed outcome cursor.
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
-    const seenKey = 'subfleet:viewed:orch-alpha';
-    let cursor = detail.cursor;
-    let failedCursor: number | undefined;
-    openWorkbench({
-      writable: true,
-      override: (url) => {
-        if (url.pathname.endsWith('/board'))
-          return Response.json(
-            board([lane({ ...boardTask, id: 'orch-alpha' })], {
-              counts: { ...board().counts, unstaged: 1 },
-            }),
-          );
-        if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
-        if (url.pathname.endsWith('/outcomes'))
-          return Response.json({
-            outcomes: [
-              {
-                id: 'orch-alpha',
-                cursor,
-                ...(failedCursor ? { failure_cursor: failedCursor } : {}),
-              },
-            ],
-          });
-        if (url.pathname.endsWith('/tasks/orch-alpha') && failedCursor)
-          return Response.json({
-            ...managed,
-            task: { ...managed.task, origin: 'registered', physical_cwd: base },
-            cursor,
-          });
-        return undefined;
-      },
-    });
-    await connect();
-    const stream = StubEventSource.instances.at(-1);
-    if (!stream) throw new Error('Missing stream instance');
-    await waitFor(() => expect(localStorage.getItem(seenKey)).toBe(String(detail.cursor)));
-    await openFile('main.go');
-    expect(await screen.findByRole('tab', { name: 'main.go' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-
-    // Act by opening Board, delivering a newer failure, and closing Board back to the file preview.
-    const trigger = screen.getByRole('button', { name: 'Workspace board' });
-    fireEvent.click(trigger);
-    await screen.findByRole('region', { name: 'Workspace board' });
-    cursor = detail.cursor + 1;
-    failedCursor = cursor;
-    act(() => {
-      stream.emitEvent('task_changed', { task_id: 'orch-alpha' });
-      stream.emitEvent('fleet_changed', {});
-    });
-    const boardScope = within(screen.getByRole('region', { name: 'Workspace board' }));
-    expect(await boardScope.findByRole('img', { name: 'Failed' })).toBeVisible();
-    fireEvent.click(boardScope.getByRole('button', { name: 'Close workspace board' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('region', { name: 'Workspace board' })).toBeNull(),
-    );
-
-    // Assert the unread failure survives while preview covers Chat.
-    expect(localStorage.getItem(seenKey)).toBe(String(detail.cursor));
-
-    // Act by reopening Board to verify the unread marker, then closing Board and selecting Chat.
-    fireEvent.click(trigger);
-    const reopened = within(await screen.findByRole('region', { name: 'Workspace board' }));
-    expect(await reopened.findByRole('img', { name: 'Failed' })).toBeVisible();
-    fireEvent.click(reopened.getByRole('button', { name: 'Close workspace board' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('region', { name: 'Workspace board' })).toBeNull(),
-    );
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
-
-    // Assert selecting the Chat tab acknowledges the unseen failure cursor.
-    await waitFor(() => expect(localStorage.getItem(seenKey)).toBe(String(cursor)));
-  });
-
-  // Inserting a file reference after /compact keeps argument validation active, while pointer compaction preserves a reference draft.
-  it('enforces /compact validation on inserted references and preserves a reference draft on pointer compaction', async () => {
-    // Arrange a compaction-capable chat with context usage and an open file preview.
-    const mutations: string[] = [];
-    let settledOperation: string | undefined;
-    const compactManaged = {
-      ...managed,
-      task: {
-        ...managed.task,
-        origin: 'registered' as const,
-        physical_cwd: base,
-      },
-      chat: {
-        ...ready,
-        context_usage: { used_tokens: 12000, limit_tokens: 32000 },
-        controls: {
-          ...controls,
-          compact: true,
-          can_compact: true,
-          queue: [],
-          commands: [],
-        },
-      },
-    };
-    openWorkbench({
-      writable: true,
-      override: (url, init) => {
-        if (init?.method === 'POST' && url.pathname.includes('/tasks/orch-alpha/')) {
-          mutations.push(url.pathname);
-          const body = JSON.parse(String(init.body ?? '{}')) as { operation_id?: string };
-          return Response.json(
-            {
-              task_id: 'orch-alpha',
-              epoch: 1,
-              kind: 'compact',
-              operation_id: body.operation_id ?? 'op-compact',
-              disposition: 'admitted',
-            },
-            { status: 202 },
-          );
-        }
-        if (url.pathname.includes('/operations/')) {
-          const operationId = url.pathname.split('/').at(-1) ?? 'op-compact';
-          settledOperation = operationId;
-          return Response.json({
-            task_id: 'orch-alpha',
-            epoch: 1,
-            kind: 'compact',
-            operation_id: operationId,
-            disposition: 'completed',
-          });
-        }
-        if (url.pathname.endsWith('/tasks/orch-alpha')) return Response.json(compactManaged);
-        return undefined;
-      },
-    });
-    await connect();
-    const draft = await screen.findByRole('textbox', { name: 'Instruction' });
-    await openFile('main.go');
-    expect(await reference().findByRole('button', { name: 'src/main.go' })).toBeVisible();
-
-    // Act by inserting a preview reference onto /compact without submitting.
-    typeText(draft, '/compact');
-    fireEvent.click(reference().getByRole('button', { name: 'Insert into chat' }));
-
-    // Assert /compact rejects trailing file references and never sends a prompt.
-    const view = EditorView.findFromDOM(draft) as EditorView;
-    expect(view.state.doc.toString()).toBe('/compact src/main.go');
-    expect(await screen.findByText('/compact does not take arguments.')).toBeVisible();
-    expect(screen.getByRole('button', { name: /^Compact\b/ })).toBeDisabled();
-    expect(mutations).toEqual([]);
-
-    // Act by replacing the draft with a regular prompt + reference and confirming pointer compaction.
-    act(() => {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: 'Review src/main.go' },
-      });
-    });
-    fireEvent.mouseEnter(screen.getByRole('meter', { name: 'Context window' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Compact context' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Compact' }));
-
-    // Assert pointer compaction settles through the receipt poll without erasing the reference-bearing draft.
-    await waitFor(() => expect(mutations).toEqual(['/api/v1/web/tasks/orch-alpha/compact']));
-    await waitFor(() => expect(settledOperation).toBeDefined(), { timeout: 4000 });
-    expect(view.state.doc.toString()).toBe('Review src/main.go');
+    // Act and assert: closing the drawer returns straight to the intact draft.
+    fireEvent.click(drawer().getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('See');
   });
 });

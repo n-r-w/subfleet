@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFileReference, canDrillMentionPath } from './fileReferences';
+import { buildFileReference, canDrillMentionPath, isStrictChildPath } from './fileReferences';
 
 // Exercises the path forms and inverse grammar used by copy, insert, and mentions.
 describe('file references', () => {
@@ -139,5 +139,19 @@ describe('file references', () => {
   ] as const)('checks navigation for %s', (prefix, expected) => {
     // Act and assert the prefix fits one token only when it has no separators.
     expect(canDrillMentionPath(prefix)).toBe(expected);
+  });
+
+  // Strict child checks exclude the base directory itself and sibling prefixes.
+  it.each([
+    ['/home/lee/dev/atlas', '/home/lee/dev/atlas', false],
+    ['/home/lee/dev/atlas/', '/home/lee/dev/atlas', false],
+    ['/home/lee/dev/atlas/src', '/home/lee/dev/atlas', true],
+    ['/home/lee/dev/atlas2/src', '/home/lee/dev/atlas', false],
+    ['/etc/hosts', '/home/lee/dev/atlas', false],
+    ['/tmp', '/', true],
+    ['/', '/', false],
+  ] as const)('checks strict child containment for %s inside %s', (absPath, base, expected) => {
+    // Act and assert only strict descendants qualify for relative path actions.
+    expect(isStrictChildPath(absPath, base)).toBe(expected);
   });
 });

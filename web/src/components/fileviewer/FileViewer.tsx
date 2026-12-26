@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { buildFileContentUrl, fetchWebFile, openWebFile, WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
@@ -15,7 +15,7 @@ import {
 import { countSourceLines } from './highlight';
 
 /** Identifies a browser open whose POST response is already a complete inspection. */
-interface BrowserRequest {
+export interface BrowserRequest {
   /** Chat to which the server grants this file. */
   taskId: string;
   /** Path resolution rules. */
@@ -36,36 +36,32 @@ type ViewerSource =
     }
   | (FileTarget & { browserRequest?: never });
 
-/** Navigation and optional center controls shared by all viewer surfaces. */
+/** Navigation and path-copy context shared by drawer and standalone viewer surfaces. */
 type ViewerProps = ViewerSource & {
   /** Saved Markdown reading offsets. */
   positions: Map<string, number>;
-  /** Surface owning navigation and reference actions. */
+  /** Surface owning navigation and chrome. */
   presentation: ViewerPresentation;
   /** Independent position identity for this preview stack entry. */
   scrollKey?: string;
-  /** Chat directory for shortening the displayed path. */
+  /** Chat directory enabling relative-path copy controls. */
   registeredBase?: string;
-  /** Reports the loaded absolute path for browser row highlighting. */
+  /** Reports the loaded absolute path for Files row highlighting. */
   onLoadedPath?: (path?: string) => void;
-  /** Contextual actions to display below the current inspection. */
-  footer?: (
-    file: WebFileResponse | undefined,
-    selectedRange: LineRange | undefined,
-    clearSelection: () => void,
-  ) => ReactNode;
   onClose?: () => void;
   onBack?: () => void;
   onNavigateFile: (target: FileTarget) => void;
   recoverGrant?: (signal: AbortSignal) => Promise<string | undefined>;
 };
 
-/** Selection and the inspection against which it was made. */
+/** Selection and locator dismissal state bound to the currently inspected document. */
 interface SourceSelection {
   /** The current successful inspection, if any. */
   file?: WebFileResponse;
   /** Range chosen for the current document. */
   range?: LineRange;
+  /** True after the operator explicitly cleared the active range or incoming locator. */
+  dismissed?: boolean;
 }
 
 /** Converts an incoming locator to an initial range only for real source lines. */
@@ -81,7 +77,7 @@ function initialSourceRange(
   return { start, end: Math.min(end ?? start, count) };
 }
 
-// Coordinates inspection, source navigation, and download recovery for one file reference.
+// Coordinates inspection, source selection, and download recovery for one file reference.
 export function FileViewer({
   token = '',
   positions,
@@ -92,7 +88,6 @@ export function FileViewer({
   scrollKey,
   registeredBase,
   onLoadedPath,
-  footer,
   onClose,
   onBack,
   onNavigateFile,
@@ -103,15 +98,16 @@ export function FileViewer({
   const [refreshingPreview, setRefreshingPreview] = useState(false);
   const [scrollNonce, setScrollNonce] = useState(0);
   const queryClient = useQueryClient();
+  const isBrowserOpen = !!browserRequest;
   const queryKey = browserRequest
-    ? (['centerFile', browserRequest.taskId, browserRequest.requestId] as const)
+    ? (['browserFile', browserRequest.taskId, browserRequest.requestId] as const)
     : (['webFile', token] as const);
   // A transient failure of the replacement grant must not restart the entire recovery.
   const triedRecovery = useRef(false);
   const { data, error, refetch } = useQuery({
     queryKey,
     gcTime: 0,
-    refetchOnWindowFocus: surface === 'center' ? false : undefined,
+    refetchOnWindowFocus: isBrowserOpen ? false : undefined,
     networkMode: 'always',
     retry: (count, error) =>
       count < 1 &&
@@ -166,11 +162,13 @@ export function FileViewer({
   const key = scrollKey ?? location.key;
   const inspected = error ? undefined : data;
   let selectedRange = selection?.range;
-  if (surface === 'center' && (inspected !== selection?.file || (error && !selection))) {
+  let locatorDismissed = selection?.dismissed ?? false;
+  if (inspected !== selection?.file || (error && !selection)) {
     // Reconcile before rendering actions: token renewal alone does not change the document.
     const previous = selection?.file;
     if (!selection && inspected) {
       selectedRange = initialSourceRange(inspected, mode, lineStart, lineEnd);
+      locatorDismissed = false;
     } else if (
       !inspected ||
       previous?.path !== inspected.path ||
@@ -178,11 +176,14 @@ export function FileViewer({
       previous.text !== inspected.text
     ) {
       selectedRange = undefined;
+      if (!inspected || previous?.path !== inspected.path) locatorDismissed = false;
     }
-    setSelection({ file: inspected, range: selectedRange });
+    setSelection({ file: inspected, range: selectedRange, dismissed: locatorDismissed });
   }
-  const setSelectedRange = (range?: LineRange) => setSelection({ file: inspected, range });
-  const selectedEnd = selectedRange?.end !== selectedRange?.start ? selectedRange?.end : undefined;
+  const setSelectedRange = (range?: LineRange) =>
+    setSelection({ file: inspected, range, dismissed: range === undefined });
+  const clearSelection = () => setSelection({ file: inspected, range: undefined, dismissed: true });
+
   const loaded = refreshingPreview ? undefined : inspected;
   const loadedPath = loaded?.path;
   useLayoutEffect(() => {
@@ -231,7 +232,8 @@ export function FileViewer({
       showRaw();
       return;
     }
-    setSelectedRange(undefined);
+    // Clear interactive selection when switching to rendered Preview, while retaining an undismissed link jump locator.
+    setSelection((old) => ({ file: inspected, range: undefined, dismissed: old?.dismissed }));
     setMode(next);
     if (data?.preview_kind !== 'html') return;
 
@@ -247,21 +249,40 @@ export function FileViewer({
 
   const jump = () => {
     showRaw();
+    if (!selectedRange && inspected && lineStart && !locatorDismissed) {
+      const restored = initialSourceRange(inspected, 'raw', lineStart, lineEnd);
+      if (restored) setSelection({ file: inspected, range: restored, dismissed: false });
+    }
     setScrollNonce((value) => value + 1);
   };
+
+  // Expose active selection when present, or the incoming link locator until dismissed.
+  const activeStart = selectedRange?.start ?? (!locatorDismissed ? lineStart : undefined);
+  const activeEnd = selectedRange
+    ? selectedRange.end !== selectedRange.start
+      ? selectedRange.end
+      : undefined
+    : !locatorDismissed
+      ? lineEnd
+      : undefined;
+  const targetStart = selectedRange?.start ?? (!locatorDismissed ? lineStart : undefined);
+  const targetEnd = selectedRange?.end ?? (!locatorDismissed ? lineEnd : undefined);
+
   return (
     <div ref={viewer} className="sf-viewer">
       <FileViewerHeader
-        file={error ? undefined : data}
+        file={inspected}
         onDownloadFailure={recoverDownload}
         error={error instanceof WebFileApiError ? error : undefined}
-        lineStart={surface === 'center' ? selectedRange?.start : lineStart}
-        lineEnd={surface === 'center' ? selectedEnd : lineEnd}
+        lineStart={activeStart}
+        lineEnd={activeEnd}
+        selectedRange={loaded ? selectedRange : undefined}
         presentation={surface}
         registeredBase={registeredBase}
         mode={mode}
         onModeChange={changeMode}
         onJump={jump}
+        onClearSelection={activeStart ? clearSelection : undefined}
         onClose={onClose}
         onBack={onBack}
       />
@@ -274,18 +295,19 @@ export function FileViewer({
           onDownloadFailure={recoverDownload}
           error={error}
           presentation={surface}
+          isBrowserOpen={isBrowserOpen}
           onRetry={() => void refetch()}
           selectedRange={selectedRange}
-          onSelectRange={surface === 'center' ? setSelectedRange : undefined}
+          highlightLocator={!locatorDismissed && !selectedRange}
+          onSelectRange={setSelectedRange}
           mode={mode}
           refreshingPreview={refreshingPreview}
-          lineStart={lineStart}
-          lineEnd={lineEnd}
+          lineStart={targetStart}
+          lineEnd={targetEnd}
           scrollNonce={scrollNonce}
           onNavigateFile={onNavigateFile}
         />
       </div>
-      {footer?.(loaded, loaded ? selectedRange : undefined, () => setSelectedRange(undefined))}
     </div>
   );
 }

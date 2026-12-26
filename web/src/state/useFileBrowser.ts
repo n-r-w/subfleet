@@ -5,9 +5,6 @@ import { useStoredValue } from './usePreference';
 /** The two independent lists in the Files inspector. */
 export type FileBrowserMode = 'project' | 'filesystem';
 
-/** Center work surface while a preview exists. */
-export type CenterTab = 'chat' | 'preview';
-
 /** Project disclosure, search, and separate scroll memory for tree and matches. */
 export interface ProjectFilesState {
   /** Root-relative directories currently open. */
@@ -22,8 +19,6 @@ export interface ProjectFilesState {
   treeScrollTop: number;
   /** Last offset in ranked matches. */
   searchScrollTop: number;
-  /** Invalidates cached listings and search results on refresh. */
-  refreshNonce: number;
 }
 
 /** One host folder and its navigation and filtering state. */
@@ -42,12 +37,10 @@ export interface HostFilesState {
   showHidden: boolean;
   /** Offset within the current folder. */
   scrollTop: number;
-  /** Invalidates folder listings on refresh. */
-  refreshNonce: number;
 }
 
-/** A preview location, never the fetched document or file contents. */
-export type CenterPreviewEntry = {
+/** A drawer preview location opened from Files or nested from a Markdown link. */
+export type BrowserPreviewEntry = {
   /** Label while inspection is pending. */
   name: string;
   /** Identifies this navigation, including repeated opens of the same path. */
@@ -75,7 +68,7 @@ export type CenterPreviewEntry = {
     }
 );
 
-/** Browser and preview navigation remembered independently for each chat. */
+/** Browser navigation remembered independently for each chat. */
 export interface ChatFilesState {
   /** Active file browser mode. */
   mode: FileBrowserMode;
@@ -83,10 +76,14 @@ export interface ChatFilesState {
   project: ProjectFilesState;
   /** Host view state. */
   host: HostFilesState;
+}
+
+/** Active drawer stack bound to the chat from which it was opened. */
+interface ActivePreview {
+  /** Owning task ID; changing chats dismisses the transient browser drawer. */
+  taskId: string;
   /** Root and successive nested preview locations. */
-  previewStack: CenterPreviewEntry[];
-  /** Active center tab. */
-  centerTab: CenterTab;
+  stack: BrowserPreviewEntry[];
 }
 
 /** Empty state for chats that have not interacted with Files. */
@@ -99,7 +96,6 @@ const initialFiles: ChatFilesState = {
     includeIgnored: false,
     treeScrollTop: 0,
     searchScrollTop: 0,
-    refreshNonce: 0,
   },
   host: {
     backStack: [],
@@ -108,10 +104,7 @@ const initialFiles: ChatFilesState = {
     searchQuery: '',
     showHidden: false,
     scrollTop: 0,
-    refreshNonce: 0,
   },
-  previewStack: [],
-  centerTab: 'chat',
 };
 
 /** Storage identity and size bound for host navigation shortcuts. */
@@ -132,23 +125,24 @@ function readRecent(raw: string): string[] {
     : [];
 }
 
-/** Owns task-local Files state for the lifetime of the Workbench. */
+/** Owns task-local Files navigation and transient browser-opened drawer previews. */
 export function useFileBrowser(taskId?: string) {
   const [tasks, setTasks] = useState(() => new Map<string, ChatFilesState>());
+  const [preview, setPreview] = useState<ActivePreview>();
   const [recent, setRecent] = useStoredValue(recentKey, [], readRecent, JSON.stringify);
   const [previewPositions] = useState(() => new Map<string, number>());
   // Never reuse a query or position identity after an explicit open or close.
   const sequence = useRef(0);
 
+  const previewStack = taskId && preview?.taskId === taskId ? preview.stack : [];
+
   useEffect(() => {
     if (!previewPositions.size) return;
     // The viewer's last scroll write happens on unmount, before this cleanup.
-    const activeKeys = new Set(
-      [...tasks.values()].flatMap((task) => task.previewStack.map((entry) => entry.scrollKey)),
-    );
+    const activeKeys = new Set(previewStack.map((entry) => entry.scrollKey));
     for (const key of previewPositions.keys())
       if (!activeKeys.has(key)) previewPositions.delete(key);
-  }, [tasks, previewPositions]);
+  }, [previewStack, previewPositions]);
 
   const state = (taskId && tasks.get(taskId)) || initialFiles;
 
@@ -166,6 +160,7 @@ export function useFileBrowser(taskId?: string) {
       const next = new Map([...old].filter(([id]) => !deletedIds.has(id)));
       return next.size === old.size ? old : next;
     });
+    setPreview((old) => (old && deletedIds.has(old.taskId) ? undefined : old));
   }
   function remember(path: string) {
     if (recent[0] !== path)
@@ -176,38 +171,39 @@ export function useFileBrowser(taskId?: string) {
     return { name, requestId, scrollKey: String(requestId) };
   }
   function open(scope: 'project' | 'host', path: string, name: string) {
+    if (!taskId) return;
     const location = newLocation(name);
-    update((old) => ({
-      ...old,
-      previewStack: [{ ...location, kind: 'browser', scope, path }],
-      centerTab: 'preview',
-    }));
+    setPreview({ taskId, stack: [{ ...location, kind: 'browser', scope, path }] });
   }
   function openNested(target: FileTarget) {
+    if (!taskId) return;
     const name =
       target.rawTarget
         ?.split('/')
         .at(-1)
         ?.replace(/#L\d+(?:-L?\d+)?$/, '') || fallbackPreviewName;
     const location = newLocation(name);
-    update((old) => ({
-      ...old,
-      centerTab: 'preview',
-      previewStack: [
-        ...old.previewStack,
-        {
-          ...location,
-          kind: 'nested',
-          token: target.token,
-          lineStart: target.lineStart,
-          lineEnd: target.lineEnd,
-        },
-      ],
-    }));
+    setPreview((old) => {
+      const current = old?.taskId === taskId ? old.stack : [];
+      return {
+        taskId,
+        stack: [
+          ...current,
+          {
+            ...location,
+            kind: 'nested',
+            token: target.token,
+            lineStart: target.lineStart,
+            lineEnd: target.lineEnd,
+          },
+        ],
+      };
+    });
   }
 
   return {
     state,
+    previewStack,
     update,
     previewPositions,
     recent,
@@ -215,11 +211,11 @@ export function useFileBrowser(taskId?: string) {
     open,
     openNested,
     removeTasks,
-    selectTab: (centerTab: CenterTab) => update((old) => ({ ...old, centerTab })),
-    close: () => update((old) => ({ ...old, previewStack: [], centerTab: 'chat' })),
+    close: () => setPreview(undefined),
     back: () =>
-      update((old) =>
-        old.previewStack.length > 1 ? { ...old, previewStack: old.previewStack.slice(0, -1) } : old,
-      ),
+      setPreview((old) => {
+        if (!old || old.taskId !== taskId) return undefined;
+        return old.stack.length > 1 ? { ...old, stack: old.stack.slice(0, -1) } : undefined;
+      }),
   };
 }

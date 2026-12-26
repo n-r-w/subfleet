@@ -1,12 +1,10 @@
-import { CloseOutlined, LoadingOutlined } from '@ant-design/icons';
-import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
+import { LoadingOutlined } from '@ant-design/icons';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { VirtuosoHandle } from 'react-virtuoso';
-import type { FileRequest, FileTarget } from '../../state/sourceFiles';
+import type { FileRequest } from '../../state/sourceFiles';
 import type { TaskState } from '../../state/taskHistory';
 import { useDelayedValue } from '../../state/useDelayedValue';
-import type { CenterPreviewEntry, CenterTab } from '../../state/useFileBrowser';
 import type { Workbench } from '../../state/useWorkbench';
-import { normalizePosixPath } from '../../utils/fileReferences';
 import { formatCount, stoppedChat } from '../../utils/format';
 import type { TaskLifecycle } from '../chats/useTaskLifecycle';
 import { Composer } from '../composer/Composer';
@@ -17,41 +15,12 @@ import {
   LiveActivityFooter,
   type PendingMessage,
 } from '../transcript/History';
-import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
-import { IconButton } from '../ui/ViewHeader';
 import { ArchivedBar } from './ArchivedBar';
 import { RemovedWorktreeBar } from './RemovedWorktreeBar';
 import { useStop } from './Stop';
 import { ChatNotice, TaskHeader } from './TaskHeader';
 
 import '../files/files.css';
-
-/** Heavy inspection and syntax highlighting load only when a file is opened. */
-const LazyCenterFilePreview = lazy(() => import('../files/CenterFilePreview'));
-
-/** Center tab and preview close labels. */
-const centerLabels = { tabs: 'Chat and file preview', chat: 'Chat', close: 'Close preview' };
-
-/** Center navigation and current editor capabilities supplied by the shell. */
-interface CenterActivityProps {
-  /** Ordered browser and nested preview locations. */
-  previewStack: CenterPreviewEntry[];
-  /** Active center workspace surface. */
-  centerTab: CenterTab;
-  /** Registered chat directory, if any. */
-  registeredBase?: string;
-  /** Loaded absolute file path for the preview label. */
-  previewPath?: string;
-  /** Reading offsets for Markdown pages in a preview stack. */
-  previewPositions: Map<string, number>;
-  onSelectCenterTab: (tab: CenterTab) => void;
-  onClosePreview: () => void;
-  onBackPreview: () => void;
-  onOpenNestedFile: (target: FileTarget) => void;
-  onRegisterReferenceInserter: (inserter?: (reference: string) => void) => void;
-  onInsertReference?: (reference: string) => void;
-  onLoadedPreviewPath: (path?: string) => void;
-}
 
 interface ActivityProps {
   visible?: boolean; // Whether the activity surface is shown and may tick.
@@ -200,47 +169,24 @@ export function Timeline({
   pagingError,
   setVisibleEnd,
   busy,
-  previewStack,
-  centerTab,
-  registeredBase,
-  previewPath,
-  previewPositions,
-  onSelectCenterTab,
-  onClosePreview,
-  onBackPreview,
-  onOpenNestedFile,
-  onRegisterReferenceInserter,
-  onInsertReference,
-  onLoadedPreviewPath,
-}: ActivityProps &
-  CenterActivityProps & {
-    work: Workbench;
-    lifecycle: TaskLifecycle;
-    positions: HistoryPositions;
-    /** Persisted step-group membership for this task stream. */
-    expandedMembers?: Set<string>;
-    onFile: (request: FileRequest) => void;
-    current: boolean;
-    mounted: boolean;
-    loadOlder: () => Promise<boolean | undefined>;
-    loadNewer: () => Promise<boolean | undefined>;
-    jumpToTop: () => Promise<boolean | undefined>;
-    jumpToLatest: () => Promise<boolean | undefined>;
-    pagingError?: Error;
-    setVisibleEnd: (cursor: number) => void;
-    busy: boolean;
-  }) {
+}: ActivityProps & {
+  work: Workbench;
+  lifecycle: TaskLifecycle;
+  positions: HistoryPositions;
+  /** Persisted step-group membership for this task stream. */
+  expandedMembers?: Set<string>;
+  onFile: (request: FileRequest) => void;
+  current: boolean;
+  mounted: boolean;
+  loadOlder: () => Promise<boolean | undefined>;
+  loadNewer: () => Promise<boolean | undefined>;
+  jumpToTop: () => Promise<boolean | undefined>;
+  jumpToLatest: () => Promise<boolean | undefined>;
+  pagingError?: Error;
+  setVisibleEnd: (cursor: number) => void;
+  busy: boolean;
+}) {
   const { task } = snapshot;
-  const tabsId = useId();
-  const entry = previewStack.at(-1);
-  const showingPreview = !!entry && centerTab === 'preview';
-  const displayPath =
-    previewPath ??
-    (entry?.kind === 'browser'
-      ? entry.scope === 'project' && registeredBase
-        ? normalizePosixPath(`${registeredBase}/${entry.path}`)
-        : entry.path
-      : undefined);
   const chat = task.kind === 'managed' ? snapshot.chat : undefined;
   const removed = task.worktree?.removed;
   const activeChat = mounted && !task.archived && !removed ? chat : undefined;
@@ -277,147 +223,59 @@ export function Timeline({
   };
   return (
     <>
-      {entry && (
-        <div
-          className="sf-center-tabs"
-          role="tablist"
-          aria-label={centerLabels.tabs}
-          onKeyDown={(event) => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-            event.preventDefault();
-            const next =
-              event.key === 'Home'
-                ? 'chat'
-                : event.key === 'End' || !showingPreview
-                  ? 'preview'
-                  : 'chat';
-            onSelectCenterTab(next);
-            document.getElementById(`${tabsId}-${next}`)?.focus();
+      <TaskHeader
+        homePath={homePath}
+        snapshot={snapshot}
+        work={work}
+        current={writable}
+        confirmed={mounted}
+        lifecycle={lifecycle}
+        recovery={recovery}
+        stop={mounted ? stop.button : undefined}
+      />
+      {hasEvents || pagingError || busy || snapshot.has_before || snapshot.has_after ? (
+        <History
+          key={jump.version}
+          startAtTop={jump.top}
+          settlingTail={jump.version > 0 && !jump.top}
+          visible={visible}
+          hasMore={snapshot.has_before}
+          loadOlder={async () => {
+            await loadOlder();
           }}
-        >
-          <button
-            type="button"
-            className="sf-workbench-tab sf-center-chat-tab"
-            role="tab"
-            id={`${tabsId}-chat`}
-            aria-controls={`${tabsId}-chat-panel`}
-            aria-selected={!showingPreview}
-            tabIndex={showingPreview ? -1 : 0}
-            onClick={() => onSelectCenterTab('chat')}
-          >
-            {centerLabels.chat}
-          </button>
-          <div className="sf-center-preview-tab">
-            <button
-              type="button"
-              className="sf-workbench-tab"
-              role="tab"
-              id={`${tabsId}-preview`}
-              aria-controls={`${tabsId}-preview-panel`}
-              aria-selected={showingPreview}
-              tabIndex={showingPreview ? 0 : -1}
-              title={displayPath ?? entry.name}
-              onClick={() => onSelectCenterTab('preview')}
-            >
-              {previewPath?.split('/').at(-1) ?? entry.name}
-            </button>
-            <IconButton
-              label={centerLabels.close}
-              icon={<CloseOutlined />}
-              onClick={onClosePreview}
-            />
+          loadNewer={async () => {
+            await loadNewer();
+          }}
+          jumpTop={() => navigate(true)}
+          jumpLatest={snapshot.has_after ? () => navigate(false) : undefined}
+          setVisibleEnd={setVisibleEnd}
+          pagingError={pagingError}
+          loadingOlder={busy || !work.live}
+          pagingBusy={busy}
+          list={list}
+          following={!snapshot.has_after && following}
+          setFollowing={setFollowing}
+          snapshot={snapshot}
+          onSelect={onSelect}
+          positions={positions}
+          expandedMembers={expandedMembers}
+          onFile={onFile}
+          pendingMessage={liveMessage}
+        />
+      ) : (
+        hasLive && (
+          <div className="sf-history sf-timeline sf-timeline-empty-live">
+            <LiveActivityFooter taskId={task.id} pendingMessage={liveMessage} />
           </div>
+        )
+      )}
+      <ChatNotice chat={chat} empty={!hasEvents && !hasLive} archived={task.archived} />
+      {visibleProgress && (
+        <div className="sf-chat-progress" role="status">
+          <LoadingOutlined spin />
+          <span>{visibleProgress}</span>
         </div>
       )}
-      <div className="sf-center-stage">
-        <section
-          className="sf-center-chat"
-          inert={showingPreview}
-          aria-hidden={showingPreview || undefined}
-          id={`${tabsId}-chat-panel`}
-          role={entry ? 'tabpanel' : undefined}
-          aria-labelledby={entry ? `${tabsId}-chat` : undefined}
-        >
-          <TaskHeader
-            homePath={homePath}
-            snapshot={snapshot}
-            work={work}
-            current={writable}
-            confirmed={mounted}
-            lifecycle={lifecycle}
-            recovery={recovery}
-            stop={mounted ? stop.button : undefined}
-          />
-          {hasEvents || pagingError || busy || snapshot.has_before || snapshot.has_after ? (
-            <History
-              key={jump.version}
-              startAtTop={jump.top}
-              settlingTail={jump.version > 0 && !jump.top}
-              visible={visible && !showingPreview}
-              hasMore={snapshot.has_before}
-              loadOlder={async () => {
-                await loadOlder();
-              }}
-              loadNewer={async () => {
-                await loadNewer();
-              }}
-              jumpTop={() => navigate(true)}
-              jumpLatest={snapshot.has_after ? () => navigate(false) : undefined}
-              setVisibleEnd={setVisibleEnd}
-              pagingError={pagingError}
-              loadingOlder={busy || !work.live}
-              pagingBusy={busy}
-              list={list}
-              following={!snapshot.has_after && following}
-              setFollowing={setFollowing}
-              snapshot={snapshot}
-              onSelect={onSelect}
-              positions={positions}
-              expandedMembers={expandedMembers}
-              onFile={onFile}
-              pendingMessage={liveMessage}
-            />
-          ) : (
-            hasLive && (
-              <div className="sf-history sf-timeline sf-timeline-empty-live">
-                <LiveActivityFooter taskId={task.id} pendingMessage={liveMessage} />
-              </div>
-            )
-          )}
-          <ChatNotice chat={chat} empty={!hasEvents && !hasLive} archived={task.archived} />
-          {visibleProgress && (
-            <div className="sf-chat-progress" role="status">
-              <LoadingOutlined spin />
-              <span>{visibleProgress}</span>
-            </div>
-          )}
-        </section>
-        {entry && (
-          <section
-            className="sf-center-file"
-            hidden={!showingPreview}
-            inert={!showingPreview}
-            id={`${tabsId}-preview-panel`}
-            role="tabpanel"
-            aria-labelledby={`${tabsId}-preview`}
-          >
-            <ChunkErrorBoundary>
-              <Suspense fallback={<ChunkLoading />}>
-                <LazyCenterFilePreview
-                  entry={entry}
-                  taskId={task.id}
-                  positions={previewPositions}
-                  registeredBase={registeredBase}
-                  onBack={previewStack.length > 1 ? onBackPreview : undefined}
-                  onOpenNestedFile={onOpenNestedFile}
-                  onInsertReference={onInsertReference}
-                  onLoadedPath={onLoadedPreviewPath}
-                />
-              </Suspense>
-            </ChunkErrorBoundary>
-          </section>
-        )}
-      </div>
       {task.archived
         ? mounted && <ArchivedBar task={task} />
         : removed
@@ -435,7 +293,6 @@ export function Timeline({
                 current={writable}
                 focusRestored={focus}
                 focusRecovery={() => recovery.current?.focus()}
-                onRegisterReferenceInserter={onRegisterReferenceInserter}
               />
             )}
     </>

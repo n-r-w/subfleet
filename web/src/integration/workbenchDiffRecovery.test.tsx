@@ -9,7 +9,7 @@ vi.mock('@pierre/diffs/react', () => {
 
 describe('Managed workbench', () => {
   // An unavailable diff renderer does not remove navigation or the rest of the Workbench.
-  it('contains a rejected lazy diff and keeps Back usable', async () => {
+  it('contains a rejected lazy diff and keeps Close usable', async () => {
     // Arrange a text file with a hunk so opening it loads the rejected module.
     const file = { path: 'src/Header.tsx', worktree: { status: 'M' }, index: {}, preview: 'text' };
     peer((path) => {
@@ -27,12 +27,12 @@ describe('Managed workbench', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
     fireEvent.click(await screen.findByRole('button', { name: /Header\.tsx/ }));
 
-    // Assert the failure is inline with a recovery action and Back still works.
+    // Assert the failure is inline with a recovery action and Close still works.
     const diff = within(await screen.findByRole('region', { name: 'Diff' }));
     expect(await diff.findByText('The diff preview could not be loaded.')).toBeVisible();
     expect(diff.getByRole('button', { name: 'Reload page' })).toBeVisible();
     expect(diff.getByText('Header.tsx')).toBeVisible();
-    fireEvent.click(diff.getByRole('button', { name: 'Back' }));
+    fireEvent.click(diff.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('region', { name: 'Diff' })).toBeNull();
     expect(screen.getByRole('button', { name: /Header\.tsx/ })).toBeVisible();
     expect(screen.getByLabelText('Instruction')).toBeVisible();

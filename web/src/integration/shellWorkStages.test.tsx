@@ -45,9 +45,9 @@ describe('Workbench stages', () => {
   registerMonitorShellHooks();
   beforeEach(() => localStorage.clear());
 
-  // Both active task kinds can assign a stage without a cold-start catalog read.
+  // Both active task kinds omit the header chip when unstaged and show a read-only badge once assigned.
   it.each(['managed', 'external'] as const)(
-    'assigns a stage in the %s task header',
+    'assigns a stage via the %s card menu and renders a read-only header badge',
     async (kind) => {
       // Arrange a task, a larger catalog, and an endpoint that persists assignment.
       let assigned: WorkStage | undefined;
@@ -78,11 +78,14 @@ describe('Workbench stages', () => {
       globalThis.fetch = fetch;
       browse(`/tasks/${task.id}`);
       await screen.findByTitle('Check dependencies');
-      const trigger = header().getByRole('button', { name: 'Set stage' });
+      expect(header().queryByRole('button', { name: 'Set stage' })).toBeNull();
+      expect(header().queryByText('Set stage')).toBeNull();
       expect(fetch.mock.calls.some(([input]) => isCatalog(input))).toBe(false);
 
-      // Act by searching and choosing a matching stage with the keyboard.
-      fireEvent.click(trigger);
+      // Act by opening Set stage from the sidebar card menu and picking via keyboard.
+      const anchor = await screen.findByRole('button', { name: `Actions for ${task.title}` });
+      fireEvent.click(anchor);
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Set stage' }));
       const search = await screen.findByRole('combobox', { name: 'Filter stages' });
       await waitFor(() => expect(search).toHaveFocus());
       fireEvent.change(search, { target: { value: 'PR' } });
@@ -90,12 +93,13 @@ describe('Workbench stages', () => {
       fireEvent.keyDown(search, { key: 'ArrowDown' });
       fireEvent.keyDown(search, { key: 'Enter' });
 
-      // Assert the mutation and updated projection, restored focus, and sidebar fold.
+      // Assert the mutation, read-only header badge, and sidebar parked fold.
       await waitFor(() => expect(put).toHaveBeenCalledWith({ stage_id: stage.id }));
-      const updated = await header().findByRole('button', { name: stage.name });
-      expect(updated).toHaveFocus();
+      expect(await header().findByTitle(stage.name)).toBeVisible();
+      expect(header().queryByRole('button', { name: stage.name })).toBeNull();
       const parked = await screen.findByRole('button', { name: /Waiting & on hold/ });
       expect(parked).toHaveAttribute('aria-expanded', 'false');
+      expect(parked.closest('.sf-parked-group')).not.toBeNull();
       expect(within(parked).getByRole('img', { name: 'Current chat' })).toBeVisible();
     },
   );
@@ -116,29 +120,38 @@ describe('Workbench stages', () => {
         assigned = undefined;
         return Response.json({ task_id: task.id });
       }
-      if (path.endsWith(task.id))
-        return Response.json({ ...detail, task: { ...task, work_stage: assigned } });
-      return Response.json(page);
+      const item = { ...task, work_stage: assigned };
+      if (path.endsWith(task.id)) return Response.json({ ...detail, task: item });
+      return Response.json({
+        ...page,
+        tasks: [{ group_key: task.project.key, task: item }],
+      });
     });
+    localStorage.setItem('subfleet:fold-parked', 'false');
     browse(`/tasks/${task.id}`);
     await screen.findByTitle('Check dependencies');
+    expect(header().getByTitle(qa.name)).toBeVisible();
+    expect(header().queryByRole('button', { name: qa.name })).toBeNull();
 
-    // Act by using ArrowUp to wrap to No stage and Enter to submit it.
-    fireEvent.click(header().getByRole('button', { name: qa.name }));
+    // Act by using the card menu picker and ArrowUp to wrap to No stage.
+    const anchor = await screen.findByRole('button', { name: `Actions for ${task.title}` });
+    fireEvent.click(anchor);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Set stage' }));
     const search = await screen.findByRole('combobox', { name: 'Filter stages' });
     expect(screen.getByRole('option', { name: qa.name, selected: true })).toBeInTheDocument();
     fireEvent.keyDown(search, { key: 'ArrowUp' });
     fireEvent.keyDown(search, { key: 'Enter' });
 
-    // Assert the original error and assignment remain; retry via the Unstaged search alias.
+    // Assert the original error and badge remain; retry via the Unstaged search alias.
     expect(await screen.findByRole('alert')).toHaveTextContent('Stage changed elsewhere');
-    expect(header().getByRole('button', { name: qa.name })).toBeVisible();
+    expect(header().getByTitle(qa.name)).toBeVisible();
     fireEvent.change(search, { target: { value: 'unstaged' } });
     expect(screen.getAllByRole('option')).toEqual([
       screen.getByRole('option', { name: 'No stage' }),
     ]);
     fireEvent.keyDown(search, { key: 'Enter' });
-    expect(await header().findByRole('button', { name: 'Set stage' })).toHaveFocus();
+    await waitFor(() => expect(header().queryByTitle(qa.name)).toBeNull());
+    expect(header().queryByText('Set stage')).toBeNull();
     expect(writes.mock.calls).toEqual([[{}], [{}]]);
   });
 

@@ -57,8 +57,9 @@ describe('standalone viewer', () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     const { rerender } = open(Response.json({ ...file, home_path: '/tmp' }));
     const title = await screen.findByRole('heading', { name: 'Title' });
-    const path = screen.getByText('~/test.md');
-    expect(path).toHaveAttribute('title', file.path);
+    const copyPath = screen.getByRole('button', { name: 'Copy absolute path' });
+    expect(copyPath).toHaveAttribute('title', `Copy absolute path: ${file.path}`);
+    expect(screen.getByText(file.name)).toHaveAttribute('title', file.path);
     // Unrelated parent renders must not replace selected preview content.
     window.getSelection()?.selectAllChildren(title);
     rerender(<App />);
@@ -72,15 +73,15 @@ describe('standalone viewer', () => {
     const download = screen.getByRole('link', { name: 'Download' });
     expect(download).toHaveAttribute('href', '/api/v1/web/files/grant/content?download=true');
     expect(download).toHaveAttribute('download');
-    fireEvent.click(path);
+    fireEvent.click(copyPath);
     expect(writeText).toHaveBeenCalledWith(file.path);
     // Copy stays rendered in Preview mode too so toggling Preview/Raw never shifts header buttons.
-    const copyButton = screen.getByRole('button', { name: 'Copy' });
+    const copyButton = screen.getByRole('button', { name: 'Copy file contents' });
     fireEvent.click(copyButton);
     expect(writeText).toHaveBeenCalledWith(file.text);
     fireEvent.click(screen.getByText('Raw'));
     expect(screen.getAllByRole('row')).toHaveLength(4);
-    expect(screen.getByRole('button', { name: 'Copy' })).toBe(copyButton);
+    expect(screen.getByRole('button', { name: 'Copy file contents' })).toBe(copyButton);
     fireEvent.click(copyButton);
     expect(writeText).toHaveBeenLastCalledWith(file.text);
   });
@@ -95,15 +96,15 @@ describe('standalone viewer', () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     open(Response.json(file));
     // Act by copying the file path.
-    fireEvent.click(await screen.findByText(file.path));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy absolute path' }));
 
     // Assert the visible confirmation uses the shared top offset.
-    const copied = await screen.findByText('Copied');
+    const copied = await screen.findByText('Copied absolute path');
     expect(copied).toBeVisible();
     expect(copied.closest('.ant-message-top')).toHaveStyle('--notification-top: 44px');
 
     // Act before the previous confirmation expires.
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy file contents' }));
 
     // Assert the entire original source is ready to copy without a stale success.
     const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text to copy' });
@@ -111,7 +112,7 @@ describe('standalone viewer', () => {
     await waitFor(() => {
       expect(field.selectionStart).toBe(0);
       expect(field.selectionEnd).toBe(field.value.length);
-      expect(screen.queryByText('Copied')).toBeNull();
+      expect(screen.queryByText('Copied absolute path')).toBeNull();
     });
   });
 
@@ -282,7 +283,7 @@ describe('standalone viewer', () => {
 
     // Act by opening and copying the raw source.
     fireEvent.click(screen.getByText('Raw'));
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy file contents' }));
 
     // Assert switching to Raw uses the inspected source without fetching again.
     expect(frame).not.toBeInTheDocument();
@@ -305,7 +306,7 @@ describe('standalone viewer', () => {
 
     // Act by opening the preview, then its raw view.
     await screen.findByTitle(htmlFrame);
-    const copy = screen.getByRole('button', { name: 'Copy' });
+    const copy = screen.getByRole('button', { name: 'Copy file contents' });
     expect(copy).toBeDisabled();
     fireEvent.click(screen.getByText('Raw'));
 
@@ -349,7 +350,7 @@ describe('standalone viewer', () => {
     expect(busy()).toBeNull();
     scroll.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'L2' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy file contents' }));
 
     // Assert the latest size and source are shown and the jump makes no request.
     expect(screen.getByTitle(`${edited.size} bytes`)).toBeInTheDocument();
@@ -496,7 +497,11 @@ describe('standalone viewer', () => {
         'href',
         !valid ? '/' : code === 'file_not_found' ? '/tasks/chat' : '/sessions/s1',
       );
-      if (valid) expect(screen.getByText(file.path)).toBeInTheDocument();
+      if (valid)
+        expect(screen.getByRole('button', { name: 'Copy absolute path' })).toHaveAttribute(
+          'title',
+          `Copy absolute path: ${file.path}`,
+        );
       else expect(error.querySelector('a')).toHaveAttribute('href', '/');
       expect(fetcher).toHaveBeenCalledTimes(1);
     },

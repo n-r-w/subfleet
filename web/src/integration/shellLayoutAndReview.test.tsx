@@ -145,7 +145,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'aria-current',
       'true',
     );
-    fireEvent.click(within(screen.getByLabelText('Diff')).getByRole('button', { name: 'Back' }));
+    fireEvent.click(within(screen.getByLabelText('Diff')).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
     expect(within(inspector).getByText(/fix\/tax/)).toBeVisible();
     branch = undefined;
@@ -460,14 +460,16 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(subagentCard);
     await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
 
-    // Act: switch to Changes and open a file diff.
+    // Act: switch to Changes and open a file diff in the unified right drawer.
     fireEvent.click(within(inspector).getByRole('button', { name: 'Changes' }));
     const fileBtn = await within(inspector).findByRole('button', { name: /app\.ts/ });
     fireEvent.click(fileBtn);
     const diffPane = await screen.findByLabelText('Diff');
-    // Assert Back precedes the distinct file paging controls.
-    expect(within(diffPane).getByRole('button', { name: 'Back' })).toAppearBefore(
-      within(diffPane).getByRole('button', { name: 'Previous file' }),
+    // Assert path copy controls appear on the left and paging controls precede Close on the right.
+    expect(within(diffPane).getByRole('button', { name: 'Copy relative path' })).toBeVisible();
+    expect(within(diffPane).getByRole('button', { name: 'Copy absolute path' })).toBeVisible();
+    expect(within(diffPane).getByRole('button', { name: 'Previous file' })).toAppearBefore(
+      within(diffPane).getByRole('button', { name: 'Close' }),
     );
     // Assert both layers soft-wrap without splitting or changing the source line.
     await waitFor(() => {
@@ -482,13 +484,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(fileBtn);
     await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
 
-    // Act and assert: Files exits an active diff without leaving the center covered.
+    // Act and assert: Files closes an active diff drawer.
     fireEvent.click(fileBtn);
     await screen.findByLabelText('Diff');
     const files = within(inspector).getByRole('button', { name: 'Files' });
     fireEvent.click(files);
     expect(files).toHaveAttribute('aria-pressed', 'true');
-    await waitFor(() => expect(screen.queryByLabelText('File review')).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
 
     // Act and assert: switching to Files also leaves a selected subagent detail.
     fireEvent.click(within(inspector).getByRole('button', { name: 'Show activity' }));

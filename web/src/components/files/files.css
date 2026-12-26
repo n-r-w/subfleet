@@ -1,40 +1,9 @@
-.sf-files,
-.sf-center-stage,
-.sf-center-chat {
+.sf-files {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-}
-
-.sf-center-stage {
-  position: relative;
-  isolation: isolate;
-}
-
-.sf-center-file {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: var(--sf-bg);
-}
-
-.sf-reference-bar {
-  display: flex;
-  align-items: center;
-  flex: 0 0 40px;
-  min-width: 0;
-  background: var(--sf-surface);
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--sf-border);
-  padding: 0 8px;
-  gap: 4px;
-}
-
-.sf-center-tabs {
-  padding-inline: 8px;
 }
 
 .sf-files-row-content,
@@ -48,18 +17,6 @@
   color: inherit;
   background: transparent;
   cursor: pointer;
-}
-
-.sf-center-preview-tab {
-  display: flex;
-  align-items: center;
-  height: 100%;
-  min-width: 0;
-}
-
-.sf-center-tabs .sf-center-chat-tab,
-.sf-center-preview-tab > .sf-icon-btn {
-  flex: none;
 }
 
 .sf-files-toolbar,
@@ -156,11 +113,6 @@
 
 .sf-files-chevron {
   flex: 0 0 12px;
-  color: var(--sf-text-muted);
-}
-
-.sf-files-row-content > .anticon {
-  flex: none;
   color: var(--sf-text-muted);
 }
 
@@ -284,42 +236,6 @@
 .sf-path-matches button:is(:hover, [aria-selected="true"]) {
   background: var(--sf-surface-hover);
   color: var(--sf-text);
-}
-
-.sf-reference-text {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--sf-text);
-  font: 12px var(--sf-font-mono);
-  text-align: start;
-}
-
-button.sf-reference-text {
-  cursor: pointer;
-}
-
-button.sf-reference-text:is(:hover, :focus-visible) {
-  color: var(--sf-accent);
-}
-
-.sf-reference-full {
-  display: block;
-  max-width: min(440px, calc(100vw - 52px));
-  overflow-wrap: anywhere;
-  font: 12px var(--sf-font-mono);
-}
-
-.sf-reference-split {
-  flex: none;
-}
-
-.sf-ref-default {
-  color: var(--sf-text-muted);
 }
 
 .sf-line-select {

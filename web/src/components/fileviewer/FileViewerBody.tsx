@@ -34,7 +34,7 @@ const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
   unreachable: 'Daemon unreachable',
 };
 
-// Avoid flashing a spinner on quick center opens and HTML preview refreshes.
+// Avoid flashing a spinner on quick browser opens and HTML preview refreshes.
 const previewSpinnerDelay = 150;
 
 // Inspection state and navigation inputs for the viewer body.
@@ -45,8 +45,12 @@ interface BodyProps {
   error: Error | null;
   /** Surface that owns navigation and recovery. */
   presentation: ViewerPresentation;
+  /** Whether the document was opened directly from the Files browser rather than a transcript grant. */
+  isBrowserOpen?: boolean;
   /** Interactive selection, separate from a file locator. */
   selectedRange?: LineRange;
+  /** Whether the incoming locator highlights rows before the user selects or clears lines. */
+  highlightLocator?: boolean;
   onSelectRange?: (range?: LineRange) => void;
   onRetry: () => void;
   // Active presentation mode.
@@ -109,20 +113,12 @@ const imageUnavailable = {
 };
 
 /** Displays the inline image and a recoverable fallback if its content request fails. */
-function ImagePreview({
-  file,
-  presentation,
-}: {
-  file: WebFileResponse;
-  presentation: ViewerPresentation;
-}) {
+function ImagePreview({ file, isBrowserOpen }: { file: WebFileResponse; isBrowserOpen?: boolean }) {
   const [failed, setFailed] = useState(false);
   return (
     <div className="sf-image-canvas">
       {failed ? (
-        <div role="alert">
-          {presentation === 'center' ? imageUnavailable.browser : imageUnavailable.link}
-        </div>
+        <div role="alert">{isBrowserOpen ? imageUnavailable.browser : imageUnavailable.link}</div>
       ) : (
         <img
           src={buildFileContentUrl(file.token, false)}
@@ -144,7 +140,9 @@ export function FileViewerBody({
   file,
   error,
   presentation,
+  isBrowserOpen,
   selectedRange,
+  highlightLocator,
   onSelectRange,
   onRetry,
   mode,
@@ -164,13 +162,9 @@ export function FileViewerBody({
         : 'internal_error';
     return (
       <section className="sf-file-card" role="alert" data-code={code}>
-        <h3>
-          {presentation === 'center' && code === 'grant_invalid'
-            ? openFailureTitle
-            : errorTitles[code]}
-        </h3>
+        <h3>{isBrowserOpen && code === 'grant_invalid' ? openFailureTitle : errorTitles[code]}</h3>
         <p>{error.message}</p>
-        {presentation === 'center' ? (
+        {isBrowserOpen ? (
           <Button size="small" onClick={onRetry}>
             {retryLabel}
           </Button>
@@ -189,7 +183,7 @@ export function FileViewerBody({
   if (!file)
     return (
       <div className="sf-empty-pad">
-        <Spin delay={presentation === 'center' ? previewSpinnerDelay : 0} />
+        <Spin delay={isBrowserOpen ? previewSpinnerDelay : 0} />
       </div>
     );
   const kind = file.preview_kind;
@@ -214,14 +208,14 @@ export function FileViewerBody({
         lineStart={lineStart}
         lineEnd={lineEnd}
         scrollNonce={scrollNonce}
-        highlightLocator={presentation !== 'center'}
+        highlightLocator={highlightLocator}
         selectedRange={selectedRange}
         onSelectRange={file.text ? onSelectRange : undefined}
       />
     );
   }
   if (kind === 'image')
-    return <ImagePreview key={file.token} file={file} presentation={presentation} />;
+    return <ImagePreview key={file.token} file={file} isBrowserOpen={isBrowserOpen} />;
   return (
     <section className="sf-file-card">
       <h3>{file.name}</h3>

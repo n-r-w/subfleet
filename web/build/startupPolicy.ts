@@ -22,8 +22,8 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     { label: 'shiki', pattern: /(^|\/)node_modules\/(@shikijs|shiki)\// },
     { label: 'FileViewer', pattern: /(^|\/)src\/components\/fileviewer\/FileViewer\.tsx(\?|$)/ },
     {
-      label: 'CenterFilePreview',
-      pattern: /(^|\/)src\/components\/files\/CenterFilePreview\.tsx(\?|$)/,
+      label: '@react-symbols/icons',
+      pattern: /(^|\/)node_modules\/@react-symbols\/icons\//,
     },
     {
       label: 'Project dialogs',

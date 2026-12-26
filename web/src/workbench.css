@@ -686,7 +686,6 @@
   --sf-workbench-tab-height: 40px;
 }
 
-.sf-center-tabs,
 .sf-side > header:has(.sf-tabs) {
   box-sizing: border-box;
   flex: 0 0 var(--sf-workbench-tab-height);
@@ -695,7 +694,6 @@
   border-bottom: 1px solid var(--sf-border);
 }
 
-.sf-center-tabs,
 .sf-tabs {
   display: flex;
   align-items: stretch;
@@ -726,10 +724,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.sf-center-preview-tab .sf-workbench-tab {
-  height: 100%;
 }
 
 .sf-workbench-tab:hover {
