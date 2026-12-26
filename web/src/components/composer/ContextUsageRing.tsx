@@ -7,6 +7,8 @@ import { IconButton } from '../ui/ViewHeader';
 
 // Shared labels and grouping keep counts stable across browser locales.
 const title = 'Context window';
+const unknownMark = '–';
+const unknownNote = 'Updates after next reply';
 const counts = new Intl.NumberFormat('en-US');
 
 // Hover triggering is useful only when the primary input supports it.
@@ -100,16 +102,20 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
       popup?.removeEventListener('pointerenter', releasePin);
     };
   }, [popoverOpen, confirmOpen, releasePin]);
-  const actual = Math.round((100 * usage.used_tokens) / usage.limit_tokens);
-  const percent = Math.min(100, actual);
+  const used = usage.used_tokens;
+  const known = used !== undefined;
+  const actual = known ? Math.round((100 * used) / usage.limit_tokens) : 0;
+  const percent = known ? Math.min(100, actual) : 0;
   const tone =
     percent >= 90
       ? 'var(--sf-err-border)'
       : percent >= 70
         ? 'var(--sf-hl-warning)'
         : 'var(--sf-accent)';
-  const label = `${percent}%`;
-  const detail = `${counts.format(usage.used_tokens)}/${counts.format(usage.limit_tokens)} (${actual}%)`;
+  const label = known ? `${percent}%` : unknownMark;
+  const limit = counts.format(usage.limit_tokens);
+  const detail = known ? `${counts.format(used)}/${limit} (${actual}%)` : `${unknownMark}/${limit}`;
+  const valueText = known ? detail : `${detail} · ${unknownNote}`;
   // Keep the nested portal in sync when both popovers close in the same render.
   return (
     <Popover
@@ -160,9 +166,10 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
       }
       content={
         <>
-          {detail}
+          <div>{detail}</div>
+          {!known && <div className="sf-context-note">{unknownNote}</div>}
           <div className="sf-context-track" aria-hidden="true">
-            <div style={{ background: tone, width: label }} />
+            <div style={{ background: tone, width: `${percent}%` }} />
           </div>
         </>
       }
@@ -178,20 +185,27 @@ export function ContextUsageRing({ usage, compactSupported, canCompact, onCompac
         }}
         onPointerEnter={releasePin}
       >
-        <meter aria-label={title} value={percent} min={0} max={100} aria-valuetext={detail} />
+        <meter aria-label={title} value={percent} min={0} max={100} aria-valuetext={valueText} />
         <svg viewBox="0 0 26 26" aria-hidden="true" fill="none" strokeWidth="2">
           <circle cx="13" cy="13" r="12" stroke="var(--sf-border)" />
-          <circle
-            cx="13"
-            cy="13"
-            r="12"
-            stroke={tone}
-            pathLength="100"
-            strokeDasharray={`${percent} 100`}
-            transform="rotate(-90 13 13)"
-          />
+          {known && (
+            <circle
+              cx="13"
+              cy="13"
+              r="12"
+              stroke={tone}
+              pathLength="100"
+              strokeDasharray={`${percent} 100`}
+              transform="rotate(-90 13 13)"
+            />
+          )}
         </svg>
-        <span aria-hidden="true" className={percent === 100 ? 'sf-context-full' : undefined}>
+        <span
+          aria-hidden="true"
+          className={
+            !known ? 'sf-context-unknown' : percent === 100 ? 'sf-context-full' : undefined
+          }
+        >
           {label}
         </span>
       </span>

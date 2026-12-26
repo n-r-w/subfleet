@@ -1810,7 +1810,7 @@ type WebChat struct {
 	CanOpen   bool   `json:"can_open"`
 	CanSend   bool   `json:"can_send"`
 
-	// ContextUsage Most recent context footprint, not cumulative billing usage.
+	// ContextUsage Most recent context footprint, not cumulative billing usage. used_tokens is omitted after compaction until the backend reports a fresh count.
 	ContextUsage *WebContextUsage `json:"context_usage,omitempty"`
 	Controls     *WebControls     `json:"controls,omitempty"`
 	Delivery     *string          `json:"delivery,omitempty"`
@@ -1888,10 +1888,10 @@ type WebCompact struct {
 	OperationId        string `json:"operation_id"`
 }
 
-// WebContextUsage Most recent context footprint, not cumulative billing usage.
+// WebContextUsage Most recent context footprint, not cumulative billing usage. used_tokens is omitted after compaction until the backend reports a fresh count.
 type WebContextUsage struct {
-	LimitTokens int64 `json:"limit_tokens"`
-	UsedTokens  int64 `json:"used_tokens"`
+	LimitTokens int64  `json:"limit_tokens"`
+	UsedTokens  *int64 `json:"used_tokens,omitempty"`
 }
 
 // WebControls defines model for WebControls.

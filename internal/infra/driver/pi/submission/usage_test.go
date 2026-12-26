@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,7 +35,7 @@ func TestSessionUsage(t *testing.T) {
 	require.True(t, cleared.IsNone())
 	empty, reported := sessionUsage(jsontext.Value("0"), 100)
 	require.True(t, reported)
-	require.Zero(t, empty.MustGet().UsedTokens)
+	require.Equal(t, mo.Some(int64(0)), empty.MustGet().UsedTokens)
 }
 
 // TestAssistantUsage includes cached tokens only when the total needs reconstruction.
@@ -48,10 +49,10 @@ func TestAssistantUsage(t *testing.T) {
 	const partial = `{"role":"assistant","usage":{"input":1}}`
 	const tool = `{"role":"toolResult","usage":{"totalTokens":99}}`
 	// Act and assert only the complete assistant message supplies an estimate.
-	require.EqualValues(t, 10, assistantUsage(jsontext.Value(complete), 100).MustGet().UsedTokens)
+	require.Equal(t, mo.Some(int64(10)), assistantUsage(jsontext.Value(complete), 100).MustGet().UsedTokens)
 	require.True(t, assistantUsage(jsontext.Value(partial), 100).IsNone())
 	require.True(t, assistantUsage(jsontext.Value(tool), 100).IsNone())
 	require.True(t, assistantUsage(jsontext.Value(aborted), 100).IsNone())
 	require.True(t, assistantUsage(jsontext.Value(failed), 100).IsNone())
-	require.EqualValues(t, 10, assistantUsage(jsontext.Value(zeroTotal), 100).MustGet().UsedTokens)
+	require.Equal(t, mo.Some(int64(10)), assistantUsage(jsontext.Value(zeroTotal), 100).MustGet().UsedTokens)
 }

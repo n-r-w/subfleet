@@ -44,12 +44,13 @@ Composer ContextUsageRing`"]
 Add a pure value type to `internal/domain/chat/chat.go` (no serialization tags, preserving `internal/domain` purity):
 
 - `ContextUsage`:
-  - `UsedTokens int64` - reported tokens currently occupying the active context window.
+  - `UsedTokens mo.Option[int64]` - reported tokens currently occupying the active context window (`mo.None` after compaction invalidates the prior footprint until the next reported turn).
   - `LimitTokens int64` - reported maximum token capacity of the active model's context window.
-  - `Valid() bool` - returns `u.LimitTokens > 0 && u.UsedTokens >= 0`.
+  - `Valid() bool` - returns `u.LimitTokens > 0` and, when `UsedTokens` is present, `used >= 0`.
+  - `Cleared() ContextUsage` - drops `UsedTokens` while preserving `LimitTokens`.
 - Add `ContextUsage mo.Option[ContextUsage]` to `chat.State`.
-  - When absent (`mo.None`), no indicator is rendered.
-  - When present (`mo.Some`), `ContextUsage.Valid()` holds. `UsedTokens > LimitTokens` is allowed (backends occasionally report overshoot before compaction); the UI clamps the visual ring/bar at `100%` while showing the exact reported figures.
+  - When absent (`mo.None`), no indicator is rendered (brand-new chats before first usage or telemetry-free backends).
+  - When present (`mo.Some`), `ContextUsage.Valid()` holds. When `UsedTokens` is absent after compaction, the ring remains mounted in a neutral empty state (`–`, popover `–/<limit>` + `Updates after next reply`) instead of disappearing. `UsedTokens > LimitTokens` is allowed (backends occasionally report overshoot before compaction); the UI clamps the visual ring/bar at `100%` while showing the exact reported figures.
 
 ### 2. Execution Event & Actor Handling (`internal/usecase/execution/`)
 

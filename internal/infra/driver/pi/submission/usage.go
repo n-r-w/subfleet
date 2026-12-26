@@ -41,11 +41,15 @@ func sessionUsage(tokens jsontext.Value, window int64) (mo.Option[chat.ContextUs
 	if tokens.Kind() == jsontext.KindNull {
 		return mo.None[chat.ContextUsage](), true
 	}
+	var used int64
+	if json.Unmarshal(tokens, &used) != nil {
+		return mo.None[chat.ContextUsage](), false
+	}
 	u := chat.ContextUsage{
-		UsedTokens:  0,
+		UsedTokens:  mo.Some(used),
 		LimitTokens: window,
 	}
-	if json.Unmarshal(tokens, &u.UsedTokens) != nil || !u.Valid() {
+	if !u.Valid() {
 		return mo.None[chat.ContextUsage](), false
 	}
 	return mo.Some(u), true
@@ -81,7 +85,7 @@ func assistantUsage(raw jsontext.Value, window int64) mo.Option[chat.ContextUsag
 		}
 	}
 	usage := chat.ContextUsage{
-		UsedTokens:  total,
+		UsedTokens:  mo.Some(total),
 		LimitTokens: window,
 	}
 	return mo.TupleToOption(usage, total > 0 && usage.Valid())

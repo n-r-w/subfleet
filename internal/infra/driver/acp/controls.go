@@ -164,7 +164,7 @@ func (p *protocol) observeUsage(ctx context.Context, id string, raw jsontext.Val
 		return
 	}
 	usage := chat.ContextUsage{
-		UsedTokens:  params.Update.Used.OrEmpty(),
+		UsedTokens:  params.Update.Used,
 		LimitTokens: params.Update.Size,
 	}
 	if !usage.Valid() {

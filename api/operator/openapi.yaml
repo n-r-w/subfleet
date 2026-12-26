@@ -5135,7 +5135,6 @@ components:
     WebContextUsage:
       type: object
       required:
-        - used_tokens
         - limit_tokens
       properties:
         used_tokens:
@@ -5144,7 +5143,7 @@ components:
         limit_tokens:
           type: integer
           format: int64
-      description: Most recent context footprint, not cumulative billing usage.
+      description: Most recent context footprint, not cumulative billing usage. used_tokens is omitted after compaction until the backend reports a fresh count.
     WebControls:
       type: object
       required:

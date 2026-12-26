@@ -141,3 +141,32 @@ func TestCommandError(t *testing.T) {
 		})
 	}
 }
+
+// TestMapChatContextUsageSerialization distinguishes absent, zero, and post-compaction cleared usage.
+func TestMapChatContextUsageSerialization(t *testing.T) {
+	t.Parallel()
+	// Arrange three chat states: absent usage, known zero usage, and cleared post-compaction usage.
+	var absent, zero, cleared chat.State
+	zero.ContextUsage = mo.Some(chat.ContextUsage{
+		UsedTokens:  mo.Some(int64(0)),
+		LimitTokens: 100000,
+	})
+	cleared.ContextUsage = mo.Some(chat.ContextUsage{
+		UsedTokens:  mo.None[int64](),
+		LimitTokens: 100000,
+	})
+
+	// Act by mapping and marshaling each projection.
+	absentJSON, err := json.Marshal(mapChat(mo.Some(absent), false))
+	require.NoError(t, err)
+	zeroJSON, err := json.Marshal(mapChat(mo.Some(zero), false))
+	require.NoError(t, err)
+	clearedJSON, err := json.Marshal(mapChat(mo.Some(cleared), false))
+	require.NoError(t, err)
+
+	// Assert absent omits context_usage, zero keeps used_tokens:0, and cleared omits only used_tokens.
+	require.NotContains(t, string(absentJSON), `"context_usage"`)
+	require.Contains(t, string(zeroJSON), `"context_usage":{"limit_tokens":100000,"used_tokens":0}`)
+	require.Contains(t, string(clearedJSON), `"context_usage":{"limit_tokens":100000}`)
+	require.NotContains(t, string(clearedJSON), `"used_tokens"`)
+}

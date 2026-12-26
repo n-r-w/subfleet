@@ -411,7 +411,7 @@ func updateConversation(
 	res, err := tx.ExecContext(
 		ctx,
 		update,
-		mo.TupleToOption(usage.UsedTokens, known),
+		usage.UsedTokens,
 		mo.TupleToOption(usage.LimitTokens, known),
 		v.Version.AttemptID,
 		v.Status,

@@ -1524,9 +1524,9 @@ model WebStopConflict extends WebCommandError {
   scope?: WebStopScope;
 }
 
-/** Most recent context footprint, not cumulative billing usage. */
+/** Most recent context footprint, not cumulative billing usage. used_tokens is omitted after compaction until the backend reports a fresh count. */
 model WebContextUsage {
-  used_tokens: int64;
+  used_tokens?: int64;
   limit_tokens: int64;
 }
 

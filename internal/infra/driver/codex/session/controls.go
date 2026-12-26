@@ -140,7 +140,7 @@ func (t *Transport) observeUsage(ctx context.Context, raw jsontext.Value) error 
 		return nil
 	}
 	usage := chat.ContextUsage{
-		UsedTokens:  params.Usage.Last.Total.OrEmpty(),
+		UsedTokens:  params.Usage.Last.Total,
 		LimitTokens: params.Usage.Window,
 	}
 	if !usage.Valid() {

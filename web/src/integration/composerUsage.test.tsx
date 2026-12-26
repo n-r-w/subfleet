@@ -168,7 +168,18 @@ it('refreshes and clears context usage without advancing the transcript', async 
   await waitFor(() => expect(screen.getByText('120,000/100,000 (120%)')).not.toBeVisible());
   fireEvent.click(ring);
   await waitFor(() => expect(screen.getByText('120,000/100,000 (120%)')).toBeVisible());
-  // Act on an explicit unknown after compaction.
+  // Act on a post-compaction clear where the window limit remains known.
+  usage = { limit_tokens: 100000 };
+  changed();
+  // Assert the ring stays mounted in its cleared state and explains when fresh counts arrive.
+  await waitFor(() =>
+    expect(ring).toHaveAttribute('aria-valuetext', '–/100,000 · Updates after next reply'),
+  );
+  expect(meter()).toBe(ring);
+  expect(screen.getByText('–/100,000')).toBeVisible();
+  expect(screen.getByText('Updates after next reply')).toBeVisible();
+
+  // Act on absent telemetry (such as a backend that never reports capacity).
   usage = undefined;
   changed();
   // Assert no placeholder remains.
@@ -314,23 +325,29 @@ it.each(['idle', 'busy'])(
     });
     expect(field.textContent).toBe('Unsent follow-up');
 
-    // Act and assert: fresh and missing usage do not reopen the popovers.
+    // Act and assert: cleared post-compaction usage keeps the ring in place without reopening popovers.
+    usage = { limit_tokens: 200000 };
+    changed();
+    await waitFor(() =>
+      expect(meter).toHaveAttribute('aria-valuetext', '–/200,000 · Updates after next reply'),
+    );
+    expect(confirmation).not.toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Compact context' })).not.toBeInTheDocument();
+
+    // Act and assert: opening the cleared ring still surfaces the known limit and compaction control.
+    fireEvent.click(meter);
+    await waitFor(() => expect(screen.getByText('–/200,000')).toBeVisible());
+    expect(screen.getByText('Updates after next reply')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Compact context' })).toBeVisible();
+    fireEvent.pointerDown(field, { pointerType: state === 'idle' ? 'mouse' : 'touch' });
+    await waitFor(() => expect(screen.getByText('–/200,000')).not.toBeVisible());
+
+    // Act and assert: fresh usage updates the same ring without reopening popovers, and click-away closes both surfaces.
     usage = { used_tokens: 82000, limit_tokens: 200000 };
     changed();
     await waitFor(() => expect(meter).toHaveProperty('value', 41));
-    expect(confirmation).not.toBeVisible();
     expect(screen.queryByRole('button', { name: 'Compact context' })).not.toBeInTheDocument();
-    usage = undefined;
-    changed();
-    await waitFor(() => expect(screen.queryByRole('meter')).not.toBeInTheDocument());
-    expect(confirmation).not.toBeInTheDocument();
-
-    // Act and assert: a later estimate remounts closed, and a genuine click-away closes both surfaces.
-    usage = { used_tokens: 82000, limit_tokens: 200000 };
-    changed();
-    const freshMeter = await screen.findByRole('meter', { name: 'Context window' });
-    expect(screen.queryByRole('button', { name: 'Compact context' })).not.toBeInTheDocument();
-    fireEvent.click(freshMeter);
+    fireEvent.click(meter);
     fireEvent.click(await screen.findByRole('button', { name: 'Compact context' }));
     const reopened = await screen.findByText('Compact context?');
     await waitFor(() => expect(reopened).toBeVisible());

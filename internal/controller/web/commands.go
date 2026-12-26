@@ -29,7 +29,7 @@ func mapChat(c mo.Option[chat.State], removed bool) *webapi.WebChat {
 	var usage *webapi.WebContextUsage
 	if u, known := state.ContextUsage.Get(); known {
 		usage = &webapi.WebContextUsage{
-			UsedTokens:  u.UsedTokens,
+			UsedTokens:  u.UsedTokens.ToPointer(),
 			LimitTokens: u.LimitTokens,
 		}
 	}

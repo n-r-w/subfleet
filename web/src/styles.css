@@ -908,6 +908,11 @@ details[open] > summary > .sf-chevron,
   font-size: 8px;
   transform: scaleX(0.9);
 }
+.sf-context-ring .sf-context-unknown {
+  color: var(--sf-text-muted);
+  font-size: 11px;
+  letter-spacing: 0;
+}
 .sf-context-ring svg {
   position: absolute;
   inset: 0;
@@ -922,6 +927,11 @@ details[open] > summary > .sf-chevron,
 .sf-context-header .sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text[data-open="true"] {
   background: var(--sf-surface-hover);
   color: var(--sf-text);
+}
+.sf-context-note {
+  margin-top: 2px;
+  color: var(--sf-text-muted);
+  font-size: 11.5px;
 }
 .sf-context-track {
   margin-top: 6px;

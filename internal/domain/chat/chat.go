@@ -50,13 +50,28 @@ func HasCompactPrefix(text string) bool {
 }
 
 // ContextUsage estimates the current footprint, not cumulative session cost.
+// UsedTokens is absent after compaction until the backend reports a fresh count.
 type ContextUsage struct {
-	UsedTokens  int64 // Tokens in the latest request.
-	LimitTokens int64 // Active model's window size.
+	UsedTokens  mo.Option[int64] // Tokens in the latest request when known.
+	LimitTokens int64            // Active model's window size.
 }
 
-// Valid accepts empty and overfull windows but not unknown capacity.
-func (u ContextUsage) Valid() bool { return u.UsedTokens >= 0 && u.LimitTokens > 0 }
+// Valid accepts empty, overfull, and cleared windows with a positive capacity.
+func (u ContextUsage) Valid() bool {
+	if u.LimitTokens <= 0 {
+		return false
+	}
+	used, known := u.UsedTokens.Get()
+	return !known || used >= 0
+}
+
+// Cleared drops the latest token count while preserving the known window capacity.
+func (u ContextUsage) Cleared() ContextUsage {
+	return ContextUsage{
+		UsedTokens:  mo.None[int64](),
+		LimitTokens: u.LimitTokens,
+	}
+}
 
 // State separates handle readiness from the outcome of an instruction.
 type State struct {

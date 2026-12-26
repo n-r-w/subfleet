@@ -267,7 +267,7 @@ web/src/
        - If `outcome.Failure != nil` and `outcome.NonResumable`: returns the raw failure and records `p.loss` (retiring the poisoned handle instead of keeping it as a healthy refusal).
        - On a correlated `framing.RPCError`, flushes buffered text and classifies the error. A non-resumable failure takes precedence; otherwise, the returned cause is `outcome.Failure` when present, or the original `err`. Only `refused("", err)`, evaluated against the original RPC error, wraps that cause in `RefusalError`. Non-correlated call errors are returned unchanged.
        - Without an RPC error, a resumable `outcome.Failure` or a stop other than `StopReasonEndTurn` yields `RefusalError`.
-    4. On confirmed success, when `cp.SuppressCompactionUsage()` is true, emits `NewContextUsageEvent(epoch, mo.None[chat.ContextUsage]())` so known-stale pre-compaction usage is cleared until the next turn reports fresh usage (failed compaction retains prior usage).
+    4. On confirmed success, when `cp.SuppressCompactionUsage()` is true, emits `NewContextUsageEvent(epoch, mo.None[chat.ContextUsage]())`; `updateUsage` clears `UsedTokens` while preserving the known `LimitTokens` so the ring stays mounted in its neutral cleared state (`–`, popover `Updates after next reply`) until the next turn reports fresh usage (failed compaction retains prior usage).
 
 #### 3. Web Workbench UI (`web/src/`)
 

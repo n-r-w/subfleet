@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -93,7 +94,7 @@ func assertPoisonedCompaction(t *testing.T, poisonReply, cause string) {
 			case event.Kind == executionuc.ObservationLost:
 				require.ErrorContains(t, event.Cause, cause)
 				require.Len(t, usage, 2)
-				require.EqualValues(t, 750, usage[0].ContextUsage.MustGet().UsedTokens)
+				require.Equal(t, mo.Some(int64(750)), usage[0].ContextUsage.MustGet().UsedTokens)
 				require.True(t, usage[1].ContextUsage.IsNone())
 
 				// Act by retrying on the same handle after observation loss.

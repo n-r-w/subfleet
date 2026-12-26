@@ -21,10 +21,11 @@ func Controls(ctx context.Context, tx *sql.Tx, state *chat.State) (err error) {
 	if readErr := tx.QueryRowContext(ctx, query, state.ID).Scan(&raw, &used, &limit, &state.Stopping); readErr != nil {
 		return readErr
 	}
-	state.ContextUsage = mo.TupleToOption(chat.ContextUsage{
-		UsedTokens:  used.OrEmpty(),
+	u := chat.ContextUsage{
+		UsedTokens:  used,
 		LimitTokens: limit.OrEmpty(),
-	}, used.IsSome() && limit.IsSome())
+	}
+	state.ContextUsage = mo.TupleToOption(u, limit.IsSome() && u.Valid())
 	if readErr := json.Unmarshal(raw, &state.Controls); readErr != nil {
 		return readErr
 	}

@@ -1800,10 +1800,10 @@ export interface components {
             /** Format: int64 */
             capability_revision: number;
         } & components["schemas"]["WebIntent"];
-        /** @description Most recent context footprint, not cumulative billing usage. */
+        /** @description Most recent context footprint, not cumulative billing usage. used_tokens is omitted after compaction until the backend reports a fresh count. */
         WebContextUsage: {
             /** Format: int64 */
-            used_tokens: number;
+            used_tokens?: number;
             /** Format: int64 */
             limit_tokens: number;
         };

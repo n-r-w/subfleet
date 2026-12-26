@@ -30,7 +30,7 @@ Deliver safe, in-place manual context compaction for compaction-capable managed 
 - On-demand reopen for idle-released (non-blocked) compaction-capable chats so operators can compact without sending a throwaway prompt first.
 - Blocking `/compact` from ever being sent as an ordinary prompt, queued message, edited queue item, or steering message across all managed chats (including unsupported backends).
 - Web Workbench slash menu `/compact` entry (immediate submission without confirmation and without opening the context popover) and `Context window` popover `Compact context` icon button with `topRight` anchored `Popconfirm` matching the approved dark and light designs.
-- Updating the usage ring when fresh usage arrives (and clearing known-stale pre-compaction usage when a backend does not immediately emit fresh usage) without opening or reopening either popover.
+- Updating the usage ring when fresh usage arrives (and clearing only stale pre-compaction `used_tokens` while keeping the ring in a neutral post-compaction state when a backend does not immediately emit fresh usage) without opening or reopening either popover.
 - Automated unit, integration, end-to-end, and Web UI tests plus visual browser verification in dark and light themes.
 
 ### Out of Scope
@@ -69,7 +69,7 @@ Deliver safe, in-place manual context compaction for compaction-capable managed 
   - Clicking `Cancel` or pressing `Escape` dismisses the confirmation without requesting compaction; clicking `Compact` requests compaction (without erasing an unrelated composer draft) and immediately closes both popovers.
 - [X] **FRQ.08 (Usage ring refresh behavior):**
   - When fresh post-compaction context usage becomes available (immediately on backends that emit it during compaction, or on a subsequent turn), the ring updates in place without opening or reopening either popover.
-  - When a backend succeeds at compaction without emitting fresh usage (such as Pi or Antigravity ACP), stale pre-compaction usage is cleared rather than left showing pre-compaction numbers. Failed or cancelled compaction preserves the prior usage snapshot.
+  - When a backend succeeds at compaction without emitting fresh usage (such as Pi or Antigravity ACP), stale pre-compaction `used_tokens` is cleared while preserving the known `limit_tokens`, keeping the ring in place as an empty neutral indicator (`–`) with popover text `Updates after next reply` until fresh usage arrives. Failed or cancelled compaction preserves the prior usage snapshot.
 
 ### Non-Functional Requirements
 

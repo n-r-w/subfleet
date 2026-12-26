@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
@@ -118,7 +119,7 @@ func TestCompactRPC(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, events, 2)
 				require.True(t, (<-events).ContextUsage.IsNone())
-				require.EqualValues(t, 17, (<-events).ContextUsage.OrEmpty().UsedTokens)
+				require.Equal(t, mo.Some(int64(17)), (<-events).ContextUsage.OrEmpty().UsedTokens)
 			case "refused", "busy":
 				require.ErrorAs(t, err, new(uc.RefusalError))
 				if scenario == "refused" {
