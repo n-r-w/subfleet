@@ -1,12 +1,13 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { board, boardTask, lane, otherProject, stages } from '../test/board';
 import { registerMonitorShellHooks } from '../test/monitorShell';
-import { browse, detail, page, task } from '../test/shell';
+import { browse, detail, page, StubEventSource, task } from '../test/shell';
 
 describe('Workspace board shell', () => {
   registerMonitorShellHooks();
   beforeEach(() => localStorage.clear());
+  afterEach(() => window.history.replaceState(null, '', '/'));
 
   // The overlay covers and preserves its workspace while nested controls get Escape first.
   it('covers the workspace and restores focus only after the nested control closes', async () => {
@@ -84,6 +85,80 @@ describe('Workspace board shell', () => {
     fireEvent.click(scope.getByRole('button', { name: 'Close workspace board' }));
     await waitFor(() => expect(localStorage.getItem(seenKey)).toBe(String(detail.cursor)));
     expect(screen.getByTitle('Check dependencies')).toBe(timeline);
+  });
+
+  // Selecting another card never acknowledges the newly updated chat behind the board.
+  it('only acknowledges the selected chat on a BrowserRouter card transition', async () => {
+    // Arrange two chats, with the first already viewed at its initial cursor.
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const other = { ...boardTask, id: 'target', project: otherProject, title: 'Target chat' };
+    const viewed = (id: string) => localStorage.getItem(`subfleet:viewed:${id}`);
+    const updatedCursor = detail.cursor + 1;
+    let cursor = detail.cursor;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/board'))
+        return Response.json(
+          board([lane(boardTask), lane(other)], {
+            counts: { ...board().counts, unstaged: 2 },
+          }),
+        );
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({
+          outcomes: [
+            { id: task.id, cursor, failure_cursor: cursor },
+            { id: other.id, cursor: updatedCursor },
+          ],
+        });
+      if (url.pathname.endsWith(other.id))
+        return Response.json({ ...detail, task: other, cursor: updatedCursor });
+      if (url.pathname.endsWith(task.id)) {
+        const entry = detail.timeline[0];
+        return Response.json({
+          ...detail,
+          cursor,
+          timeline:
+            cursor === updatedCursor && entry
+              ? [
+                  ...detail.timeline,
+                  {
+                    ...entry,
+                    cursor,
+                    workflow: { ...entry.workflow, basis: 'Outcome arrived while covered' },
+                  },
+                ]
+              : detail.timeline,
+        });
+      }
+      return Response.json(page);
+    });
+    const { container } = browse(`/tasks/${task.id}`, { browser: true });
+    await waitFor(() => expect(viewed(task.id)).toBe(String(detail.cursor)));
+
+    // Act and assert: both the updated chat snapshot and its unread outcome arrive under cover.
+    const toggle = screen.getByRole('button', { name: 'Workspace board' });
+    fireEvent.click(toggle);
+    const scope = within(await screen.findByRole('region', { name: 'Workspace board' }));
+    await scope.findByRole('link', { name: /Target chat/ });
+    cursor = updatedCursor;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    expect(await screen.findByTitle('Outcome arrived while covered')).toBeInTheDocument();
+    expect(await scope.findByRole('img', { name: 'Failed' })).toBeVisible();
+    expect(viewed(task.id)).toBe(String(detail.cursor));
+    expect(viewed(other.id)).toBeNull();
+
+    // Act and assert: navigation makes only the target visible and acknowledged.
+    fireEvent.click(scope.getByRole('link', { name: /Target chat/ }));
+    await waitFor(() => expect(viewed(other.id)).toBe(String(updatedCursor)));
+    expect(window.location.pathname).toBe(`/tasks/${other.id}`);
+    expect(screen.getByRole('main')).toHaveTextContent(other.title);
+    expect(viewed(task.id)).toBe(String(detail.cursor));
+    expect(container.querySelector('.sf-board-frame')).toBeNull();
+    fireEvent.click(toggle);
+    const reopened = within(await screen.findByRole('region', { name: 'Workspace board' }));
+    expect(await reopened.findByRole('img', { name: 'Failed' })).toBeVisible();
+    expect(reopened.queryByRole('img', { name: 'Updated' })).toBeNull();
   });
 
   // Escape preserves a floating inspector, and a card route dismisses it without changing dock preferences.

@@ -4,11 +4,13 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  --sf-board-columns: repeat(4, minmax(166px, 1fr));
+  --sf-board-column-count: 4;
+  --sf-board-column-min: 166px;
+  --sf-board-column-gap: 8px;
 }
 
 .sf-board[data-unstaged="true"] {
-  --sf-board-columns: repeat(5, minmax(166px, 1fr));
+  --sf-board-column-count: 5;
 }
 
 .sf-board-search {
@@ -19,6 +21,12 @@
 .sf-board-scope {
   width: clamp(120px, 21vw, 220px);
   max-width: 100%;
+}
+
+/* Clip path prefixes, leaving the distinguishing end readable in narrow scope menus. */
+.sf-board-scope-path {
+  direction: rtl;
+  text-align: left;
 }
 
 .sf-board .sf-board-search input::placeholder {
@@ -41,18 +49,21 @@
 
 .sf-board-grid {
   display: grid;
-  grid-template-columns: var(--sf-board-columns);
-  gap: 8px;
+  grid-template-columns: repeat(
+      var(--sf-board-column-count),
+      minmax(var(--sf-board-column-min), 1fr)
+    );
+  gap: var(--sf-board-column-gap);
 }
 
 .sf-board-sticky,
 .sf-swimlane,
 .sf-board-kanban {
-  min-width: 688px;
-}
-
-.sf-board[data-unstaged="true"] :is(.sf-board-sticky, .sf-swimlane, .sf-board-kanban) {
-  min-width: 862px;
+  min-width: calc(
+    var(--sf-board-column-count) *
+    (var(--sf-board-column-min) + var(--sf-board-column-gap)) -
+    var(--sf-board-column-gap)
+  );
 }
 
 .sf-board-sticky {
@@ -113,7 +124,7 @@
 }
 
 .sf-board-lane-toggle,
-.sf-board-stage-trigger {
+.sf-board-card-stage {
   padding: 2px 6px;
   background: transparent;
   border: 0;
@@ -125,7 +136,7 @@
 
 .sf-board-lane-name,
 .sf-board-card-title,
-.sf-board-stage-trigger > span {
+.sf-board-card-stage > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -213,6 +224,7 @@
 
 .sf-board-card {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -238,6 +250,14 @@
   color: var(--sf-text-secondary);
   border-radius: 3px;
   text-decoration: none;
+}
+
+/* Stretch the native link without intercepting the separate stage action or card drag. */
+.sf-board-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
 }
 
 .sf-board-card-title {
@@ -270,6 +290,7 @@
 
 .sf-board-card-meta .sf-stage-anchor {
   min-width: 0;
+  max-width: 100%;
 }
 
 .sf-board-card-time {
@@ -283,22 +304,29 @@
   white-space: nowrap;
 }
 
-.sf-board-stage-trigger {
+.sf-board-card :is(.sf-board-card-stage, .sf-board-quiet-stage) {
+  position: relative;
+  z-index: 2;
+}
+
+.sf-board-card-stage {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   max-width: 100%;
   font-size: 11px;
-  color: var(--sf-text-secondary);
+  border: 1px solid var(--sf-border);
+  color: var(--sf-link);
+  background: color-mix(in srgb, var(--sf-link) 6%, transparent);
 }
 
-.sf-board-stage-trigger:hover,
+.sf-board-card-stage:is(:hover, :focus-visible),
 .sf-board-lane-toggle:hover {
   color: var(--sf-text);
   background: var(--sf-surface-hover);
 }
 
-.sf-board :is(.sf-board-stage-trigger, .sf-board-card-link, .sf-board-lane-toggle):focus-visible {
+.sf-board :is(.sf-board-card-stage, .sf-board-card-link, .sf-board-lane-toggle):focus-visible {
   outline: 1px solid var(--sf-hl-value);
   outline-offset: 1px;
 }
@@ -324,7 +352,7 @@
   overflow: auto;
   padding: 8px;
   color: var(--sf-text);
-  background: var(--sf-float-bg);
+  background: var(--sf-surface);
   border: 1px solid var(--sf-border);
   border-radius: 7px;
   box-shadow: 0 6px 24px #0004;
@@ -407,6 +435,24 @@
   .sf-board-scope {
     flex: 1 1 106px;
     min-width: 106px;
+  }
+}
+
+@media (max-width: 640px) {
+  .sf-board {
+    --sf-board-column-min: 248px;
+  }
+
+  /* Keep each signal on its own readable line when they no longer fit side by side. */
+  .sf-board-card-meta {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  /* Give the stage its intrinsic width before distributing space to the workflow prefix. */
+  .sf-board-card-meta .sf-wf-label {
+    display: inline-grid;
+    grid-template-columns: minmax(0, 1fr) max-content auto;
   }
 }
 

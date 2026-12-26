@@ -118,7 +118,7 @@ export function BoardCard({
           ) : (
             <button
               type="button"
-              className="sf-board-stage-trigger"
+              className="sf-board-card-stage"
               aria-expanded={pickerOpen}
               title={stage?.name ?? SET_STAGE_LABEL}
               onClick={() => setPickerOpen(!pickerOpen)}

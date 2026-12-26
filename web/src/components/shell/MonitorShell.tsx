@@ -3,6 +3,7 @@ import { Alert, Button, Empty, Spin } from 'antd';
 import {
   lazy,
   Suspense,
+  startTransition,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -636,7 +637,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                     // Route selection is not a cancel; do not restore the former review's focus.
                     returnFocus.current = null;
                     dismiss();
-                    setBoardOpen(false);
+                    // Uncover in the same transition as navigation, not over the old chat.
+                    startTransition(() => setBoardOpen(false));
                   }}
                   unseen={unseen}
                   projectSort={chatList.projectSort}

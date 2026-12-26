@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { vi } from 'vitest';
 import { MonitorShell } from '../components/shell/MonitorShell';
@@ -81,14 +81,16 @@ export function wheelEarlier() {
 }
 
 // Renders the workbench with its production feedback and test-local routing and cache.
-export function browse(path = '/') {
+export function browse(path = '/', { browser = false } = {}) {
+  const Router = browser ? BrowserRouter : MemoryRouter;
+  if (browser) window.history.replaceState(null, '', path);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
         <FeedbackProvider>
           <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 50 }}>
-            <MemoryRouter initialEntries={[path]}>
+            <Router initialEntries={[path]}>
               <Routes>
                 <Route
                   path="/sessions/:sessionId"
@@ -99,7 +101,7 @@ export function browse(path = '/') {
                   element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
                 />
               </Routes>
-            </MemoryRouter>
+            </Router>
           </VirtuosoMockContext.Provider>
         </FeedbackProvider>
       </ConfigProvider>

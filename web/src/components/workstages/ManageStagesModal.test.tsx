@@ -11,7 +11,9 @@ describe('Manage stages', () => {
   // The dialog edits the same catalog as the board, and the anchored confirmation owns its Escape.
   it('adds, validates, renames, recategorizes, reorders, and confirms exact deletion usage', async () => {
     // Arrange a stateful HTTP substitute for catalog writes and reads.
-    let catalog: WorkStage[] = [...stages];
+    let catalog: WorkStage[] = stages.map((stage) =>
+      stage.id === qa.id ? { ...stage, active_task_count: 1, archived_task_count: 0 } : stage,
+    );
     const writes = vi.fn();
     globalThis.fetch = vi.fn(async (input, init) => {
       const url = new URL(String(input), location.origin);
@@ -37,7 +39,13 @@ describe('Manage stages', () => {
       if (catalog.some((stage) => stage.id !== id && stage.name === body.name))
         return Response.json({ error: 'A stage with that name already exists.' }, { status: 409 });
       if (method === 'POST') {
-        const created = { ...research, id: 'new', ...body };
+        const created = {
+          ...research,
+          id: 'new',
+          active_task_count: 0,
+          archived_task_count: 0,
+          ...body,
+        };
         catalog = [...catalog, created];
         return Response.json(created);
       }
@@ -65,7 +73,12 @@ describe('Manage stages', () => {
       target: { value: 'active' },
     });
     fireEvent.click(dialog.getByRole('button', { name: 'Add stage' }));
-    expect(await dialog.findByDisplayValue('Build')).toBeVisible();
+    expect(await dialog.findByRole('textbox', { name: 'Stage name: Build' })).toHaveValue('Build');
+    // Assert usage reads as chat counts, with the original breakdown still available.
+    expect(dialog.getByText('0 chats')).toHaveAttribute('title', '0 active · 0 archived');
+    expect(dialog.getByText('1 chat')).toHaveAttribute('title', '1 active · 0 archived');
+    for (const usage of dialog.getAllByText('3 chats'))
+      expect(usage).toHaveAttribute('title', '2 active · 1 archived');
 
     // Act and assert: keyboard rename, category reassignment, and order writes.
     const editable = await dialog.findByDisplayValue(waiting.name);

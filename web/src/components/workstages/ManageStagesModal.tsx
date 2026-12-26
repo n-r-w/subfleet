@@ -27,6 +27,9 @@ const CANCEL = 'Cancel';
 const NO_STAGES = 'No stages';
 const RETRY = 'Retry';
 const DEFAULT_CATEGORY: WorkStageCategory = 'research';
+/** Units distinguish usage from the enclosing category's stage count. */
+const CHAT_UNIT = 'chat';
+const CHATS_UNIT = 'chats';
 
 /** Checks basic form validity without duplicating server-side uniqueness rules. */
 function validateName(name: string) {
@@ -38,13 +41,14 @@ function validateName(name: string) {
 /** Read-only usage breakdown and the exact effect of deleting an entry. */
 function stageUsage({ active_task_count: active, archived_task_count: archived }: WorkStage) {
   const total = active + archived;
+  const count = `${total} ${total === 1 ? CHAT_UNIT : CHATS_UNIT}`;
   return {
-    total,
+    count,
     label: `${active} active · ${archived} archived`,
     impact:
       total === 0
         ? 'No chats use this stage.'
-        : `${total} ${total === 1 ? 'chat' : 'chats'} (${archived} archived) ${total === 1 ? 'uses' : 'use'} this stage and will become unstaged.`,
+        : `${count} (${archived} archived) ${total === 1 ? 'uses' : 'use'} this stage and will become unstaged.`,
   };
 }
 
@@ -208,7 +212,7 @@ function StageRow({
         onKeyDown={editKey}
       />
       <span className="sf-board-count sf-stage-usage" title={usage.label}>
-        {usage.total}
+        {usage.count}
       </span>
       <CategorySelect
         label={`Category for ${stage.name}`}

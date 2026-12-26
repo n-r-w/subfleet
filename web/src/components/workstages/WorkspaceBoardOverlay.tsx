@@ -360,6 +360,19 @@ export default function WorkspaceBoardOverlay({
           aria-label={PROJECT_SCOPE}
           searchPlaceholder={SEARCH_PROJECTS}
           options={options}
+          renderOption={({ value, label }) => {
+            const choice = options.find((option) => option.value === value);
+            return choice && 'path' in choice ? (
+              <div className="sf-project-option" title={choice.path}>
+                <span className="sf-project-name">{choice.name}</span>
+                <span className="sf-project-path sf-board-scope-path">
+                  <bdi dir="ltr">{choice.context}</bdi>
+                </span>
+              </div>
+            ) : (
+              label
+            );
+          }}
           value={project ?? ALL_PROJECTS}
           onChange={selectProject}
         />
@@ -428,6 +441,7 @@ export default function WorkspaceBoardOverlay({
                 <Button
                   type="text"
                   size="small"
+                  disabled={overview.isFetching}
                   loading={overview.isFetchingNextPage}
                   onClick={() => void overview.fetchNextPage()}
                 >

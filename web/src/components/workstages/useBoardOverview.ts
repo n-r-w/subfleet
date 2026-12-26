@@ -13,19 +13,22 @@ export const ALL_PROJECTS = '';
 /** Projects returned by the board also form the scope selector's choices. */
 type Project = BoardResponse['projects'][number];
 
-/** Disambiguates duplicate project names without exposing opaque project keys. */
+/** Scope choices carry path details only when needed to disambiguate duplicate names. */
 function projectOptions(projects: readonly Project[], homePath?: string) {
   const counts = new Map<string, number>();
   for (const { name } of projects) counts.set(name, (counts.get(name) ?? 0) + 1);
   return [
     { value: ALL_PROJECTS, label: `All projects (${projects.length})` },
-    ...projects.map(({ key, name, path }) => ({
-      value: key,
-      label:
-        path && (counts.get(name) ?? 0) > 1
-          ? `${name} · ${abbreviateHomePath(path, homePath)}`
-          : name,
-    })),
+    ...projects.map(({ key, name, path }) => {
+      if (!path || (counts.get(name) ?? 0) < 2) return { value: key, label: name };
+      const displayPath = abbreviateHomePath(path, homePath);
+      // The name is already on its own line; leave more room for the distinguishing directory.
+      const suffix = `/${name}`;
+      const context = displayPath.endsWith(suffix)
+        ? displayPath.slice(0, -suffix.length) || '/'
+        : displayPath;
+      return { value: key, label: `${name} · ${displayPath}`, name, path, context };
+    }),
   ];
 }
 

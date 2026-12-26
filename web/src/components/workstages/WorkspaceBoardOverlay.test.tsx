@@ -33,14 +33,23 @@ describe('Workspace board', () => {
 
   // Initial discovery, lane disclosure, paging and focus all use the bounded board projection.
   it('auto-reveals Unstaged without a second read, pages lanes, and keeps focus through a zero-match search', async () => {
-    // Arrange two scoped lanes with identically named projects.
+    // Arrange twin project names whose long paths only differ near the end.
+    const prefix = '/home/alex/projects/shared/workbench/clones/';
+    const primary = { ...task.project, path: `${prefix}primary/${task.project.name}` };
+    const alternate = { ...otherProject, path: `${prefix}secondary/${task.project.name}` };
+    const projects = [primary, alternate];
     const queries = vi.fn();
-    const first = lane(boardTask, { counts: { ...board().counts, unstaged: 1 } });
+    const first = lane(
+      { ...boardTask, project: primary },
+      {
+        counts: { ...board().counts, unstaged: 1 },
+      },
+    );
     const second = lane({
       ...boardTask,
       id: 'other-chat',
       title: 'Other chat',
-      project: otherProject,
+      project: alternate,
     });
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
@@ -48,9 +57,11 @@ describe('Workspace board', () => {
       if (url.pathname.endsWith('/board')) {
         queries(Object.fromEntries(q));
         if (q.get('q')) return Response.json(board([], { projects: [] }));
-        if (q.get('project')) return Response.json(board([second]));
-        if (q.get('lane_offset') === '1') return Response.json(board([second]));
-        return Response.json(board([first], { counts: first.counts, has_more_lanes: true }));
+        if (q.get('project')) return Response.json(board([second], { projects }));
+        if (q.get('lane_offset') === '1') return Response.json(board([second], { projects }));
+        return Response.json(
+          board([first], { projects, counts: first.counts, has_more_lanes: true }),
+        );
       }
       if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
       return Response.json({ ...page, outcomes: [] });
@@ -80,7 +91,11 @@ describe('Workspace board', () => {
       expect(queries).toHaveBeenCalledWith(expect.objectContaining({ include_unstaged: 'false' })),
     );
     fireEvent.mouseDown(scope.getByRole('combobox', { name: 'Project scope' }));
-    const option = await screen.findByRole('option', { name: /\/work\/other/ });
+    const option = await screen.findByRole('option', { name: /secondary/ });
+    expect(within(option).getByTitle(alternate.path)).toHaveTextContent(task.project.name);
+    expect(
+      within(screen.getByRole('option', { name: /primary/ })).getByTitle(primary.path),
+    ).toHaveTextContent(task.project.name);
     fireEvent.click(option);
     await waitFor(() =>
       expect(queries).toHaveBeenCalledWith(
@@ -95,6 +110,68 @@ describe('Workspace board', () => {
       ),
     );
     expect(scope.getByRole('heading', { name: otherProject.name })).toBeVisible();
+  });
+
+  // A refresh of existing lanes must finish before the operator can page the overview.
+  it('keeps the first-page refresh intact while additional projects are available', async () => {
+    // Arrange a pending first-page refresh and a distinct continuation lane.
+    const initial = lane(boardTask, { counts: { ...board().counts, unstaged: 1 } });
+    const changed = lane({ ...boardTask, work_stage: waiting });
+    const nextTask = {
+      ...boardTask,
+      id: 'later',
+      project: otherProject,
+      title: 'Continuation chat',
+    };
+    const nextPage = vi.fn();
+    let finishRefresh!: (response: Response) => void;
+    const refresh = new Promise<Response>((resolve) => {
+      finishRefresh = resolve;
+    });
+    let signal: AbortSignal | undefined;
+    let invalidated = false;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/board')) {
+        if (url.searchParams.get('lane_offset') === '1') {
+          nextPage();
+          return Response.json(board([lane(nextTask)]));
+        }
+        if (invalidated) {
+          signal = init?.signal ?? undefined;
+          return refresh;
+        }
+        return Response.json(board([initial], { counts: initial.counts, has_more_lanes: true }));
+      }
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      return Response.json({ ...page, outcomes: [] });
+    });
+
+    // Act and assert: a fleet notification temporarily disables the paging action.
+    const scope = await openBoard();
+    const more = await scope.findByRole('button', { name: 'Load more projects' });
+    expect(more).toBeEnabled();
+    invalidated = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    await waitFor(() => {
+      expect(signal).toBeDefined();
+      expect(more).toBeDisabled();
+    });
+    fireEvent.click(more);
+    expect(nextPage).not.toHaveBeenCalled();
+    expect(signal?.aborted).toBe(false);
+
+    // Act and assert: the refreshed assignment and the next lane coexist after paging.
+    finishRefresh(
+      Response.json(board([changed], { counts: initial.counts, has_more_lanes: true })),
+    );
+    const firstCard = await scope.findByRole('button', { name: waiting.name });
+    await waitFor(() => expect(more).toBeEnabled());
+    fireEvent.click(more);
+    expect(await scope.findByRole('link', { name: nextTask.title })).toBeVisible();
+    expect(firstCard).toBeVisible();
+    expect(nextPage).toHaveBeenCalledTimes(1);
+    expect(signal?.aborted).toBe(false);
   });
 
   // Focus paging advances by raw rows and never mixes pages from different board searches.
