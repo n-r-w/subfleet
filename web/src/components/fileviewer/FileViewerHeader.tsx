@@ -132,8 +132,10 @@ export function FileViewerHeader({
   const path = file?.path ?? error?.path;
   const origin = file?.origin ?? error?.origin;
   const html = file?.preview_kind === 'html';
+  const pdf = file?.preview_kind === 'pdf';
   const switchable = file?.preview_kind === 'markdown' || html;
   const copyable = file?.preview_kind === 'text' || switchable;
+  const showOpenInNewTab = presentation !== 'standalone' || html || pdf;
   const label = lineStart
     ? `L${lineStart}${lineEnd && lineEnd !== lineStart ? `-${lineEnd}` : ''}`
     : '';
@@ -215,19 +217,21 @@ export function FileViewerHeader({
                 />
               ) : null}
               <Download compact token={file.token} onFailure={onDownloadFailure} />
-              <IconButton
-                icon={<ExportOutlined />}
-                label={html && presentation === 'standalone' ? openRenderedLabel : openLabel}
-                target="_blank"
-                rel="noopener noreferrer"
-                href={
-                  file.preview_kind === 'pdf'
-                    ? buildFileContentUrl(file.token, false)
-                    : html
-                      ? buildFilePreviewUrl(file.token)
-                      : buildFileViewerRoute(file.token, lineStart, routeLineEnd)
-                }
-              />
+              {showOpenInNewTab ? (
+                <IconButton
+                  icon={<ExportOutlined />}
+                  label={html && presentation === 'standalone' ? openRenderedLabel : openLabel}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={
+                    pdf
+                      ? buildFileContentUrl(file.token, false)
+                      : html
+                        ? buildFilePreviewUrl(file.token)
+                        : buildFileViewerRoute(file.token, lineStart, routeLineEnd)
+                  }
+                />
+              ) : null}
             </>
           )
         }

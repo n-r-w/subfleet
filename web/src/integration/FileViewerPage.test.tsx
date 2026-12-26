@@ -174,10 +174,7 @@ describe('standalone viewer', () => {
       false,
     ]);
     expect(scroll.mock.instances.at(-1)).toBe(rows[1]);
-    expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
-      'href',
-      '/files/grant#L2-L3',
-    );
+    expect(screen.queryByRole('link', { name: 'Open in new tab' })).toBeNull();
     fireEvent.click(screen.getByText('Preview'));
     expect(screen.getByRole('heading', { name: 'Title' })).toBeInTheDocument();
     scroll.mockClear();
