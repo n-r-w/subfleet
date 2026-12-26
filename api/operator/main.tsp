@@ -1845,8 +1845,27 @@ op getTask(
   | { @statusCode status: 404; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
+/** File or directory suggestion for the chat composer. */
+model WebMentionItem {
+  /** Absolute host path used to build the inserted reference. */
+  abs_path: string;
+  /** Directory prefix to use for navigating to children, when available. */
+  nav_path?: string;
+  /** Name shown in the suggestion list. */
+  name: string;
+  /** Optional parent path for context. */
+  parent?: string;
+  /** Distinguishes files from navigable directories. */
+  kind: WebFileEntryKind;
+}
+
+/** Bounded composer suggestions anchored to the verified working directory. */
 model WebMentions {
-  paths: string[];
+  /** Base for relative file references. */
+  base_path: string;
+  /** Matching file and directory suggestions. */
+  items: WebMentionItem[];
+  /** Whether the result limit omitted matches. */
   truncated: boolean;
 }
 
@@ -2256,7 +2275,174 @@ op getWebStream(
   | { @statusCode status: 406; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
-/** Rendering category selected by the daemon for a transcript-authorized file. */
+/** Kind of file browser or composer entry. */
+@extension("x-enum-varnames", #["WebFileEntryFile", "WebFileEntryDir"])
+enum WebFileEntryKind {
+  file,
+  dir,
+}
+
+/** Path boundary used when opening a file in the browser. */
+@extension("x-enum-varnames", #["WebOpenFileScopeProject", "WebOpenFileScopeHost"])
+enum WebOpenFileScope {
+  project,
+  host,
+}
+
+/** File or directory returned by a browser listing or search. */
+model WebFileBrowserEntry {
+  /** Entry name without parent directories. */
+  name: string;
+  /** Navigation path in the requested scope. */
+  path: string;
+  /** Absolute host path used to build file references. */
+  abs_path: string;
+  /** Distinguishes files from directories. */
+  kind: WebFileEntryKind;
+  /** Whether Git ignores this project entry. */
+  ignored?: boolean;
+  /** File size in bytes, when available. */
+  @minValue(0) size?: int64;
+}
+
+/** Bounded listing of immediate children of a project directory. */
+model WebProjectTreeResponse {
+  /** Absolute path of the chat's verified working directory. */
+  root_path: string;
+  /** Directory path relative to the project root, empty at the root. */
+  path: string;
+  /** Children matching the requested filters. */
+  entries: WebFileBrowserEntry[];
+  /** Whether the listing limit omitted entries. */
+  truncated: boolean;
+}
+
+/** Bounded search results within a project's verified working directory. */
+model WebProjectSearchResponse {
+  /** Absolute path of the chat's verified working directory. */
+  root_path: string;
+  /** Matching files and directories. */
+  entries: WebFileBrowserEntry[];
+  /** Whether the search limits prevented returning all matches. */
+  truncated: boolean;
+}
+
+/** Bounded listing of one directory on the daemon host. */
+model WebHostEntriesResponse {
+  /** Absolute path of the displayed directory. */
+  path: string;
+  /** Path for navigating to the parent, omitted at the root. */
+  parent_path?: string;
+  /** Whether the directory is the filesystem root. */
+  is_root: boolean;
+  /** Daemon user's home directory. */
+  home_path: string;
+  /** Children matching the requested filters. */
+  entries: WebFileBrowserEntry[];
+  /** Whether the listing limit omitted entries. */
+  truncated: boolean;
+}
+
+/** Request to open a file from the Workbench file browser. */
+model WebOpenFileRequest {
+  /** Task to which the file grant is attributed. */
+  task_id: string;
+  /** Boundary within which the file is opened. */
+  scope: WebOpenFileScope;
+  /** Project-relative path, or absolute or home-relative host path. */
+  path: string;
+}
+
+/** Machine-readable failure code for file browser listings and search. */
+@extension(
+  "x-enum-varnames",
+  #[
+    "WebFileBrowserErrorUnknownTask",
+    "WebFileBrowserErrorNotFound",
+    "WebFileBrowserErrorNoWorkingDirectory",
+    "WebFileBrowserErrorMissingDirectory",
+    "WebFileBrowserErrorStaleCheckout",
+    "WebFileBrowserErrorProtectedPath",
+    "WebFileBrowserErrorPermissionDenied",
+    "WebFileBrowserErrorNotDirectory",
+    "WebFileBrowserErrorInternalError"
+  ]
+)
+enum WebFileBrowserErrorCode {
+  unknown_task,
+  not_found,
+  no_working_directory,
+  missing_directory,
+  stale_checkout,
+  protected_path,
+  permission_denied,
+  not_directory,
+  internal_error,
+}
+
+/** Structured error for a file browser listing or search. */
+model WebFileBrowserError {
+  /** Stable category of the failure. */
+  code: WebFileBrowserErrorCode;
+  /** Diagnostic text for the operator. */
+  error: string;
+}
+
+/** Failures shared by project and host listing operations. */
+alias WebFileListingFailure =
+  { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebFileBrowserError; }
+  | { @statusCode status: 404; @body detail: WebFileBrowserError; }
+  | { @statusCode status: 422; @body detail: WebFileBrowserError; }
+  | { @statusCode status: 500; @body detail: WebFileBrowserError; };
+
+/** Listing failures including a stale project checkout. */
+alias WebProjectFileListingFailure = WebFileListingFailure
+  | { @statusCode status: 409; @body detail: WebFileBrowserError; };
+
+@get
+@route("/api/v1/web/tasks/{id}/files/tree")
+@operationId("GetTaskFileTree")
+@tag("web")
+@doc("List immediate children of a directory inside the task's verified working directory.")
+op getTaskFileTree(
+  @path id: string,
+  /** Slash-relative directory path; omit for the root. */
+  @query path?: string,
+  /** Include entries ignored by Git. */
+  @query include_ignored?: boolean = false,
+): WebProjectTreeResponse | WebProjectFileListingFailure;
+
+@get
+@route("/api/v1/web/tasks/{id}/files/search")
+@operationId("SearchTaskFiles")
+@tag("web")
+@doc("Search files and directories inside the task's verified working directory.")
+op searchTaskFiles(
+  @path id: string,
+  /** Name or path query. */
+  @query q?: string,
+  /** Include entries ignored by Git. */
+  @query include_ignored?: boolean = false,
+): WebProjectSearchResponse | WebProjectFileListingFailure;
+
+@get
+@route("/api/v1/web/fs/entries")
+@operationId("ListHostEntries")
+@tag("web")
+@doc("List entries in a single directory on the daemon host.")
+op listHostEntries(
+  /** Absolute or home-relative directory path; omit for daemon home. */
+  @query path?: string,
+  /** Include entries whose names start with a dot. */
+  @query show_hidden?: boolean = false,
+  /** Return only directories and apply the completion limit. */
+  @query dirs_only?: boolean = false,
+  /** Filter entry names and apply the completion limit when supplied, even if empty. */
+  @query prefix?: string,
+): WebHostEntriesResponse | WebFileListingFailure;
+
+/** Rendering category selected by the daemon for a granted file. */
 @extension(
   "x-enum-varnames",
   #[
@@ -2287,7 +2473,11 @@ enum WebFilePreviewKind {
     "WebFileErrorFileNotFound",
     "WebFileErrorPermissionDenied",
     "WebFileErrorNonRegularFile",
-    "WebFileErrorInternalError"
+    "WebFileErrorInternalError",
+    "WebFileErrorUnknownTask",
+    "WebFileErrorNoWorkingDirectory",
+    "WebFileErrorMissingDirectory",
+    "WebFileErrorStaleCheckout"
   ]
 )
 enum WebFileErrorCode {
@@ -2296,6 +2486,10 @@ enum WebFileErrorCode {
   permission_denied,
   non_regular_file,
   internal_error,
+  unknown_task,
+  no_working_directory,
+  missing_directory,
+  stale_checkout,
 }
 
 @extension("x-enum-varnames", #["WebFileOriginTask", "WebFileOriginSession"])
@@ -2304,7 +2498,7 @@ enum WebFileOriginKind {
   session,
 }
 
-/** The task or delegated session whose transcript authorized this file and its nested links. */
+/** The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links. */
 model WebFileOrigin {
   kind: WebFileOriginKind;
   id: string;
@@ -2320,7 +2514,7 @@ model WebFileErrorDetail {
   origin?: WebFileOrigin;
 }
 
-/** Metadata and optional inline text payload for one transcript-authorized file. */
+/** Metadata and optional inline text for a transcript-linked or browser-opened file grant. */
 model WebFileResponse {
   home_path?: string;
   token: string;
@@ -2353,11 +2547,24 @@ op getWebFileAvailability(
   @query(#{explode: true}) token: string[],
 ): string[] | { @statusCode status: 400; @body detail: ErrorDetail; };
 
+@post
+@route("/api/v1/web/files/open")
+@operationId("OpenWebFile")
+@tag("web")
+@doc("Open a file from the Workbench browser and return its grant, metadata, and bounded preview source.")
+op openWebFile(@body input: WebOpenFileRequest): WebFileResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 404; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 409; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 422; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 500; @body detail: WebFileErrorDetail; };
+
 @get
 @route("/api/v1/web/files/{token}")
 @operationId("GetWebFile")
 @tag("web")
-@doc("Inspect metadata and bounded text, Markdown, or HTML source for a transcript-authorized file grant.")
+@doc("Inspect metadata and bounded text, Markdown, or HTML source for a transcript-linked or browser-opened file grant.")
 op getWebFile(
   @path token: string,
 ): WebFileResponse
@@ -2372,7 +2579,7 @@ op getWebFile(
 @operationId("GetWebFileContent")
 @tag("web")
 @tag("streaming")
-@doc("Stream raw bytes for an image, separate-tab PDF, or attachment download of a transcript-authorized file.")
+@doc("Stream raw bytes for an image, separate-tab PDF, or attachment download using a file grant.")
 op getWebFileContent(
   @path token: string,
   @query download?: boolean,

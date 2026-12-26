@@ -477,13 +477,74 @@ func (e WebChangePreview) Valid() bool {
 	}
 }
 
+// Defines values for WebFileBrowserErrorCode.
+const (
+	WebFileBrowserErrorInternalError      WebFileBrowserErrorCode = "internal_error"
+	WebFileBrowserErrorMissingDirectory   WebFileBrowserErrorCode = "missing_directory"
+	WebFileBrowserErrorNoWorkingDirectory WebFileBrowserErrorCode = "no_working_directory"
+	WebFileBrowserErrorNotDirectory       WebFileBrowserErrorCode = "not_directory"
+	WebFileBrowserErrorNotFound           WebFileBrowserErrorCode = "not_found"
+	WebFileBrowserErrorPermissionDenied   WebFileBrowserErrorCode = "permission_denied"
+	WebFileBrowserErrorProtectedPath      WebFileBrowserErrorCode = "protected_path"
+	WebFileBrowserErrorStaleCheckout      WebFileBrowserErrorCode = "stale_checkout"
+	WebFileBrowserErrorUnknownTask        WebFileBrowserErrorCode = "unknown_task"
+)
+
+// Valid indicates whether the value is a known member of the WebFileBrowserErrorCode enum.
+func (e WebFileBrowserErrorCode) Valid() bool {
+	switch e {
+	case WebFileBrowserErrorInternalError:
+		return true
+	case WebFileBrowserErrorMissingDirectory:
+		return true
+	case WebFileBrowserErrorNoWorkingDirectory:
+		return true
+	case WebFileBrowserErrorNotDirectory:
+		return true
+	case WebFileBrowserErrorNotFound:
+		return true
+	case WebFileBrowserErrorPermissionDenied:
+		return true
+	case WebFileBrowserErrorProtectedPath:
+		return true
+	case WebFileBrowserErrorStaleCheckout:
+		return true
+	case WebFileBrowserErrorUnknownTask:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebFileEntryKind.
+const (
+	WebFileEntryDir  WebFileEntryKind = "dir"
+	WebFileEntryFile WebFileEntryKind = "file"
+)
+
+// Valid indicates whether the value is a known member of the WebFileEntryKind enum.
+func (e WebFileEntryKind) Valid() bool {
+	switch e {
+	case WebFileEntryDir:
+		return true
+	case WebFileEntryFile:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFileErrorCode.
 const (
-	WebFileErrorFileNotFound     WebFileErrorCode = "file_not_found"
-	WebFileErrorGrantInvalid     WebFileErrorCode = "grant_invalid"
-	WebFileErrorInternalError    WebFileErrorCode = "internal_error"
-	WebFileErrorNonRegularFile   WebFileErrorCode = "non_regular_file"
-	WebFileErrorPermissionDenied WebFileErrorCode = "permission_denied"
+	WebFileErrorFileNotFound       WebFileErrorCode = "file_not_found"
+	WebFileErrorGrantInvalid       WebFileErrorCode = "grant_invalid"
+	WebFileErrorInternalError      WebFileErrorCode = "internal_error"
+	WebFileErrorMissingDirectory   WebFileErrorCode = "missing_directory"
+	WebFileErrorNoWorkingDirectory WebFileErrorCode = "no_working_directory"
+	WebFileErrorNonRegularFile     WebFileErrorCode = "non_regular_file"
+	WebFileErrorPermissionDenied   WebFileErrorCode = "permission_denied"
+	WebFileErrorStaleCheckout      WebFileErrorCode = "stale_checkout"
+	WebFileErrorUnknownTask        WebFileErrorCode = "unknown_task"
 )
 
 // Valid indicates whether the value is a known member of the WebFileErrorCode enum.
@@ -495,9 +556,17 @@ func (e WebFileErrorCode) Valid() bool {
 		return true
 	case WebFileErrorInternalError:
 		return true
+	case WebFileErrorMissingDirectory:
+		return true
+	case WebFileErrorNoWorkingDirectory:
+		return true
 	case WebFileErrorNonRegularFile:
 		return true
 	case WebFileErrorPermissionDenied:
+		return true
+	case WebFileErrorStaleCheckout:
+		return true
+	case WebFileErrorUnknownTask:
 		return true
 	default:
 		return false
@@ -582,6 +651,24 @@ func (e WebNativeCommandKind) Valid() bool {
 	case WebNativeCommandKindPromptBound:
 		return true
 	case WebNativeCommandKindStandalone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebOpenFileScope.
+const (
+	WebOpenFileScopeHost    WebOpenFileScope = "host"
+	WebOpenFileScopeProject WebOpenFileScope = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebOpenFileScope enum.
+func (e WebOpenFileScope) Valid() bool {
+	switch e {
+	case WebOpenFileScopeHost:
+		return true
+	case WebOpenFileScopeProject:
 		return true
 	default:
 		return false
@@ -1818,6 +1905,42 @@ type WebExternalWorktreeCandidates struct {
 	Candidates []WebExternalWorktreeCandidate `json:"candidates"`
 }
 
+// WebFileBrowserEntry File or directory returned by a browser listing or search.
+type WebFileBrowserEntry struct {
+	// AbsPath Absolute host path used to build file references.
+	AbsPath string `json:"abs_path"`
+
+	// Ignored Whether Git ignores this project entry.
+	Ignored *bool `json:"ignored,omitempty"`
+
+	// Kind Distinguishes files from directories.
+	Kind WebFileEntryKind `json:"kind"`
+
+	// Name Entry name without parent directories.
+	Name string `json:"name"`
+
+	// Path Navigation path in the requested scope.
+	Path string `json:"path"`
+
+	// Size File size in bytes, when available.
+	Size *int64 `json:"size,omitempty"`
+}
+
+// WebFileBrowserError Structured error for a file browser listing or search.
+type WebFileBrowserError struct {
+	// Code Stable category of the failure.
+	Code WebFileBrowserErrorCode `json:"code"`
+
+	// Error Diagnostic text for the operator.
+	Error string `json:"error"`
+}
+
+// WebFileBrowserErrorCode Machine-readable failure code for file browser listings and search.
+type WebFileBrowserErrorCode string
+
+// WebFileEntryKind Kind of file browser or composer entry.
+type WebFileEntryKind string
+
 // WebFileErrorCode Machine-readable error code for Web Monitor file viewer failures.
 type WebFileErrorCode string
 
@@ -1834,7 +1957,7 @@ type WebFileErrorDetail struct {
 	Path *string `json:"path,omitempty"`
 }
 
-// WebFileOrigin The task or delegated session whose transcript authorized this file and its nested links.
+// WebFileOrigin The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links.
 type WebFileOrigin struct {
 	Id   string            `json:"id"`
 	Kind WebFileOriginKind `json:"kind"`
@@ -1843,10 +1966,10 @@ type WebFileOrigin struct {
 // WebFileOriginKind defines model for WebFileOriginKind.
 type WebFileOriginKind string
 
-// WebFilePreviewKind Rendering category selected by the daemon for a transcript-authorized file.
+// WebFilePreviewKind Rendering category selected by the daemon for a granted file.
 type WebFilePreviewKind string
 
-// WebFileResponse Metadata and optional inline text payload for one transcript-authorized file.
+// WebFileResponse Metadata and optional inline text for a transcript-linked or browser-opened file grant.
 type WebFileResponse struct {
 	// FileLinks Direct file and image grants for this Markdown preview, resolved beside the opened file.
 	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
@@ -1857,11 +1980,11 @@ type WebFileResponse struct {
 	MediaType string  `json:"media_type"`
 	Name      string  `json:"name"`
 
-	// Origin The task or delegated session whose transcript authorized this file and its nested links.
+	// Origin The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links.
 	Origin WebFileOrigin `json:"origin"`
 	Path   string        `json:"path"`
 
-	// PreviewKind Rendering category selected by the daemon for a transcript-authorized file.
+	// PreviewKind Rendering category selected by the daemon for a granted file.
 	PreviewKind WebFilePreviewKind `json:"preview_kind"`
 
 	// PreviewLimitBytes Preview byte cap reported when preview_kind is oversized.
@@ -1905,6 +2028,27 @@ type WebGitRef struct {
 	Upstream    *string `json:"upstream,omitempty"`
 }
 
+// WebHostEntriesResponse Bounded listing of one directory on the daemon host.
+type WebHostEntriesResponse struct {
+	// Entries Children matching the requested filters.
+	Entries []WebFileBrowserEntry `json:"entries"`
+
+	// HomePath Daemon user's home directory.
+	HomePath string `json:"home_path"`
+
+	// IsRoot Whether the directory is the filesystem root.
+	IsRoot bool `json:"is_root"`
+
+	// ParentPath Path for navigating to the parent, omitted at the root.
+	ParentPath *string `json:"parent_path,omitempty"`
+
+	// Path Absolute path of the displayed directory.
+	Path string `json:"path"`
+
+	// Truncated Whether the listing limit omitted entries.
+	Truncated bool `json:"truncated"`
+}
+
 // WebImage defines model for WebImage.
 type WebImage struct {
 	Height    int32  `json:"height"`
@@ -1942,10 +2086,34 @@ type WebLineCounts struct {
 	Removed int `json:"removed"`
 }
 
-// WebMentions defines model for WebMentions.
+// WebMentionItem File or directory suggestion for the chat composer.
+type WebMentionItem struct {
+	// AbsPath Absolute host path used to build the inserted reference.
+	AbsPath string `json:"abs_path"`
+
+	// Kind Distinguishes files from navigable directories.
+	Kind WebFileEntryKind `json:"kind"`
+
+	// Name Name shown in the suggestion list.
+	Name string `json:"name"`
+
+	// NavPath Directory prefix to use for navigating to children, when available.
+	NavPath *string `json:"nav_path,omitempty"`
+
+	// Parent Optional parent path for context.
+	Parent *string `json:"parent,omitempty"`
+}
+
+// WebMentions Bounded composer suggestions anchored to the verified working directory.
 type WebMentions struct {
-	Paths     []string `json:"paths"`
-	Truncated bool     `json:"truncated"`
+	// BasePath Base for relative file references.
+	BasePath string `json:"base_path"`
+
+	// Items Matching file and directory suggestions.
+	Items []WebMentionItem `json:"items"`
+
+	// Truncated Whether the result limit omitted matches.
+	Truncated bool `json:"truncated"`
 }
 
 // WebMessage defines model for WebMessage.
@@ -1983,6 +2151,21 @@ type WebNativeCommand struct {
 
 // WebNativeCommandKind defines model for WebNativeCommand.Kind.
 type WebNativeCommandKind string
+
+// WebOpenFileRequest Request to open a file from the Workbench file browser.
+type WebOpenFileRequest struct {
+	// Path Project-relative path, or absolute or home-relative host path.
+	Path string `json:"path"`
+
+	// Scope Boundary within which the file is opened.
+	Scope WebOpenFileScope `json:"scope"`
+
+	// TaskId Task to which the file grant is attributed.
+	TaskId string `json:"task_id"`
+}
+
+// WebOpenFileScope Path boundary used when opening a file in the browser.
+type WebOpenFileScope string
 
 // WebPauseQueue defines model for WebPauseQueue.
 type WebPauseQueue struct {
@@ -2068,6 +2251,18 @@ type WebProjectRestoreRequest struct {
 	TaskIds *[]string `json:"task_ids,omitempty"`
 }
 
+// WebProjectSearchResponse Bounded search results within a project's verified working directory.
+type WebProjectSearchResponse struct {
+	// Entries Matching files and directories.
+	Entries []WebFileBrowserEntry `json:"entries"`
+
+	// RootPath Absolute path of the chat's verified working directory.
+	RootPath string `json:"root_path"`
+
+	// Truncated Whether the search limits prevented returning all matches.
+	Truncated bool `json:"truncated"`
+}
+
 // WebProjectSetupScript defines model for WebProjectSetupScript.
 type WebProjectSetupScript struct {
 	SetupScript mo.Option[string] `json:"setup_script"`
@@ -2087,6 +2282,21 @@ type WebProjectSummary struct {
 	Project                WebTaskProject `json:"project"`
 	Registered             bool           `json:"registered"`
 	RunningChats           int            `json:"running_chats"`
+}
+
+// WebProjectTreeResponse Bounded listing of immediate children of a project directory.
+type WebProjectTreeResponse struct {
+	// Entries Children matching the requested filters.
+	Entries []WebFileBrowserEntry `json:"entries"`
+
+	// Path Directory path relative to the project root, empty at the root.
+	Path string `json:"path"`
+
+	// RootPath Absolute path of the chat's verified working directory.
+	RootPath string `json:"root_path"`
+
+	// Truncated Whether the listing limit omitted entries.
+	Truncated bool `json:"truncated"`
 }
 
 // WebProjectWorktrees defines model for WebProjectWorktrees.
@@ -2881,6 +3091,21 @@ type GetWebFileAvailabilityParams struct {
 	Token []string `form:"token" json:"token"`
 }
 
+// ListHostEntriesParams defines parameters for ListHostEntries.
+type ListHostEntriesParams struct {
+	// Path Absolute or home-relative directory path; omit for daemon home.
+	Path *string `form:"path,omitempty" json:"path,omitempty"`
+
+	// ShowHidden Include entries whose names start with a dot.
+	ShowHidden *bool `form:"show_hidden,omitempty" json:"show_hidden,omitempty"`
+
+	// DirsOnly Return only directories and apply the completion limit.
+	DirsOnly *bool `form:"dirs_only,omitempty" json:"dirs_only,omitempty"`
+
+	// Prefix Filter entry names and apply the completion limit when supplied, even if empty.
+	Prefix *string `form:"prefix,omitempty" json:"prefix,omitempty"`
+}
+
 // DeleteProjectParams defines parameters for DeleteProject.
 type DeleteProjectParams struct {
 	// RequireEmpty For scope=all, reject deletion if the project contains any task history.
@@ -2956,6 +3181,24 @@ type GetDiffParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
+// SearchTaskFilesParams defines parameters for SearchTaskFiles.
+type SearchTaskFilesParams struct {
+	// Q Name or path query.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// IncludeIgnored Include entries ignored by Git.
+	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+}
+
+// GetTaskFileTreeParams defines parameters for GetTaskFileTree.
+type GetTaskFileTreeParams struct {
+	// Path Slash-relative directory path; omit for the root.
+	Path *string `form:"path,omitempty" json:"path,omitempty"`
+
+	// IncludeIgnored Include entries ignored by Git.
+	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+}
+
 // GetMentionsParams defines parameters for GetMentions.
 type GetMentionsParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
@@ -3017,6 +3260,9 @@ type SelectWorkflow409JSONResponseBody struct {
 type ResolveWorkspace409JSONResponseBody struct {
 	union json.RawMessage
 }
+
+// OpenWebFileJSONRequestBody defines body for OpenWebFile for application/json ContentType.
+type OpenWebFileJSONRequestBody = WebOpenFileRequest
 
 // FetchGitRefsByPathJSONRequestBody defines body for FetchGitRefsByPath for application/json ContentType.
 type FetchGitRefsByPathJSONRequestBody = WebGitFetchByPath
@@ -3793,8 +4039,14 @@ type ServerInterface interface {
 	// (GET /api/v1/web/file-availability)
 	GetWebFileAvailability(w http.ResponseWriter, r *http.Request, params GetWebFileAvailabilityParams)
 
+	// (POST /api/v1/web/files/open)
+	OpenWebFile(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(w http.ResponseWriter, r *http.Request, token string)
+
+	// (GET /api/v1/web/fs/entries)
+	ListHostEntries(w http.ResponseWriter, r *http.Request, params ListHostEntriesParams)
 
 	// (POST /api/v1/web/git/fetch)
 	FetchGitRefsByPath(w http.ResponseWriter, r *http.Request)
@@ -3888,6 +4140,12 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/tasks/{id}/diff)
 	GetDiff(w http.ResponseWriter, r *http.Request, id string, params GetDiffParams)
+
+	// (GET /api/v1/web/tasks/{id}/files/search)
+	SearchTaskFiles(w http.ResponseWriter, r *http.Request, id string, params SearchTaskFilesParams)
+
+	// (GET /api/v1/web/tasks/{id}/files/tree)
+	GetTaskFileTree(w http.ResponseWriter, r *http.Request, id string, params GetTaskFileTreeParams)
 
 	// (GET /api/v1/web/tasks/{id}/images/{part})
 	GetMessageImage(w http.ResponseWriter, r *http.Request, id string, part string)
@@ -4144,6 +4402,20 @@ func (siw *ServerInterfaceWrapper) GetWebFileAvailability(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// OpenWebFile operation middleware
+func (siw *ServerInterfaceWrapper) OpenWebFile(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.OpenWebFile(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetWebFile operation middleware
 func (siw *ServerInterfaceWrapper) GetWebFile(w http.ResponseWriter, r *http.Request) {
 
@@ -4161,6 +4433,78 @@ func (siw *ServerInterfaceWrapper) GetWebFile(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetWebFile(w, r, token)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListHostEntries operation middleware
+func (siw *ServerInterfaceWrapper) ListHostEntries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListHostEntriesParams
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "show_hidden" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "show_hidden", r.URL.Query(), &params.ShowHidden, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "show_hidden"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "show_hidden", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "dirs_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "dirs_only", r.URL.Query(), &params.DirsOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "dirs_only"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dirs_only", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "prefix" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "prefix", r.URL.Query(), &params.Prefix, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "prefix"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "prefix", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListHostEntries(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5201,6 +5545,116 @@ func (siw *ServerInterfaceWrapper) GetDiff(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// SearchTaskFiles operation middleware
+func (siw *ServerInterfaceWrapper) SearchTaskFiles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchTaskFilesParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include_ignored" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include_ignored", r.URL.Query(), &params.IncludeIgnored, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_ignored"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_ignored", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SearchTaskFiles(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTaskFileTree operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskFileTree(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTaskFileTreeParams
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include_ignored" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include_ignored", r.URL.Query(), &params.IncludeIgnored, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_ignored"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_ignored", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskFileTree(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMessageImage operation middleware
 func (siw *ServerInterfaceWrapper) GetMessageImage(w http.ResponseWriter, r *http.Request) {
 
@@ -5885,7 +6339,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/archive", wrapper.EmptyArchive)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/directories", wrapper.ListDirectories)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/file-availability", wrapper.GetWebFileAvailability)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/files/open", wrapper.OpenWebFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/fs/entries", wrapper.ListHostEntries)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/git/fetch", wrapper.FetchGitRefsByPath)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/git/refs", wrapper.InspectGitRefsByPath)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/launch-options", wrapper.GetLaunchOptions)
@@ -5917,6 +6373,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/archive", wrapper.ArchiveTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/changes", wrapper.GetChanges)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff", wrapper.GetDiff)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/files/search", wrapper.SearchTaskFiles)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/files/tree", wrapper.GetTaskFileTree)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/images/{part}", wrapper.GetMessageImage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/mentions", wrapper.GetMentions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/messages", wrapper.SendMessage)
@@ -6189,6 +6647,112 @@ func (response GetWebFileAvailability400JSONResponse) VisitGetWebFileAvailabilit
 	return err
 }
 
+type OpenWebFileRequestObject struct {
+	Body *OpenWebFileJSONRequestBody
+}
+
+type OpenWebFileResponseObject interface {
+	VisitOpenWebFileResponse(w http.ResponseWriter) error
+}
+
+type OpenWebFile200JSONResponse WebFileResponse
+
+func (response OpenWebFile200JSONResponse) VisitOpenWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenWebFile400JSONResponse ErrorDetail
+
+func (response OpenWebFile400JSONResponse) VisitOpenWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenWebFile403JSONResponse WebFileErrorDetail
+
+func (response OpenWebFile403JSONResponse) VisitOpenWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenWebFile404JSONResponse WebFileErrorDetail
+
+func (response OpenWebFile404JSONResponse) VisitOpenWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenWebFile409JSONResponse WebFileErrorDetail
+
+func (response OpenWebFile409JSONResponse) VisitOpenWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenWebFile422JSONResponse WebFileErrorDetail
+
+func (response OpenWebFile422JSONResponse) VisitOpenWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenWebFile500JSONResponse WebFileErrorDetail
+
+func (response OpenWebFile500JSONResponse) VisitOpenWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetWebFileRequestObject struct {
 	Token string `json:"token"`
 }
@@ -6270,6 +6834,98 @@ func (response GetWebFile422JSONResponse) VisitGetWebFileResponse(w http.Respons
 type GetWebFile500JSONResponse WebFileErrorDetail
 
 func (response GetWebFile500JSONResponse) VisitGetWebFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHostEntriesRequestObject struct {
+	Params ListHostEntriesParams
+}
+
+type ListHostEntriesResponseObject interface {
+	VisitListHostEntriesResponse(w http.ResponseWriter) error
+}
+
+type ListHostEntries200JSONResponse WebHostEntriesResponse
+
+func (response ListHostEntries200JSONResponse) VisitListHostEntriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHostEntries400JSONResponse ErrorDetail
+
+func (response ListHostEntries400JSONResponse) VisitListHostEntriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHostEntries403JSONResponse WebFileBrowserError
+
+func (response ListHostEntries403JSONResponse) VisitListHostEntriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHostEntries404JSONResponse WebFileBrowserError
+
+func (response ListHostEntries404JSONResponse) VisitListHostEntriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHostEntries422JSONResponse WebFileBrowserError
+
+func (response ListHostEntries422JSONResponse) VisitListHostEntriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHostEntries500JSONResponse WebFileBrowserError
+
+func (response ListHostEntries500JSONResponse) VisitListHostEntriesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -8488,6 +9144,220 @@ func (response GetDiff503JSONResponse) VisitGetDiffResponse(w http.ResponseWrite
 	return err
 }
 
+type SearchTaskFilesRequestObject struct {
+	Id     string `json:"id"`
+	Params SearchTaskFilesParams
+}
+
+type SearchTaskFilesResponseObject interface {
+	VisitSearchTaskFilesResponse(w http.ResponseWriter) error
+}
+
+type SearchTaskFiles200JSONResponse WebProjectSearchResponse
+
+func (response SearchTaskFiles200JSONResponse) VisitSearchTaskFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchTaskFiles400JSONResponse ErrorDetail
+
+func (response SearchTaskFiles400JSONResponse) VisitSearchTaskFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchTaskFiles403JSONResponse WebFileBrowserError
+
+func (response SearchTaskFiles403JSONResponse) VisitSearchTaskFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchTaskFiles404JSONResponse WebFileBrowserError
+
+func (response SearchTaskFiles404JSONResponse) VisitSearchTaskFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchTaskFiles409JSONResponse WebFileBrowserError
+
+func (response SearchTaskFiles409JSONResponse) VisitSearchTaskFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchTaskFiles422JSONResponse WebFileBrowserError
+
+func (response SearchTaskFiles422JSONResponse) VisitSearchTaskFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchTaskFiles500JSONResponse WebFileBrowserError
+
+func (response SearchTaskFiles500JSONResponse) VisitSearchTaskFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileTreeRequestObject struct {
+	Id     string `json:"id"`
+	Params GetTaskFileTreeParams
+}
+
+type GetTaskFileTreeResponseObject interface {
+	VisitGetTaskFileTreeResponse(w http.ResponseWriter) error
+}
+
+type GetTaskFileTree200JSONResponse WebProjectTreeResponse
+
+func (response GetTaskFileTree200JSONResponse) VisitGetTaskFileTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileTree400JSONResponse ErrorDetail
+
+func (response GetTaskFileTree400JSONResponse) VisitGetTaskFileTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileTree403JSONResponse WebFileBrowserError
+
+func (response GetTaskFileTree403JSONResponse) VisitGetTaskFileTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileTree404JSONResponse WebFileBrowserError
+
+func (response GetTaskFileTree404JSONResponse) VisitGetTaskFileTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileTree409JSONResponse WebFileBrowserError
+
+func (response GetTaskFileTree409JSONResponse) VisitGetTaskFileTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileTree422JSONResponse WebFileBrowserError
+
+func (response GetTaskFileTree422JSONResponse) VisitGetTaskFileTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskFileTree500JSONResponse WebFileBrowserError
+
+func (response GetTaskFileTree500JSONResponse) VisitGetTaskFileTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMessageImageRequestObject struct {
 	Id   string `json:"id"`
 	Part string `json:"part"`
@@ -9790,8 +10660,14 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/file-availability)
 	GetWebFileAvailability(ctx context.Context, request GetWebFileAvailabilityRequestObject) (GetWebFileAvailabilityResponseObject, error)
 
+	// (POST /api/v1/web/files/open)
+	OpenWebFile(ctx context.Context, request OpenWebFileRequestObject) (OpenWebFileResponseObject, error)
+
 	// (GET /api/v1/web/files/{token})
 	GetWebFile(ctx context.Context, request GetWebFileRequestObject) (GetWebFileResponseObject, error)
+
+	// (GET /api/v1/web/fs/entries)
+	ListHostEntries(ctx context.Context, request ListHostEntriesRequestObject) (ListHostEntriesResponseObject, error)
 
 	// (POST /api/v1/web/git/fetch)
 	FetchGitRefsByPath(ctx context.Context, request FetchGitRefsByPathRequestObject) (FetchGitRefsByPathResponseObject, error)
@@ -9885,6 +10761,12 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/web/tasks/{id}/diff)
 	GetDiff(ctx context.Context, request GetDiffRequestObject) (GetDiffResponseObject, error)
+
+	// (GET /api/v1/web/tasks/{id}/files/search)
+	SearchTaskFiles(ctx context.Context, request SearchTaskFilesRequestObject) (SearchTaskFilesResponseObject, error)
+
+	// (GET /api/v1/web/tasks/{id}/files/tree)
+	GetTaskFileTree(ctx context.Context, request GetTaskFileTreeRequestObject) (GetTaskFileTreeResponseObject, error)
 
 	// (GET /api/v1/web/tasks/{id}/images/{part})
 	GetMessageImage(ctx context.Context, request GetMessageImageRequestObject) (GetMessageImageResponseObject, error)
@@ -10113,6 +10995,37 @@ func (sh *strictHandler) GetWebFileAvailability(w http.ResponseWriter, r *http.R
 	}
 }
 
+// OpenWebFile operation middleware
+func (sh *strictHandler) OpenWebFile(w http.ResponseWriter, r *http.Request) {
+	var request OpenWebFileRequestObject
+
+	var body OpenWebFileJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.OpenWebFile(ctx, request.(OpenWebFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "OpenWebFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(OpenWebFileResponseObject); ok {
+		if err := validResponse.VisitOpenWebFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetWebFile operation middleware
 func (sh *strictHandler) GetWebFile(w http.ResponseWriter, r *http.Request, token string) {
 	var request GetWebFileRequestObject
@@ -10132,6 +11045,32 @@ func (sh *strictHandler) GetWebFile(w http.ResponseWriter, r *http.Request, toke
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetWebFileResponseObject); ok {
 		if err := validResponse.VisitGetWebFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListHostEntries operation middleware
+func (sh *strictHandler) ListHostEntries(w http.ResponseWriter, r *http.Request, params ListHostEntriesParams) {
+	var request ListHostEntriesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListHostEntries(ctx, request.(ListHostEntriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListHostEntries")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListHostEntriesResponseObject); ok {
+		if err := validResponse.VisitListHostEntriesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -11025,6 +11964,60 @@ func (sh *strictHandler) GetDiff(w http.ResponseWriter, r *http.Request, id stri
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetDiffResponseObject); ok {
 		if err := validResponse.VisitGetDiffResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SearchTaskFiles operation middleware
+func (sh *strictHandler) SearchTaskFiles(w http.ResponseWriter, r *http.Request, id string, params SearchTaskFilesParams) {
+	var request SearchTaskFilesRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SearchTaskFiles(ctx, request.(SearchTaskFilesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SearchTaskFiles")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SearchTaskFilesResponseObject); ok {
+		if err := validResponse.VisitSearchTaskFilesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskFileTree operation middleware
+func (sh *strictHandler) GetTaskFileTree(w http.ResponseWriter, r *http.Request, id string, params GetTaskFileTreeParams) {
+	var request GetTaskFileTreeRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskFileTree(ctx, request.(GetTaskFileTreeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskFileTree")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskFileTreeResponseObject); ok {
+		if err := validResponse.VisitGetTaskFileTreeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

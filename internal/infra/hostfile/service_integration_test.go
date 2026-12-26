@@ -29,12 +29,12 @@ func TestOpenSymlinks(t *testing.T) {
 	require.NoError(t, os.WriteFile(report, []byte("report"), 0o600))
 	denied := filepath.Join(protected, "missing")
 	for name, target := range map[string]string{
-		"file": denied, "dir": protected, "safe": "private/brain/report", "chain": "safe", "loop": "loop",
+		"file": denied, "dir": protected, "denied-chain": "file", "safe": "private/brain/report", "chain": "safe", "loop": "loop",
 	} {
 		require.NoError(t, os.Symlink(target, filepath.Join(root, name)))
 	}
 	svc := New(func(path string) bool { return strings.HasPrefix(path, protected) && path != report })
-	for _, path := range []string{denied, "relative", root + "/file", root + "/dir/missing", root + "/loop"} {
+	for _, path := range []string{denied, "relative", root + "/file", root + "/denied-chain", root + "/dir/missing", root + "/loop"} {
 		// Act on direct, indirect and looping denied references.
 		_, openErr := svc.Open(t.Context(), path)
 		// Assert denial even though the destination does not exist.
@@ -54,6 +54,44 @@ func TestOpenSymlinks(t *testing.T) {
 	}
 }
 
+// TestResolvePathPhysicalParent checks that dot-dot follows relative and absolute symlink targets physically.
+func TestResolvePathPhysicalParent(t *testing.T) {
+	t.Parallel()
+	// Arrange both a lexical and a physical target, and a denied symlink destination that does not exist.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	child := filepath.Join(root, "child")
+	other := filepath.Join(root, "peer", "other")
+	sub := filepath.Join(other, "sub")
+	physical := filepath.Join(other, "target")
+	denied := filepath.Join(other, "denied")
+	require.NoError(t, os.Mkdir(child, 0o700))
+	require.NoError(t, os.MkdirAll(sub, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(child, "target"), []byte("lexical"), 0o600))
+	require.NoError(t, os.WriteFile(physical, []byte("physical"), 0o600))
+	for name, target := range map[string]string{
+		"relative": "../peer/other/sub", "absolute": sub, "protected": denied,
+		"protected-hop": denied + "/../target",
+	} {
+		require.NoError(t, os.Symlink(target, filepath.Join(child, name)))
+	}
+	svc := New(func(path string) bool { return path == denied })
+	for _, name := range []string{"relative", "absolute"} {
+		// Act on a raw path that traverses the symlink before moving up.
+		resolved, info, resolveErr := svc.ResolvePath(child + "/" + name + "/../target")
+		// Assert the physical file wins over the lexical alternative.
+		require.NoError(t, resolveErr)
+		require.Equal(t, physical, resolved)
+		require.True(t, info.Mode().IsRegular())
+	}
+	for _, path := range []string{child + "/protected/../target", child + "/protected-hop", denied + "/../target"} {
+		// Act on raw paths where dot-dot would hide a protected hop if cleaned first.
+		_, _, err = svc.ResolvePath(path)
+		// Assert policy rejects the missing hop before an Lstat could return not found.
+		require.ErrorIs(t, err, webfile.ErrDenied, path)
+	}
+}
+
 // TestOpenRegularOnly checks refusal of non-regular files without waiting for a FIFO writer.
 func TestOpenRegularOnly(t *testing.T) {
 	t.Parallel()
@@ -69,6 +107,17 @@ func TestOpenRegularOnly(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 	require.NoError(t, os.Chmod(path, 0))
 	svc := New()
+	// Act on a directory and on the filesystem root.
+	physicalDir, err := filepath.EvalSymlinks(dir)
+	require.NoError(t, err)
+	for _, target := range []string{physicalDir, "/"} {
+		resolved, info, resolveErr := svc.ResolvePath(target)
+		// Assert both directories can be resolved but are not regular files.
+		require.NoError(t, resolveErr)
+		require.Equal(t, target, resolved)
+		require.True(t, info.IsDir())
+		require.False(t, svc.IsRegular(target))
+	}
 	for _, target := range []string{dir, socket, fifo} {
 		// Act without a writer or connected peer.
 		_, err = svc.Open(t.Context(), target)
@@ -101,11 +150,13 @@ func TestNoFollow(t *testing.T) {
 	require.NoError(t, err)
 	path := filepath.Join(root, "leaf")
 	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	// The unchanged candidate is checked before each component probe and once after the leaf probe.
+	finalCheck := strings.Count(path, "/") + 1
 	checks := 0
 	svc := New(func(candidate string) bool {
 		if candidate == path {
 			checks++
-			if checks == 2 {
+			if checks == finalCheck {
 				require.NoError(t, os.Remove(path))
 				require.NoError(t, os.Symlink("missing", path))
 			}
