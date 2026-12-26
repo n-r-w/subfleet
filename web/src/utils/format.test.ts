@@ -3,6 +3,7 @@ import type { TranscriptEntry, TranscriptSubagentCall } from '../api/types';
 import {
   abbreviateHomePath,
   buildEntryPreview,
+  formatCount,
   hasSubagentCallBody,
   hasWorkflowCallBody,
   nativeWaitSummary,
@@ -20,6 +21,16 @@ it.each([
   expect(abbreviateHomePath(path, '/home/ann')).toBe(expected);
   expect(abbreviateHomePath(path, undefined)).toBe(path);
 });
+// Only a count of one uses the singular label.
+it.each([
+  [0, '0 commands'],
+  [1, '1 command'],
+  [2, '2 commands'],
+])('formats a count of %i', (count, expected) => {
+  // Act and assert the formatted count.
+  expect(formatCount(count, 'command', 'commands')).toBe(expected);
+});
+
 // Empty and pending reads stay compact; an empty search can still explain its filter.
 it('distinguishes a pending workflow read from an exhausted search', () => {
   // Arrange initial, empty and filtered results.

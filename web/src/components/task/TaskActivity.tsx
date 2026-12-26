@@ -5,6 +5,7 @@ import type { FileRequest } from '../../state/sourceFiles';
 import type { TaskState } from '../../state/taskHistory';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import type { Workbench } from '../../state/useWorkbench';
+import { formatCount, stoppedChat } from '../../utils/format';
 import type { TaskLifecycle } from '../chats/useTaskLifecycle';
 import { Composer } from '../composer/Composer';
 import { SessionsPane } from '../sessions/SessionsPane';
@@ -95,6 +96,21 @@ const preparingChat = 'Preparing chat…';
 const sending = 'Sending…';
 const waitingForSubagents = 'Waiting for subagents…';
 const working = 'Working…';
+const waiting = 'Waiting…';
+
+// Pending categories and their English labels, in display order.
+const backgroundLabels = {
+  subagent: 'subagent',
+  subagents: 'subagents',
+  command: 'command',
+  commands: 'commands',
+} as const;
+// Working uses metadata separators; waiting reads as a sentence.
+const workingSeparator = ' · ';
+const waitingSeparator = ' and ';
+
+// Names the outstanding categories holding up continuation.
+const formatWaiting = (counts: string[]) => `Waiting for ${counts.join(waitingSeparator)}…`;
 const formatPreparing = (target?: string) => (target ? `Preparing ${target}…` : preparingChat);
 const formatSending = (target?: string) => (target ? `Sending to ${target}…` : sending);
 
@@ -111,7 +127,22 @@ function chatProgress(snapshot: TaskState): string | undefined {
   if (chat.delivery === 'preparing' || chat.delivery === 'dispatching') {
     return formatSending(target);
   }
-  return snapshot.task.waiting ? waitingForSubagents : working;
+  const { background, waiting: parked } = snapshot.task;
+  if (!background) return parked ? waitingForSubagents : working;
+
+  const counts: string[] = [];
+  if (background.subagents > 0) {
+    counts.push(
+      formatCount(background.subagents, backgroundLabels.subagent, backgroundLabels.subagents),
+    );
+  }
+  if (background.commands > 0) {
+    counts.push(
+      formatCount(background.commands, backgroundLabels.command, backgroundLabels.commands),
+    );
+  }
+  if (parked) return counts.length ? formatWaiting(counts) : waiting;
+  return [working, ...counts].join(workingSeparator);
 }
 
 // Shows the task history independently of whether the current selection may be edited.
@@ -164,10 +195,13 @@ export function Timeline({
   }, [current, focus, task.archived, task.kind]);
   const hasEvents = snapshot.history.rows.size > 0;
   const pendingMessage = activeChat ? pendingSend(work, snapshot) : undefined;
-  const rawProgress = activeChat ? chatProgress(snapshot) : undefined;
+  // A stop can be in flight while the chat still reports working.
+  const stopping = Boolean(chat?.stopping);
+  const rawProgress = activeChat && !stopping ? chatProgress(snapshot) : undefined;
   const liveProgress = useDelayedValue(rawProgress, {
     resetKey: task.id,
-    immediateHide: chat?.status === 'failed' || Boolean(chat?.error),
+    immediateHide:
+      stopping || stoppedChat(chat) || chat?.status === 'failed' || Boolean(chat?.error),
   });
   const visibleProgress = task.archived || snapshot.has_after ? undefined : liveProgress;
   const liveMessage = snapshot.has_after ? undefined : pendingMessage;

@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { changed, chooseMode, working } from '../test/composer';
 import { browse, PRIOR_DAY_ISO, StubEventSource } from '../test/shell';
-import { activity, connect, managed, peer, ready } from '../test/workbench';
+import { activity, connect, managed, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed workbench', () => {
   it('merges a tool result into its own call without losing arguments or grouping a different attempt', async () => {
@@ -190,6 +191,165 @@ describe('Managed workbench', () => {
     expect(screen.getByText('Correction')).toBeVisible();
     expect(screen.queryByText('Accepted')).toBeNull();
     expect(screen.queryByText('completed')).toBeNull();
+  });
+
+  // Shows each approved progress label in the existing live status row.
+  it.each([
+    [false, { subagents: 0, commands: 0 }, 'Working…'],
+    [false, { subagents: 2, commands: 0 }, 'Working… · 2 subagents'],
+    [false, { subagents: 0, commands: 1 }, 'Working… · 1 command'],
+    [false, { subagents: 2, commands: 1 }, 'Working… · 2 subagents · 1 command'],
+    [true, { subagents: 2, commands: 1 }, 'Waiting for 2 subagents and 1 command…'],
+    [false, { subagents: 1, commands: 1 }, 'Working… · 1 subagent · 1 command'],
+    [true, { subagents: 1, commands: 0 }, 'Waiting for 1 subagent…'],
+    [true, { subagents: 0, commands: 1 }, 'Waiting for 1 command…'],
+    [true, { subagents: 0, commands: 0 }, 'Waiting…'],
+    [false, undefined, 'Working…'],
+    [true, undefined, 'Waiting for subagents…'],
+  ] as const)(
+    'shows progress for waiting=%s, background=%j: %s',
+    async (waiting, background, label) => {
+      // Arrange automatic counts or a manual snapshot without background data.
+      peer((path) =>
+        path === 'tasks/orch-alpha'
+          ? Response.json({
+              ...managed,
+              task: { ...managed.task, waiting, background },
+              chat: working,
+            })
+          : undefined,
+      );
+
+      // Act by opening the task.
+      browse('/tasks/orch-alpha');
+      await connect();
+
+      // Assert the exact contract copy is visible and announced as status.
+      expect((await screen.findByText(label)).closest('[role="status"]')).toBeVisible();
+    },
+  );
+
+  // Startup and delivery take precedence even when there is pending work and the task is waiting.
+  it.each([
+    ['starting', 'dispatching', 'Preparing Plan…'],
+    ['working', 'preparing', 'Sending to Plan…'],
+    ['working', 'dispatching', 'Sending to Plan…'],
+  ])('prefers %s/%s over background progress', async (status, delivery, label) => {
+    // Arrange a pending background snapshot overlapping startup or delivery.
+    const task = { ...managed.task, waiting: true, background: { subagents: 2, commands: 1 } };
+    peer((path) =>
+      path === 'tasks/orch-alpha'
+        ? Response.json({ ...managed, task, chat: { ...working, status, delivery } })
+        : undefined,
+    );
+
+    // Act by opening the task.
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert only startup or delivery copy is shown.
+    expect((await screen.findByText(label)).closest('[role="status"]')).toBeVisible();
+    expect(screen.queryByText('Waiting for 2 subagents and 1 command…')).not.toBeInTheDocument();
+  });
+
+  // Refreshes progress without history changes and reconciles work missed while disconnected.
+  it('updates live progress on cursor-free task changes, Steer and reconnect', async () => {
+    // Arrange ongoing work at a fixed history cursor. The peer accepts Steer without retiring any work.
+    const task = { ...managed.task, waiting: false, background: { subagents: 2, commands: 1 } };
+    const sent: unknown[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') return Response.json({ ...managed, task, chat: working });
+      if (path === 'tasks/orch-alpha/messages' && body.steer_attempt) {
+        sent.push(body);
+        return Response.json({
+          task_id: task.id,
+          operation_id: body.operation_id,
+          kind: 'steer',
+          disposition: 'completed',
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const status = (await screen.findByText('Working… · 2 subagents · 1 command')).closest(
+      '[role="status"]',
+    );
+    expect(status).toBeVisible();
+
+    // Act and assert: a cursor-free invalidation updates the same row when work parks.
+    task.waiting = true;
+    changed();
+    expect(await screen.findByText('Waiting for 2 subagents and 1 command…')).toBeVisible();
+    expect(status).toHaveTextContent(/^Waiting for 2 subagents and 1 command…$/);
+
+    // Act and assert: accepted Steer resumes work while preserving both counts.
+    await chooseMode('Steer');
+    const field = screen.getByLabelText('Instruction');
+    typeText(field, 'Focus on tests');
+    const steer = screen.getByRole('button', { name: 'Steer ↵' });
+    await waitFor(() => expect(steer).toBeEnabled());
+    fireEvent.click(steer);
+    await waitFor(() =>
+      expect(sent).toEqual([
+        expect.objectContaining({ text: 'Focus on tests', steer_attempt: 11 }),
+      ]),
+    );
+    task.waiting = false;
+    changed();
+    await waitFor(() => expect(status).toHaveTextContent(/^Working… · 2 subagents · 1 command$/));
+
+    // Act and assert: a partial result leaves one of each kind, then work parks again.
+    task.background.subagents = 1;
+    changed();
+    await waitFor(() => expect(status).toHaveTextContent(/^Working… · 1 subagent · 1 command$/));
+    task.waiting = true;
+    changed();
+    await waitFor(() =>
+      expect(status).toHaveTextContent(/^Waiting for 1 subagent and 1 command…$/),
+    );
+
+    // Act: miss a result while disconnected, then reopen SSE without a task_changed event.
+    act(() => StubEventSource.instances.at(-1)?.emitError());
+    task.background.subagents = 0;
+    task.waiting = false;
+    await connect();
+
+    // Assert that reconnect refreshes the same row and cursor from the authoritative snapshot.
+    await waitFor(() => expect(status).toHaveTextContent(/^Working… · 1 command$/));
+  });
+
+  // Clears the live row on every settlement and while an accepted stop is in flight.
+  it.each([
+    ['completion', { status: 'ready', outcome: 'completed' }],
+    ['failure', { status: 'failed', outcome: 'failed', error: 'Delivery failed' }],
+    ['stop in flight', { status: 'working', stopping: true }],
+    ['stopped settlement', { status: 'ready', outcome: 'stopped' }],
+  ] as const)('clears live progress on %s', async (_phase, transition) => {
+    // Arrange a visible waiting row. Terminal and stopping snapshots no longer include counts.
+    let settled = false;
+    peer((path) => {
+      if (path !== 'tasks/orch-alpha') return;
+      return Response.json(
+        settled
+          ? { ...managed, chat: { ...ready, ...transition } }
+          : {
+              ...managed,
+              task: { ...managed.task, waiting: true, background: { subagents: 1, commands: 0 } },
+              chat: working,
+            },
+      );
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const status = (await screen.findByText('Waiting for 1 subagent…')).closest('[role="status"]');
+    expect(status).toBeVisible();
+
+    // Act by publishing the lifecycle change.
+    settled = true;
+    changed();
+
+    // Assert progress disappears rather than switching to a fallback label.
+    await waitFor(() => expect(status).not.toBeInTheDocument());
   });
 
   it.each(['stream', 'snapshot'])('folds wait results with %s first', async (first) => {

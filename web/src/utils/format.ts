@@ -8,6 +8,11 @@ import type {
   WorkflowEvent,
 } from '../api/types';
 
+// Formats an English count with its singular or plural label.
+export function formatCount(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
 export function abbreviateHomePath(path: string, homePath?: string) {
   if (!homePath) return path;
   if (path === homePath) return '~';
