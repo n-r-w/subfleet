@@ -525,12 +525,17 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const folder = within(inspector).getByText('src/').closest('summary') as HTMLElement;
     const checkoutRoot = within(inspector).getByText('./').closest('summary') as HTMLElement;
 
-    // Act and assert: the directory disclosure still toggles; the menu does not.
+    // Act by collapsing the directory.
     fireEvent.click(folder);
+    // Assert its file is hidden.
     expect(fileBtn).not.toBeVisible();
+    // Act through the folder context menu.
     expect(fireEvent.contextMenu(folder, { button: 2 })).toBe(false);
+    // Assert the registered base itself has no relative action.
     expect(screen.queryByRole('menuitem', { name: 'Copy relative path' })).toBeNull();
+    // Act by copying the absolute path.
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy absolute path' }));
+    // Assert the directory remains collapsed.
     expect(writeText).toHaveBeenLastCalledWith('/main/src/');
     expect(fileBtn).not.toBeVisible();
 
@@ -554,10 +559,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await waitFor(() => expect(manual).not.toBeVisible());
     expect(within(inspector).getByRole('button', { name: /README\.md/ })).toBeVisible();
 
-    // Act and assert: files beneath the registered chat directory use that base.
+    // Act on a file beneath the registered chat directory.
     fireEvent.click(folder);
     fireEvent.contextMenu(fileBtn, { button: 2 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy relative path' }));
+    // Assert paths use that base without opening a diff.
     expect(writeText).toHaveBeenLastCalledWith('app.ts');
     expect(screen.queryByLabelText('Diff')).toBeNull();
     fireEvent.click(fileBtn);

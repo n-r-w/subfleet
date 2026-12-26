@@ -136,24 +136,29 @@ describe('standalone viewer', () => {
     selection?.removeAllRanges();
     selection?.addRange(range);
 
-    // Act and assert: secondary release and click on the substring keep selection and browser Copy.
+    // Act on the selected substring.
     fireEvent.mouseUp(source, { button: 2 });
+    // Assert the browser retains native Copy and the range stays selected.
     expect(fireEvent.contextMenu(source, { button: 2, clientX: 15, clientY: 15 })).toBe(true);
     expect(selection?.toString()).toBe('alp');
     expect(screen.getByRole('button', { name: 'L2-4' })).toBeVisible();
     expect(screen.queryByRole('menu')).toBeNull();
 
-    // Act and assert: a hit elsewhere in the source cell offers only the absolute range reference.
+    // Act elsewhere in the source cell.
     expect(fireEvent.contextMenu(source, { button: 2, clientX: 45, clientY: 15 })).toBe(false);
+    // Assert only the absolute reference is eligible.
     const absolute = await screen.findByRole('menuitem', { name: 'Copy absolute line reference' });
     expect(screen.queryByRole('menuitem', { name: 'Copy relative line reference' })).toBeNull();
+    // Act on that reference.
     fireEvent.click(absolute);
+    // Assert it includes all located lines.
     expect(writeText).toHaveBeenLastCalledWith(`${file.path}#L2-L4`);
 
-    // Act and assert: menu dismissal leaves the manual fallback mounted with the complete lines.
+    // Act through the gutter with clipboard access denied.
     const gutter = screen.getByRole('button', { name: 'Line 2' });
     fireEvent.contextMenu(gutter, { button: 2 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy contents' }));
+    // Assert the fallback retains complete lines after menu dismissal.
     expect(writeText).toHaveBeenLastCalledWith('  alpha\r\n\rbeta');
     const field = await screen.findByRole('textbox', { name: 'Text to copy' });
     expect(field).toHaveValue('  alpha\n\nbeta');

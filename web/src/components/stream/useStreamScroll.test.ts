@@ -189,11 +189,12 @@ it.each([400, 150])('recalibrates a folded history with a %ipx viewport', (clien
   // Assert estimate corrections alone do not resize the thumb.
   expect(result.current.scrollbar?.share).toBeCloseTo(expandedShare);
 
-  // Act by closing the group; assert the original coverage is restored.
+  // Act by closing the group.
   renderRows([50, 100, 50]);
   node.scrollTop = 0;
   rerender(collapsed);
   fireEvent.scroll(node);
+  // Assert the original coverage is restored.
   expect(result.current.scrollbar?.share).toBe(collapsedShare);
 });
 

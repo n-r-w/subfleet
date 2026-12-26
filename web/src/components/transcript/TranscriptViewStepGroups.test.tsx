@@ -77,7 +77,7 @@ it('restores a saved collapsed group when earlier members coalesce with it', asy
   expect(positions.get('scope')).toMatchObject({ anchor: '100', offset: 5 });
 });
 
-// Reopening an expanded group restores the same visible row and its partial offset.
+// Reopening an expanded group preserves the identity of the partially visible row.
 it.each(['header', 'first child'] as const)(
   'restores an expanded transcript group at its %s',
   async (row) => {
