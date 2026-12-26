@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Dropdown } from 'antd';
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { FileBrowserApiError, fetchHostEntries } from '../../api/client';
-import type { HostEntriesResponse } from '../../api/types';
+import type { FileBrowserEntry, HostEntriesResponse } from '../../api/types';
 import type { HostFilesState } from '../../state/useFileBrowser';
 import { IconButton } from '../ui/ViewHeader';
 import {
@@ -20,6 +20,7 @@ import {
   ListingError,
   ListingLoading,
   useFileFilter,
+  useFileNavigation,
 } from './FileRows';
 import { PathBar, splitHostPath } from './PathBar';
 
@@ -214,8 +215,25 @@ export function HostBrowser({
   const waitingForFilter = !!directory?.truncated && !!filter && !filtered.data;
   const result = directory?.truncated && filter ? filtered.data : directory;
   const needle = filter.toLowerCase();
-  const entries = result?.entries.filter(
+  const matches = result?.entries.filter(
     (entry) => result !== directory || !needle || entry.name.toLowerCase().includes(needle),
+  );
+  const entries =
+    matches &&
+    (['dir', 'file'] as const).flatMap((kind) => matches.filter((entry) => entry.kind === kind));
+  function activate(entry: FileBrowserEntry) {
+    if (entry.kind === 'dir') void visit(entry.abs_path);
+    else onOpen(entry.abs_path, entry.name);
+  }
+  const navigation = useFileNavigation(
+    filter &&
+      !pending &&
+      !failure &&
+      !listing.error &&
+      (!directory?.truncated || (prefix === filter && !filtered.error))
+      ? entries
+      : undefined,
+    activate,
   );
   const folder = directory?.path ?? state.path;
   const shortcuts = [
@@ -283,6 +301,7 @@ export function HostBrowser({
       )}
       {!failure && state.searchOpen && (
         <FileFilter
+          navigation={navigation}
           label={labels.filter}
           value={state.searchQuery}
           onChange={(searchQuery) => update((old) => ({ ...old, searchQuery, scrollTop: 0 }))}
@@ -293,6 +312,7 @@ export function HostBrowser({
       )}
       {pending && !editingPath && <ListingLoading />}
       <FileScroll
+        id={navigation.listId}
         label={labels.region}
         identity={`${folder ?? ''}:${filter}`}
         ready={!!result && !waitingForFilter && !failure && !(pending && editingPath)}
@@ -323,23 +343,16 @@ export function HostBrowser({
             {filter ? browserLabels.noMatches : browserLabels.empty}
           </div>
         ) : (
-          (['dir', 'file'] as const).flatMap((kind) =>
-            entries
-              .filter((entry) => entry.kind === kind)
-              .map((entry) => (
-                <FileRow
-                  key={entry.path}
-                  entry={entry}
-                  active={activePath === entry.abs_path}
-                  registeredBase={registeredBase}
-                  onActivate={() =>
-                    entry.kind === 'dir'
-                      ? void visit(entry.abs_path)
-                      : onOpen(entry.abs_path, entry.name)
-                  }
-                />
-              )),
-          )
+          entries.map((entry) => (
+            <FileRow
+              key={entry.path}
+              entry={entry}
+              active={activePath === entry.abs_path}
+              registeredBase={registeredBase}
+              targetId={navigation.targetId(entry)}
+              onActivate={() => activate(entry)}
+            />
+          ))
         )}
         {!failure && !(pending && editingPath) && result?.truncated && (
           <div className="sf-files-notice">

@@ -92,6 +92,12 @@
   box-shadow: inset 2px 0 var(--sf-accent);
 }
 
+.sf-files-row[data-highlighted] {
+  background: var(--sf-surface-hover);
+  outline: 1px solid var(--sf-accent);
+  outline-offset: -1px;
+}
+
 .sf-files-row-content {
   display: flex;
   flex: 1;

@@ -1,5 +1,13 @@
 import { Button, Input, Spin } from 'antd';
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { FileBrowserEntry } from '../../api/types';
 import { fileNameParts } from '../../utils/fileName';
 import { FileRowMenu } from './FileRowMenu';
@@ -62,6 +70,7 @@ export function ListingError({
 
 /** Keeps the saved offset until the current listing is ready to lay out. */
 export function FileScroll({
+  id,
   identity,
   label,
   ready,
@@ -69,6 +78,8 @@ export function FileScroll({
   onScroll,
   children,
 }: {
+  /** Target of the filter’s accessible controls relationship. */
+  id: string;
   /** Identity of the displayed view, updated when its list is replaced. */
   identity: string;
   /** Accessible name of the scrollable browser list. */
@@ -90,6 +101,7 @@ export function FileScroll({
   }, [identity, ready]);
   return (
     <section
+      id={id}
       className="sf-files-scroll"
       aria-label={label}
       data-view={identity}
@@ -103,13 +115,53 @@ export function FileScroll({
   );
 }
 
+/** Tracks a keyboard target independently of the file open in the preview. */
+export function useFileNavigation(
+  entries: FileBrowserEntry[] | undefined,
+  activate: (entry: FileBrowserEntry) => void,
+) {
+  const listId = useId();
+  const [path, setPath] = useState<string>();
+  const index = entries?.findIndex((entry) => entry.abs_path === path) ?? -1;
+  const selected = entries?.[index];
+  const activeId = selected ? `${listId}-${index}` : undefined;
+  useLayoutEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
+  }, [activeId]);
+
+  function navigate(event: KeyboardEvent<HTMLInputElement>) {
+    if (!entries?.length || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      return;
+    if (event.key === 'Enter' && selected) {
+      activate(selected);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const down = event.key === 'ArrowDown';
+      const next = down ? index + 1 : Math.max(index, 0) - 1;
+      setPath(entries.at(next % entries.length)?.abs_path);
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  return {
+    listId,
+    activeId,
+    navigate,
+    reset: () => setPath(undefined),
+    targetId: (entry: FileBrowserEntry) => (entry === selected ? activeId : undefined),
+  };
+}
+
 /** An inline search/filter that exits without changing the saved tree state. */
 export function FileFilter({
+  navigation,
   label,
   value,
   onChange,
   onClose,
 }: {
+  /** Keyboard selection in the associated result list. */
+  navigation: ReturnType<typeof useFileNavigation>;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -124,12 +176,20 @@ export function FileFilter({
       aria-label={label}
       placeholder={label}
       value={value}
-      onChange={(event) => onChange(event.target.value)}
+      aria-controls={navigation.listId}
+      aria-activedescendant={navigation.activeId}
+      onBlur={navigation.reset}
+      onChange={(event) => {
+        navigation.reset();
+        onChange(event.target.value);
+      }}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
         if (event.key === 'Escape') {
+          navigation.reset();
           event.stopPropagation();
           onClose();
-        }
+        } else navigation.navigate(event);
       }}
     />
   );
@@ -149,6 +209,8 @@ interface FileRowProps {
   folderOpen?: boolean;
   /** Whether this row matches the current inspected file. */
   active?: boolean;
+  /** Identifies the current keyboard target while focus stays in the filter. */
+  targetId?: string;
   /** Registered chat directory for optional relative actions. */
   registeredBase?: string;
   onActivate?: () => void;
@@ -167,6 +229,7 @@ export function FileRow({
   expanded,
   folderOpen,
   active,
+  targetId,
   registeredBase,
   onActivate,
 }: FileRowProps) {
@@ -201,11 +264,13 @@ export function FileRow({
       className="sf-files-row"
       data-ignored={entry.ignored || undefined}
       data-active={active || undefined}
+      data-highlighted={!!targetId || undefined}
       style={{ paddingInlineStart: treeRowInset(depth) }}
     >
       {onActivate ? (
         <button
           type="button"
+          id={targetId}
           className="sf-files-row-content"
           title={entry.abs_path}
           aria-expanded={expanded}

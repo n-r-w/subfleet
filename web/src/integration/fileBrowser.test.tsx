@@ -82,6 +82,33 @@ describe('Workbench Files', () => {
     expect(write).toHaveBeenLastCalledWith('src/main.go');
   });
 
+  // Both filters navigate visible matches without leaving the text field.
+  it.each([
+    ['Project', 'Search project files', 'main', 'main.go'],
+    ['File system', 'Filter this folder', 's', 'host.go'],
+  ] as const)('opens a keyboard match in %s', async (mode, label, query, name) => {
+    // Arrange a ready listing and type in its filter.
+    openWorkbench();
+    await row('src');
+    if (mode === 'File system') await switchMode(mode);
+    fireEvent.click(await row('Search'));
+    const filter = inspector().getByRole('textbox', { name: label });
+    fireEvent.change(filter, { target: { value: query } });
+    const file = await row(name);
+    // Act and assert: Down starts at the first result and Up wraps to the last.
+    fireEvent.keyDown(filter, { key: 'ArrowDown' });
+    const first = mode === 'Project' ? file : await row('src');
+    expect(first.id).not.toBe('');
+    expect(filter).toHaveAttribute('aria-activedescendant', first.id);
+    fireEvent.keyDown(filter, { key: 'ArrowUp' });
+    expect(filter).toHaveFocus();
+    expect(filter).toHaveAttribute('aria-activedescendant', file.id);
+    // Act and assert: Enter opens the indicated file.
+    fireEvent.keyDown(filter, { key: 'Enter' });
+    expect(await line(1)).toBeVisible();
+    expect(file).toHaveAttribute('aria-current', 'true');
+  });
+
   // Ranked search preserves the expanded tree and its separate offset.
   it('shows parent context, restores the tree after clearing search, and toggles ignored files', async () => {
     // Arrange an expanded tree and a saved offset.
@@ -99,7 +126,12 @@ describe('Workbench Files', () => {
     expect(within(list).getByRole('status')).toBeVisible();
     list.scrollTop = 5;
     fireEvent.scroll(list);
+    // Act and assert: editing invalidates the keyboard target before the next response.
+    fireEvent.keyDown(filter, { key: 'ArrowDown' });
     fireEvent.change(filter, { target: { value: 'no matches here' } });
+    fireEvent.keyDown(filter, { key: 'Enter' });
+    expect(filter).not.toHaveAttribute('aria-activedescendant');
+    expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(within(list).queryByRole('button', { name: 'main.go' })).toBeNull());
     expect(await within(list).findByRole('status')).toBeVisible();
     // Act and assert: Escape restores the expanded tree and its speed-independent position.

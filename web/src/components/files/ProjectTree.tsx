@@ -12,6 +12,7 @@ import {
   ListingLoading,
   treeRowInset,
   useFileFilter,
+  useFileNavigation,
 } from './FileRows';
 
 /** Project browser copy and checkout errors that require switching scope. */
@@ -165,6 +166,19 @@ export function ProjectTree(project: ProjectProps) {
     staleTime: Infinity,
     retry: false,
   });
+  function activate(entry: FileBrowserEntry) {
+    if (entry.kind === 'file') return onOpen(entry.path, entry.name);
+    update((old) => {
+      const next = new Set(old.expanded);
+      const parts = entry.path.split('/');
+      for (let i = 1; i <= parts.length; i++) next.add(parts.slice(0, i).join('/'));
+      return { ...old, expanded: next, searchQuery: '' };
+    });
+  }
+  const navigation = useFileNavigation(
+    input && input === query && !root.error && !search.error ? search.data?.entries : undefined,
+    activate,
+  );
   const blocked = [root.error, input ? search.error : null].find(checkoutUnavailable);
   if (!registeredBase || blocked)
     return (
@@ -186,6 +200,7 @@ export function ProjectTree(project: ProjectProps) {
       </div>
       {state.searchOpen && (
         <FileFilter
+          navigation={navigation}
           label={labels.search}
           value={state.searchQuery}
           onChange={(searchQuery) => update((old) => ({ ...old, searchQuery, searchScrollTop: 0 }))}
@@ -195,6 +210,7 @@ export function ProjectTree(project: ProjectProps) {
         />
       )}
       <FileScroll
+        id={navigation.listId}
         label={labels.region}
         identity={input ? `search:${query}` : 'tree'}
         ready={!error && (input ? searchReady : treeReady)}
@@ -223,19 +239,8 @@ export function ProjectTree(project: ProjectProps) {
                     parent={entry.path.slice(0, entry.path.lastIndexOf('/') + 1)}
                     registeredBase={registeredBase}
                     active={activePath === entry.abs_path}
-                    onActivate={
-                      entry.kind === 'file'
-                        ? () => onOpen(entry.path, entry.name)
-                        : () => {
-                            update((old) => {
-                              const next = new Set(old.expanded);
-                              const parts = entry.path.split('/');
-                              for (let i = 1; i <= parts.length; i++)
-                                next.add(parts.slice(0, i).join('/'));
-                              return { ...old, expanded: next, searchQuery: '' };
-                            });
-                          }
-                    }
+                    targetId={navigation.targetId(entry)}
+                    onActivate={() => activate(entry)}
                   />
                 ))
               ) : (
