@@ -152,6 +152,39 @@ func TestInspectCheckouts(t *testing.T) {
 	require.False(t, single.MatchesLinked(linked, observed[2].GitCommonDir))
 }
 
+// TestInspectProtectedCheckout rejects denied metadata even when the linked checkout is accessible.
+func TestInspectProtectedCheckout(t *testing.T) {
+	t.Parallel()
+	// Arrange a linked checkout with a HEAD symlink to a synthetic pointer file.
+	root := repo(t)
+	linked := filepath.Join(t.TempDir(), "linked")
+	fixtureGit(t, root, "worktree", "add", "-qb", "linked", linked)
+	metadata := fixtureGit(t, linked, "rev-parse", "--absolute-git-dir")
+	head, target := filepath.Join(metadata, "HEAD"), filepath.Join(t.TempDir(), "pointer")
+	require.NoError(t, os.Rename(head, target))
+	require.NoError(t, os.Symlink(target, head))
+	paths := map[string]string{
+		"marker":      filepath.Join(linked, ".git"),
+		"gitfile":     metadata,
+		"commondir":   filepath.Join(metadata, "commondir"),
+		"common root": filepath.Join(root, ".git"),
+		"HEAD":        head,
+		"HEAD target": target,
+	}
+
+	for name, blocked := range paths {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a denial for only the selected metadata path.
+			s := New(hostfile.New(func(path string) bool { return path == blocked }), 0)
+			// Act on the allowed checkout root.
+			_, err := s.InspectCheckout(t.Context(), linked)
+			// Assert the policy error is not hidden by discovery fallback.
+			require.True(t, hostfile.IsProtected(err), "%v", err)
+		})
+	}
+}
+
 // TestSpecialCheckoutLayouts verifies separate metadata, submodules, bare Git, and reftable.
 func TestSpecialCheckoutLayouts(t *testing.T) {
 	t.Parallel()

@@ -42,6 +42,18 @@
     {"id":"prefilter","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.folders.response.cwd}}"],"prefix":["101"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[{"name":"folder-101"}],"truncated":false}}},
     {"id":"not-dir","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.docs.response.cwd}}/example.txt"]}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"not_directory"}}},
 
+    // Arrange an untracked nested checkout with a tracked file and its own ignored sibling.
+    {"id":"nested","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"repo-linked/nested","alias":"nested-alias"}},
+    {"id":"nested-git","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.nested.response.cwd}}","branch":"main"}},
+    {"id":"nested-visible","kind":"prepare","handler":"WriteReloadFile","request":{"path":"repo-linked/nested/nested-match.txt","content":"tracked fixture"}},
+    {"id":"nested-ignore","kind":"prepare","handler":"WriteReloadFile","request":{"path":"repo-linked/nested/.gitignore","content":"ignored-match.txt\n"}},
+    {"id":"nested-ignored","kind":"prepare","handler":"WriteReloadFile","request":{"path":"repo-linked/nested/ignored-match.txt","content":"ignored fixture"}},
+    {"id":"nested-stage","kind":"prepare","handler":"StageGitFile","request":{"root":"{{steps.nested.response.cwd}}","path":"nested-match.txt"}},
+    // Act on default discovery; assert both public routes return only the tracked match.
+    {"id":"nested-search","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/files/search","query":{"q":["match.txt"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[{"path":"nested/nested-match.txt"}],"truncated":false}}},
+    {"id":"nested-mentions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/mentions","query":{"q":["match.txt"]}},"expect_mode":"partial","expect":{"status":200,"body":{"items":[{"name":"nested-match.txt","abs_path":"{{steps.nested.response.cwd}}/nested-match.txt"}],"truncated":false}}},
+    {"id":"remove-nested","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.nested.response.cwd}}","name":"","remove":true}},
+
     // Arrange a task registered inside the linked checkout. Assert it never sees the worktree root's siblings.
     {"id":"register-sub","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{"cwd":"{{steps.docs.response.cwd}}"}}},
     {"id":"sub-visible","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.register-sub.response.structured.orchestrator_token}}","subagent":"missing","cwd":"{{steps.docs.response.cwd}}","description":"Make the subdirectory visible","prompt":"probe:Subdirectory"}},"expect_mode":"partial","expect":{"is_error":true}},
@@ -52,13 +64,23 @@
     {"id":"stale-root","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-2/files/tree"},"expect_mode":"partial","expect":{"status":409,"body":{"code":"stale_checkout"}}},
     {"id":"restore","kind":"prepare","handler":"WorktreeAlias","request":{"path":"{{steps.docs.response.cwd}}","target":"{{steps.folders.response.cwd}}","undo":true}},
 
-    // Act after a reload denies a synthetic directory. Assert pre-probe denial of an absent child and all visible aliases.
-    {"id":"protect","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: tmux, profile: antigravity, data_dir: repo-linked/docs}\n"}},
+    // Arrange two aliases to a folder, with only the intermediate spelling of one child protected.
+    {"id":"host-private","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"host-real/private","alias":"private-alias"}},
+    {"id":"host-public","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"host-real/public","alias":"public-alias"}},
+    {"id":"host-hop","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"host-real","alias":"host-hop"}},
+    {"id":"host-alias","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"host-hop","alias":"host-alias"}},
+    // Act after a reload denies synthetic directories. Assert pre-probe denial of missing and aliased children.
+    {"id":"protect","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: tmux, profile: antigravity, data_dir: repo-linked/docs}\n  protected-child: {type: tmux, profile: antigravity, data_dir: host-hop/private}\n"}},
     {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200}},
     {"id":"protected-root","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-2/files/tree"},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path"}}},
     {"id":"protected-missing","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.docs.response.alias}}/missing"]}},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path"}}},
     {"id":"protected-pick","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.linked.response.cwd}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[]}}},
     {"id":"protected-open","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"host","path":"{{steps.docs.response.alias}}/missing"}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"grant_invalid"}}},
+
+    // Act through the chained Host alias. Assert all listing routes omit the same protected child.
+    {"id":"alias-entries","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.host-alias.response.alias}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[{"name":"public"}]}}},
+    {"id":"alias-picker","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.host-alias.response.alias}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[{"name":"public"}]}}},
+    {"id":"alias-mentions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/mentions","query":{"q":["{{steps.host-alias.response.alias}}/"]}},"expect_mode":"partial","expect":{"status":200,"body":{"items":[{"name":"public"}]}}},
 
     // Remove the registered checkout externally. Assert the project cannot fall back to main.
     {"id":"gone","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.linked.response.cwd}}","name":"","remove":true}},

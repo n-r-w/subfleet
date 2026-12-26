@@ -43,7 +43,7 @@ type search struct {
 	query          string          // query is the user-supplied mention filter.
 	limit          int             // limit caps the number of returned suggestions.
 	matched        []mentionScore  // matched accumulates scored files and parent directories.
-	seen           map[string]bool // seen deduplicates file paths across Git stages and walk visits.
+	seen           map[string]bool // seen deduplicates files and queued checkouts across Git records and walk visits.
 	verifiedDirs   map[string]bool // verifiedDirs caches Lstat directory checks for tracked parent paths.
 	seenDirs       map[string]bool // seenDirs deduplicates emitted parent directory suggestions.
 	capped         bool            // capped records whether enumeration hit maxScanCandidates.
@@ -78,10 +78,7 @@ func (s *Browser) SearchProjectFiles(
 	if includeIgnored {
 		err = m.walk(ctx, ".", nil)
 	} else {
-		err = readGit(ctx, cwd, nil, m.scan, listFiles, zeroTerminated, cached, others, excludeStandard)
-		if errors.Is(err, review.ErrGitUnavailable) || errors.Is(err, review.ErrNotRepository) {
-			err = m.walk(ctx, ".", nil)
-		}
+		err = m.discoverGit(ctx)
 	}
 	if errors.Is(err, errTruncated) {
 		m.capped, err = true, nil
@@ -134,21 +131,44 @@ func (m *search) scanCandidate() error {
 	return nil
 }
 
-// scan reads NUL-delimited Git ls-files output and records admissible regular files.
-func (m *search) scan(r io.Reader) error {
-	return scanPaths(r, func(path string) error {
-		if err := m.scanCandidate(); err != nil {
+// discoverGit enumerates nested checkouts only after the parent command has finished.
+func (m *search) discoverGit(ctx context.Context) error {
+	pending, err := m.scanGit(ctx, ".")
+	if errors.Is(err, review.ErrGitUnavailable) || errors.Is(err, review.ErrNotRepository) {
+		return m.walk(ctx, ".", nil)
+	}
+	if err != nil {
+		return err
+	}
+	for len(pending) > 0 {
+		nested, scanErr := m.scanGit(ctx, pending[0])
+		if scanErr != nil {
+			return scanErr
+		}
+		pending = append(pending[1:], nested...)
+	}
+	return nil
+}
+
+// scanGit records admissible files and discovers nested checkouts relative to the project root.
+func (m *search) scanGit(ctx context.Context, dir string) ([]string, error) {
+	prefix := ""
+	if dir != "." {
+		prefix = dir + "/"
+	}
+	var nested []string
+	err := readGit(ctx, filepath.Join(m.root.Name(), dir), nil, func(r io.Reader) error {
+		return scanPaths(r, func(path string) error {
+			// Git emits gitlinks as paths and untracked repositories with a trailing slash.
+			path = prefix + strings.TrimSuffix(path, "/")
+			checkout, err := m.recordGitPath(path)
+			if checkout {
+				nested = append(nested, path)
+			}
 			return err
-		}
-		if m.seen[path] || !validProjectPath(path) || m.denied(path) {
-			return nil
-		}
-		// Cached entries may survive replacement of a tracked parent by a symlink.
-		if !m.verifyParents(path) {
-			return nil
-		}
-		return m.add(path)
-	})
+		})
+	}, listFiles, zeroTerminated, cached, others, excludeStandard)
+	return nested, err
 }
 
 // verifyParents checks that every parent segment of path is a real directory under root.
@@ -225,22 +245,44 @@ func (m *search) recordParents(path string) {
 	}
 }
 
-// add verifies path is a regular file and records it along with its parent directories.
-func (m *search) add(path string) error {
-	if m.seen[path] {
-		return nil
+// recordGitPath records a regular file or reports a real nested checkout to enumerate.
+func (m *search) recordGitPath(path string) (bool, error) {
+	if err := m.scanCandidate(); err != nil {
+		return false, err
+	}
+	if m.seen[path] || !validProjectPath(path) || m.denied(path) {
+		return false, nil
+	}
+	// Cached entries may survive replacement of a tracked parent by a symlink.
+	if !m.verifyParents(path) {
+		return false, nil
 	}
 	info, err := m.lstat(path)
 	if unavailableEntry(err) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if info.Mode().IsRegular() {
 		m.recordFile(path)
+		return false, nil
 	}
-	return nil
+	if !info.IsDir() {
+		return false, nil
+	}
+	marker, err := m.lstat(filepath.Join(path, gitDir))
+	if unavailableEntry(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !marker.IsDir() && !marker.Mode().IsRegular() {
+		return false, nil
+	}
+	m.seen[path] = true
+	return true, nil
 }
 
 // recordFile includes the verified file and its deduplicated parent directories in ranking.

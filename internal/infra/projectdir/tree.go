@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 
@@ -86,7 +87,7 @@ func (p projectRoot) children(ctx context.Context, relPath, filter string) ([]fi
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		if name == gitDir || !strings.Contains(strings.ToLower(name), filter) {
+		if !utf8.ValidString(name) || name == gitDir || !strings.Contains(strings.ToLower(name), filter) {
 			continue
 		}
 		childPath := path.Join(relPath, name)

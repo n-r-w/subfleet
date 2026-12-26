@@ -93,14 +93,16 @@ func (s *Review) hostMentions(ctx context.Context, cwd, query string, limit int)
 	if err != nil {
 		return workbench.MentionResult{}, err
 	}
-	physical, display, err := s.browser.hostDirectory(raw)
+	physical, display, traversal, err := s.browser.hostDirectory(raw)
 	if unavailableMentionPath(err) {
 		return emptyMentions(), nil
 	}
 	if err != nil {
 		return workbench.MentionResult{}, mentionPathError(err)
 	}
-	entries, err := s.browser.readHostEntries(ctx, physical, display, strings.HasPrefix(fragment, "."), false, fragment)
+	entries, err := s.browser.readHostEntries(
+		ctx, physical, display, traversal, strings.HasPrefix(fragment, "."), false, fragment,
+	)
 	if err != nil {
 		return workbench.MentionResult{}, mentionPathError(err)
 	}

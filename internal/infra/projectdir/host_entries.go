@@ -10,11 +10,13 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
+	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
 // Browser result limits distinguish folder browsing from interactive completion.
@@ -38,11 +40,11 @@ func (s *Browser) ListHostEntries(
 	if err != nil {
 		return filebrowser.HostListing{}, err
 	}
-	physical, display, err := s.hostDirectory(rawPath)
+	physical, display, traversal, err := s.hostDirectory(rawPath)
 	if err != nil {
 		return filebrowser.HostListing{}, err
 	}
-	entries, err := s.readHostEntries(ctx, physical, display, showHidden, dirsOnly, prefix.OrEmpty())
+	entries, err := s.readHostEntries(ctx, physical, display, traversal, showHidden, dirsOnly, prefix.OrEmpty())
 	if err != nil {
 		return filebrowser.HostListing{}, err
 	}
@@ -91,21 +93,21 @@ func (s *Browser) expandHostPath(path string) (string, error) {
 	return path, nil
 }
 
-// hostDirectory resolves the physical directory while retaining ordinary alias paths for navigation.
-func (s *Browser) hostDirectory(raw string) (physical, display string, err error) {
+// hostDirectory keeps separate spellings for navigation and policy checks when raw contains parent traversals.
+func (s *Browser) hostDirectory(raw string) (physical, display, traversal string, err error) {
 	physical, info, err := s.files.ResolvePath(raw)
 	if err != nil {
-		return "", "", browserHostError(err)
+		return "", "", "", browserHostError(err)
 	}
 	if !info.IsDir() {
-		return "", "", filebrowser.ErrNotDirectory
+		return "", "", "", filebrowser.ErrNotDirectory
 	}
 	// Lexically cleaning a symlink followed by dot-dot can name a different directory.
 	display = filepath.Clean(raw)
 	if slices.Contains(strings.Split(raw, "/"), "..") {
-		display = physical
+		return physical, physical, raw, nil
 	}
-	return physical, display, nil
+	return physical, display, display, nil
 }
 
 // browserHostError maps host policy and directory errors to browser outcomes.
@@ -123,7 +125,7 @@ func browserHostError(err error) error {
 // readHostEntries filters immediate children before sorting and truncation.
 func (s *Browser) readHostEntries(
 	ctx context.Context,
-	physical, display string,
+	physical, display, traversal string,
 	showHidden, dirsOnly bool,
 	prefix string,
 ) ([]filebrowser.Entry, error) {
@@ -137,12 +139,13 @@ func (s *Browser) readHostEntries(
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		if (!showHidden && strings.HasPrefix(name, ".")) || !strings.Contains(strings.ToLower(name), query) {
+		if !utf8.ValidString(name) || (!showHidden && strings.HasPrefix(name, ".")) ||
+			!strings.Contains(strings.ToLower(name), query) {
 			continue
 		}
 		path := filepath.Join(display, name)
-		info, childErr := s.hostChild(filepath.Join(physical, name), path)
-		if unavailableEntry(childErr) {
+		info, childErr := s.hostChild(filepath.Join(physical, name), appendHostName(traversal, name))
+		if unavailableEntry(childErr) || errors.Is(childErr, webfile.ErrPermission) {
 			continue
 		}
 		if childErr != nil {
@@ -167,9 +170,18 @@ func hostEntryNames(physical string) (_ []string, err error) {
 	return dir.Readdirnames(-1)
 }
 
-// hostChild applies lexical and physical policy before probing a candidate or following its link.
-func (s *Browser) hostChild(physical, lexical string) (fs.FileInfo, error) {
-	if s.files.IsDenied(lexical) || s.files.IsDenied(physical) {
+// appendHostName adds a directory entry without cleaning away parent traversals needed for policy checks.
+func appendHostName(dir, name string) string {
+	return strings.TrimRight(dir, "/") + "/" + name
+}
+
+// hostChild checks the full path through parent aliases before probing, with a fast path for physical parents.
+func (s *Browser) hostChild(physical, traversal string) (fs.FileInfo, error) {
+	if traversal != physical {
+		_, info, err := s.files.ResolvePath(traversal)
+		return info, browserHostError(err)
+	}
+	if s.files.IsDenied(physical) {
 		return nil, filebrowser.ErrProtected
 	}
 	info, err := os.Lstat(physical)

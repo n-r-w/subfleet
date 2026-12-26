@@ -121,7 +121,7 @@ func TestCheckoutErrors(t *testing.T) {
 	require.ErrorIs(t, canceled, context.Canceled)
 }
 
-// TestCheckoutFallbacks verifies discovery through a symlink marker and reftable detached metadata.
+// TestCheckoutFallbacks verifies symlink marker resolution and Git fallback for reftable HEAD.
 func TestCheckoutFallbacks(t *testing.T) {
 	t.Parallel()
 	// Arrange a symlink .git and a detached reftable checkout.
@@ -133,7 +133,7 @@ func TestCheckoutFallbacks(t *testing.T) {
 	fixtureGit(t, reftable, "checkout", "--quiet", "--detach")
 	s := New(hostfile.New(), 0)
 
-	// Act through layouts requiring CLI fallback for metadata or HEAD.
+	// Act through both the aliased marker and the reftable checkout.
 	alias, err := s.InspectCheckout(t.Context(), root)
 	require.NoError(t, err)
 	detached, err := s.InspectCheckout(t.Context(), reftable)

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/samber/mo"
 
@@ -44,7 +45,7 @@ func (s *Service) ListDirectories(
 		)
 	}
 	browser := NewBrowser(s.files, home)
-	physical, path, err := browser.hostDirectory(targetPath)
+	physical, path, traversal, err := browser.hostDirectory(targetPath)
 	if err != nil {
 		return workbench.DirectoryListing{}, listingError(fmt.Errorf("list directory %q: %w", targetPath, err))
 	}
@@ -57,16 +58,17 @@ func (s *Service) ListDirectories(
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return workbench.DirectoryListing{}, ctxErr
 		}
-		if !showHidden && strings.HasPrefix(name, ".") {
+		if !utf8.ValidString(name) || (!showHidden && strings.HasPrefix(name, ".")) {
 			continue
 		}
 		childPath := filepath.Join(path, name)
 		childPhysical := filepath.Join(physical, name)
-		info, statErr := browser.hostChild(childPhysical, childPath)
+		childTraversal := appendHostName(traversal, name)
+		info, statErr := browser.hostChild(childPhysical, childTraversal)
 		if statErr != nil || !info.IsDir() {
 			continue
 		}
-		_, _, gitErr := s.files.ResolvePath(filepath.Join(childPath, gitDir))
+		_, _, gitErr := s.files.ResolvePath(appendHostName(childTraversal, gitDir))
 		entries = append(entries, workbench.DirectoryEntry{
 			Name:  name,
 			Path:  childPath,
