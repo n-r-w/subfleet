@@ -21,6 +21,8 @@ export const STREAM_DEFAULT_ITEM_HEIGHT = 40;
 const UNDERFILL_CAP = 2;
 // Native scroll events may arrive after the wheel, key, or pointer event that initiated them.
 const SCROLL_INPUT_MS = 250;
+// Physical travel for an arrow key on the overlay; page keys use the viewport height.
+const ARROW_SCROLL_PX = 40;
 // Virtuoso's probe rows have zero known size until the virtualizer measures them.
 const MEASURED_ITEM = '[data-known-size]:not([data-known-size="0"])';
 
@@ -294,6 +296,7 @@ export function useStreamScroll(
   const options = useRef({ pages, error, itemCount: items.length, history });
   options.current = { pages, error, itemCount: items.length, history };
   const input = useRef<ScrollInput | undefined>(undefined);
+  const scrollByKey = useRef<(next: Direction, page: boolean) => void>(undefined);
   const fillFrame = useRef(0);
   const failedAction = useRef<(() => unknown) | undefined>(undefined);
   const scrollerRef = useCallback((node: HTMLElement | Window | null) => {
@@ -418,6 +421,30 @@ export function useStreamScroll(
       height = viewport.scrollHeight;
       measure();
     };
+    scrollByKey.current = (next, page) => {
+      const { pages, history } = options.current;
+      if (!viewport.clientHeight || history?.isPlacing()) return;
+      const top = viewport.scrollTop;
+      const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      const distance = page ? viewport.clientHeight : ARROW_SCROLL_PX;
+      const older = next === 'older';
+      const destination = Math.max(0, Math.min(max, top + (older ? -distance : distance)));
+      // A focused overlay has no native scroll action. Feed its physical move into the
+      // same directional follow and paging checks as viewport input.
+      if (older ? destination < top : destination > top) {
+        arm(next);
+        viewport.scrollTop = destination;
+        if (viewport.scrollTop !== top) {
+          scroll();
+          return;
+        }
+      }
+      if (older ? nearTop() : nearBottom()) {
+        if (older && pages.before) pages.onUserScrollUp?.();
+        if (!older && !pages.after) pages.onUserScrollBottom?.();
+        continueAt(next, true);
+      }
+    };
     const wheel = (event: WheelEvent) => {
       if (
         event.defaultPrevented ||
@@ -497,6 +524,7 @@ export function useStreamScroll(
       cancelAnimationFrame(fillFrame.current);
       fillFrame.current = 0;
       input.current = undefined;
+      scrollByKey.current = undefined;
       resize.disconnect();
       reveal?.disconnect();
       viewport.removeEventListener('scroll', scroll);
@@ -545,11 +573,9 @@ export function useStreamScroll(
       ? {
           progress,
           share,
-          start,
           scale,
           range,
-          step: local ? Math.min(STREAM_DEFAULT_ITEM_HEIGHT, max) : 1,
-          page: local ? geometry.clientHeight : Math.max(1, end - start),
+          scrollBy: (next: Direction, page: boolean) => scrollByKey.current?.(next, page),
           move: (destination: number) => {
             if (destination <= 0) return jumpTop();
             if (destination >= scale) return jumpLatest();

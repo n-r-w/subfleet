@@ -78,7 +78,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       fireEvent.keyDown(bar, { key: 'Home' });
       await waitFor(() => expect(headRead).toHaveBeenCalledOnce());
     } else {
-      fireEvent.keyDown(bar, { key: 'ArrowUp' });
+      vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ height: 200 }));
+      fireEvent.pointerDown(bar, { pointerId: 1, button: 0, clientY: 100 });
       const retry = await screen.findByRole('button', { name: 'Retry' });
       expect(screen.getByText('Live tail')).toBeInTheDocument();
       fireEvent.click(retry);

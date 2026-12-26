@@ -129,16 +129,12 @@ export function HistoryScrollbar({
             model.jumpLatest();
             break;
           case 'ArrowUp':
-            model.move(model.start - model.step);
+          case 'PageUp':
+            model.scrollBy('older', event.key === 'PageUp');
             break;
           case 'ArrowDown':
-            model.move(model.start + model.step);
-            break;
-          case 'PageUp':
-            model.move(model.start - model.page);
-            break;
           case 'PageDown':
-            model.move(model.start + model.page);
+            model.scrollBy('newer', event.key === 'PageDown');
             break;
           default:
             return;

@@ -68,6 +68,96 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
   expect(older).not.toHaveBeenCalled();
 });
 
+// Relative rail keys move through the current cut and preserve live follow at its true end.
+it('scrolls the history rail monotonically across a collapsed group and follows appends at the end', async () => {
+  // Arrange an attached cut with a compact four-rank group and more than one visible rank.
+  const initial = [
+    makeEntry(1),
+    ...Array.from({ length: 4 }, (_, i) =>
+      makeEntry(i + 2, { kind: 'thinking', text: `Thought ${i + 1}` }),
+    ),
+    ...Array.from({ length: 5 }, (_, i) =>
+      makeEntry(i + 6, { kind: 'answer', text: `Answer ${i + 1}` }),
+    ),
+  ];
+  const seekHistory = vi.fn(async () => true);
+  const older = vi.fn();
+  const newer = vi.fn();
+  const pane = (entries: TranscriptEntry[], after = false) => (
+    <TranscriptView
+      sessionId="rail-keys"
+      entries={entries}
+      subagentRoles={{}}
+      pages={{ before: true, after, busy: false, older, newer }}
+      historyPosition={{
+        before: 10,
+        within: entries.length,
+        after: after ? 10 : 0,
+        indices: new Map(entries.map(({ index }, i) => [index, 10 + i])),
+      }}
+      seekHistory={seekHistory}
+    />
+  );
+  const { rerender } = render(pane(initial));
+  const bar = await screen.findByRole('scrollbar');
+  const viewport = screen.getByTestId('transcript-scroll-container');
+  const group = await screen.findByRole('button', { name: /4 thoughts/ });
+  const rows = [...viewport.querySelectorAll('[data-index]')];
+  const offsets = [0, 100, 132, 700, 780, 860, 940, 1000];
+  expect(rows).toHaveLength(offsets.length - 1);
+  expect(rows[1]).toContainElement(group);
+  for (const [i, row] of rows.entries()) {
+    const top = offsets[i] ?? 0;
+    const bottom = offsets[i + 1] ?? top;
+    vi.spyOn(row, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, top - viewport.scrollTop, 400, bottom - top),
+    );
+  }
+  mockScrollMetrics(viewport, { scrollHeight: 1000, clientHeight: 200, scrollTop: 800 });
+  fireEvent.scroll(viewport);
+  viewport.scrollTop = 100;
+  fireEvent.scroll(viewport);
+
+  // Act and assert each key goes in the requested direction without replacing the cut.
+  for (const [key, sign] of [
+    ['ArrowDown', 1],
+    ['PageDown', 1],
+    ['ArrowUp', -1],
+    ['PageUp', -1],
+    ['PageUp', -1],
+  ] as const) {
+    const priorTop = viewport.scrollTop;
+    await act(async () => fireEvent.keyDown(bar, { key }));
+    expect((viewport.scrollTop - priorTop) * sign).toBeGreaterThan(0);
+  }
+  expect(older).toHaveBeenCalledOnce();
+  expect(seekHistory).not.toHaveBeenCalled();
+
+  // Act at the physical bottom, then append while following.
+  viewport.scrollTop = 800;
+  fireEvent.scroll(viewport);
+  await act(async () => {
+    fireEvent.keyDown(bar, { key: 'ArrowDown' });
+    fireEvent.keyDown(bar, { key: 'PageDown' });
+  });
+  expect(viewport.scrollTop).toBe(800);
+  expect(seekHistory).not.toHaveBeenCalled();
+  const appended = [...initial, makeEntry(11, { kind: 'answer', text: 'Latest' })];
+  Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1200 });
+  rerender(pane(appended));
+  // Assert follow stayed active when the new row arrived.
+  expect(viewport.scrollTop).toBeGreaterThanOrEqual(1000);
+
+  // Act at the same physical edge with unloaded newer history.
+  rerender(pane(appended, true));
+  viewport.scrollTop = 1000;
+  fireEvent.scroll(viewport);
+  await act(async () => fireEvent.keyDown(bar, { key: 'PageDown' }));
+  // Assert the key continues through adjacent paging rather than doing a disjoint seek.
+  expect(newer).toHaveBeenCalledOnce();
+  expect(seekHistory).not.toHaveBeenCalled();
+});
+
 // Exercises the history scrollbar through the same paging actions as the virtual transcript.
 it('seeks across unloaded history, retries in place, and uses the existing end actions', async () => {
   // Arrange a short detached page in a much longer transcript.

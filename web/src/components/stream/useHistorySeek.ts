@@ -75,12 +75,17 @@ export function useHistorySeek(
       const bounds = row.getBoundingClientRect();
       if (!bounds.height) return;
       landing.pending = false;
-      // Virtuoso positions by index first. Fine-tune only once its actual row is ready.
+      const point = fraction * bounds.height;
+      const available = viewport.clientHeight - LANDING_CLEARANCE;
+      // Expose the opening when the row fits below the button or the target is close to it.
+      // Deep in a tall row, keep the fractional destination instead of snapping to its opening.
+      const alignOpening =
+        bounds.height <= available || point <= Math.min(LANDING_CLEARANCE, available);
       viewport.scrollTop +=
         bounds.top -
         viewport.getBoundingClientRect().top -
         viewport.clientTop +
-        fraction * bounds.height -
+        (alignOpening ? 0 : point) -
         LANDING_CLEARANCE;
       onScrollPosition(viewport);
     },
