@@ -73,6 +73,35 @@ func TestRankFusion(t *testing.T) {
 	require.Equal(t, []string{"the", "и"}, queryTerms("the и the"))
 }
 
+// TestQueryTermsCompoundIdentifiersAndStopwords keeps internal identifier separators intact while dropping noise words.
+func TestQueryTermsCompoundIdentifiersAndStopwords(t *testing.T) {
+	t.Parallel()
+	// Arrange queries with compound identifiers, sentence punctuation, and high-frequency stopwords.
+	cases := []struct {
+		query string
+		want  []string
+	}{
+		{query: "zqxw987654_no_such_marker", want: []string{"zqxw987654_no_such_marker"}},
+		{
+			query: "check (AC-3.7) in subagent_start and recall.go.",
+			want:  []string{"check", "ac-3.7", "subagent_start", "recall.go"},
+		},
+		{
+			query: "hello. world foo...bar alpha--beta -flag _private end.",
+			want:  []string{"hello", "world", "foo", "bar", "alpha", "beta", "flag", "private", "end"},
+		},
+		{query: "no not such into без если или уже все marker", want: []string{"marker"}},
+		{query: "no not such", want: []string{"no", "not", "such"}},
+		{query: ":: --- ___ ...", want: nil},
+	}
+	for _, tc := range cases {
+		// Act by tokenizing each query.
+		got := queryTerms(tc.query)
+		// Assert compound tokens survive whole while surrounding punctuation and stopwords are removed.
+		require.Equal(t, tc.want, got, "query=%q", tc.query)
+	}
+}
+
 // TestBalancedMatchesPreservesTopOneAndFillsSlots checks prose reservation without starving limit=1 or underfilling.
 func TestBalancedMatchesPreservesTopOneAndFillsSlots(t *testing.T) {
 	t.Parallel()

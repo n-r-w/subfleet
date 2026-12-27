@@ -132,6 +132,7 @@ func TestRerankerRecovery(t *testing.T) {
 		Model:     "reranker",
 		APIKeyEnv: mo.None[string](),
 		Timeout:   rerankTimeout,
+		MinScore:  mo.None[float64](),
 	}
 	cfg.Reranker = mo.Some(model)
 	service := New(nil, source, nil, nil, provider, cfg)
@@ -166,15 +167,15 @@ func TestRerankerRecovery(t *testing.T) {
 		Rerank(gomock.Any(), request).
 		Return([]RerankScore{{Index: 1, Score: .9}, {Index: 0, Score: .3}}, nil)
 	// Act and assert the original diagnostic survives while ordering falls back gracefully.
-	result := service.rerank(t.Context(), g, "sfo_secret", matches)
+	result := service.rerank(t.Context(), g, "sfo_secret", matches, 5)
 	require.Equal(t, matches, result)
 	require.ErrorIs(t, service.diagnostics.rerankerErr, failure)
 	// Act and assert valid scores reorder the same passages and clear the previous diagnostic.
-	result = service.rerank(t.Context(), g, "sfo_secret", matches)
+	result = service.rerank(t.Context(), g, "sfo_secret", matches, 5)
 	require.Equal(t, second.ID, result[0].chunk.ID)
 	require.NoError(t, service.diagnostics.rerankerErr)
 	// Act and assert that exclusion discovered before dispatch costs no extra provider request.
-	require.Equal(t, matches, service.rerank(t.Context(), g, "sfo_secret", matches))
+	require.Equal(t, matches, service.rerank(t.Context(), g, "sfo_secret", matches, 5))
 }
 
 // TestExactProjectDates checks that Exact uses passage time independently of chat age.
@@ -472,6 +473,7 @@ func TestRerankBoundsOversizedPassages(t *testing.T) {
 		Model:     "reranker",
 		APIKeyEnv: mo.None[string](),
 		Timeout:   rerankTimeout,
+		MinScore:  mo.None[float64](),
 	})
 	svc := New(nil, source, nil, nil, provider, cfg)
 	g := svc.snapshot()
@@ -485,9 +487,104 @@ func TestRerankBoundsOversizedPassages(t *testing.T) {
 			return []RerankScore{{Index: 0, Score: 1}}, nil
 		})
 	// Act by reranking the unchunked candidate.
-	svc.rerank(t.Context(), g, "::", []rankedMatch{{chunk: oversized, score: 0, best: 0, lexical: true, vector: false}})
+	svc.rerank(
+		t.Context(),
+		g,
+		"::",
+		[]rankedMatch{{chunk: oversized, score: 0, best: 0, lexical: true, vector: false}},
+		5,
+	)
 	// Assert the outbound passage is bounded to passageCap runes.
 	require.Len(t, []rune(sent), passageCap)
+}
+
+// TestRerankScalingAndMinScore checks candidate pool scaling and optional min_score cutoff without unscored tail leaks.
+func TestRerankScalingAndMinScore(t *testing.T) {
+	t.Parallel()
+	// Arrange 30 ranked matches so scaling caps are distinguishable from the full pool.
+	ctl := gomock.NewController(t)
+	source, provider := NewMockHistorySource(ctl), NewMockReranker(ctl)
+	cfg := enabledMemory()
+	rerankerCfg := config.MemoryRerankerConfig{
+		BaseURL:   "http://example.test",
+		Model:     "reranker",
+		APIKeyEnv: mo.None[string](),
+		Timeout:   rerankTimeout,
+		MinScore:  mo.None[float64](),
+	}
+	cfg.Reranker = mo.Some(rerankerCfg)
+	svc := New(nil, source, nil, nil, provider, cfg)
+	root := testRoot("orch-1", "work")
+	matches := make([]rankedMatch, 30)
+	for i := range matches {
+		matches[i] = rankedMatch{
+			chunk:   rankChunk(int64(i+1), int64(i+1), memory.BlockAssistant, "candidate"),
+			score:   float64(100 - i),
+			best:    float64(100 - i),
+			lexical: true,
+			vector:  false,
+		}
+	}
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).AnyTimes()
+
+	// Act without min_score for limit=5 (15 candidates) and limit=10 (20 candidates).
+	var counts []int
+	provider.EXPECT().Rerank(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, req RerankRequest) ([]RerankScore, error) {
+			counts = append(counts, len(req.Passages))
+			out := make([]RerankScore, len(req.Passages))
+			for i := range req.Passages {
+				out[i] = RerankScore{
+					Index: i,
+					Score: float64(len(req.Passages) - i),
+				}
+			}
+			return out, nil
+		}).Times(2)
+	g := svc.snapshot()
+	unfiltered5 := svc.rerank(t.Context(), g, "candidate", matches, 5)
+	unfiltered10 := svc.rerank(t.Context(), g, "candidate", matches, 10)
+	// Assert candidate counts scale as min(max(limit*2, 15), 20) and unscored tail stays appended without min_score.
+	require.Equal(t, []int{15, 20}, counts)
+	require.Len(t, unfiltered5, 30)
+	require.Len(t, unfiltered10, 30)
+
+	// Act with negative logit min_score (-5.0) where only two scored candidates pass.
+	rerankerCfg.MinScore = mo.Some(-5.0)
+	cfg.Reranker = mo.Some(rerankerCfg)
+	require.True(t, svc.ApplyConfig(cfg))
+	g = svc.snapshot()
+	provider.EXPECT().Rerank(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, req RerankRequest) ([]RerankScore, error) {
+			require.Len(t, req.Passages, 15)
+			out := make([]RerankScore, len(req.Passages))
+			for i := range req.Passages {
+				out[i] = RerankScore{
+					Index: i,
+					Score: -8.0,
+				}
+			}
+			out[3] = RerankScore{
+				Index: 3,
+				Score: -2.5,
+			}
+			out[7] = RerankScore{
+				Index: 7,
+				Score: -5.0,
+			}
+			return out, nil
+		})
+	filtered := svc.rerank(t.Context(), g, "candidate", matches, 5)
+	// Assert only passing scored items survive in descending score order and unscored tail items are omitted.
+	require.Len(t, filtered, 2)
+	require.Equal(t, matches[3].chunk.ID, filtered[0].chunk.ID)
+	require.Equal(t, matches[7].chunk.ID, filtered[1].chunk.ID)
+
+	// Act when reranking fails under configured min_score.
+	provider.EXPECT().Rerank(gomock.Any(), gomock.Any()).Return(nil, errors.New("reranker down"))
+	fallback := svc.rerank(t.Context(), g, "candidate", matches, 5)
+	// Assert provider failure falls back to the un-reranked hybrid pool.
+	require.Equal(t, matches, fallback)
 }
 
 // operatorSearch constructs a default operator request with an explicitly chosen scope.

@@ -141,6 +141,7 @@ func TestStatusReportsIndependentDiagnostics(t *testing.T) {
 		Model:     "reranker",
 		APIKeyEnv: mo.None[string](),
 		Timeout:   time.Second,
+		MinScore:  mo.None[float64](),
 	})
 	service := New(store, history, nil, nil, nil, cfg)
 	g := service.snapshot()

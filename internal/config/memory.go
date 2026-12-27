@@ -20,6 +20,7 @@ import (
 const (
 	defaultEmbeddingsTimeout = 30 * time.Second
 	defaultRerankerTimeout   = 15 * time.Second
+	memoryMinScoreField      = "min_score"
 )
 
 // memoryEnvName matches conventional environment variable names without shell expansion.
@@ -93,10 +94,9 @@ func readEmbeddings(f fields.Fields) (policy.MemoryEmbeddingsConfig, error) {
 		return policy.MemoryEmbeddingsConfig{}, readErr
 	}
 	minScore := policy.DefaultMemoryMinScore
-	const minScoreField = "min_score"
-	if f.Has(minScoreField) {
+	if f.Has(memoryMinScoreField) {
 		minScore = 0
-		if readErr := f.Read(minScoreField, &minScore); readErr != nil {
+		if readErr := f.Read(memoryMinScoreField, &minScore); readErr != nil {
 			return policy.MemoryEmbeddingsConfig{}, readErr
 		}
 		if math.IsNaN(minScore) || math.IsInf(minScore, 0) || minScore <= 0 || minScore >= 1 {
@@ -114,17 +114,29 @@ func readEmbeddings(f fields.Fields) (policy.MemoryEmbeddingsConfig, error) {
 	}, nil
 }
 
-// readReranker decodes the reranker's common provider fields.
+// readReranker decodes the reranker's common provider fields and optional relevance cutoff.
 func readReranker(f fields.Fields) (policy.MemoryRerankerConfig, error) {
 	cfg, err := readProviderSettings(f, defaultRerankerTimeout)
 	if err != nil {
 		return policy.MemoryRerankerConfig{}, err
+	}
+	minScore := mo.None[float64]()
+	if f.Has(memoryMinScoreField) {
+		var value float64
+		if readErr := f.Read(memoryMinScoreField, &value); readErr != nil {
+			return policy.MemoryRerankerConfig{}, readErr
+		}
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			return policy.MemoryRerankerConfig{}, errors.New("min_score must be a finite number")
+		}
+		minScore = mo.Some(value)
 	}
 	return policy.MemoryRerankerConfig{
 		BaseURL:   cfg.BaseURL,
 		Model:     cfg.Model,
 		APIKeyEnv: cfg.APIKeyEnv,
 		Timeout:   cfg.Timeout,
+		MinScore:  minScore,
 	}, nil
 }
 

@@ -362,6 +362,7 @@ func providerConfig(url, model string) config.MemoryConfig {
 			Model:     "reranker",
 			APIKeyEnv: mo.None[string](),
 			Timeout:   time.Second,
+			MinScore:  mo.None[float64](),
 		}),
 	}
 }

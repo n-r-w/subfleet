@@ -166,6 +166,25 @@ func TestFTS(t *testing.T) {
 	require.Empty(t, noTerms)
 	require.Empty(t, noTokens)
 	require.Empty(t, noScope)
+
+	// Arrange chunks containing only component words and chunks containing exact compound identifiers.
+	compound := indexed("orch-compound", "orch-compound", "p")
+	upsert(
+		t,
+		s,
+		compound,
+		1,
+		passage(compound, 1, 1, domain.BlockAssistant, "there is no such marker here, only AC and 3 and 7 separately"),
+		passage(compound, 1, 2, domain.BlockAssistant, "verified requirement AC-3.7 in subagent_start"),
+	)
+	cf := filterFor(compound.Conversation.Key)
+	// Act by querying compound identifier tokens as exact quoted FTS5 phrases.
+	missing := search(t, s, cf, 10, 0, "zqxw987654_no_such_marker")
+	matched := search(t, s, cf, 10, 0, "ac-3.7")
+	// Assert absent compound identifier returns no false component hits and exact phrase hits only the matching chunk.
+	require.Empty(t, missing)
+	require.Len(t, matched, 1)
+	require.Equal(t, int64(2), matched[0].Chunk.AnchorCursor)
 }
 
 // TestFTSRespectsSubMillisecondSince checks that indexed lower bounds round up past sub-millisecond instants.

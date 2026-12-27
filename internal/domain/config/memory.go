@@ -47,4 +47,6 @@ type MemoryRerankerConfig struct {
 	APIKeyEnv mo.Option[string]
 	// Timeout is the provider request deadline.
 	Timeout time.Duration
+	// MinScore is the optional minimum relevance score required after reranking.
+	MinScore mo.Option[float64]
 }

@@ -82,6 +82,7 @@ func TestProviderRoundTrip(t *testing.T) {
 			Model:     "rank",
 			APIKeyEnv: mo.None[string](),
 			Timeout:   time.Second,
+			MinScore:  mo.None[float64](),
 		},
 		Query:    "question",
 		Passages: []string{"one", "two"},

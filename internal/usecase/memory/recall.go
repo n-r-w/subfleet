@@ -17,10 +17,17 @@ import (
 
 // Recall bounds agent excerpts and the optional reranker work.
 const (
-	rerankLimit        = 25
-	rerankTimeout      = 15 * time.Second
-	recallSnippetLimit = 500
+	rerankMinCandidates = 15
+	rerankMaxCandidates = 20
+	rerankLimitFactor   = 2
+	rerankTimeout       = 15 * time.Second
+	recallSnippetLimit  = 500
 )
+
+// rerankCandidateLimit scales reranker work with the requested result count while staying bounded.
+func rerankCandidateLimit(limit int) int {
+	return min(max(limit*rerankLimitFactor, rerankMinCandidates), rerankMaxCandidates)
+}
 
 // Recall retrieves authorized ranked passages and optionally rescores them with the configured provider.
 func (s *Service) Recall(
@@ -76,7 +83,7 @@ func (s *Service) Recall(
 	}
 	matches := pool.matches
 	if g.cfg.Reranker.IsSome() && s.reranker != nil && len(matches) != 0 {
-		matches = s.rerank(ctx, g, req.Query, matches)
+		matches = s.rerank(ctx, g, req.Query, matches, limit)
 	}
 	return s.formatCurrentRecall(ctx, g, req.Query, scope, eligible, matches, blocks, pool.mode, limit)
 }
@@ -161,8 +168,14 @@ func (s *Service) formatRecall(
 }
 
 // rerank verifies every distinct root again before admitting sanitized, bounded passages to the provider.
-func (s *Service) rerank(ctx context.Context, g generation, query string, matches []rankedMatch) []rankedMatch {
-	top := matches[:min(len(matches), rerankLimit)]
+func (s *Service) rerank(
+	ctx context.Context,
+	g generation,
+	query string,
+	matches []rankedMatch,
+	limit int,
+) []rankedMatch {
+	top := matches[:min(len(matches), rerankCandidateLimit(limit))]
 	provider := g.cfg.Reranker.OrEmpty()
 	provider.Timeout = positiveTimeout(provider.Timeout, rerankTimeout)
 	req := RerankRequest{
@@ -192,23 +205,35 @@ func (s *Service) rerank(ctx context.Context, g generation, query string, matche
 	if err != nil || ctx.Err() != nil {
 		return matches
 	}
-	return applyScores(matches, scores)
+	return applyScores(matches, len(top), scores, provider.MinScore)
 }
 
-// applyScores reorders matches using validated provider relevance scores and appends unscored items.
-func applyScores(matches []rankedMatch, scores []RerankScore) []rankedMatch {
+// applyScores reorders matches using validated provider relevance scores and filters by minScore when configured.
+func applyScores(
+	matches []rankedMatch,
+	scored int,
+	scores []RerankScore,
+	minScore mo.Option[float64],
+) []rankedMatch {
 	scores = slices.Clone(scores)
 	slices.SortStableFunc(scores, func(a, b RerankScore) int {
 		return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.Index, b.Index))
 	})
+	floor, hasFloor := minScore.Get()
 	seen := make([]bool, len(matches))
 	out := make([]rankedMatch, 0, len(matches))
 	for _, score := range scores {
-		if score.Index < 0 || score.Index >= len(matches) || seen[score.Index] {
+		if score.Index < 0 || score.Index >= scored || seen[score.Index] {
 			continue
 		}
 		seen[score.Index] = true
+		if hasFloor && score.Score < floor {
+			continue
+		}
 		out = append(out, matches[score.Index])
+	}
+	if hasFloor {
+		return out
 	}
 	for i := range matches {
 		if !seen[i] {

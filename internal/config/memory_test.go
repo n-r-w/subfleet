@@ -42,6 +42,12 @@ func TestMemoryYAML(t *testing.T) {
 		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: '0.5'}}",
 		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: null}}",
 		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: true}}",
+		"memory: {reranker: {base_url: 'https://host', model: rank, min_score: .nan}}",
+		"memory: {reranker: {base_url: 'https://host', model: rank, min_score: .inf}}",
+		"memory: {reranker: {base_url: 'https://host', model: rank, min_score: -.inf}}",
+		"memory: {reranker: {base_url: 'https://host', model: rank, min_score: '0.5'}}",
+		"memory: {reranker: {base_url: 'https://host', model: rank, min_score: null}}",
+		"memory: {reranker: {base_url: 'https://host', model: rank, min_score: true}}",
 		"memory: {reranker: null}",
 	} {
 		// Act through the same YAML document validation used by Load.
@@ -108,6 +114,28 @@ func TestMemoryYAMLProviderOverrides(t *testing.T) {
 	require.Equal(t, "rank", rerank.Model)
 	require.Equal(t, "_KEY", rerank.APIKeyEnv.OrEmpty())
 	require.Equal(t, 15*time.Second, rerank.Timeout)
+	require.True(t, rerank.MinScore.IsNone())
+
+	// Arrange explicit reranker min_score values including negative logits, zero, and positive floats.
+	for _, tc := range []struct {
+		raw  string
+		want float64
+	}{
+		{raw: "-5.0", want: -5.0},
+		{raw: "0", want: 0},
+		{raw: "0.25", want: 0.25},
+	} {
+		// Act by decoding each finite min_score setting.
+		const template = "memory: {reranker: {base_url: 'https://localhost/rank', model: rank, min_score: "
+		doc := defaultDocument()
+		require.NoError(t, fields.Decode(strings.NewReader(template+tc.raw+"}}"), &doc))
+		parsed, parseErr := doc.validate("/isolated-config", decoders{})
+		// Assert the finite value is preserved on the reranker configuration.
+		require.NoError(t, parseErr, "%s", tc.raw)
+		score, ok := parsed.Memory.Reranker.MustGet().MinScore.Get()
+		require.True(t, ok, "%s", tc.raw)
+		require.InDelta(t, tc.want, score, 1e-9, "%s", tc.raw)
+	}
 }
 
 // TestMemoryScopeYAML verifies the accepted role scopes and omitted default.

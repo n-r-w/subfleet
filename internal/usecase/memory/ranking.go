@@ -21,15 +21,54 @@ const (
 )
 
 // stopWords drops high-frequency query noise in English and Russian.
-const stopWords = " a an and are as at be by for from in is it of on or that the this to was were with you your " +
-	"и в во на не но за к ко с со у о об по от до для из как что это я мы он она они ты вы при же или "
+const stopWords = " a am an and are as at be been being but by could did do does for from had has have he her here " +
+	"him his how if in into is it its just me my no not of on or our she should so such than that the their them " +
+	"then there these they this those to too very was we were what when where which who why will with would you your " +
+	"и в во на не но за к ко с со у о об по от до для из как что это я мы он она они ты вы при же или " +
+	"без если уже все всё так еще ещё бы ли то тут там вот где когда чтобы того этого этой этот эта эти " +
+	"его ее её их наш ваш меня мне него нее неё них был была было были быть есть нет да под над про через " +
+	"между после перед только даже очень можно нужно "
+
+// isTermCore reports whether r is a lexical character that can start, continue, or end a query term.
+func isTermCore(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r)
+}
+
+// isTermJoiner reports whether r links compound identifier segments when flanked by lexical characters.
+func isTermJoiner(r rune) bool {
+	return r == '_' || r == '-' || r == '.'
+}
+
+// splitQueryTokens extracts lowercase terms while keeping internal compound identifier separators intact.
+func splitQueryTokens(query string) []string {
+	runes := []rune(strings.ToLower(query))
+	var tokens []string
+	for i := 0; i < len(runes); {
+		if !isTermCore(runes[i]) {
+			i++
+			continue
+		}
+		start := i
+		i++
+		for i < len(runes) {
+			if isTermCore(runes[i]) {
+				i++
+				continue
+			}
+			if isTermJoiner(runes[i]) && i+1 < len(runes) && isTermCore(runes[i+1]) {
+				i += 2
+				continue
+			}
+			break
+		}
+		tokens = append(tokens, string(runes[start:i]))
+	}
+	return tokens
+}
 
 // queryTerms extracts distinct candidate words, preserving all tokens for a stopword-only query.
 func queryTerms(query string) []string {
-	raw := strings.FieldsFunc(
-		strings.ToLower(query),
-		func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r) },
-	)
+	raw := splitQueryTokens(query)
 	seen := make(map[string]bool, len(raw))
 	var all, filtered []string
 	for _, word := range raw {
