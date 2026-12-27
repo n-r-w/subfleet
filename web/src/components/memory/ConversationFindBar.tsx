@@ -5,35 +5,60 @@ import type { WebConversationFindMatch } from '../../api/types';
 import { type MemoryJump, memoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { nextReadSequence } from '../../state/readSequence';
+import { historyPlacementAttribute } from '../stream/useHistorySeek';
 import { IconButton } from '../ui/ViewHeader';
 import './conversation-find.css';
 
 /** The find endpoint caps each page to this many matching entries. */
 const pageSize = 200;
 
-/** Reveals a match inside the nearest bounded payload without moving the outer transcript. */
-function revealPayloadRange(range: Range) {
-  const scroller = range.startContainer.parentElement?.closest<HTMLElement>(
+/** Reveals the range in one scrollport, allowing for pixel rounding or a range taller than the viewport. */
+function revealRange(range: Range, scroller: HTMLElement, clearance = 0) {
+  const { top, bottom, height } = range.getBoundingClientRect();
+  if (!height || !scroller.clientHeight) return false;
+  const inset = scroller.getBoundingClientRect().top + scroller.clientTop;
+  const start = Math.max(inset, clearance);
+  const end = inset + scroller.clientHeight;
+  const before = scroller.scrollTop;
+  const delta = top < start || height > end - start ? top - start : Math.max(0, bottom - end);
+  if (delta) scroller.scrollTop += delta;
+  return Math.abs(scroller.scrollTop - before - delta) <= 1;
+}
+
+/** Reveals a bounded payload match inside both its preview and the enclosing transcript. */
+function revealPayloadRange(
+  range: Range,
+  stream: HTMLElement,
+  token: number,
+  bar?: Element | null,
+) {
+  const parent = range.startContainer.parentElement;
+  const payload = parent?.closest<HTMLElement>(
     '.sf-payload-viewport[data-bounded="true"] > .sf-payload-scroll',
   );
-  if (!scroller) return true;
-  if (!scroller.clientHeight) return false;
-  if (scroller.scrollHeight <= scroller.clientHeight) return true;
-  const { top, bottom, height } = range.getBoundingClientRect();
-  if (!height) return false;
-  const start = scroller.getBoundingClientRect().top + scroller.clientTop;
-  const end = start + scroller.clientHeight;
-  if (top < start) scroller.scrollTop += top - start;
-  else if (bottom > end) scroller.scrollTop += bottom - end;
-  return true;
+  if (!payload) return true;
+  const virtual = parent?.closest<HTMLElement>('[data-virtuoso-scroller]');
+  // Disclosure can mount before Virtuoso places the row, which can still remount the preview.
+  if (virtual?.clientHeight && virtual.getAttribute(historyPlacementAttribute) !== String(token))
+    return false;
+  if (!payload.clientHeight) return false;
+  if (payload.scrollHeight > payload.clientHeight && !revealRange(range, payload)) return false;
+  // Remeasure the range after moving the preview.
+  const transcript = virtual ?? stream;
+  return (
+    transcript.scrollHeight <= transcript.clientHeight ||
+    revealRange(range, transcript, bar?.getBoundingClientRect().bottom)
+  );
 }
 
 /** Highlights only the accepted Find landing without rewriting Markdown or tool DOM. */
 function useVisibleFindText(field: RefObject<HTMLInputElement | null>, landing?: MemoryJump) {
   useLayoutEffect(() => {
-    const stream = field.current?.closest('.sf-stream-body');
+    const stream = field.current?.closest<HTMLElement>('.sf-stream-body');
+    const bar = field.current?.closest('.sf-findbar');
     const query = landing?.findQuery;
     if (!query || !stream) return;
+    const token = landing.token;
     const highlights = globalThis.CSS?.highlights;
     let revealed = false;
     const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
@@ -58,7 +83,8 @@ function useVisibleFindText(field: RefObject<HTMLInputElement | null>, landing?:
       }
       if (highlights && globalThis.Highlight) highlights.set(name, new Highlight(...ranges));
       // Disclosure and virtualization can mount the match after the initial update.
-      if (!revealed && ranges[0]) revealed = revealPayloadRange(ranges[0]);
+      if (!revealed && ranges[0] && stream)
+        revealed = revealPayloadRange(ranges[0], stream, token, bar);
     }
     update();
     const observer = new MutationObserver(update);
@@ -67,7 +93,7 @@ function useVisibleFindText(field: RefObject<HTMLInputElement | null>, landing?:
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['class', 'open'],
+      attributeFilter: ['class', 'open', historyPlacementAttribute],
     });
     return () => {
       observer.disconnect();

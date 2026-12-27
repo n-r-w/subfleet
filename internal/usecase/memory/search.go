@@ -387,7 +387,7 @@ func webHit(match *rankedMatch, query string, c Conversation, root RootEligibili
 	if len(ranges) == 0 {
 		const unmatchedSnippetLimit = 240
 		source := []rune(clip(chunk.Text, unmatchedSnippetLimit+1))
-		snippet, _ = snippetExcerpt(source, 0, min(len(source), unmatchedSnippetLimit))
+		snippet, _ = snippetExcerpt(source, 0, min(len(source), unmatchedSnippetLimit), "", 0)
 	}
 	session := mo.TupleToOption(c.Key, c.ParentID.IsSome())
 	id := chunk.ConversationKey + ":" + strconv.FormatInt(

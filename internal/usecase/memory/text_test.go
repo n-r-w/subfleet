@@ -50,6 +50,18 @@ func TestLiteralSnippet(t *testing.T) {
 	for _, match := range relative {
 		require.Equal(t, word, string(utf16.Decode(units[match.Start:match.End])))
 	}
+
+	// Arrange a sentence boundary just before a long word and a second match ending at the period.
+	ending := "😀 commits. " + strings.Repeat("before ", 15) + "commits."
+	passage = ending + " " + strings.Repeat("pre-compaction", 20)
+	// Act by matching once without the period, then with it.
+	withoutPeriod, relative := literalSnippet(passage, "commits")
+	withPeriod, punctuation := literalSnippet(passage, "commits.")
+	// Assert the trailing period is redundant only when it is outside the match.
+	require.Equal(t, strings.TrimSuffix(ending, ".")+"…", withoutPeriod)
+	require.Equal(t, []web.MatchRange{{Start: 3, End: 10}, {Start: 117, End: 124}}, relative)
+	require.Equal(t, ending+"…", withPeriod)
+	require.Equal(t, []web.MatchRange{{Start: 3, End: 11}, {Start: 117, End: 125}}, punctuation)
 }
 
 // TestSplitPassage checks preferred boundaries, overlap, hard rune limits and round-trip text.
@@ -118,18 +130,17 @@ func TestWorkflowHygieneKeepsAuthoredStructuredMetadata(t *testing.T) {
 // TestHygiene strips recognized encodings and protocol coordinates without corrupting ordinary identifiers.
 func TestHygiene(t *testing.T) {
 	t.Parallel()
-	// Arrange a padded standalone payload, a wrapped payload and an ordinary long identifier.
-	binary := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\x00\x01\x02\xfe\xf0", 90)))
-	wrapped := binary[:64] + "\r\n" + binary[64:128]
+	// Arrange inline payloads followed by captions and code that happen to use the base64 alphabet.
 	ordinary := strings.Repeat("LongFunctionName", 48)
+	code := "alpha+beta+2"
 	text := strings.Join([]string{
-		"data:image/png;charset=UTF-8;name=image.1;base64,AAAA==", "!! " + binary, wrapped, ordinary,
+		"data:image/png;charset=UTF-8;name=image.1;base64,AAAA==", ordinary,
 		`{"orchestrator_token":"canary","run_id":"opaque","revision":99}`, "auth sfo_example only",
-		"data:image/png;base64,AAAA==\nImportant conclusion", "config_revision=123; git revision: abcdef",
+		"data:image/png;base64,BBBB==\nImportant conclusion", "config_revision=123; git revision: abcdef",
 		`{"revision":99,"config_revision":123}`,
 		`{"run_id":"nested-private","workflow_id":"flow","stage":{"id":"done","revision":321},"revision":17}`,
-		"data:image/png;base64," + binary[:76] + "\n" + binary[76:128] + "\nWrapped caption",
-		"data:image/png;base64," + binary[:76] + "\nABCDEFGHIJKLMNOPQRSTUVWXYZ caption",
+		"data:image/png;base64,CCCC\r\n" + code + "\r\nNext",
+		"data:image/png;base64,DDDD\nNext",
 	}, "\n.\n")
 	// Act by sanitizing unstructured prose, then by projecting a structured init call.
 	clean := sanitize(text)
@@ -143,10 +154,10 @@ func TestHygiene(t *testing.T) {
 		subfleetmcp.Succeeded,
 	)
 	// Assert encodings, tokens, and raw init output are omitted but ordinary source text is unchanged.
-	require.Equal(t, 6, strings.Count(clean, binaryOmitted))
-	require.Contains(t, clean, "ABCDEFGHIJKLMNOPQRSTUVWXYZ caption")
-	require.Contains(t, clean, "Wrapped caption")
-	require.NotContains(t, clean, binary[76:128])
+	require.Equal(t, 4, strings.Count(clean, binaryOmitted))
+	require.NotContains(t, clean, "data:image/png")
+	require.Contains(t, clean, binaryOmitted+"\r\n"+code+"\r\nNext")
+	require.Contains(t, clean, binaryOmitted+"\nNext")
 	require.NotContains(t, clean, "nested-private")
 	require.NotContains(t, clean, `"revision":17`)
 	require.Contains(t, clean, `"stage":{"id":"done","revision":321}`)

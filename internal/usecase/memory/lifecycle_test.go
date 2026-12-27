@@ -35,15 +35,21 @@ func TestDocumentFingerprintReload(t *testing.T) {
 	provider.QueryPrefix = "new query"
 	provider.APIKeyEnv = mo.Some("PROVIDER_KEY")
 	cfg.Embeddings = mo.Some(provider)
-	service.ApplyConfig(cfg)
+	applied := service.ApplyConfig(cfg)
 	same := service.snapshot()
-	// Assert cached document embeddings remain reusable and diagnostics belong to the new revision.
+	// Assert the new configuration was applied without invalidating compatible embeddings.
+	require.True(t, applied)
 	require.Equal(t, before.fingerprint, same.fingerprint)
 	require.Equal(t, before.epoch, same.epoch)
 	require.NoError(t, before.ctx.Err())
 	require.NoError(t, service.diagnostics.embeddingErr)
 	service.recordProvider(t.Context(), before, true, providerErr)
 	require.NoError(t, service.diagnostics.embeddingErr)
+	// Act by reapplying the identical configuration.
+	applied = service.ApplyConfig(cfg)
+	// Assert it did not replace the active configuration.
+	require.False(t, applied)
+
 	// Act and assert that document model changes and disabling each fence older generations.
 	provider.Model = "second"
 	cfg.Embeddings = mo.Some(provider)

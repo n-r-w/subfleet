@@ -29,16 +29,11 @@ func literalSnippet(text, query string) (string, []web.MatchRange) {
 	source := []rune(text)
 	start, length := utf8.RuneCountInString(prefix), utf8.RuneCountInString(needle)
 	from := max(0, start-snippetContext)
-	snippet, excerpt := snippetExcerpt(source, from, min(len(source), start+length+snippetContext))
-	offset := 0
-	if from > 0 {
-		offset = 1 // The leading ellipsis contributes one UTF-16 code unit.
-	}
-	return snippet, literalRanges(excerpt, needle, length, offset)
+	return snippetExcerpt(source, from, min(len(source), start+length+snippetContext), needle, length)
 }
 
-// snippetExcerpt marks omitted context while keeping the unmarked excerpt available for matching.
-func snippetExcerpt(source []rune, from, to int) (snippet string, excerpt []rune) {
+// snippetExcerpt marks omitted context and returns UTF-16 ranges for any literal matches.
+func snippetExcerpt(source []rune, from, to int, needle string, length int) (string, []web.MatchRange) {
 	start, end := from, to
 	if from > 0 {
 		start = snippetBoundary(source, from, 1)
@@ -52,15 +47,35 @@ func snippetExcerpt(source []rune, from, to int) (snippet string, excerpt []rune
 			end--
 		}
 	}
-	excerpt = source[start:end]
-	snippet = string(excerpt)
+	excerpt := source[start:end]
+	var prefix string
 	if from > 0 {
-		snippet = snippetEllipsis + snippet
+		prefix = snippetEllipsis
 	}
-	if to < len(source) {
-		snippet += snippetEllipsis
+	var ranges []web.MatchRange
+	if length > 0 {
+		// The leading ellipsis contributes one UTF-16 code unit.
+		ranges = literalRanges(excerpt, needle, length, utf8.RuneCountInString(prefix))
 	}
-	return snippet, excerpt
+	if to == len(source) {
+		return prefix + string(excerpt), ranges
+	}
+	if len(excerpt) > 0 && excerpt[len(excerpt)-1] == '.' && !matchEndsExcerpt(excerpt, prefix, ranges) {
+		excerpt = excerpt[:len(excerpt)-1]
+	}
+	return prefix + string(excerpt) + snippetEllipsis, ranges
+}
+
+// matchEndsExcerpt reports whether the last character is part of the final highlighted span.
+func matchEndsExcerpt(excerpt []rune, prefix string, ranges []web.MatchRange) bool {
+	if len(ranges) == 0 {
+		return false
+	}
+	end := utf8.RuneCountInString(prefix)
+	for _, r := range excerpt {
+		end += utf16.RuneLen(r)
+	}
+	return ranges[len(ranges)-1].End == end
 }
 
 // snippetBoundary moves a cut inward to a nearby word edge or keeps it for an unbroken run.
@@ -75,7 +90,8 @@ func snippetBoundary(source []rune, cut, direction int) int {
 
 // snippetWordRune includes common connectors so hyphenated words and contractions stay intact.
 func snippetWordRune(r rune) bool {
-	return identifierRune(r) || r == '-' || r == '\'' || r == '’'
+	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) ||
+		r == '_' || r == '-' || r == '\'' || r == '’'
 }
 
 // literalRanges converts non-overlapping literal occurrences to snippet-relative UTF-16 offsets.

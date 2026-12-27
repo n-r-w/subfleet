@@ -4,7 +4,6 @@ package memory
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
@@ -23,40 +22,31 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
-// TestWrappedArgumentsStayOutOfProviders verifies the indexed marker and both outbound inputs.
-func TestWrappedArgumentsStayOutOfProviders(t *testing.T) {
+// TestInlineArgumentsStayOutOfProviders verifies the indexed marker and both outbound inputs.
+func TestInlineArgumentsStayOutOfProviders(t *testing.T) {
 	t.Parallel()
 	for _, delegated := range []bool{false, true} {
-		name := "managed short tail"
+		name := "managed"
 		if delegated {
-			name = "delegated nested edits"
+			name = "delegated"
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			verifyWrappedArgumentsStayOutOfProviders(t, delegated)
+			verifyInlineArgumentsStayOutOfProviders(t, delegated)
 		})
 	}
 }
 
-// verifyWrappedArgumentsStayOutOfProviders runs the same outbound checks for both replay paths.
-func verifyWrappedArgumentsStayOutOfProviders(t *testing.T, delegated bool) {
+// verifyInlineArgumentsStayOutOfProviders runs the same outbound checks for both replay paths.
+func verifyInlineArgumentsStayOutOfProviders(t *testing.T, delegated bool) {
 	t.Helper()
-	// Arrange nested tool edits containing wrapped binary followed by readable text.
-	repeats := 93 // 465 bytes leave a 12-character line at width 76.
-	if delegated {
-		repeats = 90 // Isolate the delegated formatting defect from short-tail removal.
-	}
-	encoded := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\x00\x01\x02\xfe\xf0", repeats)))
-	var lines []string
-	for len(encoded) > 0 {
-		n := min(76, len(encoded))
-		lines = append(lines, encoded[:n])
-		encoded = encoded[n:]
-	}
-	command := "base64 -d <<'EOF'\n" + strings.Join(lines, "\n") + "\nEOF\nprintf 'readable suffix'"
-	nested := []any{map[string]any{"command": command}}
-	args := map[string]any{"edits": nested}
-	chunk := rankChunk(1, 1, memory.BlockToolCall, wrappedArgumentMarker(t, delegated, args))
+	// Arrange nested tool edits with an inline data URI and a quoted Subfleet object.
+	const blob = "AAbBCD+/"
+	command := "data:image/png;name=image.1;base64," + blob + "\nNext\nImportant conclusion\n" +
+		`{"workflow_id":"flow","run_id":"private-run","revision":98765,"orchestrator_token":"sfo_argument"}` +
+		"\nprintf 'readable suffix'"
+	args := map[string]any{"edits": []any{map[string]any{"command": command}}}
+	chunk := rankChunk(1, 1, memory.BlockToolCall, inlineArgumentMarker(t, delegated, args))
 	ctl := gomock.NewController(t)
 	store, source := NewMockIndexStore(ctl), NewMockHistorySource(ctl)
 	embedder, reranker := NewMockEmbedder(ctl), NewMockReranker(ctl)
@@ -97,16 +87,19 @@ func verifyWrappedArgumentsStayOutOfProviders(t *testing.T, delegated bool) {
 	// Assert the payload is omitted in all three views without changing durable arguments.
 	for _, text := range []string{chunk.Text, document, passage} {
 		require.Contains(t, text, binaryOmitted)
-		require.NotContains(t, text, lines[0])
-		require.NotContains(t, text, lines[len(lines)-1])
-		require.Contains(t, text, "EOF")
-		require.Contains(t, text, "readable suffix")
+		require.NotContains(t, text, blob)
+		require.NotContains(t, text, "private-run")
+		require.NotContains(t, text, "98765")
+		require.NotContains(t, text, "sfo_argument")
+		require.Contains(t, text, "Important conclusion")
+		require.Contains(t, text, "Next")
+		require.Contains(t, text, "printf 'readable suffix'")
 	}
 	require.Equal(t, map[string]any{"edits": []any{map[string]any{"command": command}}}, args)
 }
 
-// wrappedArgumentMarker replays a tool invocation as a real history row.
-func wrappedArgumentMarker(t *testing.T, delegated bool, args map[string]any) string {
+// inlineArgumentMarker replays a tool invocation as a real history row.
+func inlineArgumentMarker(t *testing.T, delegated bool, args map[string]any) string {
 	t.Helper()
 	if delegated {
 		call := delegatedOutput(1, execution.ToolCall, "edit", "")

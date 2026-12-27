@@ -9,6 +9,9 @@ import {
 // Leave the sought content below the top jump button, including its focus outline.
 const LANDING_CLEARANCE = 48;
 
+// Exposes the completed placement version to overlays that refine the selected row position.
+export const historyPlacementAttribute = 'data-history-placement';
+
 // Combines the state owner's successful target with the UI-only fraction and row placement.
 export function useHistorySeek(
   target: HistoryTarget | null | undefined,
@@ -90,6 +93,7 @@ export function useHistorySeek(
         (alignOpening ? 0 : point) -
         LANDING_CLEARANCE;
       onScrollPosition(viewport);
+      viewport.setAttribute(historyPlacementAttribute, String(landing.version));
     },
   };
 }

@@ -7,9 +7,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
-// MemoryConfigSync applies the published indexing and retrieval configuration.
+// MemoryConfigSync applies the published memory settings and reports a change to the active configuration.
 type MemoryConfigSync interface {
-	ApplyConfig(cfg config.MemoryConfig)
+	ApplyConfig(cfg config.MemoryConfig) bool
 }
 
 // WorkspaceChangeNotifier invalidates Workbench snapshots that depend on the active configuration.

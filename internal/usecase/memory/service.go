@@ -166,13 +166,13 @@ func (s *Service) advanceFence() generation {
 	return s.current
 }
 
-// ApplyConfig publishes configuration and schedules derived-state reconciliation when necessary.
-func (s *Service) ApplyConfig(cfg config.MemoryConfig) {
+// ApplyConfig reports whether it published a new configuration and scheduled reconciliation.
+func (s *Service) ApplyConfig(cfg config.MemoryConfig) bool {
 	s.fenceMu.Lock()
 	old := s.current
 	if cfg == old.cfg {
 		s.fenceMu.Unlock()
-		return
+		return false
 	}
 	s.current.cfg = cfg
 	s.current.revision++
@@ -190,6 +190,7 @@ func (s *Service) ApplyConfig(cfg config.MemoryConfig) {
 	s.fenceMu.Unlock()
 	wake(s.indexWake)
 	wake(s.embedWake)
+	return true
 }
 
 // EnqueueProject schedules catch-up for a newly included project when indexing is enabled.

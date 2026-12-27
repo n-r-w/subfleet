@@ -31,7 +31,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 
 ## Solution Overview
 
-- **Core idea**: One local MCP service handles delegation and optional workflow tools and prompts. The daemon owns conversation continuity, workflow progress, permissions and durable history.
+- **Core idea**: One local MCP service handles delegation, workflow tools and prompts, and session memory tools according to caller permissions. The daemon owns conversation continuity, workflow progress, permissions and durable history.
 - **Primary data flow**:
   1. External requests enter through `controller/mcp` or `controller/http`, which validate transport inputs and call their consumer-owned use-case interfaces.
   2. `usecase/execution.Service` routes delegated commands to lazy actors. Each resident conversation has one authority for admission, execution writes and driver effects.
@@ -62,8 +62,8 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Consumes: `SessionLifecycle`, `CatalogLifecycle`, `ManagedAgentManager`, `ConfigLoader`, plus concrete `*slog.LevelVar` from `log/slog`.
   - Provides: `controller/http.ReloadUsecase`, `controller/web.ReloadUsecase`.
 - `internal/usecase/mcp`:
-  - Purpose: application-layer orchestrator for all 16 MCP operations (discovery/init/workflow previews, delegation tools, and workflow tools), enforcing caller auth selection, single-snapshot catalog consistency, and workflow identity-failure attribution.
-  - Consumes: `Catalog`, `Orchestrators`, `Sessions`, `Status`, and `Workflows` (declared in `internal/usecase/mcp/interfaces.go`).
+  - Purpose: application-layer orchestrator for MCP discovery, initialization, delegation, workflows, and session memory, enforcing caller auth selection, single-snapshot catalog consistency, and workflow identity-failure attribution.
+  - Consumes: `Catalog`, `Orchestrators`, `Sessions`, `Status`, `Workflows`, and `Memory` (declared in `internal/usecase/mcp/interfaces.go`).
   - Provides: `controller/mcp.Usecase`.
 - `internal/usecase/catalog`:
   - Purpose: single atomic owner of the active `domain/config.Config` snapshot (updated by `CatalogLifecycle.Publish`); computes caller tool-family access (including `Init`) from one `toolAccessFrom` helper, serves atomic `StartupCatalog` and `InitCatalog` snapshots, and checks current grants, depth, and backend availability for discovery and launch.
@@ -107,8 +107,8 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: owns stdio MCP bridge handshake sequencing, `pendingCalls`, admission gating, single-flight `ErrUnknownSession` recovery, disconnect teardown, and server-frame forwarding.
   - Consumes: `Upstream` (`infra/mcpbridge`).
   - Provides: `controller/bridge.Usecase`.
-- `internal/usecase/transcript`:
-  - Purpose: pure in-memory transcript projection (`*Projector`) used by `usecase/webmonitor`, handling tool call/result pairing, 24-field subagent call decoding, subagent role learning, bidirectional workflow tool deduplication, multi-patch `Apply` deltas, and UI-readability `orchestrator_token` omission without transport or storage dependencies.
+- `internal/pkg/projection/transcript`:
+  - Purpose: shared in-memory transcript projection for `usecase/webmonitor` and `usecase/memory`, handling tool pairing, subagent and workflow decoding, and stable transcript anchors without transport or storage dependencies.
 - `internal/usecase/workbench`:
   - Coordinates launch choices, physical workspace resolution and managed commands through Catalog and Execution. Its reviewer resolves verified task and session origins before requesting read-only file, direct-path mention, and Git data for one checkout.
 - `internal/usecase/filebrowser`:
@@ -132,7 +132,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/controller/web`:
   - Purpose: serves the embedded SPA and the generated `api/operator/webapi.StrictServerInterface`, with separate streaming handlers. Routes monitoring, managed commands, review, file reads and reload to their respective use cases.
 - `internal/controller/mcp`:
-  - Purpose: thin Streamable HTTP MCP transport and presentation adapter. Checks `mcpwire.BridgeMarker`, binds the SDK transport session to the external context or one global session ID, tracks admitted tool/prompt calls in cancellation and drain, validates wire-format arguments, filters `tools/list` and paginates `prompts/list`, translates domain errors (`domain/delegation.RejectionError`, `domain/workflow.OperationError`, `domain/workflow.ErrWorkflowsUnavailable`) into agent-safe guidance per the [MCP tool contract](mcp-contract.md), and delegates all 16 application operations to a single `controller/mcp.Usecase` interface (implemented by `usecase/mcp`).
+  - Purpose: thin Streamable HTTP MCP transport and presentation adapter. Checks `mcpwire.BridgeMarker`, binds the SDK transport session to the external context or one global session ID, tracks admitted tool/prompt calls in cancellation and drain, validates wire-format arguments, filters `tools/list` and paginates `prompts/list`, translates domain errors (`domain/delegation.RejectionError`, `domain/workflow.OperationError`, `domain/workflow.ErrWorkflowsUnavailable`) into agent-safe guidance per the [MCP tool contract](mcp-contract.md), and delegates application operations to a single `controller/mcp.Usecase` interface (implemented by `usecase/mcp`).
 - `internal/controller/bridge`:
   - Purpose: thin stdio MCP controller (`mcp.IOTransport` / `mcp.Connection` framing, lossless comparable `CallID` / `Frame` conversion, and JSON-RPC error sanitization via `mcpwire.ProtocolAdvice`), delegating session lifecycle and recovery to `controller/bridge.Usecase` (implemented by `usecase/bridge.Service`). Zero `net/http`, zero SSE, zero `controller/mcp` import.
 - `internal/controller/setup`:
@@ -251,9 +251,12 @@ flowchart TD
         views + history`"]
         WebMonitorUC["`**usecase/webmonitor**
         tasks + session history + SSE`"]
-        TranscriptUC["`**usecase/transcript**
-        shared pure projector`"]
+        MemoryUC["`**usecase/memory**
+        index and history search`"]
     end
+
+    Transcript["`**pkg/projection/transcript**
+    shared pure projector`"]
 
     subgraph infra["Repositories, Infra, Config, and Drivers"]
         direction LR
@@ -282,7 +285,8 @@ flowchart TD
     Web -->|ReloadUsecase| DaemonUC
     WebMonitorUC -->|SessionQueryRepository| Inspection
     WebMonitorUC -->|SessionSource| Live
-    WebMonitorUC -->|Projector| TranscriptUC
+    WebMonitorUC -->|Projector| Transcript
+    MemoryUC -->|Projector| Transcript
 
     HTTP -->|http.Handler wired by app| MCP
     HTTP -->|Reload use case| DaemonUC
@@ -370,7 +374,7 @@ flowchart TD
     - driver/ - driver kind, profile kind, `AgentReference`, `SavedLaunch`, and `LaunchSelection` value objects
   - usecase/ - business scenarios and consumer-owned dependency interfaces
     - daemon/ - serialized reload, managed-agent sweep, log-level reload, shutdown phases
-    - mcp/ - MCP application-scenario orchestrator (discovery/init/previews, delegation, workflows)
+    - mcp/ - MCP application-scenario orchestrator (discovery/init/previews, delegation, workflows, memory)
     - catalog/ - current grants, single-source `Init` capability, atomic `StartupCatalog`/`InitCatalog`, agent discovery, availability probing
     - workflow/ - authorization, continuation and diagnostics
     - orchestrator/ - agent authentication (`Identify`, `IdentifyForDiscovery`, `VerifyOrchestrator`) and orchestrator credential issuance (`Initialize`, `InitializeForStartup`)
@@ -386,17 +390,17 @@ flowchart TD
       - pi/ - Pi setup rules, `agent_name` syntax validation, ownership checks, and install/uninstall/dry-run planning
     - clienthook/ - provider-neutral client hook orchestration (`SessionStart`, `RecordToken`, `Restore`, pseudo-XML formatting)
     - bridge/ - stdio MCP bridge session lifecycle, single-flight unknown-session recovery, and disconnect teardown
-    - transcript/ - pure in-memory transcript projector (`*Projector`) used by `webmonitor`
     - filebrowser/ - project tree/search, host folder browsing/completion, and pre-grant browser open path resolution
     - webfile/ - transcript and browser-initiated file grants, bounded classification, and safe content/HTML preview streaming
     - webmonitor/ - task and session projections, live overlays and per-tab SSE
+    - memory/ - session memory and conversation history search
     - workbench/ - managed commands, launch options and workspace review
     - workspace/ - project registration, verified task directories, and managed/external worktree lifecycle
     - fleet/ - scoped cancellation of managed work
   - controller/ - thin external input/output adapters and transport validation
     - http/ - loopback HTTP server, strict `/api/v1/...` + `/health` handlers, dedicated streaming handler for `/api/v1/sessions/{id}/events`, `/mcp` handler mount, and fallback delegation to `controller/web`
     - web/ - fail-closed Workbench REST/SSE/reload controller and embedded static SPA (`//go:embed dist`)
-    - mcp/ - thin shared `*mcp.Server` Streamable HTTP transport and presentation adapter delegating all 16 MCP operations to `controller/mcp.Usecase`
+    - mcp/ - thin shared `*mcp.Server` Streamable HTTP transport and presentation adapter delegating MCP operations to `controller/mcp.Usecase`
     - bridge/ - thin stdio `mcp.IOTransport` / `mcp.Connection` framing and JSON-RPC error sanitization delegating to `usecase/bridge`
     - setup/ - thin CLI setup controller validating options and formatting `[]Action` output
     - hook/ - thin fail-open runtime hook dispatch (`Adapter`, `Registry`, `RunHook`)
@@ -449,6 +453,7 @@ flowchart TD
       - tmux/ - `tmux_session` driver, managed-agent manager, config decoder, and `Profile` / `ProfileRegistration` contracts
         - antigravity/ - Antigravity profile registration (no `usecase/execution` import), version table, and per-operation algorithm subpackages (`agents/`, `control/`, `discovery/`, `launch/`, `observation/`, `readiness/`, `status/`)
   - pkg/ - shared pure operations without I/O or dependencies on application services
+    - projection/transcript/ - transcript projector used by `usecase/webmonitor` and `usecase/memory`
   - testutil/ - test-only helpers
 - tests/ - itestkit suite for whole-service scenarios exercised through public MCP and Operator APIs; The root keeps the Go test entry points, embedded assets and suite registration. Test-only packages under `tests/internal/` own the harness, MCP client, Operator HTTP client and driver-specific fixture code. JSONC cases under `tests/cases/` remain grouped by behavior; test data and scripts stay under `tests/fixtures/`. Component tests live beside the code they exercise.
 ```
@@ -482,7 +487,7 @@ All durable data is stored in a single SQLite database (`state_dir/subfleet.db`)
 
 Interfaces and their command/response types are owned by the consuming package and verified with compile-time assertions in implementing packages. All exported constructors (`controller/mcp.New`, `controller/http.New`, `infra/logging.New`, `driver/*.New`, etc.) return concrete pointer types while their packages declare compile-time assertions for every implemented interface (including standard-library `http.Handler` and `slog.Handler`). When one provider satisfies multiple consumer interfaces (`usecase/catalog`, `infra/projectdir`), consumers either use distinct method names for distinct views or share `internal/domain/*` / standard-library types to avoid Go method-name collisions:
 
-- `controller/mcp.Usecase` (all 16 MCP discovery, delegation, and workflow operations):
+- `controller/mcp.Usecase` (MCP discovery, delegation, workflow, and memory operations):
   - Location: `internal/controller/mcp/interfaces.go`
   - Consumer: `controller/mcp`; Provider: `usecase/mcp`.
 - `usecase/mcp.Catalog`, `usecase/mcp.Orchestrators`, `usecase/mcp.Sessions`, `usecase/mcp.Status`, `usecase/mcp.Workflows`:
@@ -542,7 +547,7 @@ Interfaces and their command/response types are owned by the consuming package a
 
 - **MCP Tool Contract**:
   - Type: stdio (`subfleet mcp`) with internal Streamable HTTP (`/mcp`) to the daemon.
-  - Operations: seven `subagent_*` tools and, with a catalog, six `workflow_*` tools plus prompt discovery and preview.
+  - Operations: `subagent_*` delegation tools, `workflow_*` tools plus prompt discovery and preview with a catalog, and caller-dependent `memory_*` tools.
   - Tool descriptions, input fields, outputs and tool errors: [MCP tool contract](mcp-contract.md).
   - Location: `internal/controller/mcp/`.
 - **Operator HTTP API**:
@@ -621,7 +626,7 @@ Internal failures retain their causes until serialization. Operator responses an
   - `backends`: driver `type`, optional `profile`, executable `bin`, `extra_args`, `env`, and driver/profile-specific backend settings validated by `DriverConfigDecoder` and carried as opaque JSON bytes.
   - `orchestrator`: optional top-level grants for roles and workflows (each defaulting to all configured targets), shared orchestrator profile settings (`agent_name`, `instructions`, `instructions_file`), named Workbench choices under `orchestrator.managed`, and strictly validated client-specific subsections under `orchestrator.clients.<client>` (`antigravity`, `claude`, `codex`, `pi`) validated by `OrchestratorClientConfigDecoder`.
   - `agents`: launchable roles with their own grants, each defaulting to none. Roles bind a backend with description, model, thinking/effort, instructions, YAML-relative `instructions_file`, tool filters, tags, optional `idle_ttl_seconds`, optional `memory_scope` (`none|current|workspace|all`), and driver-specific per-agent options validated against the selected backend and carried as opaque JSON bytes.
-  - `memory`: optional hot-reloadable session memory settings (`enabled` defaulting to `true`, plus independent optional `embeddings` and `reranker` HTTP endpoints with `base_url`, `model`, `api_key_env`, optional prefixes, and `timeout`).
+  - `memory`: optional hot-reloadable session memory settings (`enabled` defaulting to `true`, plus independent optional `embeddings` and `reranker` HTTP endpoints with `base_url`, `model`, `api_key_env`, and `timeout`; optional query and document prefixes apply only to `embeddings`).
   - `workflows_dir`: optional directory of workflow definitions. Validation and literal prompt expansion precede publication; omission disables workflow requests without changing saved runs.
 - **Restore validation**: for records selected for recovery, `repository/execution` decodes `launch_settings_json`. `Driver.ValidateSaved` checks the prepared launch, including `driver_launch_json`, without applying YAML-only defaults or path normalization. When a retained resource exists, `RetainedDriver.Recover` decodes `runtime_json` and verifies ownership. Start with an empty state directory for a new installation; recovery applies to the same version.
 - **Reload behavior**: listener address, `state_dir`, `worktrees_dir`, and log rotation limits remain fixed after startup; `POST /api/v1/reload` reads the startup YAML path and updates discovery, agent permissions, managed agents, the log level and settings for new launches, including the tmux socket. Existing conversations keep their saved launch settings. A request accepted before shutdown finishes independently of the connection. The `200` response with `{"applied":true}` confirms that the candidate was published, even if a later reload has already superseded it; if the sweep fails, the same response also includes `warning` with the original error, independently of log level. The daemon logs that error at warning severity under the active threshold. Validation and materialization failures log at error level and return `400` with the original error and leave the active snapshot unchanged. A valid local reload request dispatched after admission closes returns `503` with a JSON error.

@@ -81,17 +81,20 @@ func startupConfig() config.Config {
 	}
 }
 
-// TestRejectedReloadKeepsThreshold checks that both prepublication failures leave the active level unchanged.
+// TestRejectedReloadKeepsThreshold checks that prepublication failures leave the threshold and memory policy unchanged.
 func TestRejectedReloadKeepsThreshold(t *testing.T) {
 	t.Parallel()
 	// Arrange a validation failure followed by a candidate that cannot be materialized.
 	initial := startupConfig()
 	candidate := initial
 	candidate.LogLevel = "debug"
+	candidate.Memory.Enabled = true
 	validationFailure := errors.New("invalid candidate cause")
 	materializationFailure := errors.New("managed directory cause")
 	loadErr := fmt.Errorf("load candidate: %w", validationFailure)
 	d, f := arrangeReload(t, initial, func() (config.Config, error) { return candidate, loadErr })
+	ctrl := gomock.NewController(t)
+	d.memory, d.workspace = NewMockMemoryConfigSync(ctrl), NewMockWorkspaceChangeNotifier(ctrl)
 	f.managed.EXPECT().Materialize(gomock.Any(), candidate).Return(nil, materializationFailure)
 
 	// Act on both candidates, without reinitializing the service.
@@ -147,7 +150,7 @@ func TestReloadPublishesBeforeSweep(t *testing.T) {
 		f.catalog.EXPECT().
 			Publish(prepared).
 			Do(func(config.Config) { require.Equal(t, slog.LevelInfo, f.level.Level()) }),
-		memory.EXPECT().ApplyConfig(prepared.Memory),
+		memory.EXPECT().ApplyConfig(prepared.Memory).Return(true),
 		workspace.EXPECT().NotifyWorkspaceChanged(),
 		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).DoAndReturn(
 			func(ctx context.Context, _ driver.Kind, prune func(context.Context, []driver.AgentReference) error) error {
@@ -324,19 +327,22 @@ func TestZeroManagedManagersReloadsWithoutDefinitionsOrSweep(t *testing.T) {
 	initial := startupConfig()
 	candidate := initial
 	candidate.MaxDepth = 5
+	memory := NewMockMemoryConfigSync(ctrl)
 	workspace := NewMockWorkspaceChangeNotifier(ctrl)
 	gomock.InOrder(
 		catalog.EXPECT().Publish(initial),
+		memory.EXPECT().ApplyConfig(initial.Memory).Return(false),
 		catalog.EXPECT().Publish(candidate),
+		memory.EXPECT().ApplyConfig(candidate.Memory).Return(false),
 	)
 	d, err := New(t.Context(), initial, func() (config.Config, error) { return candidate, nil },
-		catalog, session, nil, level, func() {}, nil, workspace)
+		catalog, session, nil, level, func() {}, memory, workspace)
 	require.NoError(t, err)
 
 	// Act by reloading with no registered managers.
 	warning, reloadErr := d.Reload(t.Context())
 
-	// Assert reload succeeds with no sweep calls and no cleanup warning.
+	// Assert reload succeeds without a sweep or workspace notification for unchanged memory settings.
 	require.NoError(t, reloadErr)
 	require.NoError(t, warning)
 }

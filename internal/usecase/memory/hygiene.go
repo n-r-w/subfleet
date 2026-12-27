@@ -2,12 +2,9 @@ package memory
 
 import (
 	"cmp"
-	"encoding/base64"
 	"encoding/json/v2"
 	"regexp"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
@@ -23,13 +20,9 @@ const (
 // protocolValue matches a quoted or bare protocol field value.
 const protocolValue = `(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;}\]]+)`
 
-// Patterns recognize binary transport encodings and protocol coordinates in free-form text.
+// Patterns recognize explicit inline binary payloads and protocol coordinates in free-form text.
 var (
-	dataURI    = regexp.MustCompile(`(?i)data:[a-z0-9/+.-]+(?:;[a-z0-9=._-]+)*;base64,[a-z0-9+/]+={0,2}`)
-	base64Line = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
-	binaryRun  = regexp.MustCompile(
-		`(?:[A-Za-z0-9+/]{24,}={0,2}\r?\n)+[A-Za-z0-9+/]{24,}={0,2}|[A-Za-z0-9+/]{512,}={0,2}`,
-	)
+	dataURI            = regexp.MustCompile(`(?i)data:[a-z0-9/+.-]+(?:;[a-z0-9=._-]+)*;base64,[a-z0-9+/]+={0,2}`)
 	tokenField         = regexp.MustCompile(`(?i)"?\borchestrator_token\b"?[\t ]*[:=][\t ]*` + protocolValue)
 	workflowCoordinate = regexp.MustCompile(`"(?:run_id|revision)"\s*:\s*` + protocolValue)
 	protocolToken      = regexp.MustCompile(`\bsfo_[A-Za-z0-9_-]+\b`)
@@ -37,129 +30,10 @@ var (
 
 // sanitize removes transport payloads and private protocol coordinates without rewriting other text.
 func sanitize(text string) string {
-	text = stripDataURIs(text)
-	text = stripBinaryRuns(text)
+	text = dataURI.ReplaceAllString(text, binaryOmitted)
 	text = stripWorkflowJSON(text)
 	text = tokenField.ReplaceAllString(text, protocolOmitted)
 	return protocolToken.ReplaceAllString(text, protocolOmitted)
-}
-
-// stripDataURIs redacts inline payloads without treating the start of the next caption as base64.
-func stripDataURIs(text string) string {
-	var clean strings.Builder
-	var copied int
-	for _, span := range dataURI.FindAllStringIndex(text, -1) {
-		clean.WriteString(text[copied:span[0]])
-		clean.WriteString(binaryOmitted)
-		copied = dataURIEnd(text, span[1])
-	}
-	if copied == 0 {
-		return text
-	}
-	clean.WriteString(text[copied:])
-	return clean.String()
-}
-
-// dataURIEnd admits complete, plausible wrapped lines only until the payload's first padding.
-func dataURIEnd(text string, end int) int {
-	for end < len(text) && text[end-1] != '=' {
-		tail := strings.TrimPrefix(text[end:], "\r")
-		remainder, newline := strings.CutPrefix(tail, "\n")
-		if !newline {
-			break
-		}
-		line, _, _ := strings.Cut(remainder, "\n")
-		line = strings.TrimSuffix(line, "\r")
-		if !base64Line.MatchString(line) || !looksBinary(line) {
-			break
-		}
-		end = len(text) - len(remainder) + len(line)
-	}
-	return end
-}
-
-// stripBinaryRuns redacts complete standalone encodings, not fragments within identifiers.
-func stripBinaryRuns(text string) string {
-	var clean strings.Builder
-	last := 0
-	for _, span := range binaryRun.FindAllStringIndex(text, -1) {
-		start, end := span[0], span[1]
-		before, _ := utf8.DecodeLastRuneInString(text[:start])
-		after, _ := utf8.DecodeRuneInString(text[end:])
-		if identifierRune(before) || identifierRune(after) {
-			continue
-		}
-		compact := strings.NewReplacer("\n", "", "\r", "").Replace(text[start:end])
-		if !looksBinary(compact) {
-			continue
-		}
-		end = wrappedBinaryEnd(text, start, end)
-		clean.WriteString(text[last:start])
-		clean.WriteString(binaryOmitted)
-		last = end
-	}
-	if last == 0 {
-		return text
-	}
-	clean.WriteString(text[last:])
-	return clean.String()
-}
-
-// wrappedBinaryEnd includes one short, complete final line after an established wrapped encoding.
-func wrappedBinaryEnd(text string, start, end int) int {
-	const (
-		minimumFullLine = 24
-		encodingQuantum = 4
-	)
-	if text[end-1] == '=' || !strings.ContainsRune(text[start:end], '\n') {
-		return end
-	}
-	rest, ok := strings.CutPrefix(strings.TrimPrefix(text[end:], "\r"), "\n")
-	if !ok {
-		return end
-	}
-	line, _, _ := strings.Cut(rest, "\n")
-	line = strings.TrimSuffix(line, "\r")
-	// Only consume a whole, shorter line of complete base64 quanta, never a prefix of a caption.
-	if len(line) >= minimumFullLine || len(line)%encodingQuantum != 0 || !base64Line.MatchString(line) {
-		return end
-	}
-	if _, err := base64.StdEncoding.Strict().DecodeString(line); err != nil {
-		return end
-	}
-	return len(text) - len(rest) + len(line)
-}
-
-// identifierRune recognizes neighboring characters that make a candidate part of a word.
-func identifierRune(r rune) bool {
-	return r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r)
-}
-
-// looksBinary rejects invalid encodings and preserves long low-diversity identifiers.
-func looksBinary(text string) bool {
-	encoding := base64.RawStdEncoding
-	padded := strings.HasSuffix(text, "=")
-	if padded {
-		encoding = base64.StdEncoding
-	}
-	if _, err := encoding.DecodeString(text); err != nil {
-		return false
-	}
-	var upper, lower, digits, alphabet int
-	for _, r := range text {
-		switch {
-		case unicode.IsUpper(r):
-			upper++
-		case unicode.IsLower(r):
-			lower++
-		case unicode.IsDigit(r):
-			digits++
-		case r == '+' || r == '/':
-			alphabet++
-		}
-	}
-	const minimumDistribution = 32
-	return padded || alphabet > 0 || min(upper, lower, digits)*minimumDistribution >= len(text)
 }
 
 // toolContent reads structured Subfleet tools before generic payload display.

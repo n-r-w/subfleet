@@ -244,6 +244,8 @@ func TestMemoryFindAndProjectPolicy(t *testing.T) {
 			}
 			callMemory(t, client, memorySessionsTool, nil, true)
 			callMemory(t, client, memoryRecallTool, map[string]any{"query": 23}, true)
+			// Assert exclusion also denies a valid recall invocation on the same connection.
+			callMemory(t, client, memoryRecallTool, map[string]any{"query": memoryOpeningQuery}, true)
 			require.Equal(
 				t,
 				found,

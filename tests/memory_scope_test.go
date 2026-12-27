@@ -137,6 +137,8 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	assertMemoryScope(t, reviewer, []any{"current", "workspace"})
 	assertMemoryScope(t, auditor, []any{"current", "workspace", "all"})
 	callMemory(t, worker, memoryRecallTool, map[string]any{"query": "scopebeacon", "scope": []int{1}}, true)
+	// Assert the registered tool accepts this spelling but the worker's grant denies the broader scope.
+	callMemory(t, worker, memoryRecallTool, map[string]any{"query": "scopebeacon", "scope": "all"}, true)
 	for _, denied := range []struct {
 		client *mcp.ClientSession
 		ref    string

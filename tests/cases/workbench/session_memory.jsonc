@@ -33,7 +33,9 @@
     // Assert default-denied delegated callers neither discover nor invoke memory tools.
     {"id":"connect-child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"{{steps.child-search.response.body.hits.0.session_id}}"}},
     {"id":"child-tools","kind":"action","handler":"ListTools","request":{"client":"child"},"expect_mode":"partial","expect":{"memory_recall":{"$absent":true},"memory_get":{"$absent":true},"memory_scan":{"$absent":true},"memory_sessions":{"$absent":true},"memory_sketch":{"$absent":true}}},
-    {"id":"child-denied","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"memory_recall","arguments":{"query":99}},"expect_mode":"partial","expect":{"is_error":true}},
+    {"id":"child-malformed-recall","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"memory_recall","arguments":{"query":99}},"expect_mode":"partial","expect":{"is_error":true}},
+    // Assert a valid recall request is denied too, independently of schema validation.
+    {"id":"child-denied","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"memory_recall","arguments":{"query":"settlement verdict"}},"expect_mode":"partial","expect":{"is_error":true}},
     // Arrange paired tool calls and outputs from the native child peer.
     {"id":"tool-gate","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
     {"id":"tool-child","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_start","arguments":{"orchestrator_token":"managed","subagent":"worker","cwd":"{{steps.tool-gate.response.cwd}}","description":"Paired command output","prompt":"RECORDED_QUESTION"}},"expect_mode":"partial","expect":{"is_error":false}},

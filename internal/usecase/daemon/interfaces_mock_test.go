@@ -198,9 +198,11 @@ func (m *MockMemoryConfigSync) EXPECT() *MockMemoryConfigSyncMockRecorder {
 }
 
 // ApplyConfig mocks base method.
-func (m *MockMemoryConfigSync) ApplyConfig(cfg config.MemoryConfig) {
+func (m *MockMemoryConfigSync) ApplyConfig(cfg config.MemoryConfig) bool {
 	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "ApplyConfig", cfg)
+	ret := m.ctrl.Call(m, "ApplyConfig", cfg)
+	ret0, _ := ret[0].(bool)
+	return ret0
 }
 
 // ApplyConfig indicates an expected call of ApplyConfig.

@@ -3,7 +3,6 @@
 package tests
 
 import (
-	"encoding/base64"
 	"encoding/json/jsontext"
 	"net/http"
 	"net/url"
@@ -44,13 +43,15 @@ func TestMemoryOutboundIsolation(t *testing.T) {
 	require.NoError(t, os.Mkdir(excludedDir, 0o700))
 	startMemoryDaemon(t, h)
 	included := launchMemoryChat(t, h, includedDir, "included")
-	encoded := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\x00\x01\x02\xfe\xf0", 93)))
-	var wrapped []string
-	for offset := 0; offset < len(encoded); offset += 76 {
-		wrapped = append(wrapped, encoded[offset:min(offset+76, len(encoded))])
-	}
+	const (
+		caption = "Important conclusion"
+		next    = "Next"
+		code    = "alpha+beta+2"
+		private = "private-workflow-run"
+	)
 	sendMemoryTurn(t, h, included, "image", memoryCaption+"\ndata:image/png;base64,"+memoryBlob+
-		"\nBinary attachment:\n"+strings.Join(wrapped, "\n")+"\nEnd of attachment."+
+		"\n"+code+"\n"+caption+"\ndata:image/png;base64,"+memoryBlob+"\n"+next+
+		"\n"+`{"workflow_id":"flow","run_id":"`+private+`","revision":98765}`+
 		"\norchestrator_token="+memoryProtocolCanary)
 	waitMemorySignal(t, first.Entered)
 
@@ -67,8 +68,13 @@ func TestMemoryOutboundIsolation(t *testing.T) {
 	require.NotEmpty(t, hits)
 	require.Equal(t, included, hits[0].TaskId)
 	require.Contains(t, hits[0].Snippet, memoryCaption)
+	require.Contains(t, hits[0].Snippet, caption)
+	require.Contains(t, hits[0].Snippet, next)
+	require.Contains(t, hits[0].Snippet, code)
+	require.Contains(t, hits[0].Snippet, "[binary omitted]")
 	require.NotContains(t, hits[0].Snippet, memoryProtocolCanary)
 	require.NotContains(t, hits[0].Snippet, memoryBlob)
+	require.NotContains(t, hits[0].Snippet, private)
 
 	// Arrange a second project and exclude it before its first settlement.
 	excluded := launchMemoryChat(t, h, excludedDir, "excluded")
@@ -92,25 +98,24 @@ func TestMemoryOutboundIsolation(t *testing.T) {
 	for _, route := range []string{memoryprovider.Embeddings, memoryprovider.Rerank} {
 		requests := provider.Requests(route)
 		require.True(t, slices.ContainsFunc(requests, func(req memoryprovider.Request) bool {
-			return strings.Contains(req.Body, memoryCaption)
+			return strings.Contains(req.Body, memoryCaption) && strings.Contains(req.Body, caption) &&
+				strings.Contains(req.Body, next) && strings.Contains(req.Body, code)
 		}), "provider never handled the caption on %s", route)
 		for _, req := range requests {
 			require.True(t, req.Authorized)
 			require.NotContains(t, req.Body, memoryExcludedCanary, "%s contained excluded content", route)
 			require.NotContains(t, req.Body, memoryBlob, "%s contained inline binary", route)
-			require.NotContains(t, req.Body, wrapped[0], "%s contained the first wrapped binary line", route)
-			require.NotContains(
-				t,
-				req.Body,
-				wrapped[len(wrapped)-1],
-				"%s contained the short wrapped binary tail",
-				route,
-			)
+			require.NotContains(t, req.Body, private, "%s contained a workflow run coordinate", route)
+			require.NotContains(t, req.Body, "98765", "%s contained a workflow revision", route)
 			require.NotContains(t, req.Body, memoryProtocolCanary, "%s contained the history token", route)
 		}
 	}
+	require.Contains(t, string(raw), caption)
+	require.Contains(t, string(raw), next)
+	require.Contains(t, string(raw), code)
 	require.NotContains(t, string(raw), memoryProtocolCanary)
 	require.NotContains(t, string(raw), memoryBlob)
+	require.NotContains(t, string(raw), private)
 
 	// Arrange a stale derived snapshot like one left behind by a crash after a durable delete.
 	require.NoError(t, client.Close())

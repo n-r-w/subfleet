@@ -28,8 +28,6 @@ type Service struct {
 	toolsChanged func()
 	// fixed retains startup-only settings that reloads must preserve.
 	fixed startupSettings
-	// memoryCfg stores the last published memory configuration for workspace invalidation gating.
-	memoryCfg config.MemoryConfig
 
 	// serial ensures only one reload executes load, apply, and sweep at a time.
 	serial sync.Mutex
@@ -88,13 +86,12 @@ func New(
 			stateDir:     initial.StateDir,
 			worktreesDir: initial.WorktreesDir,
 		},
-		memoryCfg: initial.Memory,
-		serial:    sync.Mutex{},
-		admit:     sync.Mutex{},
-		closing:   false,
-		reloads:   sync.WaitGroup{},
+		serial:  sync.Mutex{},
+		admit:   sync.Mutex{},
+		closing: false,
+		reloads: sync.WaitGroup{},
 	}
-	if err := s.apply(ctx, &initial); err != nil {
+	if _, err := s.apply(ctx, &initial); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -127,12 +124,11 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 	cfg.Port, cfg.Web, cfg.StateDir = s.fixed.port, s.fixed.web, s.fixed.stateDir
 	cfg.LogMaxSizeMiB, cfg.LogMaxArchives = s.fixed.logSize, s.fixed.logArchives
 	cfg.WorktreesDir = s.fixed.worktreesDir
-	memoryChanged := s.memoryCfg != cfg.Memory
-	if applyErr := s.apply(ctx, &cfg); applyErr != nil {
+	memoryChanged, applyErr := s.apply(ctx, &cfg)
+	if applyErr != nil {
 		slog.ErrorContext(ctx, reloadFailed, "error", applyErr)
 		return nil, applyErr
 	}
-	s.memoryCfg = cfg.Memory
 	s.toolsChanged()
 	if memoryChanged && s.workspace != nil {
 		s.workspace.NotifyWorkspaceChanged()
@@ -166,17 +162,17 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 	return warning, nil
 }
 
-// apply materializes an unpublished candidate and then replaces the active policy.
-func (s *Service) apply(ctx context.Context, cfg *config.Config) error {
+// apply materializes and publishes the candidate, reporting whether memory settings changed.
+func (s *Service) apply(ctx context.Context, cfg *config.Config) (bool, error) {
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
-		return fmt.Errorf("decode server.log_level: %w", err)
+		return false, fmt.Errorf("decode server.log_level: %w", err)
 	}
 	var definitions map[string]string
 	for _, kind := range slices.Sorted(maps.Keys(s.managed)) {
 		defs, err := s.managed[kind].Materialize(ctx, *cfg)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if len(defs) == 0 {
 			continue
@@ -190,9 +186,9 @@ func (s *Service) apply(ctx context.Context, cfg *config.Config) error {
 	s.level.Set(level)
 	s.catalog.Publish(*cfg)
 	if s.memory != nil {
-		s.memory.ApplyConfig(cfg.Memory)
+		return s.memory.ApplyConfig(cfg.Memory), nil
 	}
-	return nil
+	return false, nil
 }
 
 // CloseReloadAdmission rejects new reloads without stopping execution needed by admitted drains.
