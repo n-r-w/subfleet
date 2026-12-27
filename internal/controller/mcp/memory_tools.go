@@ -21,26 +21,28 @@ const (
 	memoryDefaultSuffix     = " (default %s)."
 	toolMemoryRecall        = subfleetmcp.MemoryRecall
 	memoryRecallDescription = "Searches user chats and subagent sessions (including earlier turns) by meaning " +
-		"and keywords to recover context not in files (such as prior user decisions or earlier findings). " +
+		"and keywords to recover context not in files (such as prior decisions, findings, " +
+		"or why something was dropped). Ranked by relevance, not recency (use since/until for recent work). " +
 		"Returns excerpts with target_id and turn numbers for memory_get. " +
-		"Results may come from other branches or worktrees: check branch and other_worktree, " +
-		"and verify against local files before assuming changes exist here."
+		"Hits may come from other branches or worktrees (branch, other_worktree); " +
+		"verify against local files before assuming changes exist here."
 	toolMemoryGet        = subfleetmcp.MemoryGet
 	memoryGetDescription = "Reads verbatim 1-based inclusive turns of a user chat or subagent session " +
 		"(including earlier turns) when you need the exact record (such as user wording or tool output) " +
 		"rather than excerpts. One selection mode per call: from/to, tail, or cursor."
 	toolMemoryScan        = subfleetmcp.MemoryScan
-	memoryScanDescription = "Finds exact case-insensitive substrings (not regex) in one user chat or subagent session, " +
-		"including tool calls and outputs by default, to trace where a concrete item " +
-		"(such as a symbol or error) appeared. Returns turn numbers for memory_get."
+	memoryScanDescription = "Finds exact case-insensitive substrings (not regex) in chronological order " +
+		"within one user chat or subagent session, including tool calls and outputs by default, " +
+		"when you know the wording (such as a symbol or error). Returns turn numbers for memory_get. " +
+		"Zero hits rule out only that exact spelling in that session (use memory_recall to search by topic)."
 	toolMemorySessions        = subfleetmcp.MemorySessions
 	memorySessionsDescription = "Lists available user chats newest first (titles, timestamps, turn counts) " +
 		"to find which chat to continue, catch up on recent work, or locate work from a timeframe. " +
-		"Returns target_id for memory_sketch, memory_get, or memory_scan."
+		"Returns target_id for memory_recall, memory_sketch, memory_get, or memory_scan."
 	toolMemorySketch        = subfleetmcp.MemorySketch
-	memorySketchDescription = "Summarizes a user chat or subagent session chronologically " +
-		"(opening, key turns, conclusion) with turn numbers so you can catch up on its goal, decisions, " +
-		"and outcome quickly and pick turns to read with memory_get."
+	memorySketchDescription = "Returns a chronological sample of turn excerpts (opening, middle, end) " +
+		"from a user chat or subagent session to orient on its goal and outcome quickly. " +
+		"Read skipped or clipped turns with memory_get or search specific topics with memory_recall."
 	argMemoryScope                  = "scope"
 	argMemoryExcludeCurrent         = "exclude_current"
 	argMemoryBlockType              = "block_type"
@@ -217,11 +219,12 @@ func normalizeMemoryOptionalTypes(schema *jsonschema.Schema) {
 // describeMemoryArguments installs descriptions too long for schema struct tags.
 func describeMemoryArguments(name string, schema *jsonschema.Schema) {
 	const (
-		subagent        = "subagent"
-		cursor          = "cursor"
-		since           = "since"
-		until           = "until"
-		excludeCurrent  = "Exclude this user chat and its subagents. Choose a scope wider than current."
+		subagent       = "subagent"
+		cursor         = "cursor"
+		since          = "since"
+		until          = "until"
+		excludeCurrent = "Omit the current user chat and its subagents to focus on other chats " +
+			"(default false; cannot be combined with scope current or target_id)."
 		searchBlocks    = `Content categories. Defaults to ["conversation"] (messages and outcomes).`
 		subagentFilter  = "Restrict results to sessions of this subagent name (excludes main user chats)."
 		cursorSelection = "Value of next_cursor from a previous response " +
@@ -229,6 +232,7 @@ func describeMemoryArguments(name string, schema *jsonschema.Schema) {
 		blockSelection = "Content category (default all; use conversation for messages and outcomes only)."
 		sessionSince   = "Inclusive lower bound on last activity: YYYY-MM-DD (UTC) or RFC 3339."
 		sessionUntil   = "Inclusive upper bound on last activity: YYYY-MM-DD (UTC) or RFC 3339."
+		sketchMaxChars = "Total character budget; higher values sample more turns on long sessions."
 	)
 	if target := schema.Properties[argMemoryTargetID]; target != nil {
 		target.Description = memoryTargetDescription
@@ -250,6 +254,8 @@ func describeMemoryArguments(name string, schema *jsonschema.Schema) {
 	case toolMemorySessions:
 		schema.Properties[since].Description = sessionSince
 		schema.Properties[until].Description = sessionUntil
+	case toolMemorySketch:
+		schema.Properties[argMemoryMaxChars].Description = sketchMaxChars
 	}
 }
 

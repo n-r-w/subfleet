@@ -185,9 +185,9 @@ type memoryScanRequest struct {
 	// Content category; defaults to all.
 	BlockType string `json:"block_type,omitempty"`
 	// Inclusive first turn, starting at one.
-	From *int64 `json:"from,omitempty" jsonschema:"First turn to search (inclusive)."`
+	From *int64 `json:"from,omitempty" jsonschema:"First turn to search (default 1)."`
 	// Inclusive last turn.
-	To *int64 `json:"to,omitempty" jsonschema:"Last turn to search (inclusive)."`
+	To *int64 `json:"to,omitempty" jsonschema:"Last turn to search (default: last turn)."`
 	// Literal substring, never regular expression syntax.
 	Query string `json:"query" jsonschema:"Exact text to find."`
 	// Omitted to search the caller's own conversation.
@@ -312,7 +312,7 @@ type memorySketchRequest struct {
 	// Omitted to read the caller's own conversation.
 	TargetID *string `json:"target_id,omitempty"`
 	// Maximum excerpt runes, or zero for the default.
-	MaxChars int `json:"max_chars,omitempty" jsonschema:"Maximum returned characters."`
+	MaxChars int `json:"max_chars,omitempty"`
 }
 
 // memorySketchResponse is the result payload for SketchResponse.
