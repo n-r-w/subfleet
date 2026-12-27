@@ -12,7 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/memory"
 )
 
-// Limits bound provider work, retry delay and repeat failures for a passage.
+// Limits bound provider work, retry delay, and consecutive failed batch attempts.
 const (
 	documentTimeout       = 30 * time.Second
 	embeddingBatch        = 16
@@ -61,12 +61,7 @@ func (s *Service) drainEmbeddings(ctx context.Context, g generation) bool {
 	retry.InitialInterval, retry.MaxInterval, retry.RandomizationFactor = embeddingRetryInitial, embeddingRetryMax, 0
 	ctx, cancel := generationContext(ctx, g)
 	defer cancel()
-	active, err := s.store.ActiveEmbeddingFingerprint(ctx)
-	if err != nil {
-		s.recordStorage(ctx, err)
-		return false
-	}
-	if active != g.fingerprint {
+	if !s.fingerprintActive(ctx, g.fingerprint) {
 		return false
 	}
 	var skipped []int64
@@ -78,13 +73,13 @@ func (s *Service) drainEmbeddings(ctx context.Context, g generation) bool {
 		}
 		batch, fetchErr := s.store.NextUnembeddedBatch(ctx, g.fingerprint, skipped, embeddingBatch)
 		if fetchErr != nil {
-			s.recordStorage(ctx, fetchErr)
+			s.recordLiveStorage(ctx, fetchErr)
 			return false
 		}
 		if len(batch) == 0 {
 			return retrySkipped
 		}
-		err = s.embedBatch(ctx, g, batch)
+		err := s.embedBatch(ctx, g, batch)
 		switch {
 		case errors.Is(err, memory.ErrScopeDenied):
 			batchFailures = 0
@@ -121,6 +116,26 @@ func (s *Service) drainEmbeddings(ctx context.Context, g generation) bool {
 		}
 	}
 	return false
+}
+
+// fingerprintActive checks once per pass whether the store's vectors still match the active model.
+func (s *Service) fingerprintActive(ctx context.Context, fingerprint string) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	active, err := s.store.ActiveEmbeddingFingerprint(ctx)
+	if err != nil {
+		s.recordLiveStorage(ctx, err)
+		return false
+	}
+	return active == fingerprint
+}
+
+// recordLiveStorage publishes a storage error only while the operation context is still active.
+func (s *Service) recordLiveStorage(ctx context.Context, err error) {
+	if ctx.Err() == nil {
+		s.recordStorage(ctx, err)
+	}
 }
 
 // embedBatch verifies durable eligibility immediately before dispatch and fences all persisted vectors.

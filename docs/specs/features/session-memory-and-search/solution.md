@@ -158,7 +158,7 @@ Implement RM49 on top of the approved architecture (`DEC.01`–`DEC.09`) using o
   - `usecase/memory` owns `writeMu sync.Mutex`, `fenceEpoch uint64`, and `genCtx` / `genCancel` (protected by `fenceMu sync.Mutex`).
   - Helper `snapshotFence()` locks `fenceMu` and returns `(epoch, genCtx)` **before** reading work or calling external providers.
   - `PurgeTasks`, `PurgeProject`, and `Rebuild` lock `fenceMu`, increment `fenceEpoch`, invoke `genCancel()`, create a fresh `genCtx`, release `fenceMu`, then acquire `writeMu` to delete/recreate in `memorydb`. This cancels active background batches and interactive calls from earlier generations and stops new dispatches or stale derived commits; it cannot retract HTTP bytes already transmitted to a remote server before exclusion took effect.
-  - Post-commit `PurgeTasks` and `PurgeProject` run with `context.WithoutCancel(ctx)`, log errors, and record `storage_error` on failure without failing already-committed `subfleet.db` writes; the durable `memory_excluded = 1` flag remains active immediately and reconciliation or rebuild cleans any leftover derived rows.
+  - Post-commit `PurgeTasks` and `PurgeProject` run with `context.WithoutCancel(ctx)`, log errors, and record `storage_error` on failure without failing already-committed `subfleet.db` writes; the project stays durably excluded until re-included, reconciliation or rebuild cleans any leftover derived rows, and `storage_error` remains visible until rebuild or restart.
 
 ### 5. MCP Identity, Authorization, Schema Projection, and Tool Contracts
 

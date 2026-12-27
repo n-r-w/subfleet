@@ -38,7 +38,7 @@ func TestScope(t *testing.T) {
 	require.Equal(t, ScopeNone, ScopeAll.Clamp(invalid))
 }
 
-// TestBlockFilters verifies the retrieval category matrix and exact kind names.
+// TestBlockFilters verifies the retrieval category selection matrix and invalid filter rejection.
 func TestBlockFilters(t *testing.T) {
 	t.Parallel()
 	// Arrange allowed kinds and the selected kinds for each filter.

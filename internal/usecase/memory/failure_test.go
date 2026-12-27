@@ -202,9 +202,10 @@ func TestQueryRejectsEmptyVectors(t *testing.T) {
 	}
 	embedder.EXPECT().Embed(gomock.Any(), req).Return(nil, nil)
 	embedder.EXPECT().Embed(gomock.Any(), req).Return([][]float32{{}}, nil)
-	// Act and assert both empty response shapes degrade without returning a query vector.
 	for range 2 {
+		// Act by requesting a query vector against the empty adapter response.
 		vector, err := service.queryVector(t.Context(), service.snapshot(), "query")
+		// Assert both empty response shapes degrade without returning a query vector.
 		require.Empty(t, vector)
 		require.Error(t, err)
 		require.ErrorIs(t, service.diagnostics.embeddingErr, err)

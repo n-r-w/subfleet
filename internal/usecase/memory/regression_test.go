@@ -313,11 +313,12 @@ func TestEmbeddingBacklogRecovers(t *testing.T) {
 		)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
+		// Act by starting the embed loop and letting the quiet retry timer fire after provider recovery.
 		go svc.embedLoop(ctx)
 		wake(svc.embedWake)
 		<-stalled
 		synctest.Wait()
-		// Act by letting the quiet retry timer fire after provider recovery.
+		// Assert the recovered provider produces a durable vector save without any new chat commit.
 		select {
 		case <-saved:
 		case <-time.After(embeddingRetryMax + time.Second):

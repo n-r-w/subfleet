@@ -75,22 +75,22 @@ func (s *Service) SearchFTS(ctx context.Context, query memory.FTSQuery) (_ []mem
 	const selectPool = `SELECT c.id, bm25(memory_chunks_fts) AS score
  FROM memory_chunks_fts JOIN memory_chunks c ON c.id = memory_chunks_fts.rowid
  WHERE memory_chunks_fts MATCH :expression AND ` + scopedChunks + ` AND c.block_kind IN (SELECT value FROM json_each(`
-	const candidateCTE = `WITH prose AS MATERIALIZED (` + selectPool + `:prose)) ORDER BY score, c.id LIMIT :prose_limit),
- tools AS MATERIALIZED (` + selectPool + `:tools)) ORDER BY score, c.id LIMIT :tool_limit),
- candidates AS (SELECT * FROM prose UNION ALL SELECT * FROM tools)`
 	// Skip correlated per-term probes when a single term already guarantees MatchedTerms == 1.
-	statement := candidateCTE + ` SELECT ` + chunkColumns + `, 1
- FROM candidates hit JOIN memory_chunks c ON c.id = hit.id ORDER BY hit.score, c.id`
+	matchedExpr := `1`
 	if len(terms) > 1 {
 		termsJSON, marshalErr := json.Marshal(terms)
 		if marshalErr != nil {
 			return nil, fmt.Errorf("encode literal lexical terms: %w", marshalErr)
 		}
 		args = append(args, sql.Named("terms", string(termsJSON)))
-		statement = candidateCTE + ` SELECT ` + chunkColumns + `, (SELECT count(*) FROM json_each(:terms) term
- WHERE EXISTS (SELECT 1 FROM memory_chunks_fts WHERE memory_chunks_fts MATCH term.value AND rowid = c.id))
- FROM candidates hit JOIN memory_chunks c ON c.id = hit.id ORDER BY hit.score, c.id`
+		matchedExpr = `(SELECT count(*) FROM json_each(:terms) term
+ WHERE EXISTS (SELECT 1 FROM memory_chunks_fts WHERE memory_chunks_fts MATCH term.value AND rowid = c.id))`
 	}
+	statement := `WITH prose AS MATERIALIZED (` + selectPool + `:prose)) ORDER BY score, c.id LIMIT :prose_limit),
+ tools AS MATERIALIZED (` + selectPool + `:tools)) ORDER BY score, c.id LIMIT :tool_limit),
+ candidates AS (SELECT * FROM prose UNION ALL SELECT * FROM tools)
+ SELECT ` + chunkColumns + `, ` + matchedExpr + `
+ FROM candidates hit JOIN memory_chunks c ON c.id = hit.id ORDER BY hit.score, c.id`
 	rows, err := s.reader.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, fmt.Errorf("search indexed passages: %w", err)

@@ -5,6 +5,7 @@ package memory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -462,10 +463,42 @@ func TestEmbedBatchRejectsCountMismatch(t *testing.T) {
 		Texts:    []string{"document: one", "document: two"},
 	}
 	provider.EXPECT().Embed(gomock.Any(), req).Return([][]float32{{1, 0}}, nil)
-	// Act and assert the mismatched response updates diagnostics and never reaches storage.
+	// Act by invoking embedBatch with the mismatched adapter response.
 	err := service.embedBatch(t.Context(), g, batch)
+	// Assert the mismatched response updates diagnostics and never reaches storage.
 	require.Error(t, err)
 	require.ErrorIs(t, service.diagnostics.embeddingErr, err)
+}
+
+// TestDrainEmbeddingsIgnoresCanceledGeneration verifies stale generation cancellation does not record storage errors.
+func TestDrainEmbeddingsIgnoresCanceledGeneration(t *testing.T) {
+	t.Parallel()
+	// Arrange a generation canceled by a model switch before drainEmbeddings starts, and a live storage error.
+	ctl := gomock.NewController(t)
+	store := NewMockIndexStore(ctl)
+	cfg := enabledMemory()
+	cfg.Embeddings = mo.Some(testEmbedding("first"))
+	service := New(store, nil, nil, nil, nil, cfg)
+	stale := service.snapshot()
+	cfg.Embeddings = mo.Some(testEmbedding("second"))
+	service.ApplyConfig(cfg)
+	live := service.snapshot()
+	diskErr := errors.New("disk I/O error")
+	store.EXPECT().ActiveEmbeddingFingerprint(gomock.Any()).DoAndReturn(func(ctx context.Context) (string, error) {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("get active embedding fingerprint: %w", ctx.Err())
+		}
+		return "", diskErr
+	}).MaxTimes(2)
+	// Act by draining the invalidated generation first, then draining the live generation on a real storage fault.
+	require.False(t, service.drainEmbeddings(t.Context(), stale))
+	// Assert cancellation never pollutes Settings with a storage alert.
+	require.NoError(t, service.diagnostics.storageErr)
+	// Act on the live generation where the store returns a real storage failure.
+	require.False(t, service.drainEmbeddings(t.Context(), live))
+	// Assert genuine storage failures are still recorded.
+	require.ErrorIs(t, service.diagnostics.storageErr, diskErr)
+	require.NoError(t, service.Close(t.Context()))
 }
 
 // awaitSignal fails if supervised test work does not reach its explicit barrier.

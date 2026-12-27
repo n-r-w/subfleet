@@ -11,12 +11,13 @@ import (
 
 // Ranking constants control independently bounded candidate pools and reciprocal-rank fusion.
 const (
-	proseCandidates  = 40
-	toolCandidates   = 20
-	totalCandidates  = 60
-	rankOffset       = 60
-	lexicalWeight    = 0.65
-	singleTermWeight = 0.25
+	proseCandidates     = 40
+	toolCandidates      = 20
+	totalCandidates     = 60
+	rankOffset          = 60
+	lexicalWeight       = 0.65
+	singleTermWeight    = 0.25
+	minMultiTermMatches = 2
 )
 
 // stopWords drops high-frequency query noise in English and Russian.
@@ -106,14 +107,17 @@ func mergeRanks(lexical []LexicalMatch, vectors []vectorMatch, termCount int) []
 		candidate := &lexical[i]
 		key := keyForBlock(&candidate.Chunk)
 		item := fused[key]
-		// In hybrid mode, never let an incidental single-term match boost an already vector-ranked hit.
-		if hybrid && termCount > 1 && candidate.MatchedTerms < 2 && item.vector {
+		incidental := hybrid && termCount > 1 && candidate.MatchedTerms < minMultiTermMatches
+		// In hybrid mode, preserve lexical provenance without letting an incidental single-term hit boost a vector rank.
+		if incidental && item.vector {
+			item.lexical = true
+			fused[key] = item
 			continue
 		}
 		weight := 1.0
 		if hybrid {
 			weight = lexicalWeight
-			if termCount > 1 && candidate.MatchedTerms < 2 {
+			if incidental {
 				weight = singleTermWeight
 			}
 		}
@@ -184,6 +188,7 @@ func balancedMatches(items []rankedMatch, filter memory.BlockFilter, limit int) 
 			takenProse++
 			out = append(out, *item)
 		} else if len(out)+max(0, needProse-takenProse) < limit {
+			// Admit non-prose hits only while remaining slots still cover up to half the limit in available prose.
 			out = append(out, *item)
 		}
 		if len(out) == limit {

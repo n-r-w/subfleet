@@ -39,10 +39,18 @@ func TestRankFusion(t *testing.T) {
 		{Chunk: weak, MatchedTerms: 1},
 		{Chunk: strong, MatchedTerms: 2},
 	}, nil, 2)
-	// Assert weak single-token lexical noise cannot displace semantic #1, lexical-only hits survive, and BM25 order holds.
+	// Assert single-token noise keeps lexical provenance without beating semantic #1, and BM25 order holds.
 	require.Equal(t, strong.ID, low[0].chunk.ID)
 	require.True(t, low[0].vector)
 	require.False(t, low[0].lexical)
+	require.Equal(t, weak.ID, low[1].chunk.ID)
+	require.True(t, low[1].vector)
+	require.True(t, low[1].lexical)
+	require.InDelta(t, 1.0/float64(rankOffset+2), low[1].score, 1e-9)
+	root := testRoot(strong.RootID, strong.ProjectKey)
+	conv := testConversation(root.RootID, root.ProjectKey)
+	require.True(t, webHit(&low[0], "need rollback", conv, root).SemanticOnly)
+	require.False(t, webHit(&low[1], "need rollback", conv, root).SemanticOnly)
 	require.Len(t, low, 3)
 	require.Equal(t, exactOnly.ID, low[2].chunk.ID)
 	require.True(t, low[2].lexical)
@@ -54,8 +62,9 @@ func TestRankFusion(t *testing.T) {
 			require.True(t, high[i].lexical && high[i].vector)
 		}
 	}
-	// Assert overlapping lexical chunks on the same anchor select the higher-scoring chunk.
+	// Act by merging two overlapping lexical chunks on the same anchor without vectors.
 	dedup := mergeRanks([]LexicalMatch{{Chunk: weak, MatchedTerms: 1}, {Chunk: overlap, MatchedTerms: 2}}, nil, 2)
+	// Assert overlapping lexical chunks deduplicate to the higher-ranked chunk.
 	require.Len(t, dedup, 1)
 	require.Equal(t, weak.ID, dedup[0].chunk.ID)
 	require.Equal(t, []string{"тест", "query"}, queryTerms("И тест AND query тест"))

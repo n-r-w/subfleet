@@ -4,6 +4,7 @@ import { ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import type { WebMemorySearchHit } from '../../api/types';
+import { memoryStatusOptions } from '../../state/memoryQueries';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import GlobalSearchOverlay from './GlobalSearchOverlay';
 
@@ -92,13 +93,17 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
     semantic_only: true,
     match_ranges: [],
   };
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-    Response.json({
+  const client = new QueryClient();
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    if (String(input).includes('/memory/status')) {
+      return Response.json({ enabled: true, interactive_mode: 'hybrid' });
+    }
+    return Response.json({
       hits: [hit, second],
       mode: 'full_text_fallback',
       degraded_reason: 'Provider unavailable',
-    }),
-  );
+    });
+  });
   const clipboard = vi.fn(async () => {});
   vi.stubGlobal(
     'navigator',
@@ -107,8 +112,11 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
   const onHit = vi.fn();
   const diagnostics = vi.fn();
   try {
+    // Prime the cached Settings status entry so any fallback-driven invalidation would refetch it.
+    await client.fetchQuery(memoryStatusOptions());
+    fetch.mockClear();
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={client}>
         <MemoryRouter>
           <ConfigProvider theme={{ token: { motion: false } }}>
             <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={diagnostics} onSelect={onHit} />
