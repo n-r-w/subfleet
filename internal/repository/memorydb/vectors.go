@@ -59,12 +59,21 @@ func (s *Service) LookupEmbeddingsByHash(
 	if err != nil {
 		return nil, fmt.Errorf("encode embedding lookup hashes: %w", err)
 	}
-	// Drive from the small batch hash list through the covering hash index to primary-key vector lookups.
-	const query = `SELECT c.content_hash, e.dims, e.vector
+	// Select at most one matching active-fingerprint chunk per requested hash so repeated passages read one BLOB.
+	const query = `WITH match_ids AS MATERIALIZED (
+ SELECT (
+  SELECT c.id FROM memory_chunks c
+  CROSS JOIN memory_embeddings e ON e.chunk_id = c.id
+  WHERE c.content_hash = h.value AND e.fingerprint = :fp
+  LIMIT 1
+ ) AS chunk_id
  FROM json_each(:hashes) h
- CROSS JOIN memory_chunks c ON c.content_hash = h.value
- CROSS JOIN memory_embeddings e ON e.chunk_id = c.id
- WHERE e.fingerprint = :fp`
+)
+SELECT c.content_hash, e.dims, e.vector
+FROM match_ids m
+JOIN memory_chunks c ON c.id = m.chunk_id
+JOIN memory_embeddings e ON e.chunk_id = m.chunk_id
+WHERE m.chunk_id IS NOT NULL`
 	rows, err := s.reader.QueryContext(
 		ctx,
 		query,

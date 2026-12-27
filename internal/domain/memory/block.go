@@ -15,6 +15,18 @@ const (
 	BlockOutcome    BlockKind = "outcome"
 )
 
+// IsProse reports whether k represents authored conversation prose eligible for semantic embeddings.
+func (k BlockKind) IsProse() bool {
+	switch k {
+	case BlockUser, BlockAssistant, BlockThinking, BlockOutcome:
+		return true
+	case BlockToolCall, BlockToolOutput:
+		return false
+	default:
+		return false
+	}
+}
+
 // BlockFilter selects a category or allows all block kinds.
 type BlockFilter string
 
@@ -47,18 +59,6 @@ func (f BlockFilter) Matches(kind BlockKind) bool {
 		return kind == BlockUser || kind == BlockAssistant
 	case BlockFilterThinking, BlockFilterToolCall, BlockFilterToolOutput:
 		return BlockKind(f) == kind
-	default:
-		return false
-	}
-}
-
-// IsProse reports whether k represents authored conversation prose eligible for semantic embeddings.
-func (k BlockKind) IsProse() bool {
-	switch k {
-	case BlockUser, BlockAssistant, BlockThinking, BlockOutcome:
-		return true
-	case BlockToolCall, BlockToolOutput:
-		return false
 	default:
 		return false
 	}

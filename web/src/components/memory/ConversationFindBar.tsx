@@ -198,7 +198,7 @@ export default function ConversationFindBar({
     >
       <span className="sf-find-icon" aria-hidden="true">
         {showSearching ? (
-          <span className="sf-find-spinner" data-testid="find-spinner" />
+          <span className="sf-spin-ring sf-find-spinner" data-testid="find-spinner" />
         ) : (
           <SearchOutlined />
         )}

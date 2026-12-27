@@ -206,17 +206,16 @@ func scanMediaField(dec *jsontext.Decoder, src, key string) (isMedia bool, span 
 }
 
 // redactBinaryObject replaces a non-empty inline data payload on a recognized media object.
-func redactBinaryObject(obj map[string]any) bool {
+func redactBinaryObject(obj map[string]any) {
 	kind, _ := obj[mediaTypeKey].(string)
 	if !isBinaryMediaType(kind) {
-		return false
+		return
 	}
 	data, ok := obj[mediaDataKey].(string)
 	if !ok || data == "" || data == binaryOmitted {
-		return false
+		return
 	}
 	obj[mediaDataKey] = binaryOmitted
-	return true
 }
 
 // isBinaryMediaType reports whether kind is a recognized inline binary media type.

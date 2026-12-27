@@ -207,7 +207,7 @@ export default function GlobalSearchOverlay({
       <div className="sf-search-top">
         <span className="sf-search-icon" aria-hidden="true">
           {showSearching ? (
-            <span className="sf-search-spinner" data-testid="search-spinner" />
+            <span className="sf-spin-ring sf-search-spinner" data-testid="search-spinner" />
           ) : (
             <SearchOutlined />
           )}

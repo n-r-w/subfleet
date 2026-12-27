@@ -29,19 +29,9 @@
   color: var(--sf-text-muted);
 }
 .sf-search-spinner {
-  display: inline-block;
   width: 13px;
   height: 13px;
-  flex: none;
-  border: 1.5px solid var(--sf-border);
-  border-top-color: var(--sf-hl-value);
-  border-radius: 50%;
-  animation: sf-search-spin 700ms linear infinite;
-}
-@keyframes sf-search-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  color: var(--sf-hl-value);
 }
 .sf-search-top input {
   border: 0;
