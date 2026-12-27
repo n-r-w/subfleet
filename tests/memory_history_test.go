@@ -70,8 +70,14 @@ func TestMemoryPreCompaction(t *testing.T) {
 
 	// Act with a sketch budget too small for the final reply's last word.
 	tinySketch := callMemory(t, client, memorySketchTool, map[string]any{"max_chars": 15}, false)
-	// Assert the clipped reply still carries its last source character.
-	require.Contains(t, string(tinySketch), "…y")
+	// Assert the closing entry still carries the final reply's last source character.
+	var tiny memorySketchPayload
+	require.NoError(t, json.Unmarshal(tinySketch, &tiny))
+	require.NotEmpty(t, tiny.Entries)
+	closing := tiny.Entries[len(tiny.Entries)-1]
+	require.Equal(t, tiny.TotalTurns, closing.Turn)
+	require.Equal(t, memory.BlockAssistant, closing.BlockType)
+	require.True(t, strings.HasSuffix(closing.Excerpt, "y"))
 
 	// Act by using the native compaction route before asking each of the five memory tools for history.
 	scriptedHTTP[operator.WebReceipt](t, h, http.MethodPost, path+"/compact", http.StatusAccepted,
@@ -197,22 +203,25 @@ func TestMemoryPreCompaction(t *testing.T) {
 	require.Contains(t, string(recall), memoryOpeningQuery)
 }
 
+// memorySketchPayload decodes the public overview fields checked by the history scenario.
+type memorySketchPayload struct {
+	// TotalTurns counts the same history as memory_get.
+	TotalTurns int `json:"total_turns"`
+	// Entries contain the chronological conversation excerpts.
+	Entries []struct {
+		// Turn is the one-based ordinal in the history.
+		Turn int `json:"turn"`
+		// BlockType identifies the representative block.
+		BlockType memory.BlockKind `json:"block_type"`
+		// Excerpt is the budgeted turn text.
+		Excerpt string `json:"excerpt"`
+	} `json:"entries"`
+}
+
 // assertPreCompactionSketch checks that the public overview balances the opening and preserves Get's numbering.
 func assertPreCompactionSketch(t *testing.T, raw jsontext.Value, totalTurns, budget int) {
 	t.Helper()
-	var sketch struct {
-		// TotalTurns counts the same history as memory_get.
-		TotalTurns int `json:"total_turns"`
-		// Entries contain the chronological conversation excerpts.
-		Entries []struct {
-			// Turn is the one-based ordinal in the history.
-			Turn int `json:"turn"`
-			// BlockType identifies the representative block.
-			BlockType memory.BlockKind `json:"block_type"`
-			// Excerpt is the budgeted turn text.
-			Excerpt string `json:"excerpt"`
-		} `json:"entries"`
-	}
+	var sketch memorySketchPayload
 	require.NoError(t, json.Unmarshal(raw, &sketch))
 	require.Positive(t, totalTurns)
 	require.Equal(t, totalTurns, sketch.TotalTurns)

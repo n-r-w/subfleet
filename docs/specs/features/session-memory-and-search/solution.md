@@ -128,7 +128,7 @@ Implement RM49 on top of the approved architecture (`DEC.01`–`DEC.09`) using o
   - Bypasses FTS5, stopwords, embeddings, reranking, and `memory.db` completely so exact literal search works truthfully during catch-up, rebuild, or degraded `memory.db`.
   - Streams eligible conversations in recency order (`updated_at_ms DESC`) from `HistorySource` (`subfleet.db` reader pool in bounded per-conversation snapshots, honoring `ctx` cancellation), assembles sanitized blocks, and applies case-insensitive exact substring matching (`usecase/memory/literal.go`), collecting hits with UTF-16 `match_ranges` until `limit` is reached.
 - **Scoped session browsing (`memory_sessions`, `DEC.04`)**:
-  - Direct paginated query on `HistorySource` (`subfleet.db`), ordered by `updated_at_ms DESC, root_task_id DESC`, listing managed root chats with `target_id`, `title` (with bounded opening-prompt fallback), optional `branch` and `other_worktree` provenance, optional `project` for `scope: all`, optional `archived`, `updated_at`, and `turns`. See [Memory tools](../../../mcp-contract.md#memory-tools) for the exact wire fields and bounds.
+  - `HistorySource` resolves managed roots and their registered worktrees in one `subfleet.db` read snapshot. It filters, sorts (`updated_at_ms DESC, root_task_id DESC`), and pages the roots in Go before hydrating summaries only for the returned page. The listing contains managed root chats with `target_id`, `title` (with bounded opening-prompt fallback), optional `branch` and `other_worktree` provenance, optional `project` for `scope: all`, optional `archived`, `updated_at`, and `turns`. See [Memory tools](../../../mcp-contract.md#memory-tools) for the exact wire fields and bounds.
 - **Single-conversation reads (`memory_get`, `memory_scan`, Web `In-Chat Find`, `DEC.04`)**:
   - Read directly from `HistorySource` (`subfleet.db`) via the canonical turn assembler.
   - `memory_get`: supports `from`/`to` (1-based turn range), `tail` (last N turns, mutually exclusive with `from`/`to`), `block_type`, `max_chars` (default `8,000`, max `16,000`), and opaque continuation `cursor` (encoding `{target, turn, block_idx, rune_offset, to, block_type}` bound to the canonical resolved conversation identity, mutually exclusive with `from`/`to`/`tail`) so a single 50,000-char tool output resumes cleanly across calls without data loss or infinite loops, re-authorizing on every call. Includes `subagent_target_id` on verified delegation markers (sourced from `managed_calls` / `call_targets`) and optional `branch` / `other_worktree` provenance.
@@ -294,6 +294,7 @@ All ten consumer-owned interfaces carry strict compile-time implementation asser
       model: bge-reranker-v2-m3
       # api_key_env: OPENROUTER_API_KEY
       # timeout: 15s
+      # min_score: -5.0
 
   agents:
     analyst:
@@ -301,7 +302,7 @@ All ten consumer-owned interfaces carry strict compile-time implementation asser
       description: ...
       memory_scope: workspace   # none (default) | current | workspace | all
   ```
-  Validation rules: `base_url` must be valid `http://` or `https://`; `model` non-empty when provider configured; `api_key_env` valid env var name if set (if unset/empty at call time, provider reports an actionable error and degrades cleanly without crashing); `timeout > 0` (interactive query embedding caps at `min(embeddings.timeout, 5s)`; background embedding uses `embeddings.timeout` default `30s`; reranker uses `reranker.timeout` default `15s`); `memory_scope` validates `none|current|workspace|all`.
+  Validation rules: `base_url` must be valid `http://` or `https://`; `model` non-empty when provider configured; `api_key_env` valid env var name if set (if unset/empty at call time, provider reports an actionable error and degrades cleanly without crashing); `timeout > 0` (interactive query embedding caps at `min(embeddings.timeout, 5s)`; background embedding uses `embeddings.timeout` default `30s`; reranker uses `reranker.timeout` default `15s`); optional `reranker.min_score` must be a finite number; `memory_scope` validates `none|current|workspace|all`.
 - **External HTTP providers (`infra/memoryhttp`)**:
   - Embeddings: `POST <base_url>/embeddings` (`{"model", "input"}`), validates HTTP 2xx, matching result count, valid distinct `index` alignment, uniform vector `dims`, and finite nonzero L2 norm, returning unit-normalized vectors (failing the stage cleanly on malformed response without failing recall; error bodies are bounded to 64 KiB with a truncation note and configured API keys are redacted).
   - Reranker: `POST <base_url>/rerank` (`{"model", "query", "documents", "top_n"}`), validates HTTP 2xx, unique in-range `index` values, and finite scores (degrading cleanly on malformed response; same 64 KiB error-body cap and key redaction).

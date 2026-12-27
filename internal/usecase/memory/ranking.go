@@ -193,34 +193,40 @@ func mergeRanks(lexical []LexicalMatch, vectors []vectorMatch, termCount int) []
 
 // balancedMatches reserves prose slots when mixed results have limit > 1 without underfilling.
 func balancedMatches(items []rankedMatch, filter memory.BlockSet, limit int) []rankedMatch {
-	if !filter.SplitsPools() || limit <= 1 || len(items) == 0 {
-		return items[:min(len(items), limit)]
-	}
-	var prose int
-	for i := range items {
-		if items[i].chunk.Kind.IsProse() {
-			prose++
-		}
-	}
-	if prose == 0 {
-		return items[:min(len(items), limit)]
-	}
-	const proseShare = 2
-	needProse := min(prose, limit/proseShare)
-	out := make([]rankedMatch, 0, min(len(items), limit))
-	takenProse := 0
-	for i := range items {
-		item := &items[i]
-		if item.chunk.Kind.IsProse() {
-			takenProse++
-			out = append(out, *item)
-		} else if len(out)+max(0, needProse-takenProse) < limit {
-			// Admit non-prose hits only while remaining slots still cover up to half the limit in available prose.
-			out = append(out, *item)
-		}
-		if len(out) == limit {
-			break
-		}
+	indices := balancedMatchIndices(items, filter, limit, limit)
+	out := make([]rankedMatch, len(indices))
+	for i, index := range indices {
+		out[i] = items[index]
 	}
 	return out
+}
+
+// balancedMatchIndices selects an ordered window that reserves up to half of the result page for available prose.
+func balancedMatchIndices(items []rankedMatch, filter memory.BlockSet, limit, window int) []int {
+	window = min(window, len(items))
+	const proseShare = 2
+	var neededProse int
+	if filter.SplitsPools() && limit >= proseShare && window < len(items) {
+		for i := range items {
+			if items[i].chunk.Kind.IsProse() {
+				neededProse++
+				if neededProse == limit/proseShare {
+					break
+				}
+			}
+		}
+	}
+	indices := make([]int, 0, window)
+	for i := range items {
+		if len(indices) == window {
+			break
+		}
+		if items[i].chunk.Kind.IsProse() {
+			neededProse = max(0, neededProse-1)
+		} else if len(indices)+neededProse >= window {
+			continue
+		}
+		indices = append(indices, i)
+	}
+	return indices
 }

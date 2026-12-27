@@ -268,6 +268,13 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	callMemory(t, worker, memoryRecallTool, map[string]any{"target_id": firstID, "query": "nested"}, true)
 	// Act by waiting for a reviewer-filtered recall within the root to return both distinct child references.
 	const secondPrompt = "second nested registration"
+	type childRecall struct {
+		Hits []struct {
+			TargetID string `json:"target_id"`
+			Subagent string `json:"subagent"`
+			Snippet  string `json:"snippet"`
+		} `json:"hits"`
+	}
 	refs := make(map[string]string)
 	pollMemory(t, func() bool {
 		nested := callMemory(
@@ -277,13 +284,7 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 			map[string]any{"query": "nested", "target_id": linkedRef, "subagent": "reviewer"},
 			false,
 		)
-		var children struct {
-			Hits []struct {
-				TargetID string `json:"target_id"`
-				Subagent string `json:"subagent"`
-				Snippet  string `json:"snippet"`
-			} `json:"hits"`
-		}
+		var children childRecall
 		require.NoError(t, json.Unmarshal(nested, &children))
 		clear(refs)
 		for _, child := range children.Hits {
@@ -306,7 +307,25 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	for prompt, ref := range refs {
 		recovered := callMemory(t, worker, memoryGetTool, map[string]any{"target_id": ref}, false)
 		require.Contains(t, string(recovered), prompt)
+
+		// Act with the same query restricted to this child, allowing room for sibling hits if scope is wrong.
+		targeted := callMemory(t, worker, memoryRecallTool, map[string]any{
+			"query": "nested", "target_id": ref, "limit": 5,
+		}, false)
+
+		// Assert every hit belongs exclusively to this child, not its sibling or parent tree.
+		var child childRecall
+		require.NoError(t, json.Unmarshal(targeted, &child))
+		require.NotEmpty(t, child.Hits)
+		for _, hit := range child.Hits {
+			require.Equal(t, ref, hit.TargetID)
+		}
 	}
+
+	// Act with a valid scope from a caller that can specify it, and assert the two selectors conflict.
+	callMemory(t, mainClient, memoryRecallTool, map[string]any{
+		"query": "nested", "target_id": refs[firstPrompt], "scope": "current",
+	}, true)
 
 	// Assert settled descendants are searchable under the managed root, not their execution directory.
 	pollMemory(t, func() bool {

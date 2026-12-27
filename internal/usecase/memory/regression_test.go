@@ -85,6 +85,7 @@ func verifyInlineArgumentsStayOutOfProviders(t *testing.T, delegated bool) {
 		g,
 		"readable",
 		[]rankedMatch{{chunk: chunk, score: 0, best: 0, lexical: true, vector: false}},
+		testDefaultBlocks(t),
 		5,
 	)
 	// Assert the binary URI and token are omitted in all views while third-party JSON and durable arguments survive.

@@ -5,6 +5,7 @@ package memory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +138,7 @@ func TestRerankerRecovery(t *testing.T) {
 	cfg.Reranker = mo.Some(model)
 	service := New(nil, source, nil, nil, provider, cfg)
 	g := service.snapshot()
+	blocks := testDefaultBlocks(t)
 	root1, root2 := testRoot("orch-1", "work"), testRoot("orch-2", "other")
 	blocked := root2
 	blocked.MemoryExcluded = true
@@ -167,15 +169,15 @@ func TestRerankerRecovery(t *testing.T) {
 		Rerank(gomock.Any(), request).
 		Return([]RerankScore{{Index: 1, Score: .9}, {Index: 0, Score: .3}}, nil)
 	// Act and assert the original diagnostic survives while ordering falls back gracefully.
-	result := service.rerank(t.Context(), g, "sfo_secret", matches, 5)
+	result := service.rerank(t.Context(), g, "sfo_secret", matches, blocks, 5)
 	require.Equal(t, matches, result)
 	require.ErrorIs(t, service.diagnostics.rerankerErr, failure)
 	// Act and assert valid scores reorder the same passages and clear the previous diagnostic.
-	result = service.rerank(t.Context(), g, "sfo_secret", matches, 5)
+	result = service.rerank(t.Context(), g, "sfo_secret", matches, blocks, 5)
 	require.Equal(t, second.ID, result[0].chunk.ID)
 	require.NoError(t, service.diagnostics.rerankerErr)
 	// Act and assert that exclusion discovered before dispatch costs no extra provider request.
-	require.Equal(t, matches, service.rerank(t.Context(), g, "sfo_secret", matches, 5))
+	require.Equal(t, matches, service.rerank(t.Context(), g, "sfo_secret", matches, blocks, 5))
 }
 
 // TestExactProjectDates checks that Exact uses passage time independently of chat age.
@@ -726,6 +728,7 @@ func TestRerankBoundsOversizedPassages(t *testing.T) {
 		g,
 		"::",
 		[]rankedMatch{{chunk: oversized, score: 0, best: 0, lexical: true, vector: false}},
+		testDefaultBlocks(t),
 		5,
 	)
 	// Assert the outbound passage is bounded to passageCap runes.
@@ -776,8 +779,9 @@ func TestRerankScalingAndMinScore(t *testing.T) {
 			return out, nil
 		}).Times(2)
 	g := svc.snapshot()
-	unfiltered5 := svc.rerank(t.Context(), g, "candidate", matches, 5)
-	unfiltered10 := svc.rerank(t.Context(), g, "candidate", matches, 10)
+	blocks := testDefaultBlocks(t)
+	unfiltered5 := svc.rerank(t.Context(), g, "candidate", matches, blocks, 5)
+	unfiltered10 := svc.rerank(t.Context(), g, "candidate", matches, blocks, 10)
 	// Assert candidate counts scale as min(max(limit*2, 15), 20) and unscored tail stays appended without min_score.
 	require.Equal(t, []int{15, 20}, counts)
 	require.Len(t, unfiltered5, 30)
@@ -808,7 +812,7 @@ func TestRerankScalingAndMinScore(t *testing.T) {
 			}
 			return out, nil
 		})
-	filtered := svc.rerank(t.Context(), g, "candidate", matches, 5)
+	filtered := svc.rerank(t.Context(), g, "candidate", matches, blocks, 5)
 	// Assert only passing scored items survive in descending score order and unscored tail items are omitted.
 	require.Len(t, filtered, 2)
 	require.Equal(t, matches[3].chunk.ID, filtered[0].chunk.ID)
@@ -816,9 +820,231 @@ func TestRerankScalingAndMinScore(t *testing.T) {
 
 	// Act when reranking fails under configured min_score.
 	provider.EXPECT().Rerank(gomock.Any(), gomock.Any()).Return(nil, errors.New("reranker down"))
-	fallback := svc.rerank(t.Context(), g, "candidate", matches, 5)
+	fallback := svc.rerank(t.Context(), g, "candidate", matches, blocks, 5)
 	// Assert provider failure falls back to the un-reranked hybrid pool.
 	require.Equal(t, matches, fallback)
+}
+
+// TestRecallReranksMixedProse reserves room for prose even when auxiliary candidates dominate lexical ranking.
+func TestRecallReranksMixedProse(t *testing.T) {
+	t.Parallel()
+	// Arrange 22 higher-ranked tool outputs ahead of two prose hits in a reranker-only setup.
+	const (
+		query   = "signal"
+		passing = "signal accepted decision"
+		failing = "signal rejected decision"
+	)
+	var items []ManagedItem
+	var lexical []LexicalMatch
+	for i := 1; i <= 24; i++ {
+		id := int64(i)
+		kind, event, body := memory.BlockToolOutput, execution.ToolResult, fmt.Sprintf("signal tool %d", i)
+		switch i {
+		case 23:
+			kind, event, body = memory.BlockAssistant, execution.Text, passing
+		case 24:
+			kind, event, body = memory.BlockAssistant, execution.Text, failing
+		}
+		items = append(items, testItem(id, execution.EventKind(event), fmt.Sprint(id), body))
+		lexical = append(lexical, LexicalMatch{
+			Chunk:        rankChunk(id, id, kind, body),
+			MatchedTerms: 1,
+		})
+	}
+	ctl := gomock.NewController(t)
+	store := NewMockIndexStore(ctl)
+	service, provider, caller := recallWithReranker(ctl, store, []ManagedAttempt{testAttempt(1, items...)})
+	store.EXPECT().SearchFTS(gomock.Any(), gomock.Any()).Return(lexical, nil).Times(3)
+	req := mcp.RecallRequest{
+		TargetID:       mo.None[string](),
+		ExcludeCurrent: false,
+		Query:          query,
+		Scope:          mo.None[memory.Scope](),
+		BlockTypes:     []memory.BlockFilter{memory.BlockFilterConversation, memory.BlockFilterToolOutput},
+		Subagent:       mo.None[string](),
+		Since:          mo.None[time.Time](),
+		Until:          mo.None[time.Time](),
+		Limit:          5,
+	}
+
+	// Act with partial scores: one passing tool, one passing decision and one decision below the floor.
+	provider.EXPECT().Rerank(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, req RerankRequest) ([]RerankScore, error) {
+			require.Len(t, req.Passages, 15)
+			var scores []RerankScore
+			var tools int
+			for i, passage := range req.Passages {
+				switch passage {
+				case passing:
+					scores = append(scores, RerankScore{
+						Index: i,
+						Score: 2,
+					})
+				case failing:
+					scores = append(scores, RerankScore{
+						Index: i,
+						Score: -1,
+					})
+				default:
+					require.Contains(t, passage, "signal tool")
+					tools++
+					if tools == 1 {
+						scores = append(scores, RerankScore{
+							Index: i,
+							Score: 1,
+						})
+					}
+				}
+			}
+			require.Equal(t, 13, tools)
+			return scores, nil
+		})
+	filtered, err := service.Recall(t.Context(), caller, req)
+
+	// Assert the returned indices map back to the decision and tool; rejected and unscored hits do not count.
+	require.NoError(t, err)
+	require.Len(t, filtered.Hits, 2)
+	require.Equal(t, passing, filtered.Hits[0].Snippet)
+	require.Equal(t, memory.BlockAssistant, filtered.Hits[0].BlockType)
+	require.Equal(t, memory.BlockToolOutput, filtered.Hits[1].BlockType)
+	require.False(t, filtered.HasMore)
+
+	// Act with an unavailable provider.
+	provider.EXPECT().Rerank(gomock.Any(), gomock.Any()).Return(nil, errors.New("reranker down"))
+	fallback, err := service.Recall(t.Context(), caller, req)
+
+	// Assert the original pool still balances the page and retains both prose decisions.
+	require.NoError(t, err)
+	require.Len(t, fallback.Hits, 5)
+	require.True(t, fallback.HasMore)
+	for i, hit := range fallback.Hits[:3] {
+		require.Equal(t, lexical[i].Chunk.Text, hit.Snippet)
+	}
+	require.Equal(t, passing, fallback.Hits[3].Snippet)
+	require.Equal(t, failing, fallback.Hits[4].Snippet)
+
+	// Act with a one-hit limit, where the original reranker prefix needs no prose reservation.
+	req.Limit = 1
+	provider.EXPECT().Rerank(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, req RerankRequest) ([]RerankScore, error) {
+			require.Len(t, req.Passages, 15)
+			for i, passage := range req.Passages {
+				require.Equal(t, lexical[i].Chunk.Text, passage)
+			}
+			return []RerankScore{{Index: 0, Score: 1}}, nil
+		})
+	single, err := service.Recall(t.Context(), caller, req)
+
+	// Assert the highest ranked tool remains first and was the only passing hit.
+	require.NoError(t, err)
+	require.Len(t, single.Hits, 1)
+	require.Equal(t, lexical[0].Chunk.Text, single.Hits[0].Snippet)
+	require.False(t, single.HasMore)
+}
+
+// TestRecallReranksLiteralWindow checks that tokenless recall fills the scoring window and degrades to literal order.
+func TestRecallReranksLiteralWindow(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ limit, candidates int }{
+		{limit: 5, candidates: 15},
+		{limit: 10, candidates: 20},
+	} {
+		t.Run(fmt.Sprint(tc.limit), func(t *testing.T) {
+			t.Parallel()
+			// Arrange enough settled attempts to fill either literal scoring window, without an index.
+			const query = "=>"
+			attempts := make([]ManagedAttempt, 25)
+			for i := range attempts {
+				n := int64(i + 1)
+				attempts[i] = testAttempt(
+					n,
+					testItem(n, execution.EventKind(execution.Text), "answer", fmt.Sprintf("%s %d", query, n)),
+				)
+			}
+			service, provider, caller := recallWithReranker(gomock.NewController(t), nil, attempts)
+			req := mcp.RecallRequest{
+				TargetID:       mo.None[string](),
+				ExcludeCurrent: false,
+				Query:          query,
+				Scope:          mo.None[memory.Scope](),
+				BlockTypes:     nil,
+				Subagent:       mo.None[string](),
+				Since:          mo.None[time.Time](),
+				Until:          mo.None[time.Time](),
+				Limit:          tc.limit,
+			}
+
+			// Act with a floor that only later candidates can pass, and promote the last candidate first.
+			provider.EXPECT().Rerank(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, req RerankRequest) ([]RerankScore, error) {
+					require.Len(t, req.Passages, tc.candidates)
+					scores := make([]RerankScore, 0, len(req.Passages))
+					for i, passage := range req.Passages {
+						require.Equal(t, fmt.Sprintf("%s %d", query, i+1), passage)
+						scores = append(scores, RerankScore{
+							Index: i,
+							Score: float64(i - 9),
+						})
+					}
+					return scores, nil
+				})
+			ranked, err := service.Recall(t.Context(), caller, req)
+
+			// Assert the scored page contains late turns and reports the extra passing result.
+			require.NoError(t, err)
+			require.Len(t, ranked.Hits, tc.limit)
+			require.True(t, ranked.HasMore)
+			for i, hit := range ranked.Hits {
+				require.EqualValues(t, tc.candidates-i, hit.Turn)
+			}
+
+			// Act after the provider fails, with the floor still configured.
+			provider.EXPECT().Rerank(gomock.Any(), gomock.Any()).Return(nil, errors.New("reranker down"))
+			fallback, err := service.Recall(t.Context(), caller, req)
+
+			// Assert recall keeps the original literal order and continuation signal.
+			require.NoError(t, err)
+			require.Len(t, fallback.Hits, tc.limit)
+			require.True(t, fallback.HasMore)
+			for i, hit := range fallback.Hits {
+				require.EqualValues(t, i+1, hit.Turn)
+			}
+		})
+	}
+}
+
+// recallWithReranker supplies settled managed history and a cutoff-enabled reranker without embeddings.
+func recallWithReranker(
+	ctl *gomock.Controller, store IndexStore, attempts []ManagedAttempt,
+) (*Service, *MockReranker, mcp.CallerContext) {
+	source, provider := NewMockHistorySource(ctl), NewMockReranker(ctl)
+	cfg := enabledMemory()
+	cfg.Reranker = mo.Some(config.MemoryRerankerConfig{
+		BaseURL:   "http://example.test",
+		Model:     "reranker",
+		APIKeyEnv: mo.None[string](),
+		Timeout:   rerankTimeout,
+		MinScore:  mo.Some(0.0),
+	})
+	root := testRoot("orch-1", "work")
+	identity := testConversation(root.RootID, root.ProjectKey)
+	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(EligibleConversations{
+		Conversations:           []Conversation{identity},
+		Roots:                   map[string]RootEligibility{root.RootID: root},
+		ExcludedProjectsOmitted: false,
+	}, nil).AnyTimes()
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).AnyTimes()
+	source.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
+		Key:         identity.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(ManagedConversation{
+		Conversation:     identity,
+		Watermark:        Watermark{},
+		ChildSettlements: nil,
+		Attempts:         attempts,
+	}, nil).AnyTimes()
+	return New(store, source, nil, nil, provider, cfg), provider, testCaller(root, memory.ScopeCurrent)
 }
 
 // operatorSearch constructs a default operator request with an explicitly chosen scope.

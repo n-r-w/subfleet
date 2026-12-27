@@ -308,7 +308,8 @@ func TestMemoryProviderFallback(t *testing.T) {
 	task := launchMemoryChat(t, h, h.dir, "launch")
 	sendMemoryTurn(t, h, task, "seed", memoryDecision)
 	sendMemoryTurn(t, h, task, "compound-decoy", memoryCompoundDecoy)
-	sendMemoryTurn(t, h, task, "compound-match", "Verified requirement "+memoryCompoundID)
+	// Let the requirement match a term that also appears throughout the tool noise.
+	sendMemoryTurn(t, h, task, "compound-match", "Verified diagnostic requirement "+memoryCompoundID)
 	sendMemoryTurn(t, h, task, "noise", memoryNoiseCorpus)
 	awaitMemoryStatus(t, h, func(status webapi.WebMemoryStatusResponse) bool {
 		return memoryReady(status) && status.Index.ChunksTotal > memoryCandidateCap
@@ -541,9 +542,42 @@ func assertMemoryRerankFloorReload(
 	calls := provider.Requests(memoryprovider.Embeddings)[before:]
 	require.Len(t, calls, 1)
 	require.Equal(t, []string{memoryQueryPrefix + memoryRussianNoise}, calls[0].Payload.Input)
+
+	// Arrange the same durable corpus and cutoff with only the reranker configured.
+	const rerankerOnly = "memory:\n  enabled: true\n  reranker:\n    base_url: %q\n    %s\n"
+	previous := strings.Replace(providerMemoryConfig(provider.URL), memoryRerankModel, floorConfig, 1)
+	replaceMemoryConfig(t, h, previous, fmt.Sprintf(rerankerOnly, provider.URL, floorConfig))
+	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
+
+	// Act with a mixed lexical query that matches both the requirement and the tool noise.
+	args["query"] = "diagnostic"
+	before = len(provider.Requests(memoryprovider.Embeddings))
+	var lexical providerRecallPayload
+	require.NoError(t, json.Unmarshal(callMemory(t, client, memoryRecallTool, args, false), &lexical))
+
+	// Assert the lower-ranked lexical requirement still gets scored and survives the floor.
+	require.Len(t, lexical.Hits, 2)
+	require.Contains(t, lexical.Hits[1].Snippet, memoryCompoundID)
+	require.False(t, lexical.HasMore)
+	require.Len(t, provider.Requests(memoryprovider.Embeddings), before)
+
+	// Act by recalling tokenless punctuation from the same tool output corpus.
+	before = len(provider.Requests(memoryprovider.Rerank))
+	var literal providerRecallPayload
+	require.NoError(t, json.Unmarshal(callMemory(t, client, memoryRecallTool, map[string]any{
+		"query": ";", "block_types": []string{"tool_output"},
+	}, false), &literal))
+
+	// Assert the default scoring window is filled and only the passing tool output survives.
+	rerankCalls := provider.Requests(memoryprovider.Rerank)[before:]
+	require.Len(t, rerankCalls, 1)
+	require.Len(t, rerankCalls[0].Payload.Documents, memoryDefaultRerank)
+	require.Len(t, literal.Hits, 1)
+	require.Equal(t, "tool_output", literal.Hits[0].BlockType)
+	require.False(t, literal.HasMore)
 }
 
-// memoryRerankLogits returns one score per candidate, admitting the decision and just one tool passage.
+// memoryRerankLogits admits fixture decisions and just one tool passage.
 func memoryRerankLogits(req memoryprovider.Request) memoryprovider.Reply {
 	type score struct {
 		Index int     `json:"index"`
@@ -554,19 +588,28 @@ func memoryRerankLogits(req memoryprovider.Request) memoryprovider.Reply {
 	for i, doc := range req.Payload.Documents {
 		logit := -9.0
 		switch {
-		case strings.Contains(doc, memoryDecision):
+		case strings.Contains(doc, memoryDecision) || strings.Contains(doc, memoryCompoundID):
 			logit = -3.0
 		case !toolScored && strings.Contains(doc, memoryToolNoise):
 			logit = -1.0
 			toolScored = true
 		}
-		results = append(results, score{Index: i, Logit: logit})
+		results = append(results, score{
+			Index: i,
+			Logit: logit,
+		})
 	}
 	body, err := json.Marshal(map[string][]score{"results": results})
 	if err != nil {
-		return memoryprovider.Reply{Status: http.StatusInternalServerError, Body: err.Error()}
+		return memoryprovider.Reply{
+			Status: http.StatusInternalServerError,
+			Body:   err.Error(),
+		}
 	}
-	return memoryprovider.Reply{Status: http.StatusOK, Body: string(body)}
+	return memoryprovider.Reply{
+		Status: http.StatusOK,
+		Body:   string(body),
+	}
 }
 
 // assertMemoryCompoundFTS exercises ranked lexical search while embeddings are unavailable.

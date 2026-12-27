@@ -263,38 +263,96 @@ func TestSketchBalancesUserAndLastReply(t *testing.T) {
 	require.LessOrEqual(t, utf8.RuneCountInString(entries[0].Excerpt), 60)
 }
 
-// TestSketchScalesMilestones checks denser chronological coverage as the total budget increases.
+// TestSketchScalesMilestones checks that longer budgets increase chronological coverage, not transcript density.
 func TestSketchScalesMilestones(t *testing.T) {
 	t.Parallel()
-	// Arrange more long turns than will fit either requested budget.
-	turns := make([]historyTurn, 0, 40)
-	for i := 1; i <= 40; i++ {
-		turns = append(turns, historyTurn{
-			number: int64(i),
-			blocks: []historyBlock{sketchTestBlock(memory.BlockAssistant, strings.Repeat("résumé ", 100))},
+	for _, tc := range []struct {
+		name      string
+		longEvery int
+	}{
+		{name: "short", longEvery: 0},
+		{name: "mixed", longEvery: 3},
+		{name: "long", longEvery: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a long chat with short exchanges, long exchanges, or a mixture.
+			const turnCount = 100
+			turns := make([]historyTurn, 0, turnCount)
+			for i := 1; i <= turnCount; i++ {
+				reply := strings.Repeat("résumé", 13)
+				if tc.longEvery != 0 && i%tc.longEvery == 0 {
+					reply = strings.Repeat("résumé ", 100)
+				}
+				turns = append(turns, historyTurn{
+					number: int64(i),
+					blocks: []historyBlock{
+						sketchTestBlock(memory.BlockUser, "Summarize your work."),
+						sketchTestBlock(memory.BlockAssistant, reply),
+					},
+				})
+			}
+
+			for _, tc := range []struct{ budget, minEntries, maxEntries int }{
+				{budget: 4000, minEntries: 9, maxEntries: 12},
+				{budget: 10000, minEntries: 20, maxEntries: 30},
+			} {
+				// Act with the default and maximum budgets.
+				entries := sketchEntries(turns, nil, tc.budget)
+
+				// Assert a compact chronological outline includes both anchors and fits the budget.
+				require.GreaterOrEqual(t, len(entries), tc.minEntries)
+				require.LessOrEqual(t, len(entries), tc.maxEntries)
+				require.EqualValues(t, 1, entries[0].Turn)
+				require.EqualValues(t, turnCount, entries[len(entries)-1].Turn)
+				var previous int64
+				var size int
+				for _, entry := range entries {
+					require.Greater(t, entry.Turn, previous)
+					previous = entry.Turn
+					runes := utf8.RuneCountInString(entry.Excerpt)
+					require.GreaterOrEqual(t, runes, 50)
+					size += runes
+				}
+				require.LessOrEqual(t, size, tc.budget)
+			}
+
+			// Act on a much shorter chat with the default budget.
+			short := sketchEntries(turns[:10], nil, 4000)
+
+			// Assert all eligible turns fit.
+			require.Len(t, short, 10)
+			for i, entry := range short {
+				require.EqualValues(t, i+1, entry.Turn)
+			}
 		})
 	}
+}
 
-	// Act with the default and maximum budgets.
-	standard := sketchEntries(turns, nil, 4000)
-	expanded := sketchEntries(turns, nil, 10000)
+// TestSketchTinyBudgetKeepsSourceText checks that splitting does not spend the budget on omission marks.
+func TestSketchTinyBudgetKeepsSourceText(t *testing.T) {
+	t.Parallel()
+	// Arrange a question and answer that both need clipping at these budgets.
+	turns := []historyTurn{{number: 1, blocks: []historyBlock{
+		sketchTestBlock(memory.BlockUser, "Please continue"),
+		sketchTestBlock(memory.BlockAssistant, "Certainly"),
+	}}}
+	for budget := 1; budget <= 5; budget++ {
+		// Act by sketching the exchange with a tight budget.
+		entries := sketchEntries(turns, nil, budget)
 
-	// Assert compact, ordered excerpts without tiny remainder entries.
-	require.GreaterOrEqual(t, len(standard), 9)
-	require.LessOrEqual(t, len(standard), 12)
-	require.GreaterOrEqual(t, len(expanded), 20)
-	require.LessOrEqual(t, len(expanded), 30)
-	for i, entries := range [][]mcp.SketchEntry{standard, expanded} {
-		var previous int64
-		var size int
-		for _, entry := range entries {
-			require.Greater(t, entry.Turn, previous)
-			previous = entry.Turn
-			runes := utf8.RuneCountInString(entry.Excerpt)
-			require.GreaterOrEqual(t, runes, 50)
-			size += runes
+		// Assert clipping fits and preserves source text whenever there is room for it.
+		require.Len(t, entries, 1)
+		excerpt := entries[0].Excerpt
+		require.NotEmpty(t, excerpt)
+		require.LessOrEqual(t, utf8.RuneCountInString(excerpt), budget)
+		require.NotEqual(t, "…\n…", excerpt)
+		if budget >= 2 {
+			require.Contains(t, excerpt, "P")
 		}
-		require.LessOrEqual(t, size, []int{4000, 10000}[i])
+		if budget == 5 {
+			require.Contains(t, excerpt, "y")
+		}
 	}
 }
 

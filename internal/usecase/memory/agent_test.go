@@ -291,9 +291,7 @@ func TestScanSelection(t *testing.T) {
 		testItem(4, execution.EventKind(execution.ToolResult), "output", "output sf-1"),
 		testItem(5, execution.EventKind(execution.Text), "answer", "later sf-1"),
 	)
-	var action delegation.Action
-	action.Tool, action.TargetID, action.TargetLocalID = delegation.Start, mo.Some("sf-6"), mo.Some("sf-1")
-	second.Calls = []ManagedCall{{Cursor: 3, Action: action}}
+	second.Calls = []ManagedCall{{Cursor: 3, Action: testMemoryStartAction()}}
 	source.EXPECT().ResolveConversationIdentity(gomock.Any(), identity.Key).Return(mo.Some(identity), nil).Times(8)
 	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).Times(8)
 	source.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
@@ -601,9 +599,7 @@ func TestGetTailAndValidatedBlockSelection(t *testing.T) {
 	older := testAttempt(1, testItem(1, execution.EventKind(execution.Text), "answer", "earlier"))
 	latter := testAttempt(3, testItem(2, execution.EventKind(execution.Thinking), "thinking", "internal thought"),
 		testItem(4, execution.EventKind(execution.Text), "answer", "visible answer"))
-	var action delegation.Action
-	action.Tool, action.TargetID, action.TargetLocalID = delegation.Start, mo.Some("sf-6"), mo.Some("sf-1")
-	latter.Calls = []ManagedCall{{Cursor: 3, Action: action}}
+	latter.Calls = []ManagedCall{{Cursor: 3, Action: testMemoryStartAction()}}
 	history.EXPECT().ResolveConversationIdentity(gomock.Any(), identity.Key).Return(mo.Some(identity), nil).Times(2)
 	history.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).Times(2)
 	history.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
@@ -746,6 +742,34 @@ func testCaller(root RootEligibility, scope memory.Scope) mcp.CallerContext {
 		RootProjectKey:      root.ProjectKey,
 		RootProjectExcluded: false,
 		MaxScope:            scope,
+	}
+}
+
+// testMemoryStartAction returns a verified start marker shared by the read and scan fixtures.
+func testMemoryStartAction() delegation.Action {
+	return delegation.Action{
+		ID:              "",
+		Owner:           "",
+		Tool:            delegation.Start,
+		CallerSessionID: mo.None[string](),
+		CallerAttempt:   mo.None[int64](),
+		CallerPrompt:    mo.None[int64](),
+		Invoked:         0,
+		InvokedAt:       time.Time{},
+		Effect:          mo.None[int64](),
+		Returned:        mo.None[int64](),
+		ReturnedAt:      mo.None[time.Time](),
+		TargetID:        mo.Some("sf-6"),
+		TargetLocalID:   mo.Some("sf-1"),
+		TargetAttempt:   mo.None[int64](),
+		TargetPrompt:    mo.None[int64](),
+		TargetSeq:       mo.None[int64](),
+		TargetCursor:    mo.None[int64](),
+		Targets:         nil,
+		Timeout:         0,
+		TimedOut:        mo.None[bool](),
+		Canceled:        false,
+		Diagnostic:      mo.None[string](),
 	}
 }
 

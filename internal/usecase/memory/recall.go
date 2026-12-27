@@ -87,13 +87,18 @@ func (s *Service) Recall(
 		)
 	}
 	filter := chunkFilter(eligible.Conversations, blocks, req.Since, req.Until)
-	pool, err := s.rankedPool(ctx, g, req.Query, eligible.Conversations, filter, limit+1)
+	rerankActive := g.cfg.Reranker.IsSome() && s.reranker != nil
+	candidateLimit := limit + 1
+	if rerankActive {
+		candidateLimit = rerankCandidateLimit(limit)
+	}
+	pool, err := s.rankedPool(ctx, g, req.Query, eligible.Conversations, filter, candidateLimit)
 	if err != nil {
 		return mcp.RecallResponse{}, err
 	}
 	matches := pool.matches
-	if g.cfg.Reranker.IsSome() && s.reranker != nil && len(matches) != 0 {
-		matches = s.rerank(ctx, g, req.Query, matches, limit)
+	if rerankActive {
+		matches = s.rerank(ctx, g, req.Query, matches, blocks, limit)
 	}
 	return s.formatCurrentRecall(
 		ctx,
@@ -263,19 +268,24 @@ func (s *Service) rerank(
 	g generation,
 	query string,
 	matches []rankedMatch,
+	blocks memory.BlockSet,
 	limit int,
 ) []rankedMatch {
-	top := matches[:min(len(matches), rerankCandidateLimit(limit))]
+	if len(matches) == 0 {
+		return matches
+	}
+	// Reserve space for prose before the provider cutoff can discard unscored matches.
+	indices := balancedMatchIndices(matches, blocks, limit, rerankCandidateLimit(limit))
 	provider := g.cfg.Reranker.OrEmpty()
 	provider.Timeout = positiveTimeout(provider.Timeout, rerankTimeout)
 	req := RerankRequest{
 		Provider: provider,
 		Query:    sanitize(query),
-		Passages: make([]string, 0, len(top)),
+		Passages: make([]string, 0, len(indices)),
 	}
 	checked := make(map[string]bool)
-	for i := range top {
-		match := &top[i]
+	for _, index := range indices {
+		match := &matches[index]
 		id := match.chunk.RootID
 		if !checked[id] {
 			if err := s.checkRoot(ctx, g, id); err != nil {
@@ -295,13 +305,13 @@ func (s *Service) rerank(
 	if err != nil || ctx.Err() != nil {
 		return matches
 	}
-	return applyScores(matches, len(top), scores, provider.MinScore)
+	return applyScores(matches, indices, scores, provider.MinScore)
 }
 
 // applyScores reorders matches using validated provider relevance scores and filters by minScore when configured.
 func applyScores(
 	matches []rankedMatch,
-	scored int,
+	indices []int,
 	scores []RerankScore,
 	minScore mo.Option[float64],
 ) []rankedMatch {
@@ -313,16 +323,21 @@ func applyScores(
 	seen := make([]bool, len(matches))
 	out := make([]rankedMatch, 0, len(matches))
 	for _, score := range scores {
-		if score.Index < 0 || score.Index >= scored || seen[score.Index] {
+		if score.Index < 0 || score.Index >= len(indices) {
 			continue
 		}
-		seen[score.Index] = true
+		index := indices[score.Index]
+		if seen[index] {
+			continue
+		}
+		seen[index] = true
 		if hasFloor && score.Score < floor {
 			continue
 		}
-		out = append(out, matches[score.Index])
+		out = append(out, matches[index])
 	}
 	if hasFloor {
+		// Unscored candidates have not met the configured relevance threshold.
 		return out
 	}
 	for i := range matches {

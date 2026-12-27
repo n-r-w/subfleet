@@ -18,6 +18,7 @@ const (
 	sketchEntryTarget = 360
 	sketchMinEntry    = 60
 	sketchSides       = 2
+	minBalancedSide   = 2
 	sketchSeparator   = "\n"
 )
 
@@ -161,7 +162,7 @@ func (turn sketchTurn) entry(limit int, first, last bool) mcp.SketchEntry {
 	}
 	var excerpt string
 	available := limit - utf8.RuneCountInString(sketchSeparator)
-	if turn.prompt.text == "" || turn.reply.text == "" || available < sketchSides {
+	if turn.prompt.text == "" || turn.reply.text == "" || available < sketchSides*minBalancedSide {
 		excerpt = clipSnippet(primary.text, limit, closing)
 	} else {
 		// Reserve half for each side, then give spare space to longer text.
@@ -186,7 +187,11 @@ func sketchEntries(turns []historyTurn, means map[int64][]float32, budget int) [
 	if n == 0 || budget <= 0 {
 		return nil
 	}
+	// Give short histories larger shares, while leaving budget for anchors in tight sketches.
 	entryCap := min(max(sketchEntryTarget, budget/n), max(1, budget/min(n, edgeShare)))
+	anchors := sketchAnchors(eligible)
+	// Base the count on full shares so short exchanges do not make a long sketch a transcript.
+	maxEntries := max(len(anchors), budget/entryCap)
 	floor := max(1, min(entryCap, sketchMinEntry))
 	used := make(map[int]bool)
 	var entries []mcp.SketchEntry
@@ -196,7 +201,7 @@ func sketchEntries(turns []historyTurn, means map[int64][]float32, budget int) [
 		entries = append(entries, entry)
 		budget -= utf8.RuneCountInString(entry.Excerpt)
 	}
-	for _, i := range sketchAnchors(eligible) {
+	for _, i := range anchors {
 		if budget == 0 {
 			break
 		}
@@ -204,7 +209,7 @@ func sketchEntries(turns []historyTurn, means map[int64][]float32, budget int) [
 	}
 
 	useVectors := hasSketchVectorCoverage(eligible, means)
-	for budget >= floor && len(used) < n {
+	for budget >= floor && len(used) < n && len(entries) < maxEntries {
 		add(nextMilestone(eligible, means, useVectors, used))
 	}
 	slices.SortFunc(entries, compareSketchEntries)
@@ -266,6 +271,7 @@ func nextMilestone(turns []sketchTurn, means map[int64][]float32, useVectors boo
 		if math.IsInf(novelty, 1) {
 			novelty = -1
 			if useVectors && len(vector) != 0 {
+				// Select an unpaired vector ahead of missing vectors to establish a comparison point.
 				novelty = 2
 			}
 		}

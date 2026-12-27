@@ -16,7 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/memory"
 )
 
-// Memory provider defaults bound request latency when no timeout is configured.
+// Memory provider settings define timeout defaults and the YAML key for a score cutoff.
 const (
 	defaultEmbeddingsTimeout = 30 * time.Second
 	defaultRerankerTimeout   = 15 * time.Second
