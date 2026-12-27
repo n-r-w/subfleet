@@ -44,6 +44,15 @@ Reserve a modal for decisions that need more room, such as reviewing several aff
 
 Action and navigation triggers embedded in metadata strips or rows (such as the compact parent-session `↰ <agent>` chip, active workflow popover trigger, or inline subagent navigation links) must remain visually distinct from non-interactive badges (role tags, branch pills, numeric counters) via interactive color and hover feedback.
 
+### Links and Directional Icons
+
+Keep shared link tokens (`--sf-link`, `--sf-link-underline-offset`) and base link classes centralized in the shared stylesheets (`web/src/styles.css` and `web/src/workbench.css`) instead of defining per-component link styles.
+
+- **Standalone and inline action links** (for example, `.sf-inline-action`, `.sf-action-link`, and clickable checkout links in `Changes`): render the link text in `--sf-link` at rest and reveal a continuous underline (`text-underline-offset: var(--sf-link-underline-offset)`) on `:hover` and `:focus-visible`. Never render a clickable navigation item in plain inherited text color indistinguishable from adjacent static metadata.
+- **Links embedded in prose** (`.sf-file-link` and viewer `a[href]`): render in `--sf-link` and keep underlined at rest so they remain identifiable inside surrounding text.
+- **Calm contextual links** in dense metadata or timeline rows (such as delegation targets `.sf-target-link` and active workflow triggers `.sf-root-workflow`): stay quiet at rest and reveal underline (and `--sf-link` where applicable) on `:hover` and `:focus-visible`.
+- **Icons and directional arrows are never underlined:** render directional arrows as separate button icons (`ArrowLeftOutlined` / `ArrowRightOutlined` with `iconPlacement`), not inline text characters inside underlined labels. Icons inherit the link's text color unless they carry a fixed semantic entity color (such as `[data-entity="worktree"]`). Never apply `text-decoration: underline` to a flex container holding both an icon and text (which breaks the underline across the gap and puts stray dashes under icons); underline strictly the text label spans (`.sf-link-text` when a label also contains an inline entity icon).
+
 ### Situational Inline Actions (Hover-Revealed Chrome)
 
 Situational icon actions bound to a specific title, row, or card must not stay permanently visible at rest and clutter the workspace:
@@ -115,6 +124,7 @@ All chronological streams — Main Chat, External Session, and Subagent Detail �
 ## 6. Spatial Stability and Accessibility
 
 - **Zero scroll-induced layout shift:** header height, title truncation width, and right-hand button positions must remain completely static during scrolling and live streaming updates.
+- **Aligned single-line pane footers:** adjacent single-line bottom strips across workbench panes (such as sidebar `Archive` / `Empty archive` and main-pane read-only bars `ArchivedBar` / `RemovedWorktreeBar`) share one canonical height token (`--sf-pane-footer-height`) and flex vertical centering so their top borders align continuously across pane dividers, while distinct multi-line input surfaces (such as the Composer) keep their own natural height.
 - **Uniform icon grid and accessible labels:** every icon-only ghost button uses a `26×26px` hit target and must provide both `aria-label` and `title` describing its exact action (for example, `Back`, `Stop subagent`, `Previous file`, `Jump to top`, `Jump to latest`, `Close`).
 - **Keyboard and hover consistency:** all buttons expose clear focus-visible outlines and consistent hover states in both dark and light themes.
 

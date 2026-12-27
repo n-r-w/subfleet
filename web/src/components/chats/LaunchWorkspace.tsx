@@ -1,4 +1,4 @@
-import { CheckOutlined, ReloadOutlined } from '@ant-design/icons';
+import { ArrowRightOutlined, CheckOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Button, Input } from 'antd';
 import { useEffect, useRef } from 'react';
 import type { Project, Worktree } from '../../api/types';
@@ -34,12 +34,15 @@ const switchUpstream = (name: string) => `Switch to ${name}`;
 const useMain = 'Use project folder';
 const useExisting = 'Use existing worktree';
 const reuseTree = (name: string) => (
-  <span>
-    Use the existing worktree for <WorktreeLabel>“{name}”</WorktreeLabel> →
+  <span className="sf-link-label">
+    <span className="sf-link-text">Use the existing worktree for</span>{' '}
+    <WorktreeLabel>
+      <span className="sf-link-text">“{name}”</span>
+    </WorktreeLabel>
   </span>
 );
-const reuseBranch = (name: string) => `Use the existing local branch “${name}” →`;
-const reuseMain = (name: string) => `Use the project folder for “${name}” →`;
+const reuseBranch = (name: string) => `Use the existing local branch “${name}”`;
+const reuseMain = (name: string) => `Use the project folder for “${name}”`;
 const chooseNewName = 'Branch already exists. Choose another name.';
 const newInstead = 'Create new branch instead';
 const branchOccupied = 'Branch already checked out in';
@@ -392,6 +395,8 @@ export function LaunchWorkspace({
                       type="text"
                       size="small"
                       className="sf-inline-action"
+                      icon={<ArrowRightOutlined aria-hidden />}
+                      iconPlacement="end"
                       disabled={disabled}
                       onClick={() => {
                         provision.reset();

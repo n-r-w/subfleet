@@ -115,6 +115,8 @@ export default defineConfig({
     outDir: '../internal/controller/web/dist',
     emptyOutDir: true,
     sourcemap: false,
+    // Allow the lazy D2 renderer; compressedAssets enforces startup limits separately.
+    chunkSizeWarningLimit: 7000,
     rolldownOptions: {
       output: {
         codeSplitting: { groups: VENDOR_GROUPS },

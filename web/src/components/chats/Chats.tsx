@@ -1,4 +1,4 @@
-import { DatabaseOutlined, PlusOutlined } from '@ant-design/icons';
+import { ArrowRightOutlined, DatabaseOutlined, PlusOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Spin } from 'antd';
 import { useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
@@ -477,12 +477,14 @@ export function Chats({
         )}
         {!archived && search.trim() && filters.q === search.trim() && !!first?.archive_matches && (
           <Button
-            className="sf-archive-match"
-            type="link"
+            className="sf-inline-action sf-archive-match"
+            type="text"
             size="small"
+            icon={<ArrowRightOutlined aria-hidden />}
+            iconPlacement="end"
             onClick={() => chatList.openArchive(true)}
           >
-            {first.archive_matches} {first.archive_matches === 1 ? 'match' : 'matches'} in Archive →
+            {first.archive_matches} {first.archive_matches === 1 ? 'match' : 'matches'} in Archive
           </Button>
         )}
       </div>

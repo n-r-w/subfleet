@@ -9,8 +9,10 @@ const archivedSession = 'Archived session · read-only';
 export function ArchivedBar({ task }: { task: TaskCard }) {
   return (
     <div className="sf-archived-bar">
-      <span>{task.kind === 'managed' ? archivedChat : archivedSession}</span>
-      {task.worktree?.removed && <span> · {removedCheckoutContext(task)}</span>}
+      <span>
+        <span>{task.kind === 'managed' ? archivedChat : archivedSession}</span>
+        {task.worktree?.removed && <span> · {removedCheckoutContext(task)}</span>}
+      </span>
     </div>
   );
 }

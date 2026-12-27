@@ -27,6 +27,8 @@
   --sf-text-muted: #8b949e;
   --sf-accent: #1677ff;
   --sf-link: var(--sf-hl-value);
+  --sf-link-underline-offset: 2px;
+  --sf-pane-footer-height: 37px;
   --sf-code-bg: #0b0e14;
   --sf-prompt-bg: #171f29;
   --sf-answer-accent: color-mix(in srgb, var(--sf-hl-addition) 55%, var(--sf-border));
@@ -624,12 +626,6 @@ details[open] > summary > .sf-chevron,
 }
 .sf-archive-head {
   margin-block-end: 4px;
-}
-.sf-archive-footer {
-  flex: none;
-  padding: 5px 8px;
-  border-top: 1px solid var(--sf-border);
-  background: var(--sf-surface);
 }
 
 .sf-lifecycle-confirmation > p {
@@ -1415,13 +1411,6 @@ details[open] > summary > .sf-chevron,
 .sf-changes h4 {
   margin: 12px 0 3px;
 }
-.sf-changes .sf-card {
-  padding: 4px 2px;
-  overflow-wrap: anywhere;
-}
-.sf-changes .sf-card small {
-  display: block;
-}
 .sf-removed-worktrees {
   color: var(--sf-text-muted);
   font-size: 12px;
@@ -1429,7 +1418,6 @@ details[open] > summary > .sf-chevron,
 .sf-removed-worktrees > div {
   padding-block: 3px;
 }
-.sf-changes .sf-card,
 .sf-file-row {
   color: inherit;
   background: transparent;
@@ -2455,13 +2443,6 @@ button.sf-parent-chip:hover {
 /* Match the sidebar empty-state inset rather than the link button's default inset. */
 .sf-scroll .sf-archive-match {
   padding-inline-start: 16px;
-}
-
-.sf-file-link,
-.sf-viewer a[href]:not(.ant-btn) {
-  color: var(--sf-hl-value);
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 .sf-viewer {

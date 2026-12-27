@@ -227,10 +227,14 @@ export function ChangeList({
       <span className="sf-checkout-label">
         {space.branch && (
           <strong title={space.branch}>
-            <WorktreeLabel>{space.branch}</WorktreeLabel>
+            <WorktreeLabel>
+              <span className="sf-link-text">{space.branch}</span>
+            </WorktreeLabel>
           </strong>
         )}
-        <code title={path}>{path ? abbreviateHomePath(path, homePath) : unknownDirectory}</code>
+        <code className="sf-link-text" title={path}>
+          {path ? abbreviateHomePath(path, homePath) : unknownDirectory}
+        </code>
         {(space.session_count ?? 0) > 1 && (
           <small title={sessionCountLabel(space.session_count ?? 0)}>×{space.session_count}</small>
         )}
@@ -244,7 +248,7 @@ export function ChangeList({
           type="button"
           key={id}
           title={space.physical_cwd}
-          className="sf-card"
+          className="sf-changes-checkout"
           onClick={() => select(id)}
         >
           {identity}
@@ -278,8 +282,11 @@ export function ChangeList({
             onClick={() => select(undefined)}
           >
             {linkedRoot && (rootBranch || rootPath) ? (
-              <span>
-                {returnCheckoutPrefix} <WorktreeLabel>{rootLabel}</WorktreeLabel>
+              <span className="sf-link-label">
+                <span className="sf-link-text">{returnCheckoutPrefix}</span>{' '}
+                <WorktreeLabel>
+                  <span className="sf-link-text">{rootLabel}</span>
+                </WorktreeLabel>
               </span>
             ) : (
               backLabel
