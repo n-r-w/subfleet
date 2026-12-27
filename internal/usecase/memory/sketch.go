@@ -38,7 +38,14 @@ func (s *Service) Sketch(
 		return mcp.SketchResponse{}, err
 	}
 	turns := readableTurns(history.turns)
+	other, err := s.otherTargetWorktree(ctx, root, caller.RootID)
+	if err != nil {
+		return mcp.SketchResponse{}, err
+	}
 	out := mcp.SketchResponse{
+		Branch:        worktreeBranch(root),
+		OtherWorktree: other,
+
 		Title:      sanitize(root.Title),
 		Subagent:   c.Role,
 		TotalTurns: len(turns),

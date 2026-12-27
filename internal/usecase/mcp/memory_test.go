@@ -4,6 +4,7 @@ package mcp
 
 import (
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -61,6 +62,45 @@ func TestManagedMemoryRechecksProjectPolicy(t *testing.T) {
 	require.Equal(t, 2, got.TotalMatches)
 	_, err = m.service.Scan(t.Context(), caller, request)
 	require.ErrorIs(t, err, memory.ErrScopeDenied)
+}
+
+// TestRecallMappingPreservesWorktreeProvenance checks independent branch and checkout metadata on hits.
+func TestRecallMappingPreservesWorktreeProvenance(t *testing.T) {
+	t.Parallel()
+	// Arrange recall hits from a different active worktree, the same worktree, and a main checkout.
+	const branch = "topic"
+	sibling := RecallHit{
+		Branch:        mo.Some(branch),
+		OtherWorktree: true,
+		TargetID:      "",
+		Title:         "",
+		Project:       mo.None[string](),
+		Subagent:      mo.None[string](),
+		Archived:      false,
+		BlockType:     memory.BlockAssistant,
+		Turn:          1,
+		Timestamp:     time.Time{},
+		Snippet:       "",
+	}
+	same := sibling
+	same.OtherWorktree = false
+	main := same
+	main.Branch = mo.None[string]()
+
+	// Act by projecting the recall response to the MCP controller contract.
+	out := mapRecallResponse(RecallResponse{
+		HasMore: false,
+		Hits:    []RecallHit{sibling, same, main},
+	})
+
+	// Assert that a known branch does not depend on the caller being in another checkout.
+	require.Len(t, out.Hits, 3)
+	require.Equal(t, mo.Some(branch), out.Hits[0].Branch)
+	require.True(t, out.Hits[0].OtherWorktree)
+	require.Equal(t, mo.Some(branch), out.Hits[1].Branch)
+	require.False(t, out.Hits[1].OtherWorktree)
+	require.True(t, out.Hits[2].Branch.IsNone())
+	require.False(t, out.Hits[2].OtherWorktree)
 }
 
 // TestDelegatedMemoryRequiresAcceptance checks discovery does not grant permission to invoke a tool.

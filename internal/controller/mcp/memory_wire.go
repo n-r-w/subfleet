@@ -44,6 +44,10 @@ func wireRecallResponse(v RecallResponse) memoryRecallResponse {
 
 // memoryRecallHit is the result payload for RecallHit.
 type memoryRecallHit struct {
+	// Known branch of the linked worktree.
+	Branch *string `json:"branch,omitempty"`
+	// Whether the root is in a different active linked worktree.
+	OtherWorktree bool `json:"other_worktree,omitempty"`
 	// Opaque authorized conversation locator.
 	TargetID string `json:"target_id"`
 	// Current managed chat title.
@@ -67,6 +71,9 @@ type memoryRecallHit struct {
 // wireRecallHit converts the result to MCP JSON fields.
 func wireRecallHit(v RecallHit, _ int) memoryRecallHit {
 	return memoryRecallHit{
+		Branch:        v.Branch.ToPointer(),
+		OtherWorktree: v.OtherWorktree,
+
 		TargetID:  v.TargetID,
 		Title:     v.Title,
 		Project:   v.Project.ToPointer(),
@@ -99,6 +106,10 @@ type memoryGetRequest struct {
 
 // memoryGetResponse is the result payload for GetResponse.
 type memoryGetResponse struct {
+	// Known branch of the linked worktree.
+	Branch *string `json:"branch,omitempty"`
+	// Whether the root is in a different active linked worktree.
+	OtherWorktree bool `json:"other_worktree,omitempty"`
 	// Current managed root title.
 	Title string `json:"title"`
 	// Name of the delegated subagent if the target is a child.
@@ -114,6 +125,9 @@ type memoryGetResponse struct {
 // wireGetResponse converts the result to MCP JSON fields.
 func wireGetResponse(v GetResponse) memoryGetResponse {
 	return memoryGetResponse{
+		Branch:        v.Branch.ToPointer(),
+		OtherWorktree: v.OtherWorktree,
+
 		Title:      v.Title,
 		Subagent:   v.Subagent.ToPointer(),
 		TotalTurns: v.TotalTurns,
@@ -237,6 +251,10 @@ func wireSessionsResponse(v SessionsResponse) memorySessionsResponse {
 
 // memorySessionEntry is the result payload for SessionEntry.
 type memorySessionEntry struct {
+	// Known branch of the linked worktree.
+	Branch *string `json:"branch,omitempty"`
+	// Whether the root is in a different active linked worktree.
+	OtherWorktree bool `json:"other_worktree,omitempty"`
 	// Opaque conversation locator.
 	TargetID string `json:"target_id"`
 	// Current managed root title.
@@ -254,6 +272,9 @@ type memorySessionEntry struct {
 // wireSessionEntry converts the result to MCP JSON fields.
 func wireSessionEntry(v SessionEntry, _ int) memorySessionEntry {
 	return memorySessionEntry{
+		Branch:        v.Branch.ToPointer(),
+		OtherWorktree: v.OtherWorktree,
+
 		TargetID:  v.TargetID,
 		Title:     v.Title,
 		Project:   v.Project.ToPointer(),
@@ -273,6 +294,10 @@ type memorySketchRequest struct {
 
 // memorySketchResponse is the result payload for SketchResponse.
 type memorySketchResponse struct {
+	// Known branch of the linked worktree.
+	Branch *string `json:"branch,omitempty"`
+	// Whether the root is in a different active linked worktree.
+	OtherWorktree bool `json:"other_worktree,omitempty"`
 	// Current managed root title.
 	Title string `json:"title"`
 	// Name of the delegated subagent, if present.
@@ -286,6 +311,9 @@ type memorySketchResponse struct {
 // wireSketchResponse converts the result to MCP JSON fields.
 func wireSketchResponse(v SketchResponse) memorySketchResponse {
 	return memorySketchResponse{
+		Branch:        v.Branch.ToPointer(),
+		OtherWorktree: v.OtherWorktree,
+
 		Title:      v.Title,
 		Subagent:   v.Subagent.ToPointer(),
 		TotalTurns: v.TotalTurns,

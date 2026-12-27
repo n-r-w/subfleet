@@ -224,6 +224,71 @@ func TestMemorySourceEligibility(t *testing.T) {
 	require.Empty(t, dirty)
 }
 
+// TestMemorySourceCheckoutProvenance verifies that ready and historical bindings share checkout identity.
+func TestMemorySourceCheckoutProvenance(t *testing.T) {
+	t.Parallel()
+	// Arrange explicit and inferred roots, including a removed worktree whose path was reused.
+	source, db := memoryFixture(t)
+	ctx := t.Context()
+	key := projectid.Key("/main/.git", "/main")
+	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+		const fixture = `
+ INSERT INTO worktrees(id,project_key,path,ownership,last_known_branch,created_branch,status,
+                       created_at_ms,updated_at_ms,removed_at_ms) VALUES
+ ('a',?1,'/wt-a','managed','renamed','original','ready',1,1,NULL),
+ ('nested',?1,'/wt-a/nested','managed','','nested-branch','ready',1,1,NULL),
+ ('b',?1,'/wt-b','managed',NULL,'created','ready',1,1,NULL),
+ ('gone',?1,'/wt-a','managed','historical','old','removed',1,1,2);
+ INSERT INTO orchestrators(id,initialized_at_ms,physical_cwd,git_common_dir,worktree_id) VALUES
+ ('bound',5,'/wt-a','/main/.git','a'),('bound-subdir',6,'/wt-a/docs','/main/.git','a'),
+ ('unbound',7,'/wt-a','/main/.git',NULL),('unbound-subdir',8,'/wt-a/docs','/main/.git',NULL),
+ ('unbound-nested',9,'/wt-a/nested/docs','/main/.git',NULL),('created',10,'/wt-b','/main/.git','b'),
+ ('removed',11,'/wt-a/docs','/main/.git','gone'),('sibling',12,'/wt-ab/docs','/main/.git',NULL);
+ INSERT INTO managed_chats(orchestrator_id,configuration)
+ SELECT id,'role' FROM orchestrators WHERE initialized_at_ms BETWEEN 5 AND 12;`
+		_, err := tx.ExecContext(ctx, fixture, key)
+		return err
+	}))
+
+	// Act by reading workspace results from one snapshot.
+	eligible, err := source.ResolveEligibleConversations(ctx, memory.HistoryFilter{
+		Scope:            policy.ScopeWorkspace,
+		ProjectKey:       key,
+		RootID:           "orch-1",
+		ConversationKey:  mo.None[string](),
+		IncludeArchived:  true,
+		IncludeDelegated: false,
+	})
+
+	// Assert canonical checkout identity, branch precedence, and active state.
+	require.NoError(t, err)
+	type provenance struct {
+		path   string
+		branch mo.Option[string]
+		active bool
+	}
+	want := map[string]provenance{
+		"orch-1":         {path: "/main", branch: mo.None[string](), active: false},
+		"bound":          {path: "/wt-a", branch: mo.Some("renamed"), active: true},
+		"bound-subdir":   {path: "/wt-a", branch: mo.Some("renamed"), active: true},
+		"unbound":        {path: "/wt-a", branch: mo.Some("renamed"), active: true},
+		"unbound-subdir": {path: "/wt-a", branch: mo.Some("renamed"), active: true},
+		"unbound-nested": {path: "/wt-a/nested", branch: mo.Some("nested-branch"), active: true},
+		"created":        {path: "/wt-b", branch: mo.Some("created"), active: true},
+		"removed":        {path: "/wt-a", branch: mo.Some("historical"), active: false},
+		"sibling":        {path: "/wt-ab/docs", branch: mo.None[string](), active: false},
+	}
+	for id, expected := range want {
+		root, ok := eligible.Roots[id]
+		require.True(t, ok, id)
+		require.Equal(t, expected, provenance{
+			path:   root.CheckoutPath,
+			branch: root.Branch,
+			active: root.WorktreeActive,
+		}, id)
+	}
+}
+
 // TestMemorySourceBoundsAndPolicyError checks exact scope, recency bounds, and missing versus unreadable policy.
 func TestMemorySourceBoundsAndPolicyError(t *testing.T) {
 	t.Parallel()

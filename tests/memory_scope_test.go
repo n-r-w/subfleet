@@ -126,10 +126,16 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 			"seed",
 		)
 	}
-	memoryGit(t, main, "worktree", "add", "--detach", linked, "HEAD")
+	const branch = "memory-topic"
+	memoryGit(t, main, "worktree", "add", "-b", branch, linked, "HEAD")
 	startMemoryDaemon(t, h)
 	prior := launchMemoryChat(t, h, main, "prior")
-	sendMemoryTurn(t, h, prior, "seed-main", "scopebeacon prior checkout")
+	priorView := sendMemoryTurn(t, h, prior, "seed-main", "scopebeacon prior checkout")
+	imported := scriptedHTTP[webapi.WebWorktree](t, h, http.MethodPost,
+		memoryProjects+"/"+url.PathEscape(priorView.Task.Project.Key)+"/worktrees/import", http.StatusCreated,
+		map[string]string{"path": linked})
+	require.NotNil(t, imported.Branch)
+	require.Equal(t, branch, *imported.Branch)
 	const recentPrompt = "scopebeacon recent prior passage"
 	recent := sendMemoryTurn(t, h, prior, "recent-main", recentPrompt)
 	var since time.Time
@@ -376,6 +382,70 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 		nil,
 	)
 	require.Nil(t, detail.Session.MemoryRef)
+
+	// Arrange new callers without reusing the completed compaction fixture's FIFO.
+	require.NoError(t, os.Remove(filepath.Join(h.dir, "manual-compact")))
+	subdir := filepath.Join(linked, "docs")
+	require.NoError(t, os.Mkdir(subdir, 0o700))
+	launchMemoryChat(t, h, subdir, "subdir")
+	subdirClient := connectMemoryMCP(t, h, true)
+	launchMemoryChat(t, h, main, "main-caller")
+	checkoutClient := connectMemoryMCP(t, h, true)
+
+	// Act and assert: both callers find the same persisted workspace turn, but only the main caller sees another worktree.
+	const linkedQuery = "scopebeacon linked checkout"
+	linkedRef := memoryTarget(t, mainClient, linkedQuery)
+	assertMemoryWireProvenance(t, subdirClient, linkedRef, linkedQuery, branch, false)
+	assertMemoryWireProvenance(t, checkoutClient, linkedRef, linkedQuery, branch, true)
+	assertMemoryWireProvenance(t, subdirClient, priorRef, "scopebeacon prior checkout", "", false)
+}
+
+// assertMemoryWireProvenance checks matching memory outputs without depending on list order.
+func assertMemoryWireProvenance(
+	t *testing.T, client *mcp.ClientSession, target, query, branch string, other bool,
+) {
+	t.Helper()
+	check := func(fields map[string]any) {
+		t.Helper()
+		if branch == "" {
+			require.NotContains(t, fields, "branch")
+		} else {
+			require.Equal(t, branch, fields["branch"])
+		}
+		if other {
+			require.Equal(t, true, fields["other_worktree"])
+		} else {
+			require.NotContains(t, fields, "other_worktree")
+		}
+		require.NotContains(t, fields, "physical_cwd")
+		require.NotContains(t, fields, "checkout_path")
+	}
+	for _, tool := range []struct {
+		name string
+		list string
+		args map[string]any
+	}{
+		{name: memoryRecallTool, list: "hits", args: map[string]any{"query": query, "scope": "workspace"}},
+		{name: memorySessionsTool, list: "sessions", args: map[string]any{"scope": "workspace"}},
+		{name: memoryGetTool, list: "", args: map[string]any{"target_id": target}},
+		{name: memorySketchTool, list: "", args: map[string]any{"target_id": target}},
+	} {
+		var fields map[string]any
+		require.NoError(t, json.Unmarshal(callMemory(t, client, tool.name, tool.args, false), &fields))
+		if tool.list == "" {
+			check(fields)
+			continue
+		}
+		var found bool
+		for _, value := range fields[tool.list].([]any) {
+			entry := value.(map[string]any)
+			if entry["target_id"] == target {
+				check(entry)
+				found = true
+			}
+		}
+		require.True(t, found, "%s did not return workspace target %s", tool.name, target)
+	}
 }
 
 // registerMemoryCaller obtains a fresh public registration for the bound caller.

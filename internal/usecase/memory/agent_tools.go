@@ -136,6 +136,37 @@ func targetAllowed(caller mcp.CallerContext, root RootEligibility) bool {
 	}
 }
 
+// worktreeBranch sanitizes checkout provenance like other agent-facing root metadata.
+func worktreeBranch(root RootEligibility) mo.Option[string] {
+	return mo.EmptyableToOption(sanitize(root.Branch.OrEmpty()))
+}
+
+// isOtherWorktree marks only active linked worktrees with a known, different checkout.
+func isOtherWorktree(root RootEligibility, callerCheckoutPath string) bool {
+	return root.WorktreeActive && root.CheckoutPath != "" && callerCheckoutPath != "" &&
+		root.CheckoutPath != callerCheckoutPath
+}
+
+// needsCallerCheckout reports whether a result could be in another active worktree.
+func needsCallerCheckout(root RootEligibility, callerRootID string) bool {
+	return root.RootID != callerRootID && root.WorktreeActive && root.CheckoutPath != ""
+}
+
+// resolveCallerCheckout reads the caller's stored checkout without changing the caller contract.
+func (s *Service) resolveCallerCheckout(ctx context.Context, callerRootID string) (string, error) {
+	root, err := s.history.ResolveRootEligibility(ctx, callerRootID)
+	return root.OrEmpty().CheckoutPath, err
+}
+
+// otherTargetWorktree resolves the caller only when a direct target could be in another active worktree.
+func (s *Service) otherTargetWorktree(ctx context.Context, root RootEligibility, callerRootID string) (bool, error) {
+	if !needsCallerCheckout(root, callerRootID) {
+		return false, nil
+	}
+	checkout, err := s.resolveCallerCheckout(ctx, callerRootID)
+	return isOtherWorktree(root, checkout), err
+}
+
 // readableTurns keeps chronological source turns, excluding only unassigned session setup points.
 func readableTurns(turns []historyTurn) []historyTurn {
 	if len(turns) > 0 && turns[0].number == 0 {
@@ -225,24 +256,51 @@ func (s *Service) Sessions(
 	if err != nil {
 		return mcp.SessionsResponse{}, err
 	}
+	checkout, err := s.sessionCallerCheckout(ctx, page.Sessions, caller.RootID)
+	if err != nil {
+		return mcp.SessionsResponse{}, err
+	}
 	out := mcp.SessionsResponse{
 		HasMore:  page.HasMore,
 		Sessions: make([]mcp.SessionEntry, 0, len(page.Sessions)),
 	}
 	for i := range page.Sessions {
-		out.Sessions = append(out.Sessions, sessionEntry(&page.Sessions[i], scope))
+		out.Sessions = append(out.Sessions, sessionEntry(&page.Sessions[i], scope, checkout))
 	}
 	return out, nil
 }
 
+// sessionCallerCheckout reuses the caller's metadata from the page before reading separately.
+func (s *Service) sessionCallerCheckout(
+	ctx context.Context,
+	sessions []SessionSummary,
+	callerRootID string,
+) (string, error) {
+	needed := false
+	for i := range sessions {
+		root := sessions[i].Root
+		if root.RootID == callerRootID {
+			return root.CheckoutPath, nil
+		}
+		needed = needed || needsCallerCheckout(root, callerRootID)
+	}
+	if needed {
+		return s.resolveCallerCheckout(ctx, callerRootID)
+	}
+	return "", nil
+}
+
 // sessionEntry maps the root to a locator and uses the bounded prompt only when no title is set.
-func sessionEntry(session *SessionSummary, scope memory.Scope) mcp.SessionEntry {
+func sessionEntry(session *SessionSummary, scope memory.Scope, callerCheckoutPath string) mcp.SessionEntry {
 	r := &session.Root
 	title := sanitize(r.Title)
 	if strings.TrimSpace(title) == "" {
 		title = sanitize(session.OpeningPrompt)
 	}
 	return mcp.SessionEntry{
+		Branch:        worktreeBranch(*r),
+		OtherWorktree: isOtherWorktree(*r, callerCheckoutPath),
+
 		TargetID:  memory.EncodeRef(r.RootID, false),
 		Title:     title,
 		Project:   projectForScope(scope, r.ProjectName),

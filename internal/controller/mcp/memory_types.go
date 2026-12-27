@@ -27,6 +27,9 @@ type RecallResponse struct {
 
 // RecallHit holds a repeatable reference and a verbatim excerpt.
 type RecallHit struct {
+	Branch        mo.Option[string] // Known branch of the linked worktree.
+	OtherWorktree bool              // Whether the root is in a different active linked worktree.
+
 	TargetID  string            // Opaque authorized conversation locator.
 	Title     string            // Current managed chat title.
 	Project   mo.Option[string] // Project display name for cross-project queries.
@@ -51,6 +54,9 @@ type GetRequest struct {
 
 // GetResponse holds a page of durable verbatim blocks.
 type GetResponse struct {
+	Branch        mo.Option[string] // Known branch of the linked worktree.
+	OtherWorktree bool              // Whether the root is in a different active linked worktree.
+
 	Title      string            // Current managed root title.
 	Subagent   mo.Option[string] // Name of the delegated subagent, if present.
 	TotalTurns int               // Number of available turns before filtering.
@@ -111,6 +117,9 @@ type SessionsResponse struct {
 
 // SessionEntry describes a conversation and its latest activity.
 type SessionEntry struct {
+	Branch        mo.Option[string] // Known branch of the linked worktree.
+	OtherWorktree bool              // Whether the root is in a different active linked worktree.
+
 	TargetID  string            // Opaque conversation locator.
 	Title     string            // Current managed root title.
 	Project   mo.Option[string] // Project display name for cross-project queries.
@@ -127,6 +136,9 @@ type SketchRequest struct {
 
 // SketchResponse returns chronological milestones without external inference.
 type SketchResponse struct {
+	Branch        mo.Option[string] // Known branch of the linked worktree.
+	OtherWorktree bool              // Whether the root is in a different active linked worktree.
+
 	Title      string            // Current managed root title.
 	Subagent   mo.Option[string] // Name of the delegated subagent, if present.
 	TotalTurns int               // Count of available turns.

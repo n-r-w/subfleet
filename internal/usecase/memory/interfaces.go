@@ -187,6 +187,9 @@ type HistoryFilter struct {
 
 // RootEligibility is authoritative root metadata, resolved from the durable history store.
 type RootEligibility struct {
+	CheckoutPath   string            // Linked worktree root, or the stored origin for an unmatched chat.
+	Branch         mo.Option[string] // Known branch of the linked worktree.
+	WorktreeActive bool              // Whether the matched linked worktree is ready.
 	RootID         string            // Managed task ID.
 	ProjectKey     string            // Canonical project of the managed root.
 	ProjectName    string            // Current project display name.

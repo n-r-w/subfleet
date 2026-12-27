@@ -85,12 +85,12 @@ func (s *Service) Recall(
 	if g.cfg.Reranker.IsSome() && s.reranker != nil && len(matches) != 0 {
 		matches = s.rerank(ctx, g, req.Query, matches, limit)
 	}
-	return s.formatCurrentRecall(ctx, g, req.Query, scope, eligible, matches, blocks, pool.mode, limit)
+	return s.formatCurrentRecall(ctx, g, req.Query, caller.RootID, scope, eligible, matches, blocks, pool.mode, limit)
 }
 
 // formatCurrentRecall keeps provider fallback, but discards a result invalidated by exclusion.
 func (s *Service) formatCurrentRecall(
-	ctx context.Context, g generation, query string, scope memory.Scope, eligible EligibleConversations,
+	ctx context.Context, g generation, query, callerRootID string, scope memory.Scope, eligible EligibleConversations,
 	matches []rankedMatch, blocks memory.BlockSet, mode memory.RetrievalMode, limit int,
 ) (mcp.RecallResponse, error) {
 	if canceled := firstError(ctx.Err(), g.ctx.Err()); canceled != nil {
@@ -106,7 +106,7 @@ func (s *Service) formatCurrentRecall(
 		HasMore: total > len(matches),
 		Hits:    make([]mcp.RecallHit, 0, len(matches)),
 	}
-	out, err := s.formatRecall(ctx, query, scope, eligible, matches, out)
+	out, err := s.formatRecall(ctx, query, callerRootID, scope, eligible, matches, out)
 	if canceled := firstError(ctx.Err(), g.ctx.Err()); canceled != nil {
 		return mcp.RecallResponse{}, canceled
 	}
@@ -116,7 +116,7 @@ func (s *Service) formatCurrentRecall(
 // formatRecall maps ranked passages to durable turn ordinals and bounded excerpts.
 func (s *Service) formatRecall(
 	ctx context.Context,
-	query string,
+	query, callerRootID string,
 	scope memory.Scope,
 	eligible EligibleConversations,
 	matches []rankedMatch,
@@ -124,6 +124,8 @@ func (s *Service) formatRecall(
 ) (mcp.RecallResponse, error) {
 	conversations := conversationMap(eligible.Conversations)
 	histories := make(map[string][]historyTurn)
+	checkout := eligible.Roots[callerRootID].CheckoutPath
+	checkoutKnown := checkout != ""
 	for i := range matches {
 		chunk := &matches[i].chunk
 		c, found := conversations[chunk.ConversationKey]
@@ -148,11 +150,23 @@ func (s *Service) formatRecall(
 		if !hasTurn {
 			continue
 		}
+		// Only returned hits can require a separate caller checkout lookup.
+		if !checkoutKnown && needsCallerCheckout(root, callerRootID) {
+			var err error
+			checkout, err = s.resolveCallerCheckout(ctx, callerRootID)
+			if err != nil {
+				return out, err
+			}
+			checkoutKnown = true
+		}
 		snippet, ranges := literalSnippet(chunk.Text, query)
 		if len(ranges) == 0 {
 			snippet = unmatchedSnippet(chunk, recallSnippetLimit)
 		}
 		out.Hits = append(out.Hits, mcp.RecallHit{
+			Branch:        worktreeBranch(root),
+			OtherWorktree: isOtherWorktree(root, checkout),
+
 			TargetID:  memory.EncodeRef(c.Key, c.ParentID.IsSome()),
 			Title:     sanitize(root.Title),
 			Project:   projectForScope(scope, root.ProjectName),

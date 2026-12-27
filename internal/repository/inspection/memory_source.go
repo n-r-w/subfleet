@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	policy "github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
@@ -20,27 +21,75 @@ import (
 // managedMemoryRoots projects only registered managed chats from the canonical navigation roots.
 const managedMemoryRoots = `WITH ` + taskroot.NavigationCTE + `
  SELECT n.id,n.origin_git_common_dir,n.origin_physical_cwd,coalesce(mc.title,''),n.work_stage_id,
- n.archived_at_ms IS NOT NULL,n.initialized_at_ms,coalesce(e.created_at_ms,a.created_at_ms,n.initialized_at_ms)
+ n.archived_at_ms IS NOT NULL,n.initialized_at_ms,coalesce(e.created_at_ms,a.created_at_ms,n.initialized_at_ms),
+ o.worktree_id IS NOT NULL,coalesce(wb.path,''),wb.last_known_branch,wb.created_branch,coalesce(wb.status,'')
  FROM navigation_roots n JOIN managed_chats mc ON mc.orchestrator_id=n.id
+ LEFT JOIN orchestrators o ON o.id=n.id AND n.standalone=0
+ LEFT JOIN worktrees wb ON wb.id=o.worktree_id
  LEFT JOIN session_activity a ON a.cursor=(SELECT max(cursor) FROM session_activity WHERE task_id=n.id)
  LEFT JOIN session_events e ON e.session_id=a.session_id AND e.seq=a.execution_seq
  WHERE (?1='' OR n.id=?1)`
 
+// memoryWorktree holds durable checkout provenance without filesystem observations.
+type memoryWorktree struct {
+	path            string                   // Canonical worktree root.
+	lastKnownBranch mo.Option[string]        // Most recently observed branch.
+	createdBranch   mo.Option[string]        // Branch recorded at creation, if known.
+	status          workspace.WorktreeStatus // Registry lifecycle state.
+}
+
+// scanMemoryWorktree projects the provenance fields of a ready worktree.
+func scanMemoryWorktree(row *sql.Rows) (memoryWorktree, error) {
+	var tree memoryWorktree
+	err := row.Scan(&tree.path, &tree.lastKnownBranch, &tree.createdBranch, &tree.status)
+	return tree, err
+}
+
+// applyTo sets provenance when the root has a matched worktree.
+func (tree memoryWorktree) applyTo(root *memory.RootEligibility) {
+	if tree.path != "" {
+		root.CheckoutPath = tree.path
+		root.Branch = mo.EmptyableToOption(cmp.Or(tree.lastKnownBranch.OrEmpty(), tree.createdBranch.OrEmpty()))
+		root.WorktreeActive = tree.status == workspace.WorktreeStatusReady
+	}
+}
+
+// matchMemoryWorktree finds the most specific ready checkout containing a stored origin.
+func matchMemoryWorktree(trees []memoryWorktree, dir string) memoryWorktree {
+	var match memoryWorktree
+	for _, tree := range trees {
+		if len(tree.path) > len(match.path) && (tree.path == dir || workspace.IsStrictlyInside(dir, tree.path)) {
+			match = tree
+		}
+	}
+	return match
+}
+
+// memoryRootRow keeps explicit worktree bindings separate from inferred matches.
+type memoryRootRow struct {
+	root  memory.RootEligibility // Root metadata, initially anchored to the stored origin.
+	bound bool                   // Whether the root has an explicit worktree binding.
+	tree  memoryWorktree         // Worktree selected by the explicit binding, if present.
+}
+
 // scanMemoryRoot resolves the navigation origin with the same project identity as lifecycle operations.
-func scanMemoryRoot(row *sql.Rows) (memory.RootEligibility, error) {
-	var root memory.RootEligibility
+func scanMemoryRoot(row *sql.Rows) (memoryRootRow, error) {
+	var record memoryRootRow
+	root, tree := &record.root, &record.tree
 	var common, dir string
 	var created, updated int64
-	err := row.Scan(&root.RootID, &common, &dir, &root.Title, &root.WorkStage, &root.Archived, &created, &updated)
+	err := row.Scan(&root.RootID, &common, &dir, &root.Title, &root.WorkStage, &root.Archived, &created, &updated,
+		&record.bound, &tree.path, &tree.lastKnownBranch, &tree.createdBranch, &tree.status)
 	identity := projectid.Identity(common, dir)
 	root.ProjectKey, root.ProjectName = projectid.Key(common, dir), identity.Name
 	root.CreatedAt, root.UpdatedAt = time.UnixMilli(created).UTC(), time.UnixMilli(updated).UTC()
-	return root, err
+	root.CheckoutPath = dir
+	return record, err
 }
 
-// memoryRoots loads project policy and presentation metadata in the same snapshot as the roots.
+// memoryRoots loads project policy and checkout provenance in the same snapshot as the roots.
 func (s *readSnapshot) memoryRoots(ctx context.Context, id string) ([]memory.RootEligibility, error) {
-	roots, err := readCheckoutRows(ctx, s.tx, managedMemoryRoots, scanMemoryRoot, id)
+	records, err := readCheckoutRows(ctx, s.tx, managedMemoryRoots, scanMemoryRoot, id)
 	if err != nil {
 		return nil, err
 	}
@@ -49,8 +98,11 @@ func (s *readSnapshot) memoryRoots(ctx context.Context, id string) ([]memory.Roo
 		excluded bool   // Durable project memory policy.
 	}
 	projects := make(map[string]project)
-	for i := range roots {
-		root := &roots[i]
+	ready := make(map[string][]memoryWorktree)
+	roots := make([]memory.RootEligibility, 0, len(records))
+	for i := range records {
+		record := &records[i]
+		root := &record.root
 		p, ok := projects[root.ProjectKey]
 		if !ok {
 			const query = `SELECT name,memory_excluded FROM projects WHERE key=?`
@@ -62,6 +114,29 @@ func (s *readSnapshot) memoryRoots(ctx context.Context, id string) ([]memory.Roo
 			projects[root.ProjectKey] = p
 		}
 		root.ProjectName, root.MemoryExcluded = p.name, p.excluded
+
+		// An explicit binding wins even if a different worktree now occupies that path.
+		if !record.bound && root.CheckoutPath != "" {
+			trees, loaded := ready[root.ProjectKey]
+			if !loaded {
+				const query = `SELECT path,last_known_branch,created_branch,status FROM worktrees WHERE project_key=? AND status=?`
+				trees, err = readCheckoutRows(
+					ctx,
+					s.tx,
+					query,
+					scanMemoryWorktree,
+					root.ProjectKey,
+					workspace.WorktreeStatusReady,
+				)
+				if err != nil {
+					return nil, err
+				}
+				ready[root.ProjectKey] = trees
+			}
+			record.tree = matchMemoryWorktree(trees, root.CheckoutPath)
+		}
+		record.tree.applyTo(root)
+		roots = append(roots, *root)
 	}
 	return roots, nil
 }

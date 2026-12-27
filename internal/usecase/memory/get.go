@@ -123,7 +123,14 @@ func (s *Service) Get(ctx context.Context, caller mcp.CallerContext, req mcp.Get
 	if err != nil {
 		return mcp.GetResponse{}, err
 	}
+	other, err := s.otherTargetWorktree(ctx, root, caller.RootID)
+	if err != nil {
+		return mcp.GetResponse{}, err
+	}
 	out := mcp.GetResponse{
+		Branch:        worktreeBranch(root),
+		OtherWorktree: other,
+
 		Title:      sanitize(root.Title),
 		Subagent:   c.Role,
 		TotalTurns: len(turns),

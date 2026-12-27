@@ -554,6 +554,9 @@ func enabledMemory() config.MemoryConfig {
 // testRoot supplies complete authoritative metadata for an eligible managed root.
 func testRoot(id, key string) RootEligibility {
 	return RootEligibility{
+		CheckoutPath:   "",
+		Branch:         mo.None[string](),
+		WorktreeActive: false,
 		RootID:         id,
 		ProjectKey:     key,
 		ProjectName:    "Work",

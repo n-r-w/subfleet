@@ -153,6 +153,9 @@ func mapRecallResponse(value RecallResponse) mcpcontroller.RecallResponse {
 // mapRecallHit maps the RecallHit to the controller contract.
 func mapRecallHit(value RecallHit, _ int) mcpcontroller.RecallHit {
 	return mcpcontroller.RecallHit{
+		Branch:        value.Branch,
+		OtherWorktree: value.OtherWorktree,
+
 		TargetID:  value.TargetID,
 		Title:     value.Title,
 		Project:   value.Project,
@@ -168,6 +171,9 @@ func mapRecallHit(value RecallHit, _ int) mcpcontroller.RecallHit {
 // mapGetResponse maps the GetResponse to the controller contract.
 func mapGetResponse(value GetResponse) mcpcontroller.GetResponse {
 	return mcpcontroller.GetResponse{
+		Branch:        value.Branch,
+		OtherWorktree: value.OtherWorktree,
+
 		Title:      value.Title,
 		Subagent:   value.Subagent,
 		TotalTurns: value.TotalTurns,
@@ -223,6 +229,9 @@ func mapSessionsResponse(value SessionsResponse) mcpcontroller.SessionsResponse 
 // mapSessionEntry maps the SessionEntry to the controller contract.
 func mapSessionEntry(value SessionEntry, _ int) mcpcontroller.SessionEntry {
 	return mcpcontroller.SessionEntry{
+		Branch:        value.Branch,
+		OtherWorktree: value.OtherWorktree,
+
 		TargetID:  value.TargetID,
 		Title:     value.Title,
 		Project:   value.Project,
@@ -235,6 +244,9 @@ func mapSessionEntry(value SessionEntry, _ int) mcpcontroller.SessionEntry {
 // mapSketchResponse maps the SketchResponse to the controller contract.
 func mapSketchResponse(value SketchResponse) mcpcontroller.SketchResponse {
 	return mcpcontroller.SketchResponse{
+		Branch:        value.Branch,
+		OtherWorktree: value.OtherWorktree,
+
 		Title:      value.Title,
 		Subagent:   value.Subagent,
 		TotalTurns: value.TotalTurns,
