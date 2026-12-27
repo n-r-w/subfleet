@@ -148,7 +148,7 @@ Permitted agents recall prior workspace history across linked Git worktrees and 
 
 **Shall:**
 - THE server SHALL resolve caller identity, task tree, and workspace history (grouping main checkout and linked Git worktrees of the same repository) strictly from the bound connection without requiring internal chat identifiers.
-- THE server SHALL return hits and session listings matching the requested `scope` and optional filters (`block_type`, role, `since`/`until`, `include_archived`, `oneline`) together with provenance and drill-down references.
+- THE server SHALL return hits and session listings matching the requested `scope` and optional filters (`block_types` defaulting to `["conversation"]`, role, `since`/`until`, `include_archived`, `oneline`) together with provenance and drill-down references.
 - THE server SHALL allow reading or scanning a referenced conversation or an owned child subagent by its local `session_id`, and include subagent run markers with references when reading a main chat.
 
 ### How to test
@@ -235,7 +235,7 @@ Operators search across active chats, archives, and subagents from a keyboard-ac
 
 **Triggers:**
 - WHEN the operator opens global search via the `TopBar` Search button, `Ctrl+K` / `Cmd+K`, or **Search history** in a project menu
-- WHEN the operator edits the query, toggles scope (`Current chat` / `Project` / `All projects`), switches target project in the project picker, or adjusts `Archived`, `Subagents`, content category, time range, or `Exact`
+- WHEN the operator edits the query, toggles scope (`Current chat` / `All projects` / `Project`), switches target project in the contextual project picker, or adjusts content category chips (`Messages`, `Thinking`, `Tool calls`, `Tool output`), `Archived`, `Subagents`, time range (`Any time`, `Last 24h`, `Last 7d`, `Last 30d`), or `Exact`
 - WHEN the operator copies a result reference or selects a result (active chat, archived chat, or child subagent)
 - WHEN the operator triggers `Search all projects` from an empty project-scoped state or dismisses the overlay with `Escape` or `×`
 
@@ -249,7 +249,7 @@ Operators search across active chats, archives, and subagents from a keyboard-ac
 ### How to test
 - Open global search via both the `TopBar` button and `Ctrl+K`; verify immediate input focus, modal `Tab` containment, absence of `Rerank`/`Esc`/shortcut-hint clutter, and focus restoration on `Escape`.
 - Search a query returning active, archived, and subagent `Tool output` hits; verify hover/focus `Copy` leaves the date visible and copies the reference, and verify touch (`hover: none`) renders `Copy` inline.
-- Enter a zero-match query in `Project`, click `Search all projects`, and verify the query text is unchanged and the button disappears at `All projects`.
+- Enter a zero-match query in `Project` with default `Messages`, click `Search all content` and `Search all projects`, and verify the query text is unchanged while both widening actions disappear once all categories and `All projects` are active.
 - Open **Search history** from a project menu with no active chats (only archived history) and switch to another project via the inline project picker; verify excluded projects omit **Search history** and do not appear in the picker.
 - Select an archived hit, a child subagent `Tool output` hit, and a hit from an unloaded earlier page of a long chat; verify each lands on the exact transcript entry (with `←` Back on archived/subagent views) with temporary highlight.
 

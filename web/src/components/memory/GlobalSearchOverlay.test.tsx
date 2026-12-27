@@ -363,22 +363,24 @@ it('selects and switches projects inside Search from no-chat state while omittin
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    // Assert All projects is active initially, Current chat is disabled, and Project is available.
+    // Assert All projects is active initially, Current chat is disabled, Project is available, and picker is hidden.
     expect(screen.getByRole('button', { name: 'All projects' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
     expect(screen.getByRole('button', { name: 'Current chat' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Project' })).toBeEnabled();
+    expect(screen.queryByRole('combobox', { name: 'Project scope' })).toBeNull();
 
-    // Act by opening the project picker and selecting Beta service.
+    // Act by clicking Project to reveal the picker directly beside it, then selecting Beta service.
+    fireEvent.click(screen.getByRole('button', { name: 'Project' }));
     const picker = screen.getByRole('combobox', { name: 'Project scope' });
     fireEvent.mouseDown(picker);
     expect(await screen.findByRole('option', { name: /Alpha repo/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Secret repo/ })).toBeNull();
     fireEvent.click(screen.getByRole('option', { name: /Beta service/ }));
 
-    // Assert choosing a project activates Project scope and queries that project.
+    // Assert choosing a project queries that project with Messages selected by default.
     expect(screen.getByRole('button', { name: 'Project' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.change(screen.getByRole('textbox', { name: 'Search query' }), {
       target: { value: 'trace' },
@@ -388,20 +390,93 @@ it('selects and switches projects inside Search from no-chat state while omittin
       expect(url.pathname).toContain('/memory/search');
       expect(url.searchParams.get('scope')).toBe('project');
       expect(url.searchParams.get('project_key')).toBe('beta');
+      expect(url.searchParams.getAll('block_kind')).toEqual(['conversation']);
     });
 
     // Act by switching to All projects and back to Project.
     fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    expect(screen.queryByRole('combobox', { name: 'Project scope' })).toBeNull();
     await waitFor(() => {
       const url = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
       expect(url.searchParams.get('scope')).toBe('all');
     });
     fireEvent.click(screen.getByRole('button', { name: 'Project' }));
+    expect(screen.getByRole('combobox', { name: 'Project scope' })).toBeInTheDocument();
     await waitFor(() => {
       const url = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
       expect(url.searchParams.get('scope')).toBe('project');
       expect(url.searchParams.get('project_key')).toBe('beta');
     });
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+// Content category chips default to Messages, allow multi-select combinations, protect the last chip, and support 24h filtering.
+it('supports multi-select content chips, Last 24h period, and Search all content empty recovery', async () => {
+  // Arrange empty results so recovery actions appear alongside filter chips.
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json({ hits: [], mode: 'hybrid' }));
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <GlobalSearchOverlay
+              taskId="orch-1"
+              projectKey="p"
+              projects={[{ key: 'p', name: 'Repo', path: '/work/repo' }]}
+              onClose={vi.fn()}
+              onDiagnostics={vi.fn()}
+              onSelect={vi.fn()}
+            />
+          </ConfigProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    // Assert Messages is the sole active default chip and cannot be deselected alone.
+    const messagesChip = screen.getByRole('button', { name: 'Messages' });
+    const thinkingChip = screen.getByRole('button', { name: 'Thinking' });
+    const toolCallsChip = screen.getByRole('button', { name: 'Tool calls' });
+    const toolOutputChip = screen.getByRole('button', { name: 'Tool output' });
+    expect(messagesChip).toHaveAttribute('aria-pressed', 'true');
+    expect(thinkingChip).toHaveAttribute('aria-pressed', 'false');
+    expect(toolCallsChip).toHaveAttribute('aria-pressed', 'false');
+    expect(toolOutputChip).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(messagesChip);
+    expect(messagesChip).toHaveAttribute('aria-pressed', 'true');
+
+    // Act by enabling Tool output, selecting Last 24h, and running a query.
+    fireEvent.click(toolOutputChip);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Time range' }), {
+      target: { value: '1d' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search query' }), {
+      target: { value: 'trace' },
+    });
+
+    // Assert repeated block_kind values and 1d period reach the search endpoint.
+    await screen.findByRole('button', { name: 'Search all content' });
+    const mixed = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
+    expect(mixed.searchParams.getAll('block_kind')).toEqual(['conversation', 'tool_output']);
+    expect(mixed.searchParams.get('period')).toBe('1d');
+
+    // Act by clicking Search all content in the empty state.
+    fireEvent.click(screen.getByRole('button', { name: 'Search all content' }));
+
+    // Assert all four categories activate and Search all content disappears.
+    await waitFor(() => {
+      const widened = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
+      expect(widened.searchParams.getAll('block_kind')).toEqual([
+        'conversation',
+        'thinking',
+        'tool_call',
+        'tool_output',
+      ]);
+    });
+    expect(screen.queryByRole('button', { name: 'Search all content' })).toBeNull();
   } finally {
     fetch.mockRestore();
   }

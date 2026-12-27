@@ -39,6 +39,48 @@ it('polls the active embedding queue and stops when the section unmounts', async
   }
 });
 
+// Idle open Memory & Search diagnostics keep refreshing gently so settled turns appear without reopening Settings.
+it('refreshes idle status while open to pick up newly indexed turns and stops on unmount', async () => {
+  // Arrange an idle snapshot followed by a newly settled turn with pending embeddings.
+  vi.useFakeTimers();
+  let calls = 0;
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    calls++;
+    return Response.json({
+      enabled: true,
+      interactive_mode: 'hybrid',
+      embeddings: { status: 'healthy', model: 'bge-m3' },
+      reranker: { status: 'disabled' },
+      index:
+        calls === 1
+          ? { chunks_total: 100, embeddings_pending: 0, rebuilding: false }
+          : { chunks_total: 104, embeddings_pending: 3, rebuilding: false },
+    });
+  });
+  try {
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemorySettingsSection />
+      </QueryClientProvider>,
+    );
+    // Act by waiting for initial idle render, then advancing one idle refresh interval (4s).
+    await act(() => vi.advanceTimersByTimeAsync(20));
+    expect(screen.getByText('100 chunks')).toBeVisible();
+    expect(screen.getByText('Up to date')).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    // Assert the updated chunk count and embedding backlog appear live, then polling stops after unmount.
+    expect(screen.getByText('104 chunks')).toBeVisible();
+    expect(screen.getByText('3 to embed')).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    view.unmount();
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    fetch.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 // Diagnostics keep provider failures independent and rebuild requires explicit confirmation.
 it('shows fallback diagnostics and only starts a rebuild after confirmation', async () => {
   // Arrange an enabled index with two unavailable providers.

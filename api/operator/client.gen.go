@@ -3482,7 +3482,7 @@ func NewSearchMemoryHistoryRequest(server string, params *SearchMemoryHistoryPar
 
 		if params.BlockKind != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "block_kind", *params.BlockKind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "block_kind", *params.BlockKind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {

@@ -1054,10 +1054,10 @@ model WebTaskProject {
 enum WebMemorySearchScope { current, project, all }
 @extension("x-enum-varnames", #["WebMemoryUser", "WebMemoryAssistant", "WebMemoryThinking", "WebMemoryToolCall", "WebMemoryToolOutput", "WebMemoryOutcome"])
 enum WebMemoryBlockKind { user, assistant, thinking, tool_call, tool_output, outcome }
-@extension("x-enum-varnames", #["WebMemoryFilterAll", "WebMemoryFilterConversation", "WebMemoryFilterThinking", "WebMemoryFilterToolCall", "WebMemoryFilterToolOutput"])
-enum WebMemoryBlockFilter { all, conversation, thinking, tool_call, tool_output }
-@extension("x-enum-varnames", #["WebMemoryPeriodAll", "WebMemoryPeriodWeek", "WebMemoryPeriodMonth"])
-union WebMemoryPeriod { "all", "7d", "30d" }
+@extension("x-enum-varnames", #["WebMemoryFilterConversation", "WebMemoryFilterThinking", "WebMemoryFilterToolCall", "WebMemoryFilterToolOutput"])
+enum WebMemoryBlockFilter { conversation, thinking, tool_call, tool_output }
+@extension("x-enum-varnames", #["WebMemoryPeriodAll", "WebMemoryPeriodDay", "WebMemoryPeriodWeek", "WebMemoryPeriodMonth"])
+union WebMemoryPeriod { "all", "1d", "7d", "30d" }
 @extension("x-enum-varnames", #["WebMemorySearchFullText", "WebMemorySearchHybrid", "WebMemorySearchFallback", "WebMemorySearchExact"])
 enum WebMemorySearchMode { full_text, hybrid, full_text_fallback, exact }
 @extension("x-enum-varnames", #["WebMemoryInteractiveDisabled", "WebMemoryInteractiveFullText", "WebMemoryInteractiveHybrid", "WebMemoryInteractiveFallback"])
@@ -1166,7 +1166,7 @@ op searchMemoryHistory(
   @query project_key?: string,
   @query include_archived?: boolean,
   @query include_subagents?: boolean,
-  @query block_kind?: WebMemoryBlockFilter,
+  @query(#{explode: true}) block_kind?: WebMemoryBlockFilter[],
   @query period?: WebMemoryPeriod,
   @query exact?: boolean,
   @query @minValue(1) @maxValue(50) limit?: integer,

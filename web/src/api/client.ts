@@ -430,11 +430,15 @@ type TimelinePage = (
   limit?: number;
 };
 
-// queryString retains explicit false toggles and zero paging boundaries.
+// queryString retains explicit false toggles, zero paging boundaries, and repeated array parameters.
 function queryString(params: object) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined) query.set(key, String(value));
+    if (Array.isArray(value)) {
+      for (const item of value) query.append(key, String(item));
+    } else if (value !== undefined) {
+      query.set(key, String(value));
+    }
   }
   return query.size ? `?${query}` : '';
 }

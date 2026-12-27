@@ -22,25 +22,25 @@ const (
 	scopedChunks = `c.conversation_key IN (SELECT value FROM json_each(:keys))
  AND (:since IS NULL OR c.created_at_ms >= :since) AND (:until IS NULL OR c.created_at_ms <= :until)`
 	kindClause        = `c.block_kind IN (SELECT value FROM json_each(:kinds))`
-	proseKindClause   = `c.block_kind IN ('user', 'assistant', 'thinking', 'outcome')`
+	proseKindClause   = `c.block_kind IN ('user', 'assistant', 'outcome')`
 	conversationOrder = `c.turn_ordinal, c.anchor_cursor, c.anchor_slot, c.chunk_index, c.id`
 	chunkColumnCount  = 12
 )
 
-// proseKinds lists the passage kinds assigned to the lexical prose quota and semantic embeddings.
+// proseKinds lists the conversation passage kinds assigned to the primary lexical pool and semantic embeddings.
 func proseKinds() []domain.BlockKind {
-	return []domain.BlockKind{domain.BlockUser, domain.BlockAssistant, domain.BlockThinking, domain.BlockOutcome}
+	return []domain.BlockKind{domain.BlockUser, domain.BlockAssistant, domain.BlockOutcome}
 }
 
-// toolKinds lists the passage kinds assigned to the lexical tool quota.
-func toolKinds() []domain.BlockKind {
-	return []domain.BlockKind{domain.BlockToolCall, domain.BlockToolOutput}
+// auxiliaryKinds lists the non-prose reasoning and tool passage kinds assigned to the secondary lexical pool.
+func auxiliaryKinds() []domain.BlockKind {
+	return []domain.BlockKind{domain.BlockThinking, domain.BlockToolCall, domain.BlockToolOutput}
 }
 
-// selectedKinds translates category selection through the domain matcher.
-func selectedKinds(filter domain.BlockFilter) []domain.BlockKind {
+// selectedKinds translates multi-category selection through the domain matcher.
+func selectedKinds(filter domain.BlockSet) []domain.BlockKind {
 	var kinds []domain.BlockKind
-	for _, group := range [][]domain.BlockKind{proseKinds(), toolKinds()} {
+	for _, group := range [][]domain.BlockKind{proseKinds(), auxiliaryKinds()} {
 		for _, kind := range group {
 			if filter.Matches(kind) {
 				kinds = append(kinds, kind)
@@ -51,9 +51,20 @@ func selectedKinds(filter domain.BlockFilter) []domain.BlockKind {
 }
 
 // selectedProseKinds returns the embeddable prose kinds admitted by filter.
-func selectedProseKinds(filter domain.BlockFilter) []domain.BlockKind {
+func selectedProseKinds(filter domain.BlockSet) []domain.BlockKind {
 	var kinds []domain.BlockKind
 	for _, kind := range proseKinds() {
+		if filter.Matches(kind) {
+			kinds = append(kinds, kind)
+		}
+	}
+	return kinds
+}
+
+// selectedAuxiliaryKinds returns the non-prose reasoning and tool kinds admitted by filter.
+func selectedAuxiliaryKinds(filter domain.BlockSet) []domain.BlockKind {
+	var kinds []domain.BlockKind
+	for _, kind := range auxiliaryKinds() {
 		if filter.Matches(kind) {
 			kinds = append(kinds, kind)
 		}

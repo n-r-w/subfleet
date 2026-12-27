@@ -72,7 +72,7 @@ func passage(c memory.IndexedConversation, turn, cursor int64, kind domain.Block
 func filterFor(keys ...string) memory.ChunkFilter {
 	return memory.ChunkFilter{
 		ConversationKeys: keys,
-		Blocks:           domain.BlockFilterAll,
+		Blocks:           domain.AllBlocks(),
 		Since:            mo.None[time.Time](),
 		Until:            mo.None[time.Time](),
 	}
@@ -134,7 +134,9 @@ func TestFTS(t *testing.T) {
 	require.Equal(t, 2, got[1].MatchedTerms)
 	require.Equal(t, 2, got[0].MatchedTerms)
 	// Act with an explicit category and an inclusive timestamp window.
-	f.Blocks = domain.BlockFilterToolOutput
+	toolOnly, err := domain.ParseSearchBlockSet([]domain.BlockFilter{domain.BlockFilterToolOutput})
+	require.NoError(t, err)
+	f.Blocks = toolOnly
 	f.Since, f.Until = mo.Some(chunks[3].CreatedAt), mo.Some(chunks[4].CreatedAt)
 	got = search(t, s, f, 6, 0, "cafe")
 	// Assert the explicit category uses the full prose quota, stays in the window, and reports one matched term.
@@ -155,24 +157,27 @@ func TestFTS(t *testing.T) {
 // TestReconciliation checks rollback, stable chunk identity and stale embedding prevention.
 func TestReconciliation(t *testing.T) {
 	t.Parallel()
-	// Arrange older, unchanged, replaced, obsolete prose passages and a non-embedded tool output.
+	// Arrange older, unchanged, replaced, obsolete prose passages plus non-embedded thinking and tool outputs.
 	s := openTestStore(t, t.TempDir())
 	c := indexed("sf-8", "orch-1", "p")
 	older := passage(c, 1, 1, domain.BlockUser, "older")
 	stable := passage(c, 2, 2, domain.BlockAssistant, "stable")
-	changed := passage(c, 2, 3, domain.BlockThinking, "previous")
-	obsolete := passage(c, 3, 4, domain.BlockOutcome, "obsolete")
-	toolOnly := passage(c, 2, 5, domain.BlockToolOutput, "toolonly")
-	upsert(t, s, c, 1, older, stable, changed, obsolete, toolOnly)
+	changed := passage(c, 2, 3, domain.BlockOutcome, "previous")
+	obsolete := passage(c, 3, 4, domain.BlockAssistant, "obsolete")
+	thinkingOnly := passage(c, 2, 5, domain.BlockThinking, "thinkingonly")
+	toolOnly := passage(c, 2, 6, domain.BlockToolOutput, "toolonly")
+	upsert(t, s, c, 1, older, stable, changed, obsolete, thinkingOnly, toolOnly)
 	f := filterFor(c.Conversation.Key)
 	old := search(t, s, f, 4, 4, "previous")
 	require.Len(t, old, 1)
+	require.Len(t, search(t, s, f, 4, 4, "thinkingonly"), 1)
 	require.Len(t, search(t, s, f, 4, 4, "toolonly"), 1)
 	pending, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, nil, 10)
 	require.NoError(t, err)
 	require.Len(t, pending, 4)
 	for _, chunk := range pending {
 		require.True(t, chunk.Kind.IsProse())
+		require.NotEqual(t, domain.BlockThinking, chunk.Kind)
 		require.NoError(t, s.SaveEmbeddings(t.Context(), testFingerprint, []memory.ChunkEmbedding{embedding(chunk)}))
 	}
 	// Act with a valid change followed by a row violating the schema.
@@ -374,7 +379,7 @@ func TestVectorScan(t *testing.T) {
 		require.NoError(t, s.SaveEmbeddings(t.Context(), fp, []memory.ChunkEmbedding{embedding(hit.Chunk)}))
 	}
 	f := filterFor(a.Conversation.Key)
-	f.Blocks, f.Since, f.Until = domain.BlockFilterConversation, mo.Some(
+	f.Blocks, f.Since, f.Until = domain.DefaultSearchBlocks(), mo.Some(
 		chosen.CreatedAt,
 	), mo.Some(
 		time.UnixMilli(5000),
@@ -401,7 +406,12 @@ func TestVectorScan(t *testing.T) {
 		return nil
 	})
 	toolOnly := filterFor(a.Conversation.Key)
-	toolOnly.Blocks = domain.BlockFilterToolCall
+	auxFilter, parseErr := domain.ParseSearchBlockSet([]domain.BlockFilter{
+		domain.BlockFilterThinking,
+		domain.BlockFilterToolCall,
+	})
+	require.NoError(t, parseErr)
+	toolOnly.Blocks = auxFilter
 	toolErr := s.ScanVectors(t.Context(), toolOnly, testFingerprint, func(v memory.VectorChunk) error {
 		got = append(got, v)
 		return nil
@@ -554,4 +564,57 @@ VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001), (3, ?, 2, ?, 2000);`,
 	convs, err = reopened.ListIndexedConversations(t.Context())
 	require.NoError(t, err)
 	require.Len(t, convs, 2)
+}
+
+// TestMigration003ExcludesThinkingVectors purges legacy thinking embeddings while preserving conversation vectors.
+func TestMigration003ExcludesThinkingVectors(t *testing.T) {
+	t.Parallel()
+	// Arrange a Goose v2 derived database with both assistant and legacy thinking embeddings.
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, databaseFile)
+	raw, err := sql.Open(driverName, dbPath)
+	require.NoError(t, err)
+	migrations, err := fs.Sub(migrationFiles, migrationsDir)
+	require.NoError(t, err)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, raw, migrations, goose.WithDisableGlobalRegistry(true))
+	require.NoError(t, err)
+	_, err = provider.UpTo(t.Context(), 2)
+	require.NoError(t, err)
+	_, err = raw.ExecContext(t.Context(), `
+INSERT INTO memory_conversations(conversation_key, kind, root_task_id, project_key, last_source_cursor, updated_at_ms)
+VALUES ('orch-think', 'managed_chat', 'orch-think', 'p', 10, 1000);
+INSERT INTO memory_chunks(id, conversation_key, root_task_id, project_key, turn_ordinal, chunk_index,
+    anchor_cursor, anchor_slot, block_kind, created_at_ms, text, content_hash)
+VALUES (1, 'orch-think', 'orch-think', 'p', 1, 0, 1, 0, 'assistant', 1000, 'assistant answer', 'h-a'),
+       (2, 'orch-think', 'orch-think', 'p', 1, 0, 2, 0, 'thinking', 1001, '**Checking clock discrepancy**', 'h-t');
+INSERT INTO memory_embeddings(chunk_id, fingerprint, dims, vector, created_at_ms)
+VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001);`,
+		testFingerprint, encodeVector([]float32{1, 0}),
+		testFingerprint, encodeVector([]float32{0, 1}),
+	)
+	require.NoError(t, err)
+	require.NoError(t, raw.Close())
+
+	// Act by opening the v2 database through Service (running migration 003).
+	s := openTestStore(t, dir)
+
+	// Assert assistant embedding survived, thinking embedding was purged, and thinking stays FTS-searchable.
+	require.NoError(t, s.StorageError())
+	vecs, err := s.LoadConversationVectors(t.Context(), "orch-think", testFingerprint)
+	require.NoError(t, err)
+	require.Len(t, vecs, 1)
+	require.Equal(t, domain.BlockAssistant, vecs[0].Chunk.Kind)
+	counts, err := s.StatusCounts(t.Context(), mo.None[string](), testFingerprint)
+	require.NoError(t, err)
+	require.Equal(t, memory.IndexCounts{
+		Chunks:            2,
+		EmbeddingsPending: 0,
+	}, counts)
+	thinkingFilter, err := domain.ParseSearchBlockSet([]domain.BlockFilter{domain.BlockFilterThinking})
+	require.NoError(t, err)
+	f := filterFor("orch-think")
+	f.Blocks = thinkingFilter
+	hits := search(t, s, f, 5, 0, "discrepancy")
+	require.Len(t, hits, 1)
+	require.Equal(t, domain.BlockThinking, hits[0].Chunk.Kind)
 }

@@ -65,6 +65,22 @@
   display: flex;
   flex-wrap: wrap;
 }
+.sf-search-categories {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.sf-search-filter-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--sf-border);
+  margin: 0 1px;
+  flex: none;
+}
 .sf-search-project-select {
   min-width: 170px;
   max-width: 260px;

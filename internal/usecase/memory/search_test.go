@@ -81,7 +81,10 @@ func TestSearchValidation(t *testing.T) {
 	t.Parallel()
 	// Arrange an enabled service with no providers and malformed operator input.
 	service := New(nil, nil, nil, nil, nil, enabledMemory())
-	badPeriod, badKind, badLimit := operatorSearch(
+	badPeriod, badKind, emptyKinds, badLimit := operatorSearch(
+		"text",
+		memory.ScopeAll,
+	), operatorSearch(
 		"text",
 		memory.ScopeAll,
 	), operatorSearch(
@@ -91,9 +94,13 @@ func TestSearchValidation(t *testing.T) {
 		"text",
 		memory.ScopeAll,
 	)
-	badPeriod.Period, badKind.BlockKind, badLimit.Limit = "year", "unrecognized", 51
+	badPeriod.Period = "year"
+	badKind.BlockKinds = []memory.BlockFilter{"unrecognized"}
+	emptyKinds.BlockKinds = []memory.BlockFilter{}
+	badLimit.Limit = 51
 	requests := []web.SearchRequest{
-		badPeriod, badKind, badLimit, operatorSearch(" ", memory.ScopeAll), operatorSearch("q", memory.ScopeNone),
+		badPeriod, badKind, emptyKinds, badLimit, operatorSearch(" ", memory.ScopeAll),
+		operatorSearch("q", memory.ScopeNone),
 		operatorSearch("text", memory.ScopeCurrent), operatorSearch("text", memory.ScopeWorkspace),
 	}
 	// Act and assert each search is rejected at admission.
@@ -169,14 +176,17 @@ func TestRerankerRecovery(t *testing.T) {
 // TestExactProjectDates checks that Exact uses passage time independently of chat age.
 func TestExactProjectDates(t *testing.T) {
 	t.Parallel()
-	// Arrange an old root with two matching passages from different periods.
+	// Arrange an old root with three matching passages across rolling 1d, 7d, and 30d periods.
 	source := NewMockHistorySource(gomock.NewController(t))
 	service := New(nil, source, nil, nil, nil, enabledMemory())
 	root := testRoot("orch-1", "work")
 	identity := testConversation(root.RootID, root.ProjectKey)
-	older, newer := testItem(1, execution.EventKind(execution.Text), "first", "older [term]"),
-		testItem(2, execution.EventKind(execution.Text), "second", "newer [term]")
-	older.CreatedAt, newer.CreatedAt = time.Now().Add(-2*week), time.Now()
+	older, mid, newer := testItem(1, execution.EventKind(execution.Text), "first", "older [term]"),
+		testItem(2, execution.EventKind(execution.Text), "second", "week [term]"),
+		testItem(3, execution.EventKind(execution.Text), "third", "today [term]")
+	older.CreatedAt = time.Now().Add(-2 * week)
+	mid.CreatedAt = time.Now().Add(-3 * day)
+	newer.CreatedAt = time.Now().Add(-2 * time.Hour)
 	source.EXPECT().ResolveEligibleConversations(gomock.Any(), HistoryFilter{
 		Scope:            memory.ScopeWorkspace,
 		RootID:           "",
@@ -189,7 +199,7 @@ func TestExactProjectDates(t *testing.T) {
 			Conversations:           []Conversation{identity},
 			Roots:                   map[string]RootEligibility{root.RootID: root},
 			ExcludedProjectsOmitted: false,
-		}, nil).Times(2)
+		}, nil).Times(3)
 	source.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
 		Key:         identity.Key,
 		After:       Watermark{},
@@ -199,22 +209,27 @@ func TestExactProjectDates(t *testing.T) {
 			Conversation:     identity,
 			Watermark:        Watermark{},
 			ChildSettlements: nil,
-			Attempts:         []ManagedAttempt{testAttempt(1, older), testAttempt(2, newer)},
+			Attempts:         []ManagedAttempt{testAttempt(1, older), testAttempt(2, mid), testAttempt(3, newer)},
 		}, nil,
-	).Times(2)
-	// Act and assert the recent query matches only the newer passage, even though its chat is old.
+	).Times(3)
+	// Act and assert 1d matches only the passage within the last 24 hours.
 	req := operatorSearch("[term]", memory.ScopeWorkspace)
-	req.Exact, req.ProjectKey, req.Period = true, mo.Some(root.ProjectKey), "7d"
+	req.Exact, req.ProjectKey, req.Period = true, mo.Some(root.ProjectKey), "1d"
 	req.IncludeArchived, req.IncludeSubagents = mo.Some(false), mo.Some(false)
+	today, err := service.SearchHistory(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, today.Hits, 1)
+	require.Contains(t, today.Hits[0].Snippet, "today")
+	// Act and assert 7d includes passages from the last week while excluding older history.
+	req.Period = "7d"
 	recent, err := service.SearchHistory(t.Context(), req)
 	require.NoError(t, err)
-	require.Len(t, recent.Hits, 1)
-	require.Contains(t, recent.Hits[0].Snippet, "newer")
-	// Act and assert the wider period includes both valid passages without using the index.
+	require.Len(t, recent.Hits, 2)
+	// Act and assert the wider 30d period includes all three passages without using the index.
 	req.Period = "30d"
 	wider, err := service.SearchHistory(t.Context(), req)
 	require.NoError(t, err)
-	require.Len(t, wider.Hits, 2)
+	require.Len(t, wider.Hits, 3)
 }
 
 // TestSearchWithDegradedIndexPreservesDiagnostic checks a reader failure is surfaced without accessing a remote stage.
@@ -327,12 +342,17 @@ func TestRecallRoleAndContext(t *testing.T) {
 		}, nil).Times(2)
 	block := rankChunk(2, 2, memory.BlockAssistant, "needle "+strings.Repeat("long answer ", 60))
 	block.ConversationKey, block.Turn = selected.Key, 2
-	filter := chunkFilter([]Conversation{selected}, memory.BlockFilterAll, mo.None[time.Time](), mo.None[time.Time]())
+	filter := chunkFilter(
+		[]Conversation{selected},
+		memory.DefaultSearchBlocks(),
+		mo.None[time.Time](),
+		mo.None[time.Time](),
+	)
 	store.EXPECT().SearchFTS(gomock.Any(), FTSQuery{
 		Filter:     filter,
 		Terms:      []string{"needle"},
-		ProseLimit: proseCandidates,
-		ToolLimit:  toolCandidates,
+		ProseLimit: totalCandidates,
+		ToolLimit:  0,
 	}).Return(
 		[]LexicalMatch{{Chunk: block, MatchedTerms: 1}}, nil).Times(2)
 	events := []execution.HistoryEvent{
@@ -364,14 +384,14 @@ func TestRecallRoleAndContext(t *testing.T) {
 			Settlements:  nil,
 		}, nil).Times(2)
 	req := mcp.RecallRequest{
-		Query:     "needle",
-		Scope:     mo.None[memory.Scope](),
-		BlockType: memory.BlockFilterAll,
-		Role:      mo.Some("reviewer"),
-		Since:     mo.None[time.Time](),
-		Until:     mo.None[time.Time](),
-		Limit:     1,
-		Oneline:   false,
+		Query:      "needle",
+		Scope:      mo.None[memory.Scope](),
+		BlockTypes: nil,
+		Role:       mo.Some("reviewer"),
+		Since:      mo.None[time.Time](),
+		Until:      mo.None[time.Time](),
+		Limit:      1,
+		Oneline:    false,
 	}
 	caller := testCaller(root, memory.ScopeCurrent)
 	// Act and assert verbose recall includes the surrounding exchanges and a usable reference.
@@ -465,7 +485,7 @@ func operatorSearch(query string, scope memory.Scope) web.SearchRequest {
 		ProjectKey:       mo.None[string](),
 		IncludeArchived:  mo.None[bool](),
 		IncludeSubagents: mo.None[bool](),
-		BlockKind:        memory.BlockFilterAll,
+		BlockKinds:       nil,
 		Period:           "all",
 		Exact:            false,
 		Limit:            0,

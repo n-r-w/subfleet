@@ -32,11 +32,29 @@ func TestMemoryHTTPFailures(t *testing.T) {
 		ProjectKey:       mo.None[string](),
 		IncludeArchived:  mo.Some(false),
 		IncludeSubagents: mo.None[bool](),
-		BlockKind:        "",
+		BlockKinds:       nil,
 		Period:           "",
 		Exact:            false,
 		Limit:            0,
 	}).Return(SearchResponse{}, memory.ErrMemoryDisabled)
+	mem.EXPECT().SearchHistory(ctx, SearchRequest{
+		Query:            "needle",
+		Scope:            memory.ScopeAll,
+		TaskID:           mo.None[string](),
+		SessionID:        mo.None[string](),
+		ProjectKey:       mo.None[string](),
+		IncludeArchived:  mo.None[bool](),
+		IncludeSubagents: mo.None[bool](),
+		BlockKinds:       []memory.BlockFilter{memory.BlockFilterConversation, memory.BlockFilterToolOutput},
+		Period:           "1d",
+		Exact:            false,
+		Limit:            0,
+	}).Return(SearchResponse{
+		Mode:                    memory.ModeHybrid,
+		DegradedReason:          mo.None[string](),
+		ExcludedProjectsOmitted: false,
+		Hits:                    nil,
+	}, nil)
 	mem.EXPECT().SearchHistory(ctx, gomock.Any()).Return(SearchResponse{}, memory.ErrTargetNotFound)
 	mem.EXPECT().SearchHistory(ctx, gomock.Any()).Return(SearchResponse{}, cause)
 	mem.EXPECT().FindInConversation(ctx, gomock.Any()).Return(FindResponse{}, memory.ErrInvalidQuery)
@@ -67,6 +85,12 @@ func TestMemoryHTTPFailures(t *testing.T) {
 		{http.MethodGet, base + "search?q=needle&scope=unknown", "", 400},
 		{http.MethodGet, base + "search?q=needle&scope=all&limit=0", "", 400},
 		{http.MethodGet, base + "search?q=needle&scope=all&include_archived=false", "", 409},
+		{
+			http.MethodGet,
+			base + "search?q=needle&scope=all&block_kind=conversation&block_kind=tool_output&period=1d",
+			"",
+			200,
+		},
 		{http.MethodGet, base + "search?q=needle&scope=current&session_id=missing", "", 400},
 		{http.MethodGet, base + "search?q=needle&scope=project&project_key=broken", "", 500},
 		{http.MethodGet, base + "find?limit=201&q=x", "", 400},

@@ -257,7 +257,10 @@ func TestMemoryProviderLifecycle(t *testing.T) {
 		weakVec[0], weakVec[1], weakVec[2], weakVec[3],
 	)
 	provider.Respond(memoryprovider.Embeddings, func(memoryprovider.Request) memoryprovider.Reply {
-		return memoryprovider.Reply{Status: http.StatusOK, Body: weakBody}
+		return memoryprovider.Reply{
+			Status: http.StatusOK,
+			Body:   weakBody,
+		}
 	})
 	defer provider.Respond(memoryprovider.Embeddings, nil)
 	// Assert default min_score (0.55) discards weak semantic noise.
@@ -303,11 +306,22 @@ func TestMemoryProviderFallback(t *testing.T) {
 	})
 	client := connectMemoryMCP(t, h, true)
 
-	// Act by searching globally across more tool chunks than fit in the candidate pool.
+	// Act by searching with default categories first, then combining messages and tool outputs across the noise corpus.
 	initial := len(provider.Requests(""))
-	hybrid := searchMemory(t, h, memoryRussianNoise, nil)
+	defaultHybrid := searchMemory(t, h, memoryRussianNoise, url.Values{"period": {"1d"}})
+	require.NotEmpty(t, defaultHybrid.Hits)
+	assert.Contains(t, defaultHybrid.Hits[0].Snippet, memoryDecision)
+	assert.True(t, defaultHybrid.Hits[0].SemanticOnly)
+	for _, hit := range defaultHybrid.Hits {
+		require.NotEqual(t, webapi.WebMemoryToolOutput, hit.BlockKind)
+		require.NotEqual(t, webapi.WebMemoryThinking, hit.BlockKind)
+	}
+	hybrid := searchMemory(t, h, memoryRussianNoise, url.Values{
+		"block_kind": {"conversation", "tool_output"},
+		"period":     {"1d"},
+	})
 	require.NotEmpty(t, hybrid.Hits)
-	// Assert the cross-lingual decision survives the single-token lexical noise and duplicate windows.
+	// Assert the cross-lingual decision survives lexical noise and duplicate windows across both categories.
 	assert.Contains(t, hybrid.Hits[0].Snippet, memoryDecision)
 	assert.True(t, hybrid.Hits[0].SemanticOnly)
 	seen := make(map[int64]bool)
@@ -318,21 +332,35 @@ func TestMemoryProviderFallback(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, seen)
-	require.Len(t, provider.Requests(""), initial+1)
+	require.Len(t, provider.Requests(""), initial+2)
 	require.Empty(t, provider.Requests(memoryprovider.Rerank))
-	// Assert tool outputs stay out of document embeddings and tool-only searches skip query embedding.
+	// Assert tool outputs and thinking stay out of document embeddings and auxiliary-only searches skip query embedding.
 	for _, req := range provider.Requests(memoryprovider.Embeddings) {
 		require.NotContains(t, req.Body, "log diagnostic очередь recorded")
 	}
 	toolOnly := searchMemory(t, h, "очередь", url.Values{"block_kind": {"tool_output"}})
 	require.Equal(t, webapi.WebMemorySearchFullText, toolOnly.Mode)
 	require.NotEmpty(t, toolOnly.Hits)
-	require.Len(t, provider.Requests(""), initial+1)
+	require.Len(t, provider.Requests(""), initial+2)
+	thinkingOnly := searchMemory(t, h, "очередь", url.Values{"block_kind": {"thinking"}})
+	require.Equal(t, webapi.WebMemorySearchFullText, thinkingOnly.Mode)
+	require.Len(t, provider.Requests(""), initial+2)
 	require.NotEmpty(t, searchMemory(t, h, memoryLiteral, url.Values{"exact": {"true"}}).Hits)
-	require.Len(t, provider.Requests(""), initial+1)
+	require.Len(t, provider.Requests(""), initial+2)
 	agent := callMemory(t, client, memoryRecallTool, map[string]any{"query": memoryRussianNoise}, false)
 	require.Len(t, provider.Requests(memoryprovider.Rerank), 1)
 	require.Contains(t, string(agent), memoryDecision)
+	require.NotContains(t, string(agent), `"block_type":"tool_output"`)
+	agentMixed := callMemory(t, client, memoryRecallTool, map[string]any{
+		"query":       memoryRussianNoise,
+		"block_types": []string{"conversation", "tool_output"},
+	}, false)
+	require.Contains(t, string(agentMixed), memoryDecision)
+	require.Contains(t, string(agentMixed), `"block_type":"tool_output"`)
+	callMemory(t, client, memoryRecallTool, map[string]any{
+		"query":       memoryRussianNoise,
+		"block_types": []string{},
+	}, true)
 
 	// Act by failing embeddings while leaving the reranker healthy.
 	const embeddingError = "fixture embeddings rejected the input; downstream trace e-42"

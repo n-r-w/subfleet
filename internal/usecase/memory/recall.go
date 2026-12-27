@@ -43,7 +43,7 @@ func (s *Service) Recall(
 	if err != nil || strings.TrimSpace(req.Query) == "" || invalidDates(req.Since, req.Until) {
 		return mcp.RecallResponse{}, memory.ErrInvalidQuery
 	}
-	blocks, err := blockFilter(req.BlockType)
+	blocks, err := memory.ParseSearchBlockSet(req.BlockTypes)
 	if err != nil {
 		return mcp.RecallResponse{}, err
 	}
@@ -81,7 +81,7 @@ func (s *Service) Recall(
 // formatCurrentRecall keeps provider fallback, but discards a result invalidated by exclusion.
 func (s *Service) formatCurrentRecall(
 	ctx context.Context, g generation, req mcp.RecallRequest, eligible EligibleConversations,
-	matches []rankedMatch, blocks memory.BlockFilter, mode memory.RetrievalMode, limit int,
+	matches []rankedMatch, blocks memory.BlockSet, mode memory.RetrievalMode, limit int,
 ) (mcp.RecallResponse, error) {
 	if canceled := firstError(ctx.Err(), g.ctx.Err()); canceled != nil {
 		return mcp.RecallResponse{}, canceled

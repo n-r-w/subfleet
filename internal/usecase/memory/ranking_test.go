@@ -95,9 +95,9 @@ func TestBalancedMatchesPreservesTopOneAndFillsSlots(t *testing.T) {
 		vector:  false,
 	}
 	items = append(items, prose)
-	// Act with limit=1 and limit=20 on unfiltered results.
-	topOne := balancedMatches(items, memory.BlockFilterAll, 1)
-	full := balancedMatches(items, memory.BlockFilterAll, 20)
+	// Act with limit=1 and limit=20 on mixed prose and tool results.
+	topOne := balancedMatches(items, memory.AllBlocks(), 1)
+	full := balancedMatches(items, memory.AllBlocks(), 20)
 	// Assert limit=1 keeps the #1 tool output and limit=20 fills all slots while retaining prose.
 	require.Len(t, topOne, 1)
 	require.EqualValues(t, 1, topOne[0].chunk.ID)
@@ -112,7 +112,7 @@ func TestNonPositiveVectorsDoNotBoostLexicalNoise(t *testing.T) {
 	store := NewMockIndexStore(gomock.NewController(t))
 	service := New(store, nil, nil, nil, nil, enabledMemory())
 	g := service.snapshot()
-	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, memory.BlockFilterAll,
+	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, memory.AllBlocks(),
 		mo.None[time.Time](), mo.None[time.Time]())
 	strong := rankChunk(1, 1, memory.BlockAssistant, "cross-lingual architecture decision")
 	orthogonal := rankChunk(2, 2, memory.BlockToolOutput, "noise")
@@ -157,7 +157,7 @@ func TestVectorCandidateQuotas(t *testing.T) {
 	g := service.snapshot()
 	filter := chunkFilter(
 		[]Conversation{testConversation("orch-1", "work")},
-		memory.BlockFilterAll,
+		memory.AllBlocks(),
 		mo.None[time.Time](),
 		mo.None[time.Time](),
 	)
@@ -165,6 +165,9 @@ func TestVectorCandidateQuotas(t *testing.T) {
 		func(_ context.Context, _ ChunkFilter, _ string, visit func(VectorChunk) error) error {
 			for i := range 90 {
 				kind, vector := memory.BlockToolOutput, []float32{1, 0}
+				if i < 20 {
+					kind = memory.BlockThinking
+				}
 				if i >= 45 {
 					kind, vector = memory.BlockAssistant, []float32{.6, .8}
 				}
@@ -200,7 +203,7 @@ func TestQueryFailureDegrades(t *testing.T) {
 	service := New(store, nil, nil, provider, nil, cfg)
 	g := service.snapshot()
 	conversations := []Conversation{testConversation("orch-1", "work")}
-	filter := chunkFilter(conversations, memory.BlockFilterAll, mo.None[time.Time](), mo.None[time.Time]())
+	filter := chunkFilter(conversations, memory.AllBlocks(), mo.None[time.Time](), mo.None[time.Time]())
 	providerErr := errors.New("upstream 503")
 	lexical := LexicalMatch{
 		Chunk:        rankChunk(1, 1, memory.BlockAssistant, "needle"),
@@ -238,7 +241,7 @@ func TestFilteredVectorPool(t *testing.T) {
 	store := NewMockIndexStore(gomock.NewController(t))
 	service := New(store, nil, nil, nil, nil, enabledMemory())
 	g := service.snapshot()
-	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, memory.BlockFilterConversation,
+	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, memory.DefaultSearchBlocks(),
 		mo.None[time.Time](), mo.None[time.Time]())
 	store.EXPECT().ScanVectors(gomock.Any(), filter, g.fingerprint, gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ ChunkFilter, _ string, visit func(VectorChunk) error) error {
@@ -264,10 +267,10 @@ func TestFilteredVectorPool(t *testing.T) {
 	require.Len(t, balancedMatches(mergeRanks(nil, hits, 1), filter.Blocks, 1), 1)
 }
 
-// TestToolOnlyFilterSkipsQueryEmbedding runs lexical retrieval without contacting the embeddings provider.
-func TestToolOnlyFilterSkipsQueryEmbedding(t *testing.T) {
+// TestAuxiliaryOnlyFilterSkipsQueryEmbedding runs lexical retrieval for thinking and tool categories without embedding.
+func TestAuxiliaryOnlyFilterSkipsQueryEmbedding(t *testing.T) {
 	t.Parallel()
-	// Arrange configured embeddings and a tool_output-only filter; provider must never be called.
+	// Arrange configured embeddings and non-prose category filters; provider must never be called.
 	control := gomock.NewController(t)
 	store, provider := NewMockIndexStore(control), NewMockEmbedder(control)
 	cfg := enabledMemory()
@@ -275,13 +278,18 @@ func TestToolOnlyFilterSkipsQueryEmbedding(t *testing.T) {
 	service := New(store, nil, nil, provider, nil, cfg)
 	g := service.snapshot()
 	conversations := []Conversation{testConversation("orch-1", "work")}
-	filter := chunkFilter(conversations, memory.BlockFilterToolOutput, mo.None[time.Time](), mo.None[time.Time]())
+	toolAndThinking, err := memory.ParseSearchBlockSet([]memory.BlockFilter{
+		memory.BlockFilterThinking,
+		memory.BlockFilterToolOutput,
+	})
+	require.NoError(t, err)
+	filter := chunkFilter(conversations, toolAndThinking, mo.None[time.Time](), mo.None[time.Time]())
 	lexical := LexicalMatch{
 		Chunk:        rankChunk(1, 1, memory.BlockToolOutput, "exit code 127"),
 		MatchedTerms: 2,
 	}
 	store.EXPECT().SearchFTS(gomock.Any(), gomock.Any()).Return([]LexicalMatch{lexical}, nil)
-	// Act by running ranked retrieval on the tool-only category.
+	// Act by running ranked retrieval on the thinking and tool categories.
 	pool, err := service.rankedPool(t.Context(), g, "exit code", conversations, filter, 5)
 	// Assert lexical results return directly in full-text mode without invoking the embedder.
 	require.NoError(t, err)
@@ -290,7 +298,7 @@ func TestToolOnlyFilterSkipsQueryEmbedding(t *testing.T) {
 	require.Len(t, pool.matches, 1)
 	require.Equal(t, lexical.Chunk.ID, pool.matches[0].chunk.ID)
 
-	// Act and assert empty eligible scope on a tool-only filter also reports full-text without calling the embedder.
+	// Act and assert empty eligible scope on auxiliary-only categories reports full-text without calling the embedder.
 	emptyPool, err := service.rankedPool(t.Context(), g, "exit code", nil, filter, 5)
 	require.NoError(t, err)
 	require.Equal(t, memory.ModeFullText, emptyPool.mode)
@@ -337,7 +345,7 @@ func TestIncompatibleQueryDimensionsDegrade(t *testing.T) {
 	service := New(store, nil, nil, provider, nil, cfg)
 	g := service.snapshot()
 	conversations := []Conversation{testConversation("orch-1", "work")}
-	filter := chunkFilter(conversations, memory.BlockFilterAll, mo.None[time.Time](), mo.None[time.Time]())
+	filter := chunkFilter(conversations, memory.AllBlocks(), mo.None[time.Time](), mo.None[time.Time]())
 	chunk := rankChunk(1, 1, memory.BlockAssistant, "needle")
 	store.EXPECT().SearchFTS(gomock.Any(), gomock.Any()).Return([]LexicalMatch{{Chunk: chunk, MatchedTerms: 1}}, nil)
 	model.Timeout = queryDeadline
@@ -438,7 +446,7 @@ func TestVectorCandidatesMinScore(t *testing.T) {
 	}
 	filter := ChunkFilter{
 		ConversationKeys: []string{"orch-1"},
-		Blocks:           memory.BlockFilterAll,
+		Blocks:           memory.AllBlocks(),
 		Since:            mo.None[time.Time](),
 		Until:            mo.None[time.Time](),
 	}

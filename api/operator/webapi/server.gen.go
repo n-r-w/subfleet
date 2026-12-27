@@ -641,7 +641,6 @@ func (e WebGitFetchErrorCode) Valid() bool {
 
 // Defines values for WebMemoryBlockFilter.
 const (
-	WebMemoryFilterAll          WebMemoryBlockFilter = "all"
 	WebMemoryFilterConversation WebMemoryBlockFilter = "conversation"
 	WebMemoryFilterThinking     WebMemoryBlockFilter = "thinking"
 	WebMemoryFilterToolCall     WebMemoryBlockFilter = "tool_call"
@@ -651,8 +650,6 @@ const (
 // Valid indicates whether the value is a known member of the WebMemoryBlockFilter enum.
 func (e WebMemoryBlockFilter) Valid() bool {
 	switch e {
-	case WebMemoryFilterAll:
-		return true
 	case WebMemoryFilterConversation:
 		return true
 	case WebMemoryFilterThinking:
@@ -723,6 +720,7 @@ func (e WebMemoryInteractiveMode) Valid() bool {
 // Defines values for WebMemoryPeriod.
 const (
 	WebMemoryPeriodAll   WebMemoryPeriod = "all"
+	WebMemoryPeriodDay   WebMemoryPeriod = "1d"
 	WebMemoryPeriodMonth WebMemoryPeriod = "30d"
 	WebMemoryPeriodWeek  WebMemoryPeriod = "7d"
 )
@@ -731,6 +729,8 @@ const (
 func (e WebMemoryPeriod) Valid() bool {
 	switch e {
 	case WebMemoryPeriodAll:
+		return true
+	case WebMemoryPeriodDay:
 		return true
 	case WebMemoryPeriodMonth:
 		return true
@@ -3695,17 +3695,17 @@ type FindInConversationParams struct {
 
 // SearchMemoryHistoryParams defines parameters for SearchMemoryHistory.
 type SearchMemoryHistoryParams struct {
-	Q                string                `form:"q" json:"q"`
-	Scope            WebMemorySearchScope  `form:"scope" json:"scope"`
-	TaskId           *string               `form:"task_id,omitempty" json:"task_id,omitempty"`
-	SessionId        *string               `form:"session_id,omitempty" json:"session_id,omitempty"`
-	ProjectKey       *string               `form:"project_key,omitempty" json:"project_key,omitempty"`
-	IncludeArchived  *bool                 `form:"include_archived,omitempty" json:"include_archived,omitempty"`
-	IncludeSubagents *bool                 `form:"include_subagents,omitempty" json:"include_subagents,omitempty"`
-	BlockKind        *WebMemoryBlockFilter `form:"block_kind,omitempty" json:"block_kind,omitempty"`
-	Period           *WebMemoryPeriod      `form:"period,omitempty" json:"period,omitempty"`
-	Exact            *bool                 `form:"exact,omitempty" json:"exact,omitempty"`
-	Limit            *int                  `form:"limit,omitempty" json:"limit,omitempty"`
+	Q                string                  `form:"q" json:"q"`
+	Scope            WebMemorySearchScope    `form:"scope" json:"scope"`
+	TaskId           *string                 `form:"task_id,omitempty" json:"task_id,omitempty"`
+	SessionId        *string                 `form:"session_id,omitempty" json:"session_id,omitempty"`
+	ProjectKey       *string                 `form:"project_key,omitempty" json:"project_key,omitempty"`
+	IncludeArchived  *bool                   `form:"include_archived,omitempty" json:"include_archived,omitempty"`
+	IncludeSubagents *bool                   `form:"include_subagents,omitempty" json:"include_subagents,omitempty"`
+	BlockKind        *[]WebMemoryBlockFilter `form:"block_kind,omitempty" json:"block_kind,omitempty"`
+	Period           *WebMemoryPeriod        `form:"period,omitempty" json:"period,omitempty"`
+	Exact            *bool                   `form:"exact,omitempty" json:"exact,omitempty"`
+	Limit            *int                    `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetMemoryStatusParams defines parameters for GetMemoryStatus.
@@ -5641,7 +5641,7 @@ func (siw *ServerInterfaceWrapper) SearchMemoryHistory(w http.ResponseWriter, r 
 
 	// ------------- Optional query parameter "block_kind" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "block_kind", r.URL.Query(), &params.BlockKind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "block_kind", r.URL.Query(), &params.BlockKind, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {

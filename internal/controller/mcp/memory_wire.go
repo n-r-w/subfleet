@@ -16,8 +16,8 @@ type memoryRecallRequest struct {
 	Query string `json:"query" jsonschema:"Text to find."`
 	// Explicit scope; otherwise current or workspace.
 	Scope *string `json:"scope,omitempty" jsonschema:"Search scope."`
-	// Content categories to search.
-	BlockType string `json:"block_type,omitempty" jsonschema:"Filter by content category."`
+	// Content categories to search; omit to search messages and turn outcomes only.
+	BlockTypes []string `json:"block_types,omitempty" jsonschema:"Content categories to search; defaults to conversation."`
 	// Optional delegated agent role filter.
 	Role *string `json:"role,omitempty" jsonschema:"Only include this role."`
 	// Inclusive passage lower time bound.

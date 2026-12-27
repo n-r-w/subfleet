@@ -11,14 +11,14 @@ import (
 
 // RecallRequest selects ranked passages for an authorized agent.
 type RecallRequest struct {
-	Query     string                  // Natural language or technical terms to find.
-	Scope     mo.Option[memory.Scope] // Explicit scope; otherwise current or workspace.
-	BlockType memory.BlockFilter      // Content categories to search.
-	Role      mo.Option[string]       // Optional delegated agent role filter.
-	Since     mo.Option[time.Time]    // Inclusive passage lower time bound.
-	Until     mo.Option[time.Time]    // Inclusive passage upper time bound.
-	Limit     int                     // Maximum hits, or zero for the default.
-	Oneline   bool                    // Omit neighboring turns and shorten snippets.
+	Query      string                  // Natural language or technical terms to find.
+	Scope      mo.Option[memory.Scope] // Explicit scope; otherwise current or workspace.
+	BlockTypes []memory.BlockFilter    // Content categories to search; nil defaults to conversation messages.
+	Role       mo.Option[string]       // Optional delegated agent role filter.
+	Since      mo.Option[time.Time]    // Inclusive passage lower time bound.
+	Until      mo.Option[time.Time]    // Inclusive passage upper time bound.
+	Limit      int                     // Maximum hits, or zero for the default.
+	Oneline    bool                    // Omit neighboring turns and shorten snippets.
 }
 
 // RecallResponse reports ranked hits and whether the available pool had more candidates.

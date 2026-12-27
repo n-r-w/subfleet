@@ -1061,8 +1061,9 @@ paths:
           in: query
           required: false
           schema:
-            $ref: '#/components/schemas/WebMemoryBlockFilter'
-          explode: false
+            type: array
+            items:
+              $ref: '#/components/schemas/WebMemoryBlockFilter'
         - name: period
           in: query
           required: false
@@ -6149,13 +6150,11 @@ components:
     WebMemoryBlockFilter:
       type: string
       enum:
-        - all
         - conversation
         - thinking
         - tool_call
         - tool_output
       x-enum-varnames:
-        - WebMemoryFilterAll
         - WebMemoryFilterConversation
         - WebMemoryFilterThinking
         - WebMemoryFilterToolCall
@@ -6228,10 +6227,12 @@ components:
       type: string
       enum:
         - all
+        - 1d
         - 7d
         - 30d
       x-enum-varnames:
         - WebMemoryPeriodAll
+        - WebMemoryPeriodDay
         - WebMemoryPeriodWeek
         - WebMemoryPeriodMonth
     WebMemoryProjectStatus:

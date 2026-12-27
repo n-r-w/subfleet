@@ -25,6 +25,7 @@ const (
 	memorySketchDescription   = "Get a compact extractive overview of a conversation."
 	argMemoryScope            = "scope"
 	argMemoryBlockType        = "block_type"
+	argMemoryBlockTypes       = "block_types"
 	argMemoryQuery            = "query"
 	argMemoryLimit            = "limit"
 	argMemoryMaxChars         = "max_chars"
@@ -65,6 +66,17 @@ func registerMemory[In, Out any](
 		property.Enum = []any{
 			string(memory.BlockFilterAll), string(memory.BlockFilterConversation), string(memory.BlockFilterThinking),
 			string(memory.BlockFilterToolCall), string(memory.BlockFilterToolOutput),
+		}
+	}
+	if property := schema.Properties[argMemoryBlockTypes]; property != nil {
+		property.Type = "array"
+		property.Types = nil
+		property.MinItems = new(1)
+		if property.Items != nil {
+			property.Items.Enum = []any{
+				string(memory.BlockFilterConversation), string(memory.BlockFilterThinking),
+				string(memory.BlockFilterToolCall), string(memory.BlockFilterToolOutput),
+			}
 		}
 	}
 	numeric := []string{argMemoryLimit, argMemoryMaxChars, argMemoryFrom, argMemoryTo, argMemoryTail, argMemoryOffset}
@@ -122,16 +134,28 @@ func (s *Service) toolMemoryRecall(
 		scope = mo.Some(value)
 	}
 	result, err := s.usecase.Recall(ctx, caller(ctx, ""), RecallRequest{
-		Query:     in.Query,
-		Scope:     scope,
-		BlockType: memory.BlockFilter(in.BlockType),
-		Role:      mo.PointerToOption(in.Role),
-		Since:     mo.PointerToOption(in.Since),
-		Until:     mo.PointerToOption(in.Until),
-		Limit:     in.Limit,
-		Oneline:   in.Oneline,
+		Query:      in.Query,
+		Scope:      scope,
+		BlockTypes: mcpBlockFilters(in.BlockTypes),
+		Role:       mo.PointerToOption(in.Role),
+		Since:      mo.PointerToOption(in.Since),
+		Until:      mo.PointerToOption(in.Until),
+		Limit:      in.Limit,
+		Oneline:    in.Oneline,
 	})
 	return wireRecallResponse(result), err
+}
+
+// mcpBlockFilters maps optional block_types strings while preserving nil versus empty slices.
+func mcpBlockFilters(raw []string) []memory.BlockFilter {
+	if raw == nil {
+		return nil
+	}
+	filters := make([]memory.BlockFilter, len(raw))
+	for i, value := range raw {
+		filters[i] = memory.BlockFilter(value)
+	}
+	return filters
 }
 
 // toolMemoryGet admits and translates a get request.

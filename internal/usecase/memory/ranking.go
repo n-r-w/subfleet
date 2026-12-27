@@ -48,9 +48,9 @@ func queryTerms(query string) []string {
 	return all
 }
 
-// candidateLimits gives explicitly filtered searches the entire pool.
-func candidateLimits(filter memory.BlockFilter) (prose, tools int) {
-	if filter == memory.BlockFilterAll {
+// candidateLimits splits pools when mixing conversation prose with auxiliary blocks, otherwise uses the full pool.
+func candidateLimits(filter memory.BlockSet) (prose, tools int) {
+	if filter.SplitsPools() {
 		return proseCandidates, toolCandidates
 	}
 	return totalCandidates, 0
@@ -152,9 +152,9 @@ func mergeRanks(lexical []LexicalMatch, vectors []vectorMatch, termCount int) []
 	return out
 }
 
-// balancedMatches reserves prose slots when unfiltered results have limit > 1 without underfilling.
-func balancedMatches(items []rankedMatch, filter memory.BlockFilter, limit int) []rankedMatch {
-	if filter != memory.BlockFilterAll || limit <= 1 || len(items) == 0 {
+// balancedMatches reserves prose slots when mixed results have limit > 1 without underfilling.
+func balancedMatches(items []rankedMatch, filter memory.BlockSet, limit int) []rankedMatch {
+	if !filter.SplitsPools() || limit <= 1 || len(items) == 0 {
 		return items[:min(len(items), limit)]
 	}
 	var prose int

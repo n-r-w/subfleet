@@ -29,7 +29,7 @@ func (s *Service) SearchMemoryHistory(
 		ProjectKey:       mo.PointerToOption(p.ProjectKey),
 		IncludeArchived:  mo.PointerToOption(p.IncludeArchived),
 		IncludeSubagents: mo.PointerToOption(p.IncludeSubagents),
-		BlockKind:        memory.BlockFilter(lo.FromPtr(p.BlockKind)),
+		BlockKinds:       webBlockFilters(p.BlockKind),
 		Period:           string(lo.FromPtr(p.Period)),
 		Exact:            lo.FromPtr(p.Exact),
 		Limit:            lo.FromPtr(p.Limit),
@@ -63,6 +63,18 @@ func webSearchScope(scope webapi.WebMemorySearchScope) memory.Scope {
 	default:
 		return memory.ScopeNone
 	}
+}
+
+// webBlockFilters maps optional repeated block_kind query values while preserving omitted filters as nil.
+func webBlockFilters(raw *[]webapi.WebMemoryBlockFilter) []memory.BlockFilter {
+	if raw == nil {
+		return nil
+	}
+	filters := make([]memory.BlockFilter, len(*raw))
+	for i, value := range *raw {
+		filters[i] = memory.BlockFilter(value)
+	}
+	return filters
 }
 
 // memorySearchHit maps the display metadata and jump coordinates of a ranked or exact match.

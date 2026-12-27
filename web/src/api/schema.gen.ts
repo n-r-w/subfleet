@@ -2192,7 +2192,7 @@ export interface components {
             removed: number;
         };
         /** @enum {string} */
-        WebMemoryBlockFilter: "all" | "conversation" | "thinking" | "tool_call" | "tool_output";
+        WebMemoryBlockFilter: "conversation" | "thinking" | "tool_call" | "tool_output";
         /** @enum {string} */
         WebMemoryBlockKind: "user" | "assistant" | "thinking" | "tool_call" | "tool_output" | "outcome";
         WebMemoryIndexStatus: {
@@ -2215,7 +2215,7 @@ export interface components {
             end: number;
         };
         /** @enum {string} */
-        WebMemoryPeriod: "all" | "7d" | "30d";
+        WebMemoryPeriod: "all" | "1d" | "7d" | "30d";
         WebMemoryProjectStatus: {
             excluded: boolean;
             indexing_queued: boolean;
@@ -4326,7 +4326,7 @@ export interface operations {
                 project_key?: string;
                 include_archived?: boolean;
                 include_subagents?: boolean;
-                block_kind?: components["schemas"]["WebMemoryBlockFilter"];
+                block_kind?: components["schemas"]["WebMemoryBlockFilter"][];
                 period?: components["schemas"]["WebMemoryPeriod"];
                 exact?: boolean;
                 limit?: number;

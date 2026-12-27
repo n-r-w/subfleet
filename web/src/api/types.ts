@@ -14,8 +14,10 @@ export type WebMemoryStatusResponse = components['schemas']['WebMemoryStatusResp
 export type WebProjectMemoryReceipt = components['schemas']['WebProjectMemoryReceipt'];
 /** Configuration and health for one retrieval provider. */
 export type WebMemoryProviderStatus = components['schemas']['WebMemoryProviderStatus'];
-/** Search content category. */
+/** Search content block kind. */
 export type WebMemoryBlockKind = components['schemas']['WebMemoryBlockKind'];
+/** Selectable search content category filter. */
+export type WebMemoryBlockFilter = components['schemas']['WebMemoryBlockFilter'];
 /** A half-open UTF-16 range in a snippet. */
 export type WebMemoryMatchRange = components['schemas']['WebMemoryMatchRange'];
 /** Requested project inclusion policy. */

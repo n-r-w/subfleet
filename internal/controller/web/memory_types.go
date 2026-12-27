@@ -10,17 +10,17 @@ import (
 
 // SearchRequest selects global, project, or conversation history for the operator.
 type SearchRequest struct {
-	Query            string             // Literal substring or ranked search text.
-	Scope            memory.Scope       // Selected operator scope.
-	TaskID           mo.Option[string]  // Current managed task, when scoped to a chat.
-	SessionID        mo.Option[string]  // Current delegated conversation, when selected.
-	ProjectKey       mo.Option[string]  // Canonical project for workspace scope.
-	IncludeArchived  mo.Option[bool]    // Defaults to including archive.
-	IncludeSubagents mo.Option[bool]    // Defaults to including delegated chats.
-	BlockKind        memory.BlockFilter // Categories to search.
-	Period           string             // Optional all, 7d, or 30d time filter.
-	Exact            bool               // Bypass the derived index and providers.
-	Limit            int                // Maximum hits, or zero for the default.
+	Query            string               // Literal substring or ranked search text.
+	Scope            memory.Scope         // Selected operator scope.
+	TaskID           mo.Option[string]    // Current managed task, when scoped to a chat.
+	SessionID        mo.Option[string]    // Current delegated conversation, when selected.
+	ProjectKey       mo.Option[string]    // Canonical project for workspace scope.
+	IncludeArchived  mo.Option[bool]      // Defaults to including archive.
+	IncludeSubagents mo.Option[bool]      // Defaults to including delegated chats.
+	BlockKinds       []memory.BlockFilter // Categories to search; nil defaults to conversation messages.
+	Period           string               // Optional all, 1d, 7d, or 30d time filter.
+	Exact            bool                 // Bypass the derived index and providers.
+	Limit            int                  // Maximum hits, or zero for the default.
 }
 
 // SearchResponse reports retrieval mode, degradation and matching jumps.

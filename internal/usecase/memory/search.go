@@ -21,8 +21,9 @@ const (
 	maximumSearchLimit = 50
 	findLimit          = 200
 	queryDeadline      = 5 * time.Second
-	week               = 7 * 24 * time.Hour
-	month              = 30 * 24 * time.Hour
+	day                = 24 * time.Hour
+	week               = 7 * day
+	month              = 30 * day
 )
 
 // searchPool holds raw ranked or literal candidates and the mode that produced them.
@@ -96,7 +97,7 @@ func (s *Service) webSelection(
 	if targetErr := s.resolveWebSession(ctx, req, &filter); targetErr != nil {
 		return EligibleConversations{}, ChunkFilter{}, targetErr
 	}
-	blocks, err := blockFilter(req.BlockKind)
+	blocks, err := memory.ParseSearchBlockSet(req.BlockKinds)
 	if err != nil {
 		return EligibleConversations{}, ChunkFilter{}, err
 	}
@@ -162,6 +163,8 @@ func searchPeriod(value string) (mo.Option[time.Time], error) {
 	switch value {
 	case "", "all":
 		return mo.None[time.Time](), nil
+	case "1d":
+		return mo.Some(time.Now().Add(-day)), nil
 	case "7d":
 		return mo.Some(time.Now().Add(-week)), nil
 	case "30d":
@@ -193,7 +196,7 @@ func requestLimit(value, defaultValue, maxValue int) (int, error) {
 // chunkFilter scopes derived retrieval to authoritative conversation keys and passage dates.
 func chunkFilter(
 	conversations []Conversation,
-	blocks memory.BlockFilter,
+	blocks memory.BlockSet,
 	since, until mo.Option[time.Time],
 ) ChunkFilter {
 	keys := make([]string, 0, len(conversations))

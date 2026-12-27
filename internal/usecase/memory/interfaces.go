@@ -156,7 +156,7 @@ type IndexCounts struct {
 // ChunkFilter selects passages from already authorized durable conversations.
 type ChunkFilter struct {
 	ConversationKeys []string             // Eligible conversation keys; an empty set matches nothing.
-	Blocks           memory.BlockFilter   // Content categories selected by the request.
+	Blocks           memory.BlockSet      // Content categories selected by the request.
 	Since            mo.Option[time.Time] // Inclusive lower bound on passage creation time.
 	Until            mo.Option[time.Time] // Inclusive upper bound on passage creation time.
 }

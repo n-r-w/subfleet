@@ -76,14 +76,14 @@ func TestMemoryRoundTrip(t *testing.T) {
 		MaxScope:            policy.ScopeAll,
 	}
 	recall, err := service.Recall(t.Context(), caller, mcp.RecallRequest{
-		Query:     "needle",
-		Scope:     mo.None[policy.Scope](),
-		BlockType: policy.BlockFilterAll,
-		Role:      mo.None[string](),
-		Since:     mo.None[time.Time](),
-		Until:     mo.None[time.Time](),
-		Limit:     0,
-		Oneline:   false,
+		Query:      "needle",
+		Scope:      mo.None[policy.Scope](),
+		BlockTypes: nil,
+		Role:       mo.None[string](),
+		Since:      mo.None[time.Time](),
+		Until:      mo.None[time.Time](),
+		Limit:      0,
+		Oneline:    false,
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, recall.Hits)
@@ -190,7 +190,7 @@ func globalSearch(query string, exact bool) webctrl.SearchRequest {
 		ProjectKey:       mo.None[string](),
 		IncludeArchived:  mo.None[bool](),
 		IncludeSubagents: mo.None[bool](),
-		BlockKind:        policy.BlockFilterAll,
+		BlockKinds:       nil,
 		Period:           "all",
 		Exact:            exact,
 		Limit:            0,

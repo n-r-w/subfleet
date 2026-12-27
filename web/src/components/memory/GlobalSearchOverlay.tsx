@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router';
 import { getProjects, searchMemoryHistory } from '../../api/client';
 import type {
   MemorySearchQuery,
+  WebMemoryBlockFilter,
   WebMemoryBlockKind,
   WebMemoryMatchRange,
   WebMemorySearchHit,
@@ -30,16 +31,46 @@ const searchDebounceMs = 180;
 const searchIndicatorDelayMs = 200;
 const searchIndicatorHoldMs = 300;
 
-/** Scope and category labels used by the search controls and result rows. */
+/** Scope labels in button display order so Project sits directly beside the project picker. */
 const scopes = {
   current: 'Current chat',
-  project: 'Project',
   all: 'All projects',
+  project: 'Project',
 } as const;
 /** Accessible labels and placeholders for the searchable project selector. */
 const projectPickerLabel = 'Project scope';
 const chooseProjectPlaceholder = 'Choose project';
 const filterProjectsPlaceholder = 'Filter projects';
+/** Selectable content category chip metadata in canonical filter order. */
+interface ContentCategoryOption {
+  /** Query parameter token sent in repeated block_kind values. */
+  id: WebMemoryBlockFilter;
+  /** Concise chip label rendered on the filter bar. */
+  label: string;
+  /** Tooltip explaining what this category includes. */
+  title: string;
+}
+
+/** Content category toggle chips; Messages is active by default and others are opt-in. */
+const contentCategories: readonly ContentCategoryOption[] = [
+  {
+    id: 'conversation',
+    label: 'Messages',
+    title: 'User prompts, agent replies, and turn outcomes',
+  },
+  { id: 'thinking', label: 'Thinking', title: 'Model reasoning (full-text & Exact)' },
+  { id: 'tool_call', label: 'Tool calls', title: 'Tool invocations (full-text & Exact)' },
+  {
+    id: 'tool_output',
+    label: 'Tool output',
+    title: 'Command and tool results (full-text & Exact)',
+  },
+];
+const defaultContentCategories: WebMemoryBlockFilter[] = ['conversation'];
+const allContentCategories: WebMemoryBlockFilter[] = contentCategories.map((item) => item.id);
+const contentCategoriesGroupLabel = 'Content categories';
+const soleCategoryTitlePrefix = 'Select another category to turn off ';
+const searchAllContentLabel = 'Search all content';
 /** Display label and explanatory tooltip for one non-default content category badge. */
 interface CategoryBadge {
   /** Short pill text rendered on the search result row. */
@@ -166,7 +197,7 @@ export default function GlobalSearchOverlay({
   const [archived, setArchived] = useState(true);
   const [subagents, setSubagents] = useState(true);
   const [exact, setExact] = useState(false);
-  const [category, setCategory] = useState<MemorySearchQuery['block_kind']>('all');
+  const [categories, setCategories] = useState<WebMemoryBlockFilter[]>(defaultContentCategories);
   const [period, setPeriod] = useState<MemorySearchQuery['period']>('all');
   const [copied, setCopied] = useState<string>();
   const [prior, setPrior] = useState<{
@@ -174,11 +205,11 @@ export default function GlobalSearchOverlay({
     data: WebMemorySearchResponse;
   }>();
   const { copy, manualDialog } = useCopyText();
-  // Fetch the full registered project list lazily when the picker opens so idle Search opens with zero extra requests.
+  // Fetch registered projects lazily when opening the picker or entering Project scope without a cached project.
   const registeredProjects = useQuery({
     queryKey: ['projects'],
     queryFn: ({ signal }) => getProjects(signal),
-    enabled: canLoadProjects && pickerOpened,
+    enabled: canLoadProjects && (pickerOpened || (scope === 'project' && !selectedProjectKey)),
     staleTime: 30_000,
     retry: false,
   });
@@ -230,6 +261,17 @@ export default function GlobalSearchOverlay({
     const timer = setTimeout(() => setDebouncedQuery(query), searchDebounceMs);
     return () => clearTimeout(timer);
   }, [hasMinQuery, query]);
+  const toggleCategory = (id: WebMemoryBlockFilter) => {
+    setCategories((prev) => {
+      if (prev.includes(id)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((item) => item !== id);
+      }
+      // Keep categories in canonical chip order so query cache keys remain stable.
+      return allContentCategories.filter((item) => item === id || prev.includes(item));
+    });
+    setActive(0);
+  };
   const activeQuery = hasMinQuery && query === debouncedQuery ? debouncedQuery : '';
   const scopeKey = scope === 'project' ? `project:${selectedProjectKey ?? ''}` : scope;
   const params: MemorySearchQuery = {
@@ -238,7 +280,7 @@ export default function GlobalSearchOverlay({
     include_archived: archived,
     include_subagents: subagents,
     exact,
-    block_kind: category,
+    block_kind: categories,
     period,
     ...(scope === 'project' ? { project_key: selectedProjectKey } : {}),
     ...(scope === 'current' ? (sessionId ? { session_id: sessionId } : { task_id: taskId }) : {}),
@@ -246,7 +288,7 @@ export default function GlobalSearchOverlay({
   const result = useQuery({
     queryKey: [...memoryKey, 'search', params],
     queryFn: ({ signal }) => searchMemoryHistory(params, signal),
-    enabled: !!activeQuery,
+    enabled: !!activeQuery && (scope !== 'project' || Boolean(selectedProjectKey)),
     retry: false,
   });
   useEffect(() => {
@@ -349,7 +391,7 @@ export default function GlobalSearchOverlay({
                 aria-pressed={value === scope}
                 disabled={
                   (value === 'current' && !taskId && !sessionId) ||
-                  (value === 'project' && !activeProjectKey)
+                  (value === 'project' && !activeProjectKey && !canLoadProjects)
                 }
                 onClick={() => {
                   if (value === 'project' && !selectedProjectKey && activeProjectKey) {
@@ -363,7 +405,7 @@ export default function GlobalSearchOverlay({
               </button>
             ))}
           </fieldset>
-          {(projectChoices.length > 0 || canLoadProjects) && (
+          {scope === 'project' && (projectChoices.length > 0 || canLoadProjects) && (
             <SearchSelect
               size="small"
               className="sf-search-project-select"
@@ -372,7 +414,7 @@ export default function GlobalSearchOverlay({
               searchPlaceholder={filterProjectsPlaceholder}
               listHeight={240}
               popupMatchSelectWidth={260}
-              value={scope === 'project' ? selectedProjectKey : undefined}
+              value={selectedProjectKey}
               options={projectOptions}
               onOpenChange={(open) => {
                 if (open) setPickerOpened(true);
@@ -410,6 +452,25 @@ export default function GlobalSearchOverlay({
           )}
         </div>
         <div className="sf-search-refine-row">
+          <fieldset className="sf-search-categories" aria-label={contentCategoriesGroupLabel}>
+            {contentCategories.map((item) => {
+              const pressed = categories.includes(item.id);
+              const sole = pressed && categories.length === 1;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="sf-search-chip"
+                  aria-pressed={pressed}
+                  title={sole ? `${soleCategoryTitlePrefix}${item.label}` : item.title}
+                  onClick={() => toggleCategory(item.id)}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </fieldset>
+          <span className="sf-search-filter-divider" aria-hidden="true" />
           <button
             type="button"
             className="sf-search-chip"
@@ -427,24 +488,13 @@ export default function GlobalSearchOverlay({
             Subagents
           </button>
           <select
-            aria-label="Content category"
-            className="sf-search-chip"
-            value={category}
-            onChange={(e) => setCategory(e.target.value as MemorySearchQuery['block_kind'])}
-          >
-            <option value="all">All content</option>
-            <option value="conversation">Conversation</option>
-            <option value="thinking">Thinking</option>
-            <option value="tool_call">Tool call</option>
-            <option value="tool_output">Tool output</option>
-          </select>
-          <select
             aria-label="Time range"
             className="sf-search-chip"
             value={period}
             onChange={(e) => setPeriod(e.target.value as MemorySearchQuery['period'])}
           >
             <option value="all">Any time</option>
+            <option value="1d">Last 24h</option>
             <option value="7d">Last 7d</option>
             <option value="30d">Last 30d</option>
           </select>
@@ -576,6 +626,18 @@ export default function GlobalSearchOverlay({
               No matching passages in{' '}
               {scope === 'project' && selectedProject ? selectedProject.name : scopes[scope]}.
             </p>
+            {categories.length < contentCategories.length && (
+              <button
+                type="button"
+                className="sf-search-chip"
+                onClick={() => {
+                  setCategories(allContentCategories);
+                  setActive(0);
+                }}
+              >
+                {searchAllContentLabel}
+              </button>
+            )}
             {scope !== 'all' && (
               <button type="button" className="sf-search-chip" onClick={() => setScope('all')}>
                 Search all projects

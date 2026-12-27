@@ -56,10 +56,12 @@ func (s *Service) SearchFTS(ctx context.Context, query memory.FTSQuery) (_ []mem
 	if err != nil {
 		return nil, err
 	}
-	// An explicit filter receives the full first-pool quota and disables the second pool.
-	kinds, tools, toolLimit := proseKinds(), toolKinds(), query.ToolLimit
-	if query.Filter.Blocks != domain.BlockFilterAll {
-		kinds, tools, toolLimit = selectedKinds(query.Filter.Blocks), nil, 0
+	// Split pools only when mixing conversation prose with auxiliary reasoning or tool blocks.
+	kinds, tools, toolLimit := selectedKinds(query.Filter.Blocks), []domain.BlockKind{}, 0
+	if query.Filter.Blocks.SplitsPools() {
+		kinds = selectedProseKinds(query.Filter.Blocks)
+		tools = selectedAuxiliaryKinds(query.Filter.Blocks)
+		toolLimit = query.ToolLimit
 	}
 	proseJSON, err := json.Marshal(kinds)
 	if err != nil {

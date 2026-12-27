@@ -14,13 +14,17 @@ export function memoryStatusOptions(projectKey?: string) {
   });
 }
 
-/** Active progress is sampled without polling idle or blocked embedding queues. */
+/** Refresh cadence for mounted status panels during active background work and idle observation. */
+const activeMemoryPollMs = 2000;
+const idleMemoryPollMs = 4000;
+
+/** Active work polls rapidly; idle open panels refresh gently so newly settled turns appear live. */
 function memoryPollingInterval(status?: WebMemoryStatusResponse) {
   if (!status?.enabled) return false;
   const { project, index, embeddings } = status;
   return project?.indexing_queued ||
     index?.rebuilding ||
     ((index?.embeddings_pending ?? 0) > 0 && embeddings?.status !== 'unavailable')
-    ? 2000
-    : false;
+    ? activeMemoryPollMs
+    : idleMemoryPollMs;
 }
