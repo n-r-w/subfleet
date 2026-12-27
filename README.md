@@ -92,14 +92,14 @@ Subfleet solves this by separating **how you interact** from **the agents and wo
 
 ## How it works
 
-![How Subfleet combines coding agents across modes under shared workflows](docs/assets/overview.svg)
+![How Subfleet combines coding agents, workflows, and session memory across modes](docs/assets/overview.svg)
 
 Consider a typical feature task, like the webhook retry queue shown above:
 
-1. **Start in Web Workbench or your CLI:** open a managed chat in your browser or launch your connected CLI (`claude --agent subfleet`, `codex -p subfleet`, `agy --agent subfleet`, or `pi --subfleet`) and activate your `coding` workflow.
+1. **Start in Web Workbench or your CLI:** open a managed chat in your browser or launch your connected CLI (`claude --agent subfleet`, `codex -p subfleet`, `agy --agent subfleet`, or `pi --subfleet`) and activate your `coding` workflow. In managed chats, the orchestrator can also pull prior workspace decisions on demand via `memory_*` tools.
 2. **Execute stage by stage:** in `plan`, the orchestrator delegates read-only codebase tracing to `investigator` on **Pi** without bloating its own context window.
 3. **Delegate across backends in parallel:** after transitioning to `build`, `coder` on **Antigravity** implements the feature and runs `-race` tests. In `verify`, an independent `reviewer` on **Codex** starts in a clean session with its own `review` workflow (and can delegate test collection to a nested `extractor`).
-4. **Steer, review, and ship from Web Workbench:** queue follow-up instructions while subagents finish, inspect any subagent's tool calls and workflow transitions, review the resulting Git diff in **Changes**, and archive completed work once merged.
+4. **Steer, search, review, and ship from Web Workbench:** queue follow-up instructions while subagents finish, inspect any subagent's tool calls and workflow transitions, search across active and archived history (`Ctrl+K` / `Ctrl+F`), review the resulting Git diff in **Changes**, and archive completed work once merged.
 
 ## Stage-by-stage workflows
 
