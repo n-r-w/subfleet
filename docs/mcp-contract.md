@@ -160,21 +160,39 @@ A stop from the Web UI or Operator API is different: `subagent_wait` returns the
 
 ## Memory tools
 
-Memory tools are exposed in `tools/list` only when session memory is enabled and the caller's project is not excluded:
+All five tools are read-only and use only Subfleet's conversation history. None takes `orchestrator_token`. They are available for managed conversations and their authorized subagents when memory is enabled and the root project is not excluded. They are unavailable to standalone sessions and subagents whose `memory_scope` is `none`.
 
-- Managed chats receive all five memory tools with `scope` choices `["current", "workspace", "all"]`.
-- Delegated subagents receive them only when their configured role grants a `memory_scope` above `none`. When capped at `current`, `tools/list` omits the `scope` parameter on `memory_recall` and `memory_sessions`; when capped at `workspace`, `scope` lists only `["current", "workspace"]`.
-- External standalone sessions and chats in excluded projects receive no memory tools.
+**Scope.** `current` covers the current conversation tree (the main conversation and its subagents), `workspace` covers the current project, and `all` covers all available projects. `memory_recall` and `memory_sessions` default to `workspace`, or to `current` when that is the only allowed scope. Their schema omits `scope` in the latter case and omits the `all` choice for callers capped at `workspace`.
 
-None of the memory tools takes `orchestrator_token`. When `scope` is available and omitted, it defaults to `workspace` (or `current` when capped at `current`). `current` covers the caller's chat and its subagent tree, `workspace` covers the same project, and `all` searches all non-excluded projects.
+**Dates.** Both tools accept optional inclusive `since` and `until` bounds in RFC 3339 or `YYYY-MM-DD`. A date alone means the beginning of that UTC day for `since` and the end of that UTC day for `until`. The upper bound must not precede the lower bound.
 
-- `memory_recall`: Searches relevant passages with `query`. Optional filters are `scope`, `block_types` (non-empty array of `conversation`, `thinking`, `tool_call`, `tool_output`; defaults to `["conversation"]`), `role`, `since`, `until`, and `limit` (1–20; default 8). Dates use RFC 3339. Each hit includes a `target_id` and turn number for `memory_get`. `oneline: true` returns short snippets without surrounding context.
-- `memory_get`: Reads verbatim turns. Omitting `target_id` reads the caller's own conversation. Selects an inclusive range with `from` and `to`, or recent turns with `tail`. Optional `block_type` (`all`, `conversation`, `thinking`, `tool_call`, or `tool_output`; defaults to `all`) and `max_chars` (default 12000; maximum 40000). A truncated read returns `next_cursor` to pass as `cursor`.
-- `memory_scan`: Finds literal `query` matches in one conversation. Optional `target_id` defaults to the caller's own conversation; `limit` ranges from 1 to 50 (default 20). Returns matching turn ranges (`get_from`, `get_to`) for `memory_get`.
-- `memory_sessions`: Lists conversations and direct subagents with their `target_id` values. Optional filters are `scope`, `since`, `until`, and `include_archived` (default true). Paginates with `limit` (1–50; default 20) and `offset`.
-- `memory_sketch`: Returns a compact overview of a conversation without reading the full transcript. Optional `target_id` defaults to the caller's own conversation; `max_chars` defaults to 8000 and accepts up to 24000.
+**References.** Pass an `mref_...` from recall, sessions, a get block's `subagent_target_id`, or conversation context to `memory_get`, `memory_sketch`, or `memory_scan`. Omit `target_id` to read the current conversation. Callers with access to delegation can also pass a direct subagent's `session_id`; use the `mref_...` instead if that local ID is ambiguous.
 
-For a known direct subagent, callers can pass its local `sf-N` as `target_id`. If that ID is ambiguous, callers must use the opaque `target_id` returned by `memory_sessions` instead.
+### `memory_recall`
+
+Searches by meaning and keywords. Supply a nonblank `query`; optional `subagent` matches only sessions of that subagent name, excluding main conversations. Optional `block_types` is a nonempty array of `conversation`, `thinking`, `tool_call`, or `tool_output`; it defaults to `["conversation"]` (messages and outcomes). Optional `scope`, `since`, and `until` narrow the search by location and passage time. `limit` is 1–10 (default 5).
+
+Returns ranked `hits` with `target_id`, `title`, `block_type`, one-based `turn`, `timestamp`, and a `snippet` of at most 500 characters. A subagent hit includes `subagent`. `project` appears only for effective scope `all`, `archived` only for archived conversations, and `has_more` only when more hits are available.
+
+### `memory_sessions`
+
+Lists conversations newest first by last activity. Optional `scope`, `since`, and `until` narrow the listing; `include_archived` defaults to true. Use `limit` (1–20; default 10) and `offset` (at least 0; default 0) to page through results.
+
+Returns `sessions` with `target_id`, `title` (a short opening prompt excerpt if no title is set), `updated_at`, and `turns`. `project` appears only for effective scope `all`, `archived` only for archived conversations, and `has_more` only when another page is available.
+
+### `memory_sketch`
+
+Returns a chronological overview of the opening, key turns, and conclusion. Accepts optional `target_id` and `max_chars` (1–10000; default 4000). The result contains `title`, `total_turns`, and `entries` with `turn`, `timestamp`, `block_type`, and `excerpt`. A subagent conversation also includes `subagent`.
+
+### `memory_scan`
+
+Finds a nonblank `query` as a case-insensitive literal substring, not a regular expression, across every content category in one conversation. Accepts optional `target_id` and `limit` (1–20; default 10). Returns `total_matches` and `hits` with `turn`, `block_type`, `timestamp`, and `snippet`. Use the turn number with `memory_get`.
+
+### `memory_get`
+
+Reads verbatim turns from the selected conversation. Choose one selector: the inclusive `from`/`to` range (defaults to the first through the last turn), `tail` for recent turns, or `cursor` to continue a previous read. Turn numbers and `tail` are at least 1, and `to` must not precede `from`. Optional `block_type` is `all` (default), `conversation`, `thinking`, `tool_call`, or `tool_output`. `max_chars` is 1–16000 (default 8000).
+
+The result has `title`, `total_turns`, optional `subagent`, and `turns` with `turn`, `timestamp`, and `blocks`. Each block has `block_type` and `text`, and a verified subagent start can include its `subagent_target_id`. When the read is incomplete, pass `next_cursor` as `cursor` with the same `target_id` and omit `block_type` or repeat the original filter. If the cursor is invalid, start a new read without it.
 
 ## Workflow tools
 

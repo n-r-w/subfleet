@@ -43,16 +43,14 @@ func TestManagedMemoryRechecksProjectPolicy(t *testing.T) {
 		TargetID: mo.None[string](),
 		Limit:    0,
 	}).Return(ScanResponse{
-		TargetID:     "conversation",
-		TotalMatches: 0,
-		Truncated:    false,
+		TotalMatches: 2,
 		Hits:         nil,
 	}, nil)
 	m.orchestrators.EXPECT().ResolveManagedRoot(t.Context(), binding.Owner).Return("project", true, nil)
 	actor.RootProjectExcluded = true
 	m.catalog.EXPECT().MemoryAccess(actor).Return(memory.ScopeNone)
 
-	// Act and assert the unchanged binding first finds its conversation and then loses access.
+	// Act and assert the unchanged binding returns scan results and then loses access.
 	request := mcpcontroller.ScanRequest{
 		Query:    "needle",
 		TargetID: mo.None[string](),
@@ -60,7 +58,7 @@ func TestManagedMemoryRechecksProjectPolicy(t *testing.T) {
 	}
 	got, err := m.service.Scan(t.Context(), caller, request)
 	require.NoError(t, err)
-	require.Equal(t, "conversation", got.TargetID)
+	require.Equal(t, 2, got.TotalMatches)
 	_, err = m.service.Scan(t.Context(), caller, request)
 	require.ErrorIs(t, err, memory.ErrScopeDenied)
 }

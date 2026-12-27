@@ -78,7 +78,6 @@ func (s *readSnapshot) memorySessionSummary(
 		Root:          root,
 		OpeningPrompt: "",
 		Turns:         0,
-		Children:      nil,
 	}
 	const summary = `SELECT coalesce((SELECT substr(m.body,1,?1) FROM managed_members member
  JOIN managed_messages m ON m.owner=member.owner AND m.id=member.message_id WHERE member.owner=?2
@@ -88,9 +87,7 @@ func (s *readSnapshot) memorySessionSummary(
 		Scan(&result.OpeningPrompt, &result.Turns); err != nil {
 		return result, err
 	}
-	children, err := s.memoryChildren(ctx, root.RootID, root.ProjectKey)
-	result.Children = children
-	return result, err
+	return result, nil
 }
 
 // ResolveDirectChildren returns child summaries across all registrations of the parent.

@@ -11,12 +11,17 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
-// Get character limits bound each page of verbatim history.
+// Get validation hints convey the corrective action without echoing the request.
 const (
-	getDefaultChars = 12000
-	getMaximumChars = 40000
+	tailRangeHint       = "tail cannot be combined with from or to."
+	cursorSelectionHint = "cursor cannot be combined with from, to, or tail."
+	cursorFilterHint    = "block_type must be omitted or match the original cursor filter."
+	invertedRangeHint   = "to must be greater than or equal to from."
+	invalidCursorHint   = "Invalid cursor. Start a new memory_get read without cursor."
+	maxCursorLength     = 1024
 )
 
 // getCursor preserves the remaining selected end bound, block filter, and exact passage position.
@@ -37,7 +42,11 @@ func (p getCursor) valid() bool {
 func getPosition(req mcp.GetRequest, total int) (getCursor, error) {
 	totalTurns := int64(total)
 	if raw, ok := req.Cursor.Get(); ok {
-		return restoreCursor(req, raw)
+		cursor, err := restoreCursor(req, raw)
+		if err == nil && cursor.Turn >= totalTurns {
+			return getCursor{}, memory.NewQueryError(invalidCursorHint)
+		}
+		return cursor, err
 	}
 	filter, err := blockFilter(req.BlockType)
 	if err != nil {
@@ -45,7 +54,12 @@ func getPosition(req mcp.GetRequest, total int) (getCursor, error) {
 	}
 	from, to, tail := req.From.OrElse(1), req.To.OrElse(totalTurns), req.Tail.OrEmpty()
 	hasRange := req.From.IsSome() || req.To.IsSome()
-	if from < 1 || req.To.IsSome() && to < from || req.Tail.IsSome() && (tail < 1 || hasRange) {
+	switch {
+	case req.Tail.IsSome() && hasRange:
+		return getCursor{}, memory.NewQueryError(tailRangeHint)
+	case req.To.IsSome() && to < from:
+		return getCursor{}, memory.NewQueryError(invertedRangeHint)
+	case from < 1 || req.Tail.IsSome() && tail < 1:
 		return getCursor{}, memory.ErrInvalidQuery
 	}
 	if tail > 0 {
@@ -62,22 +76,25 @@ func getPosition(req mcp.GetRequest, total int) (getCursor, error) {
 
 // restoreCursor decodes an opaque position and rejects malformed coordinates.
 func restoreCursor(req mcp.GetRequest, raw string) (getCursor, error) {
-	if req.Tail.IsSome() || req.From.IsSome() || req.To.IsSome() || len(raw) > 1024 {
-		return getCursor{}, memory.ErrInvalidQuery
+	if req.Tail.IsSome() || req.From.IsSome() || req.To.IsSome() {
+		return getCursor{}, memory.NewQueryError(cursorSelectionHint)
+	}
+	if len(raw) > maxCursorLength {
+		return getCursor{}, memory.NewQueryError(invalidCursorHint)
 	}
 	data, err := base64.RawURLEncoding.Strict().DecodeString(raw)
 	if err != nil {
-		return getCursor{}, memory.ErrInvalidQuery
+		return getCursor{}, memory.NewQueryError(invalidCursorHint)
 	}
 	var cursor getCursor
 	if json.Unmarshal(data, &cursor) != nil || !cursor.valid() {
-		return getCursor{}, memory.ErrInvalidQuery
+		return getCursor{}, memory.NewQueryError(invalidCursorHint)
 	}
 	if _, err = memory.ParseBlockFilter(string(cursor.Filter)); err != nil {
-		return getCursor{}, err
+		return getCursor{}, memory.NewQueryError(invalidCursorHint)
 	}
 	if req.BlockType != "" && req.BlockType != cursor.Filter {
-		return getCursor{}, memory.ErrInvalidQuery
+		return getCursor{}, memory.NewQueryError(cursorFilterHint)
 	}
 	return cursor, nil
 }
@@ -88,7 +105,7 @@ func (s *Service) Get(ctx context.Context, caller mcp.CallerContext, req mcp.Get
 	if err != nil {
 		return mcp.GetResponse{}, err
 	}
-	limit, err := requestLimit(req.MaxChars, getDefaultChars, getMaximumChars)
+	limit, err := requestLimit(req.MaxChars, subfleetmcp.GetDefaultChars, subfleetmcp.GetMaxChars)
 	if err != nil {
 		return mcp.GetResponse{}, err
 	}
@@ -102,12 +119,10 @@ func (s *Service) Get(ctx context.Context, caller mcp.CallerContext, req mcp.Get
 		return mcp.GetResponse{}, err
 	}
 	out := mcp.GetResponse{
-		TargetID:   encodeRef(c.Key, c.ParentID.IsSome()),
 		Title:      sanitize(root.Title),
-		Role:       c.Role,
+		Subagent:   c.Role,
 		TotalTurns: len(turns),
 		Turns:      nil,
-		Truncated:  false,
 		NextCursor: mo.None[string](),
 	}
 	return getPage(turns, cursor, limit, out)
@@ -133,7 +148,7 @@ func getPage(turns []historyTurn, p getCursor, limit int, out mcp.GetResponse) (
 			if marshalErr != nil {
 				return mcp.GetResponse{}, marshalErr
 			}
-			out.Truncated, out.NextCursor = true, mo.Some(base64.RawURLEncoding.EncodeToString(token))
+			out.NextCursor = mo.Some(base64.RawURLEncoding.EncodeToString(token))
 			return out, nil
 		}
 	}
@@ -165,7 +180,7 @@ func readGetTurn(
 	}
 	result.Timestamp = turn.blocks[0].stamp
 	if start >= len(turn.blocks) {
-		return result, next, memory.ErrInvalidQuery
+		return result, next, memory.NewQueryError(invalidCursorHint)
 	}
 	for j := start; j < len(turn.blocks); j++ {
 		block := &turn.blocks[j]
@@ -175,14 +190,14 @@ func readGetTurn(
 		}
 		runes := []rune(block.text)
 		if offset >= len(runes) {
-			return result, next, memory.ErrInvalidQuery
+			return result, next, memory.NewQueryError(invalidCursorHint)
 		}
 		taken := min(len(runes)-offset, *limit)
 		if taken > 0 {
 			result.Blocks = append(result.Blocks, mcp.GetBlock{
-				BlockType:   block.kind,
-				Text:        string(runes[offset : offset+taken]),
-				SubagentRef: block.child,
+				BlockType:        block.kind,
+				Text:             string(runes[offset : offset+taken]),
+				SubagentTargetID: block.child,
 			})
 			*limit -= taken
 		}

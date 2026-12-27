@@ -12,17 +12,14 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
-// Recall bounds agent results, neighbor excerpts, and the optional reranker work.
+// Recall bounds agent excerpts and the optional reranker work.
 const (
-	defaultRecallLimit  = 8
-	maxRecallLimit      = 20
-	rerankLimit         = 25
-	rerankTimeout       = 15 * time.Second
-	onelineLimit        = 160
-	recallSnippetLimit  = 640
-	contextExcerptLimit = 480
+	rerankLimit        = 25
+	rerankTimeout      = 15 * time.Second
+	recallSnippetLimit = 500
 )
 
 // Recall retrieves authorized ranked passages and optionally rescores them with the configured provider.
@@ -39,9 +36,15 @@ func (s *Service) Recall(
 	if err != nil {
 		return mcp.RecallResponse{}, err
 	}
-	limit, err := requestLimit(req.Limit, defaultRecallLimit, maxRecallLimit)
-	if err != nil || strings.TrimSpace(req.Query) == "" || invalidDates(req.Since, req.Until) {
-		return mcp.RecallResponse{}, memory.ErrInvalidQuery
+	limit, err := requestLimit(req.Limit, subfleetmcp.RecallDefaultLimit, subfleetmcp.RecallMaxLimit)
+	if err != nil {
+		return mcp.RecallResponse{}, err
+	}
+	if strings.TrimSpace(req.Query) == "" {
+		return mcp.RecallResponse{}, memory.NewQueryError(blankQueryHint)
+	}
+	if invalidDates(req.Since, req.Until) {
+		return mcp.RecallResponse{}, memory.NewQueryError(invertedDatesHint)
 	}
 	blocks, err := memory.ParseSearchBlockSet(req.BlockTypes)
 	if err != nil {
@@ -60,10 +63,10 @@ func (s *Service) Recall(
 	if err != nil {
 		return mcp.RecallResponse{}, err
 	}
-	if role, ok := req.Role.Get(); ok {
+	if subagent, ok := req.Subagent.Get(); ok {
 		eligible.Conversations = slices.DeleteFunc(
 			eligible.Conversations,
-			func(c Conversation) bool { return c.Role.OrEmpty() != role },
+			func(c Conversation) bool { return !c.ParentID.IsSome() || c.Role.OrEmpty() != subagent },
 		)
 	}
 	filter := chunkFilter(eligible.Conversations, blocks, req.Since, req.Until)
@@ -75,12 +78,12 @@ func (s *Service) Recall(
 	if g.cfg.Reranker.IsSome() && s.reranker != nil && len(matches) != 0 {
 		matches = s.rerank(ctx, g, req.Query, matches)
 	}
-	return s.formatCurrentRecall(ctx, g, req, eligible, matches, blocks, pool.mode, limit)
+	return s.formatCurrentRecall(ctx, g, req.Query, scope, eligible, matches, blocks, pool.mode, limit)
 }
 
 // formatCurrentRecall keeps provider fallback, but discards a result invalidated by exclusion.
 func (s *Service) formatCurrentRecall(
-	ctx context.Context, g generation, req mcp.RecallRequest, eligible EligibleConversations,
+	ctx context.Context, g generation, query string, scope memory.Scope, eligible EligibleConversations,
 	matches []rankedMatch, blocks memory.BlockSet, mode memory.RetrievalMode, limit int,
 ) (mcp.RecallResponse, error) {
 	if canceled := firstError(ctx.Err(), g.ctx.Err()); canceled != nil {
@@ -93,22 +96,21 @@ func (s *Service) formatCurrentRecall(
 		matches = matches[:min(limit, len(matches))]
 	}
 	out := mcp.RecallResponse{
-		Mode:    mode,
-		Total:   total,
 		HasMore: total > len(matches),
 		Hits:    make([]mcp.RecallHit, 0, len(matches)),
 	}
-	out, err := s.formatRecall(ctx, req, eligible, matches, out)
+	out, err := s.formatRecall(ctx, query, scope, eligible, matches, out)
 	if canceled := firstError(ctx.Err(), g.ctx.Err()); canceled != nil {
 		return mcp.RecallResponse{}, canceled
 	}
 	return out, err
 }
 
-// formatRecall maps durable turn ordinals and bounded exchange excerpts onto ranked passages.
+// formatRecall maps ranked passages to durable turn ordinals and bounded excerpts.
 func (s *Service) formatRecall(
 	ctx context.Context,
-	req mcp.RecallRequest,
+	query string,
+	scope memory.Scope,
 	eligible EligibleConversations,
 	matches []rankedMatch,
 	out mcp.RecallResponse,
@@ -139,33 +141,21 @@ func (s *Service) formatRecall(
 		if !hasTurn {
 			continue
 		}
-		snippet, ranges := literalSnippet(chunk.Text, req.Query)
+		snippet, ranges := literalSnippet(chunk.Text, query)
 		if len(ranges) == 0 {
 			snippet = unmatchedSnippet(chunk, recallSnippetLimit)
 		}
-		item := mcp.RecallHit{
-			TargetID:      encodeRef(c.Key, c.ParentID.IsSome()),
-			Title:         sanitize(root.Title),
-			Role:          c.Role,
-			Archived:      root.Archived,
-			BlockType:     chunk.Kind,
-			Turn:          int64(index + 1),
-			Timestamp:     chunk.CreatedAt,
-			Snippet:       snippet,
-			ContextBefore: mo.None[string](),
-			ContextAfter:  mo.None[string](),
-		}
-		if req.Oneline {
-			item.Snippet = clip(strings.Join(strings.Fields(snippet), " "), onelineLimit)
-		} else {
-			if index > 0 {
-				item.ContextBefore = mo.EmptyableToOption(turnExcerpt(turns[index-1], contextExcerptLimit))
-			}
-			if index+1 < len(turns) {
-				item.ContextAfter = mo.EmptyableToOption(turnExcerpt(turns[index+1], contextExcerptLimit))
-			}
-		}
-		out.Hits = append(out.Hits, item)
+		out.Hits = append(out.Hits, mcp.RecallHit{
+			TargetID:  memory.EncodeRef(c.Key, c.ParentID.IsSome()),
+			Title:     sanitize(root.Title),
+			Project:   projectForScope(scope, root.ProjectName),
+			Subagent:  c.Role,
+			Archived:  root.Archived,
+			BlockType: chunk.Kind,
+			Turn:      int64(index + 1),
+			Timestamp: chunk.CreatedAt,
+			Snippet:   clip(snippet, recallSnippetLimit),
+		})
 	}
 	return out, nil
 }
@@ -228,7 +218,7 @@ func applyScores(matches []rankedMatch, scores []RerankScore) []rankedMatch {
 	return out
 }
 
-// turnExcerpt limits neighboring text to the first pieces of an exchange.
+// turnExcerpt limits an exchange to its first pieces.
 func turnExcerpt(turn historyTurn, limit int) string {
 	text := make([]string, 0, len(turn.blocks))
 	for _, block := range turn.blocks {

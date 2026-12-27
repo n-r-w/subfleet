@@ -295,16 +295,19 @@ func toolErrorAdvice(tool string, cause error, automatic bool) errorOutput {
 func memoryErrorMessage(cause error) string {
 	switch {
 	case errors.Is(cause, memory.ErrMemoryDisabled), errors.Is(cause, memory.ErrScopeDenied):
-		const denied = "Memory is not available for this request. Check the tools and options in tools/list."
+		const denied = "Memory is not available for this request."
 		return denied
 	case errors.Is(cause, memory.ErrTargetNotFound):
-		const missing = "Conversation not found. Use a target_id from memory_sessions."
+		const missing = "Conversation not found. Use a target_id from memory_recall, memory_sessions, or memory_get."
 		return missing
 	case errors.Is(cause, memory.ErrAmbiguousChildRef):
-		const ambiguous = "More than one conversation matches. Use a target_id from memory_sessions."
+		const ambiguous = "More than one subagent matches that local ID. Pass its mref_ target_id instead."
 		return ambiguous
 	case errors.Is(cause, memory.ErrInvalidQuery):
-		const invalidMemory = "Invalid memory arguments. Check the options and bounds in tools/list."
+		if query, ok := errors.AsType[memory.QueryError](cause); ok && query.Hint != "" {
+			return query.Hint
+		}
+		const invalidMemory = "Invalid memory arguments."
 		return invalidMemory
 	default:
 		return ""

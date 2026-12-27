@@ -286,7 +286,6 @@ func assertMemoryVectorSketch(t *testing.T, provider *memoryprovider.Server, cli
 	t.Helper()
 	count := len(provider.Requests(""))
 	sketch := callMemory(t, client, memorySketchTool, map[string]any{"max_chars": 400}, false)
-	require.Contains(t, string(sketch), `"mode":"vector"`)
 	require.Contains(t, string(sketch), "Context compaction")
 	require.Contains(t, string(sketch), "ordinary reply")
 	require.Len(t, provider.Requests(""), count)

@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"strconv"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -13,40 +15,91 @@ import (
 
 // Memory tool names, descriptions, argument keys, and advertised limits.
 const (
-	toolMemoryRecall          = subfleetmcp.MemoryRecall
-	memoryRecallDescription   = "Search past conversations for relevant passages."
-	toolMemoryGet             = subfleetmcp.MemoryGet
-	memoryGetDescription      = "Read verbatim turns from a conversation. Use next_cursor to continue a truncated read."
-	toolMemoryScan            = subfleetmcp.MemoryScan
-	memoryScanDescription     = "Find a literal substring in a conversation."
+	toolMemoryRecall        = subfleetmcp.MemoryRecall
+	memoryRecallDescription = "Search conversations by meaning and keywords. " +
+		"Returns ranked excerpts with target_id and turn numbers for memory_get."
+	toolMemoryGet        = subfleetmcp.MemoryGet
+	memoryGetDescription = "Read verbatim turns of a conversation (1-based, inclusive). " +
+		"Select turns with one mode: from/to (default: from turn 1), tail, or cursor to continue a truncated read."
+	toolMemoryScan        = subfleetmcp.MemoryScan
+	memoryScanDescription = "Find exact case-insensitive literal substring matches (not regex) " +
+		"inside one conversation across all content categories. Returns turn numbers for memory_get."
 	toolMemorySessions        = subfleetmcp.MemorySessions
-	memorySessionsDescription = "List past conversations and the references you can use to read them."
-	toolMemorySketch          = subfleetmcp.MemorySketch
-	memorySketchDescription   = "Get a compact extractive overview of a conversation."
-	argMemoryScope            = "scope"
-	argMemoryBlockType        = "block_type"
-	argMemoryBlockTypes       = "block_types"
-	argMemoryQuery            = "query"
-	jsonSchemaArrayType       = "array"
-	argMemoryLimit            = "limit"
-	argMemoryMaxChars         = "max_chars"
-	argMemoryFrom             = "from"
-	argMemoryTo               = "to"
-	argMemoryTail             = "tail"
-	argMemoryOffset           = "offset"
-	memoryRecallLimit         = 20
-	memoryListLimit           = 50
-	memoryGetChars            = 40000
-	memorySketchChars         = 24000
+	memorySessionsDescription = "List conversations newest first with target_id references " +
+		"for memory_sketch, memory_get, or memory_scan."
+	toolMemorySketch        = subfleetmcp.MemorySketch
+	memorySketchDescription = "Compact chronological overview of a conversation " +
+		"(opening, key turns, and conclusion with turn numbers) to orient before reading specific turns with memory_get."
+	argMemoryScope                  = "scope"
+	argMemoryBlockType              = "block_type"
+	argMemoryBlockTypes             = "block_types"
+	argMemoryQuery                  = "query"
+	jsonSchemaArrayType             = "array"
+	argMemoryLimit                  = "limit"
+	argMemoryMaxChars               = "max_chars"
+	argMemoryFrom                   = "from"
+	argMemoryTo                     = "to"
+	argMemoryTail                   = "tail"
+	argMemoryOffset                 = "offset"
+	argMemoryTargetID               = "target_id"
+	argMemoryArchived               = "include_archived"
+	memoryScopeCurrentDescription   = "Scope: current (this conversation and its subagents)"
+	memoryScopeTreeDescription      = "Scope: current (current conversation tree: main conversation and its subagents)"
+	memoryScopeWorkspaceDescription = "workspace (current project, default)"
+	memoryScopeAllDescription       = "all (all available projects)"
+	memoryTargetPrefix              = "Conversation reference (mref_... from memory_recall, memory_sessions, " +
+		"or conversation context"
+	memoryTargetSuffix           = "). Omit for the current conversation."
+	memoryTargetDescription      = memoryTargetPrefix + memoryTargetSuffix
+	memoryChildTargetDescription = memoryTargetPrefix + ", or a direct subagent session_id" +
+		memoryTargetSuffix
+	memoryOffsetDefault   = "0"
+	memoryArchivedDefault = "true"
+	invalidDateHint       = "Invalid date format; use YYYY-MM-DD or RFC 3339."
 )
 
 // registerMemoryTools registers the complete read-only inventory; discovery filters it by caller.
 func (s *Service) registerMemoryTools() {
-	registerMemory(s, toolMemoryRecall, memoryRecallDescription, s.toolMemoryRecall, memoryRecallLimit)
-	registerMemory(s, toolMemoryGet, memoryGetDescription, s.toolMemoryGet, memoryGetChars)
-	registerMemory(s, toolMemoryScan, memoryScanDescription, s.toolMemoryScan, memoryListLimit)
-	registerMemory(s, toolMemorySessions, memorySessionsDescription, s.toolMemorySessions, memoryListLimit)
-	registerMemory(s, toolMemorySketch, memorySketchDescription, s.toolMemorySketch, memorySketchChars)
+	registerMemory(
+		s,
+		toolMemoryRecall,
+		memoryRecallDescription,
+		s.toolMemoryRecall,
+		subfleetmcp.RecallDefaultLimit,
+		subfleetmcp.RecallMaxLimit,
+	)
+	registerMemory(
+		s,
+		toolMemoryGet,
+		memoryGetDescription,
+		s.toolMemoryGet,
+		subfleetmcp.GetDefaultChars,
+		subfleetmcp.GetMaxChars,
+	)
+	registerMemory(
+		s,
+		toolMemoryScan,
+		memoryScanDescription,
+		s.toolMemoryScan,
+		subfleetmcp.ScanDefaultLimit,
+		subfleetmcp.ScanMaxLimit,
+	)
+	registerMemory(
+		s,
+		toolMemorySessions,
+		memorySessionsDescription,
+		s.toolMemorySessions,
+		subfleetmcp.SessionsDefaultLimit,
+		subfleetmcp.SessionsMaxLimit,
+	)
+	registerMemory(
+		s,
+		toolMemorySketch,
+		memorySketchDescription,
+		s.toolMemorySketch,
+		subfleetmcp.SketchDefaultChars,
+		subfleetmcp.SketchMaxChars,
+	)
 }
 
 // registerMemory attaches input constraints before registering the typed SDK handler.
@@ -54,14 +107,20 @@ func registerMemory[In, Out any](
 	s *Service,
 	name, description string,
 	handle func(context.Context, *mcp.CallToolRequest, In) (Out, error),
+	defaultLimit int,
 	maximum float64,
 ) {
 	schema, err := jsonschema.For[In](nil)
 	if err != nil {
 		panic(err)
 	}
+	describeMemoryArguments(name, schema)
 	if property := schema.Properties[argMemoryScope]; property != nil {
 		property.Enum = memoryScopeEnum(memory.ScopeAll)
+		property.Description = memoryScopeDescription(memory.ScopeAll, false)
+	}
+	if property := schema.Properties[argMemoryTargetID]; property != nil {
+		property.Description = memoryTargetDescription
 	}
 	if property := schema.Properties[argMemoryBlockType]; property != nil {
 		property.Enum = []any{
@@ -94,7 +153,14 @@ func registerMemory[In, Out any](
 		property.Minimum = new(minValue)
 		if field == argMemoryLimit || field == argMemoryMaxChars {
 			property.Maximum = new(maximum)
+			property.Default = []byte(strconv.Itoa(defaultLimit))
 		}
+		if field == argMemoryOffset {
+			property.Default = []byte(memoryOffsetDefault)
+		}
+	}
+	if archived := schema.Properties[argMemoryArchived]; archived != nil {
+		archived.Default = []byte(memoryArchivedDefault)
 	}
 	if query := schema.Properties[argMemoryQuery]; query != nil {
 		query.MinLength = new(1)
@@ -107,6 +173,34 @@ func registerMemory[In, Out any](
 	)
 }
 
+// describeMemoryArguments installs descriptions too long for schema struct tags.
+func describeMemoryArguments(name string, schema *jsonschema.Schema) {
+	const (
+		subagent        = "subagent"
+		cursor          = "cursor"
+		since           = "since"
+		until           = "until"
+		searchBlocks    = `Content categories. Defaults to ["conversation"] (messages and outcomes).`
+		subagentFilter  = "Restrict results to sessions of this subagent name (excludes main conversations)."
+		cursorSelection = "Value of next_cursor from a previous response " +
+			"(pass the same target_id when reading another conversation)."
+		blockSelection = "Content category (default all; use conversation for messages and outcomes only)."
+		sessionSince   = "Inclusive lower bound on last activity: YYYY-MM-DD (UTC) or RFC 3339."
+		sessionUntil   = "Inclusive upper bound on last activity: YYYY-MM-DD (UTC) or RFC 3339."
+	)
+	switch name {
+	case toolMemoryRecall:
+		schema.Properties[argMemoryBlockTypes].Description = searchBlocks
+		schema.Properties[subagent].Description = subagentFilter
+	case toolMemoryGet:
+		schema.Properties[cursor].Description = cursorSelection
+		schema.Properties[argMemoryBlockType].Description = blockSelection
+	case toolMemorySessions:
+		schema.Properties[since].Description = sessionSince
+		schema.Properties[until].Description = sessionUntil
+	}
+}
+
 // memoryScopeEnum enumerates only the query scopes allowed by the caller's grant.
 func memoryScopeEnum(maximum memory.Scope) []any {
 	values := make([]any, 0, int(memory.ScopeAll))
@@ -114,6 +208,47 @@ func memoryScopeEnum(maximum memory.Scope) []any {
 		values = append(values, scope.String())
 	}
 	return values
+}
+
+// memoryScopeDescription lists only the scoped choices shown to this caller.
+func memoryScopeDescription(maximum memory.Scope, delegated bool) string {
+	current := memoryScopeCurrentDescription
+	if delegated {
+		current = memoryScopeTreeDescription
+	}
+	if maximum == memory.ScopeAll {
+		return current + ", " + memoryScopeWorkspaceDescription + ", or " + memoryScopeAllDescription + "."
+	}
+	return current + " or " + memoryScopeWorkspaceDescription + "."
+}
+
+// memoryDates parses the shared optional date bounds accepted by memory listings and recall.
+func memoryDates(since, until *string) (lower, upper mo.Option[time.Time], err error) {
+	lower, err = memoryDate(since, false)
+	if err != nil {
+		return mo.None[time.Time](), mo.None[time.Time](), err
+	}
+	upper, err = memoryDate(until, true)
+	return lower, upper, err
+}
+
+// memoryDate expands a date-only upper bound to the last nanosecond of its UTC day.
+func memoryDate(raw *string, upper bool) (mo.Option[time.Time], error) {
+	if raw == nil {
+		return mo.None[time.Time](), nil
+	}
+	day, err := time.Parse(time.DateOnly, *raw)
+	if err == nil {
+		if upper {
+			day = day.AddDate(0, 0, 1).Add(-time.Nanosecond)
+		}
+		return mo.Some(day), nil
+	}
+	stamp, err := time.Parse(time.RFC3339Nano, *raw)
+	if err != nil {
+		return mo.None[time.Time](), memory.NewQueryError(invalidDateHint)
+	}
+	return mo.Some(stamp), nil
 }
 
 // toolMemoryRecall admits and translates a recall request.
@@ -135,15 +270,18 @@ func (s *Service) toolMemoryRecall(
 		}
 		scope = mo.Some(value)
 	}
+	since, until, err := memoryDates(in.Since, in.Until)
+	if err != nil {
+		return memoryRecallResponse{}, err
+	}
 	result, err := s.usecase.Recall(ctx, caller(ctx, ""), RecallRequest{
 		Query:      in.Query,
 		Scope:      scope,
 		BlockTypes: mcpBlockFilters(in.BlockTypes),
-		Role:       mo.PointerToOption(in.Role),
-		Since:      mo.PointerToOption(in.Since),
-		Until:      mo.PointerToOption(in.Until),
+		Subagent:   mo.PointerToOption(in.Subagent),
+		Since:      since,
+		Until:      until,
 		Limit:      in.Limit,
-		Oneline:    in.Oneline,
 	})
 	return wireRecallResponse(result), err
 }
@@ -221,10 +359,14 @@ func (s *Service) toolMemorySessions(
 		}
 		scope = mo.Some(value)
 	}
+	since, until, err := memoryDates(in.Since, in.Until)
+	if err != nil {
+		return memorySessionsResponse{}, err
+	}
 	result, err := s.usecase.Sessions(ctx, caller(ctx, ""), SessionsRequest{
 		Scope:           scope,
-		Since:           mo.PointerToOption(in.Since),
-		Until:           mo.PointerToOption(in.Until),
+		Since:           since,
+		Until:           until,
 		IncludeArchived: mo.PointerToOption(in.IncludeArchived),
 		Limit:           in.Limit,
 		Offset:          in.Offset,

@@ -154,8 +154,6 @@ func TestMemorySourceEligibility(t *testing.T) {
 	require.Equal(t, "Edited title", first.Root.Title)
 	require.Equal(t, strings.Repeat("界", 240), first.OpeningPrompt)
 	require.Equal(t, 2, first.Turns)
-	require.Len(t, first.Children, 1)
-	require.Equal(t, "delegated prompt", first.Children[0].OpeningPrompt)
 	page, err = source.ListSessionsPage(
 		ctx,
 		memory.SessionsQuery{

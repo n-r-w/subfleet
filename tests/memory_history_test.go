@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	"github.com/stretchr/testify/require"
@@ -87,7 +88,7 @@ func TestMemoryPreCompaction(t *testing.T) {
 	scan := callMemory(t, client, memoryScanTool, map[string]any{"query": memoryRegexLiteral}, false)
 	require.Contains(t, string(scan), memoryRegexLiteral)
 	require.Contains(t, string(scan), `"total_matches":1`)
-	require.Contains(t, string(scan), `"get_from":1`)
+	require.Contains(t, string(scan), `"turn":1`)
 	scan = callMemory(t, client, memoryScanTool, map[string]any{"query": "err4: fooZbar"}, false)
 	require.Contains(t, string(scan), `"total_matches":0`)
 
@@ -136,16 +137,48 @@ func TestMemoryPreCompaction(t *testing.T) {
 	require.Equal(t, opening, replay.String())
 	require.Contains(t, args, "cursor")
 
+	// Arrange date-only bounds from the durable listing's timestamp, independent of the test clock.
+	sessions := callMemory(t, client, memorySessionsTool, nil, false)
+	var listing struct {
+		Sessions []struct {
+			Title     string    `json:"title"`
+			UpdatedAt time.Time `json:"updated_at"`
+		} `json:"sessions"`
+	}
+	require.NoError(t, json.Unmarshal(sessions, &listing))
+	require.Len(t, listing.Sessions, 1)
+	require.Equal(t, editedTitle, listing.Sessions[0].Title)
+	day := listing.Sessions[0].UpdatedAt.UTC().Format(time.DateOnly)
+
+	// Act by using a single date as both bounds for the current conversation listing.
+	dated := callMemory(t, client, memorySessionsTool, map[string]any{"since": day, "until": day}, false)
+	// Assert the date includes activity throughout that UTC day.
+	require.Contains(t, string(dated), editedTitle)
+
+	// Act with malformed date, invalid range and blank query inputs.
+	const badDate = "private-not-a-date"
+	bad := callMemory(t, client, memoryRecallTool, map[string]any{"query": memoryOpeningQuery, "until": badDate}, true)
+	inverted := callMemory(
+		t,
+		client,
+		memorySessionsTool,
+		map[string]any{"since": "2030-01-02", "until": "2030-01-01"},
+		true,
+	)
+	rangeErr := callMemory(t, client, memoryGetTool, map[string]any{"from": 2, "to": 1}, true)
+	blank := callMemory(t, client, memoryScanTool, map[string]any{"query": "   "}, true)
+	// Assert each error is actionable without exposing the caller's value or protocol operations.
+	require.Contains(t, string(bad), "Invalid date format; use YYYY-MM-DD or RFC 3339.")
+	require.NotContains(t, string(bad), badDate)
+	require.Contains(t, string(inverted), "until must not be earlier than since.")
+	require.Contains(t, string(rangeErr), "to must be greater than or equal to from.")
+	require.Contains(t, string(blank), "query must not be blank.")
+
 	// Assert the overview preserves both ends within one budget and other lexical tools work.
 	sketch := callMemory(t, client, memorySketchTool, map[string]any{"max_chars": 400}, false)
-	require.Contains(t, string(sketch), `"mode":"structural"`)
 	require.Contains(t, string(sketch), memoryOpening)
 	require.Contains(t, string(sketch), "ordinary reply")
-	sessions := callMemory(t, client, memorySessionsTool, nil, false)
-	require.Contains(t, string(sessions), `"opening_prompt":"`+memoryOpening)
-	require.Contains(t, string(sessions), `"title":"`+editedTitle+`"`)
 	recall := callMemory(t, client, memoryRecallTool, map[string]any{"query": memoryOpeningQuery}, false)
-	require.Contains(t, string(recall), `"mode":"full_text"`)
 	require.Contains(t, string(recall), memoryOpeningQuery)
 }
 

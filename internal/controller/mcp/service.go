@@ -342,6 +342,7 @@ func requestShape(ctx context.Context, req mcp.Request) callerShape {
 		delegated:   id.IsSome(),
 		managed:     managed && principal.Binding.Owner != "",
 		memoryScope: 0,
+		subagents:   false,
 	}
 }
 

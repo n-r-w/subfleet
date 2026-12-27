@@ -66,7 +66,6 @@ func TestGetResumesInsideOneRenderedBlock(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, out.Turns, 1)
 		require.Len(t, out.Turns[0].Blocks, 1)
-		require.Equal(t, out.Truncated, out.NextCursor.IsSome())
 		joined.WriteString(out.Turns[0].Blocks[0].Text)
 		req = mcp.GetRequest{
 			TargetID:  mo.None[string](),
@@ -115,7 +114,7 @@ func TestAgentTargetScope(t *testing.T) {
 	})
 	require.ErrorIs(t, err, memory.ErrAmbiguousChildRef)
 	req := mcp.ScanRequest{
-		TargetID: mo.Some(encodeRef(away.RootID, false)),
+		TargetID: mo.Some(memory.EncodeRef(away.RootID, false)),
 		Query:    "x",
 		Limit:    0,
 	}
@@ -126,7 +125,7 @@ func TestAgentTargetScope(t *testing.T) {
 	_, err = service.Scan(t.Context(), caller, req)
 	require.ErrorIs(t, err, memory.ErrScopeDenied)
 	// Act and assert that malformed opaque references are rejected before history access.
-	req.TargetID = mo.Some(referencePrefix + "?")
+	req.TargetID = mo.Some("mref_?")
 	_, err = service.Scan(t.Context(), caller, req)
 	require.ErrorIs(t, err, memory.ErrTargetNotFound)
 }
@@ -177,10 +176,10 @@ func TestFindUsesVisiblePolicy(t *testing.T) {
 	require.Equal(t, []web.MatchRange{{Start: 3, End: 9}}, out.Matches[0].MatchRanges)
 }
 
-// TestSessionsAndScan checks durable browsing, direct child references, and chronological literal pagination.
+// TestSessionsAndScan checks durable browsing and chronological literal results.
 func TestSessionsAndScan(t *testing.T) {
 	t.Parallel()
-	// Arrange a delegated caller with duplicate local child names discoverable by distinct opaque IDs.
+	// Arrange a delegated caller and a root with no title, using a bounded opening prompt.
 	source := NewMockHistorySource(gomock.NewController(t))
 	service := New(nil, source, nil, nil, nil, enabledMemory())
 	root := testRoot("orch-1", "work")
@@ -194,12 +193,7 @@ func TestSessionsAndScan(t *testing.T) {
 	), mo.Some(
 		"worker",
 	)
-	other := child
-	other.Key = "sf-4"
-	children := []ChildConversation{
-		{Conversation: child, OpeningPrompt: "first", Outcome: mo.Some(execution.Completed)},
-		{Conversation: other, OpeningPrompt: "second", Outcome: mo.None[execution.Outcome]()},
-	}
+	root.Title = "  "
 	filter := HistoryFilter{
 		Scope:            memory.ScopeCurrent,
 		RootID:           root.RootID,
@@ -217,11 +211,11 @@ func TestSessionsAndScan(t *testing.T) {
 	}).
 		Return(SessionsPage{
 			Total:    2,
-			Sessions: []SessionSummary{{Root: root, OpeningPrompt: "first prompt", Turns: 2, Children: nil}},
+			Sessions: []SessionSummary{{Root: root, OpeningPrompt: "first prompt", Turns: 2}},
 			HasMore:  true,
 		}, nil)
-	source.EXPECT().ResolveDirectChildren(gomock.Any(), caller.ConversationKey).Return(children, nil)
-	// Act and assert that browsing exposes distinct usable locators without reading child transcripts.
+	// Act by listing the current conversation tree.
+
 	page, err := service.Sessions(t.Context(), caller, mcp.SessionsRequest{
 		Scope:           mo.None[memory.Scope](),
 		Since:           mo.None[time.Time](),
@@ -230,13 +224,13 @@ func TestSessionsAndScan(t *testing.T) {
 		Limit:           1,
 		Offset:          0,
 	})
+	// Assert the summary falls back to the opening prompt without adding a redundant project.
 	require.NoError(t, err)
 	require.True(t, page.HasMore)
 	require.Len(t, page.Sessions, 1)
-	refs := page.Sessions[0].Subagents
-	require.Len(t, refs, 2)
-	require.Equal(t, refs[0].SessionID, refs[1].SessionID)
-	require.NotEqual(t, refs[0].TargetID, refs[1].TargetID)
+	require.Equal(t, "first prompt", page.Sessions[0].Title)
+	require.Equal(t, memory.EncodeRef(root.RootID, false), page.Sessions[0].TargetID)
+	require.True(t, page.Sessions[0].Project.IsNone())
 	// Arrange a complete delegated source for the first opaque reference.
 	events := []execution.HistoryEvent{
 		delegatedOutput(1, execution.Text, "", "First [term]"),
@@ -265,15 +259,14 @@ func TestSessionsAndScan(t *testing.T) {
 	// Act by scanning with the opaque locator and a one-entry page.
 	out, err := service.Scan(t.Context(), caller, mcp.ScanRequest{
 		Query:    "[term]",
-		TargetID: mo.Some(refs[0].TargetID),
+		TargetID: mo.Some(memory.EncodeRef(child.Key, true)),
 		Limit:    1,
 	})
-	// Assert both recorded matches count, the first is chronological, and its Get range is exact.
+	// Assert both recorded matches count and the first identifies the earliest turn.
 	require.NoError(t, err)
 	require.Equal(t, 2, out.TotalMatches)
-	require.True(t, out.Truncated)
 	require.Len(t, out.Hits, 1)
-	require.EqualValues(t, 1, out.Hits[0].GetFrom)
+	require.EqualValues(t, 1, out.Hits[0].Turn)
 	require.Equal(t, time.Unix(1, 0), out.Hits[0].Timestamp)
 }
 
@@ -301,15 +294,27 @@ func TestAgentRequestsRejectUnavailableScopes(t *testing.T) {
 // TestGetSelectorsRejectInvalidState checks conflicting selectors and malformed opaque cursors.
 func TestGetSelectorsRejectInvalidState(t *testing.T) {
 	t.Parallel()
-	// Arrange conflicting tail/range selectors and a continuation combined with a fresh selector.
-	var both, continued, bad mcp.GetRequest
+	// Arrange conflicting choices, a reversed range, and an invalid continuation.
+	var both, continued, reversed, bad mcp.GetRequest
 	both.Tail, both.To = mo.Some(int64(1)), mo.Some(int64(1))
 	continued.Cursor, continued.From = mo.Some("e30"), mo.Some(int64(1))
+	reversed.From, reversed.To = mo.Some(int64(3)), mo.Some(int64(2))
 	bad.Cursor = mo.Some("!bad")
-	// Act and assert each request is rejected without yielding a non-progressing cursor.
-	for _, req := range []mcp.GetRequest{both, continued, bad} {
-		_, err := getPosition(req, 3)
+	// Act and assert each failure identifies the correction without echoing the bad input.
+	for _, tc := range []struct {
+		request mcp.GetRequest
+		hint    string
+	}{
+		{request: both, hint: "tail cannot be combined with from or to."},
+		{request: continued, hint: "cursor cannot be combined with from, to, or tail."},
+		{request: reversed, hint: "to must be greater than or equal to from."},
+		{request: bad, hint: "Invalid cursor. Start a new memory_get read without cursor."},
+	} {
+		_, err := getPosition(tc.request, 3)
+		var invalid memory.QueryError
 		require.ErrorIs(t, err, memory.ErrInvalidQuery)
+		require.ErrorAs(t, err, &invalid)
+		require.Equal(t, tc.hint, invalid.Hint)
 	}
 }
 
@@ -349,17 +354,14 @@ func TestGetTailAndValidatedBlockSelection(t *testing.T) {
 	require.Len(t, out.Turns, 1)
 	require.EqualValues(t, 2, out.Turns[0].Turn)
 	require.Len(t, out.Turns[0].Blocks, 3)
-	require.Equal(t, mo.Some(mcp.SubagentRef{
-		TargetID:  encodeRef("sf-6", true),
-		SessionID: "sf-1",
-	}), out.Turns[0].Blocks[1].SubagentRef)
+	require.Equal(t, mo.Some(memory.EncodeRef("sf-6", true)), out.Turns[0].Blocks[1].SubagentTargetID)
 	// Act and assert that selecting conversation text skips the reasoning and invocation marker.
 	tail.BlockType = memory.BlockFilterConversation
 	out, err = service.Get(t.Context(), caller, tail)
 	require.NoError(t, err)
 	require.Len(t, out.Turns[0].Blocks, 1)
 	require.Equal(t, "visible answer", out.Turns[0].Blocks[0].Text)
-	require.False(t, out.Truncated)
+	require.True(t, out.NextCursor.IsNone())
 }
 
 // TestGetResolvesUniqueDirectChild checks a local child name against one verified owner and conversation identity.
@@ -372,6 +374,7 @@ func TestGetResolvesUniqueDirectChild(t *testing.T) {
 	otherRoot := testRoot("orch-2", "away")
 	child := testConversation("sf-6", "work")
 	child.RootID, child.ParentID, child.LocalSessionID = root.RootID, mo.Some(root.RootID), mo.Some("sf-1")
+	child.Role = mo.Some("worker")
 	sibling := child
 	sibling.Key, sibling.LocalSessionID = "sf-7", mo.Some("sf-2")
 	children := []ChildConversation{
@@ -402,10 +405,10 @@ func TestGetResolvesUniqueDirectChild(t *testing.T) {
 	var request mcp.GetRequest
 	request.TargetID = mo.Some("sf-1")
 	caller := testCaller(root, memory.ScopeCurrent)
-	// Act and assert the initial authorized read emits the global opaque locator.
+	// Act and assert the local ID resolves to the authorized subagent.
 	out, err := service.Get(t.Context(), caller, request)
 	require.NoError(t, err)
-	require.Equal(t, encodeRef(child.Key, true), out.TargetID)
+	require.Equal(t, child.Role, out.Subagent)
 	// Act and assert that resolving the same name does not authorize an out-of-scope durable root.
 	_, err = service.Get(t.Context(), caller, request)
 	require.ErrorIs(t, err, memory.ErrScopeDenied)

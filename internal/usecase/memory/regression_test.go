@@ -164,7 +164,6 @@ func TestRecallRejectsAnInvalidatedGeneration(t *testing.T) {
 		ChildSettlements: nil,
 		Attempts: []ManagedAttempt{
 			testAttempt(1, testItem(1, execution.EventKind(execution.Text), "answer", chunk.Text)),
-			testAttempt(2, testItem(2, execution.EventKind(execution.Text), "next", "private context")),
 		},
 	}
 	source.EXPECT().ReadManagedConversation(gomock.Any(), gomock.Any()).Return(history, nil).MinTimes(1).MaxTimes(2)
@@ -184,8 +183,9 @@ func TestRecallRejectsAnInvalidatedGeneration(t *testing.T) {
 	out, err := svc.Recall(t.Context(), caller, req)
 	require.NoError(t, err)
 	require.Len(t, out.Hits, 1)
-	require.Equal(t, mo.Some("private context"), out.Hits[0].ContextAfter)
-	// Act and assert: exclusion invalidates the concurrent recall before it can return any private context.
+	require.Contains(t, out.Hits[0].Snippet, "private canary")
+	require.Equal(t, mo.Some(root.ProjectName), out.Hits[0].Project)
+	// Act and assert: exclusion invalidates the concurrent recall before it can return any private passages.
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
@@ -215,7 +215,7 @@ func TestAgentTitleHygiene(t *testing.T) {
 		ExcludedProjectsOmitted: false,
 	}
 	source.EXPECT().ListSessionsPage(gomock.Any(), gomock.Any()).Return(SessionsPage{
-		Sessions: []SessionSummary{{Root: root, OpeningPrompt: root.Title, Turns: 1, Children: nil}},
+		Sessions: []SessionSummary{{Root: root, OpeningPrompt: root.Title, Turns: 1}},
 		Total:    1,
 		HasMore:  false,
 	}, nil)
@@ -247,7 +247,6 @@ func TestAgentTitleHygiene(t *testing.T) {
 	require.Len(t, operator.Hits, 1)
 	titles := []string{
 		list.Sessions[0].Title,
-		list.Sessions[0].OpeningPrompt,
 		get.Title,
 		sketch.Title,
 		recall.Hits[0].Title,
@@ -331,7 +330,7 @@ func TestEmbeddingBacklogRecovers(t *testing.T) {
 // TestSketchKeepsOpeningAndConclusion checks endpoint coverage in both selection modes.
 func TestSketchKeepsOpeningAndConclusion(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []mcp.SketchMode{mcp.SketchStructural, mcp.SketchVector} {
+	for _, mode := range []bool{false, true} {
 		for _, count := range []int{1, 3} {
 			// Arrange a long final turn; in a one-turn conversation it is also the opening.
 			opening := makeBlock(memory.BlockUser, "origin request", 1, 0, time.Unix(1, 0))

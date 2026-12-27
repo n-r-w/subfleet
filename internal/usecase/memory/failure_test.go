@@ -153,9 +153,14 @@ func TestAgentQueriesRejectInvertedDates(t *testing.T) {
 	sessions.Since, sessions.Until = since, until
 	// Act and assert neither operation accepts the inverted interval.
 	_, err := service.Recall(t.Context(), caller, recall)
+	var invalid memory.QueryError
 	require.ErrorIs(t, err, memory.ErrInvalidQuery)
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, "until must not be earlier than since.", invalid.Hint)
 	_, err = service.Sessions(t.Context(), caller, sessions)
 	require.ErrorIs(t, err, memory.ErrInvalidQuery)
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, "until must not be earlier than since.", invalid.Hint)
 }
 
 // TestGetContinuationCannotChangeItsBlockFilter checks a real issued cursor remains bound to the original selection.
@@ -173,12 +178,15 @@ func TestGetContinuationCannotChangeItsBlockFilter(t *testing.T) {
 	}
 	first, err := getPage([]historyTurn{turn}, position, 1, mcp.GetResponse{})
 	require.NoError(t, err)
-	require.True(t, first.Truncated)
+	require.True(t, first.NextCursor.IsSome())
 	// Act and assert changing categories cannot broaden or otherwise alter the continued read.
 	var continued mcp.GetRequest
 	continued.Cursor, continued.BlockType = first.NextCursor, memory.BlockFilterToolOutput
 	_, err = getPosition(continued, 1)
+	var invalid memory.QueryError
 	require.ErrorIs(t, err, memory.ErrInvalidQuery)
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, "block_type must be omitted or match the original cursor filter.", invalid.Hint)
 	// Act and assert that confirming the original selection still permits the next rune.
 	continued.BlockType = initial.BlockType
 	next, err := getPosition(continued, 1)

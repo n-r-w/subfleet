@@ -88,6 +88,7 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	defaultScope := string(callMemory(t, mainClient, memoryRecallTool, map[string]any{"query": "scopebeacon"}, false))
 	require.Contains(t, defaultScope, "scopebeacon prior checkout")
 	require.Contains(t, defaultScope, "scopebeacon linked checkout")
+	require.NotContains(t, defaultScope, `"project"`)
 	require.NotContains(t, defaultScope, "scopebeacon separate repo")
 	raw := callMemory(t, mainClient, memoryRecallTool, map[string]any{
 		"query": "scopebeacon", "since": since,
@@ -113,6 +114,7 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 		callMemory(t, mainClient, memoryRecallTool, map[string]any{"query": "scopebeacon", "scope": "all"}, false),
 	)
 	require.Contains(t, allScope, "scopebeacon separate repo")
+	require.Contains(t, allScope, `"project"`)
 	priorRef := memoryTarget(t, mainClient, "scopebeacon prior checkout")
 	strangerRef := memoryTarget(t, mainClient, "scopebeacon separate repo")
 
@@ -178,29 +180,41 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	}
 	// Assert the colliding local ID is rejected and each opaque reference resolves the correct child.
 	ambiguous := callMemory(t, worker, memoryGetTool, map[string]any{"target_id": firstID}, true)
-	require.Contains(t, string(ambiguous), memorySessionsTool)
-	nested := callMemory(t, worker, memorySessionsTool, nil, false)
+	require.Contains(t, string(ambiguous), "Pass its mref_ target_id instead.")
+	// Act by waiting for the two settled prompts to be searchable, then recalling both subagent references.
+	const firstPrompt, secondPrompt = "rootowned nested child", "second nested registration"
+	pollMemory(t, func() bool {
+		hits := searchMemory(t, h, "nested", nil).Hits
+		var first, second bool
+		for _, hit := range hits {
+			first = first || strings.Contains(hit.Snippet, firstPrompt)
+			second = second || strings.Contains(hit.Snippet, secondPrompt)
+		}
+		return first && second
+	})
+	nested := callMemory(t, worker, memoryRecallTool, map[string]any{"query": "nested", "subagent": "reviewer"}, false)
 	var children struct {
-		Sessions []struct {
-			Subagents []struct {
-				SessionID string `json:"session_id"`
-				TargetID  string `json:"target_id"`
-				Opening   string `json:"opening_prompt"`
-			} `json:"subagents"`
-		} `json:"sessions"`
+		Hits []struct {
+			TargetID string `json:"target_id"`
+			Subagent string `json:"subagent"`
+			Snippet  string `json:"snippet"`
+		} `json:"hits"`
 	}
+	// Assert each prompt identifies its own subagent conversation and both references are readable.
 	require.NoError(t, json.Unmarshal(nested, &children))
-	require.Len(t, children.Sessions, 1)
-	require.Len(t, children.Sessions[0].Subagents, 2)
 	refs := make(map[string]string)
-	for _, child := range children.Sessions[0].Subagents {
-		require.Equal(t, firstID, child.SessionID)
+	for _, child := range children.Hits {
+		require.Equal(t, "reviewer", child.Subagent)
 		require.NotEmpty(t, child.TargetID)
-		refs[child.Opening] = child.TargetID
+		for _, prompt := range []string{firstPrompt, secondPrompt} {
+			if strings.Contains(child.Snippet, prompt) {
+				refs[prompt] = child.TargetID
+			}
+		}
 	}
-	require.Contains(t, refs, "rootowned nested child")
-	require.Contains(t, refs, "second nested registration")
-	require.NotEqual(t, refs["rootowned nested child"], refs["second nested registration"])
+	require.Contains(t, refs, firstPrompt)
+	require.Contains(t, refs, secondPrompt)
+	require.NotEqual(t, refs[firstPrompt], refs[secondPrompt])
 	for prompt, ref := range refs {
 		recovered := callMemory(t, worker, memoryGetTool, map[string]any{"target_id": ref}, false)
 		require.Contains(t, string(recovered), prompt)
@@ -221,7 +235,7 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	})
 	finishHeldMemoryTurn(t, h, current)
 	get := string(callMemory(t, mainClient, memoryGetTool, nil, false))
-	require.Contains(t, get, `"subagent_ref"`)
+	require.Contains(t, get, `"subagent_target_id"`)
 	get = string(callMemory(t, mainClient, memoryGetTool, map[string]any{"target_id": workerID, "tail": 1}, false))
 	require.Contains(t, get, "rootowned current child")
 

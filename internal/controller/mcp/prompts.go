@@ -86,6 +86,7 @@ func (s *Service) callerToolAccess(ctx context.Context, req mcp.Request) (ToolAc
 	access, err := s.usecase.ToolAccess(ctx, boundSession(ctx), mo.TupleToOption(principal.Binding, verified))
 	shape := requestShape(ctx, req)
 	shape.memoryScope = access.MemoryScope
+	shape.subagents = access.Subagents
 	return access, shape, err
 }
 

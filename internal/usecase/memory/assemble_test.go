@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/usecase/mcp"
-
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
@@ -101,10 +99,7 @@ func TestManagedEchoes(t *testing.T) {
 		require.Equal(t, int64(10), blocks[i].cursor)
 		require.NotContains(t, blocks[i].text, "never-visible")
 	}
-	require.Equal(t, mo.Some(mcp.SubagentRef{
-		TargetID:  encodeRef("sf-7", true),
-		SessionID: "sf-1",
-	}), blocks[0].child)
+	require.Equal(t, mo.Some(memory.EncodeRef("sf-7", true)), blocks[0].child)
 }
 
 // TestDelegatedAssembly keeps a folded result on the owning call's finalized nonzero slot.

@@ -7,16 +7,15 @@ import (
 	"unicode/utf8"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // Sketch budget bounds the response and each edge turn's share.
 const (
-	sketchDefaultChars = 8000
-	sketchMaximumChars = 24000
-	edgeShare          = 4
-	sketchGap          = "\n…\n"
-	sketchEdges        = 2
+	edgeShare   = 4
+	sketchGap   = "\n…\n"
+	sketchEdges = 2
 )
 
 // Sketch samples stored-vector novelty or evenly spaced milestones without provider calls.
@@ -30,7 +29,7 @@ func (s *Service) Sketch(
 	if err != nil {
 		return mcp.SketchResponse{}, err
 	}
-	budget, err := requestLimit(req.MaxChars, sketchDefaultChars, sketchMaximumChars)
+	budget, err := requestLimit(req.MaxChars, subfleetmcp.SketchDefaultChars, subfleetmcp.SketchMaxChars)
 	if err != nil {
 		return mcp.SketchResponse{}, err
 	}
@@ -40,10 +39,9 @@ func (s *Service) Sketch(
 	}
 	turns := readableTurns(history.turns)
 	out := mcp.SketchResponse{
-		TargetID:   encodeRef(c.Key, c.ParentID.IsSome()),
 		Title:      sanitize(root.Title),
+		Subagent:   c.Role,
 		TotalTurns: len(turns),
-		Mode:       mcp.SketchStructural,
 		Entries:    nil,
 	}
 	var means map[int64][]float32
@@ -55,10 +53,8 @@ func (s *Service) Sketch(
 			means = turnVectors(turns, chunks)
 		}
 	}
-	if len(means) > 0 && len(means)*2 >= len(turns) {
-		out.Mode = mcp.SketchVector
-	}
-	out.Entries = sketchEntries(turns, means, out.Mode, budget)
+	useVectors := len(means) > 0 && len(means)*2 >= len(turns)
+	out.Entries = sketchEntries(turns, means, useVectors, budget)
 	return out, nil
 }
 
@@ -103,7 +99,7 @@ func turnVectors(turns []historyTurn, chunks []VectorChunk) map[int64][]float32 
 }
 
 // sketchEntries reserves first and last turns, then samples milestones under a shared rune budget.
-func sketchEntries(turns []historyTurn, means map[int64][]float32, mode mcp.SketchMode, budget int) []mcp.SketchEntry {
+func sketchEntries(turns []historyTurn, means map[int64][]float32, useVectors bool, budget int) []mcp.SketchEntry {
 	if len(turns) == 0 {
 		return nil
 	}
@@ -131,7 +127,7 @@ func sketchEntries(turns []historyTurn, means map[int64][]float32, mode mcp.Sket
 	}
 	used := map[int]bool{0: true, len(turns) - 1: true}
 	for budget > 0 && len(used) < len(turns) {
-		next := nextMilestone(turns, means, mode, used)
+		next := nextMilestone(turns, means, useVectors, used)
 		if next < 0 {
 			break
 		}
@@ -199,7 +195,7 @@ func sketchClosing(turn historyTurn, limit int) (string, historyBlock) {
 }
 
 // nextMilestone maximizes minimum distance to existing milestones, using time spacing when no vector pairs exist.
-func nextMilestone(turns []historyTurn, means map[int64][]float32, mode mcp.SketchMode, used map[int]bool) int {
+func nextMilestone(turns []historyTurn, means map[int64][]float32, useVectors bool, used map[int]bool) int {
 	best, bestNovel, bestSpacing := -1, -1.0, -1
 	for i, turn := range turns {
 		if used[i] {
@@ -210,13 +206,13 @@ func nextMilestone(turns []historyTurn, means map[int64][]float32, mode mcp.Sket
 		for j := range used {
 			spacing = min(spacing, max(i-j, j-i))
 			other := means[turns[j].number]
-			if mode == mcp.SketchVector && len(vector) != 0 && len(vector) == len(other) {
+			if useVectors && len(vector) != 0 && len(vector) == len(other) {
 				novelty = min(novelty, 1-cosine(vector, other))
 			}
 		}
 		if math.IsInf(novelty, 1) {
 			novelty = -1
-			if mode == mcp.SketchVector && len(vector) != 0 {
+			if useVectors && len(vector) != 0 {
 				novelty = 2
 			}
 		}

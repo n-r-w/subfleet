@@ -79,11 +79,10 @@ func TestMemoryRoundTrip(t *testing.T) {
 		Query:      "needle",
 		Scope:      mo.None[policy.Scope](),
 		BlockTypes: nil,
-		Role:       mo.None[string](),
+		Subagent:   mo.None[string](),
 		Since:      mo.None[time.Time](),
 		Until:      mo.None[time.Time](),
 		Limit:      0,
-		Oneline:    false,
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, recall.Hits)

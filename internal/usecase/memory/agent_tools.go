@@ -3,8 +3,6 @@ package memory
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
-	"strconv"
 	"strings"
 	"time"
 
@@ -13,57 +11,14 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
-// Agent reads use bounded pages and a stable opaque locator prefix.
+// Memory query hints describe common validation failures without including input values.
 const (
-	referencePrefix   = "mref_"
-	managedRef        = "c:"
-	delegatedRef      = "s:"
-	managedIDPrefix   = "orch-"
-	delegatedIDPrefix = "sf-"
+	blankQueryHint    = "query must not be blank."
+	invertedDatesHint = "until must not be earlier than since."
 )
-
-// encodeRef produces a typed conversation locator, never an authorization grant.
-func encodeRef(key string, child bool) string {
-	kind := managedRef
-	if child {
-		kind = delegatedRef
-	}
-	return referencePrefix + base64.RawURLEncoding.EncodeToString([]byte(kind+key))
-}
-
-// decodeRef validates both the reference kind and canonical identifier.
-func decodeRef(ref string) (key string, child, valid bool) {
-	encoded, ok := strings.CutPrefix(ref, referencePrefix)
-	if !ok {
-		return "", false, false
-	}
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
-	if err != nil {
-		return "", false, false
-	}
-	switch value := string(raw); {
-	case strings.HasPrefix(value, managedRef):
-		key = strings.TrimPrefix(value, managedRef)
-		return key, false, canonicalID(key, managedIDPrefix)
-	case strings.HasPrefix(value, delegatedRef):
-		key = strings.TrimPrefix(value, delegatedRef)
-		return key, true, canonicalID(key, delegatedIDPrefix)
-	default:
-		return "", false, false
-	}
-}
-
-// canonicalID accepts positive decimal sequence IDs, not user-supplied protocol tokens.
-func canonicalID(value, prefix string) bool {
-	digits, ok := strings.CutPrefix(value, prefix)
-	if !ok || digits == "" || digits[0] == '0' {
-		return false
-	}
-	n, err := strconv.ParseUint(digits, 10, 64)
-	return err == nil && n > 0
-}
 
 // authorizeAgent checks coarse feature access before any durable read or provider request.
 func authorizeAgent(g generation, caller mcp.CallerContext) error {
@@ -132,11 +87,11 @@ func (s *Service) targetKey(
 	if !provided {
 		return self, mo.None[bool](), nil
 	}
-	if canonicalID(ref, delegatedIDPrefix) {
+	if memory.CanonicalDelegatedID(ref) {
 		key, err = s.directChildKey(ctx, self, ref)
 		return key, mo.Some(true), err
 	}
-	decoded, isChild, valid := decodeRef(ref)
+	decoded, isChild, valid := memory.DecodeRef(ref)
 	if !valid {
 		return "", mo.None[bool](), memory.ErrTargetNotFound
 	}
@@ -195,18 +150,19 @@ func (s *Service) Scan(ctx context.Context, caller mcp.CallerContext, req mcp.Sc
 	if err != nil {
 		return mcp.ScanResponse{}, err
 	}
-	limit, err := requestLimit(req.Limit, defaultSearchLimit, maximumSearchLimit)
-	if err != nil || strings.TrimSpace(req.Query) == "" {
-		return mcp.ScanResponse{}, memory.ErrInvalidQuery
+	limit, err := requestLimit(req.Limit, subfleetmcp.ScanDefaultLimit, subfleetmcp.ScanMaxLimit)
+	if err != nil {
+		return mcp.ScanResponse{}, err
+	}
+	if strings.TrimSpace(req.Query) == "" {
+		return mcp.ScanResponse{}, memory.NewQueryError(blankQueryHint)
 	}
 	history, err := s.readHistory(ctx, c, Watermark{}, true)
 	if err != nil {
 		return mcp.ScanResponse{}, err
 	}
 	out := mcp.ScanResponse{
-		TargetID:     encodeRef(c.Key, c.ParentID.IsSome()),
 		TotalMatches: 0,
-		Truncated:    false,
 		Hits:         nil,
 	}
 	needle := foldText(req.Query)
@@ -224,17 +180,14 @@ func (s *Service) Scan(ctx context.Context, caller mcp.CallerContext, req mcp.Sc
 					BlockType: block.kind,
 					Timestamp: block.stamp,
 					Snippet:   snippet,
-					GetFrom:   ordinal,
-					GetTo:     ordinal,
 				})
 			}
 		}
 	}
-	out.Truncated = out.TotalMatches > len(out.Hits)
 	return out, nil
 }
 
-// Sessions browses authorized recent sessions and returns independently usable child locators.
+// Sessions lists recently active conversations within the authorized scope.
 func (s *Service) Sessions(
 	ctx context.Context,
 	caller mcp.CallerContext,
@@ -247,9 +200,12 @@ func (s *Service) Sessions(
 	if err != nil {
 		return mcp.SessionsResponse{}, err
 	}
-	limit, err := requestLimit(req.Limit, defaultSearchLimit, maximumSearchLimit)
-	if err != nil || req.Offset < 0 || invalidDates(req.Since, req.Until) {
+	limit, err := requestLimit(req.Limit, subfleetmcp.SessionsDefaultLimit, subfleetmcp.SessionsMaxLimit)
+	if err != nil || req.Offset < 0 {
 		return mcp.SessionsResponse{}, memory.ErrInvalidQuery
+	}
+	if invalidDates(req.Since, req.Until) {
+		return mcp.SessionsResponse{}, memory.NewQueryError(invertedDatesHint)
 	}
 	filter := HistoryFilter{
 		Scope:            scope,
@@ -270,52 +226,35 @@ func (s *Service) Sessions(
 		return mcp.SessionsResponse{}, err
 	}
 	out := mcp.SessionsResponse{
-		Total:    page.Total,
 		HasMore:  page.HasMore,
 		Sessions: make([]mcp.SessionEntry, 0, len(page.Sessions)),
 	}
 	for i := range page.Sessions {
-		session := &page.Sessions[i]
-		children := session.Children
-		if session.Root.RootID == caller.RootID && caller.ConversationKey != "" &&
-			caller.ConversationKey != caller.RootID {
-			children, err = s.history.ResolveDirectChildren(ctx, caller.ConversationKey)
-			if err != nil {
-				return mcp.SessionsResponse{}, err
-			}
-		}
-		out.Sessions = append(out.Sessions, sessionEntry(session, children))
+		out.Sessions = append(out.Sessions, sessionEntry(&page.Sessions[i], scope))
 	}
 	return out, nil
 }
 
-// sessionEntry maps current metadata and direct child authorities to agent-visible locators.
-func sessionEntry(session *SessionSummary, children []ChildConversation) mcp.SessionEntry {
+// sessionEntry maps the root to a locator and uses the bounded prompt only when no title is set.
+func sessionEntry(session *SessionSummary, scope memory.Scope) mcp.SessionEntry {
 	r := &session.Root
-	out := mcp.SessionEntry{
-		TargetID:      encodeRef(r.RootID, false),
-		Title:         sanitize(r.Title),
-		OpeningPrompt: sanitize(session.OpeningPrompt),
-		Project:       r.ProjectName,
-		WorkStage:     r.WorkStage,
-		Archived:      r.Archived,
-		CreatedAt:     r.CreatedAt,
-		UpdatedAt:     r.UpdatedAt,
-		Turns:         session.Turns,
-		Subagents:     make([]mcp.SessionChild, 0, len(children)),
+	title := sanitize(r.Title)
+	if strings.TrimSpace(title) == "" {
+		title = sanitize(session.OpeningPrompt)
 	}
-	for i := range children {
-		child := &children[i]
-		c := &child.Conversation
-		out.Subagents = append(out.Subagents, mcp.SessionChild{
-			Role:          c.Role.OrEmpty(),
-			SessionID:     c.LocalSessionID.OrEmpty(),
-			TargetID:      encodeRef(c.Key, true),
-			OpeningPrompt: sanitize(child.OpeningPrompt),
-			Outcome:       child.Outcome,
-		})
+	return mcp.SessionEntry{
+		TargetID:  memory.EncodeRef(r.RootID, false),
+		Title:     title,
+		Project:   projectForScope(scope, r.ProjectName),
+		Archived:  r.Archived,
+		UpdatedAt: r.UpdatedAt,
+		Turns:     session.Turns,
 	}
-	return out
+}
+
+// projectForScope identifies the project only when results may span multiple projects.
+func projectForScope(scope memory.Scope, name string) mo.Option[string] {
+	return mo.TupleToOption(name, scope == memory.ScopeAll)
 }
 
 // invalidDates rejects an inverted inclusive date interval.

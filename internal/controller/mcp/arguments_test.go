@@ -20,16 +20,19 @@ func TestProjectCallerSchemas(t *testing.T) {
 
 	external := callerShape{
 		memoryScope: 0,
+		subagents:   false,
 		delegated:   false,
 		managed:     false,
 	}
 	managed := callerShape{
 		memoryScope: 0,
+		subagents:   false,
 		delegated:   false,
 		managed:     true,
 	}
 	delegated := callerShape{
 		memoryScope: 0,
+		subagents:   false,
 		delegated:   true,
 		managed:     false,
 	}
@@ -182,16 +185,19 @@ func TestCallerProjectedArgumentAdvice(t *testing.T) {
 
 	managed := callerShape{
 		memoryScope: 0,
+		subagents:   false,
 		delegated:   false,
 		managed:     true,
 	}
 	delegated := callerShape{
 		memoryScope: 0,
+		subagents:   false,
 		delegated:   true,
 		managed:     false,
 	}
 	external := callerShape{
 		memoryScope: 0,
+		subagents:   false,
 		delegated:   false,
 		managed:     false,
 	}
@@ -204,6 +210,17 @@ func TestCallerProjectedArgumentAdvice(t *testing.T) {
 		advice(toolActivate, []byte(`{"extra":1}`))
 	externalInspectAdvice := service.inputs[toolInspect].forCaller(toolInspect, external).
 		advice(toolInspect, []byte(`{"run_id":123}`))
+
+	// Act by diagnosing invalid memory arguments without exposing caller values.
+	memoryAdvice := service.inputs[toolMemoryRecall].advice(toolMemoryRecall,
+		[]byte(`{"block_types":["private-token"],"limit":9999,"query":""}`))
+
+	// Assert corrections describe the registered choices and bounds.
+	require.Contains(t, memoryAdvice, `Each item in argument "block_types" must be one of`)
+	require.Contains(t, memoryAdvice, `Argument "limit" must be between`)
+	require.Contains(t, memoryAdvice, `Argument "query" must not be empty.`)
+	require.NotContains(t, memoryAdvice, "private-token")
+	require.NotContains(t, memoryAdvice, "9999")
 
 	// Assert advice reports only the arguments exposed to each caller mode.
 	require.NotContains(t, managedInitAdvice, argCWD)

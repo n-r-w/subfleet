@@ -4,8 +4,10 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -15,8 +17,9 @@ import (
 
 // Caller-scoped schema property names adjusted per connection mode.
 const (
-	argOrchestratorToken = "orchestrator_token"
-	argCWD               = "cwd"
+	argOrchestratorToken  = "orchestrator_token"
+	argCWD                = "cwd"
+	jsonSchemaIntegerType = "integer"
 )
 
 // callerShape describes which caller-scoped arguments a session can supply.
@@ -27,6 +30,8 @@ type callerShape struct {
 	managed bool
 	// memoryScope caps the scope selector.
 	memoryScope memory.Scope
+	// subagents reports whether the caller can delegate to subagents.
+	subagents bool
 }
 
 // argumentSchema retains the SDK's input contract for diagnosing rejected calls only.
@@ -104,8 +109,16 @@ func projectInputSchema(tool string, base *jsonschema.Schema, shape callerShape)
 			return cloneInputSchema(base, []string{argMemoryScope}, false)
 		}
 		schema := cloneInputSchema(base, nil, false)
-		schema.Properties[argMemoryScope].Enum = memoryScopeEnum(shape.memoryScope)
+		scope := schema.Properties[argMemoryScope]
+		scope.Enum = memoryScopeEnum(shape.memoryScope)
+		scope.Description = memoryScopeDescription(shape.memoryScope, shape.delegated)
 		return schema
+	case toolMemoryGet, toolMemoryScan, toolMemorySketch:
+		if shape.subagents {
+			schema := cloneInputSchema(base, nil, false)
+			schema.Properties[argMemoryTargetID].Description = memoryChildTargetDescription
+			return schema
+		}
 	case toolInit:
 		if shape.delegated || shape.managed {
 			return cloneInputSchema(base, []string{argCWD}, false)
@@ -217,35 +230,85 @@ func fieldAdvice(name string, field *jsonschema.Schema, value any) string {
 	const (
 		wrongType = "Argument %q must have type %s, got %s."
 		choices   = "Argument %q must be one of %s."
-		minimum   = "Argument %q must be greater than %g."
-		length    = "Minimum number of items for %q: %d."
-		items     = "Each item in argument %q must have type %s."
+		empty     = "Argument %q must not be empty."
 	)
 	resolved, err := field.Resolve(nil)
 	if err != nil || resolved.Validate(value) == nil {
 		return ""
 	}
 	actual := argumentType(value)
-	var hints []string
+	if number, ok := value.(float64); ok && field.Type == jsonSchemaIntegerType && math.Trunc(number) == number {
+		actual = jsonSchemaIntegerType
+	}
 	if field.Type != "" && field.Type != actual {
-		hints = append(hints, fmt.Sprintf(wrongType, name, field.Type, actual))
+		return fmt.Sprintf(wrongType, name, field.Type, actual)
 	}
-	array, isArray := value.([]any)
-	switch {
-	case len(field.Enum) != 0:
-		allowed, marshalErr := json.Marshal(field.Enum)
-		if marshalErr != nil {
-			return ""
+	if len(field.Enum) != 0 {
+		return enumAdvice(choices, name, field.Enum)
+	}
+	switch value := value.(type) {
+	case []any:
+		return arrayAdvice(name, field, value)
+	case float64:
+		return numberAdvice(name, field, value)
+	case string:
+		if field.MinLength != nil && utf8.RuneCountInString(value) < *field.MinLength {
+			return fmt.Sprintf(empty, name)
 		}
-		hints = append(hints, fmt.Sprintf(choices, name, allowed))
-	case field.ExclusiveMinimum != nil:
-		hints = append(hints, fmt.Sprintf(minimum, name, *field.ExclusiveMinimum))
-	case isArray && field.MinItems != nil && len(array) < *field.MinItems:
-		hints = append(hints, fmt.Sprintf(length, name, *field.MinItems))
-	case field.Items != nil:
-		hints = append(hints, fmt.Sprintf(items, name, field.Items.Type))
 	}
-	return strings.Join(hints, " ")
+	return ""
+}
+
+// arrayAdvice distinguishes empty arrays, invalid choices and wrong item types.
+func arrayAdvice(name string, field *jsonschema.Schema, value []any) string {
+	const (
+		length      = "Minimum number of items for %q: %d."
+		items       = "Each item in argument %q must have type %s."
+		itemChoices = "Each item in argument %q must be one of %s."
+	)
+	switch {
+	case field.MinItems != nil && len(value) < *field.MinItems:
+		return fmt.Sprintf(length, name, *field.MinItems)
+	case field.Items != nil && len(field.Items.Enum) != 0:
+		return enumAdvice(itemChoices, name, field.Items.Enum)
+	case field.Items != nil:
+		return fmt.Sprintf(items, name, field.Items.Type)
+	default:
+		return ""
+	}
+}
+
+// enumAdvice reports schema-owned choices, not the rejected value.
+func enumAdvice(template, name string, choices []any) string {
+	allowed, err := json.Marshal(choices)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf(template, name, allowed)
+}
+
+// numberAdvice reports the allowed interval only if the submitted number violates it.
+func numberAdvice(name string, field *jsonschema.Schema, value float64) string {
+	const (
+		exclusiveMinimum = "Argument %q must be greater than %g."
+		minimum          = "Argument %q must be at least %g."
+		maximum          = "Argument %q must be at most %g."
+		between          = "Argument %q must be between %g and %g."
+	)
+	below := field.Minimum != nil && value < *field.Minimum
+	above := field.Maximum != nil && value > *field.Maximum
+	switch {
+	case (below || above) && field.Minimum != nil && field.Maximum != nil:
+		return fmt.Sprintf(between, name, *field.Minimum, *field.Maximum)
+	case below:
+		return fmt.Sprintf(minimum, name, *field.Minimum)
+	case above:
+		return fmt.Sprintf(maximum, name, *field.Maximum)
+	case field.ExclusiveMinimum != nil && value <= *field.ExclusiveMinimum:
+		return fmt.Sprintf(exclusiveMinimum, name, *field.ExclusiveMinimum)
+	default:
+		return ""
+	}
 }
 
 // argumentType reports only the JSON category of a decoded argument.

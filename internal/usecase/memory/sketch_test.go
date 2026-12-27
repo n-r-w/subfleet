@@ -48,7 +48,6 @@ func TestSketchStaysAvailableWithoutStoredVectors(t *testing.T) {
 	out, err := service.Sketch(t.Context(), testCaller(root, memory.ScopeCurrent), mcp.SketchRequest{})
 	// Assert the result is a truthful empty structural outline and preserves the operator's original diagnostic.
 	require.NoError(t, err)
-	require.Equal(t, mcp.SketchStructural, out.Mode)
 	require.Empty(t, out.Entries)
 	require.Zero(t, out.TotalTurns)
 	require.ErrorIs(t, service.diagnostics.storageErr, storeErr)
@@ -129,8 +128,6 @@ func TestSketchUsesStoredNovelty(t *testing.T) {
 	structural, err := service.Sketch(t.Context(), caller, req)
 	// Assert actual selection mode, endpoint reservation, chronology and total budget without external inference.
 	require.NoError(t, err)
-	require.Equal(t, mcp.SketchVector, vector.Mode)
-	require.Equal(t, mcp.SketchStructural, structural.Mode)
 	for _, sample := range []mcp.SketchResponse{vector, structural} {
 		require.Equal(t, 5, sample.TotalTurns)
 		require.GreaterOrEqual(t, len(sample.Entries), 3)

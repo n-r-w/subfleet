@@ -46,6 +46,7 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 				access.MemoryScope = memory.ScopeAll
 			case session.OrEmpty() == "sf-2":
 				access.MemoryScope = memory.ScopeWorkspace
+				access.Subagents = false
 			case session.IsSome():
 				access.MemoryScope = memory.ScopeCurrent
 			}
@@ -110,6 +111,31 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 	require.ElementsMatch(t, []any{"conversation", "thinking", "tool_call", "tool_output"}, recallItems["enum"])
 	getBlockType := listedProperties(t, managedTools[toolMemoryGet])[argMemoryBlockType]
 	require.ElementsMatch(t, []any{"all", "conversation", "thinking", "tool_call", "tool_output"}, getBlockType["enum"])
+
+	// Assert the public schemas use the current names and match the executable result and character bounds.
+	assertListedToolSchema(t, managedTools, toolMemoryRecall,
+		[]string{"block_types", "limit", "query", "scope", "since", "subagent", "until"}, []string{"query"})
+	assertListedToolSchema(t, managedTools, toolMemorySessions,
+		[]string{"include_archived", "limit", "offset", "scope", "since", "until"}, nil)
+	assertListedToolSchema(t, workspaceTools, toolMemorySketch, []string{"max_chars", "target_id"}, nil)
+	assertListedToolSchema(t, managedTools, toolMemoryScan, []string{"limit", "query", "target_id"}, []string{"query"})
+	assertListedToolSchema(t, managedTools, toolMemoryGet,
+		[]string{"block_type", "cursor", "from", "max_chars", "tail", "target_id", "to"}, nil)
+	for _, bound := range []struct {
+		tool, argument         string
+		defaultValue, maxValue int
+	}{
+		{tool: toolMemoryRecall, argument: argMemoryLimit, defaultValue: 5, maxValue: 10},
+		{tool: toolMemorySessions, argument: argMemoryLimit, defaultValue: 10, maxValue: 20},
+		{tool: toolMemoryScan, argument: argMemoryLimit, defaultValue: 10, maxValue: 20},
+		{tool: toolMemorySketch, argument: argMemoryMaxChars, defaultValue: 4000, maxValue: 10000},
+		{tool: toolMemoryGet, argument: argMemoryMaxChars, defaultValue: 8000, maxValue: 16000},
+	} {
+		property := listedProperties(t, managedTools[bound.tool])[bound.argument]
+		require.EqualValues(t, 1, property["minimum"])
+		require.EqualValues(t, bound.maxValue, property["maximum"])
+		require.EqualValues(t, bound.defaultValue, property["default"])
+	}
 
 	// Act with malformed scope values; assert argument advice never reveals hidden selectors or wider choices.
 	const malformed = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":` +

@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/n-r-w/subfleet/internal/usecase/mcp"
-
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/client"
@@ -21,12 +19,12 @@ import (
 
 // historyBlock is sanitized text attached to an exact rendered entry.
 type historyBlock struct {
-	kind   memory.BlockKind           // Content category.
-	text   string                     // Sanitized visible content.
-	cursor int64                      // Activity cursor of the rendered entry.
-	slot   int                        // Stable delegated slot or zero for managed rows.
-	stamp  time.Time                  // Time of the rendered entry.
-	child  mo.Option[mcp.SubagentRef] // Durable navigation reference to a child.
+	kind   memory.BlockKind  // Content category.
+	text   string            // Sanitized visible content.
+	cursor int64             // Activity cursor of the rendered entry.
+	slot   int               // Stable delegated slot or zero for managed rows.
+	stamp  time.Time         // Time of the rendered entry.
+	child  mo.Option[string] // Durable navigation reference to a child.
 }
 
 // historyTurn groups the chronological blocks of one durable attempt or prompt.
@@ -75,7 +73,7 @@ func makeBlock(kind memory.BlockKind, text string, cursor int64, slot int, stamp
 		cursor: cursor,
 		slot:   slot,
 		stamp:  stamp,
-		child:  mo.None[mcp.SubagentRef](),
+		child:  mo.None[string](),
 	}
 }
 
@@ -379,10 +377,7 @@ func actionBlock(action *delegation.Action, cursor int64, slot int, stamp time.T
 	block := makeBlock(memory.BlockToolCall, joinText(action.Tool, local), cursor, slot, stamp)
 	if id, ok := action.TargetID.Get(); ok && subfleetmcp.IsVerifiedDelegation(client.SubfleetServerKey, action.Tool) &&
 		action.Tool == delegation.Start {
-		block.child = mo.Some(mcp.SubagentRef{
-			TargetID:  encodeRef(id, true),
-			SessionID: local,
-		})
+		block.child = mo.Some(memory.EncodeRef(id, true))
 	}
 	return block
 }

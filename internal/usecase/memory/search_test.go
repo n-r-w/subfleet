@@ -330,10 +330,10 @@ func TestUnmatchedWebHitMarksTruncation(t *testing.T) {
 	require.Empty(t, hit.MatchRanges)
 }
 
-// TestRecallRoleAndContext checks role selection, oneline excerpts, and neighboring turns from durable history.
-func TestRecallRoleAndContext(t *testing.T) {
+// TestRecallSubagentAndProject verifies filtering, bounded excerpts, and scope-aware project names.
+func TestRecallSubagentAndProject(t *testing.T) {
 	t.Parallel()
-	// Arrange a root and two roles, only one of which is appropriate for this recall.
+	// Arrange a root and two subagents, only one of which matches for this recall.
 	ctl := gomock.NewController(t)
 	store, source := NewMockIndexStore(ctl), NewMockHistorySource(ctl)
 	service := New(store, source, nil, nil, nil, enabledMemory())
@@ -348,7 +348,7 @@ func TestRecallRoleAndContext(t *testing.T) {
 			Roots:                   map[string]RootEligibility{root.RootID: root},
 			ExcludedProjectsOmitted: false,
 		}, nil).Times(2)
-	block := rankChunk(2, 2, memory.BlockAssistant, "needle "+strings.Repeat("long answer ", 60))
+	block := rankChunk(2, 2, memory.BlockAssistant, "needle "+strings.Repeat("界", 700)+" answer")
 	block.ConversationKey, block.Turn = selected.Key, 2
 	filter := chunkFilter(
 		[]Conversation{selected},
@@ -358,11 +358,11 @@ func TestRecallRoleAndContext(t *testing.T) {
 	)
 	store.EXPECT().SearchFTS(gomock.Any(), FTSQuery{
 		Filter:     filter,
-		Terms:      []string{"needle"},
+		Terms:      []string{"needle", "answer"},
 		ProseLimit: totalCandidates,
 		ToolLimit:  0,
 	}).Return(
-		[]LexicalMatch{{Chunk: block, MatchedTerms: 1}}, nil).Times(2)
+		[]LexicalMatch{{Chunk: block, MatchedTerms: 2}}, nil).Times(2)
 	events := []execution.HistoryEvent{
 		delegatedOutput(1, execution.Text, "", "earlier exchange"),
 		delegatedOutput(2, execution.Text, "", block.Text),
@@ -392,31 +392,34 @@ func TestRecallRoleAndContext(t *testing.T) {
 			Settlements:  nil,
 		}, nil).Times(2)
 	req := mcp.RecallRequest{
-		Query:      "needle",
+		Query:      "needle answer",
 		Scope:      mo.None[memory.Scope](),
 		BlockTypes: nil,
-		Role:       mo.Some("reviewer"),
+		Subagent:   mo.Some("reviewer"),
 		Since:      mo.None[time.Time](),
 		Until:      mo.None[time.Time](),
 		Limit:      1,
-		Oneline:    false,
 	}
-	caller := testCaller(root, memory.ScopeCurrent)
-	// Act and assert verbose recall includes the surrounding exchanges and a usable reference.
-	full, err := service.Recall(t.Context(), caller, req)
+	caller := testCaller(root, memory.ScopeAll)
+	// Act by recalling with the default scope and a named subagent.
+	workspace, err := service.Recall(t.Context(), caller, req)
+	// Assert the durable turn and subagent are usable, with no redundant project name.
 	require.NoError(t, err)
-	require.Len(t, full.Hits, 1)
-	require.Equal(t, encodeRef(selected.Key, true), full.Hits[0].TargetID)
-	require.Equal(t, mo.Some("earlier exchange"), full.Hits[0].ContextBefore)
-	require.Equal(t, mo.Some("later exchange"), full.Hits[0].ContextAfter)
-	// Act and assert the compact variant excludes both neighbors and caps the snippet.
-	req.Oneline = true
-	compact, err := service.Recall(t.Context(), caller, req)
+	require.Len(t, workspace.Hits, 1)
+	hit := workspace.Hits[0]
+	require.Equal(t, memory.EncodeRef(selected.Key, true), hit.TargetID)
+	require.EqualValues(t, 2, hit.Turn)
+	require.Equal(t, mo.Some("reviewer"), hit.Subagent)
+	require.Len(t, []rune(hit.Snippet), 500)
+	require.True(t, hit.Project.IsNone())
+
+	// Act by widening the same query to all projects.
+	req.Scope = mo.Some(memory.ScopeAll)
+	all, err := service.Recall(t.Context(), caller, req)
+	// Assert the project identifies the matching conversation across projects.
 	require.NoError(t, err)
-	require.Len(t, compact.Hits, 1)
-	require.LessOrEqual(t, len(compact.Hits[0].Snippet), onelineLimit)
-	require.True(t, compact.Hits[0].ContextBefore.IsNone())
-	require.True(t, compact.Hits[0].ContextAfter.IsNone())
+	require.Len(t, all.Hits, 1)
+	require.Equal(t, mo.Some(root.ProjectName), all.Hits[0].Project)
 }
 
 // TestFindReturnsSourceErrors checks unresolved and inaccessible conversations do not produce phantom entries.

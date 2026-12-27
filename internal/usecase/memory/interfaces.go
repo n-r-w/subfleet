@@ -237,10 +237,9 @@ type SessionsPage struct {
 
 // SessionSummary separates the editable root title from the historical opening prompt.
 type SessionSummary struct {
-	Root          RootEligibility     // Current authoritative root metadata.
-	OpeningPrompt string              // Bounded excerpt from the first original user prompt.
-	Turns         int                 // Number of recorded root turns.
-	Children      []ChildConversation // Direct delegated children in stable order.
+	Root          RootEligibility // Current authoritative root metadata.
+	OpeningPrompt string          // Bounded excerpt from the first original user prompt.
+	Turns         int             // Number of recorded root turns.
 }
 
 // ConversationRead selects the recorded turns needed for assembly from one pinned snapshot.
