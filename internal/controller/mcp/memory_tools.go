@@ -27,6 +27,7 @@ const (
 	argMemoryBlockType        = "block_type"
 	argMemoryBlockTypes       = "block_types"
 	argMemoryQuery            = "query"
+	jsonSchemaArrayType       = "array"
 	argMemoryLimit            = "limit"
 	argMemoryMaxChars         = "max_chars"
 	argMemoryFrom             = "from"
@@ -69,7 +70,8 @@ func registerMemory[In, Out any](
 		}
 	}
 	if property := schema.Properties[argMemoryBlockTypes]; property != nil {
-		property.Type = "array"
+		// Disallow explicit null values in tools/list; callers omit the optional field for the default.
+		property.Type = jsonSchemaArrayType
 		property.Types = nil
 		property.MinItems = new(1)
 		if property.Items != nil {

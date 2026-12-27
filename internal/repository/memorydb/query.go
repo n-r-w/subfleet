@@ -22,7 +22,8 @@ const (
 	scopedChunks = `c.conversation_key IN (SELECT value FROM json_each(:keys))
  AND (:since IS NULL OR c.created_at_ms >= :since) AND (:until IS NULL OR c.created_at_ms <= :until)`
 	kindClause        = `c.block_kind IN (SELECT value FROM json_each(:kinds))`
-	proseKindClause   = `c.block_kind IN ('user', 'assistant', 'outcome')`
+	proseKindValues   = `'user', 'assistant', 'outcome'`
+	proseKindClause   = `c.block_kind IN (` + proseKindValues + `)`
 	conversationOrder = `c.turn_ordinal, c.anchor_cursor, c.anchor_slot, c.chunk_index, c.id`
 	chunkColumnCount  = 12
 )

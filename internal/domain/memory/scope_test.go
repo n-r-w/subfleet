@@ -70,12 +70,6 @@ func TestBlockFilters(t *testing.T) {
 		require.Equal(t, expectedProse, kind.IsProse())
 	}
 	require.False(t, BlockKind("unknown").IsProse())
-	require.True(t, BlockFilterAll.HasProse())
-	require.True(t, BlockFilterConversation.HasProse())
-	require.False(t, BlockFilterThinking.HasProse())
-	require.False(t, BlockFilterToolCall.HasProse())
-	require.False(t, BlockFilterToolOutput.HasProse())
-	require.False(t, BlockFilter("unknown").HasProse())
 
 	// Act and assert multi-category search sets default to messages and split pools only when mixing prose and auxiliary.
 	def, err := ParseSearchBlockSet(nil)

@@ -24,6 +24,10 @@ const (
 	day                = 24 * time.Hour
 	week               = 7 * day
 	month              = 30 * day
+	periodAll          = "all"
+	periodDay          = "1d"
+	periodWeek         = "7d"
+	periodMonth        = "30d"
 )
 
 // searchPool holds raw ranked or literal candidates and the mode that produced them.
@@ -161,13 +165,13 @@ func webFilter(req web.SearchRequest) (HistoryFilter, error) {
 // searchPeriod converts the supported rolling date filters to inclusive lower bounds.
 func searchPeriod(value string) (mo.Option[time.Time], error) {
 	switch value {
-	case "", "all":
+	case "", periodAll:
 		return mo.None[time.Time](), nil
-	case "1d":
+	case periodDay:
 		return mo.Some(time.Now().Add(-day)), nil
-	case "7d":
+	case periodWeek:
 		return mo.Some(time.Now().Add(-week)), nil
-	case "30d":
+	case periodMonth:
 		return mo.Some(time.Now().Add(-month)), nil
 	default:
 		return mo.None[time.Time](), memory.ErrInvalidQuery

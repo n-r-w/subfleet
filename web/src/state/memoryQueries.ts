@@ -5,7 +5,7 @@ import type { WebMemoryStatusResponse } from '../api/types';
 /** Prefix for all queries invalidated by changes to history or memory configuration. */
 export const memoryKey = ['memory'] as const;
 
-/** The detail query refreshes only while there is observable background work. */
+/** The detail query refreshes rapidly during active work and gently while open and idle. */
 export function memoryStatusOptions(projectKey?: string) {
   return queryOptions({
     queryKey: [...memoryKey, 'status', projectKey],

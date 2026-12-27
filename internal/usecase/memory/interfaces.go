@@ -161,12 +161,12 @@ type ChunkFilter struct {
 	Until            mo.Option[time.Time] // Inclusive upper bound on passage creation time.
 }
 
-// FTSQuery requests lexical candidates with separate pre-truncation quotas.
+// FTSQuery requests lexical candidates with separate pre-truncation quotas for mixed selections.
 type FTSQuery struct {
 	Filter     ChunkFilter // Authoritative conversation and passage filters.
 	Terms      []string    // Ordered query tokens before SQLite query escaping.
-	ProseLimit int         // Maximum prose candidates, or total if explicitly category-filtered.
-	ToolLimit  int         // Maximum tool candidates for unfiltered requests.
+	ProseLimit int         // Primary prose quota for mixed selections, or total quota when unsplit.
+	ToolLimit  int         // Auxiliary quota (thinking and tool traffic) for mixed selections; zero when unsplit.
 }
 
 // LexicalMatch is a lexical candidate, returned in relevance order.

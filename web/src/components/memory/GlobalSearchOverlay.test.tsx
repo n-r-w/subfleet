@@ -43,7 +43,7 @@ it('widens an empty query scope and turns off Exact without modifying what was t
             <GlobalSearchOverlay
               taskId="orch-1"
               sessionId="sf-1"
-              projectKey="p"
+              currentProject={{ key: 'p', name: 'Repo', path: '/work/repo' }}
               onClose={vi.fn()}
               onDiagnostics={vi.fn()}
               onSelect={vi.fn()}
@@ -336,9 +336,23 @@ it('shows delayed searching feedback while waiting and keeps prior results visib
 // Operators can choose or switch any searchable project directly inside Search, even with no open chat.
 it('selects and switches projects inside Search from no-chat state while omitting excluded projects', async () => {
   // Arrange a no-chat Search launch with two searchable projects and one excluded project.
-  const fetch = vi
-    .spyOn(globalThis, 'fetch')
-    .mockImplementation(async () => Response.json({ hits: [], mode: 'hybrid' }));
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/projects')) {
+      return Response.json([
+        { key: 'alpha', name: 'Alpha repo', root_path: '/work/alpha', memory_excluded: false },
+        { key: 'beta', name: 'Beta service', root_path: '/work/beta', memory_excluded: false },
+        { key: 'secret', name: 'Secret repo', root_path: '/work/secret', memory_excluded: true },
+      ]);
+    }
+    return Response.json({ hits: [], mode: 'hybrid' });
+  });
+  const latestSearchUrl = () => {
+    const call = fetch.mock.calls
+      .filter(([input]) => String(input).includes('/memory/search'))
+      .at(-1);
+    return call ? new URL(String(call[0]), location.origin) : undefined;
+  };
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -386,26 +400,24 @@ it('selects and switches projects inside Search from no-chat state while omittin
       target: { value: 'trace' },
     });
     await waitFor(() => {
-      const url = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
-      expect(url.pathname).toContain('/memory/search');
-      expect(url.searchParams.get('scope')).toBe('project');
-      expect(url.searchParams.get('project_key')).toBe('beta');
-      expect(url.searchParams.getAll('block_kind')).toEqual(['conversation']);
+      const url = latestSearchUrl();
+      expect(url?.searchParams.get('scope')).toBe('project');
+      expect(url?.searchParams.get('project_key')).toBe('beta');
+      expect(url?.searchParams.getAll('block_kind')).toEqual(['conversation']);
     });
 
     // Act by switching to All projects and back to Project.
     fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
     expect(screen.queryByRole('combobox', { name: 'Project scope' })).toBeNull();
     await waitFor(() => {
-      const url = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
-      expect(url.searchParams.get('scope')).toBe('all');
+      expect(latestSearchUrl()?.searchParams.get('scope')).toBe('all');
     });
     fireEvent.click(screen.getByRole('button', { name: 'Project' }));
     expect(screen.getByRole('combobox', { name: 'Project scope' })).toBeInTheDocument();
     await waitFor(() => {
-      const url = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
-      expect(url.searchParams.get('scope')).toBe('project');
-      expect(url.searchParams.get('project_key')).toBe('beta');
+      const url = latestSearchUrl();
+      expect(url?.searchParams.get('scope')).toBe('project');
+      expect(url?.searchParams.get('project_key')).toBe('beta');
     });
   } finally {
     fetch.mockRestore();
@@ -413,11 +425,23 @@ it('selects and switches projects inside Search from no-chat state while omittin
 });
 
 // Content category chips default to Messages, allow multi-select combinations, protect the last chip, and support 24h filtering.
-it('supports multi-select content chips, Last 24h period, and Search all content empty recovery', async () => {
+it('supports multi-select content chips, Last 24h period, and Search all content / Any time empty recovery', async () => {
   // Arrange empty results so recovery actions appear alongside filter chips.
-  const fetch = vi
-    .spyOn(globalThis, 'fetch')
-    .mockImplementation(async () => Response.json({ hits: [], mode: 'hybrid' }));
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/projects')) {
+      return Response.json([
+        { key: 'p', name: 'Repo', root_path: '/work/repo', memory_excluded: false },
+      ]);
+    }
+    return Response.json({ hits: [], mode: 'hybrid' });
+  });
+  const latestSearchUrl = () => {
+    const call = fetch.mock.calls
+      .filter(([input]) => String(input).includes('/memory/search'))
+      .at(-1);
+    return call ? new URL(String(call[0]), location.origin) : undefined;
+  };
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -425,7 +449,7 @@ it('supports multi-select content chips, Last 24h period, and Search all content
           <ConfigProvider theme={{ token: { motion: false } }}>
             <GlobalSearchOverlay
               taskId="orch-1"
-              projectKey="p"
+              currentProject={{ key: 'p', name: 'Repo', path: '/work/repo' }}
               projects={[{ key: 'p', name: 'Repo', path: '/work/repo' }]}
               onClose={vi.fn()}
               onDiagnostics={vi.fn()}
@@ -457,26 +481,93 @@ it('supports multi-select content chips, Last 24h period, and Search all content
       target: { value: 'trace' },
     });
 
-    // Assert repeated block_kind values and 1d period reach the search endpoint.
+    // Assert repeated block_kind values, 1d period, and both widening recovery buttons appear.
     await screen.findByRole('button', { name: 'Search all content' });
-    const mixed = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
-    expect(mixed.searchParams.getAll('block_kind')).toEqual(['conversation', 'tool_output']);
-    expect(mixed.searchParams.get('period')).toBe('1d');
+    expect(screen.getByRole('button', { name: 'Any time' })).toBeInTheDocument();
+    const mixed = latestSearchUrl();
+    expect(mixed?.searchParams.getAll('block_kind')).toEqual(['conversation', 'tool_output']);
+    expect(mixed?.searchParams.get('period')).toBe('1d');
 
-    // Act by clicking Search all content in the empty state.
+    // Act by clicking Search all content, waiting for the widened empty state, then clicking Any time.
     fireEvent.click(screen.getByRole('button', { name: 'Search all content' }));
+    const anyTimeRecovery = await screen.findByRole('button', { name: 'Any time' });
+    expect(screen.queryByRole('button', { name: 'Search all content' })).toBeNull();
+    fireEvent.click(anyTimeRecovery);
 
-    // Assert all four categories activate and Search all content disappears.
+    // Assert all four categories activate, period resets to all, and both recovery buttons disappear.
     await waitFor(() => {
-      const widened = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
-      expect(widened.searchParams.getAll('block_kind')).toEqual([
+      const widened = latestSearchUrl();
+      expect(widened?.searchParams.getAll('block_kind')).toEqual([
         'conversation',
         'thinking',
         'tool_call',
         'tool_output',
       ]);
+      expect(widened?.searchParams.get('period')).toBe('all');
     });
     expect(screen.queryByRole('button', { name: 'Search all content' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Any time' })).toBeNull();
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+// Current task project metadata stays visible with disjoint sidebar rows, live exclusions override stale rows, and registry errors retry cleanly.
+it('preserves current project label, honors live exclusion updates, and retries failed project registry loads', async () => {
+  // Arrange a current project absent from sidebar rows, a first failing /projects load, and a second load excluding that project.
+  let projectCalls = 0;
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/projects')) {
+      projectCalls++;
+      if (projectCalls === 1) {
+        return Response.json({ error: 'registry unavailable' }, { status: 500 });
+      }
+      return Response.json([
+        {
+          key: 'active-repo',
+          name: 'Active repo',
+          root_path: '/work/active',
+          memory_excluded: true,
+        },
+        { key: 'other-repo', name: 'Other repo', root_path: '/work/other', memory_excluded: false },
+      ]);
+    }
+    return Response.json({ hits: [], mode: 'hybrid' });
+  });
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <GlobalSearchOverlay
+              taskId="orch-1"
+              currentProject={{ key: 'active-repo', name: 'Active repo', path: '/work/active' }}
+              projects={[{ key: 'other-repo', name: 'Other repo', path: '/work/other' }]}
+              onClose={vi.fn()}
+              onDiagnostics={vi.fn()}
+              onSelect={vi.fn()}
+            />
+          </ConfigProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    // Assert the current project's label renders immediately even though it is absent from sidebar projects.
+    expect(screen.getByText('Active repo')).toBeInTheDocument();
+
+    // Act by opening the picker when /projects fails.
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Project scope' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('registry unavailable');
+
+    // Act by clicking Retry so the updated registry excludes active-repo.
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+
+    // Assert the newly excluded project is removed from choices and cleared from active selection.
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Project scope' }));
+    expect(await screen.findByRole('option', { name: /Other repo/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Active repo/ })).toBeNull();
   } finally {
     fetch.mockRestore();
   }

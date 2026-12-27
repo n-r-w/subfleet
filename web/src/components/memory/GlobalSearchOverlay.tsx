@@ -71,6 +71,25 @@ const allContentCategories: WebMemoryBlockFilter[] = contentCategories.map((item
 const contentCategoriesGroupLabel = 'Content categories';
 const soleCategoryTitlePrefix = 'Select another category to turn off ';
 const searchAllContentLabel = 'Search all content';
+const clearTimeRangeLabel = 'Any time';
+const retryProjectsLabel = 'Retry';
+const projectsLoadErrorPrefix = 'Could not load all projects: ';
+
+/** Rolling time-range option metadata for the search filter select. */
+interface TimeRangeOption {
+  /** Query parameter token accepted by the Operator search API. */
+  value: NonNullable<MemorySearchQuery['period']>;
+  /** Human-readable option label. */
+  label: string;
+}
+
+/** Supported rolling time-range choices in display order. */
+const timeRanges: readonly TimeRangeOption[] = [
+  { value: 'all', label: 'Any time' },
+  { value: '1d', label: 'Last 24h' },
+  { value: '7d', label: 'Last 7d' },
+  { value: '30d', label: 'Last 30d' },
+];
 /** Display label and explanatory tooltip for one non-default content category badge. */
 interface CategoryBadge {
   /** Short pill text rendered on the search result row. */
@@ -144,10 +163,9 @@ function wrapSearchFocus(event: KeyboardEvent<HTMLDivElement>) {
 export default function GlobalSearchOverlay({
   taskId,
   sessionId,
-  projectKey,
+  currentProject,
   initialProject,
   projects,
-  canLoadProjects = false,
   homePath,
   onClose,
   onDiagnostics,
@@ -157,14 +175,12 @@ export default function GlobalSearchOverlay({
   taskId?: string;
   /** Open managed delegated session. */
   sessionId?: string;
-  /** Canonical project of the open chat when it participates in session memory. */
-  projectKey?: string;
+  /** Project metadata of the open chat when it participates in session memory. */
+  currentProject?: SearchProjectTarget;
   /** Explicit project preselected when launched from a project menu. */
   initialProject?: SearchProjectTarget;
   /** Projects already known from the active sidebar view. */
   projects?: SearchProjectTarget[];
-  /** Whether opening the project picker should lazily query registered projects from the daemon. */
-  canLoadProjects?: boolean;
   /** Home directory used to abbreviate project paths in the picker. */
   homePath?: string;
   /** Dismisses search and restores trigger focus. */
@@ -183,7 +199,7 @@ export default function GlobalSearchOverlay({
     void navigate(path, { state: { memoryJump: memoryJump(hit, nextReadSequence()) } });
   }
   const results = useRef<HTMLElement>(null);
-  const defaultProjectKey = initialProject?.key ?? projectKey;
+  const defaultProjectKey = initialProject?.key ?? currentProject?.key;
   const [active, setActive] = useState(0);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -201,7 +217,9 @@ export default function GlobalSearchOverlay({
   const [period, setPeriod] = useState<MemorySearchQuery['period']>('all');
   const [copied, setCopied] = useState<string>();
   const [prior, setPrior] = useState<{
+    /** Scope identity guarding retained hits across scope/project switches. */
     scopeKey: string;
+    /** Last settled search response shown while a refinement query is in flight. */
     data: WebMemorySearchResponse;
   }>();
   const { copy, manualDialog } = useCopyText();
@@ -209,17 +227,33 @@ export default function GlobalSearchOverlay({
   const registeredProjects = useQuery({
     queryKey: ['projects'],
     queryFn: ({ signal }) => getProjects(signal),
-    enabled: canLoadProjects && (pickerOpened || (scope === 'project' && !selectedProjectKey)),
+    enabled: pickerOpened || (scope === 'project' && !selectedProjectKey),
     staleTime: 30_000,
     retry: false,
   });
-  const projectChoices = useMemo(() => {
+  const { projectChoices, excludedProjectKeys } = useMemo(() => {
     const byKey = new Map<string, SearchProjectTarget>();
+    const excluded = new Set<string>();
     for (const item of projects ?? []) {
-      if (!item.memoryExcluded) byKey.set(item.key, item);
+      if (item.memoryExcluded) excluded.add(item.key);
+      else byKey.set(item.key, item);
     }
+    for (const fallback of [currentProject, initialProject]) {
+      if (!fallback) continue;
+      if (fallback.memoryExcluded) {
+        excluded.add(fallback.key);
+        byKey.delete(fallback.key);
+      } else if (!excluded.has(fallback.key)) {
+        byKey.set(fallback.key, fallback);
+      }
+    }
+    // Live registry flags supersede cached sidebar or launch snapshots in either direction.
     for (const item of registeredProjects.data ?? []) {
-      if (!item.memory_excluded) {
+      if (item.memory_excluded) {
+        excluded.add(item.key);
+        byKey.delete(item.key);
+      } else {
+        excluded.delete(item.key);
         byKey.set(item.key, {
           key: item.key,
           name: item.name,
@@ -228,14 +262,12 @@ export default function GlobalSearchOverlay({
         });
       }
     }
-    if (initialProject && !initialProject.memoryExcluded) {
-      byKey.set(initialProject.key, initialProject);
-    }
-    return Array.from(byKey.values()).sort(
+    const sorted = Array.from(byKey.values()).sort(
       (a, b) =>
         a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.key.localeCompare(b.key),
     );
-  }, [initialProject, projects, registeredProjects.data]);
+    return { projectChoices: sorted, excludedProjectKeys: excluded };
+  }, [currentProject, initialProject, projects, registeredProjects.data]);
   const projectByKey = useMemo(
     () => new Map(projectChoices.map((item) => [item.key, item])),
     [projectChoices],
@@ -248,8 +280,13 @@ export default function GlobalSearchOverlay({
       })),
     [homePath, projectChoices],
   );
-  const activeProjectKey = selectedProjectKey ?? projectChoices[0]?.key;
-  const selectedProject = selectedProjectKey ? projectByKey.get(selectedProjectKey) : undefined;
+  // Drop an active selection if fresher project policy marks that project excluded.
+  const effectiveProjectKey =
+    selectedProjectKey && !excludedProjectKeys.has(selectedProjectKey)
+      ? selectedProjectKey
+      : undefined;
+  const activeProjectKey = effectiveProjectKey ?? projectChoices[0]?.key;
+  const selectedProject = effectiveProjectKey ? projectByKey.get(effectiveProjectKey) : undefined;
   const trimmedLength = Array.from(query.trim()).length;
   const hasMinQuery = trimmedLength >= minSearchChars;
   useEffect(() => {
@@ -273,7 +310,7 @@ export default function GlobalSearchOverlay({
     setActive(0);
   };
   const activeQuery = hasMinQuery && query === debouncedQuery ? debouncedQuery : '';
-  const scopeKey = scope === 'project' ? `project:${selectedProjectKey ?? ''}` : scope;
+  const scopeKey = scope === 'project' ? `project:${effectiveProjectKey ?? ''}` : scope;
   const params: MemorySearchQuery = {
     q: activeQuery,
     scope,
@@ -282,13 +319,13 @@ export default function GlobalSearchOverlay({
     exact,
     block_kind: categories,
     period,
-    ...(scope === 'project' ? { project_key: selectedProjectKey } : {}),
+    ...(scope === 'project' ? { project_key: effectiveProjectKey } : {}),
     ...(scope === 'current' ? (sessionId ? { session_id: sessionId } : { task_id: taskId }) : {}),
   };
   const result = useQuery({
     queryKey: [...memoryKey, 'search', params],
     queryFn: ({ signal }) => searchMemoryHistory(params, signal),
-    enabled: !!activeQuery && (scope !== 'project' || Boolean(selectedProjectKey)),
+    enabled: !!activeQuery && (scope !== 'project' || Boolean(effectiveProjectKey)),
     retry: false,
   });
   useEffect(() => {
@@ -389,12 +426,9 @@ export default function GlobalSearchOverlay({
                 type="button"
                 className="sf-search-chip"
                 aria-pressed={value === scope}
-                disabled={
-                  (value === 'current' && !taskId && !sessionId) ||
-                  (value === 'project' && !activeProjectKey && !canLoadProjects)
-                }
+                disabled={value === 'current' && !taskId && !sessionId}
                 onClick={() => {
-                  if (value === 'project' && !selectedProjectKey && activeProjectKey) {
+                  if (value === 'project' && !effectiveProjectKey && activeProjectKey) {
                     setSelectedProjectKey(activeProjectKey);
                   }
                   setScope(value);
@@ -405,7 +439,7 @@ export default function GlobalSearchOverlay({
               </button>
             ))}
           </fieldset>
-          {scope === 'project' && (projectChoices.length > 0 || canLoadProjects) && (
+          {scope === 'project' && (
             <SearchSelect
               size="small"
               className="sf-search-project-select"
@@ -414,10 +448,13 @@ export default function GlobalSearchOverlay({
               searchPlaceholder={filterProjectsPlaceholder}
               listHeight={240}
               popupMatchSelectWidth={260}
-              value={selectedProjectKey}
+              value={effectiveProjectKey}
               options={projectOptions}
               onOpenChange={(open) => {
-                if (open) setPickerOpened(true);
+                if (open) {
+                  setPickerOpened(true);
+                  if (registeredProjects.isError) void registeredProjects.refetch();
+                }
               }}
               labelRender={(option) => {
                 const item = projectByKey.get(String(option.value));
@@ -493,12 +530,24 @@ export default function GlobalSearchOverlay({
             value={period}
             onChange={(e) => setPeriod(e.target.value as MemorySearchQuery['period'])}
           >
-            <option value="all">Any time</option>
-            <option value="1d">Last 24h</option>
-            <option value="7d">Last 7d</option>
-            <option value="30d">Last 30d</option>
+            {timeRanges.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
           </select>
         </div>
+        {scope === 'project' && registeredProjects.error && (
+          <div className="sf-search-picker-error" role="alert">
+            <span>
+              {projectsLoadErrorPrefix}
+              {registeredProjects.error.message}
+            </span>
+            <button type="button" onClick={() => void registeredProjects.refetch()}>
+              {retryProjectsLabel}
+            </button>
+          </div>
+        )}
       </div>
       {result.data?.degraded_reason && (
         <div className="sf-search-degraded" role="status">
@@ -636,6 +685,18 @@ export default function GlobalSearchOverlay({
                 }}
               >
                 {searchAllContentLabel}
+              </button>
+            )}
+            {period !== 'all' && (
+              <button
+                type="button"
+                className="sf-search-chip"
+                onClick={() => {
+                  setPeriod('all');
+                  setActive(0);
+                }}
+              >
+                {clearTimeRangeLabel}
               </button>
             )}
             {scope !== 'all' && (

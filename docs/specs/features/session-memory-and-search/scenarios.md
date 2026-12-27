@@ -116,13 +116,13 @@ Hybrid retrieval ranks mixed Russian/English queries accurately without lexical 
 
 **Shall:**
 - THE daemon SHALL combine lexical and semantic ranking so strong cross-lingual semantic matches are not demoted by stopword or single-token lexical matches.
-- THE daemon SHALL balance candidate selection across content categories when no category filter is supplied so lengthy tool outputs do not crowd out prose conversation hits.
+- THE daemon SHALL default omitted category filters to conversation messages and balance candidate selection across content categories when a search mixes conversation messages with auxiliary categories (`thinking`, `tool_call`, `tool_output`) so lengthy tool outputs or reasoning noise do not crowd out conversation hits.
 - THE daemon SHALL apply configured cross-encoder reranking by default on agent `memory_recall` and SHALL NOT call the reranker on interactive Web Workbench global search.
 
 ### How to test
 - Seed history with English prose decisions, Russian discussions, and verbose multi-kilobyte tool outputs containing overlapping common words; stub embeddings and reranker endpoints to record request counts.
-- Run a Russian query targeting an English prose decision via `memory_recall`; verify the prose hit ranks ahead of noisy tool outputs and the reranker stub received the call.
-- Run the same query via Web Workbench global search (default hybrid mode and `Exact` mode); verify the relevant hit is returned quickly and the reranker stub received zero calls.
+- Run a Russian query targeting an English prose decision via `memory_recall` with both default categories and explicit `["conversation", "tool_output"]`; verify the prose hit ranks ahead of noisy tool outputs and the reranker stub received the call.
+- Run the same query via Web Workbench global search (default messages-only, mixed `conversation` + `tool_output`, and `Exact` mode); verify the relevant hit is returned quickly and the reranker stub received zero calls.
 
 ### Examples
 - Input: Corpus with an English architectural decision on context compaction and 20 lengthy tool outputs mentioning common Russian/English words; query `"как работает сжатие контекста перед очередью"`.

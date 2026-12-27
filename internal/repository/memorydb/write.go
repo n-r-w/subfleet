@@ -241,7 +241,7 @@ func (s *Service) ClearMismatchedEmbeddings(ctx context.Context, fingerprint str
 	return s.transact(ctx, func(tx *sql.Tx) error {
 		const query = `DELETE FROM memory_embeddings
  WHERE fingerprint != ?
- OR chunk_id IN (SELECT id FROM memory_chunks WHERE block_kind NOT IN ('user', 'assistant', 'outcome'))`
+ OR chunk_id IN (SELECT id FROM memory_chunks WHERE block_kind NOT IN (` + proseKindValues + `))`
 		if _, err := tx.ExecContext(ctx, query, fingerprint); err != nil {
 			return fmt.Errorf("clear incompatible embeddings: %w", err)
 		}

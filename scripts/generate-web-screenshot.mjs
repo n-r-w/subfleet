@@ -2300,8 +2300,10 @@ async function main() {
         const waitDialog = () => {
           const input = document.querySelector('input[aria-label="Search query"]');
           const allBtn = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'All projects');
-          if (input && allBtn) {
+          const toolOutBtn = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Tool output');
+          if (input && allBtn && toolOutBtn) {
             allBtn.click();
+            toolOutBtn.click();
             const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
             setter.call(input, 'idempotent retry');
             input.dispatchEvent(new Event('input', { bubbles: true }));

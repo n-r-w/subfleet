@@ -15,16 +15,25 @@ const (
 	BlockOutcome    BlockKind = "outcome"
 )
 
-// IsProse reports whether k represents conversation prose eligible for semantic embeddings.
-func (k BlockKind) IsProse() bool {
+// category maps a durable block kind to its retrieval filter category.
+func (k BlockKind) category() BlockFilter {
 	switch k {
 	case BlockUser, BlockAssistant, BlockOutcome:
-		return true
-	case BlockThinking, BlockToolCall, BlockToolOutput:
-		return false
+		return BlockFilterConversation
+	case BlockThinking:
+		return BlockFilterThinking
+	case BlockToolCall:
+		return BlockFilterToolCall
+	case BlockToolOutput:
+		return BlockFilterToolOutput
 	default:
-		return false
+		return ""
 	}
+}
+
+// IsProse reports whether k represents conversation prose eligible for semantic embeddings.
+func (k BlockKind) IsProse() bool {
+	return k.category() == BlockFilterConversation
 }
 
 // BlockFilter selects a category or allows all block kinds.
@@ -52,28 +61,11 @@ func ParseBlockFilter(value string) (BlockFilter, error) {
 
 // Matches reports whether kind is selected by f.
 func (f BlockFilter) Matches(kind BlockKind) bool {
-	switch f {
-	case BlockFilterAll:
+	if f == BlockFilterAll {
 		return true
-	case BlockFilterConversation:
-		return kind == BlockUser || kind == BlockAssistant || kind == BlockOutcome
-	case BlockFilterThinking, BlockFilterToolCall, BlockFilterToolOutput:
-		return BlockKind(f) == kind
-	default:
-		return false
 	}
-}
-
-// HasProse reports whether f admits any embeddable prose block kind.
-func (f BlockFilter) HasProse() bool {
-	switch f {
-	case BlockFilterAll, BlockFilterConversation:
-		return true
-	case BlockFilterThinking, BlockFilterToolCall, BlockFilterToolOutput:
-		return false
-	default:
-		return false
-	}
+	category := kind.category()
+	return category != "" && f == category
 }
 
 // BlockSet selects one or more content categories for search retrieval.
@@ -123,15 +115,17 @@ func ParseSearchBlockSet(filters []BlockFilter) (BlockSet, error) {
 
 // Matches reports whether kind is included in s.
 func (s BlockSet) Matches(kind BlockKind) bool {
-	switch kind {
-	case BlockUser, BlockAssistant, BlockOutcome:
+	switch kind.category() {
+	case BlockFilterConversation:
 		return s&blockConversation != 0
-	case BlockThinking:
+	case BlockFilterThinking:
 		return s&blockThinking != 0
-	case BlockToolCall:
+	case BlockFilterToolCall:
 		return s&blockToolCall != 0
-	case BlockToolOutput:
+	case BlockFilterToolOutput:
 		return s&blockToolOutput != 0
+	case BlockFilterAll:
+		return false
 	default:
 		return false
 	}

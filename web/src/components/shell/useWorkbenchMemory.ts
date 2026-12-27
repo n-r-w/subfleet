@@ -38,7 +38,10 @@ export function useWorkbenchMemory(view: MemoryView) {
   const location = useLocation();
   const client = useQueryClient();
   const [settings, setSettings] = useState(false);
-  const [search, setSearch] = useState<{ project?: SearchProjectTarget } | null>(null);
+  const [search, setSearch] = useState<{
+    /** Explicit project selected when Search was launched from a project menu. */
+    project?: SearchProjectTarget;
+  } | null>(null);
   const [findRoute, setFindRoute] = useState<string>();
   const [findRequest, setFindRequest] = useState<MemoryJump>();
   const [missing, setMissing] = useState<number>();

@@ -57,11 +57,15 @@ func (s *Service) SearchFTS(ctx context.Context, query memory.FTSQuery) (_ []mem
 		return nil, err
 	}
 	// Split pools only when mixing conversation prose with auxiliary reasoning or tool blocks.
-	kinds, tools, toolLimit := selectedKinds(query.Filter.Blocks), []domain.BlockKind{}, 0
+	var kinds []domain.BlockKind
+	tools := []domain.BlockKind{}
+	toolLimit := 0
 	if query.Filter.Blocks.SplitsPools() {
 		kinds = selectedProseKinds(query.Filter.Blocks)
 		tools = selectedAuxiliaryKinds(query.Filter.Blocks)
 		toolLimit = query.ToolLimit
+	} else {
+		kinds = selectedKinds(query.Filter.Blocks)
 	}
 	proseJSON, err := json.Marshal(kinds)
 	if err != nil {
