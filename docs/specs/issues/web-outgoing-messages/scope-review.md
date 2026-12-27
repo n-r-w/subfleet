@@ -72,9 +72,9 @@ None.
 | FRQ.02 | Preserve original-request recovery and newer drafts. Test lost request versus lost response once each; do not expand offline operation. | A, F |
 | FRQ.03 | Preserve the existing choice of capabilities. Keep action-versus-label and stale-target checks; the wrong route was reproduced. | B, D |
 | FRQ.04 | Keep. A busy but supported correction must not silently become later work, even after the browser closes. | B |
-| FRQ.05 | Keep order, separate outcomes and continuation after refusal. Two consecutive corrections are enough for the basic failure. A three-item case is useful only for the mixed outcome. No new editable second Queue. | B, D |
-| FRQ.06 | Keep both directions of the Queue handoff. Preserve grouping, pauses and edit rules through existing coverage; avoid repeating unrelated policy permutations. | C, F |
-| FRQ.07 | Keep. Check lack of visual change before and after confirmation inside A, B and C. No separate progress feature. | A, B, C |
+| FRQ.05 | Keep order, separate outcomes and continuation after refusal. Two consecutive corrections are enough for the basic failure. A three-item case is useful only for the mixed outcome. Exercise shared Edit and Withdraw controls before the dispatch cutoff, without converting corrections to Queue. | B, D |
+| FRQ.06 | Keep both directions of the Queue handoff. Check partial grouping before an edit and independent recovery pauses; avoid repeating unrelated policy permutations. | C, F |
+| FRQ.07 | Check silent ordinary delivery and the Steering to history transition under [FRQ.07](prd.md#functional-requirements). | A, B, C, G |
 | FRQ.08 | Keep distinct actionable outcomes. Limit off-screen feedback as in FND.03. Do not create a new state for each failure cause. | B, E, G |
 | FRQ.08.1 | Keep visible Restore draft and separate copy semantics: an automatic resend could target different work. Check text, images and a newer draft in the same recovery flow. | E |
 | FRQ.09 | Keep. Two actual native requests were observed. One repeated deliberate submission is a necessary counterexample to text-based deduplication. | C, D |

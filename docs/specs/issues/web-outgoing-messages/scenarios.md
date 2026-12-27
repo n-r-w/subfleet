@@ -7,12 +7,12 @@ These are approved acceptance checks, not test results. The [scope decisions](pr
 ## Approved acceptance flows
 
 1. **A. Direct Send:** Hold initial launch of a newly created chat. Submit before readiness, inspect from a fresh device and type a newer draft. Release launch for success or fail launch after acceptance. Check immediate visibility, no second copy, no automatic resend after failure and preservation of the newer draft. Refusal before acceptance and Send that reopens a released chat are separate controls, not substitutes for this case. **Checks:** FRQ.01–03, .06–07, NRQ.01–02.
-2. **B. Busy Steer:** During a Pi tool call accept two corrections. Check the actual route, ordering, closing the first browser, and silent confirmation. Alternate endings: safe refusal followed by the next correction, or expiry while still unsent. Include supported preparation, a stale submission gesture and an image-only input. Never deliver to a successor. **Checks:** FRQ.01, .03–05, .07–08, .11, NRQ.01–02.
-3. **C. Queue handoff:** Observe insertion, edit or withdrawal, grouped claim, preparation, delivery and the safe return of a never-sent group. Delay the queue view versus history in both orders. Verify membership, attachments and one representation throughout, including intentional equal texts. **Checks:** FRQ.01, .06–07, .09, NRQ.01–02.
+2. **B. Busy Steer:** During a Pi tool call accept two corrections. Include editing and withdrawal on either side of the dispatch cutoff. Check the actual route, ordering, closing the first browser, and transfer from above the editor into history without splitting output. Alternate endings: safe refusal followed by the next correction, or expiry while still unsent. Include supported preparation, a stale submission gesture and an image-only input. Never deliver to a successor. **Checks:** FRQ.01, .03–05, .07–08, .11, NRQ.01–02.
+3. **C. Queue handoff:** Observe insertion, edit or withdrawal, grouped claim up to an edit boundary, preparation, delivery and the safe return of a never-sent group. Delay the queue view versus history in both orders. Verify membership, attachments and one representation throughout, including intentional equal texts. **Checks:** FRQ.01, .06–07, .09, NRQ.01–02.
 4. **D. One user action, one dispatch:** In the Codex response-before-confirmation window change a next-reply setting. Count actual requests and check the new setting on the next reply. Deliberately submit equal text twice as a control. Count requests during A and C too, without repeating the Codex-specific timing everywhere. **Checks:** FRQ.05, .09–10.
 5. **E. Failure and recovery:** Compare pre-dispatch Stop, refusal, cancellation and uncertain delivery, including from earlier history and a second device. Verify status details, copy, restoration without sending or overwriting, and explicit resubmission as new work. Check both direct restoration and inspection of uncertain content. A confirmed message remains normal after a later failure. **Checks:** FRQ.01, .08, .08.1, NRQ.02.
 6. **F. Interrupted work:** Distinguish unanswered acceptance from uncertain delivery. Reconnect or retry only the original request. Check restart for known-unsent ordinary work, the held-group return, an unsent Steer whose target disappears and a possibly sent Steer. Check the confirmed control. Reopening, restoring and resuming Queue remain independent. **Checks:** FRQ.02, .04, .06, .08, .10, NRQ.01.
-7. **G. Provider-specific evidence:** Retain Pi buffering and Codex confirmation observations from B and D. Exercise the recorded Antigravity response and output ordering independently, including loss before conclusive evidence. Verify generic ACP offers Queue. Preserve existing support. Do not claim the assistant used a correction based solely on a later output fragment. **Checks:** FRQ.03–04, .11.
+7. **G. Provider-specific evidence:** Retain Pi buffering and Codex confirmation observations from B and D. Exercise the recorded Antigravity response and output ordering independently, including loss before conclusive evidence. Verify generic ACP offers Queue. Preserve existing support. Do not claim the assistant used a correction based solely on a later output fragment. **Checks:** FRQ.03–04, .07, .11.
 
 The 14 sections below describe the outcomes to check **within these flows**. They are not 14 separate suites. Use alternate runs when outcomes are mutually exclusive. Reuse an existing check where it already establishes the same result.
 
@@ -32,7 +32,7 @@ The 14 sections below describe the outcomes to check **within these flows**. The
 
 **Triggers:** Submit a message, close the first browser after acceptance, and open the chat elsewhere before and after the assistant receives it.
 
-**Shall:** The second device shows each message once with its original content, attachment association and any final exception. It needs no local draft or previous visit. Private unsent text is not transferred.
+**Shall:** The second device shows each non-withdrawn message once with its latest saved content, attachment association and any final exception. It needs no local draft or previous visit. Private unsent text is not transferred.
 
 ### How to test
 Repeat for a direct Send held during preparation, an accepted Steer during tool use and an editable Queue item. Open the attachment on the second device. Repeat after a known failure. Check the original browser again after reconnecting.
@@ -83,7 +83,7 @@ Keep the new assistant unavailable until the first submission has been accepted.
 
 **Triggers:** Submit a correction, close the submitting browser and either make delivery possible or finish the reply first.
 
-**Shall:** Subfleet accepts it immediately as Steer. It appears as a normal sent message and never enters Queue. At the first safe opportunity it reaches that reply without another user action. If the reply ends before dispatch, the operator sees non-delivery; a later reply never receives it.
+**Shall:** Subfleet accepts it immediately as Steer. It appears above the editor under Steering and never enters Queue. At the first safe opportunity it reaches that reply without another user action. If the reply ends before dispatch, the operator sees non-delivery; a later reply never receives it.
 
 ### How to test
 Hold each prerequisite separately. Check a fresh device during the wait. Release only the relevant prerequisite, leaving the reply active and unrelated output quiet. In the alternate run, end the reply while the correction is definitely unsent and allow a legitimate queued follow-up to start.
@@ -100,10 +100,15 @@ Hold each prerequisite separately. Check a fresh device during the wait. Release
 
 **Triggers:** Submit further corrections, change next-reply settings, then deliver or refuse individual corrections.
 
-**Shall:** Each accepted correction appears immediately and once, retains its content and has its own outcome. Corrections reach the same reply separately in acceptance order. A definitive refusal does not discard the next eligible correction. Settings changes neither retarget nor repeat them.
+**Shall:** Each accepted correction appears immediately and once, retains its latest saved content unless withdrawn and has its own outcome. Eligible corrections reach the same reply separately in acceptance order. A definitive refusal does not discard the next eligible correction. Settings changes neither retarget nor repeat them.
 
 ### How to test
 Observe three corrections one at a time. Confirm the first, refuse the second and allow the third. Repeat with the reply ending while one may have reached it and another is known unsent. Check both device views and the assistant's received instructions.
+
+- Hold B for editing while A can still dispatch and C waits. Keep an independent Queue edit and a main draft. Confirm A and stream more output. B and C must not dispatch. Save B with changed text and an attachment; verify only the saved version reaches the original reply, then C. Repeat with Cancel: only the previous saved B is eligible. Verify Queue remains held. Reverse the order of releasing the holds.
+- Withdraw B instead. Verify zero writes for B, no failure or historical copy, and C proceeds when eligible. Replay a stale receipt, an old page and a duplicate withdrawal after reconnect. A stale editor on another device cannot restore B or overwrite a newer revision.
+- Race Edit and Withdraw separately against dispatch authorization, including preflight with the old text already loaded. If the action wins, the old job cannot write. If authorization wins, **Sending** replaces both controls before confirmation even during streaming; a stale click explains the conflict without claiming success. Check actual write counts and persisted content.
+- Close or disconnect the editing tab. Verify the hold persists and another client can explicitly release it without receiving private edits. Separately let the reply end with the editor open. Show the last saved B as not delivered, preserve unsaved text and attachments locally, and keep the main draft untouched. Neither B nor C moves to a successor.
 
 ### Examples
 `Read A`, `Read B`, `Read C` are separate corrections. Refusing B does not mark A or C failed. If B's outcome instead remains unknowable and C was never sent, only B is uncertain; C was not delivered.
@@ -117,30 +122,34 @@ Observe three corrections one at a time. Confirm the first, refuse the second an
 
 **Triggers:** Append, edit and withdraw pending work. Complete the reply, pause preparation of the next group, then either proceed or interrupt before any member was sent.
 
-**Shall:** Pending items are individually editable in Queue only. On claim, the selected members appear once as ordinary conversation messages, in order, without an editable duplicate or a blank interval. Unclaimed items remain in Queue. A safely unsubmitted group returned to a held Queue appears only there. An explicit resume continues from the oldest eligible work. An uncertain submission is not silently returned for replay.
+**Shall:** Pending later work is individually editable in Queue. On claim, the selected members appear once as ordinary conversation messages, in order, without an editable duplicate or a blank interval. Unclaimed items remain in Queue. A safely unsubmitted group returned to a held Queue appears only there. An explicit resume continues from the oldest eligible work. An uncertain submission is not silently returned for replay. Editing blocks only that member and its successors, without overriding other claim restrictions.
 
 ### How to test
 Inspect the list immediately after acceptance and while its refresh is delayed. Exercise automatic claim and manual resume. Open a second device during preparation. Compare actual content, grouping and image order at the assistant. Check safe return on interruption before sending. Reuse existing edit, pause and overflow checks; extend only for a changed outcome.
 
+Queue A, B, C and D as ordinary messages. Edit C while a reply runs. Finish that reply: only A and B form the next request. Verify C stays editable by its owner, D never passes it, and a fresh client sees the hold. Save C as C2: on the next opportunity claim C2 and D. With Cancel, claim C and D. If the edit ends before the first claim, all four may still form one group.
+
+Repeat with A held (no empty request), an earlier prompt boundary, and attachments that exceed the group budget only beyond the hold. Switch the edit from C to B before claim: only A may leave. Race a stale edit against claim. Check both recovery pause and safe return of the prefix: neither Save nor Cancel clears a recovery pause, and Resume never sends a held item. Verify the same no-overtaking rule with consecutive Steers in B.
+
 ### Examples
 Enqueue `A` with image A, `B` with image B, then a skill invocation. Edit B to `B2`, append and withdraw `C`. A and B2 form one reply with two visible messages and the correct images. The skill remains separate. If the group is stopped before sending, A and B2 return in order, paused, with no second recovery copy.
 
-## FRQ.07: Successful delivery is visually silent
+## FRQ.07: Visible corrections without splitting the answer
 
 ### Scenario
 **Actor:** Operator following a live chat.
 
 **Pre-conditions:** Workbench is showing the latest messages. The assistant can keep working without confirming a new instruction.
 
-**Triggers:** Accept input, continue the existing activity, then confirm delivery without another visible change.
+**Triggers:** Accept a correction during streaming. Deliver confirmation and the end of the message in either order.
 
-**Shall:** Direct and steering input appears as normal sent content immediately on acceptance. No extra block, badge, spinner, hint or success notification describes its delivery. Confirmation alone does not move, restyle, retime or duplicate it. Ordinary assistant activity remains distinct from delivery status.
+**Shall:** The correction is immediately accessible under Steering above the editor, with controls only while withdrawal is safe and never counted in Queue. Keep the current answer intact. Neither confirmation during a message nor a break while delivery is unresolved moves it. Once both conditions hold, show it once in history at the next safe position with the original time, attachments and no success indicator. Direct Send and claimed Queue messages stay in history throughout. Compare confirmation before and after the output break. While the correction cannot be withdrawn, the same Sending pill stays visible without hover until transfer or an exception. Verify no intermediate confirmation label, no pill in history and no duplicate status on failure.
 
 ### How to test
-Use a slow first Send, a Pi correction while a tool is running, an image-only correction and a claimed queue item. Inspect while the tool continues, after buffering, and after confirmation alone. Compare the same message before and after, including relative position when more output has appeared. Reopen the chat to check the order persists.
+Run the same placement checks for every supporting backend using its native evidence where available. Split a sentence across chunks, accept two corrections between chunks and keep an editable Queue item. Confirm before the suffix, or finish the block first and delay evidence, including until another message is streaming. Check an idle gap, tool use, an image-only correction and an unresolved outcome at final drain. Show a definitive refusal immediately even if an earlier correction is unresolved. Inspect both devices before and after transfer, reversing receipt and stream order, reloading during the wait and after placement. Check no missing frame, duplicate, reordered correction or changed Queue count. Compare slow Send and claimed Queue controls.
 
 ### Examples
-`Check Linux first` appears once beside its original time before the assistant finishes reading a log. The message looks identical after confirmation. Compare mockup views 1 and 2, not their surrounding review captions.
+`The runner uses Node ` + `22.` remains one message, followed by `Check the Linux runner first.` and `Skip the Windows job.` in that order. Compare the streaming, confirmed, waiting and history views in the mockup.
 
 ## FRQ.08: Exceptions describe the affected message, not the whole reply
 
@@ -151,7 +160,7 @@ Use a slow first Send, a Pi correction while a tool is running, an image-only co
 
 **Triggers:** Refuse a correction while work continues, end a reply before an unsent correction, stop a direct Send during preparation, or lose contact after a possible delivery. Separately, stop after confirmed delivery.
 
-**Shall:** Only an established problem changes a message. Distinguish non-delivery, cancellation and a genuinely unknowable outcome. A confirmed message remains normal even if the reply fails. The operator can notice and locate an off-screen refusal without a forced scroll or duplicate notice when it is visible. The original explanation is accessible on demand, even after reopening.
+**Shall:** Only an established problem adds exception metadata. Inspect it before and after transfer. Distinguish non-delivery, cancellation and a genuinely unknowable outcome. A confirmed message remains normal even if the reply fails. The operator can notice and locate an off-screen refusal without a forced scroll or duplicate notice when it is visible. The original explanation is accessible on demand, even after reopening.
 
 ### How to test
 Run the alternatives independently. Wait through a long tool call first to exclude delay alone as a failure. Inspect the error by selecting the status. Reopen from another device. For uncertainty, check that the risk of duplicate work is explained when inspecting or reusing the input, not as permanent prose under it.
@@ -236,7 +245,7 @@ The tail of an existing answer continues after `Focus on the failing job`. It is
 
 **Triggers:** Delay a refreshed chat view while new conversation entries arrive; reverse that order. Delay the submission response separately. Switch chats, disconnect, then reconnect.
 
-**Shall:** Once acceptance is known, each accepted message remains accessible once in its proper place. A late update never restores an obsolete editable copy, resurrects a withdrawn entry, clears a newer draft or mixes two chats. Disconnected clients show that their information may be stale and converge after reconnecting.
+**Shall:** Once acceptance is known, each non-withdrawn accepted message remains accessible once in its proper place. A late update never restores an obsolete editable copy, resurrects a withdrawn entry, clears a newer draft or mixes two chats. Disconnected clients show that their information may be stale and converge after reconnecting.
 
 ### How to test
 In A–C observe both clients at the relevant handoff. Exercise delayed reads in both orders at Queue claim; repeat elsewhere only for distinct failure modes. Record the visible state before releasing each delayed update. Use repeated identical text with distinct attachments. Compare both clients with the actual assistant inputs.
@@ -255,8 +264,10 @@ An item enters the conversation while a refreshed queue view is delayed. It must
 
 **Shall:** Following remains active at the live end. Deliberate reading is not interrupted. The editor, Queue actions, attachment access and navigation remain usable. Message text is readable and separate from metadata. Exceptions are understandable without relying on color. Existing controls, layout and gestures outside the agreed changes remain intact.
 
+Compare Queue and Steering side by side with one and several messages, long text and images. Check matching disclosure, count, attachment indicator, time and actions for equally eligible rows. Collapse either group during an edit: its count and Editing indicator remain, the other group stays independent, and reopening preserves unsaved text. Change theme while collapsed. Save, cancel, withdraw and transfer; check counts, original acceptance time on both devices and in history, and disappearance of the last empty group. Verify a non-retractable correction shows Sending instead of actions alongside its original time, including after reload. A temporary edit hold alone must not show Sending. A hidden exception must remain discoverable.
+
 ### How to test
-Compare with the current Workbench in both themes and widths. Include long uninterrupted text, image-only messages, multiple corrections, a held Queue and off-screen refusal. In a separate run, keep the reader on an older page while the active reply ends before a correction can be sent. Verify that expiry is noticeable without scrolling, leads to the correct message on request and leaves no duplicate notice once the message is in view. Use keyboard, pointer and narrow-screen touch controls. Inspect the rendered views, not just text content.
+Compare with the current Workbench in both themes and widths. Include long uninterrupted text, image-only messages, multiple corrections with and without actions, an active edit, a rejected late click, an expired edit, a held Queue and off-screen refusal. In a separate run, keep the reader on an older page while the active reply ends before a correction can be sent. Verify that expiry is noticeable without scrolling, leads to the correct message on request and leaves no duplicate notice once the message is in view. Use keyboard, pointer and narrow-screen touch controls. Inspect the rendered views, not just text content.
 
 ### Examples
 While reading an earlier log, a correction fails. The reader can keep reading or locate the failed item. Once it is visible, there is one exception indication and one direct Restore draft action; no persistent explanation or second notice obscures the composer.

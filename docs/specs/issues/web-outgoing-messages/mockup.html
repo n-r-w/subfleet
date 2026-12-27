@@ -6,7 +6,7 @@
 :root {
   color-scheme: dark;
   --text: #e6edf3;
-  --muted: #a1acb9;
+  --muted: #8b949e;
   --page: #080c12;
   --bg: #0d1117;
   --surface: #161b22;
@@ -165,17 +165,140 @@ main:has(.issue input:checked):is(:has(#c:checked),:has(#d:checked)) .submit.c{b
 .issue summary::-webkit-details-marker{display:none}
 .issue summary:hover,.issue summary:focus-visible{outline:1px solid currentColor;outline-offset:1px}
 .recovery{position:absolute;z-index:2;right:9px;top:calc(100% - 3px);background:var(--surface);border:1px solid var(--outline);border-radius:7px;box-shadow:0 6px 16px #0002;padding:10px 12px;max-width:calc(100% - 18px);font-size:12px}
+/* Keep the review toolbar and callout distinct from the themed chat. */
+body{background:#080b10}
+main{max-width:1100px;padding:8px;display:flex;flex-direction:column;height:100dvh;min-height:660px}
+.review-head,.note{background:#11161f;color:#c5d3e2;padding:8px;margin:0;font:12px/1.4 system-ui}
+.review-head{margin-bottom:6px;gap:6px}
+.review-head select,.picker label{background:#161b22;color:#e6edf3;border:1px solid #384351;border-radius:5px;font:inherit;padding:5px}
+.picker input:checked+label{background:#175caa}
+.view{flex:1;min-height:0;display:flex;flex-direction:column;color:var(--text);font:14px/1.5 system-ui}
+.body{flex:1;min-height:100px;overflow:auto}
+.answer{padding-left:12px}
+.queue{border-radius:0;margin:0;border-width:1px 0 0;max-height:16vh;flex:none}
+.queue .row{min-height:38px;overflow-wrap:anywhere;padding:6px 10px}
+.queue .row+.row{border-top:1px solid var(--line)}
+.queue .row time{flex:none}
+.box{padding:0;border:0}
+.bar{margin-top:8px}
+.note{margin-top:6px;border:0}
+.note small{display:block;color:#9fb1c8;font-size:11px}
+[hidden],main [hidden].only{display:none!important}
+main:has(#a:checked) .queue.a,main:has(#h:checked) .queue.h{display:block}
+main:has(#a:checked) .row.h,main:has(#b:checked) .row.h{display:flex}
+main:has(#b:checked) .queue.b{display:block}
+main:has(#h:checked) .queue .row{display:flex}
+main:has(#h:checked) .queue .qt{display:flex}
+.queue summary{cursor:pointer}
+.queue summary::marker{content:""}
+.queue summary::before{content:"▸"}
+.queue[open] summary::before{content:"▾"}
+@media(max-width:540px){main{padding:4px}.queue .row{gap:5px;font-size:12px}.review-head{padding:5px}.head{gap:5px}.note{font-size:11px}}
+.pending{max-height:min(34vh,300px);overflow:auto;flex:none}
+.pending .queue{max-height:none;overflow:visible}
+.pending button{font:inherit;color:var(--muted);background:none;border:0;border-radius:5px;padding:3px 7px;cursor:pointer}
+.pending button:hover{background:var(--counter);color:var(--text)}
+.pending .actions{display:flex;flex:none}
+.pending .bodytext{flex:1;min-width:0;overflow-wrap:anywhere}
+.pending .edit-card{padding:7px 10px;border-block:1px solid var(--outline);background:var(--surface)}
+.pending textarea{display:block;width:100%;background:transparent;color:inherit;border:0;resize:vertical;font:inherit}
+.pending .tools{display:flex;align-items:center;gap:6px;margin-top:4px}
+.pending button.save{background:#216ad0;color:white}
+.pending button:disabled{opacity:.55;cursor:default}
+.pending [role=alert]{padding:6px 10px;color:var(--warn);background:var(--warnBg)}
+/* Workbench styles.css and workbench.css: shared compact controls and message surfaces. */
+.view{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--hover:#1c2128;--header:#1c2430;--accent:#1677ff}
+:root:has(#day:checked) .view{--hover:#f0f4f8;--header:#e6f4ff}
+.top,.head,.bar,.actions,.glyph,.indicator{display:flex;align-items:center}
+.top{height:34px;padding:0 6px;gap:5px;font-size:14px}
+.glyph{width:26px;height:26px;justify-content:center;flex:none;color:var(--muted)}
+.divider{height:16px;border-left:1px solid var(--line)}
+.live{font-size:11px;color:light-dark(#26743a,#7ee787);padding:0 6px;border-radius:4px;background:color-mix(in srgb,currentColor 10%,transparent)}
+.head{padding:5px 8px;gap:4px;border:0}
+.meta{padding:0 8px 5px;background:var(--surface);color:var(--muted);font-size:11.5px;border-bottom:1px solid var(--line)}
+.head .link,.pending button.save{background:var(--accent);color:white;border-radius:4px;font-size:13px;padding:2px 8px}
+.message{padding:9px 12px}
+.answer{padding:4px 12px 4px 10px}
+.progress{padding:8px 22px 12px;font-size:12.5px}
+.foot{padding:6px 8px 7px}
+.hint{min-height:40px;padding-left:2px}
+.bar{gap:6px;font-size:13px}
+.bar .submit{min-width:80px;text-align:center;padding:3px 8px;border-radius:4px}
+.pending{background:var(--surface);max-height:min(42vh,370px)}
+.pending .queue{background:color-mix(in srgb,var(--accent) 6%,transparent);font-size:13px;border:0;border-bottom:1px solid var(--line)}
+.pending .qt{cursor:pointer;gap:6px;font-weight:600;list-style:none}
+.pending summary::-webkit-details-marker{display:none}
+.pending .qt:hover,.pending .row:is(:hover,:focus-within),.pending button:hover{background:var(--hover)}
+.pending .count{font-size:10.5px;font-weight:500;line-height:1.45;color:var(--muted);padding:0 5px;margin-left:4px;background:color-mix(in srgb,var(--line) 45%,transparent)}
+.editing{font-weight:400;padding:1px 6px;border-radius:9px;color:var(--warn);background:var(--warnBg)}
+details[open] .editing{display:none}
+.pending .list{max-height:min(24vh,175px);overflow:auto}
+.pending .list:has(.edit-card){max-height:min(40vh,300px)}
+.pending .row{align-items:center;gap:8px;border-color:var(--outline)}
+.pending .bodytext{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pending .actions{gap:4px}
+/* Match the Workbench processing pill, not the hover-only action controls. */
+.pending .sf-pill{flex:none;display:inline-flex;align-items:center;height:19px;line-height:17px;font-size:11px;font-weight:600;padding-inline:5px;border-radius:4px;color:var(--link);background:color-mix(in srgb,currentColor 11%,transparent)}
+.pending .indicator{font-size:11px;gap:3px;color:var(--muted)}
+.pending time{font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.pending .edit-card{margin:5px 8px;padding:4px 8px 8px;border:1px solid var(--accent);border-radius:6px}
+.pending button:has(.glyph){padding:0}
+.pending button.cancel{border:1px solid var(--outline);color:var(--text);padding:1px 8px}
+.pending :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.pending textarea:focus{outline:none}
+.tile{position:relative;width:72px;height:54px;margin:5px 6px 5px 0;display:inline-block}
+.tile img,.tile svg{width:100%;height:100%;object-fit:cover;border-radius:5px}
+.tile button{position:absolute;top:-4px;right:-4px;width:18px;height:18px;line-height:16px;padding:0;border-radius:50%;background:var(--surface);border:1px solid var(--outline)}
+@media(hover:hover) and (pointer:fine){
+.pending .row:not(:hover,:focus-within) .actions{opacity:0;width:0;margin-left:-8px;overflow:hidden;pointer-events:none}
+}
+.view .day,:root:has(#day:checked) .view .night{display:none}
+:root:has(#day:checked) .view .day{display:flex}
+.pending .indicator .glyph{width:14px;height:14px}
+.pending .row .actions button,.pending .tools button:first-child{width:26px;height:26px;flex:none}
+.pending summary{border:0}
+.pending details[open] summary{border-bottom:1px solid var(--line)}
+.pending .list:has(.edit-card) .row{min-height:38px}
+@media(max-width:540px){.top b{display:none}.top{gap:2px}.head .glyph{width:26px}}
 </style>
+<!-- Inline Ant Design icons from the Workbench dependency for offline review. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="iconEdit" viewBox="0 0 1024 1024"><path fill="currentColor" d="M257.7 752c2 0 4-.2 6-.5L431.9 722c2-.4 3.9-1.3 5.3-2.8l423.9-423.9a9.96 9.96 0 000-14.1L694.9 114.9c-1.9-1.9-4.4-2.9-7.1-2.9s-5.2 1-7.1 2.9L256.8 538.8c-1.5 1.5-2.4 3.3-2.8 5.3l-29.5 168.2a33.5 33.5 0 009.4 29.8c6.6 6.4 14.9 9.9 23.8 9.9zm67.4-174.4L687.8 215l73.3 73.3-362.7 362.6-88.9 15.7 15.6-89zM880 836H144c-17.7 0-32 14.3-32 32v36c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-36c0-17.7-14.3-32-32-32z"/></symbol>
+<symbol id="iconClose" viewBox="0 0 1024 1024"><path fill="currentColor" d="M799.86 166.31c.02 0 .04.02.08.06l57.69 57.7c.04.03.05.05.06.08a.12.12 0 010 .06c0 .03-.02.05-.06.09L569.93 512l287.7 287.7c.04.04.05.06.06.09a.12.12 0 010 .07c0 .02-.02.04-.06.08l-57.7 57.69c-.03.04-.05.05-.07.06a.12.12 0 01-.07 0c-.03 0-.05-.02-.09-.06L512 569.93l-287.7 287.7c-.04.04-.06.05-.09.06a.12.12 0 01-.07 0c-.02 0-.04-.02-.08-.06l-57.69-57.7c-.04-.03-.05-.05-.06-.07a.12.12 0 010-.07c0-.03.02-.05.06-.09L454.07 512l-287.7-287.7c-.04-.04-.05-.06-.06-.09a.12.12 0 010-.07c0-.02.02-.04.06-.08l57.7-57.69c.03-.04.05-.05.07-.06a.12.12 0 01.07 0c.03 0 .05.02.09.06L512 454.07l287.7-287.7c.04-.04.06-.05.09-.06a.12.12 0 01.07 0z"/></symbol>
+<symbol id="iconPicture" viewBox="0 0 1024 1024"><path fill="currentColor" d="M928 160H96c-17.7 0-32 14.3-32 32v640c0 17.7 14.3 32 32 32h832c17.7 0 32-14.3 32-32V192c0-17.7-14.3-32-32-32zm-40 632H136v-39.9l138.5-164.3 150.1 178L658.1 489 888 761.6V792zm0-129.8L664.2 396.8c-3.2-3.8-9-3.8-12.2 0L424.6 666.4l-144-170.7c-3.2-3.8-9-3.8-12.2 0L136 652.7V232h752v430.2zM304 456a88 88 0 100-176 88 88 0 000 176zm0-116c15.5 0 28 12.5 28 28s-12.5 28-28 28-28-12.5-28-28 12.5-28 28-28z"/></symbol>
+<symbol id="iconPlus" viewBox="0 0 1024 1024"><path fill="currentColor" d="M482 152h60q8 0 8 8v704q0 8-8 8h-60q-8 0-8-8V160q0-8 8-8z M192 474h672q8 0 8 8v60q0 8-8 8H160q-8 0-8-8v-60q0-8 8-8z"/></symbol>
+<symbol id="iconDelete" viewBox="0 0 1024 1024"><path fill="currentColor" d="M360 184h-8c4.4 0 8-3.6 8-8v8h304v-8c0 4.4 3.6 8 8 8h-8v72h72v-80c0-35.3-28.7-64-64-64H352c-35.3 0-64 28.7-64 64v80h72v-72zm504 72H160c-17.7 0-32 14.3-32 32v32c0 4.4 3.6 8 8 8h60.4l24.7 523c1.6 34.1 29.8 61 63.9 61h454c34.2 0 62.3-26.8 63.9-61l24.7-523H888c4.4 0 8-3.6 8-8v-32c0-17.7-14.3-32-32-32zM731.3 840H292.7l-24.2-512h487l-24.2 512z"/></symbol>
+<symbol id="iconInbox" viewBox="0 0 1024 1024"><path fill="currentColor" d="M885.2 446.3l-.2-.8-112.2-285.1c-5-16.1-19.9-27.2-36.8-27.2H281.2c-17 0-32.1 11.3-36.9 27.6L139.4 443l-.3.7-.2.8c-1.3 4.9-1.7 9.9-1 14.8-.1 1.6-.2 3.2-.2 4.8V830a60.9 60.9 0 0060.8 60.8h627.2c33.5 0 60.8-27.3 60.9-60.8V464.1c0-1.3 0-2.6-.1-3.7.4-4.9 0-9.6-1.3-14.1zm-295.8-43l-.3 15.7c-.8 44.9-31.8 75.1-77.1 75.1-22.1 0-41.1-7.1-54.8-20.6S436 441.2 435.6 419l-.3-15.7H229.5L309 210h399.2l81.7 193.3H589.4zm-375 76.8h157.3c24.3 57.1 76 90.8 140.4 90.8 33.7 0 65-9.4 90.3-27.2 22.2-15.6 39.5-37.4 50.7-63.6h156.5V814H214.4V480.1z"/></symbol>
+<symbol id="iconSearch" viewBox="0 0 1024 1024"><path fill="currentColor" d="M909.6 854.5L649.9 594.8C690.2 542.7 712 479 712 412c0-80.2-31.3-155.4-87.9-212.1-56.6-56.7-132-87.9-212.1-87.9s-155.5 31.3-212.1 87.9C143.2 256.5 112 331.8 112 412c0 80.1 31.3 155.5 87.9 212.1C256.5 680.8 331.8 712 412 712c67 0 130.6-21.8 182.7-62l259.7 259.6a8.2 8.2 0 0011.6 0l43.6-43.5a8.2 8.2 0 000-11.6zM570.4 570.4C528 612.7 471.8 636 412 636s-116-23.3-158.4-65.6C211.3 528 188 471.8 188 412s23.3-116.1 65.6-158.4C296 211.3 352.2 188 412 188s116.1 23.2 158.4 65.6S636 352.2 636 412s-23.3 116.1-65.6 158.4z"/></symbol>
+<symbol id="iconSetting" viewBox="0 0 1024 1024"><path fill="currentColor" d="M924.8 625.7l-65.5-56c3.1-19 4.7-38.4 4.7-57.8s-1.6-38.8-4.7-57.8l65.5-56a32.03 32.03 0 009.3-35.2l-.9-2.6a443.74 443.74 0 00-79.7-137.9l-1.8-2.1a32.12 32.12 0 00-35.1-9.5l-81.3 28.9c-30-24.6-63.5-44-99.7-57.6l-15.7-85a32.05 32.05 0 00-25.8-25.7l-2.7-.5c-52.1-9.4-106.9-9.4-159 0l-2.7.5a32.05 32.05 0 00-25.8 25.7l-15.8 85.4a351.86 351.86 0 00-99 57.4l-81.9-29.1a32 32 0 00-35.1 9.5l-1.8 2.1a446.02 446.02 0 00-79.7 137.9l-.9 2.6c-4.5 12.5-.8 26.5 9.3 35.2l66.3 56.6c-3.1 18.8-4.6 38-4.6 57.1 0 19.2 1.5 38.4 4.6 57.1L99 625.5a32.03 32.03 0 00-9.3 35.2l.9 2.6c18.1 50.4 44.9 96.9 79.7 137.9l1.8 2.1a32.12 32.12 0 0035.1 9.5l81.9-29.1c29.8 24.5 63.1 43.9 99 57.4l15.8 85.4a32.05 32.05 0 0025.8 25.7l2.7.5a449.4 449.4 0 00159 0l2.7-.5a32.05 32.05 0 0025.8-25.7l15.7-85a350 350 0 0099.7-57.6l81.3 28.9a32 32 0 0035.1-9.5l1.8-2.1c34.8-41.1 61.6-87.5 79.7-137.9l.9-2.6c4.5-12.3.8-26.3-9.3-35zM788.3 465.9c2.5 15.1 3.8 30.6 3.8 46.1s-1.3 31-3.8 46.1l-6.6 40.1 74.7 63.9a370.03 370.03 0 01-42.6 73.6L721 702.8l-31.4 25.8c-23.9 19.6-50.5 35-79.3 45.8l-38.1 14.3-17.9 97a377.5 377.5 0 01-85 0l-17.9-97.2-37.8-14.5c-28.5-10.8-55-26.2-78.7-45.7l-31.4-25.9-93.4 33.2c-17-22.9-31.2-47.6-42.6-73.6l75.5-64.5-6.5-40c-2.4-14.9-3.7-30.3-3.7-45.5 0-15.3 1.2-30.6 3.7-45.5l6.5-40-75.5-64.5c11.3-26.1 25.6-50.7 42.6-73.6l93.4 33.2 31.4-25.9c23.7-19.5 50.2-34.9 78.7-45.7l37.9-14.3 17.9-97.2c28.1-3.2 56.8-3.2 85 0l17.9 97 38.1 14.3c28.7 10.8 55.4 26.2 79.3 45.8l31.4 25.8 92.8-32.9c17 22.9 31.2 47.6 42.6 73.6L781.8 426l6.5 39.9zM512 326c-97.2 0-176 78.8-176 176s78.8 176 176 176 176-78.8 176-176-78.8-176-176-176zm79.2 255.2A111.6 111.6 0 01512 614c-29.9 0-58-11.7-79.2-32.8A111.6 111.6 0 01400 502c0-29.9 11.7-58 32.8-79.2C454 401.6 482.1 390 512 390c29.9 0 58 11.6 79.2 32.8A111.6 111.6 0 01624 502c0 29.9-11.7 58-32.8 79.2z"/></symbol>
+<symbol id="iconSun" viewBox="0 0 1024 1024"><path fill="currentColor" d="M548 818v126a16 16 0 01-16 16h-40a16 16 0 01-16-16V818c15.85 1.64 27.84 2.46 36 2.46 8.15 0 20.16-.82 36-2.46m205.25-115.66l89.1 89.1a16 16 0 010 22.62l-28.29 28.29a16 16 0 01-22.62 0l-89.1-89.1c12.37-10.04 21.43-17.95 27.2-23.71 5.76-5.77 13.67-14.84 23.71-27.2m-482.5 0c10.04 12.36 17.95 21.43 23.71 27.2 5.77 5.76 14.84 13.67 27.2 23.71l-89.1 89.1a16 16 0 01-22.62 0l-28.29-28.29a16 16 0 010-22.63zM512 278c129.24 0 234 104.77 234 234S641.24 746 512 746 278 641.24 278 512s104.77-234 234-234m0 72c-89.47 0-162 72.53-162 162s72.53 162 162 162 162-72.53 162-162-72.53-162-162-162M206 476c-1.64 15.85-2.46 27.84-2.46 36 0 8.15.82 20.16 2.46 36H80a16 16 0 01-16-16v-40a16 16 0 0116-16zm738 0a16 16 0 0116 16v40a16 16 0 01-16 16H818c1.64-15.85 2.46-27.84 2.46-36 0-8.15-.82-20.16-2.46-36zM814.06 180.65l28.29 28.29a16 16 0 010 22.63l-89.1 89.09c-10.04-12.37-17.95-21.43-23.71-27.2-5.77-5.76-14.84-13.67-27.2-23.71l89.1-89.1a16 16 0 0122.62 0m-581.5 0l89.1 89.1c-12.37 10.04-21.43 17.95-27.2 23.71-5.76 5.77-13.67 14.84-23.71 27.2l-89.1-89.1a16 16 0 010-22.62l28.29-28.29a16 16 0 0122.62 0M532 64a16 16 0 0116 16v126c-15.85-1.64-27.84-2.46-36-2.46-8.15 0-20.16.82-36 2.46V80a16 16 0 0116-16z"/></symbol>
+<symbol id="iconMoon" viewBox="0 0 1024 1024"><path fill="currentColor" d="M489.5 111.66c30.65-1.8 45.98 36.44 22.58 56.33A243.35 243.35 0 00426 354c0 134.76 109.24 244 244 244 72.58 0 139.9-31.83 186.01-86.08 19.87-23.38 58.07-8.1 56.34 22.53C900.4 745.82 725.15 912 512.5 912 291.31 912 112 732.69 112 511.5c0-211.39 164.29-386.02 374.2-399.65l.2-.01zm-81.15 79.75l-4.11 1.36C271.1 237.94 176 364.09 176 511.5 176 697.34 326.66 848 512.5 848c148.28 0 274.94-96.2 319.45-230.41l.63-1.93-.11.07a307.06 307.06 0 01-159.73 46.26L670 662c-170.1 0-308-137.9-308-308 0-58.6 16.48-114.54 46.27-162.47z"/></symbol>
+<symbol id="iconReload" viewBox="0 0 1024 1024"><path fill="currentColor" d="M909.1 209.3l-56.4 44.1C775.8 155.1 656.2 92 521.9 92 290 92 102.3 279.5 102 511.5 101.7 743.7 289.8 932 521.9 932c181.3 0 335.8-115 394.6-276.1 1.5-4.2-.7-8.9-4.9-10.3l-56.7-19.5a8 8 0 00-10.1 4.8c-1.8 5-3.8 10-5.9 14.9-17.3 41-42.1 77.8-73.7 109.4A344.77 344.77 0 01655.9 829c-42.3 17.9-87.4 27-133.8 27-46.5 0-91.5-9.1-133.8-27A341.5 341.5 0 01279 755.2a342.16 342.16 0 01-73.7-109.4c-17.9-42.4-27-87.4-27-133.9s9.1-91.5 27-133.9c17.3-41 42.1-77.8 73.7-109.4 31.6-31.6 68.4-56.4 109.3-73.8 42.3-17.9 87.4-27 133.8-27 46.5 0 91.5 9.1 133.8 27a341.5 341.5 0 01109.3 73.8c9.9 9.9 19.2 20.4 27.8 31.4l-60.2 47a8 8 0 003 14.1l175.6 43c5 1.2 9.9-2.6 9.9-7.7l.8-180.9c-.1-6.6-7.8-10.3-13-6.2z"/></symbol>
+<symbol id="iconAppstore" viewBox="0 0 1024 1024"><path fill="currentColor" d="M464 144H160c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V160c0-8.8-7.2-16-16-16zm-52 268H212V212h200v200zm452-268H560c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V160c0-8.8-7.2-16-16-16zm-52 268H612V212h200v200zM464 544H160c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V560c0-8.8-7.2-16-16-16zm-52 268H212V612h200v200zm452-268H560c-8.8 0-16 7.2-16 16v304c0 8.8 7.2 16 16 16h304c8.8 0 16-7.2 16-16V560c0-8.8-7.2-16-16-16zm-52 268H612V612h200v200z"/></symbol>
+<symbol id="iconLayout" viewBox="0 0 1024 1024"><path fill="currentColor" d="M880 112H144c-17.7 0-32 14.3-32 32v736c0 17.7 14.3 32 32 32h736c17.7 0 32-14.3 32-32V144c0-17.7-14.3-32-32-32zm-696 72h136v656H184V184zm656 656H384V384h456v456zM384 320V184h456v136H384z"/></symbol>
+<symbol id="iconMenuFold" viewBox="0 0 1024 1024"><path fill="currentColor" d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 000 13.8z"/></symbol>
+<symbol id="iconMenuUnfold" viewBox="0 0 1024 1024"><path fill="currentColor" d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM142.4 642.1L298.7 519a8.84 8.84 0 000-13.9L142.4 381.9c-5.8-4.6-14.4-.5-14.4 6.9v246.3a8.9 8.9 0 0014.4 7z"/></symbol>
+</defs></svg>
 <main>
 <div class="review-head">
-<h1>Outgoing messages · chat detail</h1>
+<select id="example" aria-label="Example state">
+<option value="stream">Streaming</option><option value="proof">Confirmed mid-message</option>
+<option value="break">Waiting for delivery</option><option value="b">In history</option>
+<option value="steerEdit">Edit Steering</option><option value="queueEdit">Edit Queue</option>
+<option value="attachments">Attachments</option><option value="collapsed">Collapsed edits</option>
+<option value="claimed">Earlier group sent</option><option value="late">Too late to edit</option>
+<option value="expired">Reply ended during edit</option>
+<option value="c">Stopped</option><option value="d">Uncertain</option>
+<option value="e">Preparing group</option><option value="f">No Steer support</option>
+<option value="g">Restored draft</option><option value="h">Choose Queue</option>
+<option value="i">Reading history</option></select>
+<select id="version" aria-label="Steering comparison"><option value="new">Proposed</option><option value="old">Current</option></select>
 <div class="picker" role="radiogroup" aria-label="Preview theme">
 <input id="night" type="radio" name="theme" autocomplete="off" checked><label for="night">☾ Dark</label>
 <input id="day" type="radio" name="theme" autocomplete="off"><label for="day">☀ Light</label>
 </div>
 </div>
-<p><strong>Interaction reference only.</strong> Keep the existing Workbench layout and controls, including those omitted here. Do not copy this screen. Choose a state and switch between Dark (default) and Light. Select a status for details or Restore draft to try recovery. Other chat controls are illustrative.</p>
-<div class="picker" role="radiogroup" aria-label="Example state">
+<div hidden>
 <input id="a" type="radio" name="state" checked><label for="a">1 · Sent</label>
 <input id="b" type="radio" name="state"><label for="b">2 · Confirmed</label>
 <input id="c" type="radio" name="state"><label for="c">3 · Stopped</label>
@@ -187,14 +310,18 @@ main:has(.issue input:checked):is(:has(#c:checked),:has(#d:checked)) .submit.c{b
 <input id="i" type="radio" name="state"><label for="i">9 · Reading history</label>
 </div>
 <section class="view" aria-label="Managed chat example">
-<div class="top"><b>Subfleet</b><span class="spacer"></span><span title="Settings" aria-label="Settings" style="font-size:17px">⚙</span><div class="only h menu"><b>Sending while working</b><div><strong>◉ Queue</strong> · later work</div><div>○ Steer · this reply only</div></div></div>
-<div class="head"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 12V3q0-1 1-1h10q1 0 1 1v7q0 1-1 1H6l-4 3Z"/></svg><b>Check the failing build</b><small>coding · web-app</small><span class="spacer"></span><span class="stop only a b e f" aria-label="Stop" title="Stop"></span><span class="only c g sub">Stopped</span><span class="only c d g link">Resume chat</span><span class="sub">•••</span></div>
+<div class="top"><img width="21" height="21" alt="Subfleet" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIxNCIgZmlsbD0iIzBjMWIzMyIgLz4KICA8cmVjdCB4PSIxIiB5PSIxIiB3aWR0aD0iNjIiIGhlaWdodD0iNjIiIHJ4PSIxMyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMWUzYTVmIiBzdHJva2Utd2lkdGg9IjIiIC8+CiAgPHBhdGgKICAgIGQ9Ik0gMzMgMTkgQSAxMiAxMiAwIDAgMSA0NSAzMSIKICAgIGZpbGw9Im5vbmUiCiAgICBzdHJva2U9IiMzOGJkZjgiCiAgICBzdHJva2Utd2lkdGg9IjQuNSIKICAgIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIKICAvPgogIDxwYXRoCiAgICBkPSJNIDMzIDEwIEEgMjEgMjEgMCAwIDEgNTQgMzEiCiAgICBmaWxsPSJub25lIgogICAgc3Ryb2tlPSIjNGFkZTgwIgogICAgc3Ryb2tlLXdpZHRoPSI0LjUiCiAgICBzdHJva2UtbGluZWNhcD0icm91bmQiCiAgLz4KICA8cGF0aAogICAgZD0iTSAxMCAzNiBMIDE0IDM2IEwgMTkgNDAgTCAyNCAzOSBMIDI1IDMxIEMgMjUuMyAyOSAyNi44IDI4IDI4LjggMjggTCAzNC4yIDI4IEMgMzYuMiAyOCAzNy43IDI5IDM4IDMxIEwgMzkgMzggTCA0NiAzOCBDIDUwLjggMzggNTQgNDEuMSA1NCA0NS41IEMgNTQgNDkuOSA1MC44IDUzIDQ2IDUzIEwgMjQgNTMgQyAyMCA1MyAxNy44IDUyIDE2IDUwIEwgMTQgNTQgTCAxMCA1NCBMIDEyLjIgNDcuMiBMIDkuNSA0Ni4yIEMgOC41IDQ1LjggOC41IDQ0LjIgOS41IDQzLjggTCAxMi4yIDQyLjggWiIKICAgIGZpbGw9IiNlZWY2ZmYiCiAgLz4KPC9zdmc+Cg=="><b>Subfleet</b><span class="live">Live</span><span class="spacer"></span>
+<span class="glyph" title="Search" aria-label="Search"><svg width="14" height="14" aria-hidden="true"><use href="#iconSearch"/></svg></span><span class="glyph" title="Workspace board" aria-label="Workspace board"><svg width="14" height="14" aria-hidden="true"><use href="#iconAppstore"/></svg></span><span class="divider"></span><span class="glyph" title="Reload" aria-label="Reload"><svg width="14" height="14" aria-hidden="true"><use href="#iconReload"/></svg></span><span class="glyph" title="Settings" aria-label="Settings"><svg width="14" height="14" aria-hidden="true"><use href="#iconSetting"/></svg></span><span class="night"><span class="glyph" title="Light theme" aria-label="Light theme"><svg width="14" height="14" aria-hidden="true"><use href="#iconSun"/></svg></span></span><span class="day"><span class="glyph" title="Dark theme" aria-label="Dark theme"><svg width="14" height="14" aria-hidden="true"><use href="#iconMoon"/></svg></span></span><span class="divider"></span><span class="glyph" title="Show chats" aria-label="Show chats"><svg width="14" height="14" aria-hidden="true"><use href="#iconMenuUnfold"/></svg></span><span class="glyph" title="Show activity" aria-label="Show activity"><svg width="14" height="14" aria-hidden="true"><use href="#iconMenuFold"/></svg></span>
+<div class="only h menu"><b style="display:block">Sending while working</b><div>◉ Queue　○ Steer</div><small>Steer guides the current reply when supported. Otherwise, messages queue.</small></div></div>
+<div class="head"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 12V3q0-1 1-1h10q1 0 1 1v7q0 1-1 1H6l-4 3Z"/></svg><b>Check the failing build</b><span class="spacer"></span><span class="stop only a b e f" aria-label="Stop" title="Stop"></span><span class="only c g sub">Stopped</span><span class="only c d g link">Resume chat</span><span class="divider"></span><span class="glyph" title="Find" aria-label="Find"><svg width="14" height="14" aria-hidden="true"><use href="#iconSearch"/></svg></span><span class="glyph" title="Archive" aria-label="Archive"><svg width="14" height="14" aria-hidden="true"><use href="#iconInbox"/></svg></span><span class="glyph" title="Delete" aria-label="Delete"><svg width="14" height="14" aria-hidden="true"><use href="#iconDelete"/></svg></span></div><div class="meta">coding · ~/web-app</div>
 <div class="body">
 <div class="message row">Find out why the build failed.<time>14:01</time></div>
 <div class="answer">I’ll compare the last two CI runs.</div>
 <div class="call"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13 1a4 4 0 0 0-5 5l-6 6a1.5 1.5 0 0 0 2 2l6-6a4 4 0 0 0 5-5l-3 3-2-2Z"/></svg>Read · build.log<time>14:02</time></div>
-<div class="message row only a b c d g">Check the Linux runner first.<time>14:02</time></div>
-<div class="message row only a b">Skip the Windows job.<time>14:03</time></div>
+<div class="answer only a b" id="sentence">The runner uses Node <span id="suffix">22.</span></div>
+<div class="message row only b c d g">Check the Linux runner first.<time>14:02</time></div>
+<div class="message row only b">Skip the Windows job.<time>14:03</time></div>
+<div class="answer" id="fragment" hidden>22.</div>
 <div class="only e answer">The build failed because the lockfile is out of date.</div>
 <div class="only c d g message row issue">
 <span class="content">Skip the Windows job.</span>
@@ -214,19 +341,202 @@ main:has(.issue input:checked):is(:has(#c:checked),:has(#d:checked)) .submit.c{b
 <div class="progress only a b i"><i class="ring"></i>Working…</div>
 <div class="progress only e"><i class="ring"></i>Working…</div>
 <div class="progress only f"><i class="ring"></i>Working…</div>
-<div class="queue only h"><div class="qt">▾ &nbsp;Queue <span class="count">1</span><span class="spacer"></span></div><div class="row">Write a short incident summary.<span class="link">Edit</span><span class="sub">Withdraw</span></div></div>
-<div class="foot"><div class="box"><div class="hint only a b c d e f i">Write a message…</div><div class="only h" style="min-height:34px">Open a follow-up ticket.</div><textarea class="draft-copy" rows="2" aria-label="Restored draft">Skip the Windows job.</textarea><div class="bar"><b>+</b><span>Standard ⌄</span><span>High ⌄</span><span class="submit only h">Queue ↵</span><span class="submit only a b e i">Steer ↵</span><span class="submit only c d">Send ↵</span><span class="submit only g">Send ↵</span><span class="submit only f">Queue ↵</span></div></div></div>
+<div class="pending">
+<template id="pendingGroup">
+  <details open class="queue only"><summary class="qt"><span class="label"></span><span class="count"></span><span class="editing" hidden>Editing</span></summary><div class="list"></div></details>
+</template>
+<div role="alert" id="warning" hidden></div>
+</div>
+<div class="foot"><div class="box"><div class="hint only a b c d e f i">Write a message…</div><div class="only h" style="min-height:34px">Open a follow-up ticket.</div><textarea class="draft-copy" rows="2" aria-label="Restored draft">Skip the Windows job.</textarea><div class="bar"><span class="glyph" title="Add" aria-label="Add"><svg width="14" height="14" aria-hidden="true"><use href="#iconPlus"/></svg></span><span>Standard ⌄</span><span>High ⌄</span><span class="submit only h">Queue ↵</span><span class="submit only a b e i">Steer ↵</span><span class="submit only c d">Send ↵</span><span class="submit only g">Send ↵</span><span class="submit only f">Queue ↵</span></div></div></div>
 </section>
-<aside class="note"><strong>Review note · </strong>
+<aside class="note"><span id="comparison"></span>
 <span class="only h">The existing Settings menu changes the target for the draft, not previously accepted corrections. Switching back to Steer before submitting keeps the text and updates Enter.</span>
 <span class="only i">A correction was refused while reading earlier output. View message locates the affected message without repeating the error. The notice does not interrupt reading or imply that the reply failed.</span>
-<span class="only a">Both corrections have been accepted. They appear in the conversation immediately. The assistant is still reading the log.</span>
-<span class="only b">Delivery has been confirmed. Compare with view 1: the conversation is identical. No message moves or gains a badge.</span>
+<span class="only b" id="placed">Both corrections now follow the complete sentence. Queue still contains one editable item.</span>
 <span class="only c">Restore draft puts a copy in the editor without sending it. The original stays in place. Select the status separately for details.</span>
 <span class="only d">Alternative outcome: the second correction might already have arrived. Reusing the content could repeat work. The original error remains available in context. Resume chat does not release Queue, retry or restore any message.</span>
-<span class="only e">Separate example: two later messages have left Queue together. They are no longer editable. Each remains visible with its own attachments, including on a fresh device. The correction also appears immediately. Direct Send uses the same presentation for one message.</span>
+<span class="only e">Separate example: two later messages have left Queue together. They are no longer editable. Each remains visible with its own attachments, including on a fresh device. Direct Send uses the same presentation for one message.</span>
 <span class="only f">Separate example: the assistant does not support targeted corrections. Enter explicitly queues later work. This is not a temporarily busy Steer.</span>
 <span class="only g">After restoring from view 3 the content is an editable local draft. The original outcome remains in history. There was no resend. A nonempty newer draft is never replaced without a choice.</span>
-</aside>
-<p class="smallprint">The examples illustrate sent messages, editable Queue items and draft recovery. Long messages and lists remain scrollable. <a href="prd.md">Requirements</a></p>
-</main></html>
+<small>Conceptual mockup: flows, hierarchy, control placement and key states only. Use native Workbench widgets and preserve surrounding controls.</small></aside>
+</main>
+<script>
+(() => {
+  const byId = id => document.getElementById(id);
+  const example = byId('example');
+  const version = byId('version');
+  // Both destinations use the Workbench Queue header and list structure.
+  for (const [kind,label,id,states] of [['queue','Queue','later','a b h'],['steer','Steering','steering','a']]) {
+    const group = byId('pendingGroup').content.firstElementChild.cloneNode(true);
+    group.id = id;
+    group.className += ' ' + states;
+    group.querySelector('.label').textContent = label;
+    group.querySelector('.list').id = kind + 'Rows';
+    byId('warning').before(group);
+  }
+  const notes = {
+    attachments: 'Both groups use the same attachment count, timestamp and action layout. Edit either message to inspect the image.',
+    collapsed: 'Expand either group to resume its edit. Collapsing does not cancel a draft or release a hold.',
+    stream: 'Sending replaces Edit and Withdraw on the first correction. The second can still be changed.',
+    proof: 'Confirmation does not change Sending. Both corrections wait for the sentence to finish.',
+    break: 'The sentence is complete. Both corrections still show Sending until they can enter history.',
+    steerEdit: 'The first correction can proceed. Editing the second holds it and the third, not Queue. Try Save or Cancel.',
+    queueEdit: 'Only the first two items can leave Queue. Editing the third holds it and the fourth, not Steering.',
+    claimed: 'The first two items left together. The edit is still open; the last item cannot pass it.',
+    late: 'The server authorized dispatch before the click arrived. Neither correction can be changed now.',
+    expired: 'The saved correction stays in history. The unsaved edit is available to copy, not sent to another reply.'
+  };
+  // Use one row and editor interaction for both destinations.
+  function renderList(kind, items, editing = -1) {
+    const list = byId(kind + 'Rows');
+    const queue = kind === 'queue';
+    const group = byId(queue ? 'later' : 'steering');
+    group.hidden = !items.length;
+    group.querySelector('.count').textContent = items.length;
+    group.querySelector('.editing').hidden = editing < 0;
+    list.replaceChildren();
+    items.forEach((item, index) => {
+      const row = document.createElement('div');
+      list.append(row);
+      if (index === editing) {
+        row.className = 'edit-card';
+        row.innerHTML = '<div class="tiles"></div><textarea aria-label="Edit message" rows="2"></textarea><div class="tools"><button title="Add attachment" aria-label="Add attachment"><span class="glyph" title="Add attachment" aria-label="Add attachment"><svg width="14" height="14" aria-hidden="true"><use href="#iconPlus"/></svg></span></button><input hidden type="file" multiple accept="image/*"><span class="spacer"></span><button class="cancel">Cancel</button><button class="save">Save ↵</button></div>';
+        const field = row.querySelector('textarea');
+        const [add, cancel, save] = row.querySelectorAll('button');
+        const picker = row.querySelector('input');
+        field.value = item.text;
+        const images = [...(item.images || [])];
+        const tiles = row.querySelector('.tiles');
+        function previews() {
+          tiles.replaceChildren();
+          images.forEach((source, i) => {
+            const tile = document.createElement('span');
+            tile.className = 'tile';
+            tile.innerHTML = '<button title="Remove image" aria-label="Remove image">×</button>';
+            const image = source ? new Image() : document.querySelector('.attach').cloneNode(true);
+            if (source) image.src = source;
+            tile.prepend(image);
+            tile.querySelector('button').onclick = () => { images.splice(i,1); previews(); };
+            tiles.append(tile);
+          });
+          field.oninput();
+        }
+        field.oninput = () => save.disabled = !field.value.trim() && !images.length;
+        add.onclick = () => picker.click();
+        picker.onchange = () => { for (const file of picker.files) images.push(URL.createObjectURL(file)); previews(); };
+        previews();
+        cancel.onclick = () => finish('Edit canceled. The previous version is eligible again.');
+        save.onclick = () => {
+          item.text = field.value;
+          item.images = images;
+          finish('Saved in place. Earlier messages retain their order.');
+        };
+        field.onkeydown = event => {
+          if (event.key === 'Escape') cancel.click();
+          if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); save.click(); }
+        };
+        return;
+      }
+      row.className = 'row';
+      row.innerHTML = '<span class="bodytext"></span>';
+      row.firstChild.textContent = item.text;
+      row.firstChild.title = item.text;
+      if (item.images?.length) {
+        const indicator = document.createElement('span');
+        indicator.className = 'indicator';
+        indicator.innerHTML = '<span class="glyph" title="Images" aria-label="Images"><svg width="14" height="14" aria-hidden="true"><use href="#iconPicture"/></svg></span>' + item.images.length;
+        row.append(indicator);
+      }
+      if (item.sending) {
+        const pill = document.createElement('span');
+        pill.className = 'sf-pill';
+        pill.textContent = 'Sending';
+        row.append(pill);
+      } else if (editing < 0) {
+        const actions = document.createElement('span');
+        actions.className = 'actions';
+        actions.innerHTML = '<button aria-label="Edit" title="Edit"><span class="glyph" title="Edit" aria-label="Edit"><svg width="14" height="14" aria-hidden="true"><use href="#iconEdit"/></svg></span></button><button aria-label="Withdraw" title="Withdraw"><span class="glyph" title="Withdraw" aria-label="Withdraw"><svg width="14" height="14" aria-hidden="true"><use href="#iconClose"/></svg></span></button>';
+        row.append(actions);
+        actions.firstChild.onclick = () => {
+          renderList(kind, items, index);
+          list.querySelector('textarea').focus();
+          byId('comparison').textContent = 'Only messages before this edit can proceed. Cancel keeps the saved version.';
+        };
+        actions.lastChild.onclick = () => {
+          items.splice(index, 1);
+          finish('Withdrawn. The message will not be sent or added to history.');
+        };
+      }
+      if (item.time) {
+        const time = document.createElement('time');
+        time.textContent = item.time;
+        time.title = 'Dec 27, ' + item.time + ':12';
+        row.append(time);
+      }
+    });
+    function finish(note) {
+      renderList(kind, items);
+      byId('comparison').textContent = note;
+    }
+  }
+
+  // Compare the observed split and whole-Queue hold with the proposed behavior.
+  function show() {
+    const state = example.value;
+    version.hidden = !['stream','proof','break','b','queueEdit'].includes(state);
+    const current = !version.hidden && version.value === 'old';
+    const split = current && state !== 'queueEdit';
+    const expired = state === 'expired';
+    byId(expired ? 'c' : split ? 'b' : state in notes ? 'a' : state).checked = true;
+    byId('suffix').hidden = split || state === 'stream' || state === 'proof';
+    byId('fragment').hidden = !split;
+    byId('placed').hidden = split;
+    const queueEdit = state === 'queueEdit';
+    const claimed = state === 'claimed';
+    const steerEdit = state === 'steerEdit';
+    const later = ['Summarize the failure.', 'List affected jobs.', 'Write a short incident summary.', 'Draft release notes.'];
+    const both = state === 'collapsed';
+    const attached = state === 'attachments';
+    const queue = (queueEdit ? later : claimed ? later.slice(2) : [later[2]]).map(text => ({
+      text, time:current ? null : '14:0' + (later.indexOf(text) + 1), images:attached ? [null] : []
+    }));
+    byId('later').open = byId('steering').open = !both;
+    renderList('queue', queue, queueEdit ? 2 : claimed || both ? 0 : -1);
+    const corrections = [
+      {text:'Check the Linux runner first.', time:'14:02', sending:true},
+      {text:'Skip the Windows job.', time:'14:03', sending:!['stream','steerEdit','attachments','collapsed'].includes(state), images:attached ? [null] : []}
+    ];
+    if (steerEdit) corrections.push({text:'Compare both lockfiles.', time:'14:04'});
+    renderList('steer', queueEdit || claimed ? [] : corrections, steerEdit || both ? 1 : -1);
+    document.querySelectorAll('.claimed-example').forEach(row => row.remove());
+    if (claimed) for (const text of later.slice(0,2)) {
+      const row = document.createElement('div');
+      row.className = 'message row claimed-example';
+      row.textContent = text;
+      const time = document.createElement('time');
+      time.textContent = '14:0' + (later.indexOf(text) + 1);
+      row.append(time);
+      document.querySelector('.body').append(row);
+    }
+    const warning = byId('warning');
+    warning.hidden = !expired && state !== 'late';
+    warning.replaceChildren();
+    if (expired) {
+      warning.textContent = 'Reply ended. Copy your unsaved changes before closing.';
+      const draft = document.createElement('textarea');
+      draft.setAttribute('aria-label','Unsaved changes');
+      draft.value = 'Skip Windows and check macOS instead.';
+      warning.append(draft);
+    } else if (state === 'late') warning.textContent = 'Too late to edit. Sending has already started.';
+    document.querySelector('.pending').scrollTop = 0;
+    byId('comparison').textContent = split
+      ? 'Current failure: a correction splits one sentence. Queue and the editor remain separate.'
+      : current ? 'Current: editing any item holds the entire Queue, including the first two items.' : notes[state] || '';
+    document.querySelectorAll('.issue details').forEach(item => item.open = false);
+    document.querySelector('.restore input').checked = false;
+  }
+  example.onchange = version.onchange = show;
+  document.querySelector('.alert .link').onclick = () => { example.value = 'c'; show(); };
+  show();
+})();
+</script></html>

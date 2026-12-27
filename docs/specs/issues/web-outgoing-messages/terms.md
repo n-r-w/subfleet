@@ -12,4 +12,8 @@
 - **Temporarily unavailable Steer:** the chat supports corrections for a particular reply, but cannot take the next correction yet. This differs from a chat that does not support Steer.
 - **Delivery:** the assistant has taken in the message for its intended work. This does not mean the assistant has acted on it or completed a reply.
 - **Waiting for delivery:** Subfleet has accepted the message and delivery is still pending.
+- **Steering:** corrections visible above the editor until they can enter history. This label does not assert whether the assistant has received them.
+- **Withdraw:** remove a pending instruction while Subfleet can still guarantee it will not be sent.
+- **Edit hold:** a temporary block on dispatch while editing. Cancel ends the edit without withdrawing the saved message.
+- **Safe break:** a point between complete logical output blocks where inserting a correction cannot separate fragments of one assistant message.
 - **Not delivered:** the message is known not to have reached its intended work. **Delivery uncertain** means the outcome cannot be established; trying again may repeat the instruction.
