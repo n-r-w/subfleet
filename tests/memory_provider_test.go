@@ -251,28 +251,52 @@ func TestMemoryProviderLifecycle(t *testing.T) {
 		return req.Payload.Model == "embedding-b" && strings.Contains(req.Body, "document-b: ")
 	}))
 
-	// Act by querying with a weak cosine vector (0.38) under the default 0.45 floor, then lowering min_score via reload.
+	// Arrange synthetic query vectors spanning the default 0.45 floor: 0.48 (admitted) and 0.38 (rejected).
 	baseVec := memoryprovider.ConceptVector("embedding-b", memoryDecision)
-	weakVec := make([]float32, len(baseVec))
-	for i, v := range baseVec {
-		if v > 0 {
-			weakVec[i] = 0.38
-			weakVec[(i+1)%len(baseVec)] = 0.9249865
+	queryBody := func(cosine, orth float32) string {
+		vec := make([]float32, len(baseVec))
+		for i, v := range baseVec {
+			if v > 0 {
+				vec[i] = cosine
+				vec[(i+1)%len(baseVec)] = orth
+			}
 		}
+		return fmt.Sprintf(
+			`{"data":[{"index":0,"embedding":[%.6f,%.6f,%.6f,%.6f]}]}`,
+			vec[0], vec[1], vec[2], vec[3],
+		)
 	}
-	weakBody := fmt.Sprintf(
-		`{"data":[{"index":0,"embedding":[%.6f,%.6f,%.6f,%.6f]}]}`,
-		weakVec[0], weakVec[1], weakVec[2], weakVec[3],
-	)
+	borderlineBody := queryBody(0.48, 0.8772685)
+	weakBody := queryBody(0.38, 0.9249865)
+	provider.Respond(memoryprovider.Embeddings, func(memoryprovider.Request) memoryprovider.Reply {
+		return memoryprovider.Reply{
+			Status: http.StatusOK,
+			Body:   borderlineBody,
+		}
+	})
+	defer provider.Respond(memoryprovider.Embeddings, nil)
+
+	// Act by querying with a 0.48 cosine vector under the default 0.45 floor.
+	borderlineHits := searchMemory(t, h, "rdnjfyhsupaw", nil)
+
+	// Assert default min_score (0.45) admits the 0.48 semantic match.
+	require.NotEmpty(t, borderlineHits.Hits)
+	require.Equal(t, task, borderlineHits.Hits[0].TaskId)
+	require.True(t, borderlineHits.Hits[0].SemanticOnly)
+
+	// Arrange a weaker 0.38 cosine vector below the default 0.45 floor.
 	provider.Respond(memoryprovider.Embeddings, func(memoryprovider.Request) memoryprovider.Reply {
 		return memoryprovider.Reply{
 			Status: http.StatusOK,
 			Body:   weakBody,
 		}
 	})
-	defer provider.Respond(memoryprovider.Embeddings, nil)
+
+	// Act by querying with the 0.38 cosine vector under the default 0.45 floor.
+	weakRejected := searchMemory(t, h, "rdnjfyhsupaw", nil)
+
 	// Assert default min_score (0.45) discards weak semantic noise.
-	require.Empty(t, searchMemory(t, h, "rdnjfyhsupaw", nil).Hits)
+	require.Empty(t, weakRejected.Hits)
 
 	// Act by hot-reloading a lower min_score (0.35) without invalidating stored document vectors.
 	beforeMinScore := provider.Requests(memoryprovider.Embeddings)

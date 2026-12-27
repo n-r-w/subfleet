@@ -19,9 +19,11 @@ const (
 	sketchMinEntry    = 60
 	sketchSides       = 2
 	minBalancedSide   = 2
-	gapWindowDivisor  = 4
 	sketchSeparator   = "\n"
 )
+
+// gapWindowDivisor trims a quarter of the interior eligible turns from each end of a wide gap before novelty ranking.
+const gapWindowDivisor = 4
 
 // Sketch samples stored-vector novelty or evenly spaced milestones without provider calls.
 func (s *Service) Sketch(
