@@ -18,6 +18,7 @@ import (
 
 	branch "github.com/n-r-w/subfleet/internal/domain/branch"
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
+	gitops "github.com/n-r-w/subfleet/internal/domain/gitops"
 	review "github.com/n-r-w/subfleet/internal/domain/review"
 	settings "github.com/n-r-w/subfleet/internal/domain/settings"
 	workspace "github.com/n-r-w/subfleet/internal/domain/workspace"
@@ -1044,6 +1045,237 @@ func (m *MockReviewUsecase) Mentions(arg0 context.Context, arg1 ReviewTarget, ar
 func (mr *MockReviewUsecaseMockRecorder) Mentions(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Mentions", reflect.TypeOf((*MockReviewUsecase)(nil).Mentions), arg0, arg1, arg2)
+}
+
+// MockGitOpsUsecase is a mock of GitOpsUsecase interface.
+type MockGitOpsUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockGitOpsUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockGitOpsUsecaseMockRecorder is the mock recorder for MockGitOpsUsecase.
+type MockGitOpsUsecaseMockRecorder struct {
+	mock *MockGitOpsUsecase
+}
+
+// NewMockGitOpsUsecase creates a new mock instance.
+func NewMockGitOpsUsecase(ctrl *gomock.Controller) *MockGitOpsUsecase {
+	mock := &MockGitOpsUsecase{ctrl: ctrl}
+	mock.recorder = &MockGitOpsUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockGitOpsUsecase) EXPECT() *MockGitOpsUsecaseMockRecorder {
+	return m.recorder
+}
+
+// Checkout mocks base method.
+func (m *MockGitOpsUsecase) Checkout(ctx context.Context, cmd GitCheckoutCommand) (gitops.CheckoutResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Checkout", ctx, cmd)
+	ret0, _ := ret[0].(gitops.CheckoutResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Checkout indicates an expected call of Checkout.
+func (mr *MockGitOpsUsecaseMockRecorder) Checkout(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Checkout", reflect.TypeOf((*MockGitOpsUsecase)(nil).Checkout), ctx, cmd)
+}
+
+// Commit mocks base method.
+func (m *MockGitOpsUsecase) Commit(ctx context.Context, cmd GitCommitCommand) (gitops.CommitResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Commit", ctx, cmd)
+	ret0, _ := ret[0].(gitops.CommitResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Commit indicates an expected call of Commit.
+func (mr *MockGitOpsUsecaseMockRecorder) Commit(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Commit", reflect.TypeOf((*MockGitOpsUsecase)(nil).Commit), ctx, cmd)
+}
+
+// CreateReview mocks base method.
+func (m *MockGitOpsUsecase) CreateReview(ctx context.Context, cmd GitCreateReviewCommand) (gitops.CreateReviewResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateReview", ctx, cmd)
+	ret0, _ := ret[0].(gitops.CreateReviewResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateReview indicates an expected call of CreateReview.
+func (mr *MockGitOpsUsecaseMockRecorder) CreateReview(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateReview", reflect.TypeOf((*MockGitOpsUsecase)(nil).CreateReview), ctx, cmd)
+}
+
+// DeleteUntracked mocks base method.
+func (m *MockGitOpsUsecase) DeleteUntracked(ctx context.Context, cmd GitDeleteUntrackedCommand) (gitops.DeleteUntrackedResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteUntracked", ctx, cmd)
+	ret0, _ := ret[0].(gitops.DeleteUntrackedResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteUntracked indicates an expected call of DeleteUntracked.
+func (mr *MockGitOpsUsecaseMockRecorder) DeleteUntracked(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteUntracked", reflect.TypeOf((*MockGitOpsUsecase)(nil).DeleteUntracked), ctx, cmd)
+}
+
+// Discard mocks base method.
+func (m *MockGitOpsUsecase) Discard(ctx context.Context, cmd GitDiscardCommand) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Discard", ctx, cmd)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Discard indicates an expected call of Discard.
+func (mr *MockGitOpsUsecaseMockRecorder) Discard(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Discard", reflect.TypeOf((*MockGitOpsUsecase)(nil).Discard), ctx, cmd)
+}
+
+// DraftCommit mocks base method.
+func (m *MockGitOpsUsecase) DraftCommit(ctx context.Context, cmd GitDraftCommitCommand) (gitops.DraftCommitResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DraftCommit", ctx, cmd)
+	ret0, _ := ret[0].(gitops.DraftCommitResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DraftCommit indicates an expected call of DraftCommit.
+func (mr *MockGitOpsUsecaseMockRecorder) DraftCommit(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DraftCommit", reflect.TypeOf((*MockGitOpsUsecase)(nil).DraftCommit), ctx, cmd)
+}
+
+// DraftReview mocks base method.
+func (m *MockGitOpsUsecase) DraftReview(ctx context.Context, cmd GitDraftReviewCommand) (gitops.DraftReviewResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DraftReview", ctx, cmd)
+	ret0, _ := ret[0].(gitops.DraftReviewResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DraftReview indicates an expected call of DraftReview.
+func (mr *MockGitOpsUsecaseMockRecorder) DraftReview(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DraftReview", reflect.TypeOf((*MockGitOpsUsecase)(nil).DraftReview), ctx, cmd)
+}
+
+// Fetch mocks base method.
+func (m *MockGitOpsUsecase) Fetch(ctx context.Context, cmd GitFetchCommand) (gitops.FetchResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Fetch", ctx, cmd)
+	ret0, _ := ret[0].(gitops.FetchResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Fetch indicates an expected call of Fetch.
+func (mr *MockGitOpsUsecaseMockRecorder) Fetch(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Fetch", reflect.TypeOf((*MockGitOpsUsecase)(nil).Fetch), ctx, cmd)
+}
+
+// Pull mocks base method.
+func (m *MockGitOpsUsecase) Pull(ctx context.Context, cmd GitPullCommand) (gitops.PullResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Pull", ctx, cmd)
+	ret0, _ := ret[0].(gitops.PullResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Pull indicates an expected call of Pull.
+func (mr *MockGitOpsUsecaseMockRecorder) Pull(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Pull", reflect.TypeOf((*MockGitOpsUsecase)(nil).Pull), ctx, cmd)
+}
+
+// Push mocks base method.
+func (m *MockGitOpsUsecase) Push(ctx context.Context, cmd GitPushCommand) (gitops.PushResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Push", ctx, cmd)
+	ret0, _ := ret[0].(gitops.PushResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Push indicates an expected call of Push.
+func (mr *MockGitOpsUsecaseMockRecorder) Push(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Push", reflect.TypeOf((*MockGitOpsUsecase)(nil).Push), ctx, cmd)
+}
+
+// ReviewStatus mocks base method.
+func (m *MockGitOpsUsecase) ReviewStatus(ctx context.Context, cmd GitReviewQuery) (gitops.ReviewStatus, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReviewStatus", ctx, cmd)
+	ret0, _ := ret[0].(gitops.ReviewStatus)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReviewStatus indicates an expected call of ReviewStatus.
+func (mr *MockGitOpsUsecaseMockRecorder) ReviewStatus(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReviewStatus", reflect.TypeOf((*MockGitOpsUsecase)(nil).ReviewStatus), ctx, cmd)
+}
+
+// Stage mocks base method.
+func (m *MockGitOpsUsecase) Stage(ctx context.Context, cmd GitStageCommand) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Stage", ctx, cmd)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Stage indicates an expected call of Stage.
+func (mr *MockGitOpsUsecaseMockRecorder) Stage(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Stage", reflect.TypeOf((*MockGitOpsUsecase)(nil).Stage), ctx, cmd)
+}
+
+// Unstage mocks base method.
+func (m *MockGitOpsUsecase) Unstage(ctx context.Context, cmd GitUnstageCommand) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Unstage", ctx, cmd)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Unstage indicates an expected call of Unstage.
+func (mr *MockGitOpsUsecaseMockRecorder) Unstage(ctx, cmd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Unstage", reflect.TypeOf((*MockGitOpsUsecase)(nil).Unstage), ctx, cmd)
+}
+
+// WritingBackends mocks base method.
+func (m *MockGitOpsUsecase) WritingBackends(ctx context.Context) ([]gitops.WritingBackend, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WritingBackends", ctx)
+	ret0, _ := ret[0].([]gitops.WritingBackend)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// WritingBackends indicates an expected call of WritingBackends.
+func (mr *MockGitOpsUsecaseMockRecorder) WritingBackends(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WritingBackends", reflect.TypeOf((*MockGitOpsUsecase)(nil).WritingBackends), ctx)
 }
 
 // MockFileBrowserUsecase is a mock of FileBrowserUsecase interface.

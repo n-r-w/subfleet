@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	checkout "github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
@@ -104,6 +105,35 @@ type ReviewFiles interface {
 	Search(ctx context.Context, cwd, query string, limit int) (MentionResult, error)
 	Status(ctx context.Context, root string) (checkout.Status, error)
 	Patch(ctx context.Context, root, path string) (checkout.Diff, error)
+}
+
+// GitInspector reads the Git state and historical changes of a verified checkout.
+type GitInspector interface {
+	// InspectState resolves the comparison base and observes the current branch and index.
+	InspectState(
+		ctx context.Context,
+		root string,
+		requestedBase, worktreeBase mo.Option[string],
+	) (gitops.CheckoutState, error)
+	// CommittedChanges lists changes between the merge base and HEAD.
+	CommittedChanges(ctx context.Context, root, baseRef string) (gitops.CommittedChanges, error)
+	// RecentCommits returns up to limit recent commits reachable from HEAD.
+	RecentCommits(ctx context.Context, root string, limit int) ([]gitops.CommitSummary, error)
+	// CommitDetail returns commit metadata and the paths changed by the commit.
+	CommitDetail(ctx context.Context, root, commit string) (gitops.CommitDetail, error)
+	// CommittedPatch returns metadata and the unified patch for one base-compared file.
+	CommittedPatch(ctx context.Context, root, baseRef, path string) (file gitops.CommittedFile, patch string, err error)
+	// CommitFilePatch returns metadata and the unified patch for one file in a commit.
+	CommitFilePatch(ctx context.Context, root, commit, path string) (file gitops.CommittedFile, patch string, err error)
+}
+
+// WorkspaceCheckouts reads registry bindings for an already observed live checkout.
+type WorkspaceCheckouts interface {
+	// ResolveCheckoutBinding identifies the containing project and matching worktree base.
+	ResolveCheckoutBinding(
+		ctx context.Context,
+		checkout workspace.CheckoutInfo,
+	) (projectKey mo.Option[string], worktreeBaseRef mo.Option[string], err error)
 }
 
 // Workspaces provides registry and checkout checks for directory browsing and managed launches.

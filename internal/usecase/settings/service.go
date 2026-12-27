@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 )
 
 // Service resolves registered namespaces and commits validated preferences.
@@ -23,8 +24,11 @@ type Service struct {
 	namespaces map[settings.Namespace]NamespaceRegistration
 }
 
-// Verify that registered settings serve the Workbench controller.
-var _ web.SettingsUsecase = (*Service)(nil)
+// Verify that registered settings serve the Workbench controller and Git drafting.
+var (
+	_ web.SettingsUsecase     = (*Service)(nil)
+	_ gitopsuc.SettingsReader = (*Service)(nil)
+)
 
 // New builds a settings service with startup-registered namespaces.
 func New(store Store, live LiveNotifier, registrations []NamespaceRegistration) *Service {

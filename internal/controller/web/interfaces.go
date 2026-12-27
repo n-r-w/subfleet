@@ -10,6 +10,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
@@ -425,6 +426,164 @@ type ReviewUsecase interface {
 	Mentions(context.Context, ReviewTarget, string) (Mentions, error)
 	Changes(context.Context, ReviewTarget) (Changes, error)
 	Diff(context.Context, ReviewTarget, string, string) (review.Diff, error)
+}
+
+// GitOpsUsecase operates on a selected Workbench checkout.
+type GitOpsUsecase interface {
+	// Stage adds selected changes to the index.
+	Stage(ctx context.Context, cmd GitStageCommand) error
+	// Unstage removes selected changes from the index without modifying working files.
+	Unstage(ctx context.Context, cmd GitUnstageCommand) error
+	// Discard restores selected tracked unstaged paths.
+	Discard(ctx context.Context, cmd GitDiscardCommand) error
+	// DeleteUntracked deletes only the confirmed untracked leaf paths.
+	DeleteUntracked(ctx context.Context, cmd GitDeleteUntrackedCommand) (gitops.DeleteUntrackedResult, error)
+	// Commit records staged changes and optionally pushes after committing.
+	Commit(ctx context.Context, cmd GitCommitCommand) (gitops.CommitResult, error)
+	// Push sends HEAD to the reviewed destination.
+	Push(ctx context.Context, cmd GitPushCommand) (gitops.PushResult, error)
+	// Fetch updates remote refs without integrating changes.
+	Fetch(ctx context.Context, cmd GitFetchCommand) (gitops.FetchResult, error)
+	// Pull integrates upstream changes only by fast-forward.
+	Pull(ctx context.Context, cmd GitPullCommand) (gitops.PullResult, error)
+	// Checkout selects a local branch without discarding changes.
+	Checkout(ctx context.Context, cmd GitCheckoutCommand) (gitops.CheckoutResult, error)
+	// ReviewStatus reports readiness and existing reviews for a branch pair.
+	ReviewStatus(ctx context.Context, cmd GitReviewQuery) (gitops.ReviewStatus, error)
+	// CreateReview submits user-approved review content.
+	CreateReview(ctx context.Context, cmd GitCreateReviewCommand) (gitops.CreateReviewResult, error)
+	// WritingBackends lists configured backends that support isolated drafting.
+	WritingBackends(ctx context.Context) ([]gitops.WritingBackend, error)
+	// DraftCommit generates text from the reviewed staged snapshot.
+	DraftCommit(ctx context.Context, cmd GitDraftCommitCommand) (gitops.DraftCommitResult, error)
+	// DraftReview generates text from the committed changes of the selected pair.
+	DraftReview(ctx context.Context, cmd GitDraftReviewCommand) (gitops.DraftReviewResult, error)
+}
+
+// GitStageCommand identifies the checkout and inputs for staging.
+type GitStageCommand struct {
+	TaskID    string            // Task owning the selected checkout.
+	SessionID mo.Option[string] // Selected session, absent for the task root.
+	Root      string            // Expected physical root of the selected checkout.
+	Paths     []string          // Checkout-relative paths selected for the operation.
+	All       bool              // Apply to the whole selected checkout instead of named paths.
+}
+
+// GitUnstageCommand identifies the checkout and inputs for unstaging.
+type GitUnstageCommand struct {
+	TaskID    string            // Task owning the selected checkout.
+	SessionID mo.Option[string] // Selected session, absent for the task root.
+	Root      string            // Expected physical root of the selected checkout.
+	Paths     []string          // Checkout-relative paths selected for the operation.
+	All       bool              // Apply to the whole selected checkout instead of named paths.
+}
+
+// GitDiscardCommand identifies the checkout and inputs for restoring tracked working files from the index.
+type GitDiscardCommand struct {
+	TaskID    string            // Task owning the selected checkout.
+	SessionID mo.Option[string] // Selected session, absent for the task root.
+	Root      string            // Expected physical root of the selected checkout.
+	Paths     []string          // Checkout-relative paths selected for the operation.
+	All       bool              // Apply to the whole selected checkout instead of named paths.
+}
+
+// GitDeleteUntrackedCommand identifies the checkout and inputs for deleting confirmed untracked files.
+type GitDeleteUntrackedCommand struct {
+	TaskID    string            // Task owning the selected checkout.
+	SessionID mo.Option[string] // Selected session, absent for the task root.
+	Root      string            // Expected physical root of the selected checkout.
+	Paths     []string          // Exact untracked leaf paths confirmed by the operator.
+}
+
+// GitCommitCommand identifies the checkout and inputs for committing staged changes with an optional follow-up push.
+type GitCommitCommand struct {
+	TaskID            string            // Task owning the selected checkout.
+	SessionID         mo.Option[string] // Selected session, absent for the task root.
+	Root              string            // Expected physical root of the selected checkout.
+	Message           string            // User-approved commit message.
+	ExpectedBranch    mo.Option[string] // Reviewed branch, if specified.
+	ExpectedIndexHash string            // Fingerprint of the reviewed staged snapshot.
+	Push              bool              // Push only after the local commit succeeds.
+	Remote            mo.Option[string] // Explicit remote for a follow-up push, if supplied.
+	DestinationBranch mo.Option[string] // Explicit branch for a follow-up push, if supplied.
+	SetUpstream       bool              // Establish upstream tracking on successful publication.
+}
+
+// GitPushCommand identifies the checkout and inputs for pushing HEAD to an explicit destination.
+type GitPushCommand struct {
+	TaskID              string            // Task owning the selected checkout.
+	SessionID           mo.Option[string] // Selected session, absent for the task root.
+	Root                string            // Expected physical root of the selected checkout.
+	Remote              string            // Configured destination remote.
+	DestinationBranch   string            // Destination branch name on the remote.
+	SetUpstream         bool              // Establish upstream tracking on successful publication.
+	ForceWithLease      bool              // Allow a non-fast-forward push only with the supplied lease.
+	ExpectedUpstreamOID mo.Option[string] // Previously reviewed destination tip, required for a lease push.
+}
+
+// GitFetchCommand identifies the checkout and inputs for refreshing remote refs without integrating changes.
+type GitFetchCommand struct {
+	TaskID    string            // Task owning the selected checkout.
+	SessionID mo.Option[string] // Selected session, absent for the task root.
+	Root      string            // Expected physical root of the selected checkout.
+	Remote    mo.Option[string] // Selected remote, absent to use the checkout default.
+}
+
+// GitPullCommand identifies the checkout and inputs for a fast-forward-only pull.
+type GitPullCommand struct {
+	TaskID    string            // Task owning the selected checkout.
+	SessionID mo.Option[string] // Selected session, absent for the task root.
+	Root      string            // Expected physical root of the selected checkout.
+}
+
+// GitCheckoutCommand identifies the checkout and inputs for switching to or creating a local branch.
+type GitCheckoutCommand struct {
+	TaskID    string            // Task owning the selected checkout.
+	SessionID mo.Option[string] // Selected session, absent for the task root.
+	Root      string            // Expected physical root of the selected checkout.
+	Branch    string            // Local branch to select.
+	Create    bool              // Create the branch before switching.
+}
+
+// GitReviewQuery identifies the checkout and inputs for inspecting hosted review readiness and existing reviews.
+type GitReviewQuery struct {
+	TaskID    string            // Task owning the selected checkout.
+	SessionID mo.Option[string] // Selected session, absent for the task root.
+	Root      string            // Expected physical root of the selected checkout.
+	Remote    mo.Option[string] // Selected remote, absent to use the checkout default.
+	Source    mo.Option[string] // Selected source branch, if provided.
+	Target    mo.Option[string] // Selected target branch, if provided.
+}
+
+// GitCreateReviewCommand identifies the checkout and inputs for submitting an explicitly approved hosted review.
+type GitCreateReviewCommand struct {
+	TaskID       string            // Task owning the selected checkout.
+	SessionID    mo.Option[string] // Selected session, absent for the task root.
+	Root         string            // Expected physical root of the selected checkout.
+	Remote       mo.Option[string] // Selected remote, absent to use the checkout default.
+	SourceBranch string            // Selected branch supplying changes.
+	TargetBranch string            // Selected branch that would receive changes.
+	Title        string            // User-approved title.
+	Description  string            // User-approved review body.
+	Draft        bool              // Submit as a draft.
+}
+
+// GitDraftCommitCommand identifies the checkout and inputs for drafting a message from staged changes.
+type GitDraftCommitCommand struct {
+	TaskID            string            // Task owning the selected checkout.
+	SessionID         mo.Option[string] // Selected session, absent for the task root.
+	Root              string            // Expected physical root of the selected checkout.
+	ExpectedIndexHash string            // Fingerprint of the reviewed staged snapshot.
+}
+
+// GitDraftReviewCommand identifies the checkout and inputs for drafting review text for committed changes.
+type GitDraftReviewCommand struct {
+	TaskID       string            // Task owning the selected checkout.
+	SessionID    mo.Option[string] // Selected session, absent for the task root.
+	Root         string            // Expected physical root of the selected checkout.
+	Remote       mo.Option[string] // Selected remote, absent to use the checkout default.
+	SourceBranch string            // Selected branch supplying changes.
+	TargetBranch string            // Selected branch that would receive changes.
 }
 
 // FileBrowserUsecase lists host and project paths for the Workbench.
