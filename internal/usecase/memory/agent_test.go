@@ -1,0 +1,474 @@
+//go:build !integration
+
+package memory
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
+)
+
+// TestGetResumesInsideOneRenderedBlock checks Unicode progress across several continuation calls.
+func TestGetResumesInsideOneRenderedBlock(t *testing.T) {
+	t.Parallel()
+	// Arrange authorization and a single long tool result, without an index.
+	controller := gomock.NewController(t)
+	history := NewMockHistorySource(controller)
+	service := New(nil, history, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	identity := testConversation(root.RootID, root.ProjectKey)
+	caller := testCaller(root, memory.ScopeCurrent)
+	body := strings.Repeat("界😀", 25000)
+	item := testItem(11, execution.EventKind(execution.ToolResult), "tool", body)
+	item.Item.Tool, item.Item.ToolID = "shell", "invocation"
+	source := ManagedConversation{
+		Conversation: identity,
+		Watermark:    Watermark{},
+		Attempts:     []ManagedAttempt{testAttempt(1, item)},
+	}
+	history.EXPECT().ResolveConversationIdentity(gomock.Any(), identity.Key).Return(mo.Some(identity), nil).Times(5)
+	history.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).Times(5)
+	history.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
+		Key:         identity.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(source, nil).Times(5)
+
+	// Act by repeatedly resuming a limited read of tool outputs only.
+	req := GetRequest{
+		TargetID:  mo.None[string](),
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		Tail:      mo.None[int64](),
+		Cursor:    mo.None[string](),
+		BlockType: memory.BlockFilterToolOutput,
+		MaxChars:  10000,
+	}
+	var joined strings.Builder
+	for range 5 {
+		out, err := service.Get(t.Context(), caller, req)
+		require.NoError(t, err)
+		require.Len(t, out.Turns, 1)
+		require.Len(t, out.Turns[0].Blocks, 1)
+		require.Equal(t, out.Truncated, out.NextCursor.IsSome())
+		joined.WriteString(out.Turns[0].Blocks[0].Text)
+		req = GetRequest{
+			TargetID:  mo.None[string](),
+			From:      mo.None[int64](),
+			To:        mo.None[int64](),
+			Tail:      mo.None[int64](),
+			BlockType: "",
+			Cursor:    out.NextCursor,
+			MaxChars:  10000,
+		}
+	}
+	// Assert the text reassembles exactly and the last page has no continuation.
+	require.True(t, req.Cursor.IsNone())
+	require.Equal(t, body, joined.String())
+}
+
+// TestAgentTargetScope checks ambiguous local references, opaque references, and exclusion at the durable owner.
+func TestAgentTargetScope(t *testing.T) {
+	t.Parallel()
+	// Arrange owned local references that collide and an opaque locator for another project.
+	history := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, history, nil, nil, nil, enabledMemory())
+	home := testRoot("orch-1", "home")
+	away := testRoot("orch-2", "away")
+	caller := testCaller(home, memory.ScopeWorkspace)
+	first := testConversation("sf-3", "home")
+	first.LocalSessionID = mo.Some("sf-1")
+	second := first
+	second.Key = "sf-4"
+	history.EXPECT().ResolveDirectChildren(gomock.Any(), home.RootID).Return([]ChildConversation{
+		{Conversation: first, OpeningPrompt: "", Outcome: mo.None[execution.Outcome]()},
+		{Conversation: second, OpeningPrompt: "", Outcome: mo.None[execution.Outcome]()},
+	}, nil)
+	foreign := testConversation(away.RootID, away.ProjectKey)
+	history.EXPECT().ResolveConversationIdentity(gomock.Any(), foreign.Key).Return(mo.Some(foreign), nil).Times(2)
+	private := away
+	private.MemoryExcluded = true
+	history.EXPECT().ResolveRootEligibility(gomock.Any(), away.RootID).Return(mo.Some(away), nil)
+	history.EXPECT().ResolveRootEligibility(gomock.Any(), away.RootID).Return(mo.Some(private), nil)
+
+	// Act and assert that a local collision and unauthorized opaque locator never authorize a read.
+	_, err := service.Scan(t.Context(), caller, ScanRequest{
+		TargetID: mo.Some("sf-1"),
+		Query:    "x",
+		Limit:    0,
+	})
+	require.ErrorIs(t, err, memory.ErrAmbiguousChildRef)
+	req := ScanRequest{
+		TargetID: mo.Some(encodeRef(away.RootID, false)),
+		Query:    "x",
+		Limit:    0,
+	}
+	_, err = service.Scan(t.Context(), caller, req)
+	require.ErrorIs(t, err, memory.ErrScopeDenied)
+	// Act and assert that raising scope still cannot override durable exclusion.
+	caller.MaxScope = memory.ScopeAll
+	_, err = service.Scan(t.Context(), caller, req)
+	require.ErrorIs(t, err, memory.ErrScopeDenied)
+	// Act and assert that malformed opaque references are rejected before history access.
+	req.TargetID = mo.Some(referencePrefix + "?")
+	_, err = service.Scan(t.Context(), caller, req)
+	require.ErrorIs(t, err, memory.ErrTargetNotFound)
+}
+
+// TestFindUsesVisiblePolicy verifies disabled memory still reads open turns and memory tool output locally.
+func TestFindUsesVisiblePolicy(t *testing.T) {
+	t.Parallel()
+	// Arrange open content with several matching blocks at one rendered row, and no store or provider.
+	history := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, history, nil, nil, nil, config.MemoryConfig{})
+	c := testConversation("orch-1", "work")
+	history.EXPECT().ResolveConversationIdentity(gomock.Any(), c.Key).Return(mo.Some(c), nil)
+	tool := testItem(47, execution.EventKind(execution.ToolResult), "memory", "😀 needle")
+	tool.Item.Tool, tool.Item.ToolServer, tool.Item.ToolID = "memory_get", "subfleet", "memory"
+	thought := testItem(52, execution.EventKind(execution.Thinking), "thought", "NEEDLE")
+	attempt := ManagedAttempt{
+		ID:            1,
+		Outcome:       mo.None[execution.Outcome](),
+		Items:         []ManagedItem{tool, thought},
+		Calls:         nil,
+		WorkflowCalls: nil,
+	}
+	source := ManagedConversation{
+		Conversation: c,
+		Watermark:    Watermark{},
+		Attempts:     []ManagedAttempt{attempt},
+	}
+	history.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
+		Key:         c.Key,
+		After:       Watermark{},
+		SettledOnly: false,
+	}).Return(source, nil)
+	// Act by requesting only the first matching rendered entry.
+	out, err := service.FindInConversation(t.Context(), WebFindRequest{
+		TaskID:    mo.Some(c.Key),
+		SessionID: mo.None[string](),
+		Query:     "needle",
+		Limit:     1,
+		Offset:    0,
+	})
+	// Assert both entries count and the first match points to the visible memory tool output.
+	require.NoError(t, err)
+	require.Equal(t, 2, out.TotalEntries)
+	require.True(t, out.HasMore)
+	require.Len(t, out.Matches, 1)
+	require.Equal(t, int64(47), out.Matches[0].AnchorCursor)
+	require.Equal(t, []MatchRange{{Start: 3, End: 9}}, out.Matches[0].MatchRanges)
+}
+
+// TestSessionsAndScan checks durable browsing, direct child references, and chronological literal pagination.
+func TestSessionsAndScan(t *testing.T) {
+	t.Parallel()
+	// Arrange a delegated caller with duplicate local child names discoverable by distinct opaque IDs.
+	source := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, source, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	caller := testCaller(root, memory.ScopeCurrent)
+	caller.ConversationKey = "sf-2"
+	child := testConversation("sf-3", "work")
+	child.RootID, child.ParentID, child.LocalSessionID, child.Role = root.RootID, mo.Some(
+		"sf-2",
+	), mo.Some(
+		"sf-1",
+	), mo.Some(
+		"worker",
+	)
+	other := child
+	other.Key = "sf-4"
+	children := []ChildConversation{
+		{Conversation: child, OpeningPrompt: "first", Outcome: mo.Some(execution.Completed)},
+		{Conversation: other, OpeningPrompt: "second", Outcome: mo.None[execution.Outcome]()},
+	}
+	filter := HistoryFilter{
+		Scope:            memory.ScopeCurrent,
+		RootID:           root.RootID,
+		ProjectKey:       root.ProjectKey,
+		ConversationKey:  mo.None[string](),
+		IncludeArchived:  true,
+		IncludeDelegated: false,
+	}
+	source.EXPECT().ListSessionsPage(gomock.Any(), SessionsQuery{
+		Filter: filter,
+		Limit:  1,
+		Offset: 0,
+		Since:  mo.None[time.Time](),
+		Until:  mo.None[time.Time](),
+	}).
+		Return(SessionsPage{
+			Total:    2,
+			Sessions: []SessionSummary{{Root: root, OpeningPrompt: "first prompt", Turns: 2, Children: nil}},
+			HasMore:  true,
+		}, nil)
+	source.EXPECT().ResolveDirectChildren(gomock.Any(), caller.ConversationKey).Return(children, nil)
+	// Act and assert that browsing exposes distinct usable locators without reading child transcripts.
+	page, err := service.Sessions(t.Context(), caller, SessionsRequest{
+		Scope:           mo.None[memory.Scope](),
+		Since:           mo.None[time.Time](),
+		Until:           mo.None[time.Time](),
+		IncludeArchived: mo.None[bool](),
+		Limit:           1,
+		Offset:          0,
+	})
+	require.NoError(t, err)
+	require.True(t, page.HasMore)
+	require.Len(t, page.Sessions, 1)
+	refs := page.Sessions[0].Subagents
+	require.Len(t, refs, 2)
+	require.Equal(t, refs[0].SessionID, refs[1].SessionID)
+	require.NotEqual(t, refs[0].TargetID, refs[1].TargetID)
+	// Arrange a complete delegated source for the first opaque reference.
+	events := []execution.HistoryEvent{
+		delegatedOutput(1, execution.Text, "", "First [term]"),
+		delegatedOutput(2, execution.Text, "", "Second [TERM]"),
+	}
+	events[1].PromptNumber = 2
+	source.EXPECT().ResolveConversationIdentity(gomock.Any(), child.Key).Return(mo.Some(child), nil)
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil)
+	source.EXPECT().ReadDelegatedConversation(gomock.Any(), ConversationRead{
+		Key:         child.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(
+		DelegatedConversation{
+			Conversation: child,
+			Watermark:    Watermark{},
+			Events:       events,
+			Positions: map[int64]transcript.SessionPosition{
+				1: {Cursor: 1, Settlement: mo.None[execution.Outcome]()},
+				2: {Cursor: 2, Settlement: mo.None[execution.Outcome]()},
+			},
+			Actions:     nil,
+			Points:      nil,
+			Settlements: nil,
+		}, nil)
+	// Act by scanning with the opaque locator and a one-entry page.
+	out, err := service.Scan(t.Context(), caller, ScanRequest{
+		Query:    "[term]",
+		TargetID: mo.Some(refs[0].TargetID),
+		Limit:    1,
+	})
+	// Assert both recorded matches count, the first is chronological, and its Get range is exact.
+	require.NoError(t, err)
+	require.Equal(t, 2, out.TotalMatches)
+	require.True(t, out.Truncated)
+	require.Len(t, out.Hits, 1)
+	require.EqualValues(t, 1, out.Hits[0].GetFrom)
+	require.Equal(t, time.Unix(1, 0), out.Hits[0].Timestamp)
+}
+
+// TestAgentRequestsRejectUnavailableScopes checks that denied calls never reach history.
+func TestAgentRequestsRejectUnavailableScopes(t *testing.T) {
+	t.Parallel()
+	// Arrange a service with no history provider and a current-only caller.
+	service := New(nil, nil, nil, nil, nil, enabledMemory())
+	caller := testCaller(testRoot("orch-1", "work"), memory.ScopeCurrent)
+	// Act and assert disallowed explicit scope cannot reach the catalog.
+	var list SessionsRequest
+	list.Scope = mo.Some(memory.ScopeAll)
+	_, err := service.Sessions(t.Context(), caller, list)
+	require.ErrorIs(t, err, memory.ErrScopeDenied)
+	// Act and assert exclusion denies the caller even on an opaque-target tool.
+	caller.RootProjectExcluded = true
+	_, err = service.Get(t.Context(), caller, GetRequest{})
+	require.ErrorIs(t, err, memory.ErrScopeDenied)
+	// Act and assert the feature toggle denies agent tools before touching history.
+	service.ApplyConfig(config.MemoryConfig{})
+	_, err = service.Get(t.Context(), caller, GetRequest{})
+	require.ErrorIs(t, err, memory.ErrMemoryDisabled)
+}
+
+// TestGetSelectorsRejectInvalidState checks conflicting selectors and malformed opaque cursors.
+func TestGetSelectorsRejectInvalidState(t *testing.T) {
+	t.Parallel()
+	// Arrange conflicting tail/range selectors and a continuation combined with a fresh selector.
+	var both, continued, bad GetRequest
+	both.Tail, both.To = mo.Some(int64(1)), mo.Some(int64(1))
+	continued.Cursor, continued.From = mo.Some("e30"), mo.Some(int64(1))
+	bad.Cursor = mo.Some("!bad")
+	// Act and assert each request is rejected without yielding a non-progressing cursor.
+	for _, req := range []GetRequest{both, continued, bad} {
+		_, err := getPosition(req, 3)
+		require.ErrorIs(t, err, memory.ErrInvalidQuery)
+	}
+}
+
+// TestGetTailAndValidatedBlockSelection checks recent turn selection and skips unrequested content.
+func TestGetTailAndValidatedBlockSelection(t *testing.T) {
+	t.Parallel()
+	// Arrange two settled turns, with thinking, a verified child marker, and an answer in the latest turn.
+	history := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, history, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	identity := testConversation(root.RootID, root.ProjectKey)
+	older := testAttempt(1, testItem(1, execution.EventKind(execution.Text), "answer", "earlier"))
+	latter := testAttempt(3, testItem(2, execution.EventKind(execution.Thinking), "thinking", "internal thought"),
+		testItem(4, execution.EventKind(execution.Text), "answer", "visible answer"))
+	var action delegation.Action
+	action.Tool, action.TargetID, action.TargetLocalID = delegation.Start, mo.Some("sf-6"), mo.Some("sf-1")
+	latter.Calls = []ManagedCall{{Cursor: 3, Action: action}}
+	history.EXPECT().ResolveConversationIdentity(gomock.Any(), identity.Key).Return(mo.Some(identity), nil).Times(2)
+	history.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).Times(2)
+	history.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
+		Key:         identity.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(
+		ManagedConversation{
+			Conversation: identity,
+			Watermark:    Watermark{},
+			Attempts:     []ManagedAttempt{older, latter},
+		}, nil).Times(2)
+	// Act and assert tail selects the latest chronological turn and returns an inline child locator.
+	var tail GetRequest
+	tail.Tail = mo.Some(int64(1))
+	caller := testCaller(root, memory.ScopeCurrent)
+	out, err := service.Get(t.Context(), caller, tail)
+	require.NoError(t, err)
+	require.Len(t, out.Turns, 1)
+	require.EqualValues(t, 2, out.Turns[0].Turn)
+	require.Len(t, out.Turns[0].Blocks, 3)
+	require.Equal(t, mo.Some(SubagentRef{
+		TargetID:  encodeRef("sf-6", true),
+		SessionID: "sf-1",
+	}), out.Turns[0].Blocks[1].SubagentRef)
+	// Act and assert that selecting conversation text skips the reasoning and invocation marker.
+	tail.BlockType = memory.BlockFilterConversation
+	out, err = service.Get(t.Context(), caller, tail)
+	require.NoError(t, err)
+	require.Len(t, out.Turns[0].Blocks, 1)
+	require.Equal(t, "visible answer", out.Turns[0].Blocks[0].Text)
+	require.False(t, out.Truncated)
+}
+
+// TestGetResolvesUniqueDirectChild checks a local child name against one verified owner and conversation identity.
+func TestGetResolvesUniqueDirectChild(t *testing.T) {
+	t.Parallel()
+	// Arrange a valid child plus an unrelated sibling, then a different authoritative root for the child.
+	source := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, source, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	otherRoot := testRoot("orch-2", "away")
+	child := testConversation("sf-6", "work")
+	child.RootID, child.ParentID, child.LocalSessionID = root.RootID, mo.Some(root.RootID), mo.Some("sf-1")
+	sibling := child
+	sibling.Key, sibling.LocalSessionID = "sf-7", mo.Some("sf-2")
+	children := []ChildConversation{
+		{Conversation: sibling, OpeningPrompt: "", Outcome: mo.None[execution.Outcome]()},
+		{Conversation: child, OpeningPrompt: "", Outcome: mo.None[execution.Outcome]()},
+	}
+	source.EXPECT().ResolveDirectChildren(gomock.Any(), root.RootID).Return(children, nil).Times(2)
+	source.EXPECT().ResolveConversationIdentity(gomock.Any(), child.Key).Return(mo.Some(child), nil)
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil)
+	moved := child
+	moved.RootID = otherRoot.RootID
+	source.EXPECT().ResolveConversationIdentity(gomock.Any(), child.Key).Return(mo.Some(moved), nil)
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), otherRoot.RootID).Return(mo.Some(otherRoot), nil)
+	source.EXPECT().ReadDelegatedConversation(gomock.Any(), ConversationRead{
+		Key:         child.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(
+		DelegatedConversation{
+			Conversation: child,
+			Watermark:    Watermark{},
+			Events:       nil,
+			Positions:    nil,
+			Actions:      nil,
+			Points:       nil,
+			Settlements:  nil,
+		}, nil)
+	var request GetRequest
+	request.TargetID = mo.Some("sf-1")
+	caller := testCaller(root, memory.ScopeCurrent)
+	// Act and assert the initial authorized read emits the global opaque locator.
+	out, err := service.Get(t.Context(), caller, request)
+	require.NoError(t, err)
+	require.Equal(t, encodeRef(child.Key, true), out.TargetID)
+	// Act and assert that resolving the same name does not authorize an out-of-scope durable root.
+	_, err = service.Get(t.Context(), caller, request)
+	require.ErrorIs(t, err, memory.ErrScopeDenied)
+}
+
+// enabledMemory enables the use case without optional providers.
+func enabledMemory() config.MemoryConfig {
+	return config.MemoryConfig{
+		Enabled:    true,
+		Embeddings: mo.None[config.MemoryEmbeddingsConfig](),
+		Reranker:   mo.None[config.MemoryRerankerConfig](),
+	}
+}
+
+// testRoot supplies complete authoritative metadata for an eligible managed root.
+func testRoot(id, key string) RootEligibility {
+	return RootEligibility{
+		RootID:         id,
+		ProjectKey:     key,
+		ProjectName:    "Work",
+		Title:          "Chat",
+		WorkStage:      mo.None[string](),
+		Archived:       false,
+		MemoryExcluded: false,
+		CreatedAt:      time.Time{},
+		UpdatedAt:      time.Time{},
+	}
+}
+
+// testConversation returns the identity of a managed root.
+func testConversation(id, key string) Conversation {
+	return Conversation{
+		Key:            id,
+		RootID:         id,
+		ParentID:       mo.None[string](),
+		LocalSessionID: mo.None[string](),
+		Role:           mo.None[string](),
+		ProjectKey:     key,
+	}
+}
+
+// testCaller binds a caller to a managed root and declared role scope.
+func testCaller(root RootEligibility, scope memory.Scope) CallerContext {
+	return CallerContext{
+		ConversationKey:     root.RootID,
+		RootID:              root.RootID,
+		RootProjectKey:      root.ProjectKey,
+		RootProjectExcluded: false,
+		MaxScope:            scope,
+	}
+}
+
+// testItem returns a minimal keyed managed text update.
+func testItem(cursor int64, kind execution.EventKind, id, body string) ManagedItem {
+	var item chat.Item
+	item.ID, item.Text = id, body
+	return ManagedItem{
+		Cursor:    cursor,
+		Kind:      kind,
+		Item:      item,
+		CreatedAt: time.Unix(cursor, 0),
+		Outcome:   mo.None[execution.Outcome](),
+		Workflow:  mo.None[workflow.Event](),
+	}
+}
+
+// testAttempt groups updates under a settled successful managed attempt.
+func testAttempt(number int64, events ...ManagedItem) ManagedAttempt {
+	var attempt ManagedAttempt
+	attempt.ID, attempt.Items, attempt.Outcome = number, events, mo.Some(execution.Completed)
+	return attempt
+}

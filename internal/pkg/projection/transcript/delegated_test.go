@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
@@ -65,6 +66,37 @@ func TestSessionReplayFinalization(t *testing.T) {
 	require.Equal(t, 0, rows[5].Slot)
 	require.True(t, rows[5].Entry.IsNone())
 	require.Equal(t, settlement.Outcome, rows[5].Outcome)
+}
+
+// TestSessionReplayEchoTargets checks that reverse-ordered echoes preserve distinct verified journal identities.
+func TestSessionReplayEchoTargets(t *testing.T) {
+	t.Parallel()
+	// Arrange two same-prompt sends that differ only by their target.
+	var first, second delegation.Action
+	first.Tool, first.CallerPrompt = delegation.Send, mo.Some(int64(1))
+	second = first
+	first.ID, first.TargetLocalID = "first", mo.Some("sf-1")
+	second.ID, second.TargetLocalID = "second", mo.Some("sf-2")
+	r := NewSessionReplay([]delegation.Action{first, second})
+
+	// Act by replaying the native echoes in the opposite order from the journal.
+	for i, target := range []string{"sf-2", "sf-1"} {
+		seq := int64(i + 1)
+		r.Apply(makeToolEvent(seq, 1, execution.ToolResult, delegation.Send, target, "", "{}",
+			map[string]any{"session_id": target}, mo.Some(false)),
+			SessionPosition{
+				Cursor:     seq,
+				Settlement: mo.None[execution.Outcome](),
+			})
+	}
+	rows := r.Rows(nil)
+
+	// Assert each hidden echo points to its own counterpart, not the next journal entry.
+	require.Len(t, rows, 2)
+	require.True(t, rows[0].Entry.OrEmpty().Hidden)
+	require.True(t, rows[1].Entry.OrEmpty().Hidden)
+	require.Equal(t, mo.Some("second"), rows[0].EchoOf.OrEmpty().ActionID)
+	require.Equal(t, mo.Some("first"), rows[1].EchoOf.OrEmpty().ActionID)
 }
 
 // TestSessionVisibility checks the distinctions shared by Workbench and memory retrieval.

@@ -1,0 +1,172 @@
+package memory
+
+import (
+	"context"
+	"math"
+	"slices"
+	"unicode/utf8"
+)
+
+// Sketch budget bounds the response and each edge turn's share.
+const (
+	sketchDefaultChars = 8000
+	sketchMaximumChars = 24000
+	edgeShare          = 4
+)
+
+// Sketch samples stored-vector novelty or evenly spaced milestones without provider calls.
+func (s *Service) Sketch(ctx context.Context, caller CallerContext, req SketchRequest) (SketchResponse, error) {
+	g := s.snapshot()
+	c, root, err := s.resolveTarget(ctx, g, caller, req.TargetID)
+	if err != nil {
+		return SketchResponse{}, err
+	}
+	budget, err := requestLimit(req.MaxChars, sketchDefaultChars, sketchMaximumChars)
+	if err != nil {
+		return SketchResponse{}, err
+	}
+	history, err := s.readHistory(ctx, c, Watermark{}, true)
+	if err != nil {
+		return SketchResponse{}, err
+	}
+	turns := readableTurns(history.turns)
+	out := SketchResponse{
+		TargetID:   encodeRef(c.Key, c.ParentID.IsSome()),
+		Title:      root.Title,
+		TotalTurns: len(turns),
+		Mode:       SketchStructural,
+		Entries:    nil,
+	}
+	var means map[int64][]float32
+	if g.fingerprint != "" {
+		chunks, readErr := s.store.LoadConversationVectors(ctx, c.Key, g.fingerprint)
+		if readErr != nil {
+			s.recordStorage(ctx, readErr)
+		} else {
+			means = turnVectors(turns, chunks)
+		}
+	}
+	if len(means) > 0 && len(means)*2 >= len(turns) {
+		out.Mode = SketchVector
+	}
+	out.Entries = sketchEntries(turns, means, out.Mode, budget)
+	return out, nil
+}
+
+// turnVectors forms one normalized mean per covered turn using a consistent dimensionality.
+func turnVectors(turns []historyTurn, chunks []VectorChunk) map[int64][]float32 {
+	means := make(map[int64][]float32)
+	available := make(map[int64]bool, len(turns))
+	for _, turn := range turns {
+		available[turn.number] = true
+	}
+	dims := 0
+	for i := range chunks {
+		chunk := &chunks[i]
+		turn := chunk.Chunk.Turn
+		if !available[turn] || len(chunk.Vector) == 0 {
+			continue
+		}
+		if dims == 0 {
+			dims = len(chunk.Vector)
+		}
+		if len(chunk.Vector) != dims {
+			continue
+		}
+		mean := means[turn]
+		if mean == nil {
+			mean = make([]float32, dims)
+			means[turn] = mean
+		}
+		for i, value := range chunk.Vector {
+			mean[i] += value
+		}
+	}
+	for key, mean := range means {
+		normalizedMean, ok := normalized(mean)
+		if !ok {
+			delete(means, key)
+		} else {
+			means[key] = normalizedMean
+		}
+	}
+	return means
+}
+
+// sketchEntries reserves first and last turns, then samples milestones under a shared rune budget.
+func sketchEntries(turns []historyTurn, means map[int64][]float32, mode SketchMode, budget int) []SketchEntry {
+	if len(turns) == 0 {
+		return nil
+	}
+	selected := make(map[int]SketchEntry)
+	add := func(i, capRunes int) {
+		if len(turns[i].blocks) == 0 || capRunes <= 0 {
+			return
+		}
+		excerpt := turnExcerpt(turns[i], capRunes)
+		if excerpt == "" {
+			return
+		}
+		first := &turns[i].blocks[0]
+		selected[i] = SketchEntry{
+			Turn:      int64(i + 1),
+			Timestamp: first.stamp,
+			BlockType: first.kind,
+			Excerpt:   excerpt,
+		}
+		budget -= utf8.RuneCountInString(excerpt)
+	}
+	edgeBudget := budget / edgeShare
+	add(0, edgeBudget)
+	if len(turns) > 1 {
+		add(len(turns)-1, edgeBudget)
+	}
+	used := map[int]bool{0: true, len(turns) - 1: true}
+	for budget > 0 && len(used) < len(turns) {
+		next := nextMilestone(turns, means, mode, used)
+		if next < 0 {
+			break
+		}
+		used[next] = true
+		add(next, min(budget, max(1, edgeBudget)))
+	}
+	indices := make([]int, 0, len(selected))
+	for i := range selected {
+		indices = append(indices, i)
+	}
+	slices.Sort(indices)
+	out := make([]SketchEntry, 0, len(indices))
+	for _, i := range indices {
+		out = append(out, selected[i])
+	}
+	return out
+}
+
+// nextMilestone maximizes minimum distance to existing milestones, using time spacing when no vector pairs exist.
+func nextMilestone(turns []historyTurn, means map[int64][]float32, mode SketchMode, used map[int]bool) int {
+	best, bestNovel, bestSpacing := -1, -1.0, -1
+	for i, turn := range turns {
+		if used[i] {
+			continue
+		}
+		vector := means[turn.number]
+		novelty, spacing := math.Inf(1), len(turns)
+		for j := range used {
+			spacing = min(spacing, max(i-j, j-i))
+			other := means[turns[j].number]
+			if mode == SketchVector && len(vector) != 0 && len(vector) == len(other) {
+				novelty = min(novelty, 1-cosine(vector, other))
+			}
+		}
+		if math.IsInf(novelty, 1) {
+			novelty = -1
+			if mode == SketchVector && len(vector) != 0 {
+				novelty = 2
+			}
+		}
+		if best < 0 || novelty > bestNovel || novelty == bestNovel && spacing > bestSpacing {
+			best, bestNovel, bestSpacing = i, novelty, spacing
+		}
+	}
+	return best
+}

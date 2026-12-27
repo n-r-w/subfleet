@@ -26,6 +26,7 @@ type entryMeta struct {
 	name   string                  // Exact canonical tool name before display formatting.
 	args   map[string]any          // Observed request arguments, not display strings.
 	fields subfleetmcp.MatchFields // Evidence for correlation.
+	echoOf mo.Option[EchoTarget]   // Selected counterpart, when the native row is hidden.
 }
 
 // toolCallKey identifies a tool entry by the recorded prompt and native call ID.

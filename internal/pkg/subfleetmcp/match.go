@@ -69,6 +69,16 @@ type InvocationFact struct {
 
 // MatchInvocations matches native calls to distinct committed counterparts from the same turn or attempt.
 func MatchInvocations(invocations []InvocationFact, counterparts []CounterpartFact) map[int]bool {
+	indices := MatchInvocationIndices(invocations, counterparts)
+	matched := make(map[int]bool, len(indices))
+	for index := range indices {
+		matched[index] = true
+	}
+	return matched
+}
+
+// MatchInvocationIndices maps matched invocation identities to counterpart slice positions.
+func MatchInvocationIndices(invocations []InvocationFact, counterparts []CounterpartFact) map[int]int {
 	var candidates []candidatePair
 	for _, call := range invocations {
 		if call.State != Pending && call.State != Succeeded {
@@ -91,13 +101,13 @@ func MatchInvocations(invocations []InvocationFact, counterparts []CounterpartFa
 	}
 	// Prefer more strongly corroborated pairs, then settled calls, then stable fact coordinates.
 	slices.SortFunc(candidates, compareCandidates)
-	matched := make(map[int]bool)
+	matched := make(map[int]int)
 	used := make([]bool, len(counterparts))
 	for _, pair := range candidates {
-		if matched[pair.index] || used[pair.counterpart] {
+		if _, present := matched[pair.index]; present || used[pair.counterpart] {
 			continue
 		}
-		matched[pair.index] = true
+		matched[pair.index] = pair.counterpart
 		used[pair.counterpart] = true
 	}
 	return matched

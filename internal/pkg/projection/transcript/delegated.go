@@ -39,6 +39,13 @@ type SessionRow struct {
 	Point        mo.Option[SessionPoint]      // Independent call or child terminal fact.
 	Outcome      mo.Option[execution.Outcome] // Committed turn outcome, if present.
 	StoppedBy    mo.Option[string]            // Stop attribution of the outcome, if present.
+	EchoOf       mo.Option[EchoTarget]        // Verified visible counterpart for a hidden native echo.
+}
+
+// EchoTarget identifies the journal point or native workflow entry representing a hidden echo.
+type EchoTarget struct {
+	ActionID   mo.Option[string] // Verified journal action ID for a delegation echo.
+	EntryIndex mo.Option[int]    // Projected workflow entry index for a workflow echo.
 }
 
 // VisibleSessionRow counts actionable or semantic rows rather than routine markers or hidden echoes.
@@ -92,6 +99,7 @@ func (r *SessionReplay) Apply(event execution.HistoryEvent, position SessionPosi
 		Point:        mo.None[SessionPoint](),
 		Outcome:      mo.None[execution.Outcome](),
 		StoppedBy:    mo.None[string](),
+		EchoOf:       mo.None[EchoTarget](),
 	}
 	start := len(r.refs)
 	for i := range patches {
@@ -127,6 +135,7 @@ func (r *SessionReplay) Rows(points []SessionPoint) []SessionRow {
 		row := ref.row
 		if index, ok := ref.index.Get(); ok {
 			row.Entry = mo.Some(entries[index])
+			row.EchoOf = r.projector.meta[index].echoOf
 		}
 		rows = append(rows, row)
 	}
@@ -142,6 +151,7 @@ func (r *SessionReplay) Rows(points []SessionPoint) []SessionRow {
 			Point:        mo.Some(point),
 			Outcome:      mo.None[execution.Outcome](),
 			StoppedBy:    mo.None[string](),
+			EchoOf:       mo.None[EchoTarget](),
 		})
 	}
 	slices.SortStableFunc(rows, func(a, b SessionRow) int { return cmp.Compare(a.Cursor, b.Cursor) })

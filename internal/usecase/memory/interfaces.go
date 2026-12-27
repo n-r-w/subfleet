@@ -1,4 +1,4 @@
-// Package memory defines the session history retrieval and indexing boundaries.
+// Package memory provides policy-aware session retrieval over durable history and a disposable index.
 package memory
 
 import (
@@ -15,6 +15,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
+
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=memory -build_constraint=!integration . IndexStore,HistorySource
+//go:generate go tool mockgen -destination=worker_mock_test.go -package=memory -build_constraint=!integration . ChangeSource,Embedder,Reranker
 
 // IndexStore manages a disposable index; durable history and eligibility are never sourced from it.
 type IndexStore interface {

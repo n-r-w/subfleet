@@ -1,0 +1,131 @@
+//go:build !integration
+
+package memory
+
+import (
+	"encoding/base64"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/domain/client"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
+)
+
+// TestLiteralSnippet checks exact case-folded matching and UTF-16 ranges for supplementary characters.
+func TestLiteralSnippet(t *testing.T) {
+	t.Parallel()
+	// Arrange Cyrillic matches with an adjacent supplementary-plane character.
+	text := "😀 ПрИвЕт.* / ПРИВЕТ.*"
+	// Act by searching for the literal suffix, not a regular expression.
+	snippet, ranges := literalSnippet(text, "привет.*")
+	// Assert both ranges count UTF-16 code units within the snippet.
+	require.Equal(t, text, snippet)
+	require.Equal(t, []MatchRange{{Start: 3, End: 11}, {Start: 14, End: 22}}, ranges)
+	// Act and assert syntax-looking punctuation stays literal and empty input is not a match.
+	_, missing := literalSnippet(text, "привет.?")
+	require.Empty(t, missing)
+	_, empty := literalSnippet(text, "")
+	require.Empty(t, empty)
+	// Act and assert that the context shrinks relative to the result, not the original text.
+	clipped, relative := literalSnippet(strings.Repeat("😀", 150)+text+strings.Repeat("界", 170), "привет.*")
+	require.Equal(t, 248, utf8.RuneCountInString(clipped))
+	require.Equal(t, 239, relative[0].Start)
+}
+
+// TestSplitPassage checks preferred boundaries, overlap, hard rune limits and round-trip text.
+func TestSplitPassage(t *testing.T) {
+	t.Parallel()
+	// Arrange a paragraph break near the target and a following unbroken Unicode passage.
+	first := strings.Repeat("α", 1198) + "\n\n"
+	source := first + strings.Repeat("😀", 2200)
+	// Act by splitting the complete block.
+	passages := splitPassage(source)
+	// Assert the paragraph break is preferred and every next passage overlaps by exactly 160 runes.
+	require.Greater(t, len(passages), 1)
+	require.Equal(t, first, passages[0])
+	rebuilt := passages[0]
+	for _, next := range passages[1:] {
+		runes := []rune(next)
+		require.LessOrEqual(t, len(runes), 1600)
+		require.True(t, utf8.ValidString(next))
+		require.True(t, strings.HasSuffix(rebuilt, string(runes[:160])))
+		rebuilt += string(runes[160:])
+	}
+	require.Equal(t, source, rebuilt)
+	// Act and assert single newlines and spaces beat the hard split when no paragraph boundary exists.
+	for _, delimiter := range []string{"\n", " "} {
+		prefix := strings.Repeat("語", 1100) + delimiter
+		require.Equal(t, prefix, splitPassage(prefix + strings.Repeat("語", 900))[0])
+	}
+	require.Empty(t, splitPassage(""))
+}
+
+// TestWorkflowHygieneKeepsAuthoredStructuredMetadata checks display fields remain searchable without coordinates.
+func TestWorkflowHygieneKeepsAuthoredStructuredMetadata(t *testing.T) {
+	t.Parallel()
+	// Arrange structured workflow find and list results plus a long encoded fragment inside an identifier.
+	binary := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\x00\x01\x02\xfe\xf0", 90)))
+	identifier := "prefix_" + binary + "_suffix"
+	args := map[string]any{"run_id": "private argument", "cwd": "/work"}
+	// Act by projecting recognized workflow operations and sanitizing the potentially ambiguous identifier.
+	marker, find := toolContent(
+		client.SubfleetServerKey,
+		"workflow_find",
+		"",
+		args,
+		`{"runs":[{"run_id":"private run","workflow_id":"flow","stage_id":"stage","description":"authored description"}]}`,
+		"",
+		subfleetmcp.Succeeded,
+	)
+	_, list := toolContent(
+		client.SubfleetServerKey,
+		"workflow_list",
+		"",
+		nil,
+		`{"workflows":[{"id":"flow","description":"catalog description"}]}`,
+		"",
+		subfleetmcp.Succeeded,
+	)
+	actual := sanitize(identifier)
+	// Assert authored fields survive while opaque IDs and the unrelated identifier are not rewritten.
+	require.Contains(t, find, "authored description")
+	require.Contains(t, list, "catalog description")
+	require.NotContains(t, marker, "private")
+	require.NotContains(t, find, "private")
+	require.Equal(t, identifier, actual)
+}
+
+// TestHygiene strips recognized encodings and protocol coordinates without corrupting ordinary identifiers.
+func TestHygiene(t *testing.T) {
+	t.Parallel()
+	// Arrange a padded standalone payload, a wrapped payload and an ordinary long identifier.
+	binary := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\x00\x01\x02\xfe\xf0", 90)))
+	wrapped := binary[:64] + "\r\n" + binary[64:128]
+	ordinary := strings.Repeat("LongFunctionName", 48)
+	text := strings.Join([]string{
+		"data:image/png;charset=UTF-8;name=image.1;base64,AAAA==", "!! " + binary, wrapped, ordinary,
+		`{"orchestrator_token":"canary","run_id":"opaque","revision":99}`, "auth sfo_example only",
+	}, "\n.\n")
+	// Act by sanitizing unstructured prose, then by projecting a structured init call.
+	clean := sanitize(text)
+	marker, result := toolContent(
+		client.SubfleetServerKey,
+		"init",
+		"",
+		map[string]any{"orchestrator_token": "argument"},
+		`{"orchestrator_token":"opaqueInit","unused":"not a displayed field"}`,
+		"",
+		subfleetmcp.Succeeded,
+	)
+	// Assert encodings, tokens, and raw init output are omitted but ordinary source text is unchanged.
+	require.Equal(t, 3, strings.Count(clean, binaryOmitted))
+	require.Contains(t, clean, ordinary)
+	require.NotContains(t, clean, "opaque")
+	require.NotContains(t, clean, "canary")
+	require.NotContains(t, clean, "sfo_example")
+	require.NotContains(t, marker, "argument")
+	require.Empty(t, result)
+}

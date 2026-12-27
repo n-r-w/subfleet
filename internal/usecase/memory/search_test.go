@@ -1,0 +1,389 @@
+//go:build !integration
+
+package memory
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
+)
+
+// TestPunctuationSearchBypassesIndex verifies delegated current-chat scoping and exact fallback without a provider.
+func TestPunctuationSearchBypassesIndex(t *testing.T) {
+	t.Parallel()
+	// Arrange a delegated conversation scoped by its opaque global session key, with no index available.
+	control := gomock.NewController(t)
+	history := NewMockHistorySource(control)
+	service := New(NewMockIndexStore(control), history, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	child := testConversation("sf-7", "work")
+	child.RootID, child.ParentID, child.Role = root.RootID, mo.Some(root.RootID), mo.Some("worker")
+	history.EXPECT().ResolveConversationIdentity(gomock.Any(), child.Key).Return(mo.Some(child), nil)
+	history.EXPECT().ResolveEligibleConversations(gomock.Any(), HistoryFilter{
+		Scope:            memory.ScopeCurrent,
+		RootID:           root.RootID,
+		ProjectKey:       "",
+		ConversationKey:  mo.Some(child.Key),
+		IncludeArchived:  true,
+		IncludeDelegated: true,
+	}).Return(EligibleConversations{
+		Conversations:           []Conversation{child},
+		Roots:                   map[string]RootEligibility{root.RootID: root},
+		ExcludedProjectsOmitted: true,
+	}, nil)
+	event := delegatedOutput(1, execution.Text, "", "search for [.*]")
+	history.EXPECT().ReadDelegatedConversation(gomock.Any(), ConversationRead{
+		Key:         child.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(
+		DelegatedConversation{
+			Conversation: child,
+			Watermark:    Watermark{},
+			Events:       []execution.HistoryEvent{event},
+			Actions:      nil,
+			Points:       nil,
+			Settlements:  nil,
+			Positions: map[int64]transcript.SessionPosition{
+				1: {Cursor: 21, Settlement: mo.None[execution.Outcome]()},
+			},
+		}, nil)
+	// Act by searching punctuation without requesting a regular expression or forcing Exact.
+	request := operatorSearch("[.*]", memory.ScopeCurrent)
+	request.SessionID = mo.Some(child.Key)
+	out, err := service.SearchHistory(t.Context(), request)
+	// Assert the current child, literal snippet, and exact anchor all come from authoritative history.
+	require.NoError(t, err)
+	require.Equal(t, memory.ModeExact, out.Mode)
+	require.True(t, out.ExcludedProjectsOmitted)
+	require.Len(t, out.Hits, 1)
+	require.Equal(t, mo.Some(child.Key), out.Hits[0].SessionID)
+	require.EqualValues(t, 21, out.Hits[0].AnchorCursor)
+	require.Equal(t, []MatchRange{{Start: 11, End: 15}}, out.Hits[0].MatchRanges)
+}
+
+// TestSearchValidation rejects invalid filters before consulting durable history or an index.
+func TestSearchValidation(t *testing.T) {
+	t.Parallel()
+	// Arrange an enabled service with no providers and malformed operator input.
+	service := New(nil, nil, nil, nil, nil, enabledMemory())
+	badPeriod, badKind, badLimit := operatorSearch(
+		"text",
+		memory.ScopeAll,
+	), operatorSearch(
+		"text",
+		memory.ScopeAll,
+	), operatorSearch(
+		"text",
+		memory.ScopeAll,
+	)
+	badPeriod.Period, badKind.BlockKind, badLimit.Limit = "year", "unrecognized", 51
+	requests := []WebSearchRequest{
+		badPeriod, badKind, badLimit, operatorSearch(" ", memory.ScopeAll), operatorSearch("q", memory.ScopeNone),
+		operatorSearch("text", memory.ScopeCurrent), operatorSearch("text", memory.ScopeWorkspace),
+	}
+	// Act and assert each search is rejected at admission.
+	for _, req := range requests {
+		_, err := service.SearchHistory(t.Context(), req)
+		require.ErrorIs(t, err, memory.ErrInvalidQuery)
+	}
+	// Act and assert invalid find and disabled search do not touch history.
+	_, err := service.FindInConversation(t.Context(), WebFindRequest{})
+	require.ErrorIs(t, err, memory.ErrInvalidQuery)
+	service.ApplyConfig(config.MemoryConfig{})
+	_, err = service.SearchHistory(t.Context(), operatorSearch("text", memory.ScopeAll))
+	require.ErrorIs(t, err, memory.ErrMemoryDisabled)
+}
+
+// TestRerankerRecovery checks original errors, successful ordering, and a final exclusion check before dispatch.
+func TestRerankerRecovery(t *testing.T) {
+	t.Parallel()
+	// Arrange two relevant roots, with one provider failure, one success and one later exclusion.
+	control := gomock.NewController(t)
+	source, provider := NewMockHistorySource(control), NewMockReranker(control)
+	cfg := enabledMemory()
+	model := config.MemoryRerankerConfig{
+		BaseURL:   "http://example.test",
+		Model:     "reranker",
+		APIKeyEnv: mo.None[string](),
+		Timeout:   rerankTimeout,
+	}
+	cfg.Reranker = mo.Some(model)
+	service := New(nil, source, nil, nil, provider, cfg)
+	g := service.snapshot()
+	root1, root2 := testRoot("orch-1", "work"), testRoot("orch-2", "other")
+	blocked := root2
+	blocked.MemoryExcluded = true
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), root1.RootID).Return(mo.Some(root1), nil).Times(3)
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), root2.RootID).Return(mo.Some(root2), nil).Times(2)
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), root2.RootID).Return(mo.Some(blocked), nil)
+	first, second := rankChunk(
+		1,
+		1,
+		memory.BlockAssistant,
+		"safe first",
+	), rankChunk(
+		2,
+		2,
+		memory.BlockAssistant,
+		"safe second",
+	)
+	second.RootID, second.ConversationKey = root2.RootID, root2.RootID
+	matches := mergeRanks([]LexicalMatch{{Chunk: first, MatchedTerms: 2}, {Chunk: second, MatchedTerms: 2}}, nil, 2)
+	request := RerankRequest{
+		Provider: model,
+		Query:    protocolOmitted,
+		Passages: []string{first.Text, second.Text},
+	}
+	failure := errors.New("upstream reranker failure")
+	provider.EXPECT().Rerank(gomock.Any(), request).Return(nil, failure)
+	provider.EXPECT().
+		Rerank(gomock.Any(), request).
+		Return([]RerankScore{{Index: 1, Score: .9}, {Index: 0, Score: .3}}, nil)
+	// Act and assert the original diagnostic survives while ordering falls back gracefully.
+	result := service.rerank(t.Context(), g, "sfo_secret", matches)
+	require.Equal(t, matches, result)
+	require.ErrorIs(t, service.diagnostics.rerankerErr, failure)
+	// Act and assert valid scores reorder the same passages and clear the previous diagnostic.
+	result = service.rerank(t.Context(), g, "sfo_secret", matches)
+	require.Equal(t, second.ID, result[0].chunk.ID)
+	require.NoError(t, service.diagnostics.rerankerErr)
+	// Act and assert that exclusion discovered before dispatch costs no extra provider request.
+	require.Equal(t, matches, service.rerank(t.Context(), g, "sfo_secret", matches))
+}
+
+// TestRerankValidatesIndices rejects malformed score provenance rather than selecting the wrong passage.
+func TestRerankValidatesIndices(t *testing.T) {
+	t.Parallel()
+	// Arrange a one-passage reranking pool.
+	chunk := rankChunk(1, 1, memory.BlockAssistant, "answer")
+	matches := mergeRanks([]LexicalMatch{{Chunk: chunk, MatchedTerms: 1}}, nil, 1)
+	// Act and assert duplicate, out-of-range and negative indices fail validation.
+	cases := [][]RerankScore{
+		{{Index: 0, Score: 1}, {Index: 0, Score: 2}}, {{Index: 1, Score: 1}}, {{Index: -1, Score: 1}},
+	}
+	for _, scores := range cases {
+		_, err := applyScores(matches, scores, 1)
+		require.Error(t, err)
+	}
+}
+
+// TestExactProjectDates checks that Exact uses passage time independently of chat age.
+func TestExactProjectDates(t *testing.T) {
+	t.Parallel()
+	// Arrange an old root with two matching passages from different periods.
+	source := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, source, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	identity := testConversation(root.RootID, root.ProjectKey)
+	older, newer := testItem(1, execution.EventKind(execution.Text), "first", "older [term]"),
+		testItem(2, execution.EventKind(execution.Text), "second", "newer [term]")
+	older.CreatedAt, newer.CreatedAt = time.Now().Add(-2*week), time.Now()
+	source.EXPECT().ResolveEligibleConversations(gomock.Any(), HistoryFilter{
+		Scope:            memory.ScopeWorkspace,
+		RootID:           "",
+		ProjectKey:       root.ProjectKey,
+		ConversationKey:  mo.None[string](),
+		IncludeArchived:  false,
+		IncludeDelegated: false,
+	}).Return(
+		EligibleConversations{
+			Conversations:           []Conversation{identity},
+			Roots:                   map[string]RootEligibility{root.RootID: root},
+			ExcludedProjectsOmitted: false,
+		}, nil).Times(2)
+	source.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
+		Key:         identity.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(
+		ManagedConversation{
+			Conversation: identity,
+			Watermark:    Watermark{},
+			Attempts:     []ManagedAttempt{testAttempt(1, older), testAttempt(2, newer)},
+		}, nil,
+	).Times(2)
+	// Act and assert the recent query matches only the newer passage, even though its chat is old.
+	req := operatorSearch("[term]", memory.ScopeWorkspace)
+	req.Exact, req.ProjectKey, req.Period = true, mo.Some(root.ProjectKey), "7d"
+	req.IncludeArchived, req.IncludeSubagents = mo.Some(false), mo.Some(false)
+	recent, err := service.SearchHistory(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, recent.Hits, 1)
+	require.Contains(t, recent.Hits[0].Snippet, "newer")
+	// Act and assert the wider period includes both valid passages without using the index.
+	req.Period = "30d"
+	wider, err := service.SearchHistory(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, wider.Hits, 2)
+}
+
+// TestSearchWithDegradedIndexPreservesDiagnostic checks a reader failure is surfaced without accessing a remote stage.
+func TestSearchWithDegradedIndexPreservesDiagnostic(t *testing.T) {
+	t.Parallel()
+	// Arrange eligible history and an unavailable derived store.
+	ctl := gomock.NewController(t)
+	store, source := NewMockIndexStore(ctl), NewMockHistorySource(ctl)
+	service := New(store, source, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	identity := testConversation(root.RootID, root.ProjectKey)
+	storageErr := errors.New("FTS read failed")
+	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(
+		EligibleConversations{
+			Conversations:           []Conversation{identity},
+			Roots:                   map[string]RootEligibility{root.RootID: root},
+			ExcludedProjectsOmitted: false,
+		}, nil)
+	store.EXPECT().SearchFTS(gomock.Any(), gomock.Any()).Return(nil, storageErr)
+	// Act by using ranked Web search.
+	out, err := service.SearchHistory(t.Context(), operatorSearch("text", memory.ScopeAll))
+	// Assert a degraded response retains the original diagnostic and never invents hits.
+	require.NoError(t, err)
+	require.Empty(t, out.Hits)
+	require.Equal(t, mo.Some(storageErr.Error()), out.DegradedReason)
+}
+
+// TestRecallRoleAndContext checks role selection, oneline excerpts, and neighboring turns from durable history.
+func TestRecallRoleAndContext(t *testing.T) {
+	t.Parallel()
+	// Arrange a root and two roles, only one of which is appropriate for this recall.
+	ctl := gomock.NewController(t)
+	store, source := NewMockIndexStore(ctl), NewMockHistorySource(ctl)
+	service := New(store, source, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	selected := testConversation("sf-7", "work")
+	selected.RootID, selected.ParentID, selected.Role = root.RootID, mo.Some(root.RootID), mo.Some("reviewer")
+	other := selected
+	other.Key, other.Role = "sf-8", mo.Some("coder")
+	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(
+		EligibleConversations{
+			Conversations:           []Conversation{other, selected},
+			Roots:                   map[string]RootEligibility{root.RootID: root},
+			ExcludedProjectsOmitted: false,
+		}, nil).Times(2)
+	block := rankChunk(2, 2, memory.BlockAssistant, "needle "+strings.Repeat("long answer ", 60))
+	block.ConversationKey, block.Turn = selected.Key, 2
+	filter := chunkFilter([]Conversation{selected}, memory.BlockFilterAll, mo.None[time.Time](), mo.None[time.Time]())
+	store.EXPECT().SearchFTS(gomock.Any(), FTSQuery{
+		Filter:     filter,
+		Terms:      []string{"needle"},
+		ProseLimit: proseCandidates,
+		ToolLimit:  toolCandidates,
+	}).Return(
+		[]LexicalMatch{{Chunk: block, MatchedTerms: 1}}, nil).Times(2)
+	events := []execution.HistoryEvent{
+		delegatedOutput(1, execution.Text, "", "earlier exchange"),
+		delegatedOutput(2, execution.Text, "", block.Text),
+		delegatedOutput(3, execution.Text, "", "later exchange"),
+	}
+	positions := make(map[int64]transcript.SessionPosition)
+	for i := range events {
+		number := int64(i + 1)
+		events[i].PromptNumber = number
+		positions[number] = transcript.SessionPosition{
+			Cursor:     number,
+			Settlement: mo.None[execution.Outcome](),
+		}
+	}
+	source.EXPECT().ReadDelegatedConversation(gomock.Any(), ConversationRead{
+		Key:         selected.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(
+		DelegatedConversation{
+			Conversation: selected,
+			Watermark:    Watermark{},
+			Events:       events,
+			Positions:    positions,
+			Actions:      nil,
+			Points:       nil,
+			Settlements:  nil,
+		}, nil).Times(2)
+	req := RecallRequest{
+		Query:     "needle",
+		Scope:     mo.None[memory.Scope](),
+		BlockType: memory.BlockFilterAll,
+		Role:      mo.Some("reviewer"),
+		Since:     mo.None[time.Time](),
+		Until:     mo.None[time.Time](),
+		Limit:     1,
+		Oneline:   false,
+	}
+	caller := testCaller(root, memory.ScopeCurrent)
+	// Act and assert verbose recall includes the surrounding exchanges and a usable reference.
+	full, err := service.Recall(t.Context(), caller, req)
+	require.NoError(t, err)
+	require.Len(t, full.Hits, 1)
+	require.Equal(t, encodeRef(selected.Key, true), full.Hits[0].TargetID)
+	require.Equal(t, mo.Some("earlier exchange"), full.Hits[0].ContextBefore)
+	require.Equal(t, mo.Some("later exchange"), full.Hits[0].ContextAfter)
+	// Act and assert the compact variant excludes both neighbors and caps the snippet.
+	req.Oneline = true
+	compact, err := service.Recall(t.Context(), caller, req)
+	require.NoError(t, err)
+	require.Len(t, compact.Hits, 1)
+	require.LessOrEqual(t, len(compact.Hits[0].Snippet), onelineLimit)
+	require.True(t, compact.Hits[0].ContextBefore.IsNone())
+	require.True(t, compact.Hits[0].ContextAfter.IsNone())
+}
+
+// TestFindReturnsSourceErrors checks unresolved and inaccessible conversations do not produce phantom entries.
+func TestFindReturnsSourceErrors(t *testing.T) {
+	t.Parallel()
+	// Arrange an unknown ID, an authoritative identity read failure, and a transcript read failure.
+	source := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, source, nil, nil, nil, enabledMemory())
+	identity := testConversation("orch-1", "work")
+	failure := errors.New("source unavailable")
+	source.EXPECT().ResolveConversationIdentity(gomock.Any(), "missing").Return(mo.None[Conversation](), nil)
+	source.EXPECT().ResolveConversationIdentity(gomock.Any(), "broken").Return(mo.None[Conversation](), failure)
+	source.EXPECT().ResolveConversationIdentity(gomock.Any(), identity.Key).Return(mo.Some(identity), nil)
+	source.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
+		Key:         identity.Key,
+		After:       Watermark{},
+		SettledOnly: false,
+	}).Return(
+		ManagedConversation{}, failure)
+	// Act and assert original source failures and missing-target classification remain distinct.
+	for _, tc := range []struct {
+		id   string
+		want error
+	}{{id: "missing", want: memory.ErrTargetNotFound}, {id: "broken", want: failure}, {id: identity.Key, want: failure}} {
+		req := WebFindRequest{
+			TaskID:    mo.Some(tc.id),
+			SessionID: mo.None[string](),
+			Query:     "text",
+			Limit:     0,
+			Offset:    0,
+		}
+		_, err := service.FindInConversation(t.Context(), req)
+		require.ErrorIs(t, err, tc.want)
+	}
+}
+
+// operatorSearch constructs a default operator request with an explicitly chosen scope.
+func operatorSearch(query string, scope memory.Scope) WebSearchRequest {
+	return WebSearchRequest{
+		Query:            query,
+		Scope:            scope,
+		TaskID:           mo.None[string](),
+		SessionID:        mo.None[string](),
+		ProjectKey:       mo.None[string](),
+		IncludeArchived:  mo.None[bool](),
+		IncludeSubagents: mo.None[bool](),
+		BlockKind:        memory.BlockFilterAll,
+		Period:           "all",
+		Exact:            false,
+		Limit:            0,
+	}
+}

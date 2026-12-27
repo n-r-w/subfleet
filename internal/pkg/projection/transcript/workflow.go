@@ -59,14 +59,23 @@ func (p *Projector) workflowEvent(ev *execution.HistoryEvent, wf *workflow.Event
 func (p *Projector) matchPrompt(prompt int64, skip int) []Patch {
 	var invocations []subfleetmcp.InvocationFact
 	var counterparts []subfleetmcp.CounterpartFact
+	var targets []EchoTarget
 	actions := p.verified.OrEmpty()[prompt]
 	for i := range actions {
 		counterparts = append(counterparts, subfleetmcp.DelegationCounterpart(&actions[i]))
+		targets = append(targets, EchoTarget{
+			ActionID:   mo.Some(actions[i].ID),
+			EntryIndex: mo.None[int](),
+		})
 	}
 	for _, i := range p.groups[prompt] {
 		entry, meta := &p.entries[i], &p.meta[i]
 		if event, ok := entry.Workflow.Get(); ok {
 			counterparts = append(counterparts, subfleetmcp.WorkflowCounterpart(event))
+			targets = append(targets, EchoTarget{
+				ActionID:   mo.None[string](),
+				EntryIndex: mo.Some(i),
+			})
 			continue
 		}
 		op := subfleetmcp.WorkflowMutationOp(entry.ToolServer, meta.name)
@@ -83,12 +92,17 @@ func (p *Projector) matchPrompt(prompt int64, skip int) []Patch {
 			Fields: meta.fields,
 		})
 	}
-	matched := subfleetmcp.MatchInvocations(invocations, counterparts)
+	matched := subfleetmcp.MatchInvocationIndices(invocations, counterparts)
 	var patches []Patch
 	for _, i := range p.groups[prompt] {
 		entry := &p.entries[i]
-		if entry.Hidden != matched[i] {
-			entry.Hidden = matched[i]
+		index, hidden := matched[i]
+		p.meta[i].echoOf = mo.None[EchoTarget]()
+		if hidden {
+			p.meta[i].echoOf = mo.Some(targets[index])
+		}
+		if entry.Hidden != hidden {
+			entry.Hidden = hidden
 			if i != skip {
 				patches = append(patches, Patch{
 					Op:    PatchUpdate,

@@ -1,0 +1,482 @@
+package memory
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/memory"
+)
+
+// Operator search and find limits bound local and ranked responses.
+const (
+	defaultSearchLimit = 20
+	maximumSearchLimit = 50
+	findLimit          = 200
+	queryDeadline      = 5 * time.Second
+	week               = 7 * 24 * time.Hour
+	month              = 30 * 24 * time.Hour
+)
+
+// searchPool holds raw ranked or literal candidates and the mode that produced them.
+type searchPool struct {
+	matches    []rankedMatch        // Matching passages before the final presentation cap.
+	mode       memory.RetrievalMode // Actual retrieval method.
+	diagnostic error                // Recoverable loss of a configured stage.
+}
+
+// SearchHistory searches eligible durable history or the derived ranked index without reranking.
+func (s *Service) SearchHistory(ctx context.Context, req WebSearchRequest) (WebSearchResponse, error) {
+	g := s.snapshot()
+	if !g.cfg.Enabled {
+		return WebSearchResponse{}, memory.ErrMemoryDisabled
+	}
+	if strings.TrimSpace(req.Query) == "" {
+		return WebSearchResponse{}, memory.ErrInvalidQuery
+	}
+	limit, err := requestLimit(req.Limit, defaultSearchLimit, maximumSearchLimit)
+	if err != nil {
+		return WebSearchResponse{}, err
+	}
+	eligible, chunks, err := s.webSelection(ctx, req)
+	if err != nil {
+		return WebSearchResponse{}, err
+	}
+	var pool searchPool
+	if req.Exact {
+		pool, err = s.literalPool(ctx, req.Query, eligible.Conversations, chunks, limit)
+	} else {
+		pool, err = s.rankedPool(ctx, g, req.Query, eligible.Conversations, chunks, limit)
+	}
+	if err != nil {
+		return WebSearchResponse{}, err
+	}
+	matches := pool.matches
+	if pool.mode != memory.ModeExact {
+		matches = balancedMatches(matches, chunks.Blocks, limit)
+	}
+	out := WebSearchResponse{
+		Mode:                    pool.mode,
+		DegradedReason:          errorText(pool.diagnostic),
+		ExcludedProjectsOmitted: eligible.ExcludedProjectsOmitted,
+		Hits:                    make([]WebSearchHit, 0, len(matches)),
+	}
+	conversations := conversationMap(eligible.Conversations)
+	for i := range matches {
+		match := &matches[i]
+		out.Hits = append(
+			out.Hits,
+			webHit(match, req.Query, conversations[match.chunk.ConversationKey], eligible.Roots[match.chunk.RootID]),
+		)
+	}
+	return out, nil
+}
+
+// webSelection validates public filters and resolves authoritative search candidates.
+func (s *Service) webSelection(ctx context.Context, req WebSearchRequest) (EligibleConversations, ChunkFilter, error) {
+	filter, err := webFilter(req)
+	if err != nil {
+		return EligibleConversations{}, ChunkFilter{}, err
+	}
+	if targetErr := s.resolveWebSession(ctx, req, &filter); targetErr != nil {
+		return EligibleConversations{}, ChunkFilter{}, targetErr
+	}
+	blocks, err := blockFilter(req.BlockKind)
+	if err != nil {
+		return EligibleConversations{}, ChunkFilter{}, err
+	}
+	since, err := searchPeriod(req.Period)
+	if err != nil {
+		return EligibleConversations{}, ChunkFilter{}, err
+	}
+	eligible, err := s.history.ResolveEligibleConversations(ctx, filter)
+	return eligible, chunkFilter(eligible.Conversations, blocks, since, mo.None[time.Time]()), err
+}
+
+// resolveWebSession verifies a delegated current-chat locator against its durable root.
+func (s *Service) resolveWebSession(ctx context.Context, req WebSearchRequest, filter *HistoryFilter) error {
+	if req.Scope != memory.ScopeCurrent || req.SessionID.IsNone() {
+		return nil
+	}
+	identity, err := s.history.ResolveConversationIdentity(ctx, req.SessionID.OrEmpty())
+	if err != nil {
+		return err
+	}
+	conversation, found := identity.Get()
+	if !found || conversation.ParentID.IsNone() || (filter.RootID != "" && filter.RootID != conversation.RootID) {
+		return memory.ErrTargetNotFound
+	}
+	filter.RootID = conversation.RootID
+	return nil
+}
+
+// webFilter maps operator scope to the durable eligibility query.
+func webFilter(req WebSearchRequest) (HistoryFilter, error) {
+	filter := HistoryFilter{
+		Scope:            req.Scope,
+		RootID:           req.TaskID.OrEmpty(),
+		ProjectKey:       req.ProjectKey.OrEmpty(),
+		ConversationKey:  mo.None[string](),
+		IncludeArchived:  req.IncludeArchived.OrElse(true),
+		IncludeDelegated: req.IncludeSubagents.OrElse(true),
+	}
+	switch req.Scope {
+	case memory.ScopeCurrent:
+		filter.ConversationKey = req.SessionID
+		if req.SessionID.IsSome() {
+			filter.IncludeDelegated = true
+		}
+		if filter.RootID == "" && req.SessionID.IsNone() {
+			return filter, memory.ErrInvalidQuery
+		}
+	case memory.ScopeWorkspace:
+		if filter.ProjectKey == "" {
+			return filter, memory.ErrInvalidQuery
+		}
+	case memory.ScopeAll:
+	case memory.ScopeNone:
+		return filter, memory.ErrInvalidQuery
+	default:
+		return filter, memory.ErrInvalidQuery
+	}
+	return filter, nil
+}
+
+// searchPeriod converts the supported rolling date filters to inclusive lower bounds.
+func searchPeriod(value string) (mo.Option[time.Time], error) {
+	switch value {
+	case "", "all":
+		return mo.None[time.Time](), nil
+	case "7d":
+		return mo.Some(time.Now().Add(-week)), nil
+	case "30d":
+		return mo.Some(time.Now().Add(-month)), nil
+	default:
+		return mo.None[time.Time](), memory.ErrInvalidQuery
+	}
+}
+
+// blockFilter defaults an omitted content filter and rejects unsupported categories.
+func blockFilter(filter memory.BlockFilter) (memory.BlockFilter, error) {
+	if filter == "" {
+		return memory.BlockFilterAll, nil
+	}
+	return memory.ParseBlockFilter(string(filter))
+}
+
+// requestLimit applies the public operation's bounds without silently changing a requested value.
+func requestLimit(value, defaultValue, maxValue int) (int, error) {
+	if value == 0 {
+		return defaultValue, nil
+	}
+	if value < 0 || value > maxValue {
+		return 0, memory.ErrInvalidQuery
+	}
+	return value, nil
+}
+
+// chunkFilter scopes derived retrieval to authoritative conversation keys and passage dates.
+func chunkFilter(
+	conversations []Conversation,
+	blocks memory.BlockFilter,
+	since, until mo.Option[time.Time],
+) ChunkFilter {
+	keys := make([]string, 0, len(conversations))
+	for _, c := range conversations {
+		keys = append(keys, c.Key)
+	}
+	return ChunkFilter{
+		ConversationKeys: keys,
+		Blocks:           blocks,
+		Since:            since,
+		Until:            until,
+	}
+}
+
+// conversationMap provides the authoritative presentation identity for each indexed passage.
+func conversationMap(conversations []Conversation) map[string]Conversation {
+	out := make(map[string]Conversation, len(conversations))
+	for _, c := range conversations {
+		out[c.Key] = c
+	}
+	return out
+}
+
+// rankedPool retrieves lexical and vector candidates and degrades when either stage fails.
+func (s *Service) rankedPool(
+	ctx context.Context,
+	g generation,
+	query string,
+	conversations []Conversation,
+	filter ChunkFilter,
+	limit int,
+) (searchPool, error) {
+	mode := retrievalMode(g, nil)
+	if len(conversations) == 0 {
+		return searchPool{
+			matches:    nil,
+			mode:       mode,
+			diagnostic: nil,
+		}, nil
+	}
+	terms := queryTerms(query)
+	var lexical []LexicalMatch
+	var vector []vectorMatch
+	var degraded error
+	if len(terms) != 0 {
+		prose, tool := candidateLimits(filter.Blocks)
+		rows, err := s.store.SearchFTS(ctx, FTSQuery{
+			Filter:     filter,
+			Terms:      terms,
+			ProseLimit: prose,
+			ToolLimit:  tool,
+		})
+		if err != nil {
+			s.recordStorage(ctx, err)
+			degraded = err
+		} else {
+			lexical = rows
+		}
+	}
+	if g.fingerprint != "" {
+		queryVector, err := s.queryVector(ctx, g, query)
+		if err == nil {
+			vector, err = s.vectorCandidates(ctx, g, filter, queryVector)
+		}
+		if err != nil {
+			mode = memory.ModeFullTextFallback
+			degraded = firstError(degraded, err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return searchPool{}, err
+	}
+	if len(terms) == 0 && (g.fingerprint == "" || mode == memory.ModeFullTextFallback) {
+		pool, err := s.literalPool(ctx, query, conversations, filter, limit)
+		if degraded != nil {
+			pool.mode, pool.diagnostic = mode, degraded
+		}
+		return pool, err
+	}
+	return searchPool{
+		matches:    mergeRanks(lexical, vector, len(terms)),
+		mode:       mode,
+		diagnostic: degraded,
+	}, nil
+}
+
+// queryVector embeds an interactive query once under the generation and interactive deadline.
+func (s *Service) queryVector(ctx context.Context, g generation, query string) ([]float32, error) {
+	if s.embedder == nil {
+		return nil, errors.New("embedding provider unavailable")
+	}
+	provider := g.cfg.Embeddings.OrEmpty()
+	provider.Timeout = min(positiveTimeout(provider.Timeout, documentTimeout), queryDeadline)
+	ctx, cancel := generationContext(ctx, g)
+	defer cancel()
+	call, stop := context.WithTimeout(ctx, provider.Timeout)
+	defer stop()
+	records, err := s.embedder.Embed(call, EmbedRequest{
+		Provider: provider,
+		Texts:    []string{sanitize(provider.QueryPrefix + query)},
+	})
+	var vector []float32
+	if err == nil {
+		if len(records) != 1 {
+			err = fmt.Errorf("expected one query embedding, got %d", len(records))
+		} else {
+			var ok bool
+			vector, ok = normalized(records[0])
+			if !ok {
+				err = errors.New("invalid query embedding")
+			}
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	s.recordProvider(ctx, g, true, err)
+	return vector, err
+}
+
+// literalPool stops after collecting enough verified matches from recency-ordered conversations.
+func (s *Service) literalPool(
+	ctx context.Context,
+	query string,
+	conversations []Conversation,
+	filter ChunkFilter,
+	limit int,
+) (searchPool, error) {
+	out := searchPool{
+		matches:    nil,
+		mode:       memory.ModeExact,
+		diagnostic: nil,
+	}
+	for _, candidate := range conversations {
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
+		history, err := s.readHistory(ctx, candidate, Watermark{}, true)
+		if err != nil {
+			return out, err
+		}
+		for _, turn := range history.turns {
+			for _, block := range turn.blocks {
+				if !filter.Blocks.Matches(block.kind) ||
+					(filter.Since.IsSome() && block.stamp.Before(filter.Since.OrEmpty())) ||
+					(filter.Until.IsSome() && block.stamp.After(filter.Until.OrEmpty())) {
+					continue
+				}
+				_, ranges := literalSnippet(block.text, query)
+				if len(ranges) == 0 {
+					continue
+				}
+				chunk := Chunk{
+					ID:              0,
+					ConversationKey: candidate.Key,
+					RootID:          candidate.RootID,
+					ProjectKey:      candidate.ProjectKey,
+					Turn:            turn.number,
+					Index:           0,
+					AnchorCursor:    block.cursor,
+					AnchorSlot:      block.slot,
+					Kind:            block.kind,
+					CreatedAt:       block.stamp,
+					Text:            block.text,
+					ContentHash:     "",
+				}
+				out.matches = append(out.matches, rankedMatch{
+					chunk:   chunk,
+					score:   0,
+					best:    0,
+					lexical: true,
+					vector:  false,
+				})
+				if len(out.matches) >= limit {
+					return out, nil
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// webHit maps a candidate to a stable timeline jump with truthful highlighting and provenance.
+func webHit(match *rankedMatch, query string, c Conversation, root RootEligibility) WebSearchHit {
+	chunk := &match.chunk
+	snippet, ranges := literalSnippet(chunk.Text, query)
+	if len(ranges) == 0 {
+		const unmatchedSnippetLimit = 240
+		snippet = clip(chunk.Text, unmatchedSnippetLimit)
+	}
+	session := mo.TupleToOption(c.Key, c.ParentID.IsSome())
+	id := chunk.ConversationKey + ":" + strconv.FormatInt(
+		chunk.AnchorCursor,
+		10,
+	) + ":" + strconv.Itoa(
+		chunk.AnchorSlot,
+	) + ":" + string(
+		chunk.Kind,
+	)
+	return WebSearchHit{
+		ID:           id,
+		TaskID:       chunk.RootID,
+		SessionID:    session,
+		Title:        root.Title,
+		ProjectKey:   root.ProjectKey,
+		ProjectName:  root.ProjectName,
+		Role:         c.Role,
+		Archived:     root.Archived,
+		BlockKind:    chunk.Kind,
+		TurnOrdinal:  chunk.Turn,
+		AnchorCursor: chunk.AnchorCursor,
+		AnchorSlot:   chunk.AnchorSlot,
+		CreatedAt:    chunk.CreatedAt,
+		Snippet:      snippet,
+		MatchRanges:  ranges,
+		SemanticOnly: match.vector && !match.lexical && len(ranges) == 0,
+	}
+}
+
+// FindInConversation searches visible durable entries even when global memory is disabled or excluded.
+func (s *Service) FindInConversation(ctx context.Context, req WebFindRequest) (WebFindResponse, error) {
+	if req.TaskID.IsSome() == req.SessionID.IsSome() || strings.TrimSpace(req.Query) == "" || req.Offset < 0 {
+		return WebFindResponse{}, memory.ErrInvalidQuery
+	}
+	limit, err := requestLimit(req.Limit, findLimit, findLimit)
+	if err != nil {
+		return WebFindResponse{}, err
+	}
+	id := req.TaskID.OrElse(req.SessionID.OrEmpty())
+	identity, err := s.history.ResolveConversationIdentity(ctx, id)
+	if err != nil {
+		return WebFindResponse{}, err
+	}
+	c, ok := identity.Get()
+	if !ok || c.ParentID.IsSome() != req.SessionID.IsSome() {
+		return WebFindResponse{}, memory.ErrTargetNotFound
+	}
+	history, err := s.readHistory(ctx, c, Watermark{}, false)
+	if err != nil {
+		return WebFindResponse{}, err
+	}
+	return findMatches(history.turns, req.Query, req.Offset, limit), nil
+}
+
+// findMatches counts rendered entries rather than separate blocks or occurrences.
+func findMatches(turns []historyTurn, query string, offset, limit int) WebFindResponse {
+	out := WebFindResponse{
+		TotalEntries: 0,
+		HasMore:      false,
+		Matches:      make([]WebFindMatch, 0, limit),
+	}
+	seen := make(map[blockKey]bool)
+	for _, turn := range turns {
+		for _, block := range turn.blocks {
+			key := blockKey{
+				conversation: "",
+				cursor:       block.cursor,
+				slot:         block.slot,
+				kind:         "",
+			}
+			if seen[key] {
+				continue
+			}
+			snippet, ranges := literalSnippet(block.text, query)
+			if len(ranges) == 0 {
+				continue
+			}
+			seen[key] = true
+			out.TotalEntries++
+			if out.TotalEntries > offset && len(out.Matches) < limit {
+				out.Matches = append(out.Matches, WebFindMatch{
+					AnchorCursor: block.cursor,
+					AnchorSlot:   block.slot,
+					TurnOrdinal:  turn.number,
+					BlockKind:    block.kind,
+					CreatedAt:    block.stamp,
+					Snippet:      snippet,
+					MatchRanges:  ranges,
+				})
+			}
+		}
+	}
+	out.HasMore = out.TotalEntries-offset > len(out.Matches)
+	return out
+}
+
+// clip bounds source text without breaking UTF-8.
+func clip(text string, limit int) string {
+	for i := range text {
+		if limit == 0 {
+			return text[:i]
+		}
+		limit--
+	}
+	return text
+}
