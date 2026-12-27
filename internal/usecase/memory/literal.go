@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -15,6 +16,42 @@ const (
 	snippetWordLookback = 24
 	snippetEllipsis     = "…"
 )
+
+// completeWebSnippets checks only displayed hits whose ranked passage could omit a literal.
+func (s *Service) completeWebSnippets(
+	ctx context.Context,
+	query string,
+	matches []rankedMatch,
+	hits []web.SearchHit,
+) error {
+	var ids []int64
+	for i := range hits {
+		chunk := &matches[i].chunk
+		// A shorter first passage cannot have a continuation under passageBoundary.
+		if len(hits[i].MatchRanges) != 0 ||
+			(chunk.Index == 0 && utf8.RuneCountInString(chunk.Text) < passageTarget-passageOverlap) {
+			continue
+		}
+		ids = append(ids, chunk.ID)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	passages, err := s.store.LoadBlockPassages(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for i := range hits {
+		block := passages[matches[i].chunk.ID]
+		if len(block) <= 1 {
+			continue
+		}
+		if snippet, ranges := literalSnippet(joinPassages(block), query); len(ranges) != 0 {
+			hits[i].Snippet, hits[i].MatchRanges, hits[i].SemanticOnly = snippet, ranges, false
+		}
+	}
+	return nil
+}
 
 // foldText maps text into its Unicode simple case-folded representation for literal matching.
 func foldText(text string) string {

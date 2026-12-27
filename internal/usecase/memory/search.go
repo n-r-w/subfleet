@@ -83,6 +83,11 @@ func (s *Service) SearchHistory(ctx context.Context, req web.SearchRequest) (web
 			webHit(match, req.Query, conversations[match.chunk.ConversationKey], eligible.Roots[match.chunk.RootID]),
 		)
 	}
+	if pool.mode != memory.ModeExact {
+		if snippetErr := s.completeWebSnippets(ctx, req.Query, matches, out.Hits); snippetErr != nil {
+			return web.SearchResponse{}, snippetErr
+		}
+	}
 	if canceled := firstError(ctx.Err(), g.ctx.Err()); canceled != nil {
 		return web.SearchResponse{}, canceled
 	}

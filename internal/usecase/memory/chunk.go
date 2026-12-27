@@ -3,6 +3,7 @@ package memory
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"unicode"
 )
 
@@ -26,6 +27,16 @@ func splitPassage(text string) []string {
 		passages = append(passages, string(runes))
 	}
 	return passages
+}
+
+// joinPassages reverses splitPassage for one complete, ordered block.
+func joinPassages(passages []string) string {
+	var text strings.Builder
+	text.WriteString(passages[0])
+	for i := 1; i < len(passages); i++ {
+		text.WriteString(string([]rune(passages[i])[passageOverlap:]))
+	}
+	return text.String()
 }
 
 // passageBoundary chooses a preferred break near the target.

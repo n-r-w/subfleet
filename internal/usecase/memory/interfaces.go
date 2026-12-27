@@ -26,6 +26,8 @@ type IndexStore interface {
 	DeleteByRoots(ctx context.Context, rootIDs []string) error
 	DeleteByProject(ctx context.Context, projectKey string) error
 	ListIndexedConversations(ctx context.Context) ([]IndexedConversation, error)
+	// LoadBlockPassages returns ordered sibling passages for one representative ID per selected block.
+	LoadBlockPassages(ctx context.Context, ids []int64) (map[int64][]string, error)
 	SearchFTS(ctx context.Context, query FTSQuery) ([]LexicalMatch, error)
 	ScanVectors(ctx context.Context, filter ChunkFilter, fingerprint string, visit func(VectorChunk) error) error
 	LoadConversationVectors(ctx context.Context, conversationKey, fingerprint string) ([]VectorChunk, error)

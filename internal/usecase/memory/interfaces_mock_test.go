@@ -115,6 +115,21 @@ func (mr *MockIndexStoreMockRecorder) ListIndexedConversations(ctx any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListIndexedConversations", reflect.TypeOf((*MockIndexStore)(nil).ListIndexedConversations), ctx)
 }
 
+// LoadBlockPassages mocks base method.
+func (m *MockIndexStore) LoadBlockPassages(ctx context.Context, ids []int64) (map[int64][]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LoadBlockPassages", ctx, ids)
+	ret0, _ := ret[0].(map[int64][]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LoadBlockPassages indicates an expected call of LoadBlockPassages.
+func (mr *MockIndexStoreMockRecorder) LoadBlockPassages(ctx, ids any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LoadBlockPassages", reflect.TypeOf((*MockIndexStore)(nil).LoadBlockPassages), ctx, ids)
+}
+
 // LoadConversationVectors mocks base method.
 func (m *MockIndexStore) LoadConversationVectors(ctx context.Context, conversationKey, fingerprint string) ([]VectorChunk, error) {
 	m.ctrl.T.Helper()

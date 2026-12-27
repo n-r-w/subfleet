@@ -240,7 +240,15 @@ func (s *Service) formatRecall(
 			}
 			checkoutKnown = true
 		}
-		snippet, ranges := literalSnippet(chunk.Text, query)
+		// Prefer a literal anywhere in this rendered block, never in another entry of the turn.
+		text := chunk.Text
+		for _, block := range turns[index].blocks {
+			if block.cursor == chunk.AnchorCursor && block.slot == chunk.AnchorSlot && block.kind == chunk.Kind {
+				text = block.text
+				break
+			}
+		}
+		snippet, ranges := literalSnippet(text, query)
 		if len(ranges) == 0 {
 			snippet = unmatchedSnippet(chunk, recallSnippetLimit)
 		}

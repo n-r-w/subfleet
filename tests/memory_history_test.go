@@ -17,6 +17,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
@@ -50,7 +51,11 @@ func TestMemoryPreCompaction(t *testing.T) {
 	opening := memoryOpening + " " + strings.Repeat("boundary prose ", 78) + memoryRegexLiteral +
 		strings.Repeat(" tail", 110)
 	sendMemoryTurn(t, h, task, "opening", opening)
-	sendMemoryTurn(t, h, task, "middle", "Independent mid-conversation observation")
+	// Repeated scattered terms outrank the single exact phrase in a later passage.
+	const question = "Разрешаешь установку зависимостей"
+	middle := strings.Repeat("зависимостей установку разрешаешь ", 22) +
+		strings.Repeat(" independent observation", 52) + " " + question + "?"
+	sendMemoryTurn(t, h, task, "middle", middle)
 	before := sendMemoryTurn(t, h, task, "closing", "Conclusion "+strings.Repeat("closing prose ", 100))
 	awaitMemoryStatus(t, h, memoryReady)
 	client := connectMemoryMCP(t, h, true)
@@ -118,6 +123,33 @@ func TestMemoryPreCompaction(t *testing.T) {
 	units := utf16.Encode([]rune(hit.Snippet))
 	require.LessOrEqual(t, rangeOnWire.End, len(units))
 	require.Equal(t, memoryRegexLiteral, string(utf16.Decode(units[rangeOnWire.Start:rangeOnWire.End])))
+
+	// Act with an exact query that the highest-scoring passage only matches by individual terms.
+	questionHits := searchMemory(t, h, question, nil).Hits
+	questionRecall := callMemory(t, client, memoryRecallTool, map[string]any{"query": question}, false)
+
+	// Assert each surface quotes the question rather than the scattered terms.
+	require.NotEmpty(t, questionHits)
+	require.Contains(t, questionHits[0].Snippet, question)
+	require.Contains(t, string(questionRecall), question)
+
+	// Act with a case variant longer than the overlap, spanning both indexed passages.
+	phrase := strings.Repeat("boundary prose ", 13) + memoryRegexLiteral
+	query := strings.ToUpper(phrase)
+	ranked := searchMemory(t, h, query, nil)
+	rawRecall := callMemory(t, client, memoryRecallTool, map[string]any{"query": query}, false)
+
+	// Assert both ranked searches show the original literal and Workbench highlights it in full.
+	var result providerRecallPayload
+	require.NoError(t, json.Unmarshal(rawRecall, &result))
+	require.NotEmpty(t, result.Hits)
+	assert.Contains(t, result.Hits[0].Snippet, phrase)
+	require.NotEmpty(t, ranked.Hits)
+	rankedHit := ranked.Hits[0]
+	assert.Contains(t, rankedHit.Snippet, phrase)
+	require.Len(t, rankedHit.MatchRanges, 1)
+	span := rankedHit.MatchRanges[0]
+	require.Equal(t, phrase, string(utf16.Decode(utf16.Encode([]rune(rankedHit.Snippet))[span.Start:span.End])))
 
 	// Assert Get continues inside the first turn and reassembles its complete original prompt.
 	var replay strings.Builder

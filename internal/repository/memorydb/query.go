@@ -15,6 +15,43 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 )
 
+// LoadBlockPassages reads only the blocks selected for display.
+func (s *Service) LoadBlockPassages(ctx context.Context, ids []int64) (_ map[int64][]string, err error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if poolErr := s.poolError(); poolErr != nil {
+		return nil, poolErr
+	}
+	keys, err := json.Marshal(ids)
+	if err != nil {
+		return nil, fmt.Errorf("encode selected passage IDs: %w", err)
+	}
+	const query = `SELECT hit.id, c.text
+ FROM memory_chunks hit JOIN memory_chunks c
+ ON c.conversation_key = hit.conversation_key AND c.turn_ordinal = hit.turn_ordinal
+ AND c.anchor_cursor = hit.anchor_cursor AND c.anchor_slot = hit.anchor_slot AND c.block_kind = hit.block_kind
+ WHERE hit.id IN (SELECT value FROM json_each(?))
+ ORDER BY hit.id, c.chunk_index`
+	rows, err := s.reader.QueryContext(ctx, query, string(keys))
+	if err != nil {
+		return nil, fmt.Errorf("load selected memory blocks: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	blocks := make(map[int64][]string, len(ids))
+	for rows.Next() {
+		var id int64
+		var text string
+		if err = rows.Scan(&id, &text); err != nil {
+			return nil, fmt.Errorf("read selected memory passage: %w", err)
+		}
+		blocks[id] = append(blocks[id], text)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate selected memory blocks: %w", err)
+	}
+	return blocks, nil
+}
+
 // Shared chunk projections and filters use the c alias in their enclosing queries.
 const (
 	chunkColumns = `c.id, c.conversation_key, c.root_task_id, c.project_key, c.turn_ordinal, c.chunk_index,
