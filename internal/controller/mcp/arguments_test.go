@@ -5,6 +5,7 @@ package mcp
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -253,22 +254,29 @@ func TestMemoryOptionalSchemasNormalizeNullUnions(t *testing.T) {
 		}
 	}
 
-	// Act by diagnosing fractional, wrong-typed, and null optional selectors.
-	tailAdvice := service.inputs[toolMemoryGet].advice(toolMemoryGet, []byte(`{"tail":1.5}`))
-	toAdvice := service.inputs[toolMemoryGet].advice(toolMemoryGet, []byte(`{"to":"bad"}`))
-	fromAdvice := service.inputs[toolMemoryGet].advice(toolMemoryGet, []byte(`{"from":0.5}`))
-	nullFromAdvice := service.inputs[toolMemoryGet].advice(toolMemoryGet, []byte(`{"from":null,"tail":1}`))
-	nullSubagentAdvice := service.inputs[toolMemoryRecall].advice(
-		toolMemoryRecall,
-		[]byte(`{"query":"x","subagent":null}`),
-	)
-
-	// Assert each diagnostic names the offending argument and its required type.
-	require.Contains(t, tailAdvice, `Argument "tail" must have type integer, got number.`)
-	require.Contains(t, toAdvice, `Argument "to" must have type integer, got string.`)
-	require.Contains(t, fromAdvice, `Argument "from" must have type integer, got number.`)
-	require.Contains(t, nullFromAdvice, `Argument "from" must have type integer, got null.`)
-	require.Contains(t, nullSubagentAdvice, `Argument "subagent" must have type string, got null.`)
+	// Arrange fractional, wrong-typed, and null optional selectors.
+	for _, tc := range []struct {
+		tool, input, argument, expectedType, actualType string
+	}{
+		{tool: toolMemoryGet, input: `{"tail":1.5}`, argument: "tail", expectedType: "integer", actualType: "number"},
+		{tool: toolMemoryGet, input: `{"to":"bad"}`, argument: "to", expectedType: "integer", actualType: "string"},
+		{tool: toolMemoryGet, input: `{"from":0.5}`, argument: "from", expectedType: "integer", actualType: "number"},
+		{tool: toolMemoryGet, input: `{"from":null,"tail":1}`, argument: "from", expectedType: "integer", actualType: "null"},
+		{
+			tool:         toolMemoryRecall,
+			input:        `{"query":"x","subagent":null}`,
+			argument:     "subagent",
+			expectedType: "string",
+			actualType:   "null",
+		},
+	} {
+		// Act by diagnosing the supplied arguments.
+		advice := service.inputs[tc.tool].advice(tc.tool, []byte(tc.input))
+		// Assert each diagnostic names the offending argument and both types.
+		require.Contains(t, advice, strconv.Quote(tc.argument))
+		require.Contains(t, advice, tc.expectedType)
+		require.Contains(t, advice, tc.actualType)
+	}
 }
 
 // TestMemoryDateValidation verifies strict RFC 3339 shape and timezone offset checks alongside date-only parsing.

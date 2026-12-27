@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 
 // Memory tool names, descriptions, argument keys, and advertised limits.
 const (
+	memoryDefaultSuffix     = " (default %s)."
 	toolMemoryRecall        = subfleetmcp.MemoryRecall
 	memoryRecallDescription = "Searches user chats and subagent sessions (including earlier turns) by meaning " +
 		"and keywords to recover context not in files (such as prior user decisions or earlier findings). " +
@@ -163,7 +165,15 @@ func registerMemory[In, Out any](
 		property.Minimum = new(minValue)
 		if field == argMemoryLimit || field == argMemoryMaxChars {
 			property.Maximum = new(maximum)
-			property.Default = []byte(strconv.Itoa(defaultLimit))
+			value := strconv.Itoa(defaultLimit)
+			property.Default = []byte(value)
+			property.Description = strings.TrimSuffix(
+				property.Description,
+				".",
+			) + fmt.Sprintf(
+				memoryDefaultSuffix,
+				value,
+			)
 		}
 		if field == argMemoryOffset {
 			property.Default = []byte(memoryOffsetDefault)

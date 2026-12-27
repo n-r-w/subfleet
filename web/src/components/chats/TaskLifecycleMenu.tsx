@@ -4,6 +4,7 @@ import {
   EditOutlined,
   FlagOutlined,
   InboxOutlined,
+  LinkOutlined,
   MoreOutlined,
   PlusOutlined,
   ReloadOutlined,
@@ -117,7 +118,7 @@ const COPY_PATH = { key: 'copy-path', label: 'Copy path', icon: <CopyOutlined ar
 const COPY_MEMORY_REF = {
   key: 'copy-reference',
   label: COPY_REFERENCE,
-  icon: <CopyOutlined aria-hidden />,
+  icon: <LinkOutlined aria-hidden />,
 };
 
 /** Identifies stage assignment for either trigger and the nested menu state. */

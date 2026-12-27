@@ -1,6 +1,6 @@
-import { CheckOutlined, CopyOutlined, SearchOutlined } from '@ant-design/icons';
+import { CheckOutlined, LinkOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Modal } from 'antd';
+import { App, Modal } from 'antd';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { getProjects, searchMemoryHistory } from '../../api/client';
@@ -23,6 +23,7 @@ import { EntityIcon } from '../ui/EntityIcon';
 import { SearchSelect } from '../ui/SearchSelect';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton } from '../ui/ViewHeader';
+import { REFERENCE_COPIED } from './referenceLabels';
 import './global-search.css';
 
 /** Minimum characters, typing debounce, and transient indicator timings for interactive search. */
@@ -215,6 +216,7 @@ export default function GlobalSearchOverlay({
   const [exact, setExact] = useState(false);
   const [categories, setCategories] = useState<WebMemoryBlockFilter[]>(defaultContentCategories);
   const [period, setPeriod] = useState<MemorySearchQuery['period']>('all');
+  const { message } = App.useApp();
   const [copied, setCopied] = useState<string>();
   const [prior, setPrior] = useState<{
     /** Scope identity guarding retained hits across scope/project switches. */
@@ -649,12 +651,14 @@ export default function GlobalSearchOverlay({
                     className="sf-search-copy"
                     label={`Copy reference for ${hit.title}`}
                     title={`${copyReferenceTitlePrefix}${fullStamp}`}
-                    icon={copied === hit.id ? <CheckOutlined /> : <CopyOutlined />}
+                    icon={copied === hit.id ? <CheckOutlined /> : <LinkOutlined />}
                     disabled={stale}
                     onClick={async () => {
                       if (stale) return;
-                      if (await copy(`${hit.memory_ref} · ${reference}\n${hit.snippet}`))
+                      if (await copy(`${hit.memory_ref} · ${reference}\n${hit.snippet}`)) {
                         setCopied(hit.id);
+                        void message.success(REFERENCE_COPIED);
+                      }
                     }}
                   />
                   <time dateTime={hit.created_at} title={fullStamp}>

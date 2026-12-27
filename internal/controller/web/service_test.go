@@ -398,8 +398,28 @@ func TestTaskWireOutcome(t *testing.T) {
 func TestConversationReferences(t *testing.T) {
 	t.Parallel()
 	// Arrange managed and delegated identities in the same project.
-	var task Task
-	task.ID, task.Kind = "orch-1", TaskManaged
+	task := Task{
+		ArchivedAt:       mo.None[time.Time](),
+		Waiting:          false,
+		Background:       mo.None[chat.BackgroundProgress](),
+		ID:               "orch-1",
+		Title:            "",
+		Status:           "",
+		Outcome:          mo.None[execution.Outcome](),
+		Origin:           "",
+		Kind:             TaskManaged,
+		Configuration:    mo.None[string](),
+		Initiator:        mo.None[string](),
+		CWD:              mo.None[string](),
+		PhysicalCWD:      mo.None[string](),
+		Project:          TaskProject{},
+		Worktree:         mo.None[TaskWorktree](),
+		WorkStage:        mo.None[workstage.Stage](),
+		ActiveCount:      0,
+		CreatedAt:        time.Time{},
+		LatestActivityAt: time.Time{},
+		Workflow:         mo.None[TaskWorkflow](),
+	}
 	detail := SessionDetail{
 		Summary:       makeSessionSummary("sf-1", time.Time{}),
 		Backend:       "",
@@ -435,8 +455,28 @@ func TestConversationReferences(t *testing.T) {
 func TestTaskWireBackground(t *testing.T) {
 	t.Parallel()
 	// Arrange a working snapshot that has no outstanding work.
-	var task Task
-	task.Background = mo.Some(chat.BackgroundProgress{})
+	task := Task{
+		ArchivedAt:       mo.None[time.Time](),
+		Waiting:          false,
+		Background:       mo.Some(chat.BackgroundProgress{}),
+		ID:               "",
+		Title:            "",
+		Status:           "",
+		Outcome:          mo.None[execution.Outcome](),
+		Origin:           "",
+		Kind:             "",
+		Configuration:    mo.None[string](),
+		Initiator:        mo.None[string](),
+		CWD:              mo.None[string](),
+		PhysicalCWD:      mo.None[string](),
+		Project:          TaskProject{},
+		Worktree:         mo.None[TaskWorktree](),
+		WorkStage:        mo.None[workstage.Stage](),
+		ActiveCount:      0,
+		CreatedAt:        time.Time{},
+		LatestActivityAt: time.Time{},
+		Workflow:         mo.None[TaskWorkflow](),
+	}
 	// Act through the same mapper used by both task endpoints.
 	wire := mapTask(&task, false)
 	// Assert present zero counts, distinct from a missing snapshot.

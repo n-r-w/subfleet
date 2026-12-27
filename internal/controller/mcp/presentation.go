@@ -298,7 +298,8 @@ func memoryErrorMessage(cause error) string {
 		const denied = "Memory is not available for this request."
 		return denied
 	case errors.Is(cause, memory.ErrTargetNotFound):
-		const missing = "Conversation not found. Use a target_id from memory_recall, memory_sessions, or memory_get."
+		const missing = "User chat or subagent session not found. " +
+			"Use a target_id from memory_recall, memory_sessions, or memory_get."
 		return missing
 	case errors.Is(cause, memory.ErrAmbiguousChildRef):
 		const ambiguous = "More than one subagent matches that local ID. Pass its mref_ target_id instead."

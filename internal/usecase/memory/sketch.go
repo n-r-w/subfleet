@@ -53,6 +53,7 @@ func (s *Service) Sketch(
 			means = turnVectors(turns, chunks)
 		}
 	}
+	// Use structural spacing unless stored vectors cover at least half the readable turns.
 	useVectors := len(means) > 0 && len(means)*2 >= len(turns)
 	out.Entries = sketchEntries(turns, means, useVectors, budget)
 	return out, nil

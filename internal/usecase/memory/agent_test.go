@@ -95,10 +95,7 @@ func TestAgentTargetScope(t *testing.T) {
 	first.LocalSessionID = mo.Some("sf-1")
 	second := first
 	second.Key = "sf-4"
-	history.EXPECT().ResolveDirectChildren(gomock.Any(), home.RootID).Return([]ChildConversation{
-		{Conversation: first, OpeningPrompt: "", Outcome: mo.None[execution.Outcome]()},
-		{Conversation: second, OpeningPrompt: "", Outcome: mo.None[execution.Outcome]()},
-	}, nil)
+	history.EXPECT().ResolveDirectChildren(gomock.Any(), home.RootID).Return([]Conversation{first, second}, nil)
 	foreign := testConversation(away.RootID, away.ProjectKey)
 	history.EXPECT().ResolveConversationIdentity(gomock.Any(), foreign.Key).Return(mo.Some(foreign), nil).Times(2)
 	private := away
@@ -210,12 +207,10 @@ func TestSessionsAndScan(t *testing.T) {
 		Until:  mo.None[time.Time](),
 	}).
 		Return(SessionsPage{
-			Total:    2,
 			Sessions: []SessionSummary{{Root: root, OpeningPrompt: "first prompt", Turns: 2}},
 			HasMore:  true,
 		}, nil)
-	// Act by listing the current conversation tree.
-
+	// Act by listing the current user chat.
 	page, err := service.Sessions(t.Context(), caller, mcp.SessionsRequest{
 		Scope:           mo.None[memory.Scope](),
 		Since:           mo.None[time.Time](),
@@ -231,7 +226,7 @@ func TestSessionsAndScan(t *testing.T) {
 	require.Equal(t, "first prompt", page.Sessions[0].Title)
 	require.Equal(t, memory.EncodeRef(root.RootID, false), page.Sessions[0].TargetID)
 	require.True(t, page.Sessions[0].Project.IsNone())
-	// Arrange a complete delegated source for the first opaque reference.
+	// Arrange history for the independently encoded child target.
 	events := []execution.HistoryEvent{
 		delegatedOutput(1, execution.Text, "", "First [term]"),
 		delegatedOutput(2, execution.Text, "", "Second [TERM]"),
@@ -256,13 +251,13 @@ func TestSessionsAndScan(t *testing.T) {
 			Points:      nil,
 			Settlements: nil,
 		}, nil)
-	// Act by scanning with the opaque locator and a one-entry page.
+	// Act by scanning the child conversation with a one-entry page.
 	out, err := service.Scan(t.Context(), caller, mcp.ScanRequest{
 		Query:    "[term]",
 		TargetID: mo.Some(memory.EncodeRef(child.Key, true)),
 		Limit:    1,
 	})
-	// Assert both recorded matches count and the first identifies the earliest turn.
+	// Assert both child turns match and the page returns the earlier one.
 	require.NoError(t, err)
 	require.Equal(t, 2, out.TotalMatches)
 	require.Len(t, out.Hits, 1)
@@ -343,11 +338,12 @@ func TestGetRejectsCrossConversationCursor(t *testing.T) {
 		BlockType: memory.BlockFilterConversation,
 		MaxChars:  2,
 	})
+	// Assert the first page contains the requested prefix and a continuation.
 	require.NoError(t, err)
 	require.True(t, first.NextCursor.IsSome())
 	require.Equal(t, "sc", first.Turns[0].Blocks[0].Text)
 
-	// Act by continuing A via omitted self target and asserting canonical identity matches.
+	// Act by continuing A without specifying its target.
 	same, err := service.Get(t.Context(), caller, mcp.GetRequest{
 		TargetID:  mo.None[string](),
 		From:      mo.None[int64](),
@@ -357,10 +353,11 @@ func TestGetRejectsCrossConversationCursor(t *testing.T) {
 		BlockType: "",
 		MaxChars:  100,
 	})
+	// Assert the omitted target resumes the same conversation.
 	require.NoError(t, err)
 	require.Equal(t, "opebeacon prior checkout", same.Turns[0].Blocks[0].Text)
 
-	// Act by submitting A's cursor against B and asserting ErrInvalidQuery with invalid cursor hint.
+	// Act by submitting A's cursor against B.
 	_, err = service.Get(t.Context(), caller, mcp.GetRequest{
 		TargetID:  mo.Some(memory.EncodeRef(convB.Key, false)),
 		From:      mo.None[int64](),
@@ -370,6 +367,7 @@ func TestGetRejectsCrossConversationCursor(t *testing.T) {
 		BlockType: "",
 		MaxChars:  100,
 	})
+	// Assert the cursor is rejected with guidance to start a new read.
 	var invalid memory.QueryError
 	require.ErrorIs(t, err, memory.ErrInvalidQuery)
 	require.ErrorAs(t, err, &invalid)
@@ -380,12 +378,42 @@ func TestGetRejectsCrossConversationCursor(t *testing.T) {
 func TestGetSelectorsRejectInvalidState(t *testing.T) {
 	t.Parallel()
 	// Arrange conflicting choices, a reversed range, and an invalid continuation.
-	var both, continued, reversed, bad mcp.GetRequest
-	both.Tail, both.To = mo.Some(int64(1)), mo.Some(int64(1))
-	continued.Cursor, continued.From = mo.Some("e30"), mo.Some(int64(1))
-	reversed.From, reversed.To = mo.Some(int64(3)), mo.Some(int64(2))
-	bad.Cursor = mo.Some("!bad")
-	// Act and assert each failure identifies the correction without echoing the bad input.
+	both := mcp.GetRequest{
+		TargetID:  mo.None[string](),
+		From:      mo.None[int64](),
+		To:        mo.Some(int64(1)),
+		Tail:      mo.Some(int64(1)),
+		Cursor:    mo.None[string](),
+		BlockType: "",
+		MaxChars:  0,
+	}
+	continued := mcp.GetRequest{
+		TargetID:  mo.None[string](),
+		From:      mo.Some(int64(1)),
+		To:        mo.None[int64](),
+		Tail:      mo.None[int64](),
+		Cursor:    mo.Some("e30"),
+		BlockType: "",
+		MaxChars:  0,
+	}
+	reversed := mcp.GetRequest{
+		TargetID:  mo.None[string](),
+		From:      mo.Some(int64(3)),
+		To:        mo.Some(int64(2)),
+		Tail:      mo.None[int64](),
+		Cursor:    mo.None[string](),
+		BlockType: "",
+		MaxChars:  0,
+	}
+	bad := mcp.GetRequest{
+		TargetID:  mo.None[string](),
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		Tail:      mo.None[int64](),
+		Cursor:    mo.Some("!bad"),
+		BlockType: "",
+		MaxChars:  0,
+	}
 	for _, tc := range []struct {
 		request mcp.GetRequest
 		hint    string
@@ -395,7 +423,9 @@ func TestGetSelectorsRejectInvalidState(t *testing.T) {
 		{request: reversed, hint: "to must be greater than or equal to from."},
 		{request: bad, hint: "Invalid cursor. Start a new memory_get read without cursor."},
 	} {
+		// Act by resolving the conflicting or invalid selector.
 		_, err := getPosition(tc.request, "orch-1", 3)
+		// Assert the failure identifies the correction without echoing invalid input.
 		var invalid memory.QueryError
 		require.ErrorIs(t, err, memory.ErrInvalidQuery)
 		require.ErrorAs(t, err, &invalid)
@@ -430,19 +460,28 @@ func TestGetTailAndValidatedBlockSelection(t *testing.T) {
 			ChildSettlements: nil,
 			Attempts:         []ManagedAttempt{older, latter},
 		}, nil).Times(2)
-	// Act and assert tail selects the latest chronological turn and returns an inline child locator.
-	var tail mcp.GetRequest
-	tail.Tail = mo.Some(int64(1))
+	tail := mcp.GetRequest{
+		TargetID:  mo.None[string](),
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		Tail:      mo.Some(int64(1)),
+		Cursor:    mo.None[string](),
+		BlockType: "",
+		MaxChars:  0,
+	}
 	caller := testCaller(root, memory.ScopeCurrent)
+	// Act by reading the latest turn without filtering its blocks.
 	out, err := service.Get(t.Context(), caller, tail)
+	// Assert the latest turn includes an inline child locator.
 	require.NoError(t, err)
 	require.Len(t, out.Turns, 1)
 	require.EqualValues(t, 2, out.Turns[0].Turn)
 	require.Len(t, out.Turns[0].Blocks, 3)
 	require.Equal(t, mo.Some(memory.EncodeRef("sf-6", true)), out.Turns[0].Blocks[1].SubagentTargetID)
-	// Act and assert that selecting conversation text skips the reasoning and invocation marker.
+	// Act by reading the latest turn again, limited to conversation text.
 	tail.BlockType = memory.BlockFilterConversation
 	out, err = service.Get(t.Context(), caller, tail)
+	// Assert reasoning and invocation markers are omitted.
 	require.NoError(t, err)
 	require.Len(t, out.Turns[0].Blocks, 1)
 	require.Equal(t, "visible answer", out.Turns[0].Blocks[0].Text)
@@ -462,10 +501,7 @@ func TestGetResolvesUniqueDirectChild(t *testing.T) {
 	child.Role = mo.Some("worker")
 	sibling := child
 	sibling.Key, sibling.LocalSessionID = "sf-7", mo.Some("sf-2")
-	children := []ChildConversation{
-		{Conversation: sibling, OpeningPrompt: "", Outcome: mo.None[execution.Outcome]()},
-		{Conversation: child, OpeningPrompt: "", Outcome: mo.None[execution.Outcome]()},
-	}
+	children := []Conversation{sibling, child}
 	source.EXPECT().ResolveDirectChildren(gomock.Any(), root.RootID).Return(children, nil).Times(2)
 	source.EXPECT().ResolveConversationIdentity(gomock.Any(), child.Key).Return(mo.Some(child), nil)
 	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil)
@@ -487,8 +523,15 @@ func TestGetResolvesUniqueDirectChild(t *testing.T) {
 			Points:       nil,
 			Settlements:  nil,
 		}, nil)
-	var request mcp.GetRequest
-	request.TargetID = mo.Some("sf-1")
+	request := mcp.GetRequest{
+		TargetID:  mo.Some("sf-1"),
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		Tail:      mo.None[int64](),
+		Cursor:    mo.None[string](),
+		BlockType: "",
+		MaxChars:  0,
+	}
 	caller := testCaller(root, memory.ScopeCurrent)
 	// Act and assert the local ID resolves to the authorized subagent.
 	out, err := service.Get(t.Context(), caller, request)

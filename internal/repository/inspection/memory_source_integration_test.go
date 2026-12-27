@@ -147,7 +147,6 @@ func TestMemorySourceEligibility(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	require.Equal(t, 2, page.Total)
 	require.True(t, page.HasMore)
 	require.Len(t, page.Sessions, 1)
 	first := page.Sessions[0]
@@ -172,8 +171,11 @@ func TestMemorySourceEligibility(t *testing.T) {
 	children, err := source.ResolveDirectChildren(ctx, "sf-1")
 	require.NoError(t, err)
 	require.Len(t, children, 2)
-	require.Equal(t, children[0].Conversation.LocalSessionID, children[1].Conversation.LocalSessionID)
-	require.NotEqual(t, children[0].Conversation.Key, children[1].Conversation.Key)
+	require.Equal(t, children[0].LocalSessionID, children[1].LocalSessionID)
+	require.Equal(t, "sf-2", children[0].Key)
+	require.Equal(t, "sf-3", children[1].Key)
+	require.Equal(t, key, children[0].ProjectKey)
+	require.Equal(t, key, children[1].ProjectKey)
 	// Act and assert: identity, durable exclusion, and counts distinguish nonexistence from exclusion.
 	identity, err := source.ResolveConversationIdentity(ctx, "sf-2")
 	require.NoError(t, err)
@@ -196,12 +198,13 @@ func TestMemorySourceEligibility(t *testing.T) {
 	}, counts)
 	// Act by reading nested and external session metadata under the same project policy.
 	nested, found, err := source.GetWebSession(ctx, "sf-2")
+	externalSession, externalFound, externalErr := source.GetWebSession(ctx, "external-child")
+	// Assert the managed nested session is eligible but the external session is not.
 	require.NoError(t, err)
 	require.True(t, found)
 	require.True(t, nested.MemoryEligible)
-	externalSession, found, err := source.GetWebSession(ctx, "external-child")
-	require.NoError(t, err)
-	require.True(t, found)
+	require.NoError(t, externalErr)
+	require.True(t, externalFound)
 	require.False(t, externalSession.MemoryEligible)
 
 	// Act and assert: duplicate notifications don't duplicate candidates; a full scan sees archived chats too.
@@ -258,19 +261,23 @@ func TestMemorySourceBoundsAndPolicyError(t *testing.T) {
 	page, err := source.ListSessionsPage(ctx, query)
 	require.NoError(t, err)
 	require.Empty(t, page.Sessions)
+	require.False(t, page.HasMore)
 	query.Filter = filter
 	query.Filter.ConversationKey = mo.Some("sf-1")
 	page, err = source.ListSessionsPage(ctx, query)
 	require.NoError(t, err)
-	require.Zero(t, page.Total)
+	require.Empty(t, page.Sessions)
+	require.False(t, page.HasMore)
 	query.Filter.ConversationKey, query.Until = mo.None[string](), mo.Some(time.UnixMilli(90))
 	page, err = source.ListSessionsPage(ctx, query)
 	require.NoError(t, err)
-	require.Zero(t, page.Total)
+	require.Empty(t, page.Sessions)
+	require.False(t, page.HasMore)
 	query.Until, query.Since = mo.None[time.Time](), mo.Some(time.UnixMilli(200))
 	page, err = source.ListSessionsPage(ctx, query)
 	require.NoError(t, err)
-	require.Zero(t, page.Total)
+	require.Empty(t, page.Sessions)
+	require.False(t, page.HasMore)
 	// Act and assert: missing or external parents and empty identifiers are not managed targets.
 	children, err := source.ResolveDirectChildren(ctx, "external")
 	require.NoError(t, err)

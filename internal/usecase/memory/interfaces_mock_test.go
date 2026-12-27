@@ -374,10 +374,10 @@ func (mr *MockHistorySourceMockRecorder) ResolveConversationIdentity(ctx, conver
 }
 
 // ResolveDirectChildren mocks base method.
-func (m *MockHistorySource) ResolveDirectChildren(ctx context.Context, parentID string) ([]ChildConversation, error) {
+func (m *MockHistorySource) ResolveDirectChildren(ctx context.Context, parentID string) ([]Conversation, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ResolveDirectChildren", ctx, parentID)
-	ret0, _ := ret[0].([]ChildConversation)
+	ret0, _ := ret[0].([]Conversation)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

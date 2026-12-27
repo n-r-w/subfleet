@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"slices"
 
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 	policy "github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 )
@@ -36,10 +35,10 @@ func (s *Service) ListSessionsPage(ctx context.Context, query memory.SessionsQue
 		slices.SortFunc(roots, func(a, b memory.RootEligibility) int {
 			return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(b.RootID, a.RootID))
 		})
-		out.Total = len(roots)
-		start := min(out.Total, max(0, query.Offset))
-		end := start + min(out.Total-start, max(0, query.Limit))
-		out.HasMore = end < out.Total
+		total := len(roots)
+		start := min(total, max(0, query.Offset))
+		end := start + min(total-start, max(0, query.Limit))
+		out.HasMore = end < total
 		for i := start; i < end; i++ {
 			summary, readErr := snapshot.memorySessionSummary(ctx, roots[i])
 			if readErr != nil {
@@ -90,9 +89,9 @@ func (s *readSnapshot) memorySessionSummary(
 	return result, nil
 }
 
-// ResolveDirectChildren returns child summaries across all registrations of the parent.
-func (s *Service) ResolveDirectChildren(ctx context.Context, id string) ([]memory.ChildConversation, error) {
-	var out []memory.ChildConversation
+// ResolveDirectChildren returns child identities across all registrations of the parent.
+func (s *Service) ResolveDirectChildren(ctx context.Context, id string) ([]memory.Conversation, error) {
+	var out []memory.Conversation
 	err := s.withReadSnapshot(ctx, func(snapshot *readSnapshot) error {
 		parent, err := snapshot.memoryIdentity(ctx, id)
 		if err != nil || parent.IsNone() {
@@ -105,19 +104,12 @@ func (s *Service) ResolveDirectChildren(ctx context.Context, id string) ([]memor
 }
 
 // memoryChildren keeps global identity even when two registrations share the same local ID.
-func (s *readSnapshot) memoryChildren(ctx context.Context, parent, project string) ([]memory.ChildConversation, error) {
-	const query = `SELECT ` + memoryMemberColumns + `,
- coalesce((SELECT substr(json_extract(x.payload_json,'$.prompt'),1,?2) FROM session_events x
- WHERE x.session_id=s.id AND x.kind='` + string(execution.TurnAccepted) + `' ORDER BY x.seq LIMIT 1),''),
- (SELECT ` + settlementOutcome + ` FROM session_events x WHERE x.session_id=s.id AND x.kind IN ` + settlementKinds + `
- ORDER BY x.seq DESC LIMIT 1)` + memoryMembership + `
+func (s *readSnapshot) memoryChildren(ctx context.Context, parent, project string) ([]memory.Conversation, error) {
+	const query = `SELECT ` + memoryMemberColumns + memoryMembership + `
  WHERE coalesce(o.parent_session_id,own.task_id)=?1 ORDER BY s.created_at_ms,s.id`
-	return readCheckoutRows(ctx, s.tx, query, func(row *sql.Rows) (memory.ChildConversation, error) {
-		var child memory.ChildConversation
-		var member memoryMember
-		err := member.scan(row, &child.OpeningPrompt, &child.Outcome)
+	return readCheckoutRows(ctx, s.tx, query, func(row *sql.Rows) (memory.Conversation, error) {
+		member, err := scanMemoryMember(row)
 		member.conversation.ProjectKey = project
-		child.Conversation = member.conversation
-		return child, err
-	}, parent, openingPromptRunes)
+		return member.conversation, err
+	}, parent)
 }

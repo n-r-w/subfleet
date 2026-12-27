@@ -1,6 +1,6 @@
 import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
 import { App, Button } from 'antd';
-import { type ComponentProps, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import { formatFullDateTime } from '../../utils/time';
 import { useCopyText } from './useCopyText';
 import { IconButton } from './ViewHeader';
@@ -18,6 +18,7 @@ export function CopyButton({
   payload,
   timestamp,
   successMessage,
+  icon = <CopyOutlined />,
 }: {
   /** Original value written to the clipboard. */
   text: string;
@@ -31,6 +32,8 @@ export function CopyButton({
   timestamp?: string;
   /** Confirms a copy with a toast while preserving the name of the action. */
   successMessage?: string;
+  /** Identifies what is copied before the confirmation checkmark appears. */
+  icon?: ReactNode;
 }) {
   const app = App.useApp();
   const [copied, setCopied] = useState(false);
@@ -69,7 +72,7 @@ export function CopyButton({
     ComponentProps<typeof Button>,
     'icon' | 'onMouseDown' | 'onKeyDown' | 'onClick'
   > = {
-    icon: copied ? <CheckOutlined /> : <CopyOutlined />,
+    icon: copied ? <CheckOutlined /> : icon,
     onMouseDown: (event) => event.preventDefault(),
     onKeyDown: (event) => event.stopPropagation(),
     onClick: (event) => {

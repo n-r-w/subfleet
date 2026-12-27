@@ -79,20 +79,21 @@ func scopeArgs(filter memory.ChunkFilter) ([]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode eligible index conversations: %w", err)
 	}
-	sinceMillis := option.Map(func(t time.Time) int64 {
-		// Round sub-millisecond lower bounds up so stored millisecond rows strictly before since are excluded.
-		ms := t.UnixMilli()
-		if t.Nanosecond()%int(time.Millisecond) != 0 {
-			return ms + 1
-		}
-		return ms
-	})
 	untilMillis := option.Map(time.Time.UnixMilli)
 	return []any{
 		sql.Named("keys", string(keys)),
-		sql.Named("since", sinceMillis(filter.Since)),
+		sql.Named("since", option.Map(sinceMillis)(filter.Since)),
 		sql.Named("until", untilMillis(filter.Until)),
 	}, nil
+}
+
+// sinceMillis rounds an inclusive lower bound up to the first eligible stored millisecond.
+func sinceMillis(t time.Time) int64 {
+	ms := t.UnixMilli()
+	if t.Nanosecond()%int(time.Millisecond) != 0 {
+		return ms + 1
+	}
+	return ms
 }
 
 // scanChunk reads the shared projection and any trailing columns of the current row.

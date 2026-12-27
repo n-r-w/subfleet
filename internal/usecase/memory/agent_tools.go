@@ -106,7 +106,7 @@ func (s *Service) directChildKey(ctx context.Context, parent, local string) (str
 	}
 	var key string
 	for i := range children {
-		child := &children[i].Conversation
+		child := &children[i]
 		if child.LocalSessionID.OrEmpty() != local {
 			continue
 		}

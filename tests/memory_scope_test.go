@@ -250,7 +250,7 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	get = string(callMemory(t, mainClient, memoryGetTool, map[string]any{"target_id": workerID, "tail": 1}, false))
 	require.Contains(t, get, "rootowned current child")
 
-	// Assert an idle direct ?session= SSE stream drops then restores memory_ref on global memory.enabled reload.
+	// Arrange an idle direct session stream and capture its initial reference.
 	const sessionWatcher = "memory-reload-session"
 	_, err := openRawSSE(t.Context(), h, wire.OpenRequest{
 		Name: sessionWatcher,
@@ -267,13 +267,17 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	initialRef := readSessionUpdatedRef(t, h, sessionWatcher)
 	require.NotNil(t, initialRef)
 
+	// Act by disabling memory and reloading the configuration.
 	replaceMemoryConfig(t, h, memoryOn, memoryOff)
 	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
+	// Assert the live session projection drops its reference.
 	disabledRef := readSessionUpdatedRef(t, h, sessionWatcher)
 	require.Nil(t, disabledRef)
 
+	// Act by re-enabling memory and reloading the configuration.
 	replaceMemoryConfig(t, h, memoryOff, memoryOn)
 	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
+	// Assert the live session projection restores the original reference.
 	restoredRef := readSessionUpdatedRef(t, h, sessionWatcher)
 	require.NotNil(t, restoredRef)
 	require.Equal(t, *initialRef, *restoredRef)

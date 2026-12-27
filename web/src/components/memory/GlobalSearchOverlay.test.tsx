@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { ConfigProvider } from 'antd';
+import { App, ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import type { WebMemorySearchHit } from '../../api/types';
@@ -143,7 +143,9 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
       <QueryClientProvider client={client}>
         <MemoryRouter>
           <ConfigProvider theme={{ token: { motion: false } }}>
-            <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={diagnostics} onSelect={onHit} />
+            <App>
+              <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={diagnostics} onSelect={onHit} />
+            </App>
           </ConfigProvider>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -199,6 +201,7 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
     fireEvent.click(
       within(literal).getByRole('button', { name: 'Copy reference for Search findings' }),
     );
+    expect(await screen.findByText('Reference copied')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'View diagnostics' }));
     fireEvent.click(within(literal).getByRole('option', { name: /Search findings.*Tool output/ }));
     // Assert copied citation includes title, project, date, and excerpt without Turn numbers.

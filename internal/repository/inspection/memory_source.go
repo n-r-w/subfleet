@@ -88,15 +88,15 @@ type memoryMember struct {
 const memoryMembership = ` FROM sessions s JOIN orchestrators o ON o.id=s.orchestrator_id
  JOIN task_owners own ON own.owner_id=o.id JOIN managed_chats mc ON mc.orchestrator_id=own.task_id`
 
-// memoryMemberColumns are shared by identity, candidate and child summary reads.
+// memoryMemberColumns are shared by identity, candidate and direct-child reads.
 const memoryMemberColumns = `s.id,own.task_id,coalesce(o.parent_session_id,own.task_id),s.local_session_id,s.agent,
  coalesce(s.updated_at_ms,s.created_at_ms)`
 
 // scan fills child identity from the durable owner relation.
-func (m *memoryMember) scan(rows *sql.Rows, tail ...any) error {
+func (m *memoryMember) scan(rows *sql.Rows) error {
 	var ms int64
 	c := &m.conversation
-	err := rows.Scan(append([]any{&c.Key, &c.RootID, &c.ParentID, &c.LocalSessionID, &c.Role, &ms}, tail...)...)
+	err := rows.Scan(&c.Key, &c.RootID, &c.ParentID, &c.LocalSessionID, &c.Role, &ms)
 	m.updated = time.UnixMilli(ms).UTC()
 	return err
 }

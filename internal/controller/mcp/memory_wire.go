@@ -23,7 +23,7 @@ type memoryRecallRequest struct {
 	// Inclusive passage upper time bound.
 	Until *string `json:"until,omitempty" jsonschema:"Inclusive upper time bound: YYYY-MM-DD (UTC) or RFC 3339."`
 	// Maximum hits, or zero for the default.
-	Limit int `json:"limit,omitempty" jsonschema:"Maximum results (default 5)."`
+	Limit int `json:"limit,omitempty" jsonschema:"Maximum results."`
 }
 
 // memoryRecallResponse is the result payload for RecallResponse.
@@ -94,7 +94,7 @@ type memoryGetRequest struct {
 	// Categories requested on the initial read.
 	BlockType string `json:"block_type,omitempty"`
 	// Maximum returned text runes, or zero for the default.
-	MaxChars int `json:"max_chars,omitempty" jsonschema:"Maximum returned characters (default 8000)."`
+	MaxChars int `json:"max_chars,omitempty" jsonschema:"Maximum returned characters."`
 }
 
 // memoryGetResponse is the result payload for GetResponse.
@@ -167,7 +167,7 @@ type memoryScanRequest struct {
 	// Omitted to search the caller's own conversation.
 	TargetID *string `json:"target_id,omitempty"`
 	// Maximum returned hits, or zero for the default.
-	Limit int `json:"limit,omitempty" jsonschema:"Maximum matches (default 10)."`
+	Limit int `json:"limit,omitempty" jsonschema:"Maximum matches."`
 }
 
 // memoryScanResponse is the result payload for ScanResponse.
@@ -214,7 +214,7 @@ type memorySessionsRequest struct {
 	// Defaults to including archived chats.
 	IncludeArchived *bool `json:"include_archived,omitempty" jsonschema:"Include archived user chats (default true)."`
 	// Maximum summaries, or zero for the default.
-	Limit int `json:"limit,omitempty" jsonschema:"Maximum user chats per page (default 10)."`
+	Limit int `json:"limit,omitempty" jsonschema:"Maximum user chats per page."`
 	// Number of summaries to skip.
 	Offset int `json:"offset,omitempty" jsonschema:"User chats to skip for pagination (default 0)."`
 }
@@ -268,7 +268,7 @@ type memorySketchRequest struct {
 	// Omitted to read the caller's own conversation.
 	TargetID *string `json:"target_id,omitempty"`
 	// Maximum excerpt runes, or zero for the default.
-	MaxChars int `json:"max_chars,omitempty" jsonschema:"Maximum returned characters (default 4000)."`
+	MaxChars int `json:"max_chars,omitempty" jsonschema:"Maximum returned characters."`
 }
 
 // memorySketchResponse is the result payload for SketchResponse.

@@ -56,7 +56,7 @@ func TestSketchStaysAvailableWithoutStoredVectors(t *testing.T) {
 // TestSketchUsesStoredNovelty checks partial-vector novelty, chronological output, and capped endpoint excerpts.
 func TestSketchUsesStoredNovelty(t *testing.T) {
 	t.Parallel()
-	// Arrange five ordered turns, with stored vectors for three and oversized endpoints.
+	// Arrange five long turns so the budget fits both endpoints and only two milestones.
 	control := gomock.NewController(t)
 	store, source := NewMockIndexStore(control), NewMockHistorySource(control)
 	cfg := enabledMemory()
@@ -67,9 +67,9 @@ func TestSketchUsesStoredNovelty(t *testing.T) {
 	var attempts []ManagedAttempt
 	texts := []string{
 		strings.Repeat("界", 300),
-		"redundant",
+		strings.Repeat("earlier ", 60),
+		strings.Repeat("middle ", 60),
 		strings.Repeat("novel ", 60),
-		"no vector",
 		strings.Repeat("😀", 300),
 	}
 	for i, text := range texts {
@@ -95,8 +95,8 @@ func TestSketchUsesStoredNovelty(t *testing.T) {
 		memory.BlockAssistant,
 		"",
 	), rankChunk(
-		3,
-		3,
+		4,
+		4,
 		memory.BlockAssistant,
 		"",
 	), rankChunk(
@@ -105,7 +105,7 @@ func TestSketchUsesStoredNovelty(t *testing.T) {
 		memory.BlockAssistant,
 		"",
 	)
-	novel.Turn, closing.Turn = 3, 5
+	novel.Turn, closing.Turn = 4, 5
 	store.EXPECT().LoadConversationVectors(gomock.Any(), c.Key, documentFingerprint(cfg)).Return([]VectorChunk{
 		{
 			Chunk:  opening,
@@ -116,8 +116,9 @@ func TestSketchUsesStoredNovelty(t *testing.T) {
 	}, nil)
 	store.EXPECT().LoadConversationVectors(gomock.Any(), c.Key, documentFingerprint(cfg)).Return([]VectorChunk{
 		{Chunk: opening, Vector: []float32{1, 0}},
+		{Chunk: novel, Vector: []float32{0, 1}},
 	}, nil)
-	// Act using partial vectors, then using fewer than half of the turns as vector evidence.
+	// Act using vectors for three turns, then for only two turns.
 	caller := testCaller(root, memory.ScopeCurrent)
 	req := mcp.SketchRequest{
 		TargetID: mo.None[string](),
@@ -126,11 +127,16 @@ func TestSketchUsesStoredNovelty(t *testing.T) {
 	vector, err := service.Sketch(t.Context(), caller, req)
 	require.NoError(t, err)
 	structural, err := service.Sketch(t.Context(), caller, req)
-	// Assert actual selection mode, endpoint reservation, chronology and total budget without external inference.
+	// Assert vector coverage selects the off-center turn, while sparse coverage keeps the middle turn.
 	require.NoError(t, err)
+	require.Len(t, vector.Entries, 4)
+	require.EqualValues(t, 4, vector.Entries[2].Turn)
+	require.Len(t, structural.Entries, 4)
+	require.EqualValues(t, 3, structural.Entries[2].Turn)
+
+	// Assert both selections reserve the endpoints and stay chronological and within budget.
 	for _, sample := range []mcp.SketchResponse{vector, structural} {
 		require.Equal(t, 5, sample.TotalTurns)
-		require.GreaterOrEqual(t, len(sample.Entries), 3)
 		require.EqualValues(t, 1, sample.Entries[0].Turn)
 		require.EqualValues(t, 5, sample.Entries[len(sample.Entries)-1].Turn)
 		require.LessOrEqual(t, utf8.RuneCountInString(sample.Entries[0].Excerpt), 25)

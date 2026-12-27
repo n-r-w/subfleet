@@ -1,3 +1,4 @@
+import { LinkOutlined } from '@ant-design/icons';
 import { Alert, Tag } from 'antd';
 import type { ReactNode } from 'react';
 import type { TaskSnapshot, WebSessionDetail } from '../../api/types';
@@ -74,6 +75,7 @@ export function SessionHeader({
               key={reference}
               text={reference}
               actionLabel={COPY_REFERENCE}
+              icon={<LinkOutlined />}
               successMessage={REFERENCE_COPIED}
               payload
             />

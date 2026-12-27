@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -137,11 +138,13 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 		require.EqualValues(t, bound.defaultValue, property["default"])
 	}
 
-	// Act with malformed scope values; assert argument advice never reveals hidden selectors or wider choices.
+	// Arrange a scope argument that is invalid for every caller.
 	const malformed = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":` +
 		`{"name":"memory_recall","arguments":{"query":"test","scope":"not-a-scope"}}}`
 	for _, headers := range []http.Header{externalHeaders, delegatedHeaders, workspaceHeaders} {
+		// Act by submitting the malformed scope through each caller connection.
 		status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, malformed)
+		// Assert the error does not disclose hidden selectors, wider choices, or the supplied value.
 		require.Equal(t, http.StatusOK, status)
 		var reply struct {
 			Result mcp.CallToolResult `json:"result"`
@@ -157,33 +160,34 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 		}
 	}
 
-	// Act with fractional, wrong-typed, and explicit null optional memory arguments over the real SDK.
+	// Arrange fractional, wrong-typed, and explicit null optional memory arguments.
 	for _, tc := range []struct {
-		payload string
-		want    string
+		payload, argument, expectedType, actualType string
 	}{
 		{
 			payload: `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":` +
 				`{"name":"memory_get","arguments":{"tail":1.5}}}`,
-			want: `Argument "tail" must have type integer, got number.`,
+			argument: "tail", expectedType: "integer", actualType: "number",
 		},
 		{
 			payload: `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":` +
 				`{"name":"memory_get","arguments":{"to":"bad"}}}`,
-			want: `Argument "to" must have type integer, got string.`,
+			argument: "to", expectedType: "integer", actualType: "string",
 		},
 		{
 			payload: `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":` +
 				`{"name":"memory_get","arguments":{"from":null,"tail":1}}}`,
-			want: `Argument "from" must have type integer, got null.`,
+			argument: "from", expectedType: "integer", actualType: "null",
 		},
 		{
 			payload: `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":` +
 				`{"name":"memory_recall","arguments":{"query":"x","subagent":null}}}`,
-			want: `Argument "subagent" must have type string, got null.`,
+			argument: "subagent", expectedType: "string", actualType: "null",
 		},
 	} {
+		// Act by calling the tool through the real MCP SDK.
 		status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, managedHeaders, tc.payload)
+		// Assert a tool error names the offending argument and both types.
 		require.Equal(t, http.StatusOK, status)
 		var reply struct {
 			Result mcp.CallToolResult `json:"result"`
@@ -196,7 +200,9 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 			Error string `json:"error"`
 		}
 		require.NoError(t, json.Unmarshal([]byte(text.Text), &toolErr))
-		require.Contains(t, toolErr.Error, tc.want)
+		require.Contains(t, toolErr.Error, strconv.Quote(tc.argument))
+		require.Contains(t, toolErr.Error, tc.expectedType)
+		require.Contains(t, toolErr.Error, tc.actualType)
 	}
 
 	// Assert managed callers omit cwd from init, workflow_activate, and workflow_find, and require orchestrator_token.

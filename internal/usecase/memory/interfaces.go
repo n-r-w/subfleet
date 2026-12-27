@@ -48,7 +48,7 @@ type HistorySource interface {
 	ReadDelegatedConversation(ctx context.Context, read ConversationRead) (DelegatedConversation, error)
 	ListDirtyCandidates(ctx context.Context, ids []string, fullScan bool) ([]Conversation, error)
 	ResolveRootEligibility(ctx context.Context, rootID string) (mo.Option[RootEligibility], error)
-	ResolveDirectChildren(ctx context.Context, parentID string) ([]ChildConversation, error)
+	ResolveDirectChildren(ctx context.Context, parentID string) ([]Conversation, error)
 	ResolveConversationIdentity(ctx context.Context, conversationKey string) (mo.Option[Conversation], error)
 	ResolveProjectCounts(ctx context.Context, projectKey string) (ProjectMemoryCounts, error)
 }
@@ -212,13 +212,6 @@ type ProjectMemoryCounts struct {
 	ArchivedChatsCount int  // Archived managed chats owned by the project.
 }
 
-// ChildConversation describes a direct child without hydrating its transcript.
-type ChildConversation struct {
-	Conversation  Conversation                 // Global and local IDs used to disambiguate sibling references.
-	OpeningPrompt string                       // Bounded excerpt from the first user prompt.
-	Outcome       mo.Option[execution.Outcome] // Latest settled turn outcome, when known.
-}
-
 // SessionsQuery selects one bounded page of session summaries.
 type SessionsQuery struct {
 	Filter HistoryFilter        // Scope, exclusion and archive constraints.
@@ -230,7 +223,6 @@ type SessionsQuery struct {
 
 // SessionsPage returns session summaries without full transcript bodies.
 type SessionsPage struct {
-	Total    int              // Total matching sessions before offset and limit.
 	Sessions []SessionSummary // Results in decreasing recency order.
 	HasMore  bool             // Whether additional sessions match the query.
 }

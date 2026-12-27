@@ -216,7 +216,6 @@ func TestAgentTitleHygiene(t *testing.T) {
 	}
 	source.EXPECT().ListSessionsPage(gomock.Any(), gomock.Any()).Return(SessionsPage{
 		Sessions: []SessionSummary{{Root: root, OpeningPrompt: root.Title, Turns: 1}},
-		Total:    1,
 		HasMore:  false,
 	}, nil)
 	source.EXPECT().ResolveConversationIdentity(gomock.Any(), root.RootID).Return(mo.Some(c), nil).Times(2)
