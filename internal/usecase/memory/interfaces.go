@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
 
@@ -254,10 +255,22 @@ type ManagedConversation struct {
 
 // ManagedAttempt groups the complete visible history evidence of one affected attempt.
 type ManagedAttempt struct {
-	ID      int64                        // Durable attempt ID used as the turn ordinal.
-	Outcome mo.Option[execution.Outcome] // Settlement outcome; absent for open attempts.
-	Items   []ManagedItem                // Chronological user, native, and outcome records.
-	Calls   []ManagedCall                // Verified delegation facts with their journal anchors.
+	ID            int64                        // Durable attempt ID used as the turn ordinal.
+	Outcome       mo.Option[execution.Outcome] // Settlement outcome; absent for open attempts.
+	Items         []ManagedItem                // Chronological user, native, and outcome records.
+	Calls         []ManagedCall                // Verified delegation facts with their journal anchors.
+	WorkflowCalls []ManagedWorkflowCall        // Verified workflow effects and failed workflow calls.
+}
+
+// ManagedWorkflowCall provides the journal evidence for matching native workflow echoes.
+type ManagedWorkflowCall struct {
+	ID           string                    // Durable call ID.
+	Tool         string                    // Verified workflow operation.
+	Admission    int64                     // Invocation cursor.
+	EffectCursor mo.Option[int64]          // Visible workflow event cursor, absent when there was no event.
+	Effect       mo.Option[workflow.Event] // Workflow event committed by the invocation.
+	Committed    bool                      // Whether the journal records a committed effect.
+	Diagnostic   string                    // Failure diagnostic when there is no committed effect.
 }
 
 // ManagedItem carries a text-only managed timeline update at its durable cursor.
@@ -267,6 +280,7 @@ type ManagedItem struct {
 	Item      chat.Item                    // Normalized update; image metadata is not loaded.
 	CreatedAt time.Time                    // Update or message creation time.
 	Outcome   mo.Option[execution.Outcome] // Committed settlement when carried by this row.
+	Workflow  mo.Option[workflow.Event]    // Committed workflow event anchored at this row, when present.
 }
 
 // ManagedCall pairs verified journal evidence with its durable timeline anchor.

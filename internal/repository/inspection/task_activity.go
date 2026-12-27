@@ -198,6 +198,18 @@ func (s *readSnapshot) ReadTaskCursors(ctx context.Context, id string) ([]int64,
 	return readHistoryCursors(ctx, s.tx, query, id, false)
 }
 
+// Managed delivery text and member lookups are shared by the timeline and text-only history readers.
+const (
+	managedInputText     = `coalesce(CASE WHEN m.kind='input_sent' THEN msg.body ELSE m.body END,'')`
+	managedInputDelivery = `CASE WHEN m.kind='input_sent' AND EXISTS (
+ SELECT 1 FROM managed_events u WHERE u.owner=m.owner AND u.attempt_id=m.attempt_id
+ AND u.item_id=m.item_id AND u.kind='turn_accepted') THEN 'dispatching'
+ WHEN m.kind IN ('input_sent','turn_accepted','turn_finished') THEN coalesce(i.delivery,'') ELSE '' END`
+	managedInputMembers = `LEFT JOIN managed_members g ON m.kind='input_sent' AND g.owner=m.owner
+ AND g.attempt_id=m.attempt_id AND g.item_id=m.item_id
+ LEFT JOIN managed_messages msg ON msg.owner=g.owner AND msg.id=g.message_id`
+)
+
 // taskSlice reads one bounded page of task activity before or after boundary and enriches verified delegation actions.
 func taskSlice(
 	ctx context.Context,
@@ -212,14 +224,10 @@ func taskSlice(
  case when m.outcome='stopped' then 'user' else json_extract(x.payload_json,'$.stopped_by') end,
  m.id,coalesce(o.physical_cwd,''),coalesce(t.attempt_id,m.attempt_id,0),
  coalesce(a.call_id,m.item_id,''),coalesce(w.attempt_id,0),
- coalesce(CASE WHEN m.kind='input_sent' THEN msg.body ELSE m.body END,''),
+ ` + managedInputText + `,
  CASE WHEN m.kind='input_sent' THEN msg.id ELSE 0 END,
  CASE WHEN m.kind='input_sent' THEN msg.images ELSE op.images END,
- CASE WHEN m.kind='input_sent' AND EXISTS (
- SELECT 1 FROM managed_events u WHERE u.owner=m.owner AND u.attempt_id=m.attempt_id
- AND u.item_id=m.item_id AND u.kind='turn_accepted') THEN 'dispatching'
- WHEN m.kind IN ('input_sent','turn_accepted','turn_finished') THEN coalesce(i.delivery,'')
- ELSE '' END,coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,started.tool,''),
+ ` + managedInputDelivery + `,coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,started.tool,''),
  coalesce(t.target_id,''),coalesce(a.diagnostic,m.diagnostic,''),
  coalesce(m.tool_id,''),coalesce(m.tool_subject,CASE WHEN m.tool_args IS NULL THEN started.tool_subject END,''),
  coalesce(m.tool_args,started.tool_args),coalesce(m.tool_failed,0),coalesce(m.tool_background,0),
@@ -234,9 +242,7 @@ func taskSlice(
  LEFT JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id
  LEFT JOIN managed_operations op ON m.kind='` + string(execution.TurnSteered) + `'
  AND op.id=m.item_id AND op.owner=m.owner
- LEFT JOIN managed_members g ON m.kind='input_sent' AND g.owner=m.owner
- AND g.attempt_id=m.attempt_id AND g.item_id=m.item_id
- LEFT JOIN managed_messages msg ON msg.owner=g.owner AND msg.id=g.message_id
+ ` + managedInputMembers + `
  LEFT JOIN session_activity call_start ON call_start.call_id=a.call_id AND call_start.phase='tool_call'
  AND a.phase='tool_result' AND t.tool NOT IN ` + verifiedToolsSQL() + `
  LEFT JOIN session_activity eff ON ` + workflowEffectPosition + ` AND eff.phase='tool_effect'

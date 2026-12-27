@@ -1,0 +1,392 @@
+//go:build integration
+
+package inspection_test
+
+import (
+	"database/sql"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+
+	policy "github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
+	"github.com/n-r-w/subfleet/internal/repository/inspection"
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/usecase/memory"
+)
+
+// memoryFixture builds a managed tree with worktree siblings, a private project, and an external tree.
+func memoryFixture(t *testing.T) (*inspection.Service, *sqlite.Service) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := sqlite.New(ctx, t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+		const fixture = `
+ INSERT INTO orchestrators(id,initialized_at_ms,physical_cwd,git_common_dir,archived_at_ms) VALUES
+ ('orch-1',1,'/main','/main/.git',NULL),('orch-2',2,'/linked','/main/.git',3),
+ ('orch-3',3,'/private',NULL,NULL),('external',4,'/main','/main/.git',NULL);
+ INSERT INTO managed_chats(orchestrator_id,configuration,title) VALUES
+ ('orch-1','role','Edited title'),('orch-2','role','Archived'),('orch-3','role','Private');
+ INSERT INTO projects(key,name,root_path,created_at_ms,updated_at_ms,memory_excluded)
+ VALUES (?1,'Private','/private',1,1,1),(?2,'Main project','/main',1,1,0);
+ INSERT INTO sessions(id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,description,
+ status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
+ launch_settings_json,driver_launch_json)
+ VALUES ('sf-1','orch-1','sf-1','worker','local','pi_rpc','owner','/other','/other','description',
+ 'running',2,5,'h','1',4,300,300,'{}','{}'),('external-child','external','sf-1','worker','local','pi_rpc','owner',
+ '/main','/main','external','idle',1,0,'h','1',4,400,400,'{}','{}');
+ INSERT INTO orchestrators(id,initialized_at_ms,parent_session_id) VALUES
+ ('child-owner-a',1,'sf-1'),('child-owner-b',1,'sf-1');
+ INSERT INTO sessions(id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,description,
+ status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
+ launch_settings_json,driver_launch_json)
+ VALUES ('sf-2','child-owner-a','sf-1','one','local','pi_rpc','owner','/other','/other','child',
+ 'idle',1,2,'h','1',4,160,160,'{}','{}'),('sf-3','child-owner-b','sf-1','two','local','pi_rpc','owner',
+ '/other','/other','child','idle',1,0,'h','1',4,170,170,'{}','{}');
+ INSERT INTO session_events VALUES
+ ('sf-1',1,1,'turn_accepted','{"prompt":"delegated prompt"}',71),
+ ('sf-1',2,1,'output','{"kind":"text","text":"answer"}',72),
+ ('sf-1',3,1,'turn_finished','{"outcome":"completed"}',73),
+ ('sf-1',4,2,'turn_accepted','{"prompt":"open prompt"}',74),
+ ('sf-1',5,2,'output','{"kind":"text","text":"open answer"}',75),
+ ('sf-2',1,1,'turn_accepted','{"prompt":"nested prompt"}',61),
+ ('sf-2',2,1,'turn_finished','{"outcome":"completed"}',62);
+ INSERT INTO turn_results(session_id,prompt_number,outcome,response,completed_at_ms,duration_ms)
+ VALUES ('sf-1',1,'completed','answer',73,2),('sf-2',1,'completed','',62,1);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq)
+ SELECT 'orch-1',s.orchestrator_id,e.session_id,e.seq FROM session_events e JOIN sessions s ON s.id=e.session_id
+ ORDER BY e.created_at_ms;
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,2,'working');
+ INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES
+ ('orch-1',1,'acknowledged','completed'),('orch-1',2,'acknowledged',NULL);
+ INSERT INTO managed_messages(owner,id,revision,body,pending) VALUES('orch-1',1,1,?3,0);
+ INSERT INTO managed_members(owner,attempt_id,position,message_id,item_id) VALUES('orch-1',1,0,1,'user');
+ INSERT INTO managed_image_blobs(owner,part_id,content) VALUES('orch-1','img',x'0102');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body,outcome) VALUES
+ (1,'orch-1',1,'input_sent','user',NULL,NULL),
+ (2,'orch-1',1,'turn_finished','finish',NULL,'completed'),
+ (3,'orch-1',2,'output','open','open output',NULL);
+ INSERT INTO session_activity(task_id,caller_id,managed_event,created_at_ms) VALUES
+ ('orch-1','orch-1',1,90),('orch-1','orch-1',2,91),('orch-1','orch-1',3,92);
+ INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool,target_id,caller_session,caller_prompt) VALUES
+ ('spawn','orch-1',0,1,'subagent_start','sf-1',NULL,NULL),
+ ('nested','child-owner-a',0,NULL,'subagent_wait',NULL,'sf-1',1),
+ ('flow','orch-1',0,1,'workflow_transition','run',NULL,NULL);
+ INSERT INTO call_targets(call_id,ordinal,local_id,session_id) VALUES('nested',0,'sf-1','sf-2');
+ INSERT INTO session_activity(task_id,caller_id,call_id,phase,created_at_ms) VALUES
+ ('orch-1','orch-1','spawn','tool_call',93),('orch-1','child-owner-a','nested','tool_call',94),
+ ('orch-1','orch-1','flow','tool_call',95),('orch-1','orch-1','flow','tool_effect',96);
+ INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,
+ stage_id,revision,status,created_at_ms,updated_at_ms,orchestrator_id)
+ VALUES ('run','flow','','','','{}','[]','[]','next',2,'active',96,97,'orch-1');
+ INSERT INTO workflow_events(run_id,revision,kind,workflow_id,to_stage_id,created_at_ms)
+ VALUES ('run',2,'transition','flow','next',97);
+ INSERT INTO session_activity(task_id,caller_id,run_id,revision,created_at_ms,workflow_subms_ns)
+ VALUES ('orch-1','orch-1','run',2,97,0);`
+		_, err := tx.ExecContext(
+			ctx,
+			fixture,
+			projectid.Key("", "/private"),
+			projectid.Key("/main/.git", "/main"),
+			strings.Repeat("界", 250),
+		)
+		return err
+	}))
+	return inspection.New(db.Reader), db
+}
+
+// TestMemorySourceEligibility exercises authoritative scope, ownership, paging and dirty resolution.
+func TestMemorySourceEligibility(t *testing.T) {
+	t.Parallel()
+	// Arrange an active and archived worktree chat, a private chat, and nested workers.
+	source, _ := memoryFixture(t)
+	ctx := t.Context()
+	key := projectid.Key("/main/.git", "/main")
+	filter := memory.HistoryFilter{
+		Scope:            policy.ScopeAll,
+		RootID:           "",
+		ProjectKey:       "",
+		ConversationKey:  mo.None[string](),
+		IncludeArchived:  false,
+		IncludeDelegated: true,
+	}
+	// Act and assert: archived, private and external roots cannot appear among active results.
+	eligible, err := source.ResolveEligibleConversations(ctx, filter)
+	require.NoError(t, err)
+	require.True(t, eligible.ExcludedProjectsOmitted)
+	require.Len(t, eligible.Roots, 1)
+	require.Len(t, eligible.Conversations, 4)
+	require.Equal(t, "sf-1", eligible.Conversations[0].Key)
+	require.Equal(t, "Main project", eligible.Roots["orch-1"].ProjectName)
+	// Act and assert: exact workspace targets inherit the root worktree key.
+	filter.Scope, filter.ProjectKey, filter.IncludeArchived = policy.ScopeWorkspace, key, true
+	filter.ConversationKey = mo.Some("sf-2")
+	eligible, err = source.ResolveEligibleConversations(ctx, filter)
+	require.NoError(t, err)
+	require.False(t, eligible.ExcludedProjectsOmitted)
+	require.Len(t, eligible.Conversations, 1)
+	require.Equal(t, key, eligible.Conversations[0].ProjectKey)
+	// Act and assert: paging hydrates only matching roots and preserves the historical opening prompt.
+	filter.ConversationKey = mo.None[string]()
+	page, err := source.ListSessionsPage(
+		ctx,
+		memory.SessionsQuery{
+			Filter: filter,
+			Limit:  1,
+			Offset: 0,
+			Since:  mo.None[time.Time](),
+			Until:  mo.None[time.Time](),
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, 2, page.Total)
+	require.True(t, page.HasMore)
+	require.Len(t, page.Sessions, 1)
+	first := page.Sessions[0]
+	require.Equal(t, "Edited title", first.Root.Title)
+	require.Equal(t, strings.Repeat("界", 240), first.OpeningPrompt)
+	require.Equal(t, 2, first.Turns)
+	require.Len(t, first.Children, 1)
+	require.Equal(t, "delegated prompt", first.Children[0].OpeningPrompt)
+	page, err = source.ListSessionsPage(
+		ctx,
+		memory.SessionsQuery{
+			Filter: filter,
+			Limit:  1,
+			Offset: 1,
+			Since:  mo.Some(time.UnixMilli(2)),
+			Until:  mo.None[time.Time](),
+		},
+	)
+	require.NoError(t, err)
+	require.False(t, page.HasMore)
+	require.Len(t, page.Sessions, 1)
+	require.True(t, page.Sessions[0].Root.Archived)
+	// Act and assert: colliding local IDs across registrations remain distinct.
+	children, err := source.ResolveDirectChildren(ctx, "sf-1")
+	require.NoError(t, err)
+	require.Len(t, children, 2)
+	require.Equal(t, children[0].Conversation.LocalSessionID, children[1].Conversation.LocalSessionID)
+	require.NotEqual(t, children[0].Conversation.Key, children[1].Conversation.Key)
+	// Act and assert: identity, durable exclusion, and counts distinguish nonexistence from exclusion.
+	identity, err := source.ResolveConversationIdentity(ctx, "sf-2")
+	require.NoError(t, err)
+	require.Equal(t, "orch-1", identity.MustGet().RootID)
+	unknown, err := source.ResolveConversationIdentity(ctx, "external-child")
+	require.NoError(t, err)
+	require.True(t, unknown.IsNone())
+	excluded, err := source.ResolveRootEligibility(ctx, "orch-3")
+	require.NoError(t, err)
+	require.True(t, excluded.MustGet().MemoryExcluded)
+	external, err := source.ResolveRootEligibility(ctx, "external")
+	require.NoError(t, err)
+	require.True(t, external.IsNone())
+	counts, err := source.ResolveProjectCounts(ctx, key)
+	require.NoError(t, err)
+	require.Equal(t, memory.ProjectMemoryCounts{Excluded: false, ChatsCount: 2, ArchivedChatsCount: 1}, counts)
+	// Act and assert: duplicate notifications don't duplicate candidates; a full scan sees archived chats too.
+	dirty, err := source.ListDirtyCandidates(
+		ctx,
+		[]string{"external-child", "orch-3", "child-owner-a", "child-owner-a", "sf-2"},
+		false,
+	)
+	require.NoError(t, err)
+	require.Len(t, dirty, 3)
+	require.ElementsMatch(t, []string{"orch-1", "sf-1", "sf-2"}, []string{dirty[0].Key, dirty[1].Key, dirty[2].Key})
+	all, err := source.ListDirtyCandidates(ctx, nil, true)
+	require.NoError(t, err)
+	require.Len(t, all, 5)
+	dirty, err = source.ListDirtyCandidates(ctx, nil, false)
+	require.NoError(t, err)
+	require.Empty(t, dirty)
+}
+
+// TestMemorySourceBoundsAndPolicyError checks exact scope, recency bounds, and missing versus unreadable policy.
+func TestMemorySourceBoundsAndPolicyError(t *testing.T) {
+	t.Parallel()
+	// Arrange with one project that has no registry entry, while retaining its managed roots.
+	source, db := memoryFixture(t)
+	ctx := t.Context()
+	memoryExec(t, db, `DELETE FROM projects WHERE name='Main project'`)
+	filter := memory.HistoryFilter{
+		Scope: policy.ScopeCurrent, RootID: "orch-1", ProjectKey: "", ConversationKey: mo.None[string](),
+		IncludeArchived: true, IncludeDelegated: false,
+	}
+	// Act and assert: registry absence does not exclude the root and its name falls back to the navigation origin.
+	eligible, err := source.ResolveEligibleConversations(ctx, filter)
+	require.NoError(t, err)
+	require.False(t, eligible.ExcludedProjectsOmitted)
+	require.Len(t, eligible.Conversations, 1)
+	require.Equal(t, "main", eligible.Roots["orch-1"].ProjectName)
+	// Act and assert: an empty scope stays empty, and exact child keys cannot bypass root-only selection.
+	noScope := filter
+	noScope.Scope = policy.ScopeNone
+	none, err := source.ResolveEligibleConversations(ctx, noScope)
+	require.NoError(t, err)
+	require.Empty(t, none.Conversations)
+	query := memory.SessionsQuery{
+		Filter: noScope, Limit: 1, Offset: 0, Since: mo.None[time.Time](), Until: mo.None[time.Time](),
+	}
+	page, err := source.ListSessionsPage(ctx, query)
+	require.NoError(t, err)
+	require.Empty(t, page.Sessions)
+	query.Filter = filter
+	query.Filter.ConversationKey = mo.Some("sf-1")
+	page, err = source.ListSessionsPage(ctx, query)
+	require.NoError(t, err)
+	require.Zero(t, page.Total)
+	query.Filter.ConversationKey, query.Until = mo.None[string](), mo.Some(time.UnixMilli(90))
+	page, err = source.ListSessionsPage(ctx, query)
+	require.NoError(t, err)
+	require.Zero(t, page.Total)
+	query.Until, query.Since = mo.None[time.Time](), mo.Some(time.UnixMilli(200))
+	page, err = source.ListSessionsPage(ctx, query)
+	require.NoError(t, err)
+	require.Zero(t, page.Total)
+	// Act and assert: missing or external parents and empty identifiers are not managed targets.
+	children, err := source.ResolveDirectChildren(ctx, "external")
+	require.NoError(t, err)
+	require.Empty(t, children)
+	root, err := source.ResolveRootEligibility(ctx, "")
+	require.NoError(t, err)
+	require.True(t, root.IsNone())
+
+	// Act: make the policy store unreadable, rather than merely missing one project row.
+	memoryExec(t, db, `ALTER TABLE projects RENAME TO unavailable_projects`)
+	// Assert failure is propagated instead of interpreting it as an included project.
+	_, err = source.ResolveEligibleConversations(ctx, filter)
+	require.Error(t, err)
+	_, err = source.ListSessionsPage(ctx, query)
+	require.Error(t, err)
+	_, err = source.ResolveProjectCounts(ctx, projectid.Key("/main/.git", "/main"))
+	require.Error(t, err)
+	_, err = source.ResolveConversationIdentity(ctx, "orch-1")
+	require.Error(t, err)
+	_, err = source.ResolveConversationIdentity(ctx, "sf-1")
+	require.Error(t, err)
+	_, err = source.ReadManagedConversation(ctx, memory.ConversationRead{
+		Key: "orch-1", After: memory.Watermark{}, SettledOnly: true,
+	})
+	require.Error(t, err)
+	_, err = source.ReadDelegatedConversation(ctx, memory.ConversationRead{
+		Key: "sf-1", After: memory.Watermark{}, SettledOnly: true,
+	})
+	require.Error(t, err)
+}
+
+// TestMemorySourceReads exercises settled and open reads, repeat reads, and verified anchors.
+func TestMemorySourceReads(t *testing.T) {
+	t.Parallel()
+	// Arrange recorded managed and native turns with independent journal and settlement points.
+	source, db := memoryFixture(t)
+	ctx := t.Context()
+	// Act and assert: the incremental managed source returns complete affected turns and no image metadata.
+	managed, err := source.ReadManagedConversation(
+		ctx,
+		memory.ConversationRead{Key: "orch-1", After: memory.Watermark{}, SettledOnly: true},
+	)
+	require.NoError(t, err)
+	require.Len(t, managed.Attempts, 1)
+	attempt := managed.Attempts[0]
+	require.Equal(t, int64(1), attempt.ID)
+	require.Len(t, attempt.Items, 3)
+	require.Empty(t, attempt.Items[0].Item.Images)
+	require.Equal(t, strings.Repeat("界", 250), attempt.Items[0].Item.Text)
+	require.Equal(t, "sf-1", attempt.Calls[0].Action.TargetID.MustGet())
+	require.Len(t, attempt.WorkflowCalls, 1)
+	require.Equal(t, attempt.Items[2].Cursor, attempt.WorkflowCalls[0].EffectCursor.MustGet())
+	require.True(t, attempt.Items[2].Workflow.IsSome())
+	again, err := source.ReadManagedConversation(
+		ctx,
+		memory.ConversationRead{Key: "orch-1", After: managed.Watermark, SettledOnly: true},
+	)
+	require.NoError(t, err)
+	require.Empty(t, again.Attempts)
+	open, err := source.ReadManagedConversation(
+		ctx,
+		memory.ConversationRead{Key: "orch-1", After: memory.Watermark{}, SettledOnly: false},
+	)
+	require.NoError(t, err)
+	require.Len(t, open.Attempts, 2)
+
+	// Act: a late verified completion changes a settled attempt after the cursor.
+	memoryExec(t, db, `INSERT INTO session_activity(task_id,caller_id,call_id,phase,created_at_ms)
+ VALUES ('orch-1','orch-1','spawn','tool_result',101)`)
+	updated, err := source.ReadManagedConversation(ctx, memory.ConversationRead{
+		Key: "orch-1", After: managed.Watermark, SettledOnly: true,
+	})
+	// Assert the whole attempt is returned and uses the original invocation anchor.
+	require.NoError(t, err)
+	require.Len(t, updated.Attempts, 1)
+	require.Equal(t, attempt.Items, updated.Attempts[0].Items)
+	require.Equal(t, attempt.Calls[0].Cursor, updated.Attempts[0].Calls[0].Cursor)
+	require.Greater(t, updated.Watermark.SourceCursor, managed.Watermark.SourceCursor)
+	// Act and assert: settled replay has the journal call and nested terminal point but not open text.
+	native, err := source.ReadDelegatedConversation(
+		ctx,
+		memory.ConversationRead{Key: "sf-1", After: memory.Watermark{}, SettledOnly: true},
+	)
+	require.NoError(t, err)
+	require.Len(t, native.Events, 3)
+	require.Len(t, native.Positions, 3)
+	require.Len(t, native.Actions, 1)
+	require.Len(t, native.Points, 2)
+	require.Empty(t, native.Settlements[memory.ChildPointKey{SessionID: "sf-2", Seq: 2}].Response.MustGet())
+	require.Equal(t, int64(3), native.Watermark.EventSeq)
+
+	// Act and assert: local Find also gets the committed text of the still-open prompt.
+	local, err := source.ReadDelegatedConversation(ctx, memory.ConversationRead{
+		Key: "sf-1", After: memory.Watermark{}, SettledOnly: false,
+	})
+	require.NoError(t, err)
+	require.Len(t, local.Events, 5)
+	require.Equal(t, "open answer", local.Events[4].Facts.Text.MustGet())
+
+	// Act and assert: an unchanged settled source does not return the open prompt or old points again.
+	unchanged, err := source.ReadDelegatedConversation(ctx, memory.ConversationRead{
+		Key: "sf-1", After: native.Watermark, SettledOnly: true,
+	})
+	require.NoError(t, err)
+	require.Empty(t, unchanged.Events)
+	require.Empty(t, unchanged.Points)
+	require.Equal(t, native.Watermark, unchanged.Watermark)
+
+	// Act and assert: a newly recorded result covers the complete formerly open prompt.
+	memoryExec(t, db, `INSERT INTO session_events VALUES ('sf-1',6,2,'turn_finished','{"outcome":"completed"}',102);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','orch-1','sf-1',6);
+ UPDATE sessions SET last_event_seq=6 WHERE id='sf-1';
+ INSERT INTO turn_results(session_id,prompt_number,outcome,response,completed_at_ms,duration_ms)
+ VALUES ('sf-1',2,'completed','open answer',102,28)`)
+	settled, err := source.ReadDelegatedConversation(ctx, memory.ConversationRead{
+		Key: "sf-1", After: native.Watermark, SettledOnly: true,
+	})
+	require.NoError(t, err)
+	require.Len(t, settled.Events, 3)
+	require.Len(t, settled.Positions, 3)
+	require.Equal(t, int64(4), settled.Events[0].Seq)
+	require.Equal(t, int64(6), settled.Watermark.EventSeq)
+	_, err = source.ReadDelegatedConversation(
+		ctx,
+		memory.ConversationRead{Key: "external-child", After: memory.Watermark{}, SettledOnly: false},
+	)
+	require.ErrorIs(t, err, policy.ErrTargetNotFound)
+	_, err = source.ReadManagedConversation(ctx, memory.ConversationRead{
+		Key: "sf-1", After: memory.Watermark{}, SettledOnly: false,
+	})
+	require.ErrorIs(t, err, policy.ErrTargetNotFound)
+}
+
+// memoryExec commits fixture changes so subsequent reads must observe a new durable snapshot.
+func memoryExec(t *testing.T, db *sqlite.Service, statement string) {
+	t.Helper()
+	ctx := t.Context()
+	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, statement)
+		return err
+	}))
+}

@@ -7,6 +7,7 @@ import (
 	workbench "github.com/n-r-w/subfleet/internal/usecase/workbench"
 
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
+	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
@@ -17,7 +18,9 @@ type Service struct {
 	reader *sql.DB
 }
 
+// Compile-time assertions for the durable inspection ports.
 var (
+	_ memory.HistorySource              = (*Service)(nil)
 	_ workbench.ReviewOrigins           = (*Service)(nil)
 	_ workbench.Inspection              = (*Service)(nil)
 	_ executionuc.ViewReader            = (*Service)(nil)

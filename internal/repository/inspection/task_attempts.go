@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/client"
 	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
 	"github.com/n-r-w/subfleet/internal/repository/workflow/eventrow"
+	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -66,7 +67,20 @@ func taskAttemptEvidence(
 		attempt.Delegations = append(attempt.Delegations, actions[i])
 		attempts[id] = attempt
 	}
-	if readErr := readJournalAttempts(ctx, tx, owner, string(ids), attempts); readErr != nil {
+	if readErr := readJournalAttempts(
+		ctx,
+		tx,
+		owner,
+		string(ids),
+		func(attempt int64, call memory.ManagedWorkflowCall) {
+			a := attempts[attempt]
+			a.Calls = append(a.Calls, webmonitor.AttemptCall{
+				ID: call.ID, Tool: call.Tool, Admission: call.Admission, Committed: call.Committed,
+				Diagnostic: call.Diagnostic, Effect: call.Effect,
+			})
+			attempts[attempt] = a
+		},
+	); readErr != nil {
 		return nil, readErr
 	}
 	if cache != nil {
@@ -125,12 +139,12 @@ func readNativeAttempts(
 	return rows.Err()
 }
 
-// readJournalAttempts reads workflow effects and failed workflow completions.
+// readJournalAttempts supplies the same workflow evidence to every managed timeline reader.
 func readJournalAttempts(
-	ctx context.Context, tx dbtx, owner, ids string, attempts map[int64]webmonitor.AttemptEvidence,
+	ctx context.Context, tx dbtx, owner, ids string, accept func(int64, memory.ManagedWorkflowCall),
 ) (err error) {
 	// The workflow writer appends the lifecycle activity immediately after the effect in the same transaction.
-	query := `SELECT t.attempt_id,t.id,t.tool,i.cursor,eff.cursor IS NOT NULL,
+	query := `SELECT t.attempt_id,t.id,t.tool,i.cursor,a.cursor,eff.cursor IS NOT NULL,
  CASE WHEN eff.cursor IS NULL THEN coalesce(r.diagnostic,'') ELSE '' END,` + eventrow.Columns + `
  FROM managed_calls t JOIN session_activity i ON i.call_id=t.id AND i.phase='tool_call'
  LEFT JOIN session_activity eff ON eff.call_id=t.id AND eff.phase='tool_effect'
@@ -148,13 +162,14 @@ func readJournalAttempts(
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var attempt int64
-		var fact webmonitor.AttemptCall
+		var fact memory.ManagedWorkflowCall
 		effect, scanErr := eventrow.Scan(
 			rows,
 			&attempt,
 			&fact.ID,
 			&fact.Tool,
 			&fact.Admission,
+			&fact.EffectCursor,
 			&fact.Committed,
 			&fact.Diagnostic,
 		)
@@ -162,9 +177,7 @@ func readJournalAttempts(
 			return fmt.Errorf("scan journal attempt evidence: %w", scanErr)
 		}
 		fact.Effect = effect
-		a := attempts[attempt]
-		a.Calls = append(a.Calls, fact)
-		attempts[attempt] = a
+		accept(attempt, fact)
 	}
 	return rows.Err()
 }

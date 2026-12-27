@@ -2,6 +2,7 @@ package inspection
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"slices"
@@ -95,31 +96,25 @@ func readSessionCursors(
 	return slices.Compact(cursors), nil
 }
 
-// readPromptSpans groups native event positions, including non-turn events at prompt zero.
-func readPromptSpans(ctx context.Context, tx dbtx, id string, upper int64) (_ []webmonitor.PromptSpan, err error) {
-	const statement = `SELECT coalesce(x.prompt_number,a.prompt_number,0),min(a.seq),max(a.seq),min(a.cursor),max(a.cursor)
- FROM session_activity a LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
- ` + sessionNativeScope + ` GROUP BY 1 ORDER BY min(a.seq)`
-	rows, err := tx.QueryContext(ctx, statement, id, upper)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	var spans []webmonitor.PromptSpan
-	for rows.Next() {
-		var span webmonitor.PromptSpan
-		if scanErr := rows.Scan(
-			&span.Prompt,
-			&span.First,
-			&span.Last,
-			&span.Cursor.First,
-			&span.Cursor.Last,
-		); scanErr != nil {
-			return nil, scanErr
-		}
-		spans = append(spans, span)
-	}
-	return spans, rows.Err()
+// Native prompt grouping also covers non-turn events at prompt zero.
+const (
+	nativePrompt     = `coalesce(x.prompt_number,a.prompt_number,0)`
+	promptSpanSelect = `SELECT ` + nativePrompt + `,min(a.seq),max(a.seq),min(a.cursor),max(a.cursor)
+ FROM session_activity a LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq`
+	promptSpanOrder = ` GROUP BY 1 ORDER BY min(a.seq)`
+)
+
+// readPromptSpans groups native event positions for the ordinary transcript.
+func readPromptSpans(ctx context.Context, tx *sql.Tx, id string, upper int64) ([]webmonitor.PromptSpan, error) {
+	const statement = promptSpanSelect + sessionNativeScope + promptSpanOrder
+	return readCheckoutRows(ctx, tx, statement, scanPromptSpan, id, upper)
+}
+
+// scanPromptSpan reads one source sequence and activity cursor interval.
+func scanPromptSpan(row *sql.Rows) (webmonitor.PromptSpan, error) {
+	var span webmonitor.PromptSpan
+	err := row.Scan(&span.Prompt, &span.First, &span.Last, &span.Cursor.First, &span.Cursor.Last)
+	return span, err
 }
 
 // readSessionPoints enumerates journal invocations and immediate child settlements without hydrating them.

@@ -1,0 +1,202 @@
+package memorydb
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/samber/mo/option"
+
+	domain "github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/usecase/memory"
+)
+
+// Shared chunk projections and filters use the c alias in their enclosing queries.
+const (
+	chunkColumns = `c.id, c.conversation_key, c.root_task_id, c.project_key, c.turn_ordinal, c.chunk_index,
+ c.anchor_cursor, c.anchor_slot, c.block_kind, c.created_at_ms, c.text, c.content_hash`
+	scopedChunks = `c.conversation_key IN (SELECT value FROM json_each(:keys))
+ AND (:since IS NULL OR c.created_at_ms >= :since) AND (:until IS NULL OR c.created_at_ms <= :until)`
+	kindClause        = `c.block_kind IN (SELECT value FROM json_each(:kinds))`
+	conversationOrder = `c.turn_ordinal, c.anchor_cursor, c.anchor_slot, c.chunk_index, c.id`
+	chunkColumnCount  = 12
+)
+
+// proseKinds lists the passage kinds assigned to the lexical prose quota.
+func proseKinds() []domain.BlockKind {
+	return []domain.BlockKind{domain.BlockUser, domain.BlockAssistant, domain.BlockThinking, domain.BlockOutcome}
+}
+
+// toolKinds lists the passage kinds assigned to the lexical tool quota.
+func toolKinds() []domain.BlockKind {
+	return []domain.BlockKind{domain.BlockToolCall, domain.BlockToolOutput}
+}
+
+// selectedKinds translates category selection through the domain matcher.
+func selectedKinds(filter domain.BlockFilter) []domain.BlockKind {
+	var kinds []domain.BlockKind
+	for _, group := range [][]domain.BlockKind{proseKinds(), toolKinds()} {
+		for _, kind := range group {
+			if filter.Matches(kind) {
+				kinds = append(kinds, kind)
+			}
+		}
+	}
+	return kinds
+}
+
+// scopeArgs binds eligible keys with one parameter regardless of the corpus size.
+func scopeArgs(filter memory.ChunkFilter) ([]any, error) {
+	keys, err := json.Marshal(filter.ConversationKeys)
+	if err != nil {
+		return nil, fmt.Errorf("encode eligible index conversations: %w", err)
+	}
+	millis := option.Map(time.Time.UnixMilli)
+	return []any{
+		sql.Named("keys", string(keys)),
+		sql.Named("since", millis(filter.Since)),
+		sql.Named("until", millis(filter.Until)),
+	}, nil
+}
+
+// scanChunk reads the shared projection and any trailing columns of the current row.
+func scanChunk(scan func(...any) error, extra ...any) (memory.Chunk, error) {
+	var c memory.Chunk
+	var createdAt int64
+	fields := make([]any, 0, chunkColumnCount+len(extra))
+	fields = append(fields,
+		&c.ID, &c.ConversationKey, &c.RootID, &c.ProjectKey, &c.Turn, &c.Index,
+		&c.AnchorCursor, &c.AnchorSlot, &c.Kind, &createdAt, &c.Text, &c.ContentHash,
+	)
+	if err := scan(append(fields, extra...)...); err != nil {
+		return memory.Chunk{}, fmt.Errorf("scan indexed chunk: %w", err)
+	}
+	c.CreatedAt = time.UnixMilli(createdAt).UTC()
+	return c, nil
+}
+
+// ListIndexedConversations returns persisted conversation identities and committed watermarks.
+func (s *Service) ListIndexedConversations(ctx context.Context) (_ []memory.IndexedConversation, err error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if poolErr := s.poolError(); poolErr != nil {
+		return nil, poolErr
+	}
+	const query = `SELECT conversation_key, root_task_id, project_key, parent_id, local_session_id, role,
+ last_source_cursor, last_event_seq, updated_at_ms FROM memory_conversations ORDER BY conversation_key`
+	rows, err := s.reader.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("query indexed conversations: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	var result []memory.IndexedConversation
+	for rows.Next() {
+		var entry memory.IndexedConversation
+		var updatedAt int64
+		c := &entry.Conversation
+		if err = rows.Scan(&c.Key, &c.RootID, &c.ProjectKey, &c.ParentID, &c.LocalSessionID, &c.Role,
+			&entry.Watermark.SourceCursor, &entry.Watermark.EventSeq, &updatedAt); err != nil {
+			return nil, fmt.Errorf("scan indexed conversation: %w", err)
+		}
+		entry.UpdatedAt = time.UnixMilli(updatedAt).UTC()
+		result = append(result, entry)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate indexed conversations: %w", err)
+	}
+	return result, nil
+}
+
+// StatusCounts counts all chunks and those still missing an embedding for the configured fingerprint.
+func (s *Service) StatusCounts(
+	ctx context.Context,
+	projectKey mo.Option[string],
+	fingerprint string,
+) (memory.IndexCounts, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := s.poolError(); err != nil {
+		return memory.IndexCounts{}, err
+	}
+	const query = `SELECT count(*), count(*) FILTER (WHERE :fp != '' AND e.chunk_id IS NULL)
+ FROM memory_chunks c LEFT JOIN memory_embeddings e ON e.chunk_id = c.id AND e.fingerprint = :fp
+ WHERE (:project IS NULL OR c.project_key = :project)`
+	var counts memory.IndexCounts
+	row := s.reader.QueryRowContext(ctx, query, sql.Named("fp", fingerprint), sql.Named("project", projectKey))
+	if err := row.Scan(&counts.Chunks, &counts.EmbeddingsPending); err != nil {
+		return memory.IndexCounts{}, fmt.Errorf("count indexed chunks and pending embeddings: %w", err)
+	}
+	return counts, nil
+}
+
+// ActiveEmbeddingFingerprint returns the fingerprint persisted for index catch-up, if any.
+func (s *Service) ActiveEmbeddingFingerprint(ctx context.Context) (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := s.poolError(); err != nil {
+		return "", err
+	}
+	var fingerprint string
+	const query = `SELECT value FROM memory_meta WHERE key = ?`
+	err := s.reader.QueryRowContext(ctx, query, fingerprintKey).Scan(&fingerprint)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("get active embedding fingerprint: %w", err)
+	}
+	return fingerprint, nil
+}
+
+// NextUnembeddedBatch picks the first eligible root in index order and reads only its pending chunks.
+func (s *Service) NextUnembeddedBatch(
+	ctx context.Context,
+	fingerprint string,
+	skipIDs []int64,
+	limit int,
+) (_ []memory.Chunk, err error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if poolErr := s.poolError(); poolErr != nil {
+		return nil, poolErr
+	}
+	if limit <= 0 {
+		return nil, nil
+	}
+	skip, err := json.Marshal(skipIDs)
+	if err != nil {
+		return nil, fmt.Errorf("encode skipped embedding chunk IDs: %w", err)
+	}
+	// Let SQLite apply the root restriction before scanning the backlog for the outer query.
+	const query = `WITH pending AS NOT MATERIALIZED (
+ SELECT c.* FROM memory_chunks c
+ LEFT JOIN memory_embeddings e ON e.chunk_id = c.id AND e.fingerprint = :fp
+ WHERE e.chunk_id IS NULL AND c.id NOT IN (SELECT value FROM json_each(:skip))
+ ) SELECT ` + chunkColumns + ` FROM pending c
+ WHERE c.root_task_id = (SELECT root_task_id FROM pending ORDER BY root_task_id LIMIT 1)
+ ORDER BY c.conversation_key, ` + conversationOrder + ` LIMIT :limit`
+	rows, err := s.reader.QueryContext(
+		ctx,
+		query,
+		sql.Named("fp", fingerprint),
+		sql.Named("skip", string(skip)),
+		sql.Named("limit", limit),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query pending embedding chunks: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	var chunks []memory.Chunk
+	for rows.Next() {
+		chunk, scanErr := scanChunk(rows.Scan)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		chunks = append(chunks, chunk)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate pending embedding chunks: %w", err)
+	}
+	return chunks, nil
+}
