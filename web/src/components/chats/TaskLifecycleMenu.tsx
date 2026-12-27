@@ -8,6 +8,7 @@ import {
   PlusOutlined,
   ReloadOutlined,
   RightOutlined,
+  SearchOutlined,
   SettingOutlined,
   UndoOutlined,
 } from '@ant-design/icons';
@@ -103,6 +104,7 @@ export function ConfirmItemDelete({
 }
 
 /** Project registry menu actions. */
+const SEARCH_HISTORY = 'Search history';
 const PROJECT_SETTINGS = 'Project settings';
 const REMOVE_PROJECT = 'Remove project';
 const DELETE_PROJECT = 'Delete project permanently';
@@ -264,6 +266,7 @@ export function ProjectLifecycleMenu({
   archived,
   lifecycle,
   onOpenSettings,
+  onSearchHistory,
   onCopyPath,
 }: {
   /** Copies an absolute host path. */
@@ -276,8 +279,11 @@ export function ProjectLifecycleMenu({
   lifecycle: TaskLifecycle;
   /** Opens settings for the project. */
   onOpenSettings?: (project: LifecycleProject) => void;
+  /** Opens global history search scoped directly to this project. */
+  onSearchHistory?: (project: LifecycleProject, trigger: HTMLElement | null) => void;
 }) {
   const { open, setOpen } = useRowMenu();
+  const trigger = useRef<HTMLButtonElement>(null);
   const summary = useQuery({
     ...projectSummaryQuery(project.key),
     staleTime: 0,
@@ -287,6 +293,8 @@ export function ProjectLifecycleMenu({
   const archivedCount = summary.data?.archived_count ?? 0;
   const managed = summary.data?.managed_worktrees_count ?? 0;
   const items: MenuProps['items'] = [];
+  if (onSearchHistory && !project.memory_excluded)
+    items.push({ key: 'search', icon: <SearchOutlined aria-hidden />, label: SEARCH_HISTORY });
   if (project.path) items.push(COPY_PATH);
   if (onOpenSettings)
     items.push({ key: 'settings', icon: <SettingOutlined aria-hidden />, label: PROJECT_SETTINGS });
@@ -342,7 +350,8 @@ export function ProjectLifecycleMenu({
             return;
           }
           setOpen(false);
-          if (key === COPY_PATH.key) {
+          if (key === 'search') onSearchHistory?.(project, trigger.current);
+          else if (key === COPY_PATH.key) {
             if (project.path) onCopyPath(project.path);
           } else if (key === 'settings') onOpenSettings?.(project);
           else if (key === 'restore') void lifecycle.restore(project);
@@ -353,6 +362,7 @@ export function ProjectLifecycleMenu({
       }}
     >
       <IconButton
+        ref={trigger}
         icon={<MoreOutlined />}
         label={`Actions for ${project.name}`}
         aria-haspopup="menu"

@@ -54,10 +54,7 @@ it('widens an empty query scope and turns off Exact without modifying what was t
     );
     const query = screen.getByRole('textbox', { name: 'Search query' });
     // Act by selecting the delegated conversation and entering an exact query.
-    expect(screen.getByRole('button', { name: 'Current project' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(screen.getByRole('button', { name: 'Project' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Current chat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
     fireEvent.change(query, { target: { value: 'trace' } });
@@ -332,6 +329,80 @@ it('shows delayed searching feedback while waiting and keeps prior results visib
     expect(screen.getByText(/No matching passages/)).toBeVisible();
   } finally {
     vi.useRealTimers();
+    fetch.mockRestore();
+  }
+});
+
+// Operators can choose or switch any searchable project directly inside Search, even with no open chat.
+it('selects and switches projects inside Search from no-chat state while omitting excluded projects', async () => {
+  // Arrange a no-chat Search launch with two searchable projects and one excluded project.
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json({ hits: [], mode: 'hybrid' }));
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <GlobalSearchOverlay
+              projects={[
+                { key: 'alpha', name: 'Alpha repo', path: '/work/alpha' },
+                { key: 'beta', name: 'Beta service', path: '/work/beta' },
+                {
+                  key: 'secret',
+                  name: 'Secret repo',
+                  path: '/work/secret',
+                  memoryExcluded: true,
+                },
+              ]}
+              onClose={vi.fn()}
+              onDiagnostics={vi.fn()}
+              onSelect={vi.fn()}
+            />
+          </ConfigProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    // Assert All projects is active initially, Current chat is disabled, and Project is available.
+    expect(screen.getByRole('button', { name: 'All projects' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Current chat' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Project' })).toBeEnabled();
+
+    // Act by opening the project picker and selecting Beta service.
+    const picker = screen.getByRole('combobox', { name: 'Project scope' });
+    fireEvent.mouseDown(picker);
+    expect(await screen.findByRole('option', { name: /Alpha repo/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Secret repo/ })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: /Beta service/ }));
+
+    // Assert choosing a project activates Project scope and queries that project.
+    expect(screen.getByRole('button', { name: 'Project' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search query' }), {
+      target: { value: 'trace' },
+    });
+    await waitFor(() => {
+      const url = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
+      expect(url.pathname).toContain('/memory/search');
+      expect(url.searchParams.get('scope')).toBe('project');
+      expect(url.searchParams.get('project_key')).toBe('beta');
+    });
+
+    // Act by switching to All projects and back to Project.
+    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    await waitFor(() => {
+      const url = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
+      expect(url.searchParams.get('scope')).toBe('all');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Project' }));
+    await waitFor(() => {
+      const url = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
+      expect(url.searchParams.get('scope')).toBe('project');
+      expect(url.searchParams.get('project_key')).toBe('beta');
+    });
+  } finally {
     fetch.mockRestore();
   }
 });

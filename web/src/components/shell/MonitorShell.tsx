@@ -619,7 +619,18 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             <GlobalSearchOverlay
               taskId={managedTask ? id : undefined}
               sessionId={managedView ? sessionId : undefined}
-              projectKey={snapshot?.task.project.key}
+              projectKey={
+                snapshot?.task.project.memory_excluded ? undefined : snapshot?.task.project.key
+              }
+              initialProject={memory.searchProject}
+              projects={chatList.first?.projects.map((project) => ({
+                key: project.key,
+                name: project.name,
+                path: project.path,
+                memoryExcluded: project.memory_excluded,
+              }))}
+              canLoadProjects
+              homePath={homePath}
               onSelect={() => {
                 memory.closeSearch(false);
                 uncoverSelection();
@@ -680,6 +691,18 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             onNewChat={work.live ? work.setLaunchPreset : undefined}
             onOpenAddProject={() => setProjectDialog({ kind: 'add' })}
             onOpenProjectSettings={(project) => setProjectDialog({ kind: 'settings', project })}
+            onSearchProject={
+              memory.openSearch
+                ? (project, trigger) => {
+                    dismiss();
+                    memory.openSearch?.(trigger, {
+                      key: project.key,
+                      name: project.name,
+                      path: project.path,
+                    });
+                  }
+                : undefined
+            }
             unseen={unseen}
             error={error}
           />

@@ -689,3 +689,136 @@ it('expires manual Archive browsing when leaving to root and resynchronizes on b
     vi.unstubAllGlobals();
   }
 });
+
+// Project menus open search directly for zero-chat projects and allow switching projects inside Search.
+it('opens project-scoped search from an empty project menu, omits excluded projects, and switches projects in overlay', async () => {
+  // Arrange one active-chat project, one registered empty project, and one memory-excluded project.
+  vi.stubGlobal('EventSource', StubEventSource);
+  const emptyProject = {
+    ...task.project,
+    key: 'agent-rules',
+    name: 'agent-rules-improvement',
+    path: '/work/agent-rules-improvement',
+    registered: true,
+    memory_excluded: false,
+  };
+  const excludedProject = {
+    ...task.project,
+    key: 'secret-repo',
+    name: 'secret-repo',
+    path: '/work/secret-repo',
+    registered: true,
+    memory_excluded: true,
+  };
+  const allProjects = [task.project, emptyProject, excludedProject];
+  const fetch = vi.fn(async (input) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/memory/status')) return Response.json({ enabled: true });
+    if (url.pathname.endsWith('/memory/search')) {
+      const projectKey = url.searchParams.get('project_key') ?? '';
+      return Response.json({
+        mode: 'full_text',
+        hits: [
+          {
+            ...match(12, `result from ${projectKey}`),
+            id: `hit-${projectKey}`,
+            task_id: projectKey === emptyProject.key ? archived.id : task.id,
+            title: projectKey === emptyProject.key ? 'Archived rules chat' : task.title,
+            archived: projectKey === emptyProject.key,
+            project_key: projectKey,
+            project_name: allProjects.find((item) => item.key === projectKey)?.name ?? projectKey,
+            semantic_only: false,
+          },
+        ],
+      });
+    }
+    if (url.pathname.endsWith('/projects')) {
+      return Response.json(
+        allProjects.map((project) => ({
+          key: project.key,
+          name: project.name,
+          root_path: project.path,
+          is_git: project.is_git,
+          memory_excluded: project.memory_excluded,
+        })),
+      );
+    }
+    if (url.pathname.endsWith('/summary')) {
+      return Response.json({
+        key: emptyProject.key,
+        name: emptyProject.name,
+        path: emptyProject.path,
+        is_git: true,
+        memory_excluded: false,
+        active_count: 0,
+        archived_count: 1,
+        managed_worktrees_count: 0,
+      });
+    }
+    if (url.pathname.endsWith('/tasks/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
+    if (url.pathname.endsWith(`/tasks/${task.id}`)) return Response.json(detail);
+    if (url.pathname.endsWith('/tasks')) {
+      return Response.json({
+        ...page,
+        projects: allProjects,
+        groups: [
+          { key: task.project.key, count: 1, waiting_count: 0, on_hold_count: 0 },
+          { key: emptyProject.key, count: 0, waiting_count: 0, on_hold_count: 0 },
+          { key: excludedProject.key, count: 0, waiting_count: 0, on_hold_count: 0 },
+        ],
+        tasks: [{ group_key: task.project.key, task }],
+      });
+    }
+    return Response.json(page);
+  });
+  vi.stubGlobal('fetch', fetch);
+  try {
+    browse(`/tasks/${task.id}`);
+    await screen.findByText(emptyProject.name);
+
+    // Act by opening the excluded project menu; Search history must be omitted.
+    fireEvent.click(screen.getByRole('button', { name: `Actions for ${excludedProject.name}` }));
+    expect(await screen.findByRole('menuitem', { name: 'Project settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Search history' })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+    // Act by launching Search history from the zero-chat project menu while another chat is open.
+    const emptyMenuTrigger = screen.getByRole('button', {
+      name: `Actions for ${emptyProject.name}`,
+    });
+    fireEvent.click(emptyMenuTrigger);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Search history' }));
+
+    // Assert Search opens scoped to the zero-chat project and queries its history.
+    expect(await screen.findByRole('button', { name: 'Project' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search query' }), {
+      target: { value: 'rules' },
+    });
+    expect(await screen.findByText('Archived rules chat')).toBeVisible();
+    const firstSearch = new URL(
+      String(fetch.mock.calls.find(([u]) => String(u).includes('/memory/search'))?.[0]),
+      location.origin,
+    );
+    expect(firstSearch.searchParams.get('scope')).toBe('project');
+    expect(firstSearch.searchParams.get('project_key')).toBe(emptyProject.key);
+
+    // Act by switching to the active-chat project inside the overlay picker.
+    const picker = screen.getByRole('combobox', { name: 'Project scope' });
+    fireEvent.mouseDown(picker);
+    fireEvent.click(await screen.findByRole('option', { name: new RegExp(task.project.name) }));
+
+    // Assert the query switches to the newly selected project.
+    await waitFor(() => {
+      const searchCalls = fetch.mock.calls.filter(([u]) => String(u).includes('/memory/search'));
+      const latest = new URL(String(searchCalls.at(-1)?.[0]), location.origin);
+      expect(latest.searchParams.get('scope')).toBe('project');
+      expect(latest.searchParams.get('project_key')).toBe(task.project.key);
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

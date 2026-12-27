@@ -216,6 +216,7 @@ export function Chats({
   onNewChat,
   onOpenAddProject,
   onOpenProjectSettings,
+  onSearchProject,
   error,
 }: {
   chatList: ReturnType<typeof useChatList>;
@@ -227,8 +228,10 @@ export function Chats({
   onNewChat?: (preset: LaunchPreset) => void;
   /** Opens the explicit project-registration dialog. */
   onOpenAddProject?: () => void;
-  /** Opens settings for the chosen Git project. */
+  /** Opens settings for the chosen project. */
   onOpenProjectSettings?: (project: TaskCard['project']) => void;
+  /** Opens global history search scoped directly to the chosen project. */
+  onSearchProject?: (project: TaskCard['project'], trigger: HTMLElement | null) => void;
   error: Error | null;
 }) {
   const navigate = useNavigate();
@@ -411,6 +414,7 @@ export function Chats({
                       archived={archived}
                       lifecycle={lifecycle}
                       onOpenSettings={onOpenProjectSettings}
+                      onSearchHistory={onSearchProject}
                     />
                   </div>
                 </ActionRow>

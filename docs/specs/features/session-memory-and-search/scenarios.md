@@ -234,8 +234,8 @@ Operators search across active chats, archives, and subagents from a keyboard-ac
 - WHILE Web Workbench is open with managed chats across multiple projects, archived chats, delegated subagents, and multi-page transcripts (`RM29`)
 
 **Triggers:**
-- WHEN the operator opens global search via the `TopBar` Search button or `Ctrl+K` / `Cmd+K`
-- WHEN the operator edits the query, toggles scope (`Current chat` / `Current project` / `All projects`), `Archived`, `Subagents`, content category, time range, or `Exact`
+- WHEN the operator opens global search via the `TopBar` Search button, `Ctrl+K` / `Cmd+K`, or **Search history** in a project menu
+- WHEN the operator edits the query, toggles scope (`Current chat` / `Project` / `All projects`), switches target project in the project picker, or adjusts `Archived`, `Subagents`, content category, time range, or `Exact`
 - WHEN the operator copies a result reference or selects a result (active chat, archived chat, or child subagent)
 - WHEN the operator triggers `Search all projects` from an empty project-scoped state or dismisses the overlay with `Escape` or `×`
 
@@ -249,7 +249,8 @@ Operators search across active chats, archives, and subagents from a keyboard-ac
 ### How to test
 - Open global search via both the `TopBar` button and `Ctrl+K`; verify immediate input focus, modal `Tab` containment, absence of `Rerank`/`Esc`/shortcut-hint clutter, and focus restoration on `Escape`.
 - Search a query returning active, archived, and subagent `Tool output` hits; verify hover/focus `Copy` leaves the date visible and copies the reference, and verify touch (`hover: none`) renders `Copy` inline.
-- Enter a zero-match query in `Current project`, click `Search all projects`, and verify the query text is unchanged and the button disappears at `All projects`.
+- Enter a zero-match query in `Project`, click `Search all projects`, and verify the query text is unchanged and the button disappears at `All projects`.
+- Open **Search history** from a project menu with no active chats (only archived history) and switch to another project via the inline project picker; verify excluded projects omit **Search history** and do not appear in the picker.
 - Select an archived hit, a child subagent `Tool output` hit, and a hit from an unloaded earlier page of a long chat; verify each lands on the exact transcript entry (with `←` Back on archived/subagent views) with temporary highlight.
 
 ### Examples

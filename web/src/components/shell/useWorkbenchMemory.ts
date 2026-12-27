@@ -5,6 +5,18 @@ import { fetchMemoryAvailability } from '../../api/client';
 import { type MemoryJump, staleMemoryEntry } from '../../state/memoryJump';
 import { memoryKey, memoryStatusOptions } from '../../state/memoryQueries';
 
+/** Project identity passed when launching Search for a chosen project or listing choices. */
+export interface SearchProjectTarget {
+  /** Canonical project key sent to project-scoped memory search. */
+  key: string;
+  /** Visible project name shown in the project picker. */
+  name: string;
+  /** Optional host directory path used to distinguish duplicate names. */
+  path?: string;
+  /** Whether the project is currently excluded from session memory. */
+  memoryExcluded?: boolean;
+}
+
 /** Current transcript navigation, whether opened directly or by a search hit. */
 interface MemoryView {
   /** Whether the selected conversation participates in local history search. */
@@ -26,7 +38,7 @@ export function useWorkbenchMemory(view: MemoryView) {
   const location = useLocation();
   const client = useQueryClient();
   const [settings, setSettings] = useState(false);
-  const [search, setSearch] = useState(false);
+  const [search, setSearch] = useState<{ project?: SearchProjectTarget } | null>(null);
   const [findRoute, setFindRoute] = useState<string>();
   const [findRequest, setFindRequest] = useState<MemoryJump>();
   const [missing, setMissing] = useState<number>();
@@ -59,10 +71,10 @@ export function useWorkbenchMemory(view: MemoryView) {
     retry: false,
   });
   const enabled = availability.data?.enabled === true;
-  const openSearch = (source: HTMLElement | null) => {
+  const openSearch = (source: HTMLElement | null, project?: SearchProjectTarget) => {
     searchInvoker.current = source;
     setSettings(false);
-    setSearch(true);
+    setSearch({ project });
   };
   const openFind = (source: HTMLElement | null) => {
     findInvoker.current = source;
@@ -71,7 +83,7 @@ export function useWorkbenchMemory(view: MemoryView) {
     setFindRoute(location.key);
   };
   const closeSearch = (restore = true) => {
-    setSearch(false);
+    setSearch(null);
     if (restore) requestAnimationFrame(() => searchInvoker.current?.focus({ preventScroll: true }));
   };
   const closeFind = () => {
@@ -88,7 +100,7 @@ export function useWorkbenchMemory(view: MemoryView) {
       !(event.ctrlKey || event.metaKey)
     )
       return;
-    const modal = search || document.querySelector('[aria-modal="true"]');
+    const modal = search !== null || document.querySelector('[aria-modal="true"]');
     const source = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (event.key.toLowerCase() === 'k' && enabled && !modal) {
       event.preventDefault();
@@ -110,7 +122,7 @@ export function useWorkbenchMemory(view: MemoryView) {
     return () => window.removeEventListener('keydown', listener);
   }, []);
   useEffect(() => {
-    if (!enabled) setSearch(false);
+    if (!enabled) setSearch(null);
   }, [enabled]);
   // Both the toolbar and Search diagnostics open the same fresh status view.
   const changeSettings = (open: boolean) => {
@@ -121,7 +133,8 @@ export function useWorkbenchMemory(view: MemoryView) {
   return {
     settings: [settings, changeSettings] as [boolean, (open: boolean) => void],
     openSearch: enabled ? openSearch : undefined,
-    searchOpen: enabled && search,
+    searchOpen: enabled && search !== null,
+    searchProject: search?.project,
     closeSearch,
     diagnostics: () => {
       closeSearch(false);
