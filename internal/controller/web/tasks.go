@@ -10,6 +10,7 @@ import (
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 )
 
 // Query token for unstaged tasks and sort diagnostics shared by navigation endpoints.
@@ -55,6 +56,7 @@ func (s *Service) GetTasks(
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.GetTasks500JSONResponse{Error: err.Error()}, nil
 	}
+	memoryEnabled := s.memoryEnabled()
 	return webapi.GetTasks200JSONResponse{
 		ArchivedCount:  page.ArchivedCount,
 		ArchiveMatches: page.ArchiveMatches.ToPointer(),
@@ -62,7 +64,7 @@ func (s *Service) GetTasks(
 		Tasks: lo.Map(page.Tasks, func(task Task, _ int) webapi.WebTaskCard {
 			return webapi.WebTaskCard{
 				GroupKey: task.Project.Key,
-				Task:     mapTask(&task),
+				Task:     mapTask(&task, memoryEnabled),
 			}
 		}),
 		Groups: lo.Map(page.Groups, func(group TaskGroup, _ int) webapi.WebTaskGroup {
@@ -141,8 +143,9 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 		}
 		return webapi.GetTask500JSONResponse{Error: err.Error()}, nil
 	}
+	memoryEnabled := s.memoryEnabled()
 	return webapi.GetTask200JSONResponse{
-		Task:           mapTask(&view.Task),
+		Task:           mapTask(&view.Task, memoryEnabled),
 		Chat:           mapChat(view.Chat, view.Task.Worktree.OrEmpty().Removed),
 		Cursor:         view.Cursor,
 		CountBefore:    view.Position.Before,
@@ -153,7 +156,9 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 		HasAfter:       view.HasAfter,
 		Sessions: lo.Map(
 			view.Sessions,
-			func(session SessionSummary, _ int) webapi.WebSessionSummary { return mapWebSessionSummary(&session) },
+			func(session SessionSummary, _ int) webapi.WebSessionSummary {
+				return mapWebSessionSummary(&session, memoryEnabled)
+			},
 		),
 		Workflows: lo.Map(
 			view.Workflows,
@@ -179,7 +184,11 @@ func mapTaskProject(project TaskProject) webapi.WebTaskProject {
 }
 
 // mapTask converts a domain Task header into its Web API model.
-func mapTask(task *Task) webapi.WebTask {
+func mapTask(task *Task, memoryEnabled bool) webapi.WebTask {
+	var memoryRef *string
+	if memoryEnabled && task.Kind == TaskManaged && !task.Project.MemoryExcluded {
+		memoryRef = new(memory.EncodeRef(task.ID, false))
+	}
 	var run *webapi.WebTaskWorkflow
 	if w, ok := task.Workflow.Get(); ok {
 		run = new(mapTaskWorkflow(&w))
@@ -192,6 +201,7 @@ func mapTask(task *Task) webapi.WebTask {
 		}
 	}
 	return webapi.WebTask{
+		MemoryRef:        memoryRef,
 		Archived:         task.ArchivedAt.IsSome(),
 		ArchivedAt:       task.ArchivedAt.ToPointer(),
 		Waiting:          task.Waiting,

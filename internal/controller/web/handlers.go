@@ -52,7 +52,7 @@ func (s *Service) GetSessionDetail(
 		Cursor:         detail.Cursor,
 		History:        mapSessionHistory(detail.History),
 		ProjectKey:     detail.ProjectKey,
-		Session:        mapWebSessionDetail(&detail.Session),
+		Session:        mapWebSessionDetail(&detail.Session, s.memoryEnabled()),
 		LastEventSeq:   detail.LastEventSeq,
 		CountBefore:    detail.Position.Before,
 		CountWithin:    detail.Position.Within,

@@ -12,6 +12,7 @@ function match(cursor: number, snippet: string) {
     anchor_cursor: cursor,
     anchor_slot: 0,
     turn_ordinal: cursor,
+    memory_ref: 'mref_YzpvcmNoLTE',
     created_at: PRIOR_DAY_ISO,
     block_kind: 'assistant',
     snippet,

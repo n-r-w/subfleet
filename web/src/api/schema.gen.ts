@@ -2231,6 +2231,8 @@ export interface components {
             error?: string;
         };
         WebMemorySearchHit: {
+            /** @description Conversation reference accepted by the memory tools. */
+            memory_ref: string;
             id: string;
             task_id: string;
             session_id?: string;
@@ -2532,6 +2534,8 @@ export interface components {
         };
         /** @description Full metadata for a selected session, including live storage fault overlay. */
         WebSessionDetail: {
+            /** @description Conversation reference when the subagent is included in session memory. */
+            memory_ref?: string;
             /**
              * Format: int64
              * @description Highest cursor affecting this session's transcript.
@@ -2587,6 +2591,8 @@ export interface components {
         WebSessionStatus: "starting" | "running" | "idle" | "suspended" | "error";
         /** @description Session summary row displayed in the selected project's session list. */
         WebSessionSummary: {
+            /** @description Conversation reference when the subagent is included in session memory. */
+            memory_ref?: string;
             /**
              * Format: int64
              * @description Highest cursor affecting this session's transcript.
@@ -2692,6 +2698,8 @@ export interface components {
         };
         /** @description External means observation only, never a claim about the external client's availability or completion. */
         WebTask: {
+            /** @description Conversation reference when the managed chat is included in session memory. */
+            memory_ref?: string;
             archived: boolean;
             /** Format: date-time */
             archived_at?: string;

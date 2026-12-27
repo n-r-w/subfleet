@@ -6,6 +6,7 @@ import { taskPath } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { detachedCheckoutLabel, stoppedLabel, taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
+import { REFERENCE_COPIED } from '../memory/referenceLabels';
 import { ActionRow } from '../ui/ActionRow';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
@@ -240,6 +241,9 @@ export function Chats({
   async function copyPath(path: string) {
     if (await copy(path)) void message.success(PATH_COPIED);
   }
+  async function copyReference(reference: string) {
+    if (await copy(reference)) void message.success(REFERENCE_COPIED);
+  }
   const {
     list,
     filters,
@@ -271,6 +275,7 @@ export function Chats({
         </button>
         <TaskLifecycleMenu
           onCopyPath={copyPath}
+          onCopyReference={copyReference}
           task={task}
           lifecycle={lifecycle}
           onNewInCheckout={onNewChat}

@@ -194,6 +194,16 @@ func TestMemorySourceEligibility(t *testing.T) {
 		ChatsCount:         2,
 		ArchivedChatsCount: 1,
 	}, counts)
+	// Act by reading nested and external session metadata under the same project policy.
+	nested, found, err := source.GetWebSession(ctx, "sf-2")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.True(t, nested.MemoryEligible)
+	externalSession, found, err := source.GetWebSession(ctx, "external-child")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.False(t, externalSession.MemoryEligible)
+
 	// Act and assert: duplicate notifications don't duplicate candidates; a full scan sees archived chats too.
 	dirty, err := source.ListDirtyCandidates(
 		ctx,

@@ -77,9 +77,15 @@ func webBlockFilters(raw *[]webapi.WebMemoryBlockFilter) []memory.BlockFilter {
 	return filters
 }
 
+// memoryEnabled reports whether the Web API can expose conversation references.
+func (s *Service) memoryEnabled() bool {
+	return s.memory != nil && s.memory.Enabled()
+}
+
 // memorySearchHit maps the display metadata and jump coordinates of a ranked or exact match.
 func memorySearchHit(hit SearchHit, _ int) webapi.WebMemorySearchHit {
 	return webapi.WebMemorySearchHit{
+		MemoryRef:    hit.MemoryRef,
 		Id:           hit.ID,
 		TaskId:       hit.TaskID,
 		SessionId:    hit.SessionID.ToPointer(),

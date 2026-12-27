@@ -10,6 +10,7 @@ import GlobalSearchOverlay from './GlobalSearchOverlay';
 
 /** A result with a UTF-16 surrogate pair before the literal range. */
 const hit: WebMemorySearchHit = {
+  memory_ref: 'mref_czpzZi0x',
   id: 'hit-1',
   task_id: 'orch-1',
   session_id: 'sf-1',
@@ -203,6 +204,7 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
     // Assert copied citation includes title, project, date, and excerpt without Turn numbers.
     await waitFor(() => expect(clipboard).toHaveBeenCalledOnce());
     const copiedText = clipboard.mock.calls[0]?.[0] ?? '';
+    expect(copiedText.startsWith(`${hit.memory_ref} · `)).toBe(true);
     expect(copiedText).toContain(hit.title);
     expect(copiedText).toContain(hit.project_name);
     expect(copiedText).toContain(formatDateTime(hit.created_at));

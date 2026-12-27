@@ -120,19 +120,19 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 
 	// Act during a native turn, delegating outside the root's checkout and then launching a nested reviewer.
 	beginHeldMemoryTurn(t, h, current)
-	worker, workerID := startMemoryChild(t, h, mainClient, "managed", "worker", "rootowned current child")
+	worker, workerID, _ := startMemoryChild(t, h, mainClient, "managed", "worker", "rootowned current child")
 	firstOwner := registerMemoryCaller(t, worker, nil)
-	reviewer, firstID := startMemoryChild(t, h, worker, firstOwner, "reviewer", "rootowned nested child")
+	reviewer, firstID, _ := startMemoryChild(t, h, worker, firstOwner, "reviewer", "rootowned nested child")
 	secondOwner := registerMemoryCaller(t, worker, nil)
 	require.NotEqual(t, firstOwner, secondOwner)
-	_, secondID := startMemoryChild(t, h, worker, secondOwner, "reviewer", "second nested registration")
+	_, secondID, _ := startMemoryChild(t, h, worker, secondOwner, "reviewer", "second nested registration")
 	require.Equal(t, firstID, secondID)
 	for _, token := range []string{firstOwner, secondOwner} {
 		callMemory(t, worker, "subagent_wait", map[string]any{
 			"orchestrator_token": token, "session_ids": []string{firstID}, "timeout_seconds": 3,
 		}, false)
 	}
-	auditor, _ := startMemoryChild(t, h, mainClient, "managed", "auditor", "rootowned all child")
+	auditor, _, _ := startMemoryChild(t, h, mainClient, "managed", "auditor", "rootowned all child")
 
 	// Assert advertised schema narrowing and rejection of references borrowed from a broader grant.
 	assertMemoryScope(t, worker, nil)
@@ -242,7 +242,14 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	// Act by settling a subagent under a standalone registration in an included checkout.
 	standalone := connectMemoryMCP(t, h, false)
 	standaloneToken := registerMemoryCaller(t, standalone, map[string]any{"cwd": linked})
-	outside, outsideID := startMemoryChild(t, h, standalone, standaloneToken, "auditor", "standalonebeacon")
+	outside, outsideID, outsideGlobalID := startMemoryChild(
+		t,
+		h,
+		standalone,
+		standaloneToken,
+		"auditor",
+		"standalonebeacon",
+	)
 	callMemory(t, standalone, "subagent_wait", map[string]any{
 		"orchestrator_token": standaloneToken, "session_ids": []string{outsideID}, "timeout_seconds": 3,
 	}, false)
@@ -251,6 +258,15 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	callMemory(t, standalone, memorySessionsTool, nil, true)
 	callMemory(t, outside, memorySessionsTool, nil, true)
 	require.Empty(t, searchMemory(t, h, "standalonebeacon", url.Values{"exact": {"true"}}).Hits)
+	detail := scriptedHTTP[webapi.SessionDetailResponse](
+		t,
+		h,
+		http.MethodGet,
+		"/api/v1/sessions/"+outsideGlobalID,
+		http.StatusOK,
+		nil,
+	)
+	require.Nil(t, detail.Session.MemoryRef)
 }
 
 // registerMemoryCaller obtains a fresh public registration for the bound caller.
@@ -285,13 +301,13 @@ func memoryTarget(t *testing.T, client *mcp.ClientSession, query string) string 
 	return result.Hits[0].TargetID
 }
 
-// startMemoryChild returns a client bound to the exact session supplied to the controlled native worker.
+// startMemoryChild returns a bound client and both the caller-local and global IDs.
 func startMemoryChild(
 	t *testing.T,
 	h *runtimeCase,
 	parent *mcp.ClientSession,
 	token, role, prompt string,
-) (*mcp.ClientSession, string) {
+) (*mcp.ClientSession, string, string) {
 	t.Helper()
 	gate, err := h.pi.Gate(t.Context(), struct {
 		BeforeAck string `json:"before_ack"`
@@ -312,7 +328,7 @@ func startMemoryChild(
 		Proof:     "",
 		Delegated: string(id),
 	})
-	return child, reply.SessionID
+	return child, reply.SessionID, string(id)
 }
 
 // assertMemoryScope inspects argument schema only, never tool descriptions or wording.

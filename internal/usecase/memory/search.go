@@ -413,6 +413,7 @@ func webHit(match *rankedMatch, query string, c Conversation, root RootEligibili
 		chunk.Kind,
 	)
 	return web.SearchHit{
+		MemoryRef:    memory.EncodeRef(c.Key, c.ParentID.IsSome()),
 		ID:           id,
 		TaskID:       chunk.RootID,
 		SessionID:    session,

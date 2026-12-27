@@ -222,6 +222,7 @@ function buildFixtures() {
     archived: false,
     waiting: true,
     id: mainTaskId,
+    memory_ref: 'mref_YzpvcmNoLTE',
     kind: 'managed',
     title: 'Add idempotent retry queue for outbound webhooks',
     configuration: 'architect',
@@ -375,6 +376,7 @@ function buildFixtures() {
       transcript_cursor: 24,
       waiting: true,
       id: reviewerSessionId,
+      memory_ref: 'mref_czpzZi0xMDQ',
       local_id: 'sf-3',
       orchestrator_id: mainTaskId,
       root_orchestrator_id: mainTaskId,
@@ -416,6 +418,7 @@ function buildFixtures() {
       transcript_cursor: 19,
       waiting: false,
       id: 'sf-102',
+      memory_ref: 'mref_czpzZi0xMDI',
       local_id: 'sf-2',
       orchestrator_id: mainTaskId,
       root_orchestrator_id: mainTaskId,
@@ -1499,6 +1502,7 @@ function startMockServer(fixtures, theme) {
         ? [
             {
               id: 'hit-1',
+              memory_ref: 'mref_YzpvcmNoLTE',
               task_id: fixtures.mainTaskId,
               title: 'Add idempotent retry queue for webhooks',
               project_key: fixtures.projectCheckout.key,
@@ -1515,6 +1519,7 @@ function startMockServer(fixtures, theme) {
             },
             {
               id: 'hit-2',
+              memory_ref: 'mref_czpzZi0xMDI',
               task_id: fixtures.mainTaskId,
               session_id: 'sf-102',
               role: 'coder',
@@ -1533,6 +1538,7 @@ function startMockServer(fixtures, theme) {
             },
             {
               id: 'hit-3',
+              memory_ref: 'mref_YzpvcmNoLTI',
               task_id: 'task-archived-outbox',
               title: 'Migrate webhook outbox to SKIP LOCKED',
               project_key: fixtures.projectCheckout.key,
@@ -1551,6 +1557,7 @@ function startMockServer(fixtures, theme) {
               ? [
                   {
                     id: 'hit-4',
+                    memory_ref: 'mref_YzpvcmNoLTM',
                     task_id: 'task-gateway-rl',
                     title: 'Prevent duplicate downstream calls on gateway timeout',
                     project_key: fixtures.projectGateway.key,

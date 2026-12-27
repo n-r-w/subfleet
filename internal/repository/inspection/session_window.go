@@ -21,8 +21,7 @@ func (s *readSnapshot) ReadSessionWindow(
 	ctx context.Context,
 	id string,
 ) (window webmonitor.SessionWindow, found bool, err error) {
-	rows, err := s.tx.QueryContext(ctx, webSessionQuery(), id, id)
-	window.Record, found, err = readWebSession(id, rows, err)
+	window.Record, found, err = s.webSession(ctx, id)
 	if err != nil || !found {
 		return window, false, err
 	}

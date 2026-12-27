@@ -72,6 +72,10 @@ func TestPunctuationSearchBypassesIndex(t *testing.T) {
 	require.True(t, out.ExcludedProjectsOmitted)
 	require.Len(t, out.Hits, 1)
 	require.Equal(t, mo.Some(child.Key), out.Hits[0].SessionID)
+	key, delegated, ok := memory.DecodeRef(out.Hits[0].MemoryRef)
+	require.True(t, ok)
+	require.True(t, delegated)
+	require.Equal(t, child.Key, key)
 	require.EqualValues(t, 21, out.Hits[0].AnchorCursor)
 	require.Equal(t, []web.MatchRange{{Start: 11, End: 15}}, out.Hits[0].MatchRanges)
 }

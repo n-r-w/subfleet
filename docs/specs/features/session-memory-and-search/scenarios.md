@@ -148,13 +148,13 @@ Permitted agents recall prior workspace history across linked Git worktrees and 
 
 **Shall:**
 - THE server SHALL resolve caller identity, task tree, and workspace history (grouping main checkout and linked Git worktrees of the same repository) strictly from the bound connection without requiring internal chat identifiers.
-- THE server SHALL return hits and session listings matching the requested `scope` and optional filters (`block_types` defaulting to `["conversation"]`, role, `since`/`until`, `include_archived`, `oneline`) together with provenance and drill-down references.
+- THE server SHALL return hits and session listings matching the requested `scope` and optional filters (`block_types` defaulting to `["conversation"]`, `subagent`, inclusive `since`/`until` (`YYYY-MM-DD` in UTC or RFC 3339), `include_archived`) together with provenance and drill-down references.
 - THE server SHALL allow reading or scanning a referenced conversation or an owned child subagent by its local `session_id`, and include subagent run markers with references when reading a main chat.
 
 ### How to test
 - Settle history in worktree A, an archived chat in the main checkout of the same repo, a chat in repo B, and a delegated `investigator` subagent under the active chat in worktree B.
 - Call `memory_recall` with default `workspace` scope from worktree B; verify hits from worktree A and the archived main-checkout chat appear while repo B does not.
-- Call `memory_sessions` with default filters; verify active and archived chats of the workspace appear with child subagent summaries and opaque references.
+- Call `memory_sessions` with default filters; verify active and archived chats of the workspace appear newest first with opaque references and last-activity times.
 - Call `memory_get` on the child subagent using its local `session_id` (`sf-N`) and on the archived chat using its opaque reference; verify bounded turns, continuation cursor, and subagent markers in main-chat reads.
 
 ### Examples
@@ -180,17 +180,17 @@ An agent recovers verbatim pre-compaction turns from its own conversation withou
 
 **Shall:**
 - THE server SHALL resolve omitted `target_id` to the caller's own complete recorded conversation, including pre-compaction turns.
-- THE server SHALL match `memory_scan` queries as exact literal substrings (never interpreting regex operators) across stitched chunk boundaries and return chronological hits with context and `memory_get` turn ranges.
+- THE server SHALL match `memory_scan` queries as exact literal substrings (never interpreting regex operators) across stitched chunk boundaries and return chronological hits with snippets and turn numbers for `memory_get`.
 - THE server SHALL return a bounded chronological overview from `memory_sketch` preserving opening and closing context while collapsing repetitive loops, using stored session vectors with zero query-time external inference calls when vectors exist and degrading to a structural turn outline in lexical-only mode.
 
 ### How to test
 - Record turns containing a literal regex-like string (`err[42]: foo.*bar`) split across a long message, compact the managed chat, and call `memory_scan(query="err[42]: foo.*bar")` and `memory_get(from=1, to=3)` with `target_id` omitted.
-- Verify pre-compaction turns and the exact literal hit with its `memory_get` turn range are returned.
+- Verify pre-compaction turns and the exact literal hit with its turn number for `memory_get` are returned.
 - Call `memory_sketch` on a 40-turn session with repeated retry loops while monitoring outbound HTTP requests to the embeddings stub; verify zero embedding requests occur during `memory_sketch`, opening and conclusion are preserved within budget, and repeat in lexical-only mode to confirm structural fallback.
 
 ### Examples
 - Input: `memory_scan(query="err[42]: foo.*bar")` (no `target_id`); `memory_sketch(target_id="<opaque-ref>")`.
-- Expected: `memory_scan` matches the literal string (ignoring regex semantics) and reports the exact turn range; `memory_sketch` returns a single bounded chronological overview with 0 external HTTP calls.
+- Expected: `memory_scan` matches the literal string (ignoring regex semantics) and reports the matching turn number; `memory_sketch` returns a single bounded chronological overview with 0 external HTTP calls.
 
 ## FRQ.06: Role-based agent access policy and scope enforcement
 
@@ -256,6 +256,28 @@ Operators search across active chats, archives, and subagents from a keyboard-ac
 ### Examples
 - Input: Query `"memory.db"` in `Current project`; select child `investigator` `Tool output` hit at Turn 6.
 - Expected: Overlay closes, Subagent Detail opens showing `SessionHeader` (`←` Back, `investigator` role, parent chip), and Turn 6's tool output block is highlighted.
+
+## FRQ.07.1: Copy a reference for an agent
+
+### Scenario
+
+**Actor:** Web Workbench operator
+
+**Pre-conditions:**
+- WHILE session memory is enabled and a managed chat and its subagent belong to an included project
+
+**Triggers:**
+- WHEN the operator chooses **Copy reference** in the sidebar menu, Subagent Detail header, or a global Search result
+- WHEN the project's exclusion setting changes while Subagent Detail is open
+
+**Shall:**
+- THE Workbench SHALL copy the selected conversation's `mref_…` reference, including the citation and snippet for a Search hit.
+- THE Workbench SHALL omit the control for excluded projects, disabled memory, and external standalone conversations, and update the open header without reloading the transcript on a policy change.
+
+### How to test
+- Copy the main chat's reference from both sidebar menu triggers and the subagent's reference beside **Find in conversation**. Paste each into an agent prompt or use it as `target_id` in `memory_get` or `memory_sketch` from an authorized agent.
+- Copy a global Search result. Verify the citation starts with the same reference for that conversation and still includes the excerpt.
+- Exclude and re-include the project while a subagent transcript is open and idle. Verify the control disappears and returns without moving the reader's position. Confirm the actions are absent with memory disabled and in an external standalone conversation.
 
 ## FRQ.08: Web Workbench full-history in-conversation find
 

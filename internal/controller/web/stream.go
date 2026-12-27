@@ -65,10 +65,11 @@ func (s *Service) serveStream(w http.ResponseWriter, r *http.Request) {
 	defer stream.Close()
 
 	writer := sseWriter{
-		writer:       w,
-		controller:   http.NewResponseController(w),
-		keepAlive:    s.keepAliveInterval,
-		writeTimeout: s.writeTimeout,
+		writer:        w,
+		controller:    http.NewResponseController(w),
+		keepAlive:     s.keepAliveInterval,
+		writeTimeout:  s.writeTimeout,
+		memoryEnabled: s.memoryEnabled,
 	}
 	if streamErr := writer.serve(r.Context(), stream); streamErr != nil {
 		_ = writer.controller.SetWriteDeadline(time.Now())
@@ -86,7 +87,8 @@ type sseWriter struct {
 	// keepAlive is the idle wait before emitting a keepalive comment.
 	keepAlive time.Duration
 	// writeTimeout bounds each individual write and flush operation.
-	writeTimeout time.Duration
+	writeTimeout  time.Duration
+	memoryEnabled func() bool
 }
 
 // serve sends the initial connected comment and loops forwarding stream events until cancellation or error.
@@ -130,7 +132,7 @@ func (w sseWriter) nextFrame(ctx context.Context, stream TranscriptStream) ([]by
 	if err != nil {
 		return nil, err
 	}
-	return encodeStreamEvent(&event)
+	return encodeStreamEvent(&event, event.Kind == StreamEventSessionUpdated && w.memoryEnabled())
 }
 
 // flush writes one SSE frame under writeTimeout and clears the deadline afterward.
@@ -158,7 +160,7 @@ func (w sseWriter) flush(ctx context.Context, data []byte) error {
 }
 
 // encodeStreamEvent encodes a StreamEvent into its SSE wire frame.
-func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
+func encodeStreamEvent(event *StreamEvent, memoryEnabled bool) ([]byte, error) {
 	switch event.Kind {
 	case StreamEventTaskActivity:
 		item := event.Activity.OrEmpty()
@@ -189,7 +191,7 @@ func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 		if !ok {
 			return nil, errors.New("session_updated event missing session detail")
 		}
-		return formatSSEFrame("", string(StreamEventSessionUpdated), mapWebSessionDetail(&detail))
+		return formatSSEFrame("", string(StreamEventSessionUpdated), mapWebSessionDetail(&detail, memoryEnabled))
 
 	case StreamEventTranscriptPatches:
 		payload, ok := event.TranscriptPatches.Get()

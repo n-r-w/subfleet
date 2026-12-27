@@ -6278,6 +6278,7 @@ components:
     WebMemorySearchHit:
       type: object
       required:
+        - memory_ref
         - id
         - task_id
         - title
@@ -6286,6 +6287,9 @@ components:
         - archived
         - semantic_only
       properties:
+        memory_ref:
+          type: string
+          description: Conversation reference accepted by the memory tools.
         id:
           type: string
         task_id:
@@ -7000,6 +7004,9 @@ components:
         - last_event_seq
         - has_runtime
       properties:
+        memory_ref:
+          type: string
+          description: Conversation reference when the subagent is included in session memory.
         transcript_cursor:
           type: integer
           format: int64
@@ -7120,6 +7127,9 @@ components:
         - updated_at
         - latest_activity_at
       properties:
+        memory_ref:
+          type: string
+          description: Conversation reference when the subagent is included in session memory.
         transcript_cursor:
           type: integer
           format: int64
@@ -7348,6 +7358,9 @@ components:
         - created_at
         - latest_activity_at
       properties:
+        memory_ref:
+          type: string
+          description: Conversation reference when the managed chat is included in session memory.
         archived:
           type: boolean
         archived_at:

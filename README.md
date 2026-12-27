@@ -287,6 +287,8 @@ Session memory is enabled out of the box for managed chats with local full-text 
 
 > Recall why we chose `FOR UPDATE SKIP LOCKED` in earlier chats for this project, and check the exact error from before compaction.
 
+To hand off a specific conversation, choose **Copy reference** in the sidebar chat menu, beside **Find in conversation** in Subagent Detail, or on a global Search result. Paste the `mref_…` reference into an agent prompt. Copying is available when session memory is enabled and the managed chat's project is included. It does not change who can read the conversation.
+
 To add optional hybrid semantic embeddings, agent reranking, or per-role subagent memory scopes (`agents.<name>.memory_scope`), see [Session memory](docs/operation.md#session-memory).
 
 ## Next steps

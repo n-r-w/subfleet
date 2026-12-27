@@ -29,8 +29,8 @@ func (s *Service) ReadSessionHistory(
 			err = errors.Join(err, rb)
 		}
 	}()
-	rows, err := tx.QueryContext(ctx, webSessionQuery(), id, id)
-	history.Record, found, err = readWebSession(id, rows, err)
+	snapshot := readSnapshot{tx: tx}
+	history.Record, found, err = snapshot.webSession(ctx, id)
 	if err != nil || !found {
 		return history, false, err
 	}

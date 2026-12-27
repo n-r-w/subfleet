@@ -31,6 +31,7 @@ const expectedCSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; w
 
 func makeSessionSummary(id string, now time.Time) SessionSummary {
 	return SessionSummary{
+		MemoryEligible:     false,
 		TranscriptCursor:   0,
 		Waiting:            false,
 		StoppedBy:          mo.None[string](),
@@ -368,7 +369,7 @@ func TestTaskWireOutcome(t *testing.T) {
 		}
 
 		// Act by mapping and encoding the shared task header.
-		encoded, err := json.Marshal(mapTask(&task))
+		encoded, err := json.Marshal(mapTask(&task, false))
 		require.NoError(t, err)
 		var body map[string]any
 		require.NoError(t, json.Unmarshal(encoded, &body))
@@ -393,6 +394,43 @@ func TestTaskWireOutcome(t *testing.T) {
 	}
 }
 
+// TestConversationReferences verifies the optional wire values for tasks and session headers.
+func TestConversationReferences(t *testing.T) {
+	t.Parallel()
+	// Arrange managed and delegated identities in the same project.
+	var task Task
+	task.ID, task.Kind = "orch-1", TaskManaged
+	detail := SessionDetail{
+		Summary:       makeSessionSummary("sf-1", time.Time{}),
+		Backend:       "",
+		Driver:        "",
+		Model:         mo.None[string](),
+		Thinking:      mo.None[string](),
+		LastEventSeq:  0,
+		HasRuntime:    false,
+		Response:      mo.None[string](),
+		TurnStartedAt: mo.None[time.Time](),
+	}
+	detail.Summary.MemoryEligible = true
+
+	// Act and assert: when enabled, both summary and detail expose the same subagent reference.
+	require.Equal(t, new("mref_YzpvcmNoLTE"), mapTask(&task, true).MemoryRef)
+	require.Equal(t, new("mref_czpzZi0x"), mapWebSessionSummary(&detail.Summary, true).MemoryRef)
+	require.Equal(t, new("mref_czpzZi0x"), mapWebSessionDetail(&detail, true).MemoryRef)
+
+	// Act and assert: disabled memory suppresses even otherwise eligible references.
+	require.Nil(t, mapTask(&task, false).MemoryRef)
+	require.Nil(t, mapWebSessionDetail(&detail, false).MemoryRef)
+
+	// Act and assert: enabled memory does not expose excluded or external conversations.
+	task.Project.MemoryExcluded = true
+	detail.Summary.MemoryEligible = false
+	require.Nil(t, mapTask(&task, true).MemoryRef)
+	require.Nil(t, mapWebSessionSummary(&detail.Summary, true).MemoryRef)
+	task.Project.MemoryExcluded, task.Kind = false, TaskExternal
+	require.Nil(t, mapTask(&task, true).MemoryRef)
+}
+
 // TestTaskWireBackground preserves zero counts and waiting in the shared list and detail header.
 func TestTaskWireBackground(t *testing.T) {
 	t.Parallel()
@@ -400,7 +438,7 @@ func TestTaskWireBackground(t *testing.T) {
 	var task Task
 	task.Background = mo.Some(chat.BackgroundProgress{})
 	// Act through the same mapper used by both task endpoints.
-	wire := mapTask(&task)
+	wire := mapTask(&task, false)
 	// Assert present zero counts, distinct from a missing snapshot.
 	require.Equal(t, &webapi.WebTaskBackground{
 		Subagents: 0,

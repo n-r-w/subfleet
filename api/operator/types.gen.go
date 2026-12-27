@@ -2474,15 +2474,18 @@ type WebMemorySearchHit struct {
 	CreatedAt    time.Time             `json:"created_at"`
 	Id           string                `json:"id"`
 	MatchRanges  []WebMemoryMatchRange `json:"match_ranges"`
-	ProjectKey   string                `json:"project_key"`
-	ProjectName  string                `json:"project_name"`
-	Role         *string               `json:"role,omitempty"`
-	SemanticOnly bool                  `json:"semantic_only"`
-	SessionId    *string               `json:"session_id,omitempty"`
-	Snippet      string                `json:"snippet"`
-	TaskId       string                `json:"task_id"`
-	Title        string                `json:"title"`
-	TurnOrdinal  int64                 `json:"turn_ordinal"`
+
+	// MemoryRef Conversation reference accepted by the memory tools.
+	MemoryRef    string  `json:"memory_ref"`
+	ProjectKey   string  `json:"project_key"`
+	ProjectName  string  `json:"project_name"`
+	Role         *string `json:"role,omitempty"`
+	SemanticOnly bool    `json:"semantic_only"`
+	SessionId    *string `json:"session_id,omitempty"`
+	Snippet      string  `json:"snippet"`
+	TaskId       string  `json:"task_id"`
+	Title        string  `json:"title"`
+	TurnOrdinal  int64   `json:"turn_ordinal"`
 }
 
 // WebMemorySearchMode defines model for WebMemorySearchMode.
@@ -2892,8 +2895,11 @@ type WebSessionDetail struct {
 	LastTurnAt       *time.Time `json:"last_turn_at,omitempty"`
 	LatestActivityAt time.Time  `json:"latest_activity_at"`
 	LocalId          string     `json:"local_id"`
-	Model            *string    `json:"model,omitempty"`
-	OrchestratorId   string     `json:"orchestrator_id"`
+
+	// MemoryRef Conversation reference when the subagent is included in session memory.
+	MemoryRef      *string `json:"memory_ref,omitempty"`
+	Model          *string `json:"model,omitempty"`
+	OrchestratorId string  `json:"orchestrator_id"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome            *WebSessionOutcome `json:"outcome,omitempty"`
@@ -2939,7 +2945,10 @@ type WebSessionSummary struct {
 	LastTurnAt       *time.Time `json:"last_turn_at,omitempty"`
 	LatestActivityAt time.Time  `json:"latest_activity_at"`
 	LocalId          string     `json:"local_id"`
-	OrchestratorId   string     `json:"orchestrator_id"`
+
+	// MemoryRef Conversation reference when the subagent is included in session memory.
+	MemoryRef      *string `json:"memory_ref,omitempty"`
+	OrchestratorId string  `json:"orchestrator_id"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome            *WebSessionOutcome `json:"outcome,omitempty"`
@@ -3053,13 +3062,16 @@ type WebTask struct {
 	Configuration *string            `json:"configuration,omitempty"`
 
 	// CreatedAt When the chat or standalone workflow run was created.
-	CreatedAt        time.Time     `json:"created_at"`
-	Cwd              *string       `json:"cwd,omitempty"`
-	Id               string        `json:"id"`
-	Initiator        *string       `json:"initiator,omitempty"`
-	Kind             WebTaskKind   `json:"kind"`
-	LatestActivityAt time.Time     `json:"latest_activity_at"`
-	Origin           WebTaskOrigin `json:"origin"`
+	CreatedAt        time.Time   `json:"created_at"`
+	Cwd              *string     `json:"cwd,omitempty"`
+	Id               string      `json:"id"`
+	Initiator        *string     `json:"initiator,omitempty"`
+	Kind             WebTaskKind `json:"kind"`
+	LatestActivityAt time.Time   `json:"latest_activity_at"`
+
+	// MemoryRef Conversation reference when the managed chat is included in session memory.
+	MemoryRef *string       `json:"memory_ref,omitempty"`
+	Origin    WebTaskOrigin `json:"origin"`
 
 	// Outcome Recorded managed chat outcome, independent of lifecycle status.
 	Outcome     *WebSessionOutcome `json:"outcome,omitempty"`

@@ -61,7 +61,9 @@ it('copies the project root and the chat working directory separately', async ()
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
   const checkout = '/work/linked checkout';
-  fleet([{ ...alpha, physical_cwd: checkout }]);
+  const memoryRef = 'mref_YzpvcmNoLTE';
+  const eligible = { ...alpha, physical_cwd: checkout, memory_ref: memoryRef };
+  fleet([eligible, beta]);
   browse();
 
   // Act on the project menu.
@@ -73,6 +75,19 @@ it('copies the project root and the chat working directory separately', async ()
   await action('Actions for Plan migration', 'Copy path');
   // Assert the working directory is not replaced by the project root.
   expect(writeText).toHaveBeenNthCalledWith(2, checkout);
+
+  // Act through both triggers on the same eligible chat.
+  await action('Actions for Plan migration', 'Copy reference');
+  fireEvent.contextMenu(screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy reference' }));
+  // Assert both menus copy the same reference.
+  expect(writeText).toHaveBeenNthCalledWith(3, memoryRef);
+  expect(writeText).toHaveBeenNthCalledWith(4, memoryRef);
+
+  // Assert a chat with no reference has no copy action.
+  fireEvent.click(screen.getByRole('button', { name: `Actions for ${beta.title}` }));
+  const menu = await screen.findByRole('menu');
+  expect(within(menu).queryByRole('menuitem', { name: 'Copy reference' })).toBeNull();
 });
 
 // Archive entry follows the total count, and Archive search distinguishes its empty states.

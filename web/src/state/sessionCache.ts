@@ -60,6 +60,7 @@ export function overlaySession(
     return cache;
   const subset: WebSessionSummary = {
     id: summary.id,
+    memory_ref: summary.memory_ref,
     local_id: summary.local_id,
     agent: summary.agent,
     status: summary.status,

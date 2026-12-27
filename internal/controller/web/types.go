@@ -13,6 +13,8 @@ import (
 
 // SessionSummary holds metadata shared by task and session views.
 type SessionSummary struct {
+	// MemoryEligible reports whether the managed root project allows session memory.
+	MemoryEligible bool
 	// TranscriptCursor is the highest committed cursor affecting the transcript.
 	TranscriptCursor int64
 	// Waiting reports whether the session is awaiting input or settlement.

@@ -60,8 +60,32 @@ func (s *Service) GetWebSession(
 	ctx context.Context,
 	sessionID string,
 ) (_ webmonitor.SessionRecord, _ bool, err error) {
-	rows, err := s.reader.QueryContext(ctx, webSessionQuery(), sessionID, sessionID)
-	return readWebSession(sessionID, rows, err)
+	var record webmonitor.SessionRecord
+	var found bool
+	err = s.withReadSnapshot(ctx, func(snapshot *readSnapshot) error {
+		var readErr error
+		record, found, readErr = snapshot.webSession(ctx, sessionID)
+		return readErr
+	})
+	return record, found, err
+}
+
+// webSession reads the session and its root memory policy from one snapshot.
+func (s *readSnapshot) webSession(ctx context.Context, id string) (webmonitor.SessionRecord, bool, error) {
+	rows, err := s.tx.QueryContext(ctx, webSessionQuery(), id, id)
+	record, found, err := readWebSession(id, rows, err)
+	if err != nil || !found {
+		return record, false, err
+	}
+	record.MemoryEligible, err = s.sessionMemoryEligible(ctx, record.RootOrchestratorID)
+	return record, err == nil, err
+}
+
+// sessionMemoryEligible applies the authoritative managed-root memory policy.
+func (s *readSnapshot) sessionMemoryEligible(ctx context.Context, rootID string) (bool, error) {
+	root, err := s.memoryRoot(ctx, rootID)
+	value, ok := root.Get()
+	return ok && !value.MemoryExcluded, err
 }
 
 // webSessionQuery loads one session row with its root project identity and launch state.

@@ -175,6 +175,7 @@ func buildSessionSummary(record *SessionRecord, faults map[string]delegation.Vie
 	}
 
 	return webcontroller.SessionSummary{
+		MemoryEligible:     record.MemoryEligible,
 		TranscriptCursor:   record.TranscriptCursor,
 		Waiting:            record.Waiting && view.Status == execution.Running,
 		ID:                 view.ID,

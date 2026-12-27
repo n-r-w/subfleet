@@ -1,5 +1,5 @@
 import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
-import { Button } from 'antd';
+import { App, Button } from 'antd';
 import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import { formatFullDateTime } from '../../utils/time';
 import { useCopyText } from './useCopyText';
@@ -17,6 +17,7 @@ export function CopyButton({
   message,
   payload,
   timestamp,
+  successMessage,
 }: {
   /** Original value written to the clipboard. */
   text: string;
@@ -28,7 +29,10 @@ export function CopyButton({
   payload?: boolean;
   /** Optional ISO timestamp surfaced in the hover tooltip when the button overlays HH:MM. */
   timestamp?: string;
+  /** Confirms a copy with a toast while preserving the name of the action. */
+  successMessage?: string;
 }) {
+  const app = App.useApp();
   const [copied, setCopied] = useState(false);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -45,6 +49,7 @@ export function CopyButton({
     if (resetTimerRef.current !== null) clearTimeout(resetTimerRef.current);
     setCopied(false);
     if (!(await copy(text))) return;
+    if (successMessage) void app.message.success(successMessage);
     setCopied(true);
     resetTimerRef.current = setTimeout(() => {
       resetTimerRef.current = null;
@@ -52,7 +57,12 @@ export function CopyButton({
     }, 1500);
   };
 
-  const label = copied ? copiedLabel : message ? copyMessageLabel : (actionLabel ?? copyLabel);
+  const label =
+    copied && !successMessage
+      ? copiedLabel
+      : message
+        ? copyMessageLabel
+        : (actionLabel ?? copyLabel);
   const fullTime = timestamp ? formatFullDateTime(timestamp) : '';
   const title = fullTime ? `${label} · ${fullTime}` : label;
   const control: Pick<

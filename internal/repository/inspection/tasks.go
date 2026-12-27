@@ -166,7 +166,7 @@ func (s *readSnapshot) ReadTask(
 		}
 		tasks[0].Chat = mo.Some(state)
 	}
-	sessions, err := taskSessions(ctx, tx, query.ID)
+	sessions, err := s.taskSessions(ctx, query.ID)
 	if err != nil {
 		return webmonitor.TaskRecord{}, false, err
 	}

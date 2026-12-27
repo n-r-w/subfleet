@@ -139,10 +139,12 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
-	source.EXPECT().WorkspaceState().Return(int64(0), nil)
+	workspaceWake := make(chan struct{})
+	source.EXPECT().WorkspaceState().Return(int64(0), workspaceWake)
 
 	now := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
 	baseRec := SessionRecord{
+		MemoryEligible:   true,
 		TranscriptCursor: 0,
 		Waiting:          false,
 		View: makeSessionView(
@@ -387,6 +389,33 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	_, noDupErr := stream.ReadNext(noDupCtx)
 	cancelNoDup()
 	require.ErrorIs(t, noDupErr, context.DeadlineExceeded)
+
+	// Arrange a policy change without another transcript or fleet wake.
+	excluded := faultRec
+	excluded.MemoryEligible = false
+	source.EXPECT().WorkspaceState().Return(int64(1), nil)
+
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-live").Return(SessionHistory{
+		Record:        excluded,
+		Cursor:        0,
+		Positions:     nil,
+		Actions:       nil,
+		WaitResponses: nil,
+	}, true, nil)
+	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{"sf-live": faultView})
+	// Act on the workspace signal while the session is idle.
+	close(workspaceWake)
+	workspaceEvent, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventWorkspaceChanged, workspaceEvent.Kind)
+	policyCtx, cancelPolicy := context.WithTimeout(t.Context(), time.Second)
+	defer cancelPolicy()
+	policyEvent, err := stream.ReadNext(policyCtx)
+
+	// Assert the unchanged transcript still receives a session summary update.
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventSessionUpdated, policyEvent.Kind)
+	require.False(t, policyEvent.Session.MustGet().Summary.MemoryEligible)
 
 	// Assert Close releases history subscription cleanly.
 	stream.Close()

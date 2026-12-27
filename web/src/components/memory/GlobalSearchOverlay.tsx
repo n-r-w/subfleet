@@ -653,7 +653,8 @@ export default function GlobalSearchOverlay({
                     disabled={stale}
                     onClick={async () => {
                       if (stale) return;
-                      if (await copy(`${reference}\n${hit.snippet}`)) setCopied(hit.id);
+                      if (await copy(`${hit.memory_ref} · ${reference}\n${hit.snippet}`))
+                        setCopied(hit.id);
                     }}
                   />
                   <time dateTime={hit.created_at} title={fullStamp}>

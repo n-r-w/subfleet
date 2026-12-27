@@ -57,6 +57,7 @@ func (s *Service) GetBoard(
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.GetBoard500JSONResponse{Error: err.Error()}, nil
 	}
+	memoryEnabled := s.memoryEnabled()
 	return webapi.GetBoard200JSONResponse{
 		HomePath: view.HomePath.ToPointer(),
 		Counts:   mapBoardCounts(view.Counts),
@@ -64,7 +65,10 @@ func (s *Service) GetBoard(
 			view.Projects,
 			func(project TaskProject, _ int) webapi.WebTaskProject { return mapTaskProject(project) },
 		),
-		Lanes:        lo.Map(view.Lanes, mapBoardLane),
+		Lanes: lo.Map(
+			view.Lanes,
+			func(lane BoardLane, _ int) webapi.WebBoardLane { return mapBoardLane(lane, memoryEnabled) },
+		),
 		TotalLanes:   view.TotalLanes,
 		HasMoreLanes: view.HasMoreLanes,
 	}, nil
@@ -82,26 +86,26 @@ func mapBoardCounts(counts BoardCategoryCounts) webapi.WebBoardCategoryCounts {
 }
 
 // mapBoardLane emits the optional unstaged cell only when included by the projection.
-func mapBoardLane(lane BoardLane, _ int) webapi.WebBoardLane {
+func mapBoardLane(lane BoardLane, memoryEnabled bool) webapi.WebBoardLane {
 	var unstaged *webapi.WebBoardCell
 	if cell, present := lane.Unstaged.Get(); present {
-		unstaged = new(mapBoardCell(cell))
+		unstaged = new(mapBoardCell(cell, memoryEnabled))
 	}
 	return webapi.WebBoardLane{
 		Project:  mapTaskProject(lane.Project),
 		Counts:   mapBoardCounts(lane.Counts),
 		Unstaged: unstaged,
-		Research: mapBoardCell(lane.Staged[workstage.CategoryResearch]),
-		Active:   mapBoardCell(lane.Staged[workstage.CategoryActive]),
-		Waiting:  mapBoardCell(lane.Staged[workstage.CategoryWaiting]),
-		OnHold:   mapBoardCell(lane.Staged[workstage.CategoryOnHold]),
+		Research: mapBoardCell(lane.Staged[workstage.CategoryResearch], memoryEnabled),
+		Active:   mapBoardCell(lane.Staged[workstage.CategoryActive], memoryEnabled),
+		Waiting:  mapBoardCell(lane.Staged[workstage.CategoryWaiting], memoryEnabled),
+		OnHold:   mapBoardCell(lane.Staged[workstage.CategoryOnHold], memoryEnabled),
 	}
 }
 
 // mapBoardCell emits an empty task array for cells without matches.
-func mapBoardCell(cell BoardCell) webapi.WebBoardCell {
+func mapBoardCell(cell BoardCell, memoryEnabled bool) webapi.WebBoardCell {
 	return webapi.WebBoardCell{
-		Tasks:   lo.Map(cell.Tasks, func(task Task, _ int) webapi.WebTask { return mapTask(&task) }),
+		Tasks:   lo.Map(cell.Tasks, func(task Task, _ int) webapi.WebTask { return mapTask(&task, memoryEnabled) }),
 		Total:   cell.Total,
 		HasMore: cell.HasMore,
 	}

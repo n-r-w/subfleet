@@ -206,6 +206,16 @@ func TestMemoryFindAndProjectPolicy(t *testing.T) {
 			projectPath := memoryProjects + "/" + url.PathEscape(key)
 			client := connectMemoryMCP(t, h, true)
 			awaitMemoryStatus(t, h, memoryReady)
+			// Assert the Operator reference reads settled turns through MCP.
+			require.NotNil(t, view.Task.MemoryRef)
+			read := callMemory(
+				t,
+				client,
+				memoryGetTool,
+				map[string]any{"target_id": *view.Task.MemoryRef, "from": 1, "to": 1},
+				false,
+			)
+			require.Contains(t, string(read), memoryOpeningQuery)
 			tools, err := client.ListTools(t.Context(), nil)
 			require.NoError(t, err)
 			count := 0
@@ -253,6 +263,7 @@ func TestMemoryFindAndProjectPolicy(t *testing.T) {
 				nil,
 			)
 			require.True(t, current.Task.Project.MemoryExcluded)
+			require.Nil(t, current.Task.MemoryRef)
 			summary := scriptedHTTP[webapi.WebProjectSummary](
 				t,
 				h,
@@ -298,10 +309,22 @@ func TestMemoryFindAndProjectPolicy(t *testing.T) {
 			receipt = scriptedHTTP[webapi.WebProjectMemoryReceipt](t, h, http.MethodPut, projectPath+"/memory",
 				http.StatusOK, map[string]bool{"excluded": false})
 			require.False(t, receipt.Excluded)
+			// Assert global disablement alone hides an otherwise eligible reference.
+			disabled := scriptedHTTP[operator.WebTaskResponse](
+				t,
+				h,
+				http.MethodGet,
+				memoryTasks+"/"+task,
+				http.StatusOK,
+				nil,
+			)
+			require.Nil(t, disabled.Task.MemoryRef)
 			replaceMemoryConfig(t, h, memoryOff, memoryOn)
 			scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
 			awaitMemoryStatus(t, h, memoryReady)
-			require.NotEmpty(t, searchMemory(t, h, memoryOpeningQuery, nil).Hits)
+			hits := searchMemory(t, h, memoryOpeningQuery, nil).Hits
+			require.NotEmpty(t, hits)
+			require.Equal(t, *view.Task.MemoryRef, hits[0].MemoryRef)
 		})
 	}
 }
@@ -330,7 +353,7 @@ func TestMemoryArchiveDeletion(t *testing.T) {
 			beginHeldMemoryTurn(t, h, task)
 			parent := connectMemoryMCP(t, h, true)
 			const childMarker = "archivedchildbeacon"
-			_, child := startMemoryChild(t, h, parent, "managed", "worker", childMarker)
+			_, child, _ := startMemoryChild(t, h, parent, "managed", "worker", childMarker)
 			callMemory(t, parent, "subagent_wait", map[string]any{
 				"orchestrator_token": "managed", "session_ids": []string{child}, "timeout_seconds": 3,
 			}, false)

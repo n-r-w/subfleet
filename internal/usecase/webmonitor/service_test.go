@@ -131,6 +131,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 		Points:  nil,
 		Cursors: []int64{1, 2, 3},
 		Record: SessionRecord{
+			MemoryEligible:   false,
 			TranscriptCursor: 3,
 			Waiting:          false,
 			View: makeSessionView(
@@ -408,6 +409,7 @@ func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 
 	// Act by inspecting launch on a corrupted record.
 	sel := svc.inspectLaunch(t.Context(), &SessionRecord{
+		MemoryEligible:   false,
 		TranscriptCursor: 0,
 		Waiting:          false,
 		View: makeSessionView(

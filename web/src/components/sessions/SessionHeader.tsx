@@ -4,6 +4,8 @@ import type { TaskSnapshot, WebSessionDetail } from '../../api/types';
 import { isActiveStatus } from '../../state/sessionTree';
 import { useLiveNow } from '../../state/useLiveNow';
 import { abbreviateHomePath } from '../../utils/format';
+import { COPY_REFERENCE, REFERENCE_COPIED } from '../memory/referenceLabels';
+import { CopyButton } from '../ui/CopyButton';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { EntityIcon, sessionCallState } from '../ui/EntityIcon';
 import { EntityTiming } from '../ui/Timing';
@@ -48,6 +50,7 @@ export function SessionHeader({
   onBack?: () => void;
 }) {
   const title = session?.description || session?.agent;
+  const reference = session?.memory_ref;
   return (
     <ViewHeader
       className="sf-detail-head"
@@ -63,7 +66,22 @@ export function SessionHeader({
       }
       heading={title && <strong title={title}>{title}</strong>}
       tools={actions}
-      lifecycle={findControl}
+      lifecycle={
+        reference ? (
+          <>
+            {findControl}
+            <CopyButton
+              key={reference}
+              text={reference}
+              actionLabel={COPY_REFERENCE}
+              successMessage={REFERENCE_COPIED}
+              payload
+            />
+          </>
+        ) : (
+          findControl
+        )
+      }
       metadata={session && <SessionInfo {...info} session={session} />}
     />
   );

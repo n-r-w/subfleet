@@ -151,6 +151,9 @@ func (s *Service) Close(ctx context.Context) error {
 	}
 }
 
+// Enabled reports whether session memory is enabled in the current configuration.
+func (s *Service) Enabled() bool { return s.snapshot().cfg.Enabled }
+
 // snapshot reads the active configuration and generation atomically.
 func (s *Service) snapshot() generation {
 	s.fenceMu.Lock()

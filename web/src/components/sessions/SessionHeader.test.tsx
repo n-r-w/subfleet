@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { App } from 'antd';
 import { describe, expect, it, vi } from 'vitest';
 import type { WebSessionDetail } from '../../api/types';
 import { formatFullDateTime } from '../../utils/time';
@@ -36,6 +37,34 @@ function makeDetail(overrides: Partial<WebSessionDetail> = {}): WebSessionDetail
 }
 
 describe('SessionHeader compact layout', () => {
+  // The reference action follows the session metadata and copies without changing its label.
+  it('copies the reference only when provided', async () => {
+    // Arrange an eligible subagent and clipboard.
+    const memoryRef = 'mref_czpzZi0xOTY';
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
+    try {
+      const { rerender } = render(
+        <SessionHeader session={makeDetail({ memory_ref: memoryRef })} />,
+        { wrapper: App },
+      );
+      // Act on the utility button.
+      fireEvent.click(screen.getByRole('button', { name: 'Copy reference' }));
+      // Assert the pasted value is the exact reference.
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(memoryRef));
+      expect(screen.getByRole('button', { name: 'Copy reference' })).toHaveAttribute(
+        'title',
+        'Copy reference',
+      );
+      // Act on a fresh projection without the reference.
+      rerender(<SessionHeader session={makeDetail()} />);
+      // Assert the unavailable action is omitted.
+      expect(screen.queryByRole('button', { name: 'Copy reference' })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // A settled or resumed subagent reflects baseline state on its icon and shows only non-baseline text qualifiers.
   it.each([
     ['completed', 'succeeded'],

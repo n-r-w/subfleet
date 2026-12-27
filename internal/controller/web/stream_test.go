@@ -29,7 +29,7 @@ func TestWorkspaceChangedEventFrame(t *testing.T) {
 	// Arrange a workspace revision unrelated to the fleet revision.
 	ev := taskWorkspaceEventFixture()
 	// Act by encoding the invalidation.
-	frame, err := encodeStreamEvent(&ev)
+	frame, err := encodeStreamEvent(&ev, false)
 	// Assert the SSE frame contains the workspace revision and no cursor.
 	require.NoError(t, err)
 	require.Equal(t, "event: workspace_changed\ndata: {\"rev\":12}\n\n", string(frame))
@@ -65,7 +65,7 @@ func TestTasksDeletedEventFrame(t *testing.T) {
 	}
 
 	// Act by encoding the deletion event in the SSE writer's format.
-	frame, err := encodeStreamEvent(&event)
+	frame, err := encodeStreamEvent(&event, false)
 
 	// Assert the event name and payload are present and there is no SSE id field.
 	require.NoError(t, err)
@@ -113,7 +113,7 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 	}
 
 	// Act by encoding the snapshot and SSE projections.
-	frame, err := encodeStreamEvent(&event)
+	frame, err := encodeStreamEvent(&event, false)
 	require.NoError(t, err)
 	snapshot, err := json.Marshal(mapTaskActivity(&item))
 	require.NoError(t, err)
@@ -150,7 +150,7 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 	event.Activity = mo.Some(item)
 
 	// Act by encoding both managed activity surfaces.
-	frame, err = encodeStreamEvent(&event)
+	frame, err = encodeStreamEvent(&event, false)
 	require.NoError(t, err)
 	snapshot, err = json.Marshal(mapTaskActivity(&item))
 	require.NoError(t, err)

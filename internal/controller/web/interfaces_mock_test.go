@@ -789,6 +789,20 @@ func (m *MockMemoryUsecase) EXPECT() *MockMemoryUsecaseMockRecorder {
 	return m.recorder
 }
 
+// Enabled mocks base method.
+func (m *MockMemoryUsecase) Enabled() bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Enabled")
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// Enabled indicates an expected call of Enabled.
+func (mr *MockMemoryUsecaseMockRecorder) Enabled() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Enabled", reflect.TypeOf((*MockMemoryUsecase)(nil).Enabled))
+}
+
 // FindInConversation mocks base method.
 func (m *MockMemoryUsecase) FindInConversation(arg0 context.Context, arg1 FindRequest) (FindResponse, error) {
 	m.ctrl.T.Helper()

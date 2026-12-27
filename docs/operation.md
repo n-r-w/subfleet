@@ -99,7 +99,7 @@ Set `agents.<name>.max_wait_seconds` to an optional positive integer number of s
 
 ### Session memory
 
-Session memory gives managed agents pull-on-demand access to past conversations (`memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, `memory_sketch`) and powers full-history search in Web Workbench (`Ctrl+K` / `Cmd+K` globally and `Ctrl+F` / `Cmd+F` inside any open chat or subagent).
+Session memory gives managed agents pull-on-demand access to recorded conversations (`memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, `memory_sketch`) and powers full-history search in Web Workbench (`Ctrl+K` / `Cmd+K` globally and `Ctrl+F` / `Cmd+F` inside any open chat or subagent).
 
 #### How it works out of the box
 
@@ -161,7 +161,8 @@ No separate MCP setup is required: permitted managed chats and subagents automat
   - `current`: only the active task and its delegated subagent tree (useful for post-compaction self-recall or inspecting sibling/child runs).
   - `workspace`: all non-excluded managed history in the same project (including linked Git worktrees).
   - `all`: all non-excluded projects.
-- **Using memory with agents:** You do not need special prompt boilerplate; agents see `memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, and `memory_sketch` directly in `tools/list` (see [MCP tool contract](mcp-contract.md#memory-tools)). Simply ask in natural language, for example: *"recall why we chose approach X in earlier chats"*, *"check the exact test failure before compaction"*, or *"inspect what subagent `sf-2` found"*.
+- **Using memory with agents:** Ask in natural language: *“Recall why we chose approach X”*, *“check the exact test failure before compaction”*, or *“inspect what subagent `sf-2` found”*. Agent recall returns short excerpts and turn numbers; use `memory_get` for the text. Filter `memory_recall` by `subagent` and use inclusive `since` and `until` dates with either `YYYY-MM-DD` (UTC) or RFC 3339 timestamps for `memory_recall` and `memory_sessions`.
+- **Handing off a conversation:** Choose **Copy reference** from the chat's sidebar menu (`⋮` or right-click), next to **Find in conversation** in Subagent Detail, or on a global Search hit (which also includes the citation and excerpt). Paste the `mref_…` reference into your prompt, or pass it as `target_id` to `memory_get`, `memory_scan`, or `memory_sketch`. The action is available only when memory is enabled and the managed root project is included; external standalone conversations do not have references. A reference does not override the receiving agent's scope.
 
 #### Orchestrator profile and client settings
 

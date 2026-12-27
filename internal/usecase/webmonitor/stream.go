@@ -159,13 +159,8 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 			s.queueDeleted()
 
 		case <-s.workspaceWake:
-			rev, wake := s.service.source.WorkspaceState()
-			s.workspaceWake = wake
-			if rev > s.workspaceRev {
-				s.workspaceRev = rev
-				event := taskSignal(webcontroller.StreamEventWorkspaceChanged)
-				event.WorkspaceRev = mo.Some(rev)
-				return event, nil
+			if err := s.queueWorkspaceChange(ctx); err != nil {
+				return webcontroller.StreamEvent{}, err
 			}
 
 		case <-s.changes:
@@ -183,6 +178,20 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 			}
 		}
 	}
+}
+
+// queueWorkspaceChange invalidates the workspace and refreshes the summary of an idle watched session.
+func (s *transcriptStream) queueWorkspaceChange(ctx context.Context) error {
+	rev, wake := s.service.source.WorkspaceState()
+	s.workspaceWake = wake
+	if rev <= s.workspaceRev {
+		return nil
+	}
+	s.workspaceRev = rev
+	event := taskSignal(webcontroller.StreamEventWorkspaceChanged)
+	event.WorkspaceRev = mo.Some(rev)
+	s.pending = append(s.pending, event)
+	return s.queueWatchedSession(ctx)
 }
 
 // nextReady prioritizes queued output and durable history over waiting for notifications.
@@ -360,6 +369,11 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 		s.pending = append(s.pending, taskSignal(webcontroller.StreamEventTaskChanged))
 		s.drainTask = true
 	}
+	return s.queueWatchedSession(ctx)
+}
+
+// queueWatchedSession appends updated metadata when the watched session changes.
+func (s *transcriptStream) queueWatchedSession(ctx context.Context) error {
 	if !s.hasSession {
 		return nil
 	}

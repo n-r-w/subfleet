@@ -30,6 +30,7 @@ type FaultOverride struct {
 
 // SessionRecord holds durable session metadata together with its resolved root project and hierarchy identity.
 type SessionRecord struct {
+	MemoryEligible     bool                 // Whether the managed root project allows session memory.
 	TranscriptCursor   int64                // Highest cursor influencing the projected transcript.
 	Waiting            bool                 // Reports whether the session is waiting on external input or tools.
 	View               delegation.View      // Durable execution and delegation view snapshot.

@@ -98,26 +98,27 @@ func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRo
 }
 
 // taskSessions loads all sessions belonging to the task rooted at id in creation order.
-func taskSessions(ctx context.Context, tx dbtx, id string) (_ []webmonitor.SessionRecord, err error) {
+func (s *readSnapshot) taskSessions(ctx context.Context, id string) ([]webmonitor.SessionRecord, error) {
 	query := `WITH RECURSIVE ` + rootSessionsAllCTE + `
  SELECT ` + webSessionBaseColumns() + webSessionLaunchColumns + viewrow.CurrentResult + `
  JOIN roots rt ON rt.session_id=s.id
  JOIN orchestrators so ON so.id=s.orchestrator_id
  WHERE rt.root_orchestrator_id=? ORDER BY s.rowid`
-	rows, err := tx.QueryContext(ctx, query, id)
+	sessions, err := readCheckoutRows(ctx, s.tx, query, scanWebSession, id)
 	if err != nil {
-		return nil, fmt.Errorf("query task sessions: %w", err)
+		return nil, fmt.Errorf("read task sessions: %w", err)
 	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	var sessions []webmonitor.SessionRecord
-	for rows.Next() {
-		record, scanErr := scanWebSession(rows)
-		if scanErr != nil {
-			return nil, fmt.Errorf("scan task session: %w", scanErr)
-		}
-		sessions = append(sessions, record)
+	if len(sessions) == 0 {
+		return sessions, nil
 	}
-	return sessions, rows.Err()
+	eligible, err := s.sessionMemoryEligible(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	for i := range sessions {
+		sessions[i].MemoryEligible = eligible
+	}
+	return sessions, nil
 }
 
 // ReadTaskBatch reads snapshot activity without replaying individual journal phases.

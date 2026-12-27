@@ -17,6 +17,7 @@ import { type MenuProps, Modal, Popconfirm } from 'antd';
 import { type ReactElement, useRef, useState } from 'react';
 import type { TaskCard } from '../../api/types';
 import type { LaunchPreset } from '../../state/useWorkbench';
+import { COPY_REFERENCE } from '../memory/referenceLabels';
 import { RowDropdown, useRowMenu } from '../ui/ActionRow';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
@@ -112,6 +113,13 @@ const DELETE_PROJECT = 'Delete project permanently';
 // The same action targets the absolute directory of the originating row.
 const COPY_PATH = { key: 'copy-path', label: 'Copy path', icon: <CopyOutlined aria-hidden /> };
 
+/** Copies the locator of the originating conversation. */
+const COPY_MEMORY_REF = {
+  key: 'copy-reference',
+  label: COPY_REFERENCE,
+  icon: <CopyOutlined aria-hidden />,
+};
+
 /** Identifies stage assignment for either trigger and the nested menu state. */
 const STAGE_KEY = 'set-stage';
 
@@ -121,9 +129,12 @@ export function TaskLifecycleMenu({
   lifecycle,
   onNewInCheckout,
   onCopyPath,
+  onCopyReference,
 }: {
   /** Copies an absolute host path. */
   onCopyPath: (path: string) => void;
+  /** Copies the conversation's memory reference. */
+  onCopyReference: (reference: string) => void;
   /** Task represented by the originating sidebar card. */
   task: TaskCard;
   /** Existing chat actions. */
@@ -155,6 +166,8 @@ export function TaskLifecycleMenu({
     });
   const path = task.physical_cwd || task.cwd;
   if (path) items.push(COPY_PATH);
+  const memoryRef = task.memory_ref;
+  if (memoryRef) items.push(COPY_MEMORY_REF);
   if (!task.archived && task.kind === 'managed')
     items.push({ key: 'rename', icon: <EditOutlined aria-hidden />, label: 'Rename' });
   if (!task.archived) {
@@ -231,7 +244,8 @@ export function TaskLifecycleMenu({
                 if (key === STAGE_KEY) setPickingStage(true);
                 else if (key === COPY_PATH.key) {
                   if (path) onCopyPath(path);
-                } else if (key === 'launch' && checkout) onNewInCheckout?.(checkout);
+                } else if (key === COPY_MEMORY_REF.key && memoryRef) onCopyReference(memoryRef);
+                else if (key === 'launch' && checkout) onNewInCheckout?.(checkout);
                 else if (key === 'rename') lifecycle.requestRename(task.id);
                 else if (key === 'lifecycle') {
                   if (task.archived) void lifecycle.restore(task);

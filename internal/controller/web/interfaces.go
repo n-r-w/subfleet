@@ -356,6 +356,8 @@ func (e CommandError) Unwrap() error { return e.Cause }
 
 // MemoryUsecase reads conversation history and manages the derived index.
 type MemoryUsecase interface {
+	// Enabled reports whether session memory is enabled in the current configuration.
+	Enabled() bool
 	SearchHistory(context.Context, SearchRequest) (SearchResponse, error)
 	FindInConversation(context.Context, FindRequest) (FindResponse, error)
 	Status(context.Context, bool, mo.Option[string]) (StatusSnapshot, error)

@@ -33,6 +33,7 @@ type SearchResponse struct {
 
 // SearchHit describes a preview and locates the exact rendered history row.
 type SearchHit struct {
+	MemoryRef    string            // Conversation reference accepted by the memory tools.
 	ID           string            // Stable hit identity for the result list.
 	TaskID       string            // Managed root ID.
 	SessionID    mo.Option[string] // Delegated session ID, if applicable.

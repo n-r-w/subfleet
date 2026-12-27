@@ -107,6 +107,29 @@ beforeEach(() => {
   vi.mocked(fetchSessionDetail).mockReset();
 });
 
+// A fresh policy overlays the reference without changing or fetching transcript entries.
+it('updates the copyable reference with the same transcript cursor', async () => {
+  // Arrange an open detail window in an included project.
+  const initial = page(10, [fact(4)]);
+  const memoryRef = 'mref_czpzZi0x';
+  initial.session.memory_ref = memoryRef;
+  vi.mocked(fetchSessionDetail).mockResolvedValue(initial);
+  const { result, rerender } = harness();
+  await waitFor(() => expect(result.current.sessionDetail?.session.memory_ref).toBe(memoryRef));
+
+  // Act with refreshed task state after exclusion.
+  rerender({ task: summary(page(10, [])) });
+  // Assert the reference is cleared without reloading the body.
+  await waitFor(() => expect(result.current.sessionDetail?.session.memory_ref).toBeUndefined());
+
+  // Act with refreshed task state after re-inclusion.
+  rerender({ task: summary(initial) });
+  // Assert the reference returns in the same window and no HTTP read was needed.
+  await waitFor(() => expect(result.current.sessionDetail?.session.memory_ref).toBe(memoryRef));
+  expect(result.current.sessionDetail?.history).toEqual(initial.history);
+  expect(fetchSessionDetail).toHaveBeenCalledOnce();
+});
+
 // Session seek replaces the window, preserves shared ranks for slots, and retires stale reads.
 it('publishes the latest session seek landing and merges absolute ranks on prepend', async () => {
   // Arrange an older seek held until after a second seek reaches a two-slot cursor.

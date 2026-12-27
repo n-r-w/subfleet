@@ -192,6 +192,7 @@ type normalizedFailure struct {
 
 // normalizedSessionSummary holds all wire-visible SessionDetail fields in comparable value form.
 type normalizedSessionSummary struct {
+	MemoryEligible     bool                         // Whether the session can expose a memory reference when enabled.
 	TranscriptCursor   int64                        // Highest cursor affecting session history.
 	Waiting            bool                         // Active wait flag on the session.
 	ID                 string                       // Operator session identifier.
@@ -229,6 +230,7 @@ type normalizedSessionSummary struct {
 func normalizeSessionSummary(detail *webcontroller.SessionDetail) normalizedSessionSummary {
 	s := &detail.Summary
 	return normalizedSessionSummary{
+		MemoryEligible:     s.MemoryEligible,
 		TranscriptCursor:   s.TranscriptCursor,
 		Waiting:            s.Waiting,
 		ID:                 s.ID,

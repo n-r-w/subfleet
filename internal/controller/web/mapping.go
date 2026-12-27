@@ -7,15 +7,25 @@ import (
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // subagentOpInit identifies init calls whose raw JSON payload is omitted from transcript views.
 const subagentOpInit = "init"
 
+// sessionMemoryRef emits a subagent locator only for an eligible conversation.
+func sessionMemoryRef(s *SessionSummary, memoryEnabled bool) *string {
+	if !memoryEnabled || !s.MemoryEligible {
+		return nil
+	}
+	return new(memory.EncodeRef(s.ID, true))
+}
+
 // mapWebSessionSummary converts a domain SessionSummary into the Web API model.
-func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
+func mapWebSessionSummary(s *SessionSummary, memoryEnabled bool) webapi.WebSessionSummary {
 	return webapi.WebSessionSummary{
+		MemoryRef:          sessionMemoryRef(s, memoryEnabled),
 		TranscriptCursor:   s.TranscriptCursor,
 		Waiting:            s.Waiting,
 		StoppedBy:          s.StoppedBy.ToPointer(),
@@ -43,9 +53,10 @@ func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
 }
 
 // mapWebSessionDetail converts a domain SessionDetail into the Web API model.
-func mapWebSessionDetail(d *SessionDetail) webapi.WebSessionDetail {
+func mapWebSessionDetail(d *SessionDetail, memoryEnabled bool) webapi.WebSessionDetail {
 	s := &d.Summary
 	return webapi.WebSessionDetail{
+		MemoryRef:          sessionMemoryRef(s, memoryEnabled),
 		TranscriptCursor:   s.TranscriptCursor,
 		Waiting:            s.Waiting,
 		StoppedBy:          s.StoppedBy.ToPointer(),

@@ -1083,6 +1083,8 @@ model WebConversationFindMatch {
 }
 
 model WebMemorySearchHit extends WebConversationFindMatch {
+  /** Conversation reference accepted by the memory tools. */
+  memory_ref: string;
   id: string;
   task_id: string;
   session_id?: string;
@@ -1241,6 +1243,8 @@ model WebTaskBackground {
 
 /** External means observation only, never a claim about the external client's availability or completion. */
 model WebTask {
+  /** Conversation reference when the managed chat is included in session memory. */
+  memory_ref?: string;
   archived: boolean;
   archived_at?: utcDateTime;
   /** Actual waiting for managed Pi tasks, not merely pending background work. For other tasks, an outstanding wait by the current turn. Independent of active_count. */
@@ -2384,6 +2388,8 @@ op getDiff(
 
 /** Session summary row displayed in the selected project's session list. */
 model WebSessionSummary {
+  /** Conversation reference when the subagent is included in session memory. */
+  memory_ref?: string;
   /** Highest cursor affecting this session's transcript. */
   transcript_cursor: int64;
   waiting: boolean;
