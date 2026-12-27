@@ -500,12 +500,9 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     const reply = await screen.findByText('letters');
     expect(screen.getAllByText('start')).toHaveLength(1);
-    fireEvent.click(
-      await within(reply.closest('article') ?? reply).findByRole('button', {
-        name: 'Copy message',
-      }),
-    );
-    expect(writeText).toHaveBeenCalledWith('letters');
+    fireEvent.contextMenu(reply, { button: 2, clientX: 80, clientY: 60 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Copy message/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('letters'));
 
     // A controls-only refresh must not fold the earlier page again.
     await connect();
@@ -567,10 +564,9 @@ describe('Managed workbench', () => {
     const final = await screen.findByText('final');
     expect(screen.queryByText('partial')).toBeNull();
     expect(screen.getByText('earlier')).toBeVisible();
-    fireEvent.click(
-      within(final.closest('article') ?? final).getByRole('button', { name: 'Copy message' }),
-    );
-    expect(writeText).toHaveBeenCalledWith(markdown);
+    fireEvent.contextMenu(final, { button: 2, clientX: 80, clientY: 60 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Copy message/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(markdown));
     act(() => {
       reset = true;
       stream?.emitEvent('task_reset', {});

@@ -1,0 +1,1753 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet Web Workbench — Unified In-View Find Mockup</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='12' rx='3' fill='%231677ff'/%3E%3Ccircle cx='9.5' cy='9' r='2.5' fill='none' stroke='%23fff' stroke-width='1.5'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* ========================================================================
+     Reviewer chrome (strictly outside .rv-frame, always dark neutral slate)
+     ======================================================================== */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 7px 14px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 12px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12.5px; white-space: nowrap; }
+  .rv-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 4px 8px;
+    border-radius: 5px;
+    font: 500 11.5px/1.2 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 10px 14px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%;
+    max-width: 1320px;
+    min-height: 560px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+
+    /* Real Subfleet Web Workbench dark tokens (web/src/styles.css) */
+    color-scheme: dark;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-accent: #1677ff;
+    --sf-link: #79c0ff;
+    --sf-code-bg: #0b0e14;
+    --sf-prompt-bg: #171f29;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-string: #a5d6ff;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-comment: #9da7b3;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-float-bg: rgba(22, 27, 34, 0.94);
+    --sf-find-match-bg: rgba(210, 153, 34, 0.28);
+    --sf-find-active-bg: #d29922;
+    --sf-find-active-fg: #0d1117;
+    --sf-diff-add-bg: rgba(46, 160, 67, 0.16);
+    --sf-diff-add-gutter: rgba(46, 160, 67, 0.26);
+    --sf-diff-del-bg: rgba(248, 81, 73, 0.16);
+    --sf-diff-del-gutter: rgba(248, 81, 73, 0.26);
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+  }
+  .rv-frame[data-theme="light"] {
+    color-scheme: light;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-accent: #1677ff;
+    --sf-link: #0550ae;
+    --sf-code-bg: #f6f8fa;
+    --sf-prompt-bg: #eaeff6;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-string: #0a3069;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-comment: #59636e;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-float-bg: rgba(255, 255, 255, 0.96);
+    --sf-find-match-bg: rgba(212, 167, 44, 0.32);
+    --sf-find-active-bg: #b4690e;
+    --sf-find-active-fg: #ffffff;
+    --sf-diff-add-bg: rgba(46, 160, 67, 0.13);
+    --sf-diff-add-gutter: rgba(46, 160, 67, 0.22);
+    --sf-diff-del-bg: rgba(207, 34, 46, 0.12);
+    --sf-diff-del-gutter: rgba(207, 34, 46, 0.2);
+  }
+  .rv-frame[data-viewport="narrow"] { max-width: 760px; }
+
+  .rv-callout {
+    flex: none;
+    padding: 7px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* ========================================================================
+     Simulated Subfleet Web Workbench chrome (faithful to real product)
+     ======================================================================== */
+  .ui-root {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+  }
+
+  /* TopBar */
+  .sf-topbar {
+    flex: none;
+    height: 38px;
+    padding: 0 10px 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-topbar-left { display: flex; align-items: center; gap: 8px; }
+  .sf-brand { font-weight: 600; font-size: 13px; color: var(--sf-text); }
+  .sf-live-pill {
+    font-size: 11px;
+    line-height: 18px;
+    padding: 0 7px;
+    border-radius: 4px;
+    color: var(--sf-hl-addition);
+    background: color-mix(in srgb, var(--sf-hl-addition) 14%, transparent);
+  }
+  .sf-topbar-right { display: flex; align-items: center; gap: 4px; }
+
+  /* Quiet Chrome 26x26 ghost icon buttons & dividers */
+  .sf-icon-btn {
+    box-sizing: border-box;
+    flex: 0 0 26px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1;
+    transition: background 0.1s, color 0.1s;
+  }
+  .sf-icon-btn:hover:not(:disabled) {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-icon-btn:focus-visible {
+    outline: 2px solid var(--sf-accent);
+    outline-offset: 1px;
+  }
+  .sf-icon-btn[aria-pressed="true"] {
+    background: var(--sf-surface-hover);
+    color: var(--sf-hl-value);
+  }
+  .sf-icon-btn:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+  .sf-icon-btn[data-tone="danger"] { color: var(--sf-hl-keyword); }
+  .sf-icon-btn[data-tone="danger"]:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--sf-hl-keyword) 12%, transparent);
+    color: var(--sf-hl-keyword);
+  }
+  .sf-divider {
+    width: 1px;
+    height: 16px;
+    flex: none;
+    background: var(--sf-border);
+    margin: 0 2px;
+  }
+
+  /* Main Workbench body */
+  .sf-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* Left Chats sidebar */
+  .sf-sidebar {
+    width: 224px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-surface);
+    border-right: 1px solid var(--sf-border);
+    min-height: 0;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-sidebar { display: none; }
+  .sf-sidebar-search {
+    margin: 8px;
+    padding: 5px 8px;
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background: var(--sf-bg);
+    color: var(--sf-text-muted);
+    font-size: 12px;
+  }
+  .sf-sidebar-project {
+    padding: 6px 10px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sf-text);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sf-sidebar-count { font-weight: 400; color: var(--sf-text-muted); margin-left: 5px; }
+  .sf-chat-card {
+    margin: 2px 6px;
+    padding: 7px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+  .sf-chat-card.is-active {
+    background: var(--sf-surface-active);
+    color: var(--sf-text);
+    box-shadow: inset 2px 0 0 var(--sf-accent);
+  }
+  .sf-chat-card-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
+  }
+  .sf-chat-card-meta { font-size: 11px; color: var(--sf-text-muted); margin-top: 2px; }
+
+  /* Center Chat pane */
+  .sf-center {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    position: relative;
+  }
+
+  /* ViewHeader */
+  .sf-view-header {
+    flex: none;
+    padding: 6px 10px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sf-view-header-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+  }
+  .sf-view-header-title {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sf-view-header-title strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .sf-view-header-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .sf-view-header-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .sf-view-meta {
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  /* Path copy buttons (./ and /) */
+  .sf-path-copy-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex: none;
+  }
+  .sf-path-copy-btn {
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text-muted);
+    border-radius: 4px;
+    font: 500 10.5px/1 var(--sf-font-mono);
+    padding: 3px 5px;
+    cursor: default;
+  }
+  .sf-viewer-size {
+    color: var(--sf-text-muted);
+    font-size: 11.5px;
+    white-space: nowrap;
+    flex: none;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-viewer-size { display: none; }
+
+  /* Line chip (L14 x) */
+  .sf-line-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    border: 1px solid var(--sf-border);
+    border-radius: 4px;
+    background: var(--sf-surface-hover);
+    font: 500 11px/20px var(--sf-font-mono);
+    color: var(--sf-hl-value);
+    overflow: hidden;
+    flex: none;
+  }
+  .sf-line-chip span { padding: 0 5px; }
+  .sf-line-chip-x {
+    padding: 0 5px;
+    border-left: 1px solid var(--sf-border);
+    color: var(--sf-text-muted);
+    font-size: 11px;
+  }
+
+  /* Segmented Preview | Raw */
+  .sf-segmented {
+    display: inline-flex;
+    align-items: center;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 1px;
+    margin-right: 2px;
+  }
+  .sf-seg-opt {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 11.5px/1.2 inherit;
+    padding: 3px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .sf-seg-opt[aria-pressed="true"] {
+    background: var(--sf-surface-active);
+    color: var(--sf-text);
+  }
+
+  /* Pill */
+  .sf-pill {
+    font: 500 11px/18px var(--sf-font-mono);
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid var(--sf-border);
+    color: var(--sf-text-muted);
+    background: var(--sf-bg);
+    white-space: nowrap;
+    flex: none;
+  }
+
+  /* Right Inspection Drawer */
+  .sf-drawer-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.38);
+    display: flex;
+    justify-content: flex-end;
+    z-index: 10;
+  }
+  .rv-frame[data-theme="light"] .sf-drawer-backdrop {
+    background: rgba(15, 23, 42, 0.22);
+  }
+  .sf-drawer {
+    width: min(680px, 66%);
+    max-width: 100%;
+    height: 100%;
+    background: var(--sf-bg);
+    border-left: 1px solid var(--sf-border);
+    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.35);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .sf-drawer.is-diff { width: min(760px, 72%); }
+  .rv-frame[data-viewport="narrow"] .sf-drawer,
+  .rv-frame[data-viewport="narrow"] .sf-drawer.is-diff {
+    width: 94%;
+  }
+
+  /* Viewport container that pins the FindBar while body scrolls */
+  .sf-find-viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sf-scroll-area {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    position: relative;
+  }
+  .sf-scroll-area.is-source {
+    background: var(--sf-code-bg);
+  }
+  .sf-find-viewport.has-find .sf-scroll-area {
+    padding-top: 42px;
+  }
+  .sf-find-viewport.has-find .sf-float-top {
+    top: 50px;
+  }
+
+  /* ========================================================================
+     Unified Floating FindBar (.sf-findbar)
+     ======================================================================== */
+  .sf-findbar {
+    position: absolute;
+    z-index: 6;
+    top: 6px;
+    right: 16px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-width: calc(100% - 24px);
+    padding: 3px 5px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  }
+  .rv-frame[data-theme="light"] .sf-findbar {
+    background: var(--sf-surface);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+  }
+  .sf-find-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    margin-left: 3px;
+    flex: none;
+    color: var(--sf-text-muted);
+  }
+  .sf-findbar input {
+    min-width: 0;
+    width: 168px;
+    background: transparent;
+    color: var(--sf-text);
+    border: 0;
+    padding: 4px;
+    font: inherit;
+    font-size: 12.5px;
+    outline: none;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-findbar input {
+    width: 126px;
+  }
+  .sf-findbar input::placeholder { color: var(--sf-text-muted); }
+  .sf-findbar input:focus-visible {
+    outline: 1px solid var(--sf-hl-value);
+    border-radius: 4px;
+  }
+  .sf-find-count {
+    white-space: nowrap;
+    flex: none;
+    min-width: 5ch;
+    padding: 0 3px;
+    text-align: center;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--sf-text-muted);
+  }
+  .sf-find-count.is-zero { color: var(--sf-hl-keyword); }
+
+  /* Two-tier match highlights */
+  mark.sf-match {
+    background: var(--sf-find-match-bg);
+    color: inherit;
+    border-radius: 2px;
+    padding: 0;
+  }
+  mark.sf-match-active {
+    background: var(--sf-find-active-bg);
+    color: var(--sf-find-active-fg);
+    border-radius: 2px;
+    padding: 0;
+  }
+
+  /* Source table (CodeViewer) */
+  .sf-source-pages {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .sf-page-btn {
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    border-radius: 4px;
+    padding: 2px 8px;
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .sf-page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .sf-source {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--sf-code-bg);
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .sf-source th {
+    width: 1%;
+    min-width: 44px;
+    padding: 0 10px 0 8px;
+    text-align: right;
+    color: var(--sf-text-muted);
+    font-weight: 400;
+    user-select: none;
+    vertical-align: top;
+    border-right: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent);
+  }
+  .sf-source td {
+    padding: 0 12px;
+    white-space: pre;
+    color: var(--sf-text);
+  }
+  .sf-source tr.sf-line-target td,
+  .sf-source tr.sf-line-target th {
+    background: color-mix(in srgb, var(--sf-accent) 18%, var(--sf-code-bg));
+  }
+  .sf-source tr.sf-line-target th {
+    box-shadow: inset 3px 0 var(--sf-accent);
+    color: var(--sf-text);
+  }
+  .tok-c { color: var(--sf-hl-comment); }
+  .tok-k { color: var(--sf-hl-keyword); }
+  .tok-s { color: var(--sf-hl-string); }
+  .tok-v { color: var(--sf-hl-value); }
+  .tok-t { color: var(--sf-hl-symbol); }
+
+  /* Markdown Preview */
+  .sf-markdown {
+    padding: 16px 20px;
+    max-width: 72ch;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+  .sf-markdown h1 { font-size: 19px; margin: 0 0 10px; border-bottom: 1px solid var(--sf-border); padding-bottom: 6px; }
+  .sf-markdown h2 { font-size: 15px; margin: 16px 0 6px; }
+  .sf-markdown p { margin: 0 0 10px; }
+  .sf-markdown code {
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+  }
+  .sf-markdown pre {
+    margin: 10px 0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--sf-code-bg);
+    border: 1px solid var(--sf-border);
+    overflow: auto;
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+  }
+  .sf-markdown ul { margin: 6px 0 10px; padding-left: 20px; }
+
+  /* HTML Preview iframe stand-in */
+  .sf-html-frame {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 12px;
+    border-radius: 8px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    padding: 18px 20px;
+  }
+  .sf-html-card {
+    padding: 12px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    margin-top: 10px;
+  }
+
+  /* Diff Viewer */
+  .sf-diff-body { padding: 10px 12px; }
+  .sf-diff-section { margin-bottom: 14px; }
+  .sf-diff-section h4 {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sf-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .sf-diff-table {
+    width: 100%;
+    border-collapse: collapse;
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--sf-code-bg);
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .sf-diff-hunk td {
+    background: color-mix(in srgb, var(--sf-hl-value) 11%, var(--sf-surface));
+    color: var(--sf-text-muted);
+    padding: 3px 10px;
+    font-size: 11.5px;
+  }
+  .sf-diff-num {
+    width: 38px;
+    padding: 0 6px;
+    text-align: right;
+    color: var(--sf-text-muted);
+    user-select: none;
+    border-right: 1px solid color-mix(in srgb, var(--sf-border) 45%, transparent);
+  }
+  .sf-diff-code {
+    padding: 0 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .sf-diff-row-add .sf-diff-num { background: var(--sf-diff-add-gutter); }
+  .sf-diff-row-add .sf-diff-code { background: var(--sf-diff-add-bg); }
+  .sf-diff-row-del .sf-diff-num { background: var(--sf-diff-del-gutter); }
+  .sf-diff-row-del .sf-diff-code { background: var(--sf-diff-del-bg); }
+
+  /* Conversation stream */
+  .sf-stream-content { padding: 14px 18px 28px; display: flex; flex-direction: column; gap: 12px; }
+  .sf-msg-user {
+    align-self: flex-end;
+    max-width: 82%;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--sf-prompt-bg);
+    border: 1px solid var(--sf-border);
+  }
+  .sf-msg-agent {
+    padding: 8px 12px;
+    border-left: 2px solid color-mix(in srgb, var(--sf-hl-addition) 55%, var(--sf-border));
+    background: transparent;
+  }
+  .sf-msg-agent.is-landed {
+    background: color-mix(in srgb, var(--sf-hl-warning) 7%, transparent);
+    border-radius: 0 6px 6px 0;
+  }
+  .sf-step-row {
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    padding: 3px 8px;
+    font-family: var(--sf-font-mono);
+  }
+  .sf-float-nav {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-float-bg);
+    color: var(--sf-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+    z-index: 4;
+    font-size: 13px;
+  }
+  .sf-float-top { top: 10px; }
+  .sf-float-bottom { bottom: 12px; }
+
+  /* Composer bar at bottom of center pane */
+  .sf-composer {
+    flex: none;
+    padding: 8px 12px;
+    background: var(--sf-surface);
+    border-top: 1px solid var(--sf-border);
+    color: var(--sf-text-muted);
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Simulated native browser find bar shown ONLY in Current version to illustrate PRB.01 / PRB.05 */
+  .native-browser-find {
+    position: absolute;
+    top: 4px;
+    right: 12px;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    background: #2b2d31;
+    color: #e8eaed;
+    border: 1px solid #5f6368;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    font-size: 12px;
+  }
+  .rv-frame[data-theme="light"] .native-browser-find {
+    background: #ffffff;
+    color: #202124;
+    border-color: #dadce0;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+  }
+  .native-find-input {
+    width: 120px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+  .native-find-tag {
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: rgba(255, 123, 114, 0.2);
+    color: var(--sf-hl-keyword);
+  }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">Unified In-View Find</span>
+
+    <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">Surface</span>
+      <div class="rv-seg" data-rv-group="view">
+        <button class="rv-btn" type="button" data-value="file-drawer" aria-pressed="true">File (Drawer)</button>
+        <button class="rv-btn" type="button" data-value="large-paged" aria-pressed="false">Large File</button>
+        <button class="rv-btn" type="button" data-value="markdown" aria-pressed="false">Markdown</button>
+        <button class="rv-btn" type="button" data-value="html" aria-pressed="false">HTML</button>
+        <button class="rv-btn" type="button" data-value="standalone" aria-pressed="false">Standalone</button>
+        <button class="rv-btn" type="button" data-value="diff-drawer" aria-pressed="false">Diff (Drawer)</button>
+        <button class="rv-btn" type="button" data-value="conversation" aria-pressed="false">Conversation</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">State</span>
+      <div class="rv-seg" data-rv-group="state">
+        <button class="rv-btn" type="button" data-value="active" aria-pressed="true">Active match</button>
+        <button class="rv-btn" type="button" data-value="zero" aria-pressed="false">No matches</button>
+        <button class="rv-btn" type="button" data-value="closed" aria-pressed="false">Closed</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <div class="rv-group">
+        <span class="rv-label">Viewport</span>
+        <div class="rv-seg" data-rv-group="viewport">
+          <button class="rv-btn" type="button" data-value="desktop" aria-pressed="true">Desktop</button>
+          <button class="rv-btn" type="button" data-value="narrow" aria-pressed="false">Narrow</button>
+        </div>
+      </div>
+
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" aria-label="Simulated Subfleet Web Workbench">
+      <div class="ui-root" id="sim-root"></div>
+    </section>
+  </main>
+
+  <footer class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <span class="rv-callout-scope">Conceptual mockup: fixes flows, hierarchy, control placement, and key states; concrete widgets follow idiomatic primitives of the target stack.</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const frame = document.getElementById('sim-frame');
+  const root = document.getElementById('sim-root');
+  const calloutText = document.getElementById('rv-callout-text');
+
+  /* SVG icons matching real Subfleet chrome (SearchIcons.tsx, TopBar.tsx, FileViewerHeader.tsx) */
+  const ICONS = {
+    globalSearch: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 14 14"/></svg>',
+    findInView: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5h11.5"/><path d="M2 7h4.8"/><path d="M2 10.5h4.5"/><circle cx="10.8" cy="10" r="2.6"/><path d="M12.7 11.9 14.3 13.6"/></svg>',
+    board: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="3.5" height="11" rx="0.8"/><rect x="6.25" y="2.5" width="3.5" height="8" rx="0.8"/><rect x="10.5" y="2.5" width="3.5" height="6" rx="0.8"/></svg>',
+    reload: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.4-3.5"/><path d="M13 2.5v3h-3"/></svg>',
+    settings: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.4"/><path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.8 3.8l1 1M11.2 11.2l1 1M12.2 3.8l-1 1M4.8 11.2l-1 1"/></svg>',
+    sun: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>',
+    paneLeft: '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.4" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/><rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M7.4 3v14"/></svg>',
+    paneRight: '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M12.6 3v14"/></svg>',
+    copy: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.2"/><path d="M3.5 10.5H3A1.2 1.2 0 0 1 1.8 9.3V3A1.2 1.2 0 0 1 3 1.8h6.3A1.2 1.2 0 0 1 10.5 3v.5"/></svg>',
+    download: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.5M5 7.5 8 10.5l3-3M2.5 13h11"/></svg>',
+    openTab: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5"/><path d="M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>',
+    close: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    stop: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"/><rect x="5.6" y="5.6" width="4.8" height="4.8" rx="0.8" fill="currentColor" stroke="none"/></svg>',
+    fileYaml: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M4 3h8l-4 5v5" stroke="#a5b4fc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    fileGo: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="2" y="3" width="12" height="10" rx="2" stroke="#60a5fa" stroke-width="1.4"/><text x="4.2" y="10.8" fill="#60a5fa" font-size="6.8" font-family="monospace" font-weight="700">Go</text></svg>',
+    fileTs: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="2" y="3" width="12" height="10" rx="2" stroke="#60a5fa" stroke-width="1.4"/><text x="4.2" y="10.8" fill="#60a5fa" font-size="6.8" font-family="monospace" font-weight="700">TS</text></svg>',
+    fileMd: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.8" y="3" width="12.4" height="10" rx="1.6" stroke="#79c0ff" stroke-width="1.3"/><path d="M4 10.5V5.5l2 2.4 2-2.4v5M11 5.5v4.5m0 0-1.4-1.4M11 10l1.4-1.4" stroke="#79c0ff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    fileHtml: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M5.5 5 2.5 8l3 3M10.5 5l3 3-3 3M9 3.5 7 12.5" stroke="#f0883e" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    chat: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.5 3.5h11v7.5h-6l-3 2.5V11h-2z"/></svg>',
+    smallSearch: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 13.8 13.8"/></svg>',
+  };
+
+  /* Sample documents */
+  const CONFIG_YAML = [
+    '# Full Subfleet configuration reference. For a smaller starting point, use config.yaml.',
+    '# Path settings such as state_dir and instructions_file resolve from this file directory.',
+    '',
+    'server:',
+    '  # Listen on IPv4 loopback. The only supported address is 127.0.0.1 (default).',
+    '  host: 127.0.0.1',
+    '  # TCP port (0-65535); 7337 by default. With 0, read the assigned address in info.',
+    '  port: 7337',
+    '  # Workbench defaults to 127.0.0.1:<server.port>. Only expose on a trusted network.',
+    '  web:',
+    '    # Optional IP literal (IPv4 or IPv6, no hostnames or zone IDs).',
+    '    host: 0.0.0.0',
+    '    port: 7338',
+    'state_dir: ~/.local/state/subfleet',
+    'worktrees_dir: ~/workspace/subfleet-worktrees',
+    'log_level: info',
+    'backends:',
+    '  # Each backend binds a local host executable and driver profile.',
+    '  antigravity:',
+    '    driver: acp',
+    '    profile: antigravity',
+  ];
+
+  const LARGE_FILE_PAGES = [
+    {
+      label: 'Lines 1–2000 of 4200',
+      startLine: 1,
+      lines: [
+        { n: 12, text: 'func (s *Service) FindInConversation(ctx context.Context, req FindRequest) (FindResult, error) {' },
+        { n: 13, text: '    if len([]rune(strings.TrimSpace(req.Query))) < minFindChars {' },
+        { n: 14, text: '        return FindResult{}, ErrQueryTooShort', selected: true },
+        { n: 15, text: '    }' },
+        { n: 16, text: '    matches, err := s.repo.ScanConversation(ctx, req.Target, req.Query)' },
+        { n: 17, text: '    if err != nil { return FindResult{}, fmt.Errorf("scan conversation: %w", err) }' },
+        { n: 18, text: '    return FindResult{TotalEntries: len(matches), Matches: matches}, nil' },
+        { n: 19, text: '}' },
+      ],
+    },
+    {
+      label: 'Lines 2001–4000 of 4200',
+      startLine: 2001,
+      lines: [
+        { n: 2410, text: '// normalizeQuery trims whitespace and folds case before ScanConversation executes.' },
+        { n: 2411, text: 'func normalizeQuery(raw string) string {' },
+        { n: 2412, text: '    return strings.ToLower(strings.TrimSpace(raw))' },
+        { n: 2413, text: '}' },
+        { n: 2414, text: 'func (s *Service) ScanConversation(ctx context.Context, target Target, query string) ([]Match, error) {' },
+        { n: 2415, text: '    return s.repo.ScanConversation(ctx, target, normalizeQuery(query))' },
+        { n: 2416, text: '}' },
+      ],
+    },
+  ];
+
+  const DIFF_SECTIONS = [
+    {
+      title: 'Staged',
+      hunk: '@@ -84,6 +84,10 @@ export function useFindSurface(options: FindSurfaceOptions) {',
+      rows: [
+        { kind: 'ctx', o: '84', n: '84', text: '  const surface = useFindRegistration(options);' },
+        { kind: 'del', o: '85', n: '', text: '- if (event.key.toLowerCase() === "f" && !findOpen && !covered) {' },
+        { kind: 'add', o: '', n: '85', text: '+ if (event.key.toLowerCase() === "f" && surface.isTopmost()) {' },
+        { kind: 'add', o: '', n: '86', text: '+   event.preventDefault();' },
+        { kind: 'add', o: '', n: '87', text: '+   surface.openOrFocus(source);' },
+        { kind: 'ctx', o: '86', n: '88', text: '  }' },
+      ],
+    },
+    {
+      title: 'Unstaged',
+      hunk: '@@ -142,4 +146,7 @@ export function FileViewerDrawer({ review, browser, diff }) {',
+      rows: [
+        { kind: 'ctx', o: '142', n: '146', text: '  return (' },
+        { kind: 'del', o: '143', n: '', text: '-   <Drawer open={mode !== undefined} onClose={handleClose}>' },
+        { kind: 'add', o: '', n: '147', text: '+   <Drawer open={mode !== undefined} keyboard={!findOpen} onClose={handleClose}>' },
+        { kind: 'add', o: '', n: '148', text: '+     {/* Escape closes FindBar first via surface.closeFind() */}' },
+        { kind: 'ctx', o: '144', n: '149', text: '      {content}' },
+      ],
+    },
+  ];
+
+  const state = {
+    version: 'proposed',
+    view: 'file-drawer',
+    state: 'active',
+    viewport: 'desktop',
+    theme: 'dark',
+    /* Interactive state inside simulated UI */
+    findOpen: true,
+    queries: {
+      'file-drawer': 'host',
+      'large-paged': 'ScanConversation',
+      'markdown': 'shortcut',
+      'html': 'shortcut',
+      'standalone': 'host',
+      'diff-drawer': 'surface',
+      'conversation': 'index',
+    },
+    matchIndex: {
+      'file-drawer': 0,
+      'large-paged': 0,
+      'markdown': 0,
+      'html': 0,
+      'standalone': 0,
+      'diff-drawer': 0,
+      'conversation': 1,
+    },
+    largePage: 0,
+    mdMode: 'preview',   /* 'preview' | 'raw' inside markdown view */
+    htmlMode: 'preview', /* 'preview' | 'raw' inside html view */
+  };
+
+  function escHtml(s) {
+    return s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  }
+
+  function highlightText(text, query, counter, activeIdx) {
+    if (!query) return escHtml(text);
+    const q = query.toLowerCase();
+    const low = text.toLowerCase();
+    let out = '';
+    let pos = 0;
+    while (true) {
+      const hit = low.indexOf(q, pos);
+      if (hit === -1) {
+        out += escHtml(text.slice(pos));
+        break;
+      }
+      out += escHtml(text.slice(pos, hit));
+      const idx = counter.count++;
+      const cls = idx === activeIdx ? 'sf-match sf-match-active' : 'sf-match';
+      out += `<mark class="${cls}" data-match-idx="${idx}">${escHtml(text.slice(hit, hit + query.length))}</mark>`;
+      pos = hit + query.length;
+    }
+    return out;
+  }
+
+  function countMatchesInStrings(list, query) {
+    if (!query) return 0;
+    const q = query.toLowerCase();
+    let total = 0;
+    for (const text of list) {
+      const low = text.toLowerCase();
+      let pos = 0;
+      while (true) {
+        const hit = low.indexOf(q, pos);
+        if (hit === -1) break;
+        total++;
+        pos = hit + q.length;
+      }
+    }
+    return total;
+  }
+
+  function currentQuery() {
+    if (state.state === 'zero') return 'nonexistent_key';
+    return state.queries[state.view] ?? '';
+  }
+
+  function isFindOpenNow() {
+    if (state.version === 'current' && state.view !== 'conversation') return false;
+    if (state.view === 'html' && state.htmlMode === 'preview') return false;
+    return state.findOpen;
+  }
+
+  function renderTopBar() {
+    return `
+      <header class="sf-topbar">
+        <div class="sf-topbar-left">
+          <span class="sf-brand">Subfleet</span>
+          <span class="sf-live-pill">Live</span>
+        </div>
+        <div class="sf-topbar-right">
+          <button class="sf-icon-btn" type="button" aria-label="Search" title="Search history (Ctrl+K)">${ICONS.globalSearch}</button>
+          <button class="sf-icon-btn" type="button" aria-label="Workspace board" title="Workspace board">${ICONS.board}</button>
+          <span class="sf-divider" aria-hidden="true"></span>
+          <button class="sf-icon-btn" type="button" aria-label="Reload config" title="Reload config">${ICONS.reload}</button>
+          <button class="sf-icon-btn" type="button" aria-label="Settings" title="Settings">${ICONS.settings}</button>
+          <button class="sf-icon-btn" type="button" aria-label="Toggle theme" title="Toggle theme">${ICONS.sun}</button>
+          <span class="sf-divider" aria-hidden="true"></span>
+          <button class="sf-icon-btn" type="button" aria-label="Chats" title="Hide chats">${ICONS.paneLeft}</button>
+          <button class="sf-icon-btn" type="button" aria-label="Activity, Changes, and Files" title="Show inspector">${ICONS.paneRight}</button>
+        </div>
+      </header>`;
+  }
+
+  function renderSidebar() {
+    return `
+      <aside class="sf-sidebar" aria-label="Chats">
+        <div class="sf-sidebar-search">Search chats</div>
+        <div class="sf-sidebar-project"><span>▾ subfleet-go<span class="sf-sidebar-count">2</span></span><span style="color:var(--sf-text-muted)">+ ⋮</span></div>
+        <div class="sf-chat-card is-active">
+          <div class="sf-chat-card-title">Unified in-view find design</div>
+          <div class="sf-chat-card-meta">coding · verify · 2m ago</div>
+        </div>
+        <div class="sf-chat-card">
+          <div class="sf-chat-card-title">session-memory-and-search</div>
+          <div class="sf-chat-card-meta">Dec 27, 02:39</div>
+        </div>
+      </aside>`;
+  }
+
+  function renderFindBar({ query, total, activeIdx, placeholder, minChars = 1 }) {
+    const trimmedLen = Array.from(query.trim()).length;
+    const tooShort = minChars > 1 && trimmedLen > 0 && trimmedLen < minChars;
+    const countLabel = tooShort
+      ? `min ${minChars}`
+      : total > 0
+        ? `${activeIdx + 1} / ${total}`
+        : '0 / 0';
+    const isZero = !tooShort && trimmedLen >= minChars && total === 0;
+    return `
+      <div class="sf-findbar" role="search" aria-label="Find in view">
+        <span class="sf-find-icon" aria-hidden="true">${ICONS.smallSearch}</span>
+        <input
+          id="sim-find-input"
+          type="text"
+          aria-label="Find text"
+          placeholder="${escHtml(placeholder)}"
+          value="${escHtml(query)}"
+        />
+        <span role="status" class="sf-find-count${isZero ? ' is-zero' : ''}">${countLabel}</span>
+        <button class="sf-icon-btn" type="button" data-find-step="-1" aria-label="Previous match" title="Previous match (Shift+Enter)" ${total === 0 ? 'disabled' : ''}>‹</button>
+        <button class="sf-icon-btn" type="button" data-find-step="1" aria-label="Next match" title="Next match (Enter)" ${total === 0 ? 'disabled' : ''}>›</button>
+        <button class="sf-icon-btn" type="button" data-find-close aria-label="Close find" title="Close find (Esc)">×</button>
+      </div>`;
+  }
+
+  function renderBackgroundChat(dimmed = true) {
+    const q = !dimmed && state.view === 'conversation' ? currentQuery() : '';
+    const entries = [
+      { id: 0, text: 'When viewing config.full.yaml in the right drawer, we should search across all keys without hitting the background chat.' },
+      { id: 1, text: 'Background memory indexing runs after turn settlement; in-conversation search queries the full local index across unloaded pages.' },
+      { id: 2, text: 'Verified: index rebuild completes cleanly and highlights the active match without shifting the header.' },
+    ];
+    const open = !dimmed && isFindOpenNow();
+    const trimmed = q.trim();
+    const valid = open && trimmed.length >= 3;
+    const ql = q.toLowerCase();
+    const matchingEntries = valid
+      ? entries.filter((entry) => entry.text.toLowerCase().includes(ql))
+      : [];
+    const total = matchingEntries.length;
+    let activeIdx = state.matchIndex.conversation ?? (total > 0 ? total - 1 : 0);
+    if (total > 0) activeIdx = ((activeIdx % total) + total) % total;
+    else activeIdx = 0;
+    const activeEntryId = total > 0 ? matchingEntries[activeIdx].id : -1;
+    const paintEntry = (entry) => {
+      if (!valid) return escHtml(entry.text);
+      const isLanded = entry.id === activeEntryId;
+      const cls = isLanded ? 'sf-match sf-match-active' : 'sf-match';
+      const low = entry.text.toLowerCase();
+      let out = '';
+      let pos = 0;
+      while (true) {
+        const hit = low.indexOf(ql, pos);
+        if (hit === -1) {
+          out += escHtml(entry.text.slice(pos));
+          break;
+        }
+        out += escHtml(entry.text.slice(pos, hit));
+        out += `<mark class="${cls}">${escHtml(entry.text.slice(hit, hit + q.length))}</mark>`;
+        pos = hit + q.length;
+      }
+      return out;
+    };
+
+    const showNativeOverlap = !dimmed && state.version === 'current' && open;
+    const findBtn = `
+      <button class="sf-icon-btn" type="button"${dimmed ? '' : ' data-find-trigger'} aria-label="Find in conversation" title="Find in conversation (Ctrl+F)" aria-pressed="${open}">
+        ${ICONS.findInView}
+      </button>`;
+
+    return `
+      <section class="sf-center" aria-label="Managed chat">
+        <header class="sf-view-header">
+          <div class="sf-view-header-row">
+            <div class="sf-view-header-title">
+              ${ICONS.chat}
+              <strong>Unified in-view find design</strong>
+            </div>
+            <div class="sf-view-header-actions">
+              <div class="sf-view-header-group">
+                <button class="sf-icon-btn" type="button" data-tone="danger" aria-label="Stop chat" title="Stop chat">${ICONS.stop}</button>
+              </div>
+              <span class="sf-divider" aria-hidden="true"></span>
+              <div class="sf-view-header-group">
+                ${findBtn}
+              </div>
+            </div>
+          </div>
+          <div class="sf-view-meta">
+            <span>antigravity · ~/dev/nrw/subfleet-go</span>
+          </div>
+        </header>
+        <div class="sf-find-viewport${open ? ' has-find' : ''}">
+          ${open ? renderFindBar({ query: q, total, activeIdx, placeholder: 'Find (min 3 chars)…', minChars: 3 }) : ''}
+          ${showNativeOverlap ? `
+            <div class="native-browser-find" aria-label="Competing browser find">
+              <span class="native-find-tag">Browser Find</span>
+              <span class="native-find-input">${escHtml(q || 'index')}</span>
+              <span style="opacity:.7">1/2</span>
+              <span>×</span>
+            </div>` : ''}
+          <button class="sf-float-nav sf-float-top" type="button" aria-label="Jump to top" title="Jump to top">↑</button>
+          <div class="sf-scroll-area">
+            <div class="sf-stream-content" style="padding-top:38px">
+              <div class="sf-msg-user">${paintEntry(entries[0])}</div>
+              <div class="sf-step-row">▸ read (4), inspect · Verified header and viewport layout</div>
+              <div class="sf-msg-agent${valid && activeEntryId === 1 ? ' is-landed' : ''}">
+                <p style="margin:0">${paintEntry(entries[1])}</p>
+              </div>
+              <div class="sf-msg-agent${valid && activeEntryId === 2 ? ' is-landed' : ''}">
+                <p style="margin:0">${paintEntry(entries[2])}</p>
+              </div>
+            </div>
+          </div>
+          <button class="sf-float-nav sf-float-bottom" type="button" aria-label="Jump to latest" title="Jump to latest">↓</button>
+        </div>
+        <div class="sf-composer">
+          <span>Write a message…</span>
+          <span style="font-size:11px;opacity:0.75">antigravity · xhigh</span>
+        </div>
+      </section>`;
+  }
+
+  function renderFileViewerContent({ standalone = false }) {
+    const isProposed = state.version === 'proposed';
+    const open = isFindOpenNow();
+    const q = open ? currentQuery() : '';
+    const view = state.view;
+
+    /* Determine document specifics */
+    let icon = ICONS.fileYaml;
+    let fileName = 'config.full.yaml';
+    let fileSize = '15.6 KiB';
+    let switchable = false;
+    let lineChip = '';
+    let findDisabled = false;
+    let findTooltip = 'Find in file (Ctrl+F)';
+    let bodyHtml = '';
+    let total = 0;
+    let activeIdx = state.matchIndex[view] ?? 0;
+
+    if (view === 'large-paged') {
+      icon = ICONS.fileGo;
+      fileName = 'service.go';
+      fileSize = '148.2 KiB';
+      lineChip = '<span class="sf-line-chip"><span>L14</span><span class="sf-line-chip-x">×</span></span>';
+
+      /* Count matches across ALL pages! */
+      const allLines = LARGE_FILE_PAGES.flatMap((p, pIdx) => p.lines.map((l) => ({ ...l, pIdx })));
+      const hitPages = [];
+      if (q) {
+        const ql = q.toLowerCase();
+        for (const row of allLines) {
+          let pos = 0;
+          const low = row.text.toLowerCase();
+          while (true) {
+            const h = low.indexOf(ql, pos);
+            if (h === -1) break;
+            hitPages.push(row.pIdx);
+            pos = h + q.length;
+          }
+        }
+      }
+      total = hitPages.length;
+      if (total > 0) {
+        activeIdx = ((activeIdx % total) + total) % total;
+        state.largePage = hitPages[activeIdx];
+      } else {
+        activeIdx = 0;
+      }
+
+      /* Compute offset of first match on current page */
+      let offsetBeforePage = 0;
+      for (let i = 0; i < hitPages.length; i++) {
+        if (hitPages[i] < state.largePage) offsetBeforePage++;
+      }
+      const pageObj = LARGE_FILE_PAGES[state.largePage];
+      const counter = { count: offsetBeforePage };
+
+      bodyHtml = `
+        <nav class="sf-source-pages">
+          <button class="sf-page-btn" type="button" data-large-page="0" ${state.largePage === 0 ? 'disabled' : ''}>Previous</button>
+          <span>${pageObj.label}</span>
+          <button class="sf-page-btn" type="button" data-large-page="1" ${state.largePage === 1 ? 'disabled' : ''}>Next</button>
+        </nav>
+        <table class="sf-source">
+          <tbody>
+            ${pageObj.lines.map((row) => `
+              <tr class="${row.selected ? 'sf-line-target' : ''}">
+                <th>${row.n}</th>
+                <td>${q ? highlightText(row.text, q, counter, activeIdx) : escHtml(row.text)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
+    } else if (view === 'markdown' || view === 'html') {
+      switchable = true;
+      const isHtml = view === 'html';
+      const activeMode = isHtml ? state.htmlMode : state.mdMode;
+      icon = isHtml ? ICONS.fileHtml : ICONS.fileMd;
+      fileName = isHtml ? 'report.html' : 'shortcuts-guide.md';
+      fileSize = isHtml ? '8.4 KiB' : '4.2 KiB';
+
+      if (isHtml && activeMode === 'preview') {
+        findDisabled = true;
+        findTooltip = 'Switch to Raw to find in source';
+        bodyHtml = `
+          <div class="sf-html-frame">
+            <div style="font-weight:600;margin-bottom:6px">Build Summary</div>
+            <div style="color:var(--sf-text-muted);font-size:12px">Rendered HTML document preview.</div>
+            <div class="sf-html-card">
+              <div style="font-weight:600;margin-bottom:4px">Verification Suite</div>
+              <div style="font-size:12px;color:var(--sf-text-muted)">142 passed · 0 failed · Bundle budget within limit</div>
+            </div>
+          </div>`;
+      } else if (isHtml && activeMode === 'raw') {
+        const htmlLines = [
+          '<!doctype html>',
+          '<html lang="en">',
+          '<head><title>Build Summary</title></head>',
+          '<body>',
+          '  <main class="report">',
+          '    <h1>Keyboard shortcut verification</h1>',
+          '    <p>Every reading surface responds to the platform shortcut consistently.</p>',
+          '  </main>',
+          '</body>',
+          '</html>',
+        ];
+        total = countMatchesInStrings(htmlLines, q);
+        activeIdx = total > 0 ? ((activeIdx % total) + total) % total : 0;
+        const counter = { count: 0 };
+        bodyHtml = `
+          <table class="sf-source">
+            <tbody>
+              ${htmlLines.map((line, i) => `
+                <tr><th>${i + 1}</th><td>${q ? highlightText(line, q, counter, activeIdx) : escHtml(line)}</td></tr>`).join('')}
+            </tbody>
+          </table>`;
+      } else if (!isHtml && activeMode === 'preview') {
+        const mdBlocks = [
+          'Unified In-View Find Shortcuts',
+          'Press Cmd+F on macOS or Ctrl+F on Linux and Windows to invoke the pinned find bar inside the topmost reading surface.',
+          'Pressing the shortcut a second time refocuses and selects the current query without spawning a competing browser find bar.',
+          'Press Escape once to close only the find bar; press Escape again to dismiss the enclosing inspection drawer.',
+        ];
+        total = countMatchesInStrings(mdBlocks, q);
+        activeIdx = total > 0 ? ((activeIdx % total) + total) % total : 0;
+        const counter = { count: 0 };
+        bodyHtml = `
+          <article class="sf-markdown">
+            <h1>${q ? highlightText(mdBlocks[0], q, counter, activeIdx) : escHtml(mdBlocks[0])}</h1>
+            <p>${q ? highlightText(mdBlocks[1], q, counter, activeIdx) : escHtml(mdBlocks[1])}</p>
+            <ul>
+              <li>${q ? highlightText(mdBlocks[2], q, counter, activeIdx) : escHtml(mdBlocks[2])}</li>
+              <li>${q ? highlightText(mdBlocks[3], q, counter, activeIdx) : escHtml(mdBlocks[3])}</li>
+            </ul>
+          </article>`;
+      } else {
+        const mdRaw = [
+          '# Unified In-View Find Shortcuts',
+          '',
+          'Press `Cmd+F` on macOS or `Ctrl+F` on Linux and Windows to invoke the',
+          'pinned find bar inside the topmost reading surface.',
+          '',
+          '- Pressing the **shortcut** a second time refocuses and selects the query.',
+          '- Pressing `Escape` closes only the find bar, preserving the drawer.',
+        ];
+        total = countMatchesInStrings(mdRaw, q);
+        activeIdx = total > 0 ? ((activeIdx % total) + total) % total : 0;
+        const counter = { count: 0 };
+        bodyHtml = `
+          <table class="sf-source">
+            <tbody>
+              ${mdRaw.map((line, i) => `
+                <tr><th>${i + 1}</th><td>${q ? highlightText(line, q, counter, activeIdx) : escHtml(line)}</td></tr>`).join('')}
+            </tbody>
+          </table>`;
+      }
+    } else {
+      /* file-drawer or standalone: config.full.yaml */
+      total = countMatchesInStrings(CONFIG_YAML, q);
+      activeIdx = total > 0 ? ((activeIdx % total) + total) % total : 0;
+      const counter = { count: 0 };
+      bodyHtml = `
+        <table class="sf-source">
+          <tbody>
+            ${CONFIG_YAML.map((line, i) => `
+              <tr>
+                <th>${i + 1}</th>
+                <td>${q ? highlightText(line, q, counter, activeIdx) : escHtml(line)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    const findButtonHtml = isProposed
+      ? `<button class="sf-icon-btn" type="button" data-find-trigger aria-label="Find in file" title="${escHtml(findTooltip)}" aria-pressed="${open && !findDisabled}" ${findDisabled ? 'disabled' : ''}>${ICONS.findInView}</button>`
+      : '';
+
+    const activeSwitchMode = view === 'html' ? state.htmlMode : state.mdMode;
+    const showNativeLeak = !isProposed && state.state === 'active';
+
+    return `
+      <header class="sf-view-header">
+        <div class="sf-view-header-row">
+          <div class="sf-view-header-title">
+            ${icon}
+            <strong title="${escHtml(fileName)}">${escHtml(fileName)}</strong>
+            <span class="sf-path-copy-group">
+              <span class="sf-path-copy-btn">./</span>
+              <span class="sf-path-copy-btn">/</span>
+            </span>
+            ${lineChip}
+            <span class="sf-viewer-size">${fileSize}</span>
+          </div>
+          <div class="sf-view-header-actions">
+            <div class="sf-view-header-group">
+              ${switchable ? `
+                <div class="sf-segmented" role="group" aria-label="View mode">
+                  <button class="sf-seg-opt" type="button" data-doc-mode="preview" aria-pressed="${activeSwitchMode === 'preview'}">Preview</button>
+                  <button class="sf-seg-opt" type="button" data-doc-mode="raw" aria-pressed="${activeSwitchMode === 'raw'}">Raw</button>
+                </div>` : ''}
+              ${findButtonHtml}
+              <button class="sf-icon-btn" type="button" aria-label="Copy file contents" title="Copy file contents">${ICONS.copy}</button>
+              <button class="sf-icon-btn" type="button" aria-label="Download" title="Download">${ICONS.download}</button>
+              ${!standalone ? `<button class="sf-icon-btn" type="button" aria-label="Open in new tab" title="Open in new tab">${ICONS.openTab}</button>` : ''}
+            </div>
+            ${!standalone ? `
+              <span class="sf-divider" aria-hidden="true"></span>
+              <div class="sf-view-header-group">
+                <button class="sf-icon-btn" type="button" aria-label="Close" title="Close">${ICONS.close}</button>
+              </div>` : ''}
+          </div>
+        </div>
+      </header>
+      <div class="sf-find-viewport${open ? ' has-find' : ''}">
+        ${open ? renderFindBar({ query: q, total, activeIdx, placeholder: 'Find in file…' }) : ''}
+        ${showNativeLeak ? `
+          <div class="native-browser-find" aria-label="Browser page-wide find">
+            <span class="native-find-tag">Browser Find (page-wide)</span>
+            <span class="native-find-input">${escHtml(currentQuery() || 'host')}</span>
+            <span style="opacity:.7">${view === 'large-paged' ? '1/2 (page 1 only)' : '1/9 (+background)'}</span>
+            <span>×</span>
+          </div>` : ''}
+        <div class="sf-scroll-area${view !== 'markdown' && !(view === 'html' && activeSwitchMode === 'preview') ? ' is-source' : (view === 'markdown' && activeSwitchMode === 'raw') ? ' is-source' : ''}">${bodyHtml}</div>
+      </div>`;
+  }
+
+  function renderDiffViewerContent() {
+    const isProposed = state.version === 'proposed';
+    const open = isFindOpenNow();
+    const q = open ? currentQuery() : '';
+    const allTexts = DIFF_SECTIONS.flatMap((s) => s.rows.map((r) => r.text));
+    const total = countMatchesInStrings(allTexts, q);
+    const activeIdx = total > 0 ? (((state.matchIndex['diff-drawer'] ?? 0) % total) + total) % total : 0;
+    const counter = { count: 0 };
+
+    const findBtn = isProposed
+      ? `<button class="sf-icon-btn" type="button" data-find-trigger aria-label="Find in diff" title="Find in diff (Ctrl+F)" aria-pressed="${open}">${ICONS.findInView}</button>`
+      : '';
+
+    const showNativeLeak = !isProposed && state.state === 'active';
+
+    return `
+      <header class="sf-view-header">
+        <div class="sf-view-header-row">
+          <div class="sf-view-header-title">
+            ${ICONS.fileTs}
+            <strong title="web/src/components/fileviewer/FileViewerDrawer.tsx">
+              <span style="color:var(--sf-text-muted);font-weight:400">web/src/components/fileviewer/</span>FileViewerDrawer.tsx
+            </strong>
+            <span class="sf-path-copy-group">
+              <span class="sf-path-copy-btn">./</span>
+              <span class="sf-path-copy-btn">/</span>
+            </span>
+            <span class="sf-pill">master</span>
+          </div>
+          <div class="sf-view-header-actions">
+            <div class="sf-view-header-group">
+              ${findBtn}
+              <button class="sf-icon-btn" type="button" aria-label="Previous file" title="Previous file">‹</button>
+              <button class="sf-icon-btn" type="button" aria-label="Next file" title="Next file">›</button>
+              <button class="sf-icon-btn" type="button" aria-label="Refresh diff" title="Refresh diff">${ICONS.reload}</button>
+            </div>
+            <span class="sf-divider" aria-hidden="true"></span>
+            <div class="sf-view-header-group">
+              <button class="sf-icon-btn" type="button" aria-label="Close" title="Close">${ICONS.close}</button>
+            </div>
+          </div>
+        </div>
+      </header>
+      <div class="sf-find-viewport${open ? ' has-find' : ''}">
+        ${open ? renderFindBar({ query: q, total, activeIdx, placeholder: 'Find in diff…' }) : ''}
+        ${showNativeLeak ? `
+          <div class="native-browser-find" aria-label="Browser page-wide find">
+            <span class="native-find-tag">Browser Find (page-wide)</span>
+            <span class="native-find-input">${escHtml(currentQuery() || 'surface')}</span>
+            <span style="opacity:.7">0/0</span>
+            <span>×</span>
+          </div>` : ''}
+        <div class="sf-scroll-area sf-diff-body">
+          ${DIFF_SECTIONS.map((sec) => `
+            <section class="sf-diff-section">
+              <h4>${sec.title}</h4>
+              <table class="sf-diff-table">
+                <tbody>
+                  <tr class="sf-diff-hunk"><td colspan="3">${escHtml(sec.hunk)}</td></tr>
+                  ${sec.rows.map((r) => `
+                    <tr class="sf-diff-row-${r.kind}">
+                      <td class="sf-diff-num">${r.o}</td>
+                      <td class="sf-diff-num">${r.n}</td>
+                      <td class="sf-diff-code">${q ? highlightText(r.text, q, counter, activeIdx) : escHtml(r.text)}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </section>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  function updateCallout() {
+    const v = state.version;
+    const view = state.view;
+    if (v === 'current') {
+      const notes = {
+        'file-drawer': 'Current: File Viewer header has no Find button; pressing Cmd+F/Ctrl+F invokes browser page-wide find across the sidebar and background chat.',
+        'large-paged': 'Current: Large files (>2,000 lines) are paginated; native browser find only inspects the current page and misses matches on Page 2.',
+        'markdown': 'Current: Markdown Preview and Raw views have no in-view Find control or shortcut handling.',
+        'html': 'Current: HTML Preview and Raw views have no in-view Find control or shortcut handling.',
+        'standalone': 'Current: Standalone /files/:token tab exposes Copy/Download only, without Workbench Find or cross-page search.',
+        'diff-drawer': 'Current: Diff Viewer header has Prev/Next file and Refresh only; Cmd+F/Ctrl+F falls through to browser find.',
+        'conversation': 'Current: Conversation Find works, but pressing Cmd+F/Ctrl+F again while open spawns a competing browser find bar on top.',
+      };
+      calloutText.innerHTML = `<strong>${notes[view]}</strong>`;
+      return;
+    }
+    const notes = {
+      'file-drawer': 'Proposed: Unified Find button before Copy/Download/Open in File Viewer header; pinned FindBar searches immediately from 1 char, distinguishing active match (amber) from other matches; Escape closes only FindBar.',
+      'large-paged': 'Proposed: Full-file search across all 2,000-line pages; stepping with › or Enter automatically switches between Page 1 and Page 2 while preserving the existing L14 blue line selection.',
+      'markdown': 'Proposed: Markdown Preview searches rendered text (without raw syntax); toggle Preview/Raw in the viewer header to keep Find active and re-evaluate matches in Raw mode.',
+      'html': 'Proposed: HTML Preview keeps Find visible but disabled (tooltip: "Switch to Raw to find in source") so adjacent header buttons never shift; toggle to Raw in the header to enable full source search.',
+      'standalone': 'Proposed: Standalone /files/:token tab uses the exact same Find button, Cmd+F/Ctrl+F refocus behavior, and pinned FindBar without extra chrome.',
+      'diff-drawer': 'Proposed: Diff Viewer adds the same Find button beside file steppers; FindBar searches across Staged and Unstaged sections together with legible two-tier highlights over +/- lines.',
+      'conversation': 'Proposed: Managed chats and subagents reuse the exact same FindBar component and shortcut layer; repeated Cmd+F/Ctrl+F refocuses and selects the active query instead of opening browser find.',
+    };
+    calloutText.innerHTML = `<strong>${notes[view]}</strong>`;
+  }
+
+  function render(focusInput = false, selectInput = false) {
+    frame.dataset.theme = state.theme;
+    frame.dataset.viewport = state.viewport;
+
+    document.querySelectorAll('[data-rv-group]').forEach((group) => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === state[key]));
+      });
+    });
+
+    if (state.view === 'standalone') {
+      root.innerHTML = renderFileViewerContent({ standalone: true });
+    } else if (state.view === 'conversation') {
+      root.innerHTML = `
+        ${renderTopBar()}
+        <div class="sf-main">
+          ${renderSidebar()}
+          ${renderBackgroundChat(false)}
+        </div>`;
+    } else {
+      const drawerInner = state.view === 'diff-drawer'
+        ? renderDiffViewerContent()
+        : renderFileViewerContent({ standalone: false });
+      root.innerHTML = `
+        ${renderTopBar()}
+        <div class="sf-main">
+          ${renderSidebar()}
+          ${renderBackgroundChat(true)}
+        </div>
+        <div class="sf-drawer-backdrop">
+          <aside class="sf-drawer${state.view === 'diff-drawer' ? ' is-diff' : ''}" role="dialog" aria-label="Inspection drawer">
+            ${drawerInner}
+          </aside>
+        </div>`;
+    }
+
+    updateCallout();
+    wireSimulatedInteractions(focusInput, selectInput);
+  }
+
+  function stepMatch(delta) {
+    const cur = state.matchIndex[state.view] ?? 0;
+    state.matchIndex[state.view] = cur + delta;
+    render(true, false);
+  }
+
+  function wireSimulatedInteractions(focusInput, selectInput) {
+    const input = document.getElementById('sim-find-input');
+    if (input) {
+      if (focusInput) {
+        input.focus({ preventScroll: true });
+        if (selectInput) input.select();
+        else input.setSelectionRange(input.value.length, input.value.length);
+      }
+      input.addEventListener('input', (e) => {
+        if (state.state === 'zero') state.state = 'active';
+        state.queries[state.view] = e.target.value;
+        state.matchIndex[state.view] = 0;
+        render(true, false);
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          state.findOpen = false;
+          state.state = 'closed';
+          render(false, false);
+          root.querySelector('[data-find-trigger]')?.focus({ preventScroll: true });
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          stepMatch(e.shiftKey ? -1 : 1);
+        }
+      });
+    }
+
+    const trigger = root.querySelector('[data-find-trigger]');
+    if (trigger) {
+      trigger.addEventListener('click', () => {
+        if (trigger.disabled) return;
+        if (state.findOpen) {
+          render(true, true);
+        } else {
+          state.findOpen = true;
+          if (state.state === 'closed') state.state = 'active';
+          render(true, true);
+        }
+      });
+    }
+
+    root.querySelectorAll('[data-find-step]').forEach((btn) => {
+      btn.addEventListener('click', () => stepMatch(Number(btn.dataset.findStep)));
+    });
+
+    const closeBtn = root.querySelector('[data-find-close]');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => {
+        state.findOpen = false;
+        state.state = 'closed';
+        render(false, false);
+        root.querySelector('[data-find-trigger]')?.focus({ preventScroll: true });
+      });
+    }
+
+    root.querySelectorAll('[data-large-page]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.largePage = Number(btn.dataset.largePage);
+        render(false, false);
+      });
+    });
+
+    root.querySelectorAll('[data-doc-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (state.view === 'html') {
+          state.htmlMode = btn.dataset.docMode;
+          if (state.htmlMode === 'raw' && state.state !== 'closed') state.findOpen = true;
+        } else {
+          state.mdMode = btn.dataset.docMode;
+        }
+        state.matchIndex[state.view] = 0;
+        render(false, false);
+      });
+    });
+  }
+
+  /* Reviewer toolbar controls */
+  document.querySelectorAll('[data-rv-group]').forEach((group) => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (event) => {
+      const btn = event.target.closest('.rv-btn');
+      if (!btn) return;
+      state[key] = btn.dataset.value;
+      if (key === 'state') {
+        state.findOpen = state.state !== 'closed';
+      } else if (key === 'view' && state.state !== 'closed') {
+        state.findOpen = true;
+      }
+      render(false, false);
+    });
+  });
+
+  /* Live Cmd+F / Ctrl+F inside the mockup stage */
+  window.addEventListener('keydown', (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return;
+    if (state.version !== 'proposed') return;
+    if (state.view === 'html' && state.htmlMode === 'preview') {
+      e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    state.findOpen = true;
+    if (state.state === 'closed') state.state = 'active';
+    render(true, true);
+  });
+
+  render(false, false);
+})();
+</script>
+</body>
+</html>

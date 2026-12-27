@@ -433,10 +433,14 @@ describe('TranscriptView folding and auto-follow', () => {
       />,
     );
 
-    // Assert the collapsed group reflects the full 1m span and 12:01 completion time, not 2s / 12:00.
+    // Assert the collapsed group reflects the full 1m span paired with start time 12:00 (no end-time range).
     const group = await screen.findByRole('button', { name: /execute \(1\), read \(1\)/ });
     expect(group.querySelector('.sf-op-duration')).toHaveTextContent('1m');
-    expect(group.querySelector('time')).toHaveAttribute('datetime', longEnd);
-    expect(group.querySelector('time')).toHaveTextContent('12:01');
+    expect(group.querySelector('time')).toHaveAttribute('datetime', longStart);
+    expect(group.querySelector('time')).toHaveTextContent('12:00');
+    expect(group.querySelector('.sf-op-timing')).toHaveAttribute(
+      'data-timing-label',
+      'Dec 21, 12:00:00 · 1m',
+    );
   });
 });

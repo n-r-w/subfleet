@@ -30,11 +30,11 @@ it('shows creation time and measures elapsed time to last activity or the live c
   expect(container).toBeEmptyDOMElement();
 });
 
-// Operation timing places a leading control before duration and minute-only time, and omits unavailable spans.
-it('shows only valid operation durations next to a timestamp with full tooltip precision', () => {
+// Operation timing places a leading control before duration and minute-only time, marks live spans, and supports explicit duration overrides.
+it('shows only valid operation durations next to a timestamp with pending marker and tooltip precision', () => {
   // Arrange a start timestamp and a pending span.
   const timestamp = new Date(2026, 11, 21, 1, 21, 38).toISOString();
-  // Act and assert a pending operation with a leading action.
+  // Act and assert a pending operation with a leading action marks itself pending.
   const { container, rerender } = render(
     <OperationTiming
       timestamp={timestamp}
@@ -43,9 +43,39 @@ it('shows only valid operation durations next to a timestamp with full tooltip p
       leading={<button type="button">Copy</button>}
     />,
   );
+  const pill = container.querySelector('.sf-op-timing');
+  expect(pill).toHaveAttribute('data-pending', 'true');
+  expect(pill).toHaveAttribute('data-timing-label', 'Dec 21, 01:21:38 · 10s');
   expect(container).toHaveTextContent(/^Copy10s01:21$/);
   expect(screen.getByTitle('Dec 21, 01:21:38')).toHaveTextContent('01:21');
-  // Act and assert an instantaneous row omits duration.
-  rerender(<OperationTiming timestamp={timestamp} />);
+
+  // Act and assert a settled operation omits data-pending while keeping duration and timing label.
+  rerender(
+    <OperationTiming
+      timestamp={timestamp}
+      completedAt={new Date(Date.parse(timestamp) + 10000).toISOString()}
+    />,
+  );
+  expect(container.querySelector('.sf-op-timing')).not.toHaveAttribute('data-pending');
+  expect(container.querySelector('.sf-op-timing')).toHaveAttribute(
+    'data-timing-label',
+    'Dec 21, 01:21:38 · 10s',
+  );
+  expect(container).toHaveTextContent(/^10s01:21$/);
+
+  // Act and assert an explicit duration override (used by step groups) pairs start time and duration.
+  rerender(<OperationTiming timestamp={timestamp} durationMs={46000} pending />);
+  const groupPill = container.querySelector('.sf-op-timing');
+  expect(groupPill).toHaveAttribute('data-pending', 'true');
+  expect(groupPill).toHaveAttribute('data-timing-label', 'Dec 21, 01:21:38 · 46s');
+  expect(container).toHaveTextContent(/^46s01:21$/);
+
+  // Act and assert an instantaneous row omits duration and pending marker.
+  rerender(<OperationTiming timestamp={timestamp} pending />);
+  expect(container.querySelector('.sf-op-timing')).not.toHaveAttribute('data-pending');
+  expect(container.querySelector('.sf-op-timing')).toHaveAttribute(
+    'data-timing-label',
+    'Dec 21, 01:21:38',
+  );
   expect(container).toHaveTextContent(/^01:21$/);
 });

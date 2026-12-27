@@ -30,26 +30,36 @@ interface OperationTimingProps {
   completedAt?: string; // Authoritative finish stamp, if recorded.
   pending?: boolean; // Whether execution has yet to finish.
   now?: number; // Current wall-clock sample for a pending operation.
+  durationMs?: number; // Optional precomputed span in milliseconds (for grouped rows).
   leading?: ReactNode; // Optional control before the duration and time.
   className?: string; // Additional row-specific styling hook.
 }
 
-// Pins minute-precision time to the right of any duration and leading control.
+// Carries timing metadata for the shared context menu and displays live durations while running.
 export function OperationTiming({
   timestamp,
   completedAt,
   pending,
   now,
+  durationMs,
   leading,
   className,
 }: OperationTimingProps) {
   const end = pending ? (now ?? Number.NaN) : Date.parse(completedAt ?? '');
-  const duration = formatDuration(end - Date.parse(timestamp ?? ''));
+  const spanMs = durationMs ?? end - Date.parse(timestamp ?? '');
+  const duration = formatDuration(spanMs);
+  const livePending = Boolean(pending && duration);
+  const fullStamp = formatFullDateTime(timestamp);
+  const timingLabel = [fullStamp, duration].filter(Boolean).join(' · ');
   return (
-    <span className={className ? `sf-op-timing ${className}` : 'sf-op-timing'}>
+    <span
+      className={className ? `sf-op-timing ${className}` : 'sf-op-timing'}
+      data-pending={livePending ? 'true' : undefined}
+      data-timing-label={timingLabel || undefined}
+    >
       {leading}
       {duration && <span className="sf-op-duration">{duration}</span>}
-      <time className="sf-op-time" dateTime={timestamp} title={formatFullDateTime(timestamp)}>
+      <time className="sf-op-time" dateTime={timestamp} title={fullStamp}>
         {formatTime(timestamp)}
       </time>
     </span>

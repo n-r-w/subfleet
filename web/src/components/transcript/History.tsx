@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useId, useMemo, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import type { Activity } from '../../api/types';
 import { type FileRequest, useTaskFiles } from '../../state/sourceFiles';
@@ -30,6 +30,7 @@ import { displayCursors, type HistoryNavigation, historySpans } from '../stream/
 import { StepGroupRow } from '../stream/StepGroupRow';
 import { type MemoryLanding, useMemoryLanding } from '../stream/useMemoryLanding';
 import { useStepGroups } from '../stream/useStepGroups';
+import { type StreamRowCopy, useStreamContextMenu } from '../stream/useStreamContextMenu';
 import {
   readingRowIndex,
   type SavedReadingPosition,
@@ -38,7 +39,6 @@ import {
 } from '../stream/useStreamIndex';
 import { STREAM_DEFAULT_ITEM_HEIGHT, useStreamScroll } from '../stream/useStreamScroll';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
-import { CopyButton } from '../ui/CopyButton';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { type CallIconState, EntityIcon } from '../ui/EntityIcon';
 import { OperationTiming } from '../ui/Timing';
@@ -59,24 +59,6 @@ interface Props {
   onSelect: (id: string) => void;
   /** Opens a file backed by a grant from this stream. */
   onFile: (request: FileRequest) => void;
-}
-
-// Interactive targets inside a message handle their own clicks without toggling the touch pill.
-const interactiveMessageTarget =
-  'a, button, summary, input, textarea, select, [role="button"], [role="link"], .sf-message-meta';
-
-// Identifies non-hover pointers where message metadata opens on tap instead of mouse hover.
-function isTouchPointer() {
-  return typeof window !== 'undefined' && window.matchMedia?.('(hover: none)').matches === true;
-}
-
-// Ignores interactive elements and active text selections when toggling the touch metadata pill.
-function touchMessageAnchor(event: MouseEvent) {
-  if (!isTouchPointer()) return undefined;
-  if (!(event.target instanceof Element)) return undefined;
-  if (event.target.closest(interactiveMessageTarget)) return undefined;
-  if (window.getSelection()?.toString()) return undefined;
-  return event.target.closest('article.sf-message')?.getAttribute('data-anchor') ?? undefined;
 }
 
 // Labels a standalone turn-finished event when no message carries it.
@@ -119,7 +101,6 @@ function ActivityItem({
   now,
   openItems,
   openOnLanding,
-  metaOpen,
 }: Props & {
   row: HistoryRow;
   subagentRoles: Record<string, string>;
@@ -129,11 +110,13 @@ function ActivityItem({
   openItems: Set<string>;
   /** Opens the exact disclosed row on a new landing. */
   openOnLanding?: number;
-  /** Whether the touch floating metadata pill is open for this message. */
-  metaOpen?: boolean;
 }) {
   const { chat, kind } = row;
   const key = itemKey(row);
+  const timingAttrs = {
+    'data-anchor': key,
+    'data-timing-target': key,
+  } as const;
   const [expanded, setExpanded] = useState(() => openItems.has(key) || openOnLanding !== undefined);
   const disclosure = {
     open: expanded,
@@ -162,7 +145,7 @@ function ActivityItem({
     );
   if (row.child_settlement)
     return (
-      <article data-anchor={itemKey(row)}>
+      <article {...timingAttrs}>
         <ChildSettlement
           settlement={row.child_settlement}
           timestamp={row.created_at}
@@ -173,7 +156,7 @@ function ActivityItem({
     );
   if (row.action)
     return (
-      <article data-anchor={itemKey(row)}>
+      <article {...timingAttrs}>
         <Delegation
           action={row.action}
           onSelect={onSelect}
@@ -206,7 +189,7 @@ function ActivityItem({
       </>
     );
     return (
-      <article data-anchor={itemKey(row)}>
+      <article {...timingAttrs}>
         {hasWorkflowCallBody(call) ? (
           <details className="sf-step" {...disclosure}>
             <DisclosureSummary className="sf-row sf-stream-summary">{heading}</DisclosureSummary>
@@ -259,7 +242,7 @@ function ActivityItem({
       </>
     );
     return (
-      <article data-anchor={itemKey(row)}>
+      <article {...timingAttrs}>
         {wait || hasSubagentCallBody(call) ? (
           <details className={wait ? 'sf-step sf-wait-step' : 'sf-step'} {...disclosure}>
             <DisclosureSummary className="sf-row sf-stream-summary">{heading}</DisclosureSummary>
@@ -273,7 +256,7 @@ function ActivityItem({
   }
   if (row.workflow)
     return (
-      <article data-anchor={itemKey(row)}>
+      <article {...timingAttrs}>
         <details className="sf-step">
           <DisclosureSummary className="sf-row sf-stream-summary">
             <WorkflowEventHeading event={row.workflow} />
@@ -290,7 +273,7 @@ function ActivityItem({
     const context = tool && !expanded && toolContext(chat?.tool_subject, chat?.tool_args, text);
     const thinkingTitle = !tool ? singleLine(text) || undefined : undefined;
     return (
-      <article data-anchor={itemKey(row)}>
+      <article {...timingAttrs}>
         <details className="sf-step" {...disclosure}>
           <DisclosureSummary className="sf-row sf-stream-summary">
             <EntityIcon
@@ -359,20 +342,8 @@ function ActivityItem({
   if (prompt) {
     const hasStatus = Boolean(promptStatus || inlineOutcome);
     return (
-      <article
-        className="sf-message sf-message-prompt"
-        data-speaker="You"
-        data-anchor={key}
-        data-meta-open={metaOpen ? 'true' : undefined}
-      >
-        <div className="sf-message-overlay">
-          <div className="sf-message-meta">
-            <OperationTiming
-              timestamp={row.created_at}
-              leading={text && <CopyButton message text={text} timestamp={row.created_at} />}
-            />
-          </div>
-        </div>
+      <article className="sf-message sf-message-prompt" data-speaker="You" {...timingAttrs}>
+        <OperationTiming timestamp={row.created_at} />
         <div className="sf-prompt-main">
           {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
           {text && (
@@ -410,20 +381,8 @@ function ActivityItem({
         (row.outcome === 'stopped' || row.outcome === 'failed'));
     const hasStatus = Boolean(partial || inlineOutcome);
     return (
-      <article
-        className="sf-message sf-message-answer"
-        data-speaker="Answer"
-        data-anchor={key}
-        data-meta-open={metaOpen ? 'true' : undefined}
-      >
-        <div className="sf-message-overlay">
-          <div className="sf-message-meta">
-            <OperationTiming
-              timestamp={row.created_at}
-              leading={text && <CopyButton message text={text} timestamp={row.created_at} />}
-            />
-          </div>
-        </div>
+      <article className="sf-message sf-message-answer" data-speaker="Answer" {...timingAttrs}>
+        <OperationTiming timestamp={row.created_at} />
         <div className="sf-answer-main">
           {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
           {text && <Answer text={text} links={links} source={source} onOpenFile={open} />}
@@ -452,7 +411,7 @@ function ActivityItem({
       : undefined;
   if (!finished || text || error)
     return (
-      <article data-anchor={itemKey(row)}>
+      <article {...timingAttrs}>
         <DiagnosticRow
           text={text}
           fallback={activityLabel(kind)}
@@ -463,7 +422,7 @@ function ActivityItem({
       </article>
     );
   return (
-    <article data-anchor={itemKey(row)}>
+    <article {...timingAttrs}>
       <div className="sf-row">
         <EntityIcon
           kind="system"
@@ -594,43 +553,6 @@ export function History({
   const viewportId = useId();
   const [saved] = useState(() => positions.get(id));
   const [openItems] = useState(() => saved?.openItems ?? new Set<string>());
-  const scrollerNode = useRef<HTMLElement | null>(null);
-  const [openMeta, setOpenMeta] = useState<{ taskId: string; anchor: string } | null>(null);
-  const openMetaKey = openMeta?.taskId === id ? openMeta.anchor : null;
-
-  // Handle touch message tap delegation and outside-tap/Escape dismissal for the floating pill.
-  useEffect(() => {
-    const handleClick = (event: MouseEvent) => {
-      if (!scrollerNode.current?.contains(event.target as Node | null)) return;
-      const anchor = touchMessageAnchor(event);
-      if (!anchor) return;
-      setOpenMeta((current) =>
-        current?.taskId === id && current.anchor === anchor ? null : { taskId: id, anchor },
-      );
-    };
-    document.addEventListener('click', handleClick);
-    return () => {
-      document.removeEventListener('click', handleClick);
-    };
-  }, [id]);
-
-  useEffect(() => {
-    if (!openMetaKey) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      const article =
-        event.target instanceof Element ? event.target.closest('article.sf-message') : null;
-      if (article?.getAttribute('data-anchor') !== openMetaKey) setOpenMeta(null);
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenMeta(null);
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [openMetaKey]);
   const { rows } = snapshot.history;
   const { timeline, chat, task } = snapshot;
   const settledAttempts = useMemo(() => {
@@ -768,13 +690,27 @@ export function History({
     },
   );
   const { placement, virtualKey, seekIndex, listChanged, restoreOffset, scrollerRef } = nav;
-  const setScroller = useCallback(
-    (node: HTMLElement | Window | null) => {
-      scrollerNode.current = node instanceof HTMLElement ? node : null;
-      scrollerRef(node);
-    },
-    [scrollerRef],
-  );
+  const copyByTarget = useMemo(() => {
+    const map = new Map<string, StreamRowCopy>();
+    for (const { key, row } of items) {
+      const text = row.chat?.text;
+      if (!text?.trim()) continue;
+      if (
+        row.kind === 'input_sent' ||
+        row.kind === 'turn_accepted' ||
+        row.kind === 'turn_steered' ||
+        row.kind === 'text' ||
+        row.kind === 'turn_finished'
+      ) {
+        map.set(key, { text, label: 'Copy message' });
+      } else if (row.kind === 'thinking') {
+        map.set(key, { text, label: 'Copy' });
+      }
+    }
+    return map;
+  }, [items]);
+  const resolveCopy = useCallback((target: string) => copyByTarget.get(target), [copyByTarget]);
+  const contextMenu = useStreamContextMenu(id, scrollerRef, resolveCopy);
   const { origin: firstItemIndex, indices } = useStreamIndex(rendered, virtualKey);
   const initialTarget = useStreamInitialTarget(placement, indices, saved, restoreOffset, seekIndex);
   const at = (index: number) => rendered[index - firstItemIndex];
@@ -795,7 +731,7 @@ export function History({
         id={viewportId}
         components={{ Footer: TimelineFooter }}
         context={{ taskId: id, pendingMessage: snapshot.has_after ? undefined : pendingMessage }}
-        scrollerRef={setScroller}
+        scrollerRef={contextMenu.scrollerRef}
         tabIndex={0}
         rangeChanged={({ endIndex }) => {
           listChanged();
@@ -823,6 +759,7 @@ export function History({
                 className="sf-step-group-header"
                 data-anchor={item.item.key}
                 data-group-key={item.key}
+                data-timing-target={item.key}
               >
                 <StepGroupRow
                   steps={item.steps}
@@ -856,12 +793,12 @@ export function History({
                 openOnLanding={
                   landed && (jump?.expandTool || jump?.findQuery) ? jump.token : undefined
                 }
-                metaOpen={openMetaKey === item.item.key}
               />
             </div>
           );
         }}
       />
+      {contextMenu.menuPortal}
     </FloatingScrollNav>
   );
 }

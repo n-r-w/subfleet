@@ -472,22 +472,29 @@
   color: var(--sf-text);
 }
 
-/* Duration expands left; minute-precision time always occupies the same right edge. */
+/* Operation timing carries context-menu metadata; only live pending durations and touch-expanded headers display inline. */
 .sf-op-timing {
-  position: relative;
-  display: inline-flex;
+  display: none;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex: none;
   margin-inline-start: auto;
   color: var(--sf-text-muted);
   font: 11px var(--sf-font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  user-select: none;
 }
 .sf-op-time {
   inline-size: 5ch;
   text-align: end;
+}
+/* Live running operations keep their ticking duration visible at rest without reserving clock width. */
+.sf-op-timing[data-pending="true"] {
+  display: inline-flex;
+}
+.sf-op-timing[data-pending="true"] > .sf-op-time {
+  display: none;
 }
 /* Keep background status quiet and fixed immediately before operation timing. */
 .sf-tool-qualifier {
@@ -497,11 +504,52 @@
   font-size: 11px;
   white-space: nowrap;
 }
-.sf-tool-qualifier + .sf-op-timing {
+:where(
+    .sf-tool-qualifier,
+    .sf-step.sf-row > b,
+    .sf-target-heading > b.sf-event-note,
+    .sf-step > summary.sf-row > b
+  )
+  + .sf-op-timing {
   margin-inline-start: 0;
 }
 .sf-step > summary.sf-row > .sf-tool-qualifier {
   order: 2;
+}
+/* On touch devices, expanded rows display timing inline in the open header where collapsed previews are hidden. */
+@media (hover: none) {
+  :where(
+      .sf-step-group[aria-expanded="true"],
+      details.sf-step[open] > summary.sf-row,
+      .sf-row.sf-target-heading:has(.sf-inline-disclosure[aria-expanded="true"])
+    )
+    > .sf-op-timing,
+  :where(.sf-entry-panel:has(.sf-entry-toggle[aria-expanded="true"]) > .sf-transcript-row-header)
+    .sf-op-timing {
+    display: inline-flex;
+  }
+  :where(
+      .sf-step-group[aria-expanded="true"],
+      details.sf-step[open] > summary.sf-row,
+      .sf-row.sf-target-heading:has(.sf-inline-disclosure[aria-expanded="true"])
+    )
+    > .sf-op-timing[data-pending="true"]
+    > .sf-op-time,
+  :where(.sf-entry-panel:has(.sf-entry-toggle[aria-expanded="true"]) > .sf-transcript-row-header)
+    .sf-op-timing[data-pending="true"]
+    > .sf-op-time {
+    display: inline;
+  }
+}
+/* Non-interactive timestamp header inside the shared stream row context menu. */
+.sf-context-timing-item.ant-dropdown-menu-item-disabled {
+  cursor: default;
+}
+.sf-context-timing {
+  color: var(--sf-text-muted);
+  font: 11.5px var(--sf-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .sf-timeline article.sf-message-prompt,
@@ -533,73 +581,6 @@
   gap: 6px;
   margin-top: 6px;
 }
-/* Zero-height sticky layer floats Copy + HH:MM over the top-right corner without reserving layout space. */
-.sf-message-overlay {
-  position: sticky;
-  top: 4px;
-  z-index: 2;
-  height: 0;
-  overflow: visible;
-  display: flex;
-  justify-content: flex-end;
-  pointer-events: none;
-}
-.sf-message-meta {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  margin-top: -2px;
-  margin-inline-end: -4px;
-  padding: 1px 6px 1px 3px;
-  border-radius: 6px;
-  border: 1px solid var(--sf-border);
-  background: var(--sf-surface);
-  box-shadow: 0 2px 6px light-dark(rgba(31, 35, 40, 0.12), rgba(0, 0, 0, 0.35));
-  opacity: 0;
-  pointer-events: none;
-  user-select: none;
-  transition: opacity 0.12s ease;
-}
-.sf-message-meta:not(:has(.sf-message-copy)) {
-  padding-inline-start: 6px;
-}
-.sf-message-meta > .sf-op-timing {
-  margin-inline-start: 0;
-  gap: 4px;
-}
-.sf-message-meta > .sf-op-timing > .sf-message-copy.ant-btn {
-  color: var(--sf-text-muted);
-  transition:
-    color 0.12s ease,
-    background-color 0.12s ease;
-}
-.sf-message-meta > .sf-op-timing > .sf-message-copy.ant-btn:where(:hover) {
-  color: var(--sf-text);
-  background: var(--sf-surface-hover);
-}
-.sf-message-meta > .sf-op-timing > .sf-message-copy.ant-btn:where(:focus-visible) {
-  outline: 2px solid var(--sf-accent);
-  outline-offset: -2px;
-}
-.sf-message-meta > .sf-op-timing > .sf-message-copy.ant-btn:where(:has(.anticon-check)) {
-  color: var(--sf-hl-addition);
-}
-@media (hover: hover) {
-  .sf-message:hover > .sf-message-overlay > .sf-message-meta {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-.sf-message:where(
-    [data-meta-open="true"],
-    :has(.sf-message-copy:focus-visible),
-    :has(.sf-message-copy .anticon-check)
-  )
-  > .sf-message-overlay
-  > .sf-message-meta {
-  opacity: 1;
-  pointer-events: auto;
-}
 .sf-timeline-empty-live {
   flex: 1;
   display: flex;
@@ -614,59 +595,6 @@
   padding: 8px 22px 12px;
   font-size: 12.5px;
   color: var(--sf-text-muted);
-}
-
-/* Float transcript row copy over the HH:MM slot on hover/focus/copied so zero width is reserved at rest. */
-.sf-entry-panel .sf-op-timing > .sf-message-copy.ant-btn {
-  position: absolute;
-  inset-block-start: 50%;
-  inset-inline-end: 0;
-  transform: translateY(-50%);
-  color: var(--sf-text-muted);
-  opacity: 0;
-  pointer-events: none;
-  /* Override AntD's default all-property transition so HH:MM <-> Copy swaps instantaneously. */
-  transition:
-    color 0.12s ease,
-    background-color 0.12s ease;
-}
-.sf-entry-panel .sf-op-timing > .sf-message-copy.ant-btn:where(:hover) {
-  color: var(--sf-text);
-  background: var(--sf-surface-hover);
-}
-.sf-entry-panel .sf-op-timing > .sf-message-copy.ant-btn:where(:focus-visible) {
-  outline: 2px solid var(--sf-accent);
-  outline-offset: -2px;
-}
-.sf-entry-panel .sf-op-timing > .sf-message-copy.ant-btn:where(:has(.anticon-check)) {
-  color: var(--sf-hl-addition);
-}
-.sf-entry-panel
-  .sf-op-timing
-  > .sf-message-copy.ant-btn:where(:focus-visible, :has(.anticon-check)),
-.sf-entry-panel:hover .sf-op-timing > .sf-message-copy.ant-btn {
-  opacity: 1;
-  pointer-events: auto;
-}
-.sf-entry-panel
-  .sf-op-timing:where(
-    :has(> .sf-message-copy:focus-visible),
-    :has(> .sf-message-copy .anticon-check)
-  )
-  > .sf-op-time,
-.sf-entry-panel:hover .sf-op-timing:where(:has(> .sf-message-copy)) > .sf-op-time {
-  visibility: hidden;
-}
-@media (hover: none) {
-  .sf-entry-panel .sf-op-timing > .sf-message-copy.ant-btn {
-    position: static;
-    transform: none;
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .sf-entry-panel .sf-op-timing > .sf-op-time {
-    visibility: visible;
-  }
 }
 /* Flat and expandable step rows align flush left; the chevron sits inline after text. */
 .sf-step.sf-row {
@@ -742,8 +670,9 @@
 .sf-step > summary > b {
   white-space: nowrap;
 }
-/* Keep trailing outcome notes aligned with the timestamp on all step rows. */
+/* Keep trailing outcome notes right-aligned on all step and target rows. */
 .sf-step.sf-row > b,
+.sf-target-heading > b.sf-event-note,
 .sf-step > summary.sf-row > b {
   order: 2;
   margin-inline-start: auto;
@@ -753,11 +682,6 @@
 .sf-step.sf-row > .sf-op-timing,
 .sf-step > summary.sf-row > .sf-op-timing {
   order: 3;
-}
-.sf-step.sf-row > b + .sf-op-timing,
-.sf-target-heading > b.sf-event-note + .sf-op-timing,
-.sf-step > summary.sf-row > b + .sf-op-timing {
-  margin-inline-start: 0;
 }
 .sf-step.sf-row
   > span:not(

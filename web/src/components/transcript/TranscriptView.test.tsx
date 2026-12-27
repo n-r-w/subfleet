@@ -584,13 +584,12 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(screen.queryByText('SECRET_RAW_TOKEN_PAYLOAD')).not.toBeInTheDocument();
   });
 
-  it('CopyButton resets its timer on repeat clicks and offers manual copy on clipboard rejection', async () => {
+  it('opens the shared context menu on collapsed transcript messages to show timing and copy with manual fallback', async () => {
     const originalClipboard = navigator.clipboard;
     try {
       // Arrange clipboard mock that resolves first and then rejects.
       const writeText = vi
         .fn<(text: string) => Promise<void>>()
-        .mockResolvedValueOnce(undefined)
         .mockResolvedValueOnce(undefined)
         .mockRejectedValueOnce(new Error('permission denied'));
       Object.defineProperty(navigator, 'clipboard', {
@@ -607,64 +606,26 @@ describe('TranscriptView folding and auto-follow', () => {
         <TranscriptView sessionId="sf-copy" entries={[entry]} subagentRoles={{}} />,
       );
 
-      // Copy directly from a collapsed message without changing its reading state.
-      fireEvent.click(await screen.findByRole('button', { name: /^Prompt/ }));
-      const copyButton = screen.getByRole('button', { name: 'Copy message' });
-      const timeBox = copyButton.closest('.sf-entry-time');
-      expect(timeBox).not.toBeNull();
-      const timeEl = timeBox?.querySelector('time');
-      expect(timeEl).not.toBeNull();
-      expect(
-        copyButton.compareDocumentPosition(timeEl as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      expect(copyButton).toBeVisible();
-      expect(timeEl).toBeVisible();
-      expect(timeEl).toHaveTextContent(/^01:21$/);
-      expect(timeEl).toHaveAttribute('title', 'Dec 21, 01:21:38');
-      expect(copyButton).toHaveAttribute('title', 'Copy message · Dec 21, 01:21:38');
+      // Act collapse the message and right-click its header to open the context menu without expanding it.
+      const toggle = await screen.findByRole('button', { name: /^Prompt/ });
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('button', { name: 'Copy message' })).toBeNull();
 
-      // Act click Copy, advance 1000ms, then click again so the reset timer must extend.
-      vi.useFakeTimers();
-      await act(async () => {
-        fireEvent.click(copyButton);
-        await Promise.resolve();
-      });
-      expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+      expect(fireEvent.contextMenu(toggle, { button: 2, clientX: 90, clientY: 60 })).toBe(false);
+      const menu = await screen.findByRole('menu');
+      expect(within(menu).getByText('Dec 21, 01:21:38')).toBeInTheDocument();
+      fireEvent.click(within(menu).getByRole('menuitem', { name: /Copy message/ }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith('Payload text'));
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
-      act(() => {
-        vi.advanceTimersByTime(1000);
-      });
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Copied' }));
-        await Promise.resolve();
-      });
-
-      // Assert still Copied after another 1000ms (2000ms since first click, 1000ms since second).
-      act(() => {
-        vi.advanceTimersByTime(1000);
-      });
-      expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
-
-      // Assert resets to Copy once 1500ms elapse after the second click.
-      act(() => {
-        vi.advanceTimersByTime(500);
-      });
-      expect(screen.getByRole('button', { name: 'Copy message' })).toBeTruthy();
-
-      // Act trigger a rejected clipboard write.
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
-        await Promise.resolve();
-      });
-      // Assert the original text is available for manual copying without a false success.
-      expect(writeText).toHaveBeenCalledTimes(3);
-      expect(writeText).toHaveBeenCalledWith('Payload text');
-      expect(screen.getByRole('button', { name: /^Prompt/ })).toHaveAttribute(
-        'aria-expanded',
-        'false',
+      // Act trigger a rejected clipboard write via context menu and assert manual copy fallback opens.
+      fireEvent.contextMenu(toggle, { button: 2, clientX: 90, clientY: 60 });
+      fireEvent.click(await screen.findByRole('menuitem', { name: /Copy message/ }));
+      expect(await screen.findByRole('textbox', { name: 'Text to copy' })).toHaveValue(
+        'Payload text',
       );
-      expect(screen.getByRole('textbox', { name: 'Text to copy' })).toHaveValue('Payload text');
-      expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
       unmount();
     } finally {
@@ -672,7 +633,6 @@ describe('TranscriptView folding and auto-follow', () => {
         configurable: true,
         value: originalClipboard,
       });
-      vi.useRealTimers();
     }
   });
 
@@ -705,15 +665,14 @@ describe('TranscriptView folding and auto-follow', () => {
       'href',
       '/files/source',
     );
-    // Act copy the expanded thought.
+    // Act copy the expanded thought via its row context menu.
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     try {
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-      });
+      fireEvent.contextMenu(body, { button: 2, clientX: 90, clientY: 80 });
+      fireEvent.click(await screen.findByRole('menuitem', { name: /Copy/ }));
       // Assert copying preserves the original plain text and line endings.
-      expect(writeText).toHaveBeenCalledWith(text);
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(text));
     } finally {
       vi.unstubAllGlobals();
     }
@@ -919,5 +878,61 @@ describe('TranscriptView folding and auto-follow', () => {
         within(lifecycleDetails).getByText('Backend process crashed', { selector: 'pre' }),
       ).toBeVisible(),
     );
+  });
+
+  // Subagent transcript reuses the shared touch tap-to-open context menu for static rows.
+  it('opens the shared context menu on tap for static transcript rows on touch devices', async () => {
+    // Arrange a touch matchMedia stub and a static session-started row alongside an expandable prompt.
+    let touch = true;
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(hover: none)' ? touch : false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      const createdAt = new Date(2026, 11, 21, 1, 20, 0).toISOString();
+      render(
+        <TranscriptView
+          sessionId="sf-touch"
+          entries={[
+            makeEntry(0, {
+              kind: 'session_started',
+              status: 'info',
+              text: '',
+              created_at: createdAt,
+            }),
+            makeEntry(1, {
+              kind: 'prompt',
+              status: 'info',
+              text: 'Review the diff',
+              created_at: new Date(2026, 11, 21, 1, 21, 0).toISOString(),
+            }),
+          ]}
+          subagentRoles={{}}
+        />,
+      );
+
+      const diagnostic = await screen.findByText('Diagnostic', { selector: 'span' });
+
+      // Act tap the static row on touch.
+      fireEvent.click(diagnostic, { clientX: 80, clientY: 90 });
+      // Assert the shared context menu displays the full timestamp.
+      const touchMenu = await screen.findByRole('menu');
+      expect(within(touchMenu).getByText('Dec 21, 01:20:00')).toBeInTheDocument();
+
+      // Act switch to desktop pointer and left-click; assert no new menu opens after Escape.
+      fireEvent.keyDown(document, { key: 'Escape' });
+      touch = false;
+      fireEvent.click(diagnostic, { clientX: 80, clientY: 90 });
+      await waitFor(() => expect(screen.queryByText('Dec 21, 01:20:00')).toBeNull());
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

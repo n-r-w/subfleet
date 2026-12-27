@@ -28,6 +28,7 @@ import { displayCursors, type HistoryNavigation, historySpans } from '../stream/
 import { StepGroupRow } from '../stream/StepGroupRow';
 import { type MemoryLanding, useMemoryLanding } from '../stream/useMemoryLanding';
 import { useStepGroups } from '../stream/useStepGroups';
+import { type StreamRowCopy, useStreamContextMenu } from '../stream/useStreamContextMenu';
 import {
   type SavedReadingPosition,
   useStreamIndex,
@@ -38,7 +39,6 @@ import {
   type StreamPages,
   useStreamScroll,
 } from '../stream/useStreamScroll';
-import { CopyButton } from '../ui/CopyButton';
 import { Chevron } from '../ui/Disclosure';
 import { EntityIcon } from '../ui/EntityIcon';
 import { OperationTiming } from '../ui/Timing';
@@ -371,8 +371,33 @@ export function TranscriptView({
       target: target ?? historyTarget,
     },
   );
-  const { measure, listChanged, placement, virtualKey, seekIndex, isFollowing, restoreOffset } =
-    nav;
+  const {
+    measure,
+    listChanged,
+    placement,
+    virtualKey,
+    seekIndex,
+    isFollowing,
+    restoreOffset,
+    scrollerRef,
+  } = nav;
+  const copyByTarget = useMemo(() => {
+    const map = new Map<string, StreamRowCopy>();
+    for (const item of panels) {
+      const entry = item.entry;
+      if (!entry) continue;
+      if (entry.kind !== 'prompt' && entry.kind !== 'answer' && entry.kind !== 'thinking') continue;
+      const text = entryContent(entry);
+      if (!text?.trim()) continue;
+      map.set(item.key, {
+        text,
+        label: entry.kind === 'thinking' ? 'Copy' : 'Copy message',
+      });
+    }
+    return map;
+  }, [panels]);
+  const resolveCopy = useCallback((target: string) => copyByTarget.get(target), [copyByTarget]);
+  const contextMenu = useStreamContextMenu(sessionId, scrollerRef, resolveCopy);
   const { origin, indices } = useStreamIndex(rendered, virtualKey);
   const initialTarget = useStreamInitialTarget(placement, indices, saved, restoreOffset, seekIndex);
   const latestOverrides = useRef(overrides);
@@ -456,10 +481,6 @@ export function TranscriptView({
       (entry?.subagent?.op === 'subagent_wait'
         ? nativeWait(entry.subagent, subagentRoles, sessions, sessionId, onSelect)
         : undefined);
-    const copy =
-      entry?.kind === 'prompt' || entry?.kind === 'answer' || entry?.kind === 'thinking'
-        ? entryContent(entry)
-        : undefined;
     const message = entry?.kind === 'prompt' || entry?.kind === 'answer';
     const subagentPreview =
       entry?.subagent && !wait ? subagentCallPreview(entry.subagent, subagentRoles) : undefined;
@@ -573,9 +594,6 @@ export function TranscriptView({
             completedAt={completedAt}
             pending={pending}
             now={now}
-            leading={
-              copy?.trim() && <CopyButton message={message} text={copy} timestamp={timestamp} />
-            }
           />
         </div>
       ),
@@ -621,7 +639,7 @@ export function TranscriptView({
         firstItemIndex={origin}
         computeItemKey={(index) => rendered[index - origin]?.key ?? index}
         initialTopMostItemIndex={initialTarget}
-        scrollerRef={nav.scrollerRef}
+        scrollerRef={contextMenu.scrollerRef}
         rangeChanged={measure}
         itemsRendered={listChanged}
         totalListHeightChanged={listChanged}
@@ -635,6 +653,7 @@ export function TranscriptView({
                 className="sf-step-group-header"
                 data-member={virtual.item.key}
                 data-group-key={virtual.key}
+                data-timing-target={virtual.key}
                 data-cursor={cursor(virtual.item)}
                 data-cursor-end={cursor(virtual.members.at(-1) ?? virtual.item)}
               >
@@ -657,6 +676,7 @@ export function TranscriptView({
               className={`${className}${virtual.kind === 'group-child' ? ' sf-step-group-child' : ''}${landed ? ' sf-memory-landed' : ''}`}
               data-member={item.key}
               data-cursor={item.row?.cursor ?? item.entry?.index}
+              data-timing-target={item.key}
             >
               <div className="sf-transcript-row-header">{label}</div>
               {expanded && children && (
@@ -673,6 +693,7 @@ export function TranscriptView({
           <Empty description="No transcript entries recorded yet." />
         </div>
       )}
+      {contextMenu.menuPortal}
     </FloatingScrollNav>
   );
 }

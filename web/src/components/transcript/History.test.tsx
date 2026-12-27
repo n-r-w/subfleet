@@ -809,10 +809,13 @@ it('shows a unique multiline subject and a sole result without structured argume
   expect(list.parentElement?.querySelector('.sf-payload pre')?.textContent).toBe('sole output');
 });
 
-// Assistant answers render floating timing/copy overlay separate from bottom-left exception badges.
-it('separates floating timing/copy overlay from conditional bottom-left status badges', async () => {
-  // Arrange a clipboard mock, a normal prompt, an undelivered prompt, and a stopped partial answer.
-  const writeText = vi.fn().mockResolvedValue(undefined);
+// Messages keep exception badges below content and expose timestamp and Copy via the shared context menu.
+it('shows timing and Copy message in the row context menu while keeping exception badges below text', async () => {
+  // Arrange a clipboard mock, a normal prompt, an undelivered prompt, a timed tool row, and a stopped partial answer.
+  const writeText = vi
+    .fn<(text: string) => Promise<void>>()
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error('clipboard blocked'));
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
   try {
     const rows: Activity[] = [
@@ -836,6 +839,13 @@ it('separates floating timing/copy overlay from conditional bottom-left status b
       },
       {
         cursor: 3,
+        created_at: new Date(2026, 11, 21, 15, 19, 0).toISOString(),
+        completed_at: new Date(2026, 11, 21, 15, 19, 12).toISOString(),
+        kind: 'tool_result',
+        chat: { attempt_id: 2, item_id: 'tool-1', tool: 'execute', tool_args: {}, text: 'ok' },
+      },
+      {
+        cursor: 4,
         created_at: new Date(2026, 11, 21, 15, 19, 30).toISOString(),
         kind: 'turn_finished',
         outcome: 'stopped',
@@ -844,72 +854,79 @@ it('separates floating timing/copy overlay from conditional bottom-left status b
     ];
     history(rows);
 
-    // Act locate all three message articles and the answer Copy button.
     const normalArticle = (await screen.findByText('Normal prompt body')).closest(
       'article.sf-message-prompt',
     ) as HTMLElement | null;
     const uncertainArticle = (await screen.findByText('Uncertain prompt body')).closest(
       'article.sf-message-prompt',
     ) as HTMLElement | null;
+    const toolRow = (await screen.findByText('execute')).closest('summary') as HTMLElement | null;
     const answerArticle = (await screen.findByText('First line answer body')).closest(
       'article.sf-message-answer',
     ) as HTMLElement | null;
-    if (!normalArticle || !uncertainArticle || !answerArticle)
-      throw new Error('Missing message articles');
+    if (!normalArticle || !uncertainArticle || !toolRow || !answerArticle)
+      throw new Error('Missing timeline rows');
 
-    // Assert normal prompt omits any status row and places timing/copy inside the floating overlay.
+    // Assert normal prompt omits status row and renders no inline overlay wrapper or Copy button.
     expect(normalArticle.querySelector('.sf-message-status')).toBeNull();
-    const normalOverlay = normalArticle.querySelector<HTMLElement>(
-      '.sf-message-overlay > .sf-message-meta',
-    );
-    if (!normalOverlay) throw new Error('Missing normal prompt overlay');
-    expect(within(normalOverlay).getByText('15:18')).toHaveAttribute('title', 'Dec 21, 15:18:10');
+    expect(normalArticle.querySelector('.sf-message-overlay')).toBeNull();
+    expect(within(normalArticle).queryByRole('button', { name: 'Copy message' })).toBeNull();
 
-    // Assert undelivered prompt places its status pill in the bottom status strip outside the floating overlay.
+    // Assert exception badges stay visible below the message content.
     const uncertainStatus = uncertainArticle.querySelector<HTMLElement>(
       '.sf-prompt-main > .sf-message-status',
     );
-    const uncertainOverlay = uncertainArticle.querySelector<HTMLElement>(
-      '.sf-message-overlay > .sf-message-meta',
-    );
-    if (!uncertainStatus || !uncertainOverlay)
-      throw new Error('Missing uncertain prompt status or overlay');
-    await waitFor(() =>
-      expect(within(uncertainStatus).getByText('Delivery uncertain')).toBeVisible(),
-    );
-    expect(within(uncertainOverlay).queryByText('Delivery uncertain')).toBeNull();
-
-    // Assert stopped partial answer separates badges from the floating timing/copy pill and copies cleanly.
     const answerStatus = answerArticle.querySelector<HTMLElement>(
       '.sf-answer-main > .sf-message-status',
     );
-    const answerOverlay = answerArticle.querySelector<HTMLElement>(
-      '.sf-message-overlay > .sf-message-meta',
+    if (!uncertainStatus || !answerStatus) throw new Error('Missing exception status rows');
+    await waitFor(() =>
+      expect(within(uncertainStatus).getByText('Delivery uncertain')).toBeVisible(),
     );
-    if (!answerStatus || !answerOverlay) throw new Error('Missing answer status or overlay');
     expect(within(answerStatus).getByText('Partial')).toBeVisible();
     expect(within(answerStatus).getByText('Stopped')).toBeVisible();
-    expect(within(answerOverlay).queryByText('Partial')).toBeNull();
-    expect(within(answerOverlay).queryByText('Stopped')).toBeNull();
-    expect(within(answerOverlay).getByText('15:19')).toHaveAttribute('title', 'Dec 21, 15:19:30');
 
-    const copy = await within(answerOverlay).findByRole('button', { name: 'Copy message' });
-    expect(copy).toHaveAttribute('title', 'Copy message · Dec 21, 15:19:30');
+    // Act right-click the assistant answer to open its context menu and copy the message.
+    const answerOpened = fireEvent.contextMenu(
+      within(answerArticle).getByText('First line answer body'),
+      {
+        button: 2,
+        clientX: 120,
+        clientY: 200,
+      },
+    );
+    expect(answerOpened).toBe(false);
+    const answerMenu = await screen.findByRole('menu');
+    expect(within(answerMenu).getByText('Dec 21, 15:19:30')).toBeInTheDocument();
+    fireEvent.click(within(answerMenu).getByRole('menuitem', { name: /Copy message/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('First line answer body'));
 
-    // Act click Copy and assert confirmation preserves the timestamp tooltip.
-    fireEvent.click(copy);
-    const copied = await within(answerOverlay).findByRole('button', { name: 'Copied' });
-    expect(writeText).toHaveBeenCalledWith('First line answer body');
-    expect(copied).toHaveAttribute('title', 'Copied · Dec 21, 15:19:30');
+    // Act right-click the timed tool row and assert exact timestamp + duration without a Copy message action.
+    const toolOpened = fireEvent.contextMenu(toolRow, { button: 2, clientX: 80, clientY: 160 });
+    expect(toolOpened).toBe(false);
+    const toolMenu = await screen.findByRole('menu');
+    expect(within(toolMenu).getByText('Dec 21, 15:19:00 · 12s')).toBeInTheDocument();
+    expect(within(toolMenu).queryByRole('menuitem', { name: /Copy message/ })).toBeNull();
+
+    // Act right-click the prompt when clipboard rejects and assert manual copy fallback opens.
+    fireEvent.contextMenu(within(normalArticle).getByText('Normal prompt body'), {
+      button: 2,
+      clientX: 90,
+      clientY: 110,
+    });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Copy message/ }));
+    expect(await screen.findByRole('textbox', { name: 'Text to copy' })).toHaveValue(
+      'Normal prompt body',
+    );
   } finally {
     vi.unstubAllGlobals();
   }
 });
 
-// Touch devices toggle the floating message overlay on tap while ignoring interactive elements and desktop clicks.
-it('toggles message overlay on tap for touch devices without pinning on hover-capable desktops', async () => {
-  // Arrange a touch matchMedia stub and two messages with an expandable Technical details control.
-  let touch = true;
+// Context menu preserves native browser menus on Shift+right-click, links, and active text selection, and opens on touch tap.
+it('preserves native right-click guards on desktop and opens the same context menu on touch tap', async () => {
+  // Arrange a touch toggle stub, a message with a granted link, a static diagnostic row, and an expandable tool row.
+  let touch = false;
   const originalMatchMedia = window.matchMedia;
   window.matchMedia = vi.fn().mockImplementation((query: string) => ({
     matches: query === '(hover: none)' ? touch : false,
@@ -921,88 +938,65 @@ it('toggles message overlay on tap for touch devices without pinning on hover-ca
     removeEventListener: vi.fn(),
     dispatchEvent: vi.fn(),
   }));
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(['tok-link'])),
+  );
   try {
     const rows: Activity[] = [
       {
         cursor: 1,
-        created_at: new Date(2026, 11, 21, 15, 20, 0).toISOString(),
+        created_at: new Date(2026, 11, 21, 15, 20, 5).toISOString(),
         kind: 'input_sent',
         chat: {
           attempt_id: 1,
           item_id: 'p1',
-          text: 'First touch prompt',
-          delivery: 'refused',
-          error: 'refused by agent',
+          text: 'Inspect notes.md please',
+          file_links: [{ raw_target: 'notes.md', token: 'tok-link' }],
         },
       },
       {
         cursor: 2,
-        created_at: new Date(2026, 11, 21, 15, 21, 0).toISOString(),
-        kind: 'text',
-        chat: { attempt_id: 1, item_id: 'a1', text: 'Second touch answer' },
+        created_at: new Date(2026, 11, 21, 15, 20, 30).toISOString(),
+        kind: 'diagnostic',
+      },
+      {
+        cursor: 3,
+        created_at: new Date(2026, 11, 21, 15, 20, 40).toISOString(),
+        completed_at: new Date(2026, 11, 21, 15, 20, 45).toISOString(),
+        kind: 'tool_result',
+        chat: { attempt_id: 1, item_id: 't1', tool: 'read', tool_args: {}, text: 'file body' },
       },
     ];
     history(rows);
 
-    const first = (await screen.findByText('First touch prompt')).closest(
-      'article.sf-message-prompt',
-    ) as HTMLElement | null;
-    const second = (await screen.findByText('Second touch answer')).closest(
-      'article.sf-message-answer',
-    ) as HTMLElement | null;
-    if (!first || !second) throw new Error('Missing touch messages');
+    const promptText = await screen.findByText(/Inspect/);
+    const link = await screen.findByRole('link', { name: 'notes.md' });
+    const diagnosticText = await screen.findByText('Diagnostic', { selector: 'span' });
+    const toolText = await screen.findByText('read');
 
-    // Act tap first message body on touch.
-    fireEvent.click(within(first).getByText('First touch prompt'));
-    // Assert first message opens its overlay.
-    expect(first).toHaveAttribute('data-meta-open', 'true');
-    expect(second).not.toHaveAttribute('data-meta-open');
-
-    // Act click Copy inside the open overlay.
-    fireEvent.click(await within(first).findByRole('button', { name: 'Copy message' }));
-    // Assert Copy completes and keeps the overlay open instead of toggling it closed.
-    await within(first).findByRole('button', { name: 'Copied' });
-    expect(first).toHaveAttribute('data-meta-open', 'true');
-
-    // Act tap Technical details summary inside the message.
-    fireEvent.click(within(first).getByText('Technical details'));
-    // Assert interacting with summary does not toggle the overlay state.
-    expect(first).toHaveAttribute('data-meta-open', 'true');
-
-    // Act tap while text is selected on the message.
-    const getSelectionSpy = vi
+    // Assert desktop Shift+right-click, right-click on links, and right-click with text selected keep native menu.
+    expect(fireEvent.contextMenu(promptText, { button: 2, shiftKey: true })).toBe(true);
+    expect(fireEvent.contextMenu(link, { button: 2 })).toBe(true);
+    const selectionSpy = vi
       .spyOn(window, 'getSelection')
-      .mockReturnValue({ toString: () => 'First touch' } as Selection);
-    fireEvent.click(within(first).getByText('First touch prompt'));
-    getSelectionSpy.mockRestore();
-    // Assert active text selection does not toggle the overlay closed.
-    expect(first).toHaveAttribute('data-meta-open', 'true');
+      .mockReturnValue({ isCollapsed: false, toString: () => 'Inspect' } as Selection);
+    expect(fireEvent.contextMenu(promptText, { button: 2 })).toBe(true);
+    selectionSpy.mockRestore();
 
-    // Act tap the second message.
-    fireEvent.click(within(second).getByText('Second touch answer'));
-    // Assert only the second message remains open.
-    expect(first).not.toHaveAttribute('data-meta-open');
-    expect(second).toHaveAttribute('data-meta-open', 'true');
+    // Assert desktop plain left-click does not open the context menu.
+    fireEvent.click(promptText);
+    expect(screen.queryByText('Dec 21, 15:20:05')).toBeNull();
 
-    // Act tap outside any message via document pointerdown.
-    fireEvent.pointerDown(document.body);
-    // Assert outside tap dismisses the open overlay.
-    expect(second).not.toHaveAttribute('data-meta-open');
+    // Act switch to touch pointer and tap the static diagnostic row.
+    touch = true;
+    fireEvent.click(diagnosticText, { clientX: 100, clientY: 140 });
+    const touchMenu = await screen.findByRole('menu');
+    expect(within(touchMenu).getByText('Dec 21, 15:20:30')).toBeInTheDocument();
 
-    // Act tap second message again, then press Escape.
-    fireEvent.click(within(second).getByText('Second touch answer'));
-    expect(second).toHaveAttribute('data-meta-open', 'true');
-    fireEvent.keyDown(document, { key: 'Escape' });
-    // Assert Escape dismisses the open overlay.
-    expect(second).not.toHaveAttribute('data-meta-open');
-
-    // Act switch to a hover-capable desktop pointer and click a message.
-    touch = false;
-    fireEvent.click(within(first).getByText('First touch prompt'));
-    // Assert desktop click does not pin the overlay open.
-    expect(first).not.toHaveAttribute('data-meta-open');
+    // Act tap an expandable tool summary on touch and assert disclosure runs without opening a context menu for read.
+    fireEvent.click(toolText, { clientX: 100, clientY: 180 });
+    expect(screen.queryByText('Dec 21, 15:20:40 · 5s')).toBeNull();
   } finally {
     window.matchMedia = originalMatchMedia;
     vi.unstubAllGlobals();

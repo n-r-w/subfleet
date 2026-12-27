@@ -1,8 +1,8 @@
 import type { Step } from '../../state/stepGroups';
 import { singleLine } from '../../utils/format';
-import { formatDuration, formatFullDateTime, formatTime } from '../../utils/time';
 import { Chevron } from '../ui/Disclosure';
 import { EntityIcon } from '../ui/EntityIcon';
+import { OperationTiming } from '../ui/Timing';
 import './StepGroupRow.css';
 
 // Accessible name of the group icon when it carries a running badge.
@@ -50,23 +50,16 @@ export function StepGroupRow({
     ? undefined
     : singleLine(activeStep ? (activeStep.activePreview ?? activeStep.name) : thoughts.at(-1));
   const first = steps[0]?.startedAt;
-  // Parallel calls can finish out of order; take the latest completion across the whole group.
-  let last = steps.at(-1)?.endedAt ?? steps.at(-1)?.startedAt;
-  let lastMs = Date.parse(last ?? '');
+  // Parallel calls can finish out of order; take the latest completion to measure full span duration.
+  let lastMs = Date.parse(steps.at(-1)?.endedAt ?? steps.at(-1)?.startedAt ?? '');
   for (const step of steps) {
-    const candidate = step.endedAt ?? step.startedAt;
-    const ms = Date.parse(candidate ?? '');
+    const ms = Date.parse(step.endedAt ?? step.startedAt ?? '');
     if (Number.isFinite(ms) && (!Number.isFinite(lastMs) || ms > lastMs)) {
-      last = candidate;
       lastMs = ms;
     }
   }
   const endMs = pending ? (now ?? Date.now()) : lastMs;
   const duration = endMs - Date.parse(first ?? '');
-  const timingTitle =
-    first === last
-      ? formatFullDateTime(first)
-      : `${formatFullDateTime(first)} – ${formatFullDateTime(last)}`;
   return (
     <button
       type="button"
@@ -89,12 +82,11 @@ export function StepGroupRow({
         </span>
       )}
       <Chevron />
-      <span className="sf-op-timing" title={timingTitle}>
-        {duration >= 1000 && <span className="sf-op-duration">{formatDuration(duration)}</span>}
-        <time className="sf-op-time" dateTime={last}>
-          {formatTime(last)}
-        </time>
-      </span>
+      <OperationTiming
+        timestamp={first}
+        durationMs={duration >= 1000 ? duration : Number.NaN}
+        pending={pending}
+      />
     </button>
   );
 }

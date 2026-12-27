@@ -44,24 +44,17 @@ Only two compositions are used across the entire interface:
 
 ### B. Momentary Operations Inside an Entity (Timeline and Transcript Rows)
 
-Operations executed inside a chat or subagent (tool calls, delegation actions/waits/completions, workflow events, system diagnostics, user prompts, assistant answers, and grouped intermediate steps) **omit the date** because the parent chat or subagent already displays it.
+Operations executed inside a chat or subagent (tool calls, delegation actions/waits/completions, workflow events, system diagnostics, user prompts, assistant answers, and grouped intermediate steps) share one unified timing component (`OperationTiming`) and one shared context menu hook (`useStreamContextMenu`, built on `PointDropdown` from `ActionRow.tsx`) across both Main Chat and Subagent Detail.
 
-- Display fixed-width 24-hour `HH:MM` pinned cleanly to the right edge of every row (`tabular-nums`, `5ch` width).
-- When an operation has an execution duration (for example, a tool call, wait, or collapsed step group), render the duration right-aligned **to the left of `HH:MM`** so the `HH:MM` column stays on one exact vertical axis across timed operations, instantaneous events, and messages:
-
-```text
-read · workflow_activate.json              1s  01:21
-coding · scope → implement                     01:21
-Wait · investigator                        4m  01:25
-full-suite                             5h:10m  06:35
-```
-
-- Never switch formats within the same column based on whether a timestamp falls on today versus a prior day (for example, mixing `01:21:10` and `Dec 21, 18:40`).
-- Never reserve an empty trailing slot to the right of `HH:MM` for instantaneous events.
-- Keep Main Chat user prompt and assistant answer bodies at full width without reserving a permanent side column for timestamps or copy controls. Float `Copy` and `HH:MM` together in a compact top-right pill inside a zero-height sticky overlay layer (sticking near the top edge on long answers without shifting layout): reveal the pill on hover, `:focus-visible`, or active copied confirmation (`✓`) on hover-capable pointers (`hover: hover`), and toggle it by tapping the message body on touch pointers (`hover: none`, ignoring interactive controls and active text selections, and dismissing on outside tap or `Escape`).
-- Render rare Main Chat message exception badges (`Partial`, `Stopped`, `Failed`, `Canceled`, `Not delivered`, `Delivery uncertain`) only when present in a compact flush-left row below the message content (above `Technical details` when present) so they stay visible without causing horizontal shifts or colliding with the floating top-right pill.
+- **Zero reserved clock width and zero hover occlusion:** settled messages and operation rows give 100% of horizontal width to titles, previews, and message bodies without reserving a permanent right-hand `HH:MM` or `Copy` column and without popping up hover overlays over reading text.
+- **Unified row context menu (`<Mon> <D>, HH:MM:SS [· <duration>]` + `Copy`):**
+  - On desktop pointers (`hover: hover`), right-clicking any message, step row, step group, or transcript entry opens the shared `PointDropdown` menu at the cursor with the full-precision timestamp, optional execution duration (`Dec 27, 12:08:14 · 12s`), and `Copy message` / `Copy` when the row carries copyable text. Keyboard users can invoke the same menu with `ContextMenu` or `Shift+F10`.
+  - Preserve the native browser context menu on `Shift+right-click`, on links (`a[href]`), images, editable inputs, and whenever the user has an active text selection.
+  - On touch pointers (`hover: none`), short-tapping a message or non-expandable static row (ignoring interactive controls and text selection) opens the same `PointDropdown` menu, while expandable rows (`<details>`, step groups, and collapsible transcript entries) display timing inline at the right end of their expanded header where collapsed previews are hidden.
+- **Live running operations:** while an operation or step group is actively running (`pending` with a live duration), keep its ticking duration (`12s`, `46s`) visible right-aligned in plain muted text without reserving clock width; full timestamp details remain available via the row context menu.
+- Never switch formats within the same timestamp column or menu based on whether a timestamp falls on today versus a prior day, and never reserve an empty trailing slot to the right of `HH:MM` for instantaneous events.
+- Render rare Main Chat message exception badges (`Partial`, `Stopped`, `Failed`, `Canceled`, `Not delivered`, `Delivery uncertain`) only when present in a compact flush-left row below the message content (above `Technical details` when present) so they stay visible without causing horizontal shifts.
 - Differentiate conversation turns from auxiliary operations consistently across Main Chat and Subagent Detail: keep auxiliary operation rows (thinking previews, tool calls, workflow/subagent rows, and step groups) in calm secondary/muted tones with softened icons (`opacity: 0.78` except active/failed state badges) that brighten on hover or focus; render prompts in soft `--sf-prompt-bg` rounded bubbles without outer borders, and render assistant answers on a transparent canvas with vertical breathing room and a `2px` `--sf-answer-accent` left bar (`--sf-err-border` when an answer has failure status; using quiet borderless `Prompt`/`Answer` collapsible header labels in Subagent Detail, while reserving bordered red cards for turn- or session-level failures).
-- In Subagent Detail transcript headers (`.sf-entry-panel`), desktop hover-capable pointers (`hover: hover`) reserve `0px` for `Copy` at rest and float it directly over the `HH:MM` slot on row hover, `:focus-visible`, or active copied confirmation (`✓`), temporarily hiding `HH:MM` underneath while surfacing the full-precision timestamp in the `Copy` tooltip (`Copy message · <Mon> <D>, HH:MM:SS`) without shifting adjacent pills or durations; touch devices (`@media (hover: none)`) keep `Copy` inline beside `HH:MM`.
 
 ## 4. Compact Entity Metadata Strip
 

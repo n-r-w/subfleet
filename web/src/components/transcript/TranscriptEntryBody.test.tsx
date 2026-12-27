@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../../api/types';
 import { renderDiagram, renderMath } from '../../markdown/engines';
@@ -398,10 +398,9 @@ describe('transcript file links', () => {
       lineEnd: 4,
       sourceRef: { kind: 'session', cursor: 7, slot: 0, rawTarget: 'a.go#L2-L4' },
     });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
-    });
-    expect(writeText).toHaveBeenCalledWith(text);
+    fireEvent.contextMenu(screen.getByText('Answer'), { button: 2, clientX: 80, clientY: 60 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Copy message/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(text));
   });
 
   it.each([':154–175', ':154—175', '#L154–L175', '#L154—L175'])(

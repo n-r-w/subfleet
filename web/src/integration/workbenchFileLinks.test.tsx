@@ -316,11 +316,18 @@ describe('Managed workbench', () => {
     expect(screen.getAllByText('Original request')).toHaveLength(1);
     const reply = screen.getByText('First part');
     expect(first.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(instruction.getByRole('button', { name: 'Copy message' }));
-    fireEvent.click(
-      within(reply.closest('article') ?? reply).getByRole('button', { name: 'Copy message' }),
+    fireEvent.contextMenu(instruction.getByText('Original request'), {
+      button: 2,
+      clientX: 80,
+      clientY: 60,
+    });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Copy message/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Original request'));
+    fireEvent.contextMenu(reply, { button: 2, clientX: 80, clientY: 120 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Copy message/ }));
+    await waitFor(() =>
+      expect(writeText.mock.calls).toEqual([['Original request'], ['First part']]),
     );
-    expect(writeText.mock.calls).toEqual([['Original request'], ['First part']]);
     // The short page still fits the viewport, so Virtuoso reaches the new start.
     await waitFor(() =>
       expect(reads).toEqual([
