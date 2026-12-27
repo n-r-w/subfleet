@@ -76,13 +76,15 @@ func TestMemoryRoundTrip(t *testing.T) {
 		MaxScope:            policy.ScopeAll,
 	}
 	recall, err := service.Recall(t.Context(), caller, mcp.RecallRequest{
-		Query:      "needle",
-		Scope:      mo.None[policy.Scope](),
-		BlockTypes: nil,
-		Subagent:   mo.None[string](),
-		Since:      mo.None[time.Time](),
-		Until:      mo.None[time.Time](),
-		Limit:      0,
+		TargetID:       mo.None[string](),
+		ExcludeCurrent: false,
+		Query:          "needle",
+		Scope:          mo.None[policy.Scope](),
+		BlockTypes:     nil,
+		Subagent:       mo.None[string](),
+		Since:          mo.None[time.Time](),
+		Until:          mo.None[time.Time](),
+		Limit:          0,
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, recall.Hits)

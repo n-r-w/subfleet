@@ -91,11 +91,8 @@ func TestAgentWorktreeProvenance(t *testing.T) {
 			}
 			if tc.active && tc.targetPath != "" {
 				reads := 2 // Get and Sketch each need the caller.
-				if !tc.callerListed || tc.callerPath == "" {
-					reads++ // Recall retries an empty path; Sessions only looks up an absent caller.
-				}
 				if !tc.callerListed {
-					reads++
+					reads += 2 // Recall and Sessions reuse caller metadata when present.
 				}
 				source.EXPECT().
 					ResolveRootEligibility(gomock.Any(), self.RootID).
@@ -128,13 +125,15 @@ func TestAgentWorktreeProvenance(t *testing.T) {
 
 			// Act by recalling the target within the workspace.
 			recall, err := service.Recall(ctx, caller, mcp.RecallRequest{
-				Query:      query,
-				Scope:      mo.None[memory.Scope](),
-				BlockTypes: nil,
-				Subagent:   mo.None[string](),
-				Since:      mo.None[time.Time](),
-				Until:      mo.None[time.Time](),
-				Limit:      0,
+				TargetID:       mo.None[string](),
+				ExcludeCurrent: false,
+				Query:          query,
+				Scope:          mo.None[memory.Scope](),
+				BlockTypes:     nil,
+				Subagent:       mo.None[string](),
+				Since:          mo.None[time.Time](),
+				Until:          mo.None[time.Time](),
+				Limit:          0,
 			})
 			require.NoError(t, err)
 			// Assert the matching hit has the expected provenance.

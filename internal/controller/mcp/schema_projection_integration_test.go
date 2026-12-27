@@ -114,12 +114,42 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 	require.ElementsMatch(t, []any{"all", "conversation", "thinking", "tool_call", "tool_output"}, getBlockType["enum"])
 
 	// Assert the public schemas use the current names and match the executable result and character bounds.
-	assertListedToolSchema(t, managedTools, toolMemoryRecall,
-		[]string{"block_types", "limit", "query", "scope", "since", "subagent", "until"}, []string{"query"})
+	for _, granted := range []map[string]mcp.Tool{managedTools, workspaceTools} {
+		assertListedToolSchema(
+			t,
+			granted,
+			toolMemoryRecall,
+			[]string{
+				"block_types",
+				"exclude_current",
+				"limit",
+				"query",
+				"scope",
+				"since",
+				"subagent",
+				"target_id",
+				"until",
+			},
+			[]string{"query"},
+		)
+		exclude := listedProperties(t, granted[toolMemoryRecall])["exclude_current"]
+		require.Equal(t, "boolean", exclude["type"])
+		require.Equal(t, false, exclude["default"])
+	}
+	assertListedToolSchema(t, delegatedTools, toolMemoryRecall,
+		[]string{"block_types", "limit", "query", "since", "subagent", "target_id", "until"}, []string{"query"})
 	assertListedToolSchema(t, managedTools, toolMemorySessions,
 		[]string{"include_archived", "limit", "offset", "scope", "since", "until"}, nil)
 	assertListedToolSchema(t, workspaceTools, toolMemorySketch, []string{"max_chars", "target_id"}, nil)
-	assertListedToolSchema(t, managedTools, toolMemoryScan, []string{"limit", "query", "target_id"}, []string{"query"})
+	assertListedToolSchema(t, managedTools, toolMemoryScan,
+		[]string{"block_type", "from", "limit", "offset", "query", "target_id", "to"}, []string{"query"})
+	scan := listedProperties(t, managedTools[toolMemoryScan])
+	require.Equal(t, getBlockType["enum"], scan["block_type"]["enum"])
+	require.Equal(t, "all", scan["block_type"]["default"])
+	require.EqualValues(t, 0, scan["offset"]["minimum"])
+	require.EqualValues(t, 0, scan["offset"]["default"])
+	require.EqualValues(t, 1, scan["from"]["minimum"])
+	require.EqualValues(t, 1, scan["to"]["minimum"])
 	assertListedToolSchema(t, managedTools, toolMemoryGet,
 		[]string{"block_type", "cursor", "from", "max_chars", "tail", "target_id", "to"}, nil)
 	for _, bound := range []struct {
@@ -159,6 +189,23 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 			require.NotContains(t, text.Text, `"scope"`)
 		}
 	}
+
+	// Act by submitting a malformed hidden selector to a current-only caller.
+	const hidden = `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":` +
+		`{"name":"memory_recall","arguments":{"query":"test","exclude_current":"not-a-boolean"}}}`
+	status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, delegatedHeaders, hidden)
+	// Assert the diagnostic identifies only visible arguments.
+	require.Equal(t, http.StatusOK, status)
+	var hiddenReply struct {
+		Result mcp.CallToolResult `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(body, &hiddenReply))
+	require.True(t, hiddenReply.Result.IsError)
+	diagnostic, ok := hiddenReply.Result.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	require.NotContains(t, diagnostic.Text, "exclude_current")
+	require.NotContains(t, diagnostic.Text, "not-a-boolean")
+	require.Contains(t, diagnostic.Text, "target_id")
 
 	// Arrange fractional, wrong-typed, and explicit null optional memory arguments.
 	for _, tc := range []struct {

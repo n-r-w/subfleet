@@ -24,6 +24,14 @@ const (
 	recallSnippetLimit  = 500
 )
 
+// Recall query hints describe conflicting selectors using only caller-visible arguments.
+const (
+	recallTargetScopeHint     = "Use either target_id or scope, not both."
+	recallTargetSelectionHint = "Use target_id as the only location selector."
+	recallTargetExcludeHint   = "Use either target_id or exclude_current, not both."
+	recallCurrentExcludeHint  = "For exclude_current, choose a scope wider than current."
+)
+
 // rerankCandidateLimit scales reranker work with the requested result count while staying bounded.
 func rerankCandidateLimit(limit int) int {
 	return min(max(limit*rerankLimitFactor, rerankMinCandidates), rerankMaxCandidates)
@@ -39,7 +47,7 @@ func (s *Service) Recall(
 	if err := authorizeAgent(g, caller); err != nil {
 		return mcp.RecallResponse{}, err
 	}
-	scope, err := agentScope(caller, req.Scope)
+	scope, err := recallScope(caller, req)
 	if err != nil {
 		return mcp.RecallResponse{}, err
 	}
@@ -59,16 +67,18 @@ func (s *Service) Recall(
 	}
 	ctx, cancel := generationContext(ctx, g)
 	defer cancel()
-	eligible, err := s.history.ResolveEligibleConversations(ctx, HistoryFilter{
-		Scope:            scope,
-		RootID:           caller.RootID,
-		ProjectKey:       caller.RootProjectKey,
-		ConversationKey:  mo.None[string](),
-		IncludeArchived:  true,
-		IncludeDelegated: true,
-	})
+	eligible, err := s.recallEligible(ctx, g, caller, req.TargetID, scope)
 	if err != nil {
 		return mcp.RecallResponse{}, err
+	}
+	// Keep the caller's checkout from the eligibility snapshot even when excluding its tree.
+	callerRoot, listed := eligible.Roots[caller.RootID]
+	checkout := mo.TupleToOption(callerRoot.CheckoutPath, listed)
+	if req.ExcludeCurrent {
+		delete(eligible.Roots, caller.RootID)
+		eligible.Conversations = slices.DeleteFunc(eligible.Conversations, func(c Conversation) bool {
+			return c.RootID == caller.RootID
+		})
 	}
 	if subagent, ok := req.Subagent.Get(); ok {
 		eligible.Conversations = slices.DeleteFunc(
@@ -85,13 +95,79 @@ func (s *Service) Recall(
 	if g.cfg.Reranker.IsSome() && s.reranker != nil && len(matches) != 0 {
 		matches = s.rerank(ctx, g, req.Query, matches, limit)
 	}
-	return s.formatCurrentRecall(ctx, g, req.Query, caller.RootID, scope, eligible, matches, blocks, pool.mode, limit)
+	return s.formatCurrentRecall(
+		ctx,
+		g,
+		req.Query,
+		caller.RootID,
+		scope,
+		checkout,
+		eligible,
+		matches,
+		blocks,
+		pool.mode,
+		limit,
+	)
+}
+
+// recallScope validates location selectors before resolving any durable conversation.
+func recallScope(caller mcp.CallerContext, req mcp.RecallRequest) (memory.Scope, error) {
+	if req.ExcludeCurrent && caller.MaxScope <= memory.ScopeCurrent {
+		return memory.ScopeNone, memory.ErrScopeDenied
+	}
+	if req.TargetID.IsSome() {
+		switch {
+		case req.Scope.IsSome():
+			if caller.MaxScope <= memory.ScopeCurrent {
+				return memory.ScopeNone, memory.NewQueryError(recallTargetSelectionHint)
+			}
+			return memory.ScopeNone, memory.NewQueryError(recallTargetScopeHint)
+		case req.ExcludeCurrent:
+			return memory.ScopeNone, memory.NewQueryError(recallTargetExcludeHint)
+		default:
+			return memory.ScopeCurrent, nil
+		}
+	}
+	scope, err := agentScope(caller, req.Scope)
+	if err == nil && req.ExcludeCurrent && scope == memory.ScopeCurrent {
+		return memory.ScopeNone, memory.NewQueryError(recallCurrentExcludeHint)
+	}
+	return scope, err
+}
+
+// recallEligible resolves the requested scope, user chat tree, or individual subagent.
+func (s *Service) recallEligible(
+	ctx context.Context, g generation, caller mcp.CallerContext, target mo.Option[string], scope memory.Scope,
+) (EligibleConversations, error) {
+	filter := HistoryFilter{
+		Scope:            scope,
+		RootID:           caller.RootID,
+		ProjectKey:       caller.RootProjectKey,
+		ConversationKey:  mo.None[string](),
+		IncludeArchived:  true,
+		IncludeDelegated: true,
+	}
+	if target.IsSome() {
+		conversation, root, err := s.resolveTarget(ctx, g, caller, target)
+		if err != nil {
+			return EligibleConversations{}, err
+		}
+		if conversation.ParentID.IsSome() {
+			return EligibleConversations{
+				Conversations:           []Conversation{conversation},
+				Roots:                   map[string]RootEligibility{root.RootID: root},
+				ExcludedProjectsOmitted: false,
+			}, nil
+		}
+		filter.RootID, filter.ProjectKey = root.RootID, root.ProjectKey
+	}
+	return s.history.ResolveEligibleConversations(ctx, filter)
 }
 
 // formatCurrentRecall keeps provider fallback, but discards a result invalidated by exclusion.
 func (s *Service) formatCurrentRecall(
-	ctx context.Context, g generation, query, callerRootID string, scope memory.Scope, eligible EligibleConversations,
-	matches []rankedMatch, blocks memory.BlockSet, mode memory.RetrievalMode, limit int,
+	ctx context.Context, g generation, query, callerRootID string, scope memory.Scope, checkout mo.Option[string],
+	eligible EligibleConversations, matches []rankedMatch, blocks memory.BlockSet, mode memory.RetrievalMode, limit int,
 ) (mcp.RecallResponse, error) {
 	if canceled := firstError(ctx.Err(), g.ctx.Err()); canceled != nil {
 		return mcp.RecallResponse{}, canceled
@@ -106,7 +182,7 @@ func (s *Service) formatCurrentRecall(
 		HasMore: total > len(matches),
 		Hits:    make([]mcp.RecallHit, 0, len(matches)),
 	}
-	out, err := s.formatRecall(ctx, query, callerRootID, scope, eligible, matches, out)
+	out, err := s.formatRecall(ctx, query, callerRootID, scope, checkout, eligible, matches, out)
 	if canceled := firstError(ctx.Err(), g.ctx.Err()); canceled != nil {
 		return mcp.RecallResponse{}, canceled
 	}
@@ -118,14 +194,14 @@ func (s *Service) formatRecall(
 	ctx context.Context,
 	query, callerRootID string,
 	scope memory.Scope,
+	callerCheckout mo.Option[string],
 	eligible EligibleConversations,
 	matches []rankedMatch,
 	out mcp.RecallResponse,
 ) (mcp.RecallResponse, error) {
 	conversations := conversationMap(eligible.Conversations)
 	histories := make(map[string][]historyTurn)
-	checkout := eligible.Roots[callerRootID].CheckoutPath
-	checkoutKnown := checkout != ""
+	checkout, checkoutKnown := callerCheckout.Get()
 	for i := range matches {
 		chunk := &matches[i].chunk
 		c, found := conversations[chunk.ConversationKey]

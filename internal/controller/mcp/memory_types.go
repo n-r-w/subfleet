@@ -10,13 +10,15 @@ import (
 
 // RecallRequest selects ranked passages for an authorized agent.
 type RecallRequest struct {
-	Query      string                  // Natural language or technical terms to find.
-	Scope      mo.Option[memory.Scope] // Explicit scope; otherwise current or workspace.
-	BlockTypes []memory.BlockFilter    // Content categories to search; nil defaults to conversation messages.
-	Subagent   mo.Option[string]       // Name of the delegated subagent, if present.
-	Since      mo.Option[time.Time]    // Inclusive passage lower time bound.
-	Until      mo.Option[time.Time]    // Inclusive passage upper time bound.
-	Limit      int                     // Maximum hits, or zero for the default.
+	TargetID       mo.Option[string]       // Reference to a user chat tree or a single subagent session.
+	ExcludeCurrent bool                    // Exclude the caller's root conversation tree.
+	Query          string                  // Natural language or technical terms to find.
+	Scope          mo.Option[memory.Scope] // Explicit scope; otherwise current or workspace.
+	BlockTypes     []memory.BlockFilter    // Content categories to search; nil defaults to conversation messages.
+	Subagent       mo.Option[string]       // Name of the delegated subagent, if present.
+	Since          mo.Option[time.Time]    // Inclusive passage lower time bound.
+	Until          mo.Option[time.Time]    // Inclusive passage upper time bound.
+	Limit          int                     // Maximum hits, or zero for the default.
 }
 
 // RecallResponse reports ranked hits and whether the available pool had more candidates.
@@ -80,23 +82,29 @@ type GetBlock struct {
 
 // ScanRequest selects a literal query within one conversation.
 type ScanRequest struct {
-	Query    string            // Literal substring, never regular expression syntax.
-	TargetID mo.Option[string] // Omitted to search the caller's own conversation.
-	Limit    int               // Maximum returned hits, or zero for the default.
+	Offset    int                // Number of matching entries to skip.
+	BlockType memory.BlockFilter // Content category; defaults to all.
+	From      mo.Option[int64]   // Inclusive first turn, starting at one.
+	To        mo.Option[int64]   // Inclusive last turn.
+	Query     string             // Literal substring, never regular expression syntax.
+	TargetID  mo.Option[string]  // Omitted to search the caller's own conversation.
+	Limit     int                // Maximum returned hits, or zero for the default.
 }
 
 // ScanResponse returns chronological matching entries without index involvement.
 type ScanResponse struct {
-	TotalMatches int       // Number of entries matching the query.
+	TotalMatches int       // Number of entries matching the query and filters.
+	HasMore      bool      // Whether another page of matching entries is available.
 	Hits         []ScanHit // Chronological literal matches.
 }
 
 // ScanHit identifies a matching entry and its turn number.
 type ScanHit struct {
-	Turn      int64            // One-based turn number.
-	BlockType memory.BlockKind // Content category.
-	Timestamp time.Time        // Time of the source entry.
-	Snippet   string           // Verbatim excerpt surrounding the match.
+	SubagentTargetID mo.Option[string] // Reference to the child in a verified delegation marker.
+	Turn             int64             // One-based turn number.
+	BlockType        memory.BlockKind  // Content category.
+	Timestamp        time.Time         // Time of the source entry.
+	Snippet          string            // Verbatim excerpt surrounding the match.
 }
 
 // SessionsRequest selects an authorized page of durable conversation summaries.

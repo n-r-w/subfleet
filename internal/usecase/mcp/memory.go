@@ -203,6 +203,7 @@ func mapGetBlock(value GetBlock, _ int) mcpcontroller.GetBlock {
 // mapScanResponse maps the ScanResponse to the controller contract.
 func mapScanResponse(value ScanResponse) mcpcontroller.ScanResponse {
 	return mcpcontroller.ScanResponse{
+		HasMore:      value.HasMore,
 		TotalMatches: value.TotalMatches,
 		Hits:         lo.Map(value.Hits, mapScanHit),
 	}
@@ -211,10 +212,11 @@ func mapScanResponse(value ScanResponse) mcpcontroller.ScanResponse {
 // mapScanHit maps the ScanHit to the controller contract.
 func mapScanHit(value ScanHit, _ int) mcpcontroller.ScanHit {
 	return mcpcontroller.ScanHit{
-		Turn:      value.Turn,
-		BlockType: value.BlockType,
-		Timestamp: value.Timestamp,
-		Snippet:   value.Snippet,
+		SubagentTargetID: value.SubagentTargetID,
+		Turn:             value.Turn,
+		BlockType:        value.BlockType,
+		Timestamp:        value.Timestamp,
+		Snippet:          value.Snippet,
 	}
 }
 

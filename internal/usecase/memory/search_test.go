@@ -397,13 +397,15 @@ func TestRecallSubagentAndProject(t *testing.T) {
 			Settlements:  nil,
 		}, nil).Times(2)
 	req := mcp.RecallRequest{
-		Query:      "needle answer",
-		Scope:      mo.None[memory.Scope](),
-		BlockTypes: nil,
-		Subagent:   mo.Some("reviewer"),
-		Since:      mo.None[time.Time](),
-		Until:      mo.None[time.Time](),
-		Limit:      1,
+		TargetID:       mo.None[string](),
+		ExcludeCurrent: false,
+		Query:          "needle answer",
+		Scope:          mo.None[memory.Scope](),
+		BlockTypes:     nil,
+		Subagent:       mo.Some("reviewer"),
+		Since:          mo.None[time.Time](),
+		Until:          mo.None[time.Time](),
+		Limit:          1,
 	}
 	caller := testCaller(root, memory.ScopeAll)
 	// Act by recalling with the default scope and a named subagent.
@@ -425,6 +427,238 @@ func TestRecallSubagentAndProject(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, all.Hits, 1)
 	require.Equal(t, mo.Some(root.ProjectName), all.Hits[0].Project)
+}
+
+// TestRecallTargetAndExclusion checks the selected conversation tree or session and its provenance.
+func TestRecallTargetAndExclusion(t *testing.T) {
+	t.Parallel()
+	const query = "[.*]"
+	for _, tc := range []struct {
+		name                string
+		target, role        string
+		scope               mo.Option[memory.Scope]
+		exclude             bool
+		wantRoot, wantChild bool
+	}{
+		{
+			name: "root tree", target: "root", role: "", scope: mo.None[memory.Scope](),
+			exclude: false, wantRoot: true, wantChild: true,
+		},
+		{
+			name: "root by role", target: "root", role: "worker", scope: mo.None[memory.Scope](),
+			exclude: false, wantRoot: false, wantChild: true,
+		},
+		{
+			name: "child reference", target: "child", role: "worker", scope: mo.None[memory.Scope](),
+			exclude: false, wantRoot: false, wantChild: true,
+		},
+		{
+			name: "direct child ID", target: "direct", role: "", scope: mo.None[memory.Scope](),
+			exclude: false, wantRoot: false, wantChild: true,
+		},
+		{
+			name: "child with another role", target: "child", role: "other", scope: mo.None[memory.Scope](),
+			exclude: false, wantRoot: false, wantChild: false,
+		},
+		{
+			name: "workspace exclusion", target: "", role: "", scope: mo.None[memory.Scope](),
+			exclude: true, wantRoot: true, wantChild: true,
+		},
+		{
+			name: "all exclusion", target: "", role: "", scope: mo.Some(memory.ScopeAll),
+			exclude: true, wantRoot: true, wantChild: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange two conversation trees in active worktrees of the same workspace.
+			source := NewMockHistorySource(gomock.NewController(t))
+			service := New(nil, source, nil, nil, nil, enabledMemory())
+			home := testRoot("orch-1", "work")
+			home.CheckoutPath = "/checkout/home"
+			root := testRoot("orch-2", home.ProjectKey)
+			root.CheckoutPath, root.Branch, root.WorktreeActive = "/checkout/other", mo.Some("topic"), true
+			main := testConversation(root.RootID, root.ProjectKey)
+			child := testConversation("sf-7", root.ProjectKey)
+			child.RootID, child.ParentID, child.Role, child.LocalSessionID = root.RootID, mo.Some(
+				root.RootID,
+			), mo.Some(
+				"worker",
+			), mo.Some(
+				"sf-1",
+			)
+			self := testConversation(home.RootID, home.ProjectKey)
+			selfChild := child
+			selfChild.Key, selfChild.RootID, selfChild.ParentID = "sf-8", home.RootID, mo.Some(home.RootID)
+			caller := testCaller(home, memory.ScopeAll)
+			project := mo.TupleToOption(root.ProjectName, tc.scope.OrEmpty() == memory.ScopeAll)
+			ref := mo.None[string]()
+			if tc.target == "direct" {
+				caller = testCaller(root, memory.ScopeCurrent)
+				ref = child.LocalSessionID
+				source.EXPECT().ResolveDirectChildren(gomock.Any(), root.RootID).Return([]Conversation{child}, nil)
+			} else if tc.target != "" {
+				key := child.Key
+				if tc.target == "root" {
+					key = root.RootID
+				}
+				ref = mo.Some(memory.EncodeRef(key, tc.target != "root"))
+				if tc.wantRoot || tc.wantChild {
+					source.EXPECT().ResolveRootEligibility(gomock.Any(), home.RootID).Return(mo.Some(home), nil)
+				}
+			}
+			if ref.IsSome() {
+				identity := child
+				if tc.target == "root" {
+					identity = main
+				}
+				source.EXPECT().ResolveConversationIdentity(gomock.Any(), identity.Key).Return(mo.Some(identity), nil)
+				source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil)
+			}
+			if tc.target == "root" || tc.target == "" {
+				id, scope := root.RootID, memory.ScopeCurrent
+				conversations := []Conversation{main, child}
+				roots := map[string]RootEligibility{root.RootID: root}
+				if tc.exclude {
+					id, scope = home.RootID, tc.scope.OrElse(memory.ScopeWorkspace)
+					conversations = append(conversations, self, selfChild)
+					roots[home.RootID] = home
+				}
+				source.EXPECT().ResolveEligibleConversations(gomock.Any(), HistoryFilter{
+					Scope:            scope,
+					RootID:           id,
+					ProjectKey:       root.ProjectKey,
+					ConversationKey:  mo.None[string](),
+					IncludeArchived:  true,
+					IncludeDelegated: true,
+				}).Return(EligibleConversations{
+					Conversations:           conversations,
+					Roots:                   roots,
+					ExcludedProjectsOmitted: false,
+				}, nil)
+			}
+			var want []string
+			if tc.wantRoot {
+				want = append(want, memory.EncodeRef(main.Key, false))
+				item := testItem(1, execution.EventKind(execution.Text), "answer", query)
+				source.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
+					Key:         main.Key,
+					After:       Watermark{},
+					SettledOnly: true,
+				}).Return(ManagedConversation{
+					Conversation:     main,
+					Watermark:        Watermark{},
+					ChildSettlements: nil,
+					Attempts:         []ManagedAttempt{testAttempt(1, item)},
+				}, nil).Times(2)
+			}
+			if tc.wantChild {
+				want = append(want, memory.EncodeRef(child.Key, true))
+				source.EXPECT().ReadDelegatedConversation(gomock.Any(), ConversationRead{
+					Key:         child.Key,
+					After:       Watermark{},
+					SettledOnly: true,
+				}).Return(DelegatedConversation{
+					Conversation: child,
+					Watermark:    Watermark{},
+					Events:       []execution.HistoryEvent{delegatedOutput(1, execution.Text, "", query)},
+					Positions: map[int64]transcript.SessionPosition{
+						1: {Cursor: 1, Settlement: mo.None[execution.Outcome]()},
+					},
+					Actions:     nil,
+					Points:      nil,
+					Settlements: nil,
+				}, nil).Times(2)
+			}
+			// Act by recalling the chosen target or excluding the caller's tree.
+			out, err := service.Recall(t.Context(), caller, mcp.RecallRequest{
+				Query:          query,
+				TargetID:       ref,
+				Scope:          tc.scope,
+				ExcludeCurrent: tc.exclude,
+				BlockTypes:     nil,
+				Subagent:       mo.EmptyableToOption(tc.role),
+				Since:          mo.None[time.Time](),
+				Until:          mo.None[time.Time](),
+				Limit:          0,
+			})
+			// Assert the selected identities carry the expected project and worktree provenance.
+			require.NoError(t, err)
+			var got []string
+			for _, hit := range out.Hits {
+				got = append(got, hit.TargetID)
+				require.Equal(t, project, hit.Project)
+				require.Equal(t, root.Branch, hit.Branch)
+				require.Equal(t, tc.target != "direct", hit.OtherWorktree)
+			}
+			require.ElementsMatch(t, want, got)
+		})
+	}
+}
+
+// TestRecallRejectsInvalidSelectors checks conflicting selectors and live target access.
+func TestRecallRejectsInvalidSelectors(t *testing.T) {
+	t.Parallel()
+	// Arrange a caller and a target in a different project.
+	source := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, source, nil, nil, nil, enabledMemory())
+	home := testRoot("orch-1", "work")
+	root := testRoot("orch-2", "other project")
+	target := testConversation(root.RootID, root.ProjectKey)
+	ref := mo.Some(memory.EncodeRef(root.RootID, false))
+	source.EXPECT().ResolveConversationIdentity(gomock.Any(), target.Key).Return(mo.Some(target), nil).Times(2)
+	excluded := root
+	excluded.MemoryExcluded = true
+	gomock.InOrder(
+		source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil),
+		source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(excluded), nil),
+	)
+	for _, tc := range []struct {
+		grant   memory.Scope
+		scope   mo.Option[memory.Scope]
+		target  mo.Option[string]
+		exclude bool
+		want    error
+	}{
+		{
+			grant: memory.ScopeAll, scope: mo.Some(memory.ScopeWorkspace), target: ref,
+			exclude: false, want: memory.ErrInvalidQuery,
+		},
+		{grant: memory.ScopeAll, scope: mo.None[memory.Scope](), target: ref, exclude: true, want: memory.ErrInvalidQuery},
+		{
+			grant: memory.ScopeAll, scope: mo.Some(memory.ScopeCurrent), target: mo.None[string](),
+			exclude: true, want: memory.ErrInvalidQuery,
+		},
+		{
+			grant: memory.ScopeCurrent, scope: mo.None[memory.Scope](), target: mo.None[string](),
+			exclude: true, want: memory.ErrScopeDenied,
+		},
+		{
+			grant: memory.ScopeWorkspace, scope: mo.None[memory.Scope](), target: ref,
+			exclude: false, want: memory.ErrScopeDenied,
+		},
+		{grant: memory.ScopeAll, scope: mo.None[memory.Scope](), target: ref, exclude: false, want: memory.ErrScopeDenied},
+	} {
+		// Act by submitting a conflicting or unauthorized selection.
+		_, err := service.Recall(t.Context(), testCaller(home, tc.grant), mcp.RecallRequest{
+			Query:          "context",
+			TargetID:       tc.target,
+			Scope:          tc.scope,
+			ExcludeCurrent: tc.exclude,
+			BlockTypes:     nil,
+			Subagent:       mo.None[string](),
+			Since:          mo.None[time.Time](),
+			Until:          mo.None[time.Time](),
+			Limit:          0,
+		})
+		// Assert conflicts give corrective advice and denied access does not.
+		require.ErrorIs(t, err, tc.want)
+		if errors.Is(tc.want, memory.ErrInvalidQuery) {
+			var invalid memory.QueryError
+			require.ErrorAs(t, err, &invalid)
+			require.NotEmpty(t, invalid.Hint)
+		}
+	}
 }
 
 // TestFindReturnsSourceErrors checks unresolved and inaccessible conversations do not produce phantom entries.

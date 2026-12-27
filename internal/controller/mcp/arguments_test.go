@@ -170,6 +170,53 @@ func TestProjectCallerSchemas(t *testing.T) {
 		require.Equal(t, tc.wantReq, projected.schema.Required, "%s %+v", tc.tool, tc.shape)
 	}
 
+	// Arrange the visible recall selectors for each memory grant.
+	recall := service.inputs[toolMemoryRecall]
+	recallKeys := []string{
+		"block_types",
+		"exclude_current",
+		"limit",
+		"query",
+		"scope",
+		"since",
+		"subagent",
+		"target_id",
+		"until",
+	}
+	for _, tc := range []struct {
+		scope   memory.Scope
+		keys    []string
+		choices []any
+	}{
+		{scope: memory.ScopeAll, keys: recallKeys, choices: []any{"current", "workspace", "all"}},
+		{scope: memory.ScopeWorkspace, keys: recallKeys, choices: []any{"current", "workspace"}},
+		{
+			scope:   memory.ScopeCurrent,
+			keys:    []string{"block_types", "limit", "query", "since", "subagent", "target_id", "until"},
+			choices: nil,
+		},
+	} {
+		// Act by projecting recall independently of the connection transport.
+		shape := callerShape{
+			memoryScope: tc.scope,
+			subagents:   false,
+			delegated:   true,
+			managed:     false,
+		}
+		props := recall.forCaller(toolMemoryRecall, shape).schema.Properties
+		// Assert the visible selectors, allowed scope choices, and optional defaults.
+		require.Equal(t, tc.keys, slices.Sorted(maps.Keys(props)))
+		require.Equal(t, "string", props["target_id"].Type)
+		require.InDelta(t, 1, *props["limit"].Minimum, 0)
+		require.InDelta(t, 10, *props["limit"].Maximum, 0)
+		require.JSONEq(t, "5", string(props["limit"].Default))
+		if tc.choices != nil {
+			require.Equal(t, tc.choices, props["scope"].Enum)
+			require.Equal(t, "boolean", props["exclude_current"].Type)
+			require.JSONEq(t, "false", string(props["exclude_current"].Default))
+		}
+	}
+
 	// Assert projecting never mutates the static base schemas used by SDK validation.
 	require.Contains(t, service.inputs[toolInit].schema.Properties, argCWD)
 	require.Contains(t, service.inputs[toolActivate].schema.Properties, argOrchestratorToken)

@@ -257,10 +257,12 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 		callMemory(t, client, memoryGetTool, map[string]any{"target_id": strangerRef}, true)
 		callMemory(t, client, memoryScanTool, map[string]any{"target_id": strangerRef, "query": "scopebeacon"}, true)
 		callMemory(t, client, memorySketchTool, map[string]any{"target_id": strangerRef}, true)
+		callMemory(t, client, memoryRecallTool, map[string]any{"target_id": strangerRef, "query": "scopebeacon"}, true)
 	}
 	// Assert the colliding local ID is rejected and each opaque reference resolves the correct child.
 	ambiguous := callMemory(t, worker, memoryGetTool, map[string]any{"target_id": firstID}, true)
 	require.Contains(t, string(ambiguous), "Pass its mref_ target_id instead.")
+	callMemory(t, worker, memoryRecallTool, map[string]any{"target_id": firstID, "query": "nested"}, true)
 	// Act by waiting directly on the filtered reviewer recall until both distinct child references appear.
 	const firstPrompt, secondPrompt = "rootowned nested child", "second nested registration"
 	refs := make(map[string]string)
@@ -319,6 +321,19 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	finishHeldMemoryTurn(t, h, current)
 	get := string(callMemory(t, mainClient, memoryGetTool, nil, false))
 	require.Contains(t, get, `"subagent_target_id"`)
+	// Act by finding the settled child-start marker with literal scan.
+	scan := callMemory(t, mainClient, memoryScanTool, map[string]any{
+		"query": "subagent_start\n" + workerID, "block_type": "tool_call",
+	}, false)
+	// Assert the marker exposes a child reference on the wire.
+	var markers struct {
+		Hits []struct {
+			SubagentTargetID string `json:"subagent_target_id"`
+		} `json:"hits"`
+	}
+	require.NoError(t, json.Unmarshal(scan, &markers))
+	require.NotEmpty(t, markers.Hits)
+	require.NotEmpty(t, markers.Hits[0].SubagentTargetID)
 	get = string(callMemory(t, mainClient, memoryGetTool, map[string]any{"target_id": workerID, "tail": 1}, false))
 	require.Contains(t, get, "rootowned current child")
 
@@ -337,7 +352,9 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	})
 	require.NoError(t, err)
 	initialRef := readSessionUpdatedRef(t, h, sessionWatcher)
+	// Assert the marker and the durable child session use the same reference.
 	require.NotNil(t, initialRef)
+	require.Equal(t, *initialRef, markers.Hits[0].SubagentTargetID)
 
 	// Act by disabling memory and reloading the configuration.
 	replaceMemoryConfig(t, h, memoryOn, memoryOff)

@@ -40,12 +40,27 @@ func TestManagedMemoryRechecksProjectPolicy(t *testing.T) {
 		RootProjectExcluded: false,
 		MaxScope:            memory.ScopeAll,
 	}, ScanRequest{
-		Query:    "needle",
-		TargetID: mo.None[string](),
-		Limit:    0,
+		Offset:    0,
+		BlockType: "",
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		Query:     "needle",
+		TargetID:  mo.None[string](),
+		Limit:     0,
 	}).Return(ScanResponse{
+		HasMore:      true,
 		TotalMatches: 2,
-		Hits:         nil,
+		Hits: []ScanHit{
+			{
+				SubagentTargetID: mo.Some(
+					"mref_child",
+				),
+				Turn:      1,
+				BlockType: memory.BlockToolCall,
+				Timestamp: time.Time{},
+				Snippet:   "needle",
+			},
+		},
 	}, nil)
 	m.orchestrators.EXPECT().ResolveManagedRoot(t.Context(), binding.Owner).Return("project", true, nil)
 	actor.RootProjectExcluded = true
@@ -53,13 +68,20 @@ func TestManagedMemoryRechecksProjectPolicy(t *testing.T) {
 
 	// Act and assert the unchanged binding returns scan results and then loses access.
 	request := mcpcontroller.ScanRequest{
-		Query:    "needle",
-		TargetID: mo.None[string](),
-		Limit:    0,
+		Offset:    0,
+		BlockType: "",
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		Query:     "needle",
+		TargetID:  mo.None[string](),
+		Limit:     0,
 	}
 	got, err := m.service.Scan(t.Context(), caller, request)
 	require.NoError(t, err)
 	require.Equal(t, 2, got.TotalMatches)
+	require.True(t, got.HasMore)
+	require.Len(t, got.Hits, 1)
+	require.Equal(t, mo.Some("mref_child"), got.Hits[0].SubagentTargetID)
 	_, err = m.service.Scan(t.Context(), caller, request)
 	require.ErrorIs(t, err, memory.ErrScopeDenied)
 }

@@ -521,9 +521,13 @@ func TestMemorySourceReads(t *testing.T) {
 	caller.RootID, caller.RootProjectKey, caller.ConversationKey = "orch-1", root.MustGet().ProjectKey, "sf-1"
 	caller.MaxScope = policy.ScopeCurrent
 	scan, scanErr := agent.Scan(ctx, caller, mcp.ScanRequest{
-		Query:    "open answer",
-		TargetID: mo.None[string](),
-		Limit:    1,
+		Offset:    0,
+		BlockType: "",
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		Query:     "open answer",
+		TargetID:  mo.None[string](),
+		Limit:     1,
 	})
 	localOnly := memory.New(nil, source, nil, nil, nil, config.MemoryConfig{})
 	found, findErr := localOnly.FindInConversation(ctx, web.FindRequest{

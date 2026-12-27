@@ -182,8 +182,16 @@ func (s *Service) Scan(ctx context.Context, caller mcp.CallerContext, req mcp.Sc
 		return mcp.ScanResponse{}, err
 	}
 	limit, err := requestLimit(req.Limit, subfleetmcp.ScanDefaultLimit, subfleetmcp.ScanMaxLimit)
+	if err != nil || req.Offset < 0 {
+		return mcp.ScanResponse{}, memory.ErrInvalidQuery
+	}
+	filter, err := blockFilter(req.BlockType)
 	if err != nil {
 		return mcp.ScanResponse{}, err
+	}
+	from := req.From.OrElse(1)
+	if rangeErr := validateTurnBounds(from, req.To); rangeErr != nil {
+		return mcp.ScanResponse{}, rangeErr
 	}
 	if strings.TrimSpace(req.Query) == "" {
 		return mcp.ScanResponse{}, memory.NewQueryError(blankQueryHint)
@@ -193,28 +201,34 @@ func (s *Service) Scan(ctx context.Context, caller mcp.CallerContext, req mcp.Sc
 		return mcp.ScanResponse{}, err
 	}
 	out := mcp.ScanResponse{
+		HasMore:      false,
 		TotalMatches: 0,
 		Hits:         nil,
 	}
+	turns := readableTurns(history.turns)
+	end := min(req.To.OrElse(int64(len(turns))), int64(len(turns)))
+	start := min(from-1, end)
 	needle := foldText(req.Query)
-	for i, turn := range readableTurns(history.turns) {
+	for i, turn := range turns[start:end] {
 		for _, block := range turn.blocks {
-			if !containsFolded(block.text, needle) {
+			if !filter.Matches(block.kind) || !containsFolded(block.text, needle) {
 				continue
 			}
 			out.TotalMatches++
-			if len(out.Hits) < limit {
+			if out.TotalMatches > req.Offset && len(out.Hits) < limit {
 				snippet, _ := literalSnippet(block.text, req.Query)
-				ordinal := int64(i + 1)
+				ordinal := start + int64(i) + 1
 				out.Hits = append(out.Hits, mcp.ScanHit{
-					Turn:      ordinal,
-					BlockType: block.kind,
-					Timestamp: block.stamp,
-					Snippet:   snippet,
+					SubagentTargetID: block.child,
+					Turn:             ordinal,
+					BlockType:        block.kind,
+					Timestamp:        block.stamp,
+					Snippet:          snippet,
 				})
 			}
 		}
 	}
+	out.HasMore = out.TotalMatches-req.Offset > len(out.Hits)
 	return out, nil
 }
 

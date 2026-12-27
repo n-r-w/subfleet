@@ -104,14 +104,14 @@ func projectInputSchema(tool string, base *jsonschema.Schema, shape callerShape)
 		return nil
 	}
 	switch tool {
-	case toolMemoryRecall, toolMemorySessions:
+	case toolMemoryRecall:
+		return projectMemoryRecall(base, shape)
+	case toolMemorySessions:
 		if shape.memoryScope <= memory.ScopeCurrent {
 			return cloneInputSchema(base, []string{argMemoryScope}, false)
 		}
 		schema := cloneInputSchema(base, nil, false)
-		scope := schema.Properties[argMemoryScope]
-		scope.Enum = memoryScopeEnum(shape.memoryScope)
-		scope.Description = memoryScopeDescription(shape.memoryScope, shape.delegated)
+		projectMemoryScope(schema, shape)
 		return schema
 	case toolMemoryGet, toolMemoryScan, toolMemorySketch:
 		if shape.subagents {
@@ -139,6 +139,27 @@ func projectInputSchema(tool string, base *jsonschema.Schema, shape callerShape)
 		return cloneInputSchema(base, nil, true)
 	}
 	return base
+}
+
+// projectMemoryRecall tailors the location selectors and reference guidance to the caller.
+func projectMemoryRecall(base *jsonschema.Schema, shape callerShape) *jsonschema.Schema {
+	scoped := shape.memoryScope > memory.ScopeCurrent
+	var omit []string
+	if !scoped {
+		omit = []string{argMemoryScope, argMemoryExcludeCurrent}
+	}
+	schema := cloneInputSchema(base, omit, false)
+	projectMemoryScope(schema, shape)
+	schema.Properties[argMemoryTargetID].Description = memoryRecallTargetDescription(shape.subagents, scoped)
+	return schema
+}
+
+// projectMemoryScope narrows the visible scope choices for the caller.
+func projectMemoryScope(schema *jsonschema.Schema, shape callerShape) {
+	if scope := schema.Properties[argMemoryScope]; scope != nil {
+		scope.Enum = memoryScopeEnum(shape.memoryScope)
+		scope.Description = memoryScopeDescription(shape.memoryScope, shape.delegated)
+	}
 }
 
 // cloneInputSchema copies property schemas recursively before projecting caller-specific constraints.

@@ -105,15 +105,23 @@ func TestAgentTargetScope(t *testing.T) {
 
 	// Act and assert that a local collision and unauthorized opaque locator never authorize a read.
 	_, err := service.Scan(t.Context(), caller, mcp.ScanRequest{
-		TargetID: mo.Some("sf-1"),
-		Query:    "x",
-		Limit:    0,
+		Offset:    0,
+		BlockType: "",
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		TargetID:  mo.Some("sf-1"),
+		Query:     "x",
+		Limit:     0,
 	})
 	require.ErrorIs(t, err, memory.ErrAmbiguousChildRef)
 	req := mcp.ScanRequest{
-		TargetID: mo.Some(memory.EncodeRef(away.RootID, false)),
-		Query:    "x",
-		Limit:    0,
+		Offset:    0,
+		BlockType: "",
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		TargetID:  mo.Some(memory.EncodeRef(away.RootID, false)),
+		Query:     "x",
+		Limit:     0,
 	}
 	_, err = service.Scan(t.Context(), caller, req)
 	require.ErrorIs(t, err, memory.ErrScopeDenied)
@@ -253,9 +261,13 @@ func TestSessionsAndScan(t *testing.T) {
 		}, nil)
 	// Act by scanning the child conversation with a one-entry page.
 	out, err := service.Scan(t.Context(), caller, mcp.ScanRequest{
-		Query:    "[term]",
-		TargetID: mo.Some(memory.EncodeRef(child.Key, true)),
-		Limit:    1,
+		Offset:    0,
+		BlockType: "",
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		Query:     "[term]",
+		TargetID:  mo.Some(memory.EncodeRef(child.Key, true)),
+		Limit:     1,
 	})
 	// Assert both child turns match and the page returns the earlier one.
 	require.NoError(t, err)
@@ -263,6 +275,151 @@ func TestSessionsAndScan(t *testing.T) {
 	require.Len(t, out.Hits, 1)
 	require.EqualValues(t, 1, out.Hits[0].Turn)
 	require.Equal(t, time.Unix(1, 0), out.Hits[0].Timestamp)
+}
+
+// TestScanSelection verifies filtered chronological pages and verified delegation references.
+func TestScanSelection(t *testing.T) {
+	t.Parallel()
+	// Arrange two settled turns with matches in every category and a verified start marker.
+	source := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, source, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	identity := testConversation(root.RootID, root.ProjectKey)
+	first := testAttempt(1, testItem(1, execution.EventKind(execution.Text), "answer", "earlier sf-1"))
+	second := testAttempt(2,
+		testItem(2, execution.EventKind(execution.Thinking), "thought", "thinking sf-1"),
+		testItem(4, execution.EventKind(execution.ToolResult), "output", "output sf-1"),
+		testItem(5, execution.EventKind(execution.Text), "answer", "later sf-1"),
+	)
+	var action delegation.Action
+	action.Tool, action.TargetID, action.TargetLocalID = delegation.Start, mo.Some("sf-6"), mo.Some("sf-1")
+	second.Calls = []ManagedCall{{Cursor: 3, Action: action}}
+	source.EXPECT().ResolveConversationIdentity(gomock.Any(), identity.Key).Return(mo.Some(identity), nil).Times(8)
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).Times(8)
+	source.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
+		Key:         identity.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(ManagedConversation{
+		Conversation:     identity,
+		Watermark:        Watermark{},
+		ChildSettlements: nil,
+		Attempts:         []ManagedAttempt{first, second},
+	}, nil).Times(8)
+	caller := testCaller(root, memory.ScopeCurrent)
+	for _, tc := range []struct {
+		name          string
+		filter        memory.BlockFilter
+		from, to      int64
+		offset, total int
+		turn          int64
+		kind          memory.BlockKind
+		more          bool
+	}{
+		{
+			name: "first page", filter: "", from: 0, to: 0,
+			offset: 0, total: 5, turn: 1, kind: memory.BlockAssistant, more: true,
+		},
+		{
+			name: "second page", filter: memory.BlockFilterAll, from: 0, to: 0,
+			offset: 1, total: 5, turn: 2, kind: memory.BlockThinking, more: true,
+		},
+		{
+			name: "conversation", filter: memory.BlockFilterConversation, from: 2, to: 2,
+			offset: 0, total: 1, turn: 2, kind: memory.BlockAssistant, more: false,
+		},
+		{
+			name: "thinking", filter: memory.BlockFilterThinking, from: 2, to: 0,
+			offset: 0, total: 1, turn: 2, kind: memory.BlockThinking, more: false,
+		},
+		{
+			name: "call marker", filter: memory.BlockFilterToolCall, from: 0, to: 2,
+			offset: 0, total: 1, turn: 2, kind: memory.BlockToolCall, more: false,
+		},
+		{
+			name: "tool output", filter: memory.BlockFilterToolOutput, from: 0, to: 0,
+			offset: 0, total: 1, turn: 2, kind: memory.BlockToolOutput, more: false,
+		},
+		{
+			name: "upper bound", filter: memory.BlockFilterAll, from: 0, to: 1,
+			offset: 0, total: 1, turn: 1, kind: memory.BlockAssistant, more: false,
+		},
+		{
+			name: "past last match", filter: memory.BlockFilterConversation, from: 1, to: 2,
+			offset: 3, total: 2, turn: 0, kind: "", more: false,
+		},
+	} {
+		// Act by requesting a one-entry page with the selected filters.
+		out, err := service.Scan(t.Context(), caller, mcp.ScanRequest{
+			Query:     "SF-1",
+			TargetID:  mo.None[string](),
+			Limit:     1,
+			Offset:    tc.offset,
+			BlockType: tc.filter,
+			From:      mo.EmptyableToOption(tc.from),
+			To:        mo.EmptyableToOption(tc.to),
+		})
+		// Assert the filtered total, page position, and marker reference.
+		require.NoError(t, err, tc.name)
+		require.Equal(t, tc.total, out.TotalMatches, tc.name)
+		require.Equal(t, tc.more, out.HasMore, tc.name)
+		if tc.turn == 0 {
+			require.Empty(t, out.Hits, tc.name)
+			continue
+		}
+		require.Len(t, out.Hits, 1, tc.name)
+		hit := out.Hits[0]
+		require.Equal(t, tc.turn, hit.Turn, tc.name)
+		require.Equal(t, tc.kind, hit.BlockType, tc.name)
+		if tc.kind == memory.BlockToolCall {
+			require.Equal(t, mo.Some(memory.EncodeRef("sf-6", true)), hit.SubagentTargetID, tc.name)
+		} else {
+			require.True(t, hit.SubagentTargetID.IsNone(), tc.name)
+		}
+	}
+}
+
+// TestScanInvalidSelection rejects invalid filters, pagination, and turn bounds.
+func TestScanInvalidSelection(t *testing.T) {
+	t.Parallel()
+	// Arrange an authorized caller and an empty transcript.
+	source := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, source, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	identity := testConversation(root.RootID, root.ProjectKey)
+	source.EXPECT().ResolveConversationIdentity(gomock.Any(), identity.Key).Return(mo.Some(identity), nil).AnyTimes()
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).AnyTimes()
+	source.EXPECT().ReadManagedConversation(gomock.Any(), gomock.Any()).Return(ManagedConversation{}, nil).AnyTimes()
+	caller := testCaller(root, memory.ScopeCurrent)
+	for _, tc := range []struct {
+		offset   int
+		filter   memory.BlockFilter
+		from, to mo.Option[int64]
+		hint     string
+	}{
+		{offset: -1, filter: "", from: mo.None[int64](), to: mo.None[int64](), hint: ""},
+		{offset: 0, filter: "invalid", from: mo.None[int64](), to: mo.None[int64](), hint: ""},
+		{offset: 0, filter: "", from: mo.Some(int64(0)), to: mo.None[int64](), hint: ""},
+		{offset: 0, filter: "", from: mo.Some(int64(2)), to: mo.Some(int64(1)), hint: invertedRangeHint},
+	} {
+		// Act by scanning with the invalid selector.
+		_, err := service.Scan(t.Context(), caller, mcp.ScanRequest{
+			Query:     "needle",
+			TargetID:  mo.None[string](),
+			Limit:     0,
+			Offset:    tc.offset,
+			BlockType: tc.filter,
+			From:      tc.from,
+			To:        tc.to,
+		})
+		// Assert validation fails and an inverted range explains how to correct it.
+		require.ErrorIs(t, err, memory.ErrInvalidQuery)
+		if tc.hint != "" {
+			var invalid memory.QueryError
+			require.ErrorAs(t, err, &invalid)
+			require.Equal(t, tc.hint, invalid.Hint)
+		}
+	}
 }
 
 // TestAgentRequestsRejectUnavailableScopes checks that denied calls never reach history.

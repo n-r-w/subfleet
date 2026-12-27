@@ -22,14 +22,16 @@ const (
 	toolMemoryRecall        = subfleetmcp.MemoryRecall
 	memoryRecallDescription = "Searches user chats and subagent sessions (including earlier turns) by meaning " +
 		"and keywords to recover context not in files (such as prior user decisions or earlier findings). " +
-		"Returns excerpts with target_id and turn numbers for memory_get."
+		"Returns excerpts with target_id and turn numbers for memory_get. " +
+		"Results may come from other branches or worktrees: check branch and other_worktree, " +
+		"and verify against local files before assuming changes exist here."
 	toolMemoryGet        = subfleetmcp.MemoryGet
 	memoryGetDescription = "Reads verbatim 1-based inclusive turns of a user chat or subagent session " +
 		"(including earlier turns) when you need the exact record (such as user wording or tool output) " +
 		"rather than excerpts. One selection mode per call: from/to, tail, or cursor."
 	toolMemoryScan        = subfleetmcp.MemoryScan
-	memoryScanDescription = "Finds exact case-insensitive substrings (not regex) across all content, " +
-		"including tool calls and outputs, in one user chat or subagent session to trace where a concrete item " +
+	memoryScanDescription = "Finds exact case-insensitive substrings (not regex) in one user chat or subagent session, " +
+		"including tool calls and outputs by default, to trace where a concrete item " +
 		"(such as a symbol or error) appeared. Returns turn numbers for memory_get."
 	toolMemorySessions        = subfleetmcp.MemorySessions
 	memorySessionsDescription = "Lists available user chats newest first (titles, timestamps, turn counts) " +
@@ -40,6 +42,7 @@ const (
 		"(opening, key turns, conclusion) with turn numbers so you can catch up on its goal, decisions, " +
 		"and outcome quickly and pick turns to read with memory_get."
 	argMemoryScope                  = "scope"
+	argMemoryExcludeCurrent         = "exclude_current"
 	argMemoryBlockType              = "block_type"
 	argMemoryBlockTypes             = "block_types"
 	argMemoryQuery                  = "query"
@@ -60,11 +63,14 @@ const (
 		"or current context"
 	memoryTargetSuffix           = ") to a user chat or subagent session. Omit for the current one."
 	memoryTargetDescription      = memoryTargetPrefix + memoryTargetSuffix
-	memoryChildTargetDescription = memoryTargetPrefix + ", or a direct subagent session_id" +
-		memoryTargetSuffix
-	memoryOffsetDefault   = "0"
-	memoryArchivedDefault = "true"
-	invalidDateHint       = "Invalid date format; use YYYY-MM-DD or RFC 3339."
+	memoryChildTargetDescription = memoryTargetPrefix + memoryDirectChildTarget + memoryTargetSuffix
+	memoryRecallTargetSuffix     = ") to search one user chat and its subagents, or one subagent session."
+	memoryRecallTargetExclusions = " Cannot be combined with scope or exclude_current: true."
+	memoryDirectChildTarget      = ", or a direct subagent session_id"
+	memoryOffsetDefault          = "0"
+	memoryExcludeCurrentDefault  = "false"
+	memoryArchivedDefault        = "true"
+	invalidDateHint              = "Invalid date format; use YYYY-MM-DD or RFC 3339."
 )
 
 // strictRFC3339Pattern rejects non-RFC spellings accepted by Go's time.Parse(time.RFC3339Nano, ...).
@@ -132,9 +138,6 @@ func registerMemory[In, Out any](
 	if property := schema.Properties[argMemoryScope]; property != nil {
 		property.Enum = memoryScopeEnum(memory.ScopeAll)
 		property.Description = memoryScopeDescription(memory.ScopeAll, false)
-	}
-	if property := schema.Properties[argMemoryTargetID]; property != nil {
-		property.Description = memoryTargetDescription
 	}
 	if property := schema.Properties[argMemoryBlockType]; property != nil {
 		property.Enum = []any{
@@ -218,6 +221,7 @@ func describeMemoryArguments(name string, schema *jsonschema.Schema) {
 		cursor          = "cursor"
 		since           = "since"
 		until           = "until"
+		excludeCurrent  = "Exclude this user chat and its subagents. Choose a scope wider than current."
 		searchBlocks    = `Content categories. Defaults to ["conversation"] (messages and outcomes).`
 		subagentFilter  = "Restrict results to sessions of this subagent name (excludes main user chats)."
 		cursorSelection = "Value of next_cursor from a previous response " +
@@ -226,17 +230,40 @@ func describeMemoryArguments(name string, schema *jsonschema.Schema) {
 		sessionSince   = "Inclusive lower bound on last activity: YYYY-MM-DD (UTC) or RFC 3339."
 		sessionUntil   = "Inclusive upper bound on last activity: YYYY-MM-DD (UTC) or RFC 3339."
 	)
+	if target := schema.Properties[argMemoryTargetID]; target != nil {
+		target.Description = memoryTargetDescription
+	}
 	switch name {
 	case toolMemoryRecall:
 		schema.Properties[argMemoryBlockTypes].Description = searchBlocks
 		schema.Properties[subagent].Description = subagentFilter
+		schema.Properties[argMemoryTargetID].Description = memoryRecallTargetDescription(false, true)
+		exclusion := schema.Properties[argMemoryExcludeCurrent]
+		exclusion.Description = excludeCurrent
+		exclusion.Default = []byte(memoryExcludeCurrentDefault)
 	case toolMemoryGet:
 		schema.Properties[cursor].Description = cursorSelection
 		schema.Properties[argMemoryBlockType].Description = blockSelection
+	case toolMemoryScan:
+		schema.Properties[argMemoryBlockType].Description = blockSelection
+		schema.Properties[argMemoryBlockType].Default = []byte(strconv.Quote(string(memory.BlockFilterAll)))
 	case toolMemorySessions:
 		schema.Properties[since].Description = sessionSince
 		schema.Properties[until].Description = sessionUntil
 	}
+}
+
+// memoryRecallTargetDescription describes the reference formats and visible conflicting selectors.
+func memoryRecallTargetDescription(subagents, scoped bool) string {
+	description := memoryTargetPrefix
+	if subagents {
+		description += memoryDirectChildTarget
+	}
+	description += memoryRecallTargetSuffix
+	if scoped {
+		description += memoryRecallTargetExclusions
+	}
+	return description
 }
 
 // memoryScopeEnum enumerates only the query scopes allowed by the caller's grant.
@@ -333,13 +360,15 @@ func (s *Service) toolMemoryRecall(
 		return memoryRecallResponse{}, err
 	}
 	result, err := s.usecase.Recall(ctx, caller(ctx, ""), RecallRequest{
-		Query:      in.Query,
-		Scope:      scope,
-		BlockTypes: mcpBlockFilters(in.BlockTypes),
-		Subagent:   mo.PointerToOption(in.Subagent),
-		Since:      since,
-		Until:      until,
-		Limit:      in.Limit,
+		TargetID:       mo.PointerToOption(in.TargetID),
+		ExcludeCurrent: in.ExcludeCurrent,
+		Query:          in.Query,
+		Scope:          scope,
+		BlockTypes:     mcpBlockFilters(in.BlockTypes),
+		Subagent:       mo.PointerToOption(in.Subagent),
+		Since:          since,
+		Until:          until,
+		Limit:          in.Limit,
 	})
 	return wireRecallResponse(result), err
 }
@@ -391,9 +420,13 @@ func (s *Service) toolMemoryScan(
 	}
 	defer release()
 	result, err := s.usecase.Scan(ctx, caller(ctx, ""), ScanRequest{
-		Query:    in.Query,
-		TargetID: mo.PointerToOption(in.TargetID),
-		Limit:    in.Limit,
+		Offset:    in.Offset,
+		BlockType: memory.BlockFilter(in.BlockType),
+		From:      mo.PointerToOption(in.From),
+		To:        mo.PointerToOption(in.To),
+		Query:     in.Query,
+		TargetID:  mo.PointerToOption(in.TargetID),
+		Limit:     in.Limit,
 	})
 	return wireScanResponse(result), err
 }

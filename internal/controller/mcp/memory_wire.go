@@ -10,6 +10,10 @@ import (
 
 // memoryRecallRequest is the argument payload for RecallRequest.
 type memoryRecallRequest struct {
+	// Reference to a user chat tree or an individual subagent session.
+	TargetID *string `json:"target_id,omitempty"`
+	// Excludes the caller's root conversation tree from a broader search.
+	ExcludeCurrent bool `json:"exclude_current,omitempty"`
 	// Natural language or technical terms to find.
 	Query string `json:"query" jsonschema:"Topic or keywords to search for."`
 	// Explicit scope; otherwise current or workspace.
@@ -176,6 +180,14 @@ func wireGetBlock(v GetBlock, _ int) memoryGetBlock {
 
 // memoryScanRequest is the argument payload for ScanRequest.
 type memoryScanRequest struct {
+	// Number of matching entries to skip.
+	Offset int `json:"offset,omitempty" jsonschema:"Matches to skip for pagination (default 0)."`
+	// Content category; defaults to all.
+	BlockType string `json:"block_type,omitempty"`
+	// Inclusive first turn, starting at one.
+	From *int64 `json:"from,omitempty" jsonschema:"First turn to search (inclusive)."`
+	// Inclusive last turn.
+	To *int64 `json:"to,omitempty" jsonschema:"Last turn to search (inclusive)."`
 	// Literal substring, never regular expression syntax.
 	Query string `json:"query" jsonschema:"Exact text to find."`
 	// Omitted to search the caller's own conversation.
@@ -186,7 +198,9 @@ type memoryScanRequest struct {
 
 // memoryScanResponse is the result payload for ScanResponse.
 type memoryScanResponse struct {
-	// Number of entries matching the query.
+	// Whether another page of matching entries is available.
+	HasMore bool `json:"has_more,omitempty"`
+	// Number of entries matching the query and filters.
 	TotalMatches int `json:"total_matches"`
 	// Chronological literal matches.
 	Hits []memoryScanHit `json:"hits"`
@@ -195,6 +209,7 @@ type memoryScanResponse struct {
 // wireScanResponse converts the result to MCP JSON fields.
 func wireScanResponse(v ScanResponse) memoryScanResponse {
 	return memoryScanResponse{
+		HasMore:      v.HasMore,
 		TotalMatches: v.TotalMatches,
 		Hits:         lo.Map(v.Hits, wireScanHit),
 	}
@@ -202,6 +217,8 @@ func wireScanResponse(v ScanResponse) memoryScanResponse {
 
 // memoryScanHit is the result payload for ScanHit.
 type memoryScanHit struct {
+	// Reference to the child in a verified delegation marker.
+	SubagentTargetID *string `json:"subagent_target_id,omitempty"`
 	// One-based turn number.
 	Turn int64 `json:"turn"`
 	// Content category.
@@ -214,7 +231,13 @@ type memoryScanHit struct {
 
 // wireScanHit converts the result to MCP JSON fields.
 func wireScanHit(v ScanHit, _ int) memoryScanHit {
-	return memoryScanHit(v)
+	return memoryScanHit{
+		SubagentTargetID: v.SubagentTargetID.ToPointer(),
+		Turn:             v.Turn,
+		BlockType:        v.BlockType,
+		Timestamp:        v.Timestamp,
+		Snippet:          v.Snippet,
+	}
 }
 
 // memorySessionsRequest is the argument payload for SessionsRequest.

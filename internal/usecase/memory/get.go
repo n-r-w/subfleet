@@ -55,12 +55,13 @@ func getPosition(req mcp.GetRequest, target string, total int) (getCursor, error
 	}
 	from, to, tail := req.From.OrElse(1), req.To.OrElse(totalTurns), req.Tail.OrEmpty()
 	hasRange := req.From.IsSome() || req.To.IsSome()
-	switch {
-	case req.Tail.IsSome() && hasRange:
+	if req.Tail.IsSome() && hasRange {
 		return getCursor{}, memory.NewQueryError(tailRangeHint)
-	case req.To.IsSome() && to < from:
-		return getCursor{}, memory.NewQueryError(invertedRangeHint)
-	case from < 1 || req.Tail.IsSome() && tail < 1:
+	}
+	if rangeErr := validateTurnBounds(from, req.To); rangeErr != nil {
+		return getCursor{}, rangeErr
+	}
+	if req.Tail.IsSome() && tail < 1 {
 		return getCursor{}, memory.ErrInvalidQuery
 	}
 	if tail > 0 {
@@ -74,6 +75,17 @@ func getPosition(req mcp.GetRequest, target string, total int) (getCursor, error
 		To:     min(to, totalTurns),
 		Filter: filter,
 	}, nil
+}
+
+// validateTurnBounds checks one-based inclusive selectors independent of the transcript length.
+func validateTurnBounds(from int64, to mo.Option[int64]) error {
+	if from < 1 {
+		return memory.ErrInvalidQuery
+	}
+	if end, ok := to.Get(); ok && end < from {
+		return memory.NewQueryError(invertedRangeHint)
+	}
+	return nil
 }
 
 // restoreCursor decodes an opaque position and rejects malformed or cross-conversation coordinates.
