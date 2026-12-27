@@ -149,7 +149,7 @@ Open `http://127.0.0.1:7337/` whenever `subfleet serve` is running. Web Workbenc
 
 Requirements:
 
-- Linux or macOS (`amd64` or `arm64`)
+- Linux or macOS (`amd64` or `arm64`); on Windows, run inside WSL2
 - At least one supported CLI installed and signed in with model access: `pi`, `codex`, `agy` (Antigravity over ACP), or any ACP-compatible CLI
 
 Download a prebuilt archive from [GitHub Releases](https://github.com/n-r-w/subfleet/releases) and extract `subfleet` into a directory on your `PATH` (for example, `~/.local/bin`):
@@ -172,7 +172,10 @@ Add the directory containing `subfleet` to your `PATH` (or invoke `subfleet` by 
 
 ### 2. Configure backends, roles, and managed chats
 
-Create `~/.config/subfleet/config.yaml`:
+> [!TIP]
+> Prefer guided setup? Copy the self-contained [Guided setup prompt](docs/setup-prompt.md) to your coding agent (Claude Code, Codex, Antigravity, Pi, etc.) so it can inspect your installed CLIs, walk you through backends, subagent roles, workflows, optional semantic search, and background services, and verify the generated configuration.
+
+To configure manually, create `~/.config/subfleet/config.yaml`:
 
 ```sh
 mkdir -p ~/.config/subfleet
@@ -199,7 +202,11 @@ agents:
     exclude_tools: [write, edit, bash]
 ```
 
-For a multi-backend starter (`pi`, `acp` for Antigravity, and `codex`), copy [docs/examples/config.yaml](docs/examples/config.yaml) and keep only installed backends. For every option, delegation grants, and read-only sandboxes, see [docs/examples/config.full.yaml](docs/examples/config.full.yaml) and [Configuration](docs/operation.md#configuration).
+For a multi-backend starter (`pi`, `acp` for Antigravity, and `codex`), copy [docs/examples/config.yaml](docs/examples/config.yaml) and keep only installed backends. For every option, delegation grants, and read-only sandboxes, see [docs/examples/config.full.yaml](docs/examples/config.full.yaml) and [Configuration](docs/operation.md#configuration). Validate your configuration offline before starting the daemon:
+
+```sh
+subfleet validate
+```
 
 ### 3. Start the daemon
 
@@ -308,6 +315,7 @@ To add optional hybrid semantic embeddings, agent reranking, or per-role subagen
 
 ## Next steps
 
+- [Guided setup prompt](docs/setup-prompt.md) - self-contained prompt for your coding agent to configure Subfleet, subagent roles, workflows, semantic search, and background services end to end
 - [Configuration](docs/operation.md#configuration) - configure Pi, Codex, Antigravity, and generic ACP backends, read-only sandboxes, delegation grants, and `orchestrator.clients.*`
 - [Session memory](docs/operation.md#session-memory) - understand background index warm-up, connect optional local or remote embeddings and rerankers, grant subagent memory scopes, and exclude sensitive projects
 - [Workflows](docs/operation.md#workflows) - write reusable YAML workflows with stages, transitions, rework loops, and prompt fragments

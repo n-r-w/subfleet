@@ -146,11 +146,13 @@ workflows_dir: workflows
 #     # query_prefix: ""
 #     # document_prefix: ""
 #     # timeout: 30s
+#     # min_score: 0.45
 #   reranker:
 #     base_url: http://127.0.0.1:11435/v1
 #     model: bge-reranker-v2-m3
 #     # api_key_env: OPENROUTER_API_KEY
 #     # timeout: 15s
+#     # min_score: -5.0
 
 # Omitted top-level grants permit all targets in their category. Use [] for none.
 # Optional shared orchestrator profile settings and client-specific subsections are used by

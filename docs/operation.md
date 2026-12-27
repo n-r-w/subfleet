@@ -1,6 +1,6 @@
 # Subfleet User Guide
 
-For installation and first-time setup, see [README.md](../README.md).
+For installation and first-time setup, see [README.md](../README.md) or use the self-contained [Guided setup prompt](setup-prompt.md) with your coding agent.
 
 - [Configuration](#configuration)
 - [Workflows](#workflows)
@@ -11,13 +11,15 @@ For installation and first-time setup, see [README.md](../README.md).
 
 ## Configuration
 
-`subfleet serve` locates its configuration file in this order:
+`subfleet serve` and `subfleet validate` locate the configuration file in this order:
 
-1. `--config <path>` flag
+1. `--config <path>` (`-c`) flag
 2. `SUBFLEET_CONFIG` environment variable
 3. `~/.config/subfleet/config.yaml`
 
-Relative paths inside the YAML (such as `state_dir` or `instructions_file`) resolve relative to the YAML file's directory. A leading `~/` expands to your home directory. YAML does not expand shell variables.
+Relative paths inside the YAML (such as `state_dir` or `instructions_file`) resolve relative to the YAML file's directory. A leading `~/` expands to your home directory. YAML does not expand shell variables. Full configuration loading, live reload, and `subfleet validate` reject unknown keys in every section including the configuration root (define any YAML anchors inside recognized sections rather than under extra top-level keys).
+
+Run `subfleet validate` (passing `--config <path>` if needed) to check `config.yaml`, `workflows_dir`, and `instructions_file` offline without opening databases or binding ports.
 
 See [docs/examples/config.yaml](examples/config.yaml) for a working multi-backend layout and [docs/examples/config.full.yaml](examples/config.full.yaml) for every supported field and default value.
 
@@ -140,8 +142,8 @@ memory:
 
 Provider configuration notes:
 
-- **Local servers (Ollama, `llama.cpp`, TEI, vLLM):** point `base_url` at the server's loopback OpenAI-compatible base URL (for example `http://127.0.0.1:11434/v1` for Ollama or `http://127.0.0.1:11435/v1` for `llama-server`) and omit `api_key_env`.
-- **Remote APIs (OpenAI, OpenRouter, Cohere, Jina, Voyage, etc.):** set `api_key_env` to the name of an environment variable exported to `subfleet serve` (for example in your shell, `systemd` `EnvironmentFile`, or `launchd` `EnvironmentVariables`). Subfleet sends `Authorization: Bearer <value>` and redacts the secret from logs and diagnostics.
+- **Local servers:** point `base_url` at the server's loopback base URL (for example `http://127.0.0.1:11435/v1` for `llama-server` or `http://127.0.0.1:11434/v1` for Ollama) and omit `api_key_env`. `llama.cpp` (`llama-server` with `--embeddings` and `--reranking`) and `vLLM` support both OpenAI-compatible `/embeddings` and Cohere/Jina-compatible `/rerank`. `Ollama` and `TEI` work for OpenAI-compatible `/embeddings` (Ollama does not expose a native `/rerank` endpoint, and native TEI `/rerank` uses a different request/response schema).
+- **Remote APIs:** set `api_key_env` to the name of an environment variable exported to `subfleet serve` (for example in your shell, `systemd` `EnvironmentFile`, or `launchd` `EnvironmentVariables`). Subfleet sends `Authorization: Bearer <value>` and redacts the secret from logs and diagnostics. OpenAI-compatible `/embeddings` endpoints include OpenAI, OpenRouter, Jina, and Voyage; Cohere/Jina-compatible `/rerank` endpoints (`documents` returning `results[].{index, relevance_score}`) include Jina (`/v1`) and Cohere (`/v2`) (Voyage `/v1/rerank` returns `data` instead of `results` and is not compatible).
 - **Safe first-time rollout with remote embedding APIs:** Existing projects default to included after upgrading. If you have sensitive projects that must never be sent to a remote provider, start `subfleet serve` first **without** `memory.embeddings`, exclude those projects in **Project settings → Memory**, then add `memory.embeddings` to `config.yaml` and click **Reload config**.
 - **Live reload without restarting:** Click **Reload config** in Web Workbench (or call `POST /api/v1/reload`). Changing `embeddings.model` or `embeddings.document_prefix` invalidates incompatible vectors and recomputes them in the background while full-text search continues uninterrupted. Changing only `query_prefix`, `embeddings.min_score`, `reranker.min_score`, or `api_key_env` applies immediately without re-embedding. Setting `memory.enabled: false` hides global Search (`Ctrl+K`) and disables `memory_*` tools while keeping local `Ctrl+F` available.
 - **Graceful fallback:** If either provider is unreachable, misconfigured, or returns an error, active chats and recall calls never fail; search degrades cleanly to the available stages (down to local full-text) and records the original provider error (body capped at 64 KiB with API keys redacted) in logs and **Settings → Memory & Search**.
@@ -203,7 +205,7 @@ orchestrator:
 - `orchestrator.clients.codex`: optional `sandbox_mode` (`read-only`, `workspace-write`, or `danger-full-access`), `approval_policy` (`untrusted`, `on-request`, or `never`), `web_search` (`disabled`, `cached`, or `live`), and `shell_tool` (`true` or `false`).
 - `orchestrator.clients.pi`: optional `tools` (allowlist of Pi tool names or `*` glob patterns; omitting allows default active tools, while an explicit empty `[]` disables built-in and non-MCP tools while keeping active MCP tools such as `mcp__subfleet__*`), `exclude_tools` (denylist of tool names or `*` glob patterns applied to all tools, including MCP tools), and `replace_system_prompt` (`true` or `false`, default `false`; replaces Pi's default prompt preamble when `instructions` / `instructions_file` are non-empty, and is a no-op when instructions are empty).
 
-Both `subfleet serve` and `subfleet setup <client>` reject unknown client names under `orchestrator.clients` and unknown keys inside any client block. Re-run `subfleet setup <client>` after editing `orchestrator` settings. Run `--uninstall` before changing `orchestrator.agent_name` on Antigravity, Claude Code, or Codex if you want the previously generated file removed automatically.
+Both `subfleet serve` and `subfleet setup <client>` reject unknown client names under `orchestrator.clients` and unknown keys inside any client block. `subfleet setup <client>` also reads `server.port` and `server.state_dir` from `config.yaml`, persisting `--url http://127.0.0.1:<port>` on generated MCP/hook commands when `server.port` differs from `7337` and `--state-dir <path>` on generated hook commands when `server.state_dir` differs from `~/.local/state/subfleet` (ephemeral `server.port: 0` is rejected because a dynamic port cannot be written statically). Re-run `subfleet setup <client>` after editing `orchestrator` settings or changing `server.port` or `server.state_dir`. Run `--uninstall` before changing `orchestrator.agent_name` on Antigravity, Claude Code, or Codex if you want the previously generated file removed automatically.
 
 ### Connect a client
 
@@ -454,7 +456,7 @@ Managed Pi chats receive subagent results automatically without installing any e
 
 For automatic delivery of background Bash results as well, add an up-to-date `background-tools` extension that supports shared background results in Pi RPC mode. Upgrade older versions before relying on mixed command and subagent results: an older extension can delay results until its commands finish.
 
-Use an installed, signed-in Codex, Pi, Antigravity or other compatible ACP assistant on the daemon host. For Antigravity use `type: acp` with `profile: antigravity`. For another ACP assistant use `type: acp` with `profile: generic`, set `bin`, and supply any arguments needed for unattended stdio operation in `extra_args`. The assistant must discover the Subfleet tools from the supplied session server and run without interactive approvals. Subfleet does not approve permission requests for managed chats. The tmux backend is not a managed launch option.
+Use an installed, signed-in Codex, Pi, Antigravity or other compatible ACP assistant on the daemon host. For Antigravity use `type: acp` with `profile: antigravity`. For another ACP assistant use `type: acp` with `profile: generic`, set `bin`, and supply any arguments needed for unattended stdio operation in `extra_args`. The assistant must discover the Subfleet tools from the supplied session server and run without interactive approvals. Subfleet does not approve permission requests for managed chats. `type: tmux` backends are not supported for managed chats and are rejected during configuration validation.
 
 A name in the picker does not verify the installation. These integrations have been tested with simulated CLI peers, not certified against live CLIs or models.
 
