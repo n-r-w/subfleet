@@ -500,6 +500,110 @@ func TestMemorySourceReads(t *testing.T) {
 	require.ErrorIs(t, err, policy.ErrTargetNotFound)
 }
 
+// TestMemorySourceHoldsUnsettledChildPoints checks child-only changes during open prompts and between prompts.
+func TestMemorySourceHoldsUnsettledChildPoints(t *testing.T) {
+	t.Parallel()
+	// Arrange a delegated parent starting its first prompt before its own child settles.
+	source, db := memoryFixture(t)
+	memoryExec(
+		t,
+		db,
+		`INSERT INTO orchestrators(id,initialized_at_ms,parent_session_id) VALUES ('nested-owner',1,'sf-3');
+ INSERT INTO sessions(id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,description,
+ status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
+ launch_settings_json,driver_launch_json)
+ VALUES ('sf-4','nested-owner','sf-1','worker','local','pi_rpc','owner','/other','/other','child',
+ 'idle',1,1,'h','1',4,170,170,'{}','{}');
+ INSERT INTO session_events VALUES
+ ('sf-3',1,1,'turn_accepted','{"prompt":"first parent prompt"}',170),
+ ('sf-4',1,1,'turn_finished','{"outcome":"completed"}',171);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES
+ ('orch-1','child-owner-b','sf-3',1),('orch-1','nested-owner','sf-4',1);
+ UPDATE sessions SET status='running',last_event_seq=1 WHERE id='sf-3';`,
+	)
+	read := memory.ConversationRead{
+		Key:         "sf-3",
+		After:       memory.Watermark{},
+		SettledOnly: true,
+	}
+	firstChild := memory.ChildPointKey{
+		SessionID: "sf-4",
+		Seq:       1,
+	}
+
+	// Act by requesting both the indexing and local Find views while prompt 1 is open.
+	pending, err := source.ReadDelegatedConversation(t.Context(), read)
+	require.NoError(t, err)
+	local := read
+	local.SettledOnly = false
+	open, err := source.ReadDelegatedConversation(t.Context(), local)
+	require.NoError(t, err)
+	// Assert only the local view includes the child, and the indexing watermark stays put.
+	require.Contains(t, open.Settlements, firstChild)
+	require.Empty(t, pending.Events)
+	require.Empty(t, pending.Points)
+	require.Equal(t, read.After, pending.Watermark)
+
+	// Act by settling prompt 1 and resuming from the held read's watermark.
+	memoryExec(t, db, `INSERT INTO session_events VALUES ('sf-3',2,1,'turn_finished','{"outcome":"completed"}',172);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','child-owner-b','sf-3',2);
+ UPDATE sessions SET status='idle',last_event_seq=2 WHERE id='sf-3';`)
+	read.After = pending.Watermark
+	settled, err := source.ReadDelegatedConversation(t.Context(), read)
+	// Assert the released point belongs within the replayed prompt.
+	require.NoError(t, err)
+	require.Len(t, settled.Events, 2)
+	require.Contains(t, settled.Settlements, firstChild)
+	require.Len(t, settled.Points, 1)
+	require.Greater(t, settled.Points[0].Cursor, settled.Positions[1].Cursor)
+	require.Less(t, settled.Points[0].Cursor, settled.Positions[2].Cursor)
+
+	// Act by settling a background child turn while the parent is idle.
+	memoryExec(t, db, `INSERT INTO session_events VALUES ('sf-4',2,2,'turn_finished','{"outcome":"completed"}',173);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','nested-owner','sf-4',2);`)
+	read.After = settled.Watermark
+	idle, err := source.ReadDelegatedConversation(t.Context(), read)
+	// Assert the idle settlement is available immediately, without replaying prompt 1.
+	require.NoError(t, err)
+	require.Empty(t, idle.Events)
+	require.Contains(t, idle.Settlements, memory.ChildPointKey{
+		SessionID: "sf-4",
+		Seq:       2,
+	})
+
+	// Act by opening prompt 2 and settling the child again.
+	memoryExec(t, db, `INSERT INTO session_events VALUES
+ ('sf-3',3,2,'turn_accepted','{"prompt":"second parent prompt"}',174),
+ ('sf-4',3,3,'turn_finished','{"outcome":"completed"}',175);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES
+ ('orch-1','child-owner-b','sf-3',3),('orch-1','nested-owner','sf-4',3);
+ UPDATE sessions SET status='running',prompt_number=2,last_event_seq=3 WHERE id='sf-3';`)
+	read.After = idle.Watermark
+	pending, err = source.ReadDelegatedConversation(t.Context(), read)
+	// Assert the prior settled prompt does not make the new settlement eligible.
+	require.NoError(t, err)
+	require.Empty(t, pending.Points)
+	require.Equal(t, idle.Watermark, pending.Watermark)
+
+	// Act by settling prompt 2 through a delivered steer.
+	memoryExec(t, db, `INSERT INTO session_events VALUES
+ ('sf-3',4,3,'turn_steered','{"prompt":"redirected parent prompt"}',176),
+ ('sf-3',5,3,'turn_finished','{"outcome":"completed"}',177);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES
+ ('orch-1','child-owner-b','sf-3',4),('orch-1','child-owner-b','sf-3',5);
+ UPDATE sessions SET status='idle',prompt_number=3,last_event_seq=5 WHERE id='sf-3';`)
+	read.After = pending.Watermark
+	steered, err := source.ReadDelegatedConversation(t.Context(), read)
+	// Assert the delivered predecessor and its held settlement replay with the finished prompt.
+	require.NoError(t, err)
+	require.Len(t, steered.Events, 3)
+	require.EqualValues(t, 2, steered.Events[0].PromptNumber)
+	require.Contains(t, steered.Settlements, memory.ChildPointKey{
+		SessionID: "sf-4",
+		Seq:       3,
+	})
+}
+
 // memoryExec commits fixture changes so subsequent reads must observe a new durable snapshot.
 func memoryExec(t *testing.T, db *sqlite.Service, statement string) {
 	t.Helper()

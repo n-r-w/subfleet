@@ -133,6 +133,127 @@ func TestMemoryRoundTrip(t *testing.T) {
 	require.NotEmpty(t, find.Matches)
 }
 
+// TestMemoryIndexesNestedSettlement checks two incremental passes with a fresh or legacy index.
+func TestMemoryIndexesNestedSettlement(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"fresh", "legacy"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a nested child that finishes while its delegated parent's first prompt is open.
+			ctx := t.Context()
+			source, db := memoryHistory(t)
+			appendNestedMemoryHistory(t, db, `INSERT INTO orchestrators(id,initialized_at_ms) VALUES ('child-owner',1);
+ INSERT INTO sessions(id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,description,
+ status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
+ launch_settings_json,driver_launch_json)
+ VALUES ('sf-1','orch-1','sf-1','worker','local','pi_rpc','owner','/memory','/memory','parent',
+ 'running',1,1,'h','1',4,100,100,'{}','{}'),('sf-2','child-owner','sf-1','worker','local','pi_rpc','owner',
+ '/memory','/memory','child','idle',1,1,'h','1',4,101,101,'{}','{}');
+ UPDATE orchestrators SET parent_session_id='sf-1' WHERE id='child-owner';
+ INSERT INTO session_events VALUES
+ ('sf-1',1,1,'turn_accepted','{"prompt":"parent prompt"}',100),
+ ('sf-2',1,1,'turn_finished','{"outcome":"completed"}',101);
+ INSERT INTO turn_results(session_id,prompt_number,outcome,response,completed_at_ms,duration_ms)
+ VALUES ('sf-2',1,'completed','nestedbeacon',101,1);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES
+ ('orch-1','orch-1','sf-1',1),('orch-1','child-owner','sf-2',1);`)
+			store := memorydb.New(ctx, t.TempDir())
+			t.Cleanup(func() { require.NoError(t, store.Close()) })
+			service := memory.New(store, source, nil, nil, nil, config.MemoryConfig{})
+			t.Cleanup(func() { require.NoError(t, service.Close(context.WithoutCancel(ctx))) })
+			identity, err := source.ResolveConversationIdentity(ctx, "sf-1")
+			require.NoError(t, err)
+			c := identity.MustGet()
+			var after memory.Watermark
+			if name == "legacy" {
+				// Arrange the previously committed turn-zero index and its persisted watermark.
+				open, readErr := source.ReadDelegatedConversation(ctx, memory.ConversationRead{
+					Key:         c.Key,
+					After:       after,
+					SettledOnly: false,
+				})
+				require.NoError(t, readErr)
+				require.Len(t, open.Points, 1)
+				point := open.Points[0]
+				after.SourceCursor = point.Cursor
+				require.NoError(t, store.UpsertConversationChunks(ctx, memory.ConversationChunks{
+					Conversation: memory.IndexedConversation{
+						Conversation: c,
+						Watermark:    after,
+						UpdatedAt:    point.CreatedAt,
+					},
+					FirstTurn: 0,
+					Chunks: []memory.Chunk{{
+						ID: 0, ConversationKey: c.Key, RootID: c.RootID, ProjectKey: c.ProjectKey,
+						Turn: 0, Index: 0, AnchorCursor: point.Cursor, AnchorSlot: 0, Kind: policy.BlockOutcome,
+						CreatedAt: point.CreatedAt, Text: "nestedbeacon", ContentHash: "legacy-hash",
+					}},
+				}))
+			}
+
+			// Act by indexing the parent before it settles.
+			pending, err := memory.IndexConversationForTest(ctx, service, c, after)
+			// Assert the open pass adds no passage or watermark and leaves any legacy row intact.
+			require.NoError(t, err)
+			require.Equal(t, after, pending)
+			prior := nestedSettlementHits(t, store, c.Key)
+			if name == "legacy" {
+				require.Len(t, prior, 1)
+				require.Zero(t, prior[0].Chunk.Turn)
+			} else {
+				require.Empty(t, prior)
+			}
+
+			// Act by committing the parent settlement and indexing from the prior watermark.
+			appendNestedMemoryHistory(t, db, `INSERT INTO session_events VALUES
+ ('sf-1',2,1,'turn_finished','{"outcome":"completed"}',102);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','orch-1','sf-1',2);
+ UPDATE sessions SET status='idle',last_event_seq=2 WHERE id='sf-1';`)
+			settled, err := memory.IndexConversationForTest(ctx, service, c, pending)
+			// Assert that exactly one settlement is searchable in turn 1 and any legacy row was moved in place.
+			require.NoError(t, err)
+			require.Greater(t, settled.SourceCursor, pending.SourceCursor)
+			require.EqualValues(t, 2, settled.EventSeq)
+			hits := nestedSettlementHits(t, store, c.Key)
+			require.Len(t, hits, 1)
+			require.EqualValues(t, 1, hits[0].Chunk.Turn)
+			if name == "legacy" {
+				require.Equal(t, prior[0].Chunk.ID, hits[0].Chunk.ID)
+			}
+		})
+	}
+}
+
+// appendNestedMemoryHistory commits a timeline step before the next indexing pass.
+func appendNestedMemoryHistory(t *testing.T, db *sqlite.Service, statement string) {
+	t.Helper()
+	ctx := t.Context()
+	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, statement)
+		return err
+	}))
+}
+
+// nestedSettlementHits searches only the indexed parent, not the nested child's own conversation.
+func nestedSettlementHits(t *testing.T, store *memorydb.Service, key string) []memory.LexicalMatch {
+	t.Helper()
+	blocks, err := policy.ParseSearchBlockSet([]policy.BlockFilter{policy.BlockFilterConversation})
+	require.NoError(t, err)
+	hits, err := store.SearchFTS(t.Context(), memory.FTSQuery{
+		Filter: memory.ChunkFilter{
+			ConversationKeys: []string{key},
+			Blocks:           blocks,
+			Since:            mo.None[time.Time](),
+			Until:            mo.None[time.Time](),
+		},
+		Terms:      []string{"nestedbeacon"},
+		ProseLimit: 10,
+		ToolLimit:  0,
+	})
+	require.NoError(t, err)
+	return hits
+}
+
 // TestRebuildCorruptIndex verifies pre-start recovery and exact access independent of memory.db.
 func TestRebuildCorruptIndex(t *testing.T) {
 	t.Parallel()

@@ -88,39 +88,40 @@ func keyOf(c *memory.Chunk) chunkKey {
 	}
 }
 
-// storedChunk holds the row identity and content hash already stored for a passage.
+// storedChunk holds the row identity, content hash, and turn already stored for a passage.
 type storedChunk struct {
 	// id is the stable row identity used by both FTS and embeddings.
 	id int64
 	// hash fingerprints the stored text.
 	hash string
+	// turn identifies the stored turn for replacement and deletion decisions.
+	turn int64
 }
 
-// existingChunks loads the current identities for the replaced turn range and closes the cursor before writes.
+// existingChunks loads conversation-wide identities because replay may move passages across turns.
 func existingChunks(
 	ctx context.Context,
 	tx *sql.Tx,
 	key string,
-	firstTurn int64,
 ) (_ map[chunkKey]storedChunk, err error) {
-	const query = `SELECT anchor_cursor, anchor_slot, block_kind, chunk_index, id, content_hash
-FROM memory_chunks WHERE conversation_key = ? AND turn_ordinal >= ?`
-	rows, err := tx.QueryContext(ctx, query, key, firstTurn)
+	const query = `SELECT anchor_cursor, anchor_slot, block_kind, chunk_index, id, content_hash, turn_ordinal
+FROM memory_chunks WHERE conversation_key = ?`
+	rows, err := tx.QueryContext(ctx, query, key)
 	if err != nil {
-		return nil, fmt.Errorf("read chunks in replaced turn range: %w", err)
+		return nil, fmt.Errorf("read indexed chunks: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	chunks := make(map[chunkKey]storedChunk)
 	for rows.Next() {
 		var k chunkKey
 		var c storedChunk
-		if err = rows.Scan(&k.cursor, &k.slot, &k.kind, &k.index, &c.id, &c.hash); err != nil {
-			return nil, fmt.Errorf("scan replaced chunk: %w", err)
+		if err = rows.Scan(&k.cursor, &k.slot, &k.kind, &k.index, &c.id, &c.hash, &c.turn); err != nil {
+			return nil, fmt.Errorf("scan indexed chunk: %w", err)
 		}
 		chunks[k] = c
 	}
 	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate replaced chunks: %w", err)
+		return nil, fmt.Errorf("iterate indexed chunks: %w", err)
 	}
 	return chunks, nil
 }
@@ -128,14 +129,21 @@ FROM memory_chunks WHERE conversation_key = ? AND turn_ordinal >= ?`
 // reconcileChunks retains unchanged row IDs and vectors and removes passages absent from the batch.
 func reconcileChunks(ctx context.Context, tx *sql.Tx, batch memory.ConversationChunks) error {
 	c := batch.Conversation.Conversation
-	existing, err := existingChunks(ctx, tx, c.Key, batch.FirstTurn)
+	byKey, err := existingChunks(ctx, tx, c.Key)
 	if err != nil {
 		return err
+	}
+	// Only the replayed turn range is authoritative for deletions.
+	obsolete := make(map[chunkKey]int64)
+	for key, chunk := range byKey {
+		if chunk.turn >= batch.FirstTurn {
+			obsolete[key] = chunk.id
+		}
 	}
 	for i := range batch.Chunks {
 		chunk := &batch.Chunks[i]
 		key := keyOf(chunk)
-		prior, found := existing[key]
+		prior, found := byKey[key]
 		if !found {
 			const insert = `INSERT INTO memory_chunks(conversation_key, root_task_id, project_key, turn_ordinal, chunk_index,
 anchor_cursor, anchor_slot, block_kind, created_at_ms, text, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -158,18 +166,43 @@ anchor_cursor, anchor_slot, block_kind, created_at_ms, text, content_hash) VALUE
 			}
 			continue
 		}
-		delete(existing, key)
+		delete(obsolete, key)
 		if prior.hash != chunk.ContentHash {
 			if replaceErr := replaceChunk(ctx, tx, c, prior.id, chunk); replaceErr != nil {
 				return replaceErr
 			}
+		} else if prior.turn != chunk.Turn {
+			if moveErr := moveChunk(ctx, tx, c, prior.id, chunk); moveErr != nil {
+				return moveErr
+			}
 		}
 	}
-	for _, chunk := range existing {
+	for _, id := range obsolete {
 		const remove = `DELETE FROM memory_chunks WHERE id = ?`
-		if _, err = tx.ExecContext(ctx, remove, chunk.id); err != nil {
-			return fmt.Errorf("remove obsolete chunk %d: %w", chunk.id, err)
+		if _, err = tx.ExecContext(ctx, remove, id); err != nil {
+			return fmt.Errorf("remove obsolete chunk %d: %w", id, err)
 		}
+	}
+	return nil
+}
+
+// updateChunkMetadata is the assignment list shared by passage moves and replacements.
+const updateChunkMetadata = `UPDATE memory_chunks
+SET root_task_id = ?, project_key = ?, turn_ordinal = ?, created_at_ms = ?`
+
+// moveChunk updates the passage's turn and metadata without invalidating its vector.
+func moveChunk(ctx context.Context, tx *sql.Tx, c memory.Conversation, id int64, chunk *memory.Chunk) error {
+	const update = updateChunkMetadata + ` WHERE id = ?`
+	if _, err := tx.ExecContext(
+		ctx,
+		update,
+		c.RootID,
+		c.ProjectKey,
+		chunk.Turn,
+		chunk.CreatedAt.UnixMilli(),
+		id,
+	); err != nil {
+		return fmt.Errorf("move indexed chunk %d: %w", id, err)
 	}
 	return nil
 }
@@ -180,8 +213,7 @@ func replaceChunk(ctx context.Context, tx *sql.Tx, c memory.Conversation, id int
 	if _, err := tx.ExecContext(ctx, remove, id); err != nil {
 		return fmt.Errorf("invalidate embedding for chunk %d: %w", id, err)
 	}
-	const update = `UPDATE memory_chunks SET root_task_id = ?, project_key = ?, turn_ordinal = ?,
-created_at_ms = ?, text = ?, content_hash = ? WHERE id = ?`
+	const update = updateChunkMetadata + `, text = ?, content_hash = ? WHERE id = ?`
 	if _, err := tx.ExecContext(
 		ctx,
 		update,

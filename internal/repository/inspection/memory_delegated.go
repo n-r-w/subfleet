@@ -50,7 +50,11 @@ func (s *readSnapshot) readDelegatedMemory(
 	if err != nil {
 		return err
 	}
-	points, err := readSessionPoints(ctx, s.tx, read.Key)
+	allowed := make(map[int64]bool, len(spans))
+	for _, span := range spans {
+		allowed[span.Prompt] = true
+	}
+	points, err := s.delegatedMemoryPoints(ctx, read, upper, spans, allowed)
 	if err != nil {
 		return err
 	}
@@ -58,10 +62,6 @@ func (s *readSnapshot) readDelegatedMemory(
 	actions, err := readActions(ctx, s.tx, selected, read.Key)
 	if err != nil {
 		return err
-	}
-	allowed := make(map[int64]bool, len(spans))
-	for _, span := range spans {
-		allowed[span.Prompt] = true
 	}
 	if read.SettledOnly {
 		actions = slices.DeleteFunc(actions, func(action delegation.Action) bool {
@@ -148,6 +148,60 @@ func memoryPromptSpans(
 		` ` + sessionNativeScope + ` AND (` + nativePrompt + `=0 OR a.seq<=t.seq OR a.seq>=p.seq OR EXISTS (
  SELECT 1 FROM turn_results r WHERE r.session_id=?1 AND r.prompt_number=` + nativePrompt + `))` + promptSpanOrder
 	return readCheckoutRows(ctx, tx, settled, scanMemoryPromptSpan, read.Key, upper)
+}
+
+// delegatedMemoryPoints loads timeline points eligible to participate in replay selection.
+func (s *readSnapshot) delegatedMemoryPoints(
+	ctx context.Context,
+	read memory.ConversationRead,
+	upper int64,
+	settled []memoryPromptSpan,
+	allowed map[int64]bool,
+) ([]webmonitor.SessionPoint, error) {
+	points, err := readSessionPoints(ctx, s.tx, read.Key)
+	if err != nil || !read.SettledOnly ||
+		!slices.ContainsFunc(points, func(point webmonitor.SessionPoint) bool { return point.Seq != 0 }) {
+		return points, err
+	}
+	all, err := readPromptSpans(ctx, s.tx, read.Key, upper)
+	if err != nil {
+		return nil, err
+	}
+	return withoutHeldChildPoints(points, all, settled, allowed), nil
+}
+
+// withoutHeldChildPoints keeps each child settlement out of settled replay until its parent prompt is eligible.
+func withoutHeldChildPoints(
+	points []webmonitor.SessionPoint,
+	all []webmonitor.PromptSpan,
+	settled []memoryPromptSpan,
+	allowed map[int64]bool,
+) []webmonitor.SessionPoint {
+	starts := make([]webmonitor.PromptSpan, 0, len(all))
+	for _, span := range settled {
+		if span.Prompt > 0 {
+			starts = append(starts, span.PromptSpan)
+		}
+	}
+	for _, span := range all {
+		if span.Prompt > 0 && !allowed[span.Prompt] {
+			starts = append(starts, span)
+		}
+	}
+	slices.SortFunc(starts, func(a, b webmonitor.PromptSpan) int { return cmp.Compare(a.Cursor.First, b.Cursor.First) })
+
+	// Points arrive in cursor order. An unsettled start holds settlements until the next settled start.
+	next := 0
+	kept := points[:0]
+	for _, point := range points {
+		for next < len(starts) && starts[next].Cursor.First <= point.Cursor {
+			next++
+		}
+		if point.Seq == 0 || next == 0 || allowed[starts[next-1].Prompt] {
+			kept = append(kept, point)
+		}
+	}
+	return kept
 }
 
 // latestActionCursor includes later phases that can change an older invocation's displayed result.

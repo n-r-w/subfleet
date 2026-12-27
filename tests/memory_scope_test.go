@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,71 @@ agents:
   reviewer: {backend: pi, description: Workspace reviewer, memory_scope: workspace}
   auditor: {backend: pi, description: All auditor, memory_scope: all}
 `
+
+// TestMemoryIndexesNestedChildAfterParentSettles checks the daemon's persistent search across a live delegated turn.
+func TestMemoryIndexesNestedChildAfterParentSettles(t *testing.T) {
+	t.Parallel()
+	// Arrange a held worker prompt and bind a caller that can start a nested reviewer.
+	h := newMemoryDaemon(t, memoryOn)
+	replaceMemoryConfig(
+		t,
+		h,
+		"  agents: [worker]\nagents: {worker: {backend: pi, description: Test worker}}\n",
+		memoryRoles,
+	)
+	require.NoError(t, os.WriteFile(filepath.Join(h.dir, "manual-compact"), nil, 0o600))
+	startMemoryDaemon(t, h)
+	task := launchMemoryChat(t, h, h.dir, "launch")
+	beginHeldMemoryTurn(t, h, task)
+	parent := connectMemoryMCP(t, h, true)
+	worker, workerID, workerGlobal := startMemoryChild(t, h, parent, "managed", "worker", "hold")
+	owner := registerMemoryCaller(t, worker, nil)
+
+	// Act by completing the nested review while the worker's first prompt is still open.
+	const beacon = "nestedsettlementbeacon"
+	_, reviewerID, reviewerGlobal := startMemoryChild(t, h, worker, owner, "reviewer", beacon)
+	callMemory(t, worker, "subagent_wait", map[string]any{
+		"orchestrator_token": owner, "session_ids": []string{reviewerID}, "timeout_seconds": 3,
+	}, false)
+	inSession := func(hit webapi.WebMemorySearchHit, id string) bool {
+		return hit.SessionId != nil && *hit.SessionId == id
+	}
+	settlement := func(hit webapi.WebMemorySearchHit) bool {
+		return inSession(hit, workerGlobal) && hit.BlockKind == webapi.WebMemoryOutcome
+	}
+	// Assert indexing has caught up with the reviewer without publishing its settlement under the open worker.
+	pollMemory(t, func() bool {
+		hits := searchMemory(t, h, beacon, nil).Hits
+		if !slices.ContainsFunc(
+			hits,
+			func(hit webapi.WebMemorySearchHit) bool { return inSession(hit, reviewerGlobal) },
+		) {
+			return false
+		}
+		require.False(t, slices.ContainsFunc(hits, settlement))
+		return true
+	})
+
+	// Act by steering the held worker to a normal finish.
+	callMemory(t, parent, "subagent_send", map[string]any{
+		"orchestrator_token": "managed", "session_id": workerID, "message": "finish parent",
+	}, false)
+	callMemory(t, parent, "subagent_wait", map[string]any{
+		"orchestrator_token": "managed", "session_ids": []string{workerID}, "timeout_seconds": 3,
+	}, false)
+	// Assert global search attributes the nested settlement to the worker's first turn in this task.
+	pollMemory(t, func() bool {
+		hits := searchMemory(t, h, beacon, nil).Hits
+		i := slices.IndexFunc(hits, settlement)
+		if i == -1 {
+			return false
+		}
+		require.Equal(t, task, hits[i].TaskId)
+		require.EqualValues(t, 1, hits[i].TurnOrdinal)
+		return true
+	})
+	finishHeldMemoryTurn(t, h, task)
+}
 
 // TestMemoryScopesAcrossWorktrees exercises managed and delegated eligibility under a real linked Git checkout.
 func TestMemoryScopesAcrossWorktrees(t *testing.T) {

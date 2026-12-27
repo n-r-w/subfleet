@@ -262,6 +262,54 @@ func TestReconciliation(t *testing.T) {
 	require.Equal(t, []memory.IndexedConversation{next}, listed)
 }
 
+// TestReconciliationMovesEarlierChunks checks that a turn shift keeps row IDs and removes only stale vectors.
+func TestReconciliationMovesEarlierChunks(t *testing.T) {
+	t.Parallel()
+	// Arrange three passages from a previous turn, each with a stored vector.
+	s := openTestStore(t, t.TempDir())
+	c := indexed("sf-8", "orch-1", "p")
+	untouched := passage(c, 0, 1, domain.BlockOutcome, "untouched")
+	stable := passage(c, 0, 2, domain.BlockOutcome, "stable")
+	changed := passage(c, 0, 3, domain.BlockOutcome, "previous")
+	upsert(t, s, c, 0, untouched, stable, changed)
+	pending, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, nil, 10)
+	require.NoError(t, err)
+	require.Len(t, pending, 3)
+	for _, chunk := range pending {
+		require.NoError(t, s.SaveEmbeddings(t.Context(), testFingerprint, []memory.ChunkEmbedding{embedding(chunk)}))
+	}
+	before, err := s.LoadConversationVectors(t.Context(), c.Conversation.Key, testFingerprint)
+	require.NoError(t, err)
+	require.Len(t, before, 3)
+
+	// Act by replaying the settled turn, reassigning two previously indexed passages.
+	stable.Turn, changed.Turn = 1, 1
+	stable.CreatedAt = stable.CreatedAt.Add(time.Second)
+	changed.Text, changed.ContentHash = "replacement", "new-hash"
+	added := passage(c, 1, 4, domain.BlockUser, "additional")
+	upsert(t, s, c, 1, stable, changed, added)
+
+	// Assert the unchanged vector survives with its row ID, new turn, and new timestamp.
+	after, err := s.LoadConversationVectors(t.Context(), c.Conversation.Key, testFingerprint)
+	require.NoError(t, err)
+	require.Len(t, after, 2)
+	require.Equal(t, before[0], after[0])
+	require.Equal(t, before[1].Chunk.ID, after[1].Chunk.ID)
+	require.Equal(t, before[1].Vector, after[1].Vector)
+	require.EqualValues(t, 1, after[1].Chunk.Turn)
+	require.Equal(t, stable.CreatedAt, after[1].Chunk.CreatedAt)
+	// Assert changed text is searchable at the new turn with the original ID, as is the new passage.
+	f := filterFor(c.Conversation.Key)
+	require.Empty(t, search(t, s, f, 4, 0, "previous"))
+	replacement := search(t, s, f, 4, 0, "replacement")
+	require.Len(t, replacement, 1)
+	require.Equal(t, before[2].Chunk.ID, replacement[0].Chunk.ID)
+	require.EqualValues(t, 1, replacement[0].Chunk.Turn)
+	extra := search(t, s, f, 4, 0, "additional")
+	require.Len(t, extra, 1)
+	require.EqualValues(t, 1, extra[0].Chunk.Turn)
+}
+
 // TestEmbeddingBacklog checks newest-first prose batches, hash reuse, fingerprints, and cascading purges.
 func TestEmbeddingBacklog(t *testing.T) {
 	t.Parallel()
