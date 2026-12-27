@@ -387,6 +387,44 @@ func TestSketchAnchorsInterruptedConclusion(t *testing.T) {
 	require.Equal(t, 2, utf8.RuneCountInString(tiny[0].Excerpt+tiny[1].Excerpt))
 }
 
+// TestSketchCoversLargestGapWithVectors verifies milestone selection stays inside the largest uncovered gap.
+func TestSketchCoversLargestGapWithVectors(t *testing.T) {
+	t.Parallel()
+	// Arrange 14 long turns where early adjacent turns have far higher vector novelty than later turns.
+	const turnCount = 14
+	turns := make([]historyTurn, 0, turnCount)
+	means := make(map[int64][]float32, turnCount)
+	for i := 1; i <= turnCount; i++ {
+		n := int64(i)
+		turns = append(turns, historyTurn{
+			number: n,
+			blocks: []historyBlock{
+				sketchTestBlock(memory.BlockAssistant, strings.Repeat("turn ", 25)),
+			},
+		})
+		switch i {
+		case 1, turnCount:
+			means[n] = []float32{1, 0, 0}
+		case 2, 4:
+			means[n] = []float32{0, 1, 0}
+		case 3:
+			means[n] = []float32{0, 0, 1}
+		default:
+			means[n] = []float32{0.95, 0.3122499, 0}
+		}
+	}
+
+	// Act with a budget that fits both anchors and two milestones.
+	entries := sketchEntries(turns, means, 240)
+
+	// Assert milestones land inside the largest uncovered gap windows instead of clumping at turns 3 and 4.
+	require.Len(t, entries, 4)
+	require.EqualValues(t, 1, entries[0].Turn)
+	require.EqualValues(t, 7, entries[1].Turn)
+	require.EqualValues(t, 10, entries[2].Turn)
+	require.EqualValues(t, turnCount, entries[3].Turn)
+}
+
 // sketchTestBlock creates a visible history block for the supplied sketch fixture.
 func sketchTestBlock(kind memory.BlockKind, text string) historyBlock {
 	return makeBlock(kind, text, 1, 0, time.Unix(1, 0))

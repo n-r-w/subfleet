@@ -19,6 +19,7 @@ const (
 	sketchMinEntry    = 60
 	sketchSides       = 2
 	minBalancedSide   = 2
+	gapWindowDivisor  = 4
 	sketchSeparator   = "\n"
 )
 
@@ -210,7 +211,11 @@ func sketchEntries(turns []historyTurn, means map[int64][]float32, budget int) [
 
 	useVectors := hasSketchVectorCoverage(eligible, means)
 	for budget >= floor && len(used) < n && len(entries) < maxEntries {
-		add(nextMilestone(eligible, means, useVectors, used))
+		next := nextMilestone(eligible, means, useVectors, used)
+		if next < 0 {
+			break
+		}
+		add(next)
 	}
 	slices.SortFunc(entries, compareSketchEntries)
 	return entries
@@ -250,13 +255,20 @@ func compareSketchEntries(a, b mcp.SketchEntry) int {
 	return cmp.Compare(a.Turn, b.Turn)
 }
 
-// nextMilestone maximizes minimum distance to existing milestones, using turn spacing when no vector pairs exist.
+// nextMilestone picks the most novel candidate inside the middle window of the largest uncovered gap.
 func nextMilestone(turns []sketchTurn, means map[int64][]float32, useVectors bool, used map[int]bool) int {
+	left, right, ok := largestUncoveredGap(turns, used)
+	if !ok {
+		return -1
+	}
+	// Restrict wide gaps to their central band so novelty cannot clump adjacent turns against one anchor.
+	width := right - left
+	margin := (width - 1) / gapWindowDivisor
+	start := left + 1 + margin
+	end := right - 1 - margin
+
 	best, bestNovel, bestSpacing := -1, -1.0, -1
-	for i := range turns {
-		if used[i] {
-			continue
-		}
+	for i := start; i <= end; i++ {
 		turn := &turns[i]
 		vector := means[turn.number]
 		novelty, spacing := math.Inf(1), turns[len(turns)-1].ordinal
@@ -280,4 +292,28 @@ func nextMilestone(turns []sketchTurn, means map[int64][]float32, useVectors boo
 		}
 	}
 	return best
+}
+
+// largestUncoveredGap returns the consecutive selected indices bounding the widest uncovered span.
+func largestUncoveredGap(turns []sketchTurn, used map[int]bool) (left, right int, ok bool) {
+	selected := make([]int, 0, len(used))
+	for i := range used {
+		selected = append(selected, i)
+	}
+	slices.Sort(selected)
+	bestOrdinalSpan, bestIndexSpan := -1, -1
+	for i := range len(selected) - 1 {
+		l, r := selected[i], selected[i+1]
+		indexSpan := r - l
+		if indexSpan <= 1 {
+			continue
+		}
+		ordinalSpan := turns[r].ordinal - turns[l].ordinal
+		// Tie-break by index span, then keep the earlier gap left by strict comparison.
+		if !ok || ordinalSpan > bestOrdinalSpan || ordinalSpan == bestOrdinalSpan && indexSpan > bestIndexSpan {
+			left, right, ok = l, r, true
+			bestOrdinalSpan, bestIndexSpan = ordinalSpan, indexSpan
+		}
+	}
+	return left, right, ok
 }

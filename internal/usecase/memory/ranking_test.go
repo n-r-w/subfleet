@@ -469,7 +469,7 @@ func testEmbedding(model string) config.MemoryEmbeddingsConfig {
 // TestVectorCandidatesMinScore verifies weak scores and ultra-short hub fragments are excluded.
 func TestVectorCandidatesMinScore(t *testing.T) {
 	t.Parallel()
-	// Arrange normalized prose vectors spanning ultra-short hub noise, weak similarity (0.48), and strong matches.
+	// Arrange prose vectors spanning ultra-short hub noise, weak (0.42), borderline (0.48), and strong matches.
 	ctl := gomock.NewController(t)
 	store := NewMockIndexStore(ctl)
 	cfg := enabledMemory()
@@ -483,7 +483,7 @@ func TestVectorCandidatesMinScore(t *testing.T) {
 		{Chunk: rankChunk(1, 1, memory.BlockUser, "/handoff"), Vector: unit(0.95)},
 		{
 			Chunk:  rankChunk(2, 2, memory.BlockAssistant, "Weak semantic candidate below the default threshold."),
-			Vector: unit(0.48),
+			Vector: unit(0.42),
 		},
 		{
 			Chunk:  rankChunk(3, 3, memory.BlockAssistant, "Moderate semantic match above the default floor."),
@@ -492,6 +492,10 @@ func TestVectorCandidatesMinScore(t *testing.T) {
 		{
 			Chunk:  rankChunk(4, 4, memory.BlockAssistant, "Strong semantic match well above the strict threshold."),
 			Vector: unit(0.85),
+		},
+		{
+			Chunk:  rankChunk(5, 5, memory.BlockAssistant, "Borderline semantic match kept at the default floor."),
+			Vector: unit(0.48),
 		},
 	}
 	filter := ChunkFilter{
@@ -511,13 +515,14 @@ func TestVectorCandidatesMinScore(t *testing.T) {
 		},
 	).Times(2)
 
-	// Act with default min_score (0.55).
+	// Act with default min_score (0.45).
 	defaultHits, err := service.vectorCandidates(t.Context(), service.snapshot(), filter, []float32{1, 0})
-	// Assert ultra-short /handoff and 0.48 noise are filtered out while 0.85 and 0.62 are retained in score order.
+	// Assert ultra-short /handoff and 0.42 noise are filtered out while 0.85, 0.62, and 0.48 are retained in score order.
 	require.NoError(t, err)
-	require.Len(t, defaultHits, 2)
+	require.Len(t, defaultHits, 3)
 	require.Equal(t, int64(4), defaultHits[0].chunk.ID)
 	require.Equal(t, int64(3), defaultHits[1].chunk.ID)
+	require.Equal(t, int64(5), defaultHits[2].chunk.ID)
 
 	// Act after hot-reloading a stricter min_score (0.70) without changing model or document prefix.
 	before := service.snapshot()
@@ -525,7 +530,7 @@ func TestVectorCandidatesMinScore(t *testing.T) {
 	cfg.Embeddings = mo.Some(embed)
 	require.True(t, service.ApplyConfig(cfg))
 	after := service.snapshot()
-	// Assert fingerprint and write epoch stay unchanged (no vector invalidation) and 0.62 is now filtered out.
+	// Assert fingerprint and write epoch stay unchanged (no vector invalidation) and 0.48 and 0.62 are now filtered out.
 	require.Equal(t, before.fingerprint, after.fingerprint)
 	require.Equal(t, before.epoch, after.epoch)
 	strictHits, err := service.vectorCandidates(t.Context(), after, filter, []float32{1, 0})

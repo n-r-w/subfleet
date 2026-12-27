@@ -127,7 +127,7 @@ memory:
     # query_prefix: ""                # Optional prefix for models that require it (for example "query: " on e5).
     # document_prefix: ""             # Optional prefix for stored passages (for example "passage: " on e5).
     # timeout: 30s                    # Background batch timeout; interactive query embedding caps at 5s.
-    # min_score: 0.55                 # Optional cosine similarity floor in (0, 1) to filter weak semantic matches.
+    # min_score: 0.45                 # Optional cosine similarity floor in (0, 1) to filter weak semantic matches.
   # Optional Cohere/Jina-compatible POST /rerank endpoint.
   # Used only for agent memory_recall; Web Workbench search skips reranking to stay fast.
   reranker:

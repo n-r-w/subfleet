@@ -70,7 +70,7 @@ func TestMemoryYAML(t *testing.T) {
 			provider := cfg.Memory.Embeddings.MustGet()
 			require.Equal(t, 30*time.Second, provider.Timeout)
 			require.True(t, provider.APIKeyEnv.IsNone())
-			require.InDelta(t, 0.55, provider.MinScore, 1e-9)
+			require.InDelta(t, 0.45, provider.MinScore, 1e-9)
 		default:
 			require.Error(t, err, "%s", input)
 		}

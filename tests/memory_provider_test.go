@@ -251,13 +251,13 @@ func TestMemoryProviderLifecycle(t *testing.T) {
 		return req.Payload.Model == "embedding-b" && strings.Contains(req.Body, "document-b: ")
 	}))
 
-	// Act by querying with a weak cosine vector (0.48) under the default 0.55 floor, then lowering min_score via reload.
+	// Act by querying with a weak cosine vector (0.38) under the default 0.45 floor, then lowering min_score via reload.
 	baseVec := memoryprovider.ConceptVector("embedding-b", memoryDecision)
 	weakVec := make([]float32, len(baseVec))
 	for i, v := range baseVec {
 		if v > 0 {
-			weakVec[i] = 0.48
-			weakVec[(i+1)%len(baseVec)] = 0.8772685
+			weakVec[i] = 0.38
+			weakVec[(i+1)%len(baseVec)] = 0.9249865
 		}
 	}
 	weakBody := fmt.Sprintf(
@@ -271,12 +271,12 @@ func TestMemoryProviderLifecycle(t *testing.T) {
 		}
 	})
 	defer provider.Respond(memoryprovider.Embeddings, nil)
-	// Assert default min_score (0.55) discards weak semantic noise.
+	// Assert default min_score (0.45) discards weak semantic noise.
 	require.Empty(t, searchMemory(t, h, "rdnjfyhsupaw", nil).Hits)
 
-	// Act by hot-reloading a lower min_score (0.40) without invalidating stored document vectors.
+	// Act by hot-reloading a lower min_score (0.35) without invalidating stored document vectors.
 	beforeMinScore := provider.Requests(memoryprovider.Embeddings)
-	replaceMemoryConfig(t, h, `query_prefix: "question-b: "`, "query_prefix: \"question-b: \"\n    min_score: 0.40")
+	replaceMemoryConfig(t, h, `query_prefix: "question-b: "`, "query_prefix: \"question-b: \"\n    min_score: 0.35")
 	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
 	weakAllowed := searchMemory(t, h, "rdnjfyhsupaw", nil)
 	afterMinScore := provider.Requests(memoryprovider.Embeddings)

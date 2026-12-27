@@ -17,7 +17,7 @@ type MemoryConfig struct {
 }
 
 // DefaultMemoryMinScore is the default cosine similarity floor for semantic retrieval.
-const DefaultMemoryMinScore = 0.55
+const DefaultMemoryMinScore = 0.45
 
 // MemoryEmbeddingsConfig configures document and query vector generation.
 type MemoryEmbeddingsConfig struct {
