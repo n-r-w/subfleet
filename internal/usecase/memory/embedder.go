@@ -207,7 +207,7 @@ func planMissingEmbeddings(
 		} else {
 			slots[i] = len(texts)
 		}
-		texts = append(texts, sanitize(prefix+chunk.Text))
+		texts = append(texts, sanitize(prefix+sanitize(chunk.Text)))
 	}
 	return texts, slots
 }

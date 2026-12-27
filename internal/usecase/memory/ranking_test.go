@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -287,6 +288,40 @@ func TestToolOnlyFilterSkipsQueryEmbedding(t *testing.T) {
 	require.NoError(t, pool.diagnostic)
 	require.Len(t, pool.matches, 1)
 	require.Equal(t, lexical.Chunk.ID, pool.matches[0].chunk.ID)
+
+	// Act and assert empty eligible scope on a tool-only filter also reports full-text without calling the embedder.
+	emptyPool, err := service.rankedPool(t.Context(), g, "exit code", nil, filter, 5)
+	require.NoError(t, err)
+	require.Equal(t, memory.ModeFullText, emptyPool.mode)
+	require.Empty(t, emptyPool.matches)
+}
+
+// TestPrefixedQueryRedactsStructuredMedia ensures query prefixes do not bypass standalone JSON media hygiene.
+func TestPrefixedQueryRedactsStructuredMedia(t *testing.T) {
+	t.Parallel()
+	// Arrange an embeddings provider with a query prefix and a standalone JSON image query.
+	control := gomock.NewController(t)
+	provider := NewMockEmbedder(control)
+	cfg := enabledMemory()
+	model := testEmbedding("model")
+	cfg.Embeddings = mo.Some(model)
+	service := New(nil, nil, nil, provider, nil, cfg)
+	g := service.snapshot()
+	const payload = `{"type":"audio","data":"SECRET_AUDIO_BYTES"}`
+	provider.EXPECT().Embed(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, req EmbedRequest) ([][]float32, error) {
+			require.Len(t, req.Texts, 1)
+			require.True(t, strings.HasPrefix(req.Texts[0], model.QueryPrefix))
+			require.Contains(t, req.Texts[0], binaryOmitted)
+			require.NotContains(t, req.Texts[0], "SECRET_AUDIO_BYTES")
+			return [][]float32{{1, 0}}, nil
+		},
+	)
+	// Act by computing the query vector.
+	vec, err := service.queryVector(t.Context(), g, payload)
+	// Assert the sanitized request succeeded.
+	require.NoError(t, err)
+	require.Equal(t, []float32{1, 0}, vec)
 }
 
 // TestIncompatibleQueryDimensionsDegrade checks that a mismatched model response does not imply semantic success.

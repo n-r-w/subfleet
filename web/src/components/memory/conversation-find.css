@@ -23,6 +23,31 @@
   background: var(--sf-bg);
   border-radius: 6px;
 }
+.sf-find-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-left: 2px;
+  flex: none;
+  color: var(--sf-text-muted);
+}
+.sf-find-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 1.5px solid var(--sf-border);
+  border-top-color: var(--sf-hl-value);
+  border-radius: 50%;
+  animation: sf-find-spin 700ms linear infinite;
+}
+@keyframes sf-find-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .sf-findbar input {
   min-width: 0;
   width: 168px;
@@ -31,7 +56,7 @@
   border: 0;
   padding: 4px;
 }
-:root[data-theme="dark"] .sf-findbar input:focus-visible {
+.sf-findbar input:focus-visible {
   outline: 1px solid var(--sf-hl-value);
   border-radius: 4px;
 }

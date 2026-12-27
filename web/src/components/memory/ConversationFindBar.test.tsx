@@ -122,17 +122,18 @@ it('reveals a tool output match in the payload and the transcript once per landi
   }
 });
 
-// Slow in-conversation searches replace the stale 0 / 0 counter with a delayed loading indicator.
+// Slow in-conversation searches show a held ring spinner after real fetch delay and abort superseded requests immediately.
 it('shows delayed searching indicator in the find counter while a query is pending', async () => {
-  // Arrange a pending find request for a typed query.
+  // Arrange controlled find fetches recording each request's abort signal.
   vi.useFakeTimers();
   let resolveFind: ((response: Response) => void) | undefined;
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(
-    () =>
-      new Promise<Response>((resolve) => {
-        resolveFind = resolve;
-      }),
-  );
+  const signals: AbortSignal[] = [];
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => {
+    if (init?.signal) signals.push(init.signal);
+    return new Promise<Response>((resolve) => {
+      resolveFind = resolve;
+    });
+  });
   try {
     const field = createRef<HTMLInputElement>();
     render(
@@ -152,17 +153,29 @@ it('shows delayed searching indicator in the find counter while a query is pendi
       'aria-label',
       'Enter at least 3 characters to search',
     );
-    // Act by entering a 3+ character query and waiting past debounce and indicator delay.
+    // Act by entering a 3+ character query and advancing just past debounce (no spinner yet).
     fireEvent.change(input, { target: { value: 'needle' } });
-    expect(fetch).not.toHaveBeenCalled();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(220);
+      await vi.advanceTimersByTimeAsync(190);
     });
-    // Assert the status slot reports searching instead of 0 / 0.
     expect(fetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('find-spinner')).toBeNull();
+    // Act by editing mid-fetch; the superseded request must abort immediately before the next debounce expires.
+    fireEvent.change(input, { target: { value: 'needles' } });
+    expect(signals[0]?.aborted).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // Act by waiting past debounce + 200ms real-fetch delay so the held spinner appears.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(190);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(210);
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('find-spinner')).toBeVisible();
     expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'Searching');
     expect(screen.getByRole('search')).toHaveAttribute('aria-busy', 'true');
-    // Act by resolving with two matches and asserting the live match counter returns.
+    // Act by resolving with two matches; live counter appears immediately while spinner honors minimum hold.
     await act(async () => {
       resolveFind?.(
         Response.json({
@@ -175,8 +188,8 @@ it('shows delayed searching indicator in the find counter while a query is pendi
               turn_ordinal: 1,
               block_kind: 'assistant',
               created_at: '2026-12-10T14:22:05Z',
-              snippet: 'first needle',
-              match_ranges: [{ start: 6, end: 12 }],
+              snippet: 'first needles',
+              match_ranges: [{ start: 6, end: 13 }],
             },
             {
               anchor_cursor: 20,
@@ -184,8 +197,8 @@ it('shows delayed searching indicator in the find counter while a query is pendi
               turn_ordinal: 2,
               block_kind: 'assistant',
               created_at: '2026-12-10T14:23:05Z',
-              snippet: 'second needle',
-              match_ranges: [{ start: 7, end: 13 }],
+              snippet: 'second needles',
+              match_ranges: [{ start: 7, end: 14 }],
             },
           ],
         }),
@@ -193,6 +206,11 @@ it('shows delayed searching indicator in the find counter while a query is pendi
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.getByRole('status')).toHaveTextContent('2 / 2');
+    expect(screen.getByTestId('find-spinner')).toBeVisible();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(320);
+    });
+    expect(screen.queryByTestId('find-spinner')).toBeNull();
   } finally {
     vi.useRealTimers();
     fetch.mockRestore();

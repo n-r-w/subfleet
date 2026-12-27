@@ -171,9 +171,9 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
   }
 });
 
-// Slow searches show delayed loading feedback without flashing on fast responses or collapsing prior hits.
+// Slow searches show delayed loading feedback without flashing, stale clicks, or cleared-hit resurrection.
 it('shows delayed searching feedback while waiting and keeps prior results visible during refinement', async () => {
-  // Arrange controlled search responses so fast, slow initial, and slow refinement states are observable.
+  // Arrange controlled search responses so fast, slow initial, refinement, and clear states are observable.
   vi.useFakeTimers();
   let resolveSearch: ((response: Response) => void) | undefined;
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(
@@ -182,12 +182,13 @@ it('shows delayed searching feedback while waiting and keeps prior results visib
         resolveSearch = resolve;
       }),
   );
+  const onSelect = vi.fn();
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
           <ConfigProvider theme={{ token: { motion: false } }}>
-            <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={vi.fn()} onSelect={vi.fn()} />
+            <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={vi.fn()} onSelect={onSelect} />
           </ConfigProvider>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -208,45 +209,72 @@ it('shows delayed searching feedback while waiting and keeps prior results visib
     expect(fetch).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).toHaveTextContent('Type 1 more character to search.');
 
-    // Act by typing a 3+ character query and checking immediately before the indicator delay elapses.
+    // Act by typing a 3+ character query and advancing just past debounce (fetch starts, delay not elapsed).
     fireEvent.change(query, { target: { value: 'trace' } });
-    expect(screen.queryByText('Searching…')).toBeNull();
-    expect(fetch).not.toHaveBeenCalled();
-
-    // Act by advancing past debounce and indicator delay while the initial search is still in flight.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(220);
+      await vi.advanceTimersByTimeAsync(190);
     });
     expect(fetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('search-spinner')).toBeNull();
+    expect(screen.queryByText('Searching…')).toBeNull();
+
+    // Act by waiting past the 200ms real-fetch delay while the initial search stays in flight.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(210);
+    });
+    expect(screen.getByTestId('search-spinner')).toBeVisible();
     expect(screen.getByRole('status')).toHaveTextContent('Searching…');
     expect(screen.getByRole('region', { name: 'Search results' })).toHaveAttribute(
       'aria-busy',
       'true',
     );
 
-    // Act by resolving the initial search and asserting hits appear immediately.
+    // Act by resolving the initial search and asserting hits appear immediately while spinner honors hold.
     await act(async () => {
       resolveSearch?.(Response.json({ hits: [hit], mode: 'hybrid' }));
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.getByText(hit.title)).toBeVisible();
     expect(screen.queryByText('Searching…')).toBeNull();
+    expect(screen.getByTestId('search-spinner')).toBeVisible();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(320);
+    });
+    expect(screen.queryByTestId('search-spinner')).toBeNull();
 
-    // Act by refining the query while the follow-up request stays pending.
+    // Act by refining the query while the follow-up request stays pending, and try clicking the stale hit.
     fireEvent.change(query, { target: { value: 'trace history' } });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(220);
+      await vi.advanceTimersByTimeAsync(190);
     });
-    // Assert previous results stay visible while updating and the footer reports ongoing search.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(210);
+    });
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(screen.getByText(hit.title)).toBeVisible();
+    const staleOption = screen.getByRole('option', { name: /Search findings/ });
+    expect(staleOption).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(staleOption);
+    expect(onSelect).not.toHaveBeenCalled();
     expect(screen.getByRole('listbox', { name: 'Search results' })).toHaveAttribute(
       'data-updating',
       'true',
     );
     expect(screen.getByText(/Searching…/)).toBeVisible();
 
-    // Act by resolving the refined query as empty and clearing the updating marker.
+    // Act by clearing below 3 characters and typing an unrelated query; prior hits must not reappear.
+    fireEvent.change(query, { target: { value: '' } });
+    fireEvent.change(query, { target: { value: 'fresh' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(190);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(210);
+    });
+    expect(screen.queryByText(hit.title)).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('Searching…');
+
+    // Act by resolving the fresh query as empty.
     await act(async () => {
       resolveSearch?.(Response.json({ hits: [], mode: 'hybrid' }));
       await vi.advanceTimersByTimeAsync(0);

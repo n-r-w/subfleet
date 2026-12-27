@@ -187,7 +187,7 @@ func (s *Service) NextUnembeddedBatch(
  WHERE ` + proseKindClause + ` AND e.chunk_id IS NULL AND c.id NOT IN (SELECT value FROM json_each(:skip))
  ) SELECT ` + chunkColumns + ` FROM pending c
  WHERE c.root_task_id = (SELECT root_task_id FROM pending ORDER BY created_at_ms DESC, id DESC LIMIT 1)
- ORDER BY c.conversation_key, ` + conversationOrder + ` LIMIT :limit`
+ ORDER BY c.created_at_ms DESC, c.id DESC LIMIT :limit`
 	rows, err := s.reader.QueryContext(
 		ctx,
 		query,

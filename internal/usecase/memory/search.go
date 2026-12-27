@@ -227,6 +227,9 @@ func (s *Service) rankedPool(
 	limit int,
 ) (searchPool, error) {
 	mode := retrievalMode(g, nil)
+	if g.fingerprint != "" && !filter.Blocks.HasProse() {
+		mode = memory.ModeFullText
+	}
 	if len(conversations) == 0 {
 		return searchPool{
 			matches:    nil,
@@ -255,12 +258,8 @@ func (s *Service) rankedPool(
 			lexical = rows
 		}
 	}
-	if g.fingerprint != "" {
-		if !filter.Blocks.HasProse() {
-			mode = memory.ModeFullText
-		} else {
-			vector, mode, degraded = s.semanticStage(ctx, g, query, filter, mode, degraded)
-		}
+	if g.fingerprint != "" && filter.Blocks.HasProse() {
+		vector, mode, degraded = s.semanticStage(ctx, g, query, filter, mode, degraded)
 	}
 	if err := ctx.Err(); err != nil {
 		return searchPool{}, err
@@ -310,7 +309,7 @@ func (s *Service) queryVector(ctx context.Context, g generation, query string) (
 	defer stop()
 	records, err := s.embedder.Embed(call, EmbedRequest{
 		Provider: provider,
-		Texts:    []string{sanitize(provider.QueryPrefix + query)},
+		Texts:    []string{sanitize(provider.QueryPrefix + sanitize(query))},
 	})
 	var vector []float32
 	if err == nil {

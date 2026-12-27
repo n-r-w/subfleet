@@ -4,13 +4,16 @@ package memorydb
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
 
+	"github.com/pressly/goose/v3"
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
@@ -250,15 +253,22 @@ func TestEmbeddingBacklog(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, first, 1)
 	second, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, []int64{first[0].ID}, 10)
-	// Assert newest root comes first, older root groups its conversations, and tool chunks stay excluded.
+	// Assert newest root comes first, older root returns its newest prose first, and tool chunks stay excluded.
 	require.NoError(t, err)
 	require.Equal(t, b.Conversation.RootID, first[0].RootID)
 	require.Len(t, second, 2)
 	require.Equal(t, a.Conversation.RootID, second[0].RootID)
 	require.Equal(t, a.Conversation.RootID, second[1].RootID)
+	require.Equal(t, "gamma", second[0].Text)
+	require.Equal(t, "alpha", second[1].Text)
 	for _, chunk := range second {
 		require.True(t, chunk.Kind.IsProse())
 	}
+	// Act with limit=1 on the multi-passage root to confirm the newest passage wins over older turns.
+	newestOnly, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, []int64{first[0].ID}, 1)
+	require.NoError(t, err)
+	require.Len(t, newestOnly, 1)
+	require.Equal(t, "gamma", newestOnly[0].Text)
 	// Act by asking for no work, and by skipping every queued prose passage.
 	zero, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, nil, 0)
 	require.NoError(t, err)
@@ -481,4 +491,67 @@ func TestRecreate(t *testing.T) {
 	data, err := os.ReadFile(durable)
 	require.NoError(t, err)
 	require.Equal(t, "durable data", string(data))
+}
+
+// TestMigration002UpgradeCleansLegacyMediaAndToolVectors upgrades a v1 database cleanly without losing valid prose.
+func TestMigration002UpgradeCleansLegacyMediaAndToolVectors(t *testing.T) {
+	t.Parallel()
+	// Arrange a Goose v1 derived database holding a clean prose+tool chat and a legacy media-bearing chat.
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, databaseFile)
+	raw, err := sql.Open(driverName, dbPath)
+	require.NoError(t, err)
+	migrations, err := fs.Sub(migrationFiles, migrationsDir)
+	require.NoError(t, err)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, raw, migrations, goose.WithDisableGlobalRegistry(true))
+	require.NoError(t, err)
+	_, err = provider.UpTo(t.Context(), 1)
+	require.NoError(t, err)
+	_, err = raw.ExecContext(t.Context(), `
+INSERT INTO memory_conversations(conversation_key, kind, root_task_id, project_key, last_source_cursor, updated_at_ms)
+VALUES ('orch-clean', 'managed_chat', 'orch-clean', 'p', 10, 1000),
+       ('orch-media', 'managed_chat', 'orch-media', 'p', 22, 2000);
+INSERT INTO memory_chunks(id, conversation_key, root_task_id, project_key, turn_ordinal, chunk_index,
+    anchor_cursor, anchor_slot, block_kind, created_at_ms, text, content_hash)
+VALUES (1, 'orch-clean', 'orch-clean', 'p', 1, 0, 1, 0, 'assistant', 1000, 'clean decision', 'h-clean'),
+       (2, 'orch-clean', 'orch-clean', 'p', 1, 0, 2, 0, 'tool_output', 1001, 'verbose log', 'h-tool'),
+       (3, 'orch-media', 'orch-media', 'p', 1, 0, 3, 0, 'tool_output', 2000,
+        '{"type":"image","data":"LEGACY_CANARY_BLOB"}', 'h-media');
+INSERT INTO memory_embeddings(chunk_id, fingerprint, dims, vector, created_at_ms)
+VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001), (3, ?, 2, ?, 2000);`,
+		testFingerprint, encodeVector([]float32{1, 0}),
+		testFingerprint, encodeVector([]float32{0, 1}),
+		testFingerprint, encodeVector([]float32{1, 0}),
+	)
+	require.NoError(t, err)
+	require.NoError(t, raw.Close())
+
+	// Act by opening the v1 database through Service (running migration 002).
+	s := openTestStore(t, dir)
+	// Assert clean prose vector survived, legacy tool vector was dropped, and media conversation was reset for catch-up.
+	require.NoError(t, s.StorageError())
+	convs, err := s.ListIndexedConversations(t.Context())
+	require.NoError(t, err)
+	require.Len(t, convs, 1)
+	require.Equal(t, "orch-clean", convs[0].Conversation.Key)
+	require.Empty(t, search(t, s, filterFor("orch-media"), 5, 5, "LEGACY_CANARY_BLOB"))
+	vecs, err := s.LoadConversationVectors(t.Context(), "orch-clean", testFingerprint)
+	require.NoError(t, err)
+	require.Len(t, vecs, 1)
+	require.EqualValues(t, 1, vecs[0].Chunk.ID)
+	// Act by closing and reopening after re-indexing a redacted media conversation.
+	mediaConv := indexed("orch-media", "orch-media", "p")
+	upsert(
+		t,
+		s,
+		mediaConv,
+		1,
+		passage(mediaConv, 1, 3, domain.BlockToolOutput, `{"type":"image","data":"[binary omitted]"}`),
+	)
+	require.NoError(t, s.Close())
+	reopened := openTestStore(t, dir)
+	// Assert migration 002 does not repeat on subsequent opens.
+	convs, err = reopened.ListIndexedConversations(t.Context())
+	require.NoError(t, err)
+	require.Len(t, convs, 2)
 }

@@ -211,4 +211,19 @@ func TestStructuredBinaryImageHygiene(t *testing.T) {
 	require.NotContains(t, marker, pngPayload)
 	require.Contains(t, marker, "keep me")
 	require.Equal(t, prose, cleanProse)
+
+	// Act and assert bare base64, Unicode escapes, reversed key order, and exact 64-bit integer/format preservation.
+	bareBase64 := `{"type":"base64","data":"BAREBASE64"}`
+	escaped := `{"type":"im\u0061ge","data":"ESCAPEDBYTES"}`
+	indented := "{\n  \"data\": \"REVERSED\",\n  \"id\": 9007199254740993,\n" +
+		"  \"ratio\": 1.2500,\n  \"type\": \"image\"\n}"
+	wantIndented := "{\n  \"data\": \"[binary omitted]\",\n  \"id\": 9007199254740993,\n" +
+		"  \"ratio\": 1.2500,\n  \"type\": \"image\"\n}"
+	require.JSONEq(t, `{"type":"base64","data":"[binary omitted]"}`, sanitize(bareBase64))
+	require.JSONEq(t, `{"type":"image","data":"[binary omitted]"}`, sanitize(escaped))
+	require.Equal(t, wantIndented, sanitize(indented))
+	bareArgs := map[string]any{"blob": map[string]any{"type": "base64", "data": "ARGBASE64"}}
+	bareMarker, _ := toolContent("tools", "upload", "", bareArgs, "", "", subfleetmcp.Succeeded)
+	require.Contains(t, bareMarker, binaryOmitted)
+	require.NotContains(t, bareMarker, "ARGBASE64")
 }

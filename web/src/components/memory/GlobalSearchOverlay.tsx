@@ -1,5 +1,5 @@
-import { CopyOutlined, LoadingOutlined, SearchOutlined } from '@ant-design/icons';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { CopyOutlined, SearchOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
 import { Modal } from 'antd';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -9,6 +9,7 @@ import type {
   WebMemoryBlockKind,
   WebMemoryMatchRange,
   WebMemorySearchHit,
+  WebMemorySearchResponse,
 } from '../../api/types';
 import { memoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
@@ -129,20 +130,25 @@ export default function GlobalSearchOverlay({
   const [category, setCategory] = useState<MemorySearchQuery['block_kind']>('all');
   const [period, setPeriod] = useState<MemorySearchQuery['period']>('all');
   const [copied, setCopied] = useState<string>();
+  const [prior, setPrior] = useState<{
+    scope: MemorySearchQuery['scope'];
+    data: WebMemorySearchResponse;
+  }>();
   const { copy, manualDialog } = useCopyText();
   const trimmedLength = Array.from(query.trim()).length;
   const hasMinQuery = trimmedLength >= minSearchChars;
-  const hasDebouncedMinQuery = Array.from(debouncedQuery.trim()).length >= minSearchChars;
   useEffect(() => {
     if (!hasMinQuery) {
       setDebouncedQuery('');
+      setPrior(undefined);
       return;
     }
     const timer = setTimeout(() => setDebouncedQuery(query), searchDebounceMs);
     return () => clearTimeout(timer);
   }, [hasMinQuery, query]);
+  const activeQuery = hasMinQuery && query === debouncedQuery ? debouncedQuery : '';
   const params: MemorySearchQuery = {
-    q: debouncedQuery,
+    q: activeQuery,
     scope,
     include_archived: archived,
     include_subagents: subagents,
@@ -155,19 +161,26 @@ export default function GlobalSearchOverlay({
   const result = useQuery({
     queryKey: [...memoryKey, 'search', params],
     queryFn: ({ signal }) => searchMemoryHistory(params, signal),
-    enabled: hasDebouncedMinQuery,
-    placeholderData: hasDebouncedMinQuery ? keepPreviousData : undefined,
+    enabled: !!activeQuery,
     retry: false,
   });
-  const pending = hasMinQuery && (query !== debouncedQuery || result.isFetching);
+  useEffect(() => {
+    if (activeQuery && result.data) {
+      setPrior({ scope, data: result.data });
+    }
+  }, [activeQuery, result.data, scope]);
+  const fetching = !!activeQuery && result.isFetching;
   const showSearching =
-    useDelayedValue(pending ? true : undefined, {
+    useDelayedValue(fetching ? true : undefined, {
       showDelayMs: searchIndicatorDelayMs,
       minVisibleMs: searchIndicatorHoldMs,
       immediateHide: !!result.error || !hasMinQuery,
     }) ?? false;
-  const updating = pending && showSearching;
-  const hits = hasMinQuery ? (result.data?.hits ?? []) : [];
+  const retained = hasMinQuery && prior?.scope === scope ? prior.data : undefined;
+  const displayData = result.data ?? retained;
+  const stale = !activeQuery || result.isFetching || !result.data;
+  const updating = fetching && showSearching;
+  const hits = hasMinQuery ? (displayData?.hits ?? []) : [];
   const activeHit = Math.min(active, Math.max(hits.length - 1, 0));
   const remainingChars = minSearchChars - trimmedLength;
   return (
@@ -193,12 +206,16 @@ export default function GlobalSearchOverlay({
     >
       <div className="sf-search-top">
         <span className="sf-search-icon" aria-hidden="true">
-          {showSearching ? <LoadingOutlined spin /> : <SearchOutlined />}
+          {showSearching ? (
+            <span className="sf-search-spinner" data-testid="search-spinner" />
+          ) : (
+            <SearchOutlined />
+          )}
         </span>
         <input
           ref={input}
           aria-label="Search query"
-          placeholder="Search chats, archives, and subagents (min 3 chars)…"
+          placeholder="Search history (min 3 chars)…"
           value={query}
           onChange={(e) => {
             setActive(0);
@@ -212,7 +229,7 @@ export default function GlobalSearchOverlay({
                 setDebouncedQuery(query);
                 return;
               }
-              const chosen = !result.isPlaceholderData ? hits[activeHit] : undefined;
+              const chosen = !stale ? hits[activeHit] : undefined;
               if (chosen) {
                 event.preventDefault();
                 onHit(chosen);
@@ -308,7 +325,7 @@ export default function GlobalSearchOverlay({
         className="sf-search-hits"
         role={hits.length ? 'listbox' : undefined}
         aria-label="Search results"
-        aria-busy={pending}
+        aria-busy={fetching}
         data-updating={updating && hits.length > 0 ? 'true' : undefined}
       >
         {trimmedLength === 0 ? (
@@ -333,9 +350,12 @@ export default function GlobalSearchOverlay({
                   type="button"
                   role="option"
                   aria-selected={index === activeHit}
+                  aria-disabled={stale || undefined}
                   className="sf-search-open-hit"
                   onFocus={() => setActive(index)}
-                  onClick={() => onHit(hit)}
+                  onClick={() => {
+                    if (!stale) onHit(hit);
+                  }}
                 >
                   <span className="sf-search-hit-head">
                     <span className="sf-search-identity">
@@ -366,7 +386,9 @@ export default function GlobalSearchOverlay({
                     label={`Copy reference for ${hit.title}`}
                     title={`Copy reference · ${fullStamp}`}
                     icon={copied === hit.id ? '✓' : <CopyOutlined />}
+                    disabled={stale}
                     onClick={async () => {
+                      if (stale) return;
                       if (
                         await copy(
                           `${hit.title} · ${hit.role ? `${hit.role} · ` : ''}${categories[hit.block_kind]} · ${turn} · ${stamp}\n${hit.snippet}`,
@@ -382,10 +404,10 @@ export default function GlobalSearchOverlay({
               </article>
             );
           })
-        ) : pending ? (
+        ) : fetching ? (
           showSearching ? (
             <p className="sf-search-empty sf-search-loading" role="status">
-              <LoadingOutlined spin aria-hidden="true" /> Searching…
+              Searching…
             </p>
           ) : null
         ) : result.data ? (
@@ -404,13 +426,13 @@ export default function GlobalSearchOverlay({
           </div>
         ) : null}
       </section>
-      {result.data && hasMinQuery && (
+      {displayData && hasMinQuery && (
         <footer className="sf-search-summary">
           <span>
-            {hits.length} {hits.length === 1 ? 'match' : 'matches'} · {modes[result.data.mode]}
+            {hits.length} {hits.length === 1 ? 'match' : 'matches'} · {modes[displayData.mode]}
             {updating && ' · Searching…'}
           </span>
-          {result.data.excluded_projects_omitted && <span>Excluded projects omitted</span>}
+          {displayData.excluded_projects_omitted && <span>Excluded projects omitted</span>}
         </footer>
       )}
       {manualDialog}
