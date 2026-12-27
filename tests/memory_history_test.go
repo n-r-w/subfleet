@@ -15,11 +15,13 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
@@ -66,6 +68,11 @@ func TestMemoryPreCompaction(t *testing.T) {
 	require.NotNil(t, before.Chat.Controls)
 	require.True(t, before.Chat.Controls.CanCompact)
 
+	// Act with a sketch budget too small for the final reply's last word.
+	tinySketch := callMemory(t, client, memorySketchTool, map[string]any{"max_chars": 15}, false)
+	// Assert the clipped reply still carries its last source character.
+	require.Contains(t, string(tinySketch), "…y")
+
 	// Act by using the native compaction route before asking each of the five memory tools for history.
 	scriptedHTTP[operator.WebReceipt](t, h, http.MethodPost, path+"/compact", http.StatusAccepted,
 		map[string]any{
@@ -108,11 +115,14 @@ func TestMemoryPreCompaction(t *testing.T) {
 
 	// Assert Get continues inside the first turn and reassembles its complete original prompt.
 	var replay strings.Builder
+	var totalTurns int
 	args := map[string]any{"from": 1, "to": 1, "max_chars": 600}
 	for range 6 {
 		raw := callMemory(t, client, memoryGetTool, args, false)
 		var page struct {
 			NextCursor string `json:"next_cursor"`
+			// TotalTurns counts all readable turns independently of the page.
+			TotalTurns int `json:"total_turns"`
 			Turns      []struct {
 				Turn   int64 `json:"turn"`
 				Blocks []struct {
@@ -124,6 +134,7 @@ func TestMemoryPreCompaction(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &page))
 		require.Len(t, page.Turns, 1)
 		require.EqualValues(t, 1, page.Turns[0].Turn)
+		totalTurns = page.TotalTurns
 		for _, block := range page.Turns[0].Blocks {
 			if block.BlockType == "user" {
 				replay.WriteString(block.Text)
@@ -174,12 +185,50 @@ func TestMemoryPreCompaction(t *testing.T) {
 	require.Contains(t, string(rangeErr), "to must be greater than or equal to from.")
 	require.Contains(t, string(blank), "query must not be blank.")
 
-	// Assert the overview preserves both ends within one budget and other lexical tools work.
-	sketch := callMemory(t, client, memorySketchTool, map[string]any{"max_chars": 400}, false)
+	// Act by sketching and recalling the original conversation after compaction.
+	const sketchBudget = 400
+	sketch := callMemory(t, client, memorySketchTool, map[string]any{"max_chars": sketchBudget}, false)
+	recall := callMemory(t, client, memoryRecallTool, map[string]any{"query": memoryOpeningQuery}, false)
+
+	// Assert the opening excerpt preserves the long prompt and its reply within one budget.
 	require.Contains(t, string(sketch), memoryOpening)
 	require.Contains(t, string(sketch), "ordinary reply")
-	recall := callMemory(t, client, memoryRecallTool, map[string]any{"query": memoryOpeningQuery}, false)
+	assertPreCompactionSketch(t, sketch, totalTurns, sketchBudget)
 	require.Contains(t, string(recall), memoryOpeningQuery)
+}
+
+// assertPreCompactionSketch checks that the public overview balances the opening and preserves Get's numbering.
+func assertPreCompactionSketch(t *testing.T, raw jsontext.Value, totalTurns, budget int) {
+	t.Helper()
+	var sketch struct {
+		// TotalTurns counts the same history as memory_get.
+		TotalTurns int `json:"total_turns"`
+		// Entries contain the chronological conversation excerpts.
+		Entries []struct {
+			// Turn is the one-based ordinal in the history.
+			Turn int `json:"turn"`
+			// BlockType identifies the representative block.
+			BlockType memory.BlockKind `json:"block_type"`
+			// Excerpt is the budgeted turn text.
+			Excerpt string `json:"excerpt"`
+		} `json:"entries"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &sketch))
+	require.Positive(t, totalTurns)
+	require.Equal(t, totalTurns, sketch.TotalTurns)
+	require.NotEmpty(t, sketch.Entries)
+	require.Equal(t, 1, sketch.Entries[0].Turn)
+	require.Contains(t, sketch.Entries[0].Excerpt, memoryOpening)
+	require.Contains(t, sketch.Entries[0].Excerpt, "ordinary reply")
+	var previous, runes int
+	for _, entry := range sketch.Entries {
+		require.True(t, entry.BlockType.IsProse())
+		require.Greater(t, entry.Turn, previous)
+		require.LessOrEqual(t, entry.Turn, totalTurns)
+		previous = entry.Turn
+		runes += utf8.RuneCountInString(entry.Excerpt)
+	}
+	require.LessOrEqual(t, runes, budget)
 }
 
 // TestMemoryFindAndProjectPolicy checks local Find independently of the global index and caller tool discovery.

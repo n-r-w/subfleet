@@ -334,9 +334,15 @@ func TestSketchKeepsOpeningAndConclusion(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []bool{false, true} {
 		for _, count := range []int{1, 3} {
-			// Arrange a long final turn; in a one-turn conversation it is also the opening.
+			// Arrange a long final turn with a verdict at the end of the answer.
 			opening := makeBlock(memory.BlockUser, "origin request", 1, 0, time.Unix(1, 0))
-			verdict := makeBlock(memory.BlockAssistant, "final verdict", 4, 0, time.Unix(4, 0))
+			verdict := makeBlock(
+				memory.BlockAssistant,
+				strings.Repeat("details ", 500)+"final verdict",
+				4,
+				0,
+				time.Unix(4, 0),
+			)
 			large := historyTurn{
 				number: int64(count),
 				blocks: []historyBlock{
@@ -353,9 +359,13 @@ func TestSketchKeepsOpeningAndConclusion(t *testing.T) {
 					large,
 				}
 			}
+			var vectors map[int64][]float32
+			if mode {
+				vectors = map[int64][]float32{1: {1, 0}, 2: {0, 1}, 3: {1, 1}}
+			}
 			// Act with a fixed rune budget.
 			const budget = 400
-			entries := sketchEntries(turns, map[int64][]float32{1: {1, 0}, 2: {0, 1}, 3: {1, 1}}, mode, budget)
+			entries := sketchEntries(turns, vectors, budget)
 			// Assert the opening and closing survive, in order, within the budget.
 			require.NotEmpty(t, entries)
 			require.Contains(t, entries[0].Excerpt, "origin request")

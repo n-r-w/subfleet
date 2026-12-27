@@ -73,6 +73,46 @@ func snippetExcerpt(source []rune, from, to int, needle string, length int) (str
 	return prefix + string(excerpt) + snippetEllipsis, ranges
 }
 
+// clipSnippet clips one end at a word boundary and includes the ellipsis in the rune limit.
+func clipSnippet(text string, limit int, tail bool) string {
+	if limit <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	// When clipping, outer whitespace must not consume the entire visible window.
+	if trimmed := strings.TrimSpace(text); trimmed != text {
+		text = trimmed
+		if utf8.RuneCountInString(text) <= limit {
+			return text
+		}
+	}
+	// Keep the first omitted rune so boundary detection can see whether the cut splits a word.
+	if tail {
+		start := len(text)
+		for range limit {
+			_, width := utf8.DecodeLastRuneInString(text[:start])
+			start -= width
+		}
+		source := []rune(text[start:])
+		cut := snippetEdgeBoundary(source, 1, 1)
+		return snippetEllipsis + strings.TrimLeftFunc(string(source[cut:]), unicode.IsSpace)
+	}
+	source := []rune(clip(text, limit))
+	cut := snippetEdgeBoundary(source, limit-1, -1)
+	return strings.TrimRightFunc(string(source[:cut]), unicode.IsSpace) + snippetEllipsis
+}
+
+// snippetEdgeBoundary keeps the original cut if a word boundary would omit all source text.
+func snippetEdgeBoundary(source []rune, cut, inward int) int {
+	edge := snippetBoundary(source, cut, inward)
+	if edge == 0 || edge == len(source) {
+		return cut
+	}
+	return edge
+}
+
 // snippetBoundary moves a cut inward to a nearby word edge or keeps it for an unbroken run.
 func snippetBoundary(source []rune, cut, direction int) int {
 	for i, pos := 0, cut; i <= snippetWordLookback; i, pos = i+1, pos+direction {

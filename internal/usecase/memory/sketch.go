@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"slices"
@@ -11,11 +12,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
-// Sketch budget bounds the response and each edge turn's share.
+// Sketch excerpt sizing keeps long histories compact while giving short histories room for context.
 const (
-	edgeShare   = 4
-	sketchGap   = "\n…\n"
-	sketchEdges = 2
+	edgeShare         = 4
+	sketchEntryTarget = 360
+	sketchMinEntry    = 60
+	sketchSides       = 2
+	sketchSeparator   = "\n"
 )
 
 // Sketch samples stored-vector novelty or evenly spaced milestones without provider calls.
@@ -60,9 +63,7 @@ func (s *Service) Sketch(
 			means = turnVectors(turns, chunks)
 		}
 	}
-	// Use structural spacing unless stored vectors cover at least half the readable turns.
-	useVectors := len(means) > 0 && len(means)*2 >= len(turns)
-	out.Entries = sketchEntries(turns, means, useVectors, budget)
+	out.Entries = sketchEntries(turns, means, budget)
 	return out, nil
 }
 
@@ -106,113 +107,157 @@ func turnVectors(turns []historyTurn, chunks []VectorChunk) map[int64][]float32 
 	return means
 }
 
-// sketchEntries reserves first and last turns, then samples milestones under a shared rune budget.
-func sketchEntries(turns []historyTurn, means map[int64][]float32, useVectors bool, budget int) []mcp.SketchEntry {
-	if len(turns) == 0 {
+// sketchTurn holds only the conversation blocks eligible to represent one turn in the sketch.
+type sketchTurn struct {
+	// ordinal is the one-based position in the readable history, including skipped turns.
+	ordinal int
+	// number is the durable turn key used by stored vectors.
+	number int64
+	// prompt is the first user block, when present.
+	prompt historyBlock
+	// reply is the last assistant block, or the last outcome if there was no answer.
+	reply historyBlock
+}
+
+// sketchTurns projects readable history onto eligible turns without renumbering it.
+func sketchTurns(turns []historyTurn) []sketchTurn {
+	var eligible []sketchTurn
+	for i, turn := range turns {
+		var prompt, answer, outcome historyBlock
+		for _, block := range turn.blocks {
+			if !block.kind.IsProse() {
+				continue
+			}
+			switch {
+			case block.kind == memory.BlockUser && prompt.text == "":
+				prompt = block
+			case block.kind == memory.BlockAssistant:
+				answer = block
+			case block.kind == memory.BlockOutcome:
+				outcome = block
+			}
+		}
+		if answer.text == "" {
+			answer = outcome
+		}
+		if prompt.text != "" || answer.text != "" {
+			eligible = append(eligible, sketchTurn{
+				ordinal: i + 1,
+				number:  turn.number,
+				prompt:  prompt,
+				reply:   answer,
+			})
+		}
+	}
+	return eligible
+}
+
+// entry shares space between the prompt and reply, favoring a trailing reply at the closing anchor.
+func (turn sketchTurn) entry(limit int, first, last bool) mcp.SketchEntry {
+	closing := last && !first
+	primary := turn.prompt
+	if primary.text == "" || closing && turn.reply.text != "" {
+		primary = turn.reply
+	}
+	var excerpt string
+	available := limit - utf8.RuneCountInString(sketchSeparator)
+	if turn.prompt.text == "" || turn.reply.text == "" || available < sketchSides {
+		excerpt = clipSnippet(primary.text, limit, closing)
+	} else {
+		// Reserve half for each side, then give spare space to longer text.
+		replySize := utf8.RuneCountInString(turn.reply.text)
+		promptCap := max(available/sketchSides, available-replySize)
+		prompt := clipSnippet(turn.prompt.text, promptCap, false)
+		reply := clipSnippet(turn.reply.text, available-utf8.RuneCountInString(prompt), last)
+		excerpt = prompt + sketchSeparator + reply
+	}
+	return mcp.SketchEntry{
+		Turn:      int64(turn.ordinal),
+		Timestamp: primary.stamp,
+		BlockType: primary.kind,
+		Excerpt:   excerpt,
+	}
+}
+
+// sketchEntries reserves anchors before sampling milestones under a shared rune budget.
+func sketchEntries(turns []historyTurn, means map[int64][]float32, budget int) []mcp.SketchEntry {
+	eligible := sketchTurns(turns)
+	n := len(eligible)
+	if n == 0 || budget <= 0 {
 		return nil
 	}
-	selected := make(map[int]mcp.SketchEntry)
-	add := func(i, capRunes int) {
-		if len(turns[i].blocks) == 0 || capRunes <= 0 {
-			return
-		}
-		excerpt, representative := sketchExcerpt(turns[i], capRunes, i == 0, i == len(turns)-1)
-		if excerpt == "" {
-			return
-		}
-		selected[i] = mcp.SketchEntry{
-			Turn:      int64(i + 1),
-			Timestamp: representative.stamp,
-			BlockType: representative.kind,
-			Excerpt:   excerpt,
-		}
-		budget -= utf8.RuneCountInString(excerpt)
+	entryCap := min(max(sketchEntryTarget, budget/n), max(1, budget/min(n, edgeShare)))
+	floor := max(1, min(entryCap, sketchMinEntry))
+	used := make(map[int]bool)
+	var entries []mcp.SketchEntry
+	add := func(i int) {
+		used[i] = true
+		entry := eligible[i].entry(min(entryCap, budget), i == 0, i == n-1)
+		entries = append(entries, entry)
+		budget -= utf8.RuneCountInString(entry.Excerpt)
 	}
-	edgeBudget := max(1, budget/edgeShare)
-	add(0, edgeBudget)
-	if len(turns) > 1 {
-		add(len(turns)-1, min(edgeBudget, budget))
-	}
-	used := map[int]bool{0: true, len(turns) - 1: true}
-	for budget > 0 && len(used) < len(turns) {
-		next := nextMilestone(turns, means, useVectors, used)
-		if next < 0 {
+	for _, i := range sketchAnchors(eligible) {
+		if budget == 0 {
 			break
 		}
-		used[next] = true
-		add(next, min(budget, max(1, edgeBudget)))
+		add(i)
 	}
-	indices := make([]int, 0, len(selected))
-	for i := range selected {
-		indices = append(indices, i)
+
+	useVectors := hasSketchVectorCoverage(eligible, means)
+	for budget >= floor && len(used) < n {
+		add(nextMilestone(eligible, means, useVectors, used))
 	}
-	slices.Sort(indices)
-	out := make([]mcp.SketchEntry, 0, len(indices))
-	for _, i := range indices {
-		out = append(out, selected[i])
-	}
-	return out
+	slices.SortFunc(entries, compareSketchEntries)
+	return entries
 }
 
-// sketchExcerpt takes the relevant edge of a turn, or both edges when there is only one turn.
-func sketchExcerpt(turn historyTurn, limit int, first, last bool) (string, historyBlock) {
-	opening := turn.blocks[0]
-	if !last {
-		return turnExcerpt(turn, limit), opening
+// sketchAnchors prioritizes the endpoints, then the last earlier answer if the conclusion lacks one.
+func sketchAnchors(turns []sketchTurn) []int {
+	anchors := []int{0}
+	last := len(turns) - 1
+	if last == 0 {
+		return anchors
 	}
-	if !first {
-		return sketchClosing(turn, limit)
-	}
-	prefix := turnExcerpt(turn, limit+1)
-	if utf8.RuneCountInString(prefix) <= limit {
-		return prefix, opening
-	}
-	available := limit - utf8.RuneCountInString(sketchGap)
-	if available < sketchEdges {
-		return clip(prefix, limit), opening
-	}
-	left := available / sketchEdges
-	closing, _ := sketchClosing(turn, available-left)
-	return turnExcerpt(turn, left) + sketchGap + closing, opening
-}
-
-// sketchClosing anchors the closing excerpt to the last answer or outcome, skipping trailing tool chatter.
-func sketchClosing(turn historyTurn, limit int) (string, historyBlock) {
-	end := len(turn.blocks) - 1
-	for i := end; i >= 0; i-- {
-		kind := turn.blocks[i].kind
-		if kind == memory.BlockAssistant || kind == memory.BlockOutcome {
-			end = i
-			break
+	anchors = append(anchors, last)
+	if turns[last].reply.kind != memory.BlockAssistant {
+		for i := last - 1; i > 0; i-- {
+			if turns[i].reply.kind == memory.BlockAssistant {
+				return append(anchors, i)
+			}
 		}
 	}
-	var pieces []string
-	for i := end; i >= 0 && limit > 0; i-- {
-		text := turn.blocks[i].text
-		start := len(text)
-		for start > 0 && limit > 0 {
-			_, size := utf8.DecodeLastRuneInString(text[:start])
-			start -= size
-			limit--
-		}
-		pieces = append(pieces, text[start:])
-		limit-- // Separator before any earlier piece.
-	}
-	slices.Reverse(pieces)
-	return joinText(pieces...), turn.blocks[end]
+	return anchors
 }
 
-// nextMilestone maximizes minimum distance to existing milestones, using time spacing when no vector pairs exist.
-func nextMilestone(turns []historyTurn, means map[int64][]float32, useVectors bool, used map[int]bool) int {
+// hasSketchVectorCoverage requires vectors for at least half of the excerpt-eligible turns.
+func hasSketchVectorCoverage(turns []sketchTurn, means map[int64][]float32) bool {
+	var covered int
+	for i := range turns {
+		if len(means[turns[i].number]) > 0 {
+			covered++
+		}
+	}
+	return covered*2 >= len(turns)
+}
+
+// compareSketchEntries orders sketch entries by their position in the readable history.
+func compareSketchEntries(a, b mcp.SketchEntry) int {
+	return cmp.Compare(a.Turn, b.Turn)
+}
+
+// nextMilestone maximizes minimum distance to existing milestones, using turn spacing when no vector pairs exist.
+func nextMilestone(turns []sketchTurn, means map[int64][]float32, useVectors bool, used map[int]bool) int {
 	best, bestNovel, bestSpacing := -1, -1.0, -1
-	for i, turn := range turns {
+	for i := range turns {
 		if used[i] {
 			continue
 		}
+		turn := &turns[i]
 		vector := means[turn.number]
-		novelty, spacing := math.Inf(1), len(turns)
+		novelty, spacing := math.Inf(1), turns[len(turns)-1].ordinal
 		for j := range used {
-			spacing = min(spacing, max(i-j, j-i))
+			distance := turn.ordinal - turns[j].ordinal
+			spacing = min(spacing, max(distance, -distance))
 			other := means[turns[j].number]
 			if useVectors && len(vector) != 0 && len(vector) == len(other) {
 				novelty = min(novelty, 1-cosine(vector, other))

@@ -256,12 +256,3 @@ func applyScores(
 	}
 	return out
 }
-
-// turnExcerpt limits an exchange to its first pieces.
-func turnExcerpt(turn historyTurn, limit int) string {
-	text := make([]string, 0, len(turn.blocks))
-	for _, block := range turn.blocks {
-		text = append(text, clip(block.text, limit))
-	}
-	return clip(joinText(text...), limit)
-}

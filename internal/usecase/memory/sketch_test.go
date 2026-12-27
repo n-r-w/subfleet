@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
@@ -150,4 +151,185 @@ func TestSketchUsesStoredNovelty(t *testing.T) {
 		}
 		require.LessOrEqual(t, runes, 100)
 	}
+}
+
+// TestSketchOnlyUsesConversation checks that skipped turns leave gaps in the original ordinals.
+func TestSketchOnlyUsesConversation(t *testing.T) {
+	t.Parallel()
+	// Arrange mixed turns and tool-only turns before, between, and after the conversation.
+	thinking := sketchTestBlock(memory.BlockThinking, "private reasoning")
+	call := sketchTestBlock(memory.BlockToolCall, "private arguments")
+	result := sketchTestBlock(memory.BlockToolOutput, "private output")
+	noise := []historyBlock{thinking, call, result}
+	turns := []historyTurn{
+		{number: 1, blocks: noise},
+		{
+			number: 2,
+			blocks: []historyBlock{thinking, sketchTestBlock(memory.BlockUser, "opening request"), call, result},
+		},
+		{number: 3, blocks: noise},
+		{number: 4, blocks: []historyBlock{call, sketchTestBlock(memory.BlockAssistant, "closing answer"), result}},
+		{number: 5, blocks: noise},
+	}
+
+	// Act with ample budget to include every eligible turn.
+	entries := sketchEntries(turns, nil, 4000)
+	noConversation := sketchEntries(turns[:1], nil, 4000)
+
+	// Assert no auxiliary block supplies an excerpt or its metadata.
+	require.Empty(t, noConversation)
+	require.Len(t, entries, 2)
+	require.EqualValues(t, 2, entries[0].Turn)
+	require.Equal(t, memory.BlockUser, entries[0].BlockType)
+	require.Equal(t, "opening request", entries[0].Excerpt)
+	require.EqualValues(t, 4, entries[1].Turn)
+	require.Equal(t, memory.BlockAssistant, entries[1].BlockType)
+	require.Equal(t, "closing answer", entries[1].Excerpt)
+}
+
+// TestSketchClipsWholeWords checks rune limits for both the opening prefix and closing suffix.
+func TestSketchClipsWholeWords(t *testing.T) {
+	t.Parallel()
+	// Arrange Unicode text, including a short word whose cut is far from its trailing edge.
+	turns := []historyTurn{
+		{number: 1, blocks: []historyBlock{sketchTestBlock(memory.BlockUser, "entrée café après-demain")}},
+		{number: 2, blocks: []historyBlock{sketchTestBlock(memory.BlockAssistant, "never split résumé café")}},
+	}
+	const budget = 32
+
+	// Act with a cap that cuts through a word at each end.
+	entries := sketchEntries(turns, nil, budget)
+
+	// Assert neither clip contains a partial hyphenated word or a partial suffix word.
+	require.Len(t, entries, 2)
+	require.Equal(t, "entrée café…", entries[0].Excerpt)
+	require.Equal(t, "…résumé café", entries[1].Excerpt)
+	require.LessOrEqual(t, utf8.RuneCountInString(entries[0].Excerpt+entries[1].Excerpt), budget)
+}
+
+// TestClipSnippetKeepsText checks tight prefix and suffix clips with and without a reachable word boundary.
+func TestClipSnippetKeepsText(t *testing.T) {
+	t.Parallel()
+	// Arrange edge words that cannot fit whole, and multi-word clips that can preserve whole words.
+	cases := []struct {
+		name  string
+		text  string
+		limit int
+		tail  bool
+		want  string
+	}{
+		{name: "tight prefix", text: "implementation details", limit: 10, tail: false, want: "implement…"},
+		{name: "tight suffix", text: "x implementation", limit: 10, tail: true, want: "…mentation"},
+		{name: "padded prefix", text: " \u2003 implementation details", limit: 10, tail: false, want: "implement…"},
+		{name: "padded suffix", text: "x implementation \u2003 ", limit: 10, tail: true, want: "…mentation"},
+		{name: "whole prefix words", text: "keep this implementation", limit: 13, tail: false, want: "keep this…"},
+		{name: "whole suffix words", text: "implementation keep this", limit: 13, tail: true, want: "…keep this"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Act by clipping the requested edge.
+			got := clipSnippet(tc.text, tc.limit, tc.tail)
+
+			// Assert the excerpt retains source characters without exceeding the rune limit.
+			require.Equal(t, tc.want, got)
+			require.LessOrEqual(t, utf8.RuneCountInString(got), tc.limit)
+		})
+	}
+}
+
+// TestSketchBalancesUserAndLastReply checks that a short reply leaves room for more of the prompt.
+func TestSketchBalancesUserAndLastReply(t *testing.T) {
+	t.Parallel()
+	// Arrange a long prompt with both narration and a final answer in the opening turn.
+	turns := []historyTurn{
+		{number: 1, blocks: []historyBlock{
+			sketchTestBlock(memory.BlockUser, strings.Repeat("prompt ", 40)),
+			sketchTestBlock(memory.BlockAssistant, "early narration"),
+			sketchTestBlock(memory.BlockToolCall, "intervening call"),
+			sketchTestBlock(memory.BlockAssistant, "final reply"),
+		}},
+		{number: 2, blocks: []historyBlock{sketchTestBlock(memory.BlockAssistant, "closing")}},
+	}
+
+	// Act with a 60-rune share for each turn.
+	entries := sketchEntries(turns, nil, 120)
+
+	// Assert the reply survives, and the prompt gets more than half of the excerpt's share.
+	require.Len(t, entries, 2)
+	require.Contains(t, entries[0].Excerpt, "final reply")
+	require.NotContains(t, entries[0].Excerpt, "early narration")
+	require.Greater(t, strings.Count(entries[0].Excerpt, "prompt")*len("prompt "), 30)
+	require.LessOrEqual(t, utf8.RuneCountInString(entries[0].Excerpt), 60)
+}
+
+// TestSketchScalesMilestones checks denser chronological coverage as the total budget increases.
+func TestSketchScalesMilestones(t *testing.T) {
+	t.Parallel()
+	// Arrange more long turns than will fit either requested budget.
+	turns := make([]historyTurn, 0, 40)
+	for i := 1; i <= 40; i++ {
+		turns = append(turns, historyTurn{
+			number: int64(i),
+			blocks: []historyBlock{sketchTestBlock(memory.BlockAssistant, strings.Repeat("résumé ", 100))},
+		})
+	}
+
+	// Act with the default and maximum budgets.
+	standard := sketchEntries(turns, nil, 4000)
+	expanded := sketchEntries(turns, nil, 10000)
+
+	// Assert compact, ordered excerpts without tiny remainder entries.
+	require.GreaterOrEqual(t, len(standard), 9)
+	require.LessOrEqual(t, len(standard), 12)
+	require.GreaterOrEqual(t, len(expanded), 20)
+	require.LessOrEqual(t, len(expanded), 30)
+	for i, entries := range [][]mcp.SketchEntry{standard, expanded} {
+		var previous int64
+		var size int
+		for _, entry := range entries {
+			require.Greater(t, entry.Turn, previous)
+			previous = entry.Turn
+			runes := utf8.RuneCountInString(entry.Excerpt)
+			require.GreaterOrEqual(t, runes, 50)
+			size += runes
+		}
+		require.LessOrEqual(t, size, []int{4000, 10000}[i])
+	}
+}
+
+// TestSketchAnchorsInterruptedConclusion checks that an interrupted final turn does not displace the last answer.
+func TestSketchAnchorsInterruptedConclusion(t *testing.T) {
+	t.Parallel()
+	// Arrange an off-center last answer and a final prompt that is longer than its turn's share.
+	text := strings.Repeat("ask ", 40)
+	prompt := sketchTestBlock(memory.BlockUser, text)
+	turns := []historyTurn{
+		{number: 1, blocks: []historyBlock{prompt}},
+		{number: 2, blocks: []historyBlock{prompt}},
+		{number: 3, blocks: []historyBlock{prompt}},
+		{number: 4, blocks: []historyBlock{sketchTestBlock(memory.BlockAssistant, "last answer "+text)}},
+		{number: 5, blocks: []historyBlock{prompt, sketchTestBlock(memory.BlockOutcome, "stopped")}},
+	}
+
+	// Act with room for four entries, and again with only room for two anchors.
+	entries := sketchEntries(turns, nil, 48)
+	tiny := sketchEntries(turns, nil, 2)
+
+	// Assert the interruption is visible alongside the prompt, with anchors ordered chronologically.
+	require.Len(t, entries, 4)
+	require.EqualValues(t, 1, entries[0].Turn)
+	require.EqualValues(t, 4, entries[2].Turn)
+	require.EqualValues(t, 5, entries[3].Turn)
+	require.Contains(t, entries[3].Excerpt, "ask")
+	require.Contains(t, entries[3].Excerpt, "stopped")
+	require.Len(t, tiny, 2)
+	require.EqualValues(t, 1, tiny[0].Turn)
+	require.EqualValues(t, 5, tiny[1].Turn)
+	require.Equal(t, 2, utf8.RuneCountInString(tiny[0].Excerpt+tiny[1].Excerpt))
+}
+
+// sketchTestBlock creates a visible history block for the supplied sketch fixture.
+func sketchTestBlock(kind memory.BlockKind, text string) historyBlock {
+	return makeBlock(kind, text, 1, 0, time.Unix(1, 0))
 }
