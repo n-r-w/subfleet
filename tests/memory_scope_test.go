@@ -181,37 +181,40 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	// Assert the colliding local ID is rejected and each opaque reference resolves the correct child.
 	ambiguous := callMemory(t, worker, memoryGetTool, map[string]any{"target_id": firstID}, true)
 	require.Contains(t, string(ambiguous), "Pass its mref_ target_id instead.")
-	// Act by waiting for the two settled prompts to be searchable, then recalling both subagent references.
+	// Act by waiting directly on the filtered reviewer recall until both distinct child references appear.
 	const firstPrompt, secondPrompt = "rootowned nested child", "second nested registration"
-	pollMemory(t, func() bool {
-		hits := searchMemory(t, h, "nested", nil).Hits
-		var first, second bool
-		for _, hit := range hits {
-			first = first || strings.Contains(hit.Snippet, firstPrompt)
-			second = second || strings.Contains(hit.Snippet, secondPrompt)
-		}
-		return first && second
-	})
-	nested := callMemory(t, worker, memoryRecallTool, map[string]any{"query": "nested", "subagent": "reviewer"}, false)
-	var children struct {
-		Hits []struct {
-			TargetID string `json:"target_id"`
-			Subagent string `json:"subagent"`
-			Snippet  string `json:"snippet"`
-		} `json:"hits"`
-	}
-	// Assert each prompt identifies its own subagent conversation and both references are readable.
-	require.NoError(t, json.Unmarshal(nested, &children))
 	refs := make(map[string]string)
-	for _, child := range children.Hits {
-		require.Equal(t, "reviewer", child.Subagent)
-		require.NotEmpty(t, child.TargetID)
-		for _, prompt := range []string{firstPrompt, secondPrompt} {
-			if strings.Contains(child.Snippet, prompt) {
-				refs[prompt] = child.TargetID
+	pollMemory(t, func() bool {
+		nested := callMemory(
+			t,
+			worker,
+			memoryRecallTool,
+			map[string]any{"query": "nested", "subagent": "reviewer"},
+			false,
+		)
+		var children struct {
+			Hits []struct {
+				TargetID string `json:"target_id"`
+				Subagent string `json:"subagent"`
+				Snippet  string `json:"snippet"`
+			} `json:"hits"`
+		}
+		require.NoError(t, json.Unmarshal(nested, &children))
+		clear(refs)
+		for _, child := range children.Hits {
+			require.Equal(t, "reviewer", child.Subagent)
+			require.NotEmpty(t, child.TargetID)
+			for _, prompt := range []string{firstPrompt, secondPrompt} {
+				if strings.Contains(child.Snippet, prompt) {
+					refs[prompt] = child.TargetID
+				}
 			}
 		}
-	}
+		_, hasFirst := refs[firstPrompt]
+		_, hasSecond := refs[secondPrompt]
+		return hasFirst && hasSecond && refs[firstPrompt] != refs[secondPrompt]
+	})
+	// Assert each prompt identifies its own subagent conversation and both references are readable.
 	require.Contains(t, refs, firstPrompt)
 	require.Contains(t, refs, secondPrompt)
 	require.NotEqual(t, refs[firstPrompt], refs[secondPrompt])

@@ -157,6 +157,48 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 		}
 	}
 
+	// Act with fractional, wrong-typed, and explicit null optional memory arguments over the real SDK.
+	for _, tc := range []struct {
+		payload string
+		want    string
+	}{
+		{
+			payload: `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":` +
+				`{"name":"memory_get","arguments":{"tail":1.5}}}`,
+			want: `Argument "tail" must have type integer, got number.`,
+		},
+		{
+			payload: `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":` +
+				`{"name":"memory_get","arguments":{"to":"bad"}}}`,
+			want: `Argument "to" must have type integer, got string.`,
+		},
+		{
+			payload: `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":` +
+				`{"name":"memory_get","arguments":{"from":null,"tail":1}}}`,
+			want: `Argument "from" must have type integer, got null.`,
+		},
+		{
+			payload: `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":` +
+				`{"name":"memory_recall","arguments":{"query":"x","subagent":null}}}`,
+			want: `Argument "subagent" must have type string, got null.`,
+		},
+	} {
+		status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, managedHeaders, tc.payload)
+		require.Equal(t, http.StatusOK, status)
+		var reply struct {
+			Result mcp.CallToolResult `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(body, &reply))
+		require.True(t, reply.Result.IsError)
+		text, ok := reply.Result.Content[0].(*mcp.TextContent)
+		require.True(t, ok)
+		var toolErr struct {
+			Error string `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(text.Text), &toolErr))
+		require.Contains(t, toolErr.Error, tc.want)
+	}
+
 	// Assert managed callers omit cwd from init, workflow_activate, and workflow_find, and require orchestrator_token.
 	assertListedToolSchema(t, managedTools, toolInit, nil, nil)
 	assertListedToolSchema(

@@ -168,6 +168,30 @@ func TestFTS(t *testing.T) {
 	require.Empty(t, noScope)
 }
 
+// TestFTSRespectsSubMillisecondSince checks that indexed lower bounds round up past sub-millisecond instants.
+func TestFTSRespectsSubMillisecondSince(t *testing.T) {
+	t.Parallel()
+	// Arrange one indexed passage timestamped at an exact millisecond instant.
+	s := openTestStore(t, t.TempDir())
+	c := indexed("orch-1", "orch-1", "p")
+	stamp := time.Date(2026, 12, 27, 13, 41, 4, 590_000_000, time.UTC)
+	chunk := passage(c, 1, 1, domain.BlockUser, "scopebeacon")
+	chunk.CreatedAt = stamp
+	upsert(t, s, c, 1, chunk)
+	f := filterFor(c.Conversation.Key)
+
+	// Act by querying the exact instant and one nanosecond later.
+	f.Since, f.Until = mo.Some(stamp), mo.Some(stamp)
+	exact := search(t, s, f, 5, 0, "scopebeacon")
+	after := stamp.Add(time.Nanosecond)
+	f.Since, f.Until = mo.Some(after), mo.Some(after)
+	excluded := search(t, s, f, 5, 0, "scopebeacon")
+
+	// Assert the exact millisecond matches and the sub-millisecond lower bound excludes it.
+	require.Len(t, exact, 1)
+	require.Empty(t, excluded)
+}
+
 // TestReconciliation checks rollback, stable chunk identity and stale embedding prevention.
 func TestReconciliation(t *testing.T) {
 	t.Parallel()

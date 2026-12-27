@@ -24,8 +24,9 @@ const (
 	maxCursorLength     = 1024
 )
 
-// getCursor preserves the remaining selected end bound, block filter, and exact passage position.
+// getCursor preserves the resolved conversation key, end bound, block filter, and passage position.
 type getCursor struct {
+	Target string             `json:"target"`      // Canonical resolved conversation key.
 	Turn   int64              `json:"turn"`        // Zero-based index of the next chronological turn.
 	Block  int                `json:"block_idx"`   // Zero-based block index within Turn.
 	Offset int                `json:"rune_offset"` // Rune offset within that block.
@@ -35,14 +36,14 @@ type getCursor struct {
 
 // valid checks whether a decoded continuation can address its remaining selection.
 func (p getCursor) valid() bool {
-	return p.To >= 1 && p.Turn >= 0 && p.Turn < p.To && p.Block >= 0 && p.Offset >= 0
+	return p.Target != "" && p.To >= 1 && p.Turn >= 0 && p.Turn < p.To && p.Block >= 0 && p.Offset >= 0
 }
 
 // getPosition validates mutually exclusive selectors and restores a continuation.
-func getPosition(req mcp.GetRequest, total int) (getCursor, error) {
+func getPosition(req mcp.GetRequest, target string, total int) (getCursor, error) {
 	totalTurns := int64(total)
 	if raw, ok := req.Cursor.Get(); ok {
-		cursor, err := restoreCursor(req, raw)
+		cursor, err := restoreCursor(req, target, raw)
 		if err == nil && cursor.Turn >= totalTurns {
 			return getCursor{}, memory.NewQueryError(invalidCursorHint)
 		}
@@ -66,6 +67,7 @@ func getPosition(req mcp.GetRequest, total int) (getCursor, error) {
 		from = max(1, totalTurns-tail+1)
 	}
 	return getCursor{
+		Target: target,
 		Turn:   from - 1,
 		Block:  0,
 		Offset: 0,
@@ -74,8 +76,8 @@ func getPosition(req mcp.GetRequest, total int) (getCursor, error) {
 	}, nil
 }
 
-// restoreCursor decodes an opaque position and rejects malformed coordinates.
-func restoreCursor(req mcp.GetRequest, raw string) (getCursor, error) {
+// restoreCursor decodes an opaque position and rejects malformed or cross-conversation coordinates.
+func restoreCursor(req mcp.GetRequest, target, raw string) (getCursor, error) {
 	if req.Tail.IsSome() || req.From.IsSome() || req.To.IsSome() {
 		return getCursor{}, memory.NewQueryError(cursorSelectionHint)
 	}
@@ -88,6 +90,9 @@ func restoreCursor(req mcp.GetRequest, raw string) (getCursor, error) {
 	}
 	var cursor getCursor
 	if json.Unmarshal(data, &cursor) != nil || !cursor.valid() {
+		return getCursor{}, memory.NewQueryError(invalidCursorHint)
+	}
+	if cursor.Target != target {
 		return getCursor{}, memory.NewQueryError(invalidCursorHint)
 	}
 	if _, err = memory.ParseBlockFilter(string(cursor.Filter)); err != nil {
@@ -114,7 +119,7 @@ func (s *Service) Get(ctx context.Context, caller mcp.CallerContext, req mcp.Get
 		return mcp.GetResponse{}, err
 	}
 	turns := readableTurns(history.turns)
-	cursor, err := getPosition(req, len(turns))
+	cursor, err := getPosition(req, c.Key, len(turns))
 	if err != nil {
 		return mcp.GetResponse{}, err
 	}
@@ -169,6 +174,7 @@ func readGetTurn(
 		Blocks:    nil,
 	}
 	next := getCursor{
+		Target: "",
 		Turn:   0,
 		Block:  -1,
 		Offset: 0,

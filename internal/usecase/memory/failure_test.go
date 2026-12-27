@@ -169,7 +169,7 @@ func TestGetContinuationCannotChangeItsBlockFilter(t *testing.T) {
 	// Arrange an assistant block longer than the initial page and issue the cursor through normal pagination.
 	var initial mcp.GetRequest
 	initial.BlockType = memory.BlockFilterConversation
-	position, err := getPosition(initial, 1)
+	position, err := getPosition(initial, "orch-1", 1)
 	require.NoError(t, err)
 	stamp := time.Unix(1, 0)
 	turn := historyTurn{
@@ -182,14 +182,14 @@ func TestGetContinuationCannotChangeItsBlockFilter(t *testing.T) {
 	// Act and assert changing categories cannot broaden or otherwise alter the continued read.
 	var continued mcp.GetRequest
 	continued.Cursor, continued.BlockType = first.NextCursor, memory.BlockFilterToolOutput
-	_, err = getPosition(continued, 1)
+	_, err = getPosition(continued, "orch-1", 1)
 	var invalid memory.QueryError
 	require.ErrorIs(t, err, memory.ErrInvalidQuery)
 	require.ErrorAs(t, err, &invalid)
 	require.Equal(t, "block_type must be omitted or match the original cursor filter.", invalid.Hint)
 	// Act and assert that confirming the original selection still permits the next rune.
 	continued.BlockType = initial.BlockType
-	next, err := getPosition(continued, 1)
+	next, err := getPosition(continued, "orch-1", 1)
 	require.NoError(t, err)
 	require.Equal(t, 1, next.Offset)
 }

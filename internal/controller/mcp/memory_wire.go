@@ -212,11 +212,11 @@ type memorySessionsRequest struct {
 	// Inclusive recency upper bound.
 	Until *string `json:"until,omitempty"`
 	// Defaults to including archived chats.
-	IncludeArchived *bool `json:"include_archived,omitempty" jsonschema:"Include archived conversations (default true)."`
+	IncludeArchived *bool `json:"include_archived,omitempty" jsonschema:"Include archived user chats (default true)."`
 	// Maximum summaries, or zero for the default.
-	Limit int `json:"limit,omitempty" jsonschema:"Maximum conversations per page (default 10)."`
+	Limit int `json:"limit,omitempty" jsonschema:"Maximum user chats per page (default 10)."`
 	// Number of summaries to skip.
-	Offset int `json:"offset,omitempty" jsonschema:"Conversations to skip for pagination (default 0)."`
+	Offset int `json:"offset,omitempty" jsonschema:"User chats to skip for pagination (default 0)."`
 }
 
 // memorySessionsResponse is the result payload for SessionsResponse.

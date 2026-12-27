@@ -291,6 +291,91 @@ func TestAgentRequestsRejectUnavailableScopes(t *testing.T) {
 	require.ErrorIs(t, err, memory.ErrMemoryDisabled)
 }
 
+// TestGetRejectsCrossConversationCursor checks that continuations match the resolved conversation identity.
+func TestGetRejectsCrossConversationCursor(t *testing.T) {
+	t.Parallel()
+	// Arrange two authorized conversations with compatible first blocks and a shared caller.
+	history := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, history, nil, nil, nil, enabledMemory())
+	rootA := testRoot("orch-1", "work")
+	rootB := testRoot("orch-2", "work")
+	convA := testConversation(rootA.RootID, rootA.ProjectKey)
+	convB := testConversation(rootB.RootID, rootB.ProjectKey)
+	caller := testCaller(rootA, memory.ScopeWorkspace)
+	sourceA := ManagedConversation{
+		Conversation:     convA,
+		Watermark:        Watermark{},
+		ChildSettlements: nil,
+		Attempts: []ManagedAttempt{
+			testAttempt(1, testItem(1, execution.EventKind(execution.Text), "a", "scopebeacon prior checkout")),
+		},
+	}
+	sourceB := ManagedConversation{
+		Conversation:     convB,
+		Watermark:        Watermark{},
+		ChildSettlements: nil,
+		Attempts: []ManagedAttempt{
+			testAttempt(1, testItem(1, execution.EventKind(execution.Text), "b", "scopebeacon separate repo")),
+		},
+	}
+	history.EXPECT().ResolveConversationIdentity(gomock.Any(), convA.Key).Return(mo.Some(convA), nil).Times(2)
+	history.EXPECT().ResolveRootEligibility(gomock.Any(), rootA.RootID).Return(mo.Some(rootA), nil).Times(2)
+	history.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
+		Key:         convA.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(sourceA, nil).Times(2)
+	history.EXPECT().ResolveConversationIdentity(gomock.Any(), convB.Key).Return(mo.Some(convB), nil)
+	history.EXPECT().ResolveRootEligibility(gomock.Any(), rootB.RootID).Return(mo.Some(rootB), nil)
+	history.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
+		Key:         convB.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(sourceB, nil)
+
+	// Act by reading the first two runes of A to obtain a continuation cursor.
+	first, err := service.Get(t.Context(), caller, mcp.GetRequest{
+		TargetID:  mo.Some(memory.EncodeRef(convA.Key, false)),
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		Tail:      mo.None[int64](),
+		Cursor:    mo.None[string](),
+		BlockType: memory.BlockFilterConversation,
+		MaxChars:  2,
+	})
+	require.NoError(t, err)
+	require.True(t, first.NextCursor.IsSome())
+	require.Equal(t, "sc", first.Turns[0].Blocks[0].Text)
+
+	// Act by continuing A via omitted self target and asserting canonical identity matches.
+	same, err := service.Get(t.Context(), caller, mcp.GetRequest{
+		TargetID:  mo.None[string](),
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		Tail:      mo.None[int64](),
+		Cursor:    first.NextCursor,
+		BlockType: "",
+		MaxChars:  100,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "opebeacon prior checkout", same.Turns[0].Blocks[0].Text)
+
+	// Act by submitting A's cursor against B and asserting ErrInvalidQuery with invalid cursor hint.
+	_, err = service.Get(t.Context(), caller, mcp.GetRequest{
+		TargetID:  mo.Some(memory.EncodeRef(convB.Key, false)),
+		From:      mo.None[int64](),
+		To:        mo.None[int64](),
+		Tail:      mo.None[int64](),
+		Cursor:    first.NextCursor,
+		BlockType: "",
+		MaxChars:  100,
+	})
+	var invalid memory.QueryError
+	require.ErrorIs(t, err, memory.ErrInvalidQuery)
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, invalidCursorHint, invalid.Hint)
+}
+
 // TestGetSelectorsRejectInvalidState checks conflicting selectors and malformed opaque cursors.
 func TestGetSelectorsRejectInvalidState(t *testing.T) {
 	t.Parallel()
@@ -310,7 +395,7 @@ func TestGetSelectorsRejectInvalidState(t *testing.T) {
 		{request: reversed, hint: "to must be greater than or equal to from."},
 		{request: bad, hint: "Invalid cursor. Start a new memory_get read without cursor."},
 	} {
-		_, err := getPosition(tc.request, 3)
+		_, err := getPosition(tc.request, "orch-1", 3)
 		var invalid memory.QueryError
 		require.ErrorIs(t, err, memory.ErrInvalidQuery)
 		require.ErrorAs(t, err, &invalid)

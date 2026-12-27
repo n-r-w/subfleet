@@ -6,8 +6,11 @@ import (
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 )
 
 // TestProjectCallerSchemas verifies caller-scoped argument omission and required fields without mutating base schemas.
@@ -231,4 +234,85 @@ func TestCallerProjectedArgumentAdvice(t *testing.T) {
 	require.Contains(t, delegatedActivateAdvice, "workflow_id")
 	require.Contains(t, externalInspectAdvice, argOrchestratorToken)
 	require.Contains(t, externalInspectAdvice, "run_id")
+}
+
+// TestMemoryOptionalSchemasNormalizeNullUnions verifies optional pointer schemas expose a single non-null type
+// so argument diagnostics report exact field types.
+func TestMemoryOptionalSchemasNormalizeNullUnions(t *testing.T) {
+	t.Parallel()
+
+	// Arrange the registered memory tool schemas.
+	service := New(nil, "test")
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+
+	// Assert optional pointer fields declare a single non-null type with no nullable union.
+	for _, tool := range []string{toolMemoryRecall, toolMemoryGet, toolMemoryScan, toolMemorySessions, toolMemorySketch} {
+		for name, prop := range service.inputs[tool].schema.Properties {
+			require.NotEmpty(t, prop.Type, "%s.%s should have a single type", tool, name)
+			require.Empty(t, prop.Types, "%s.%s should not keep nullable union types", tool, name)
+		}
+	}
+
+	// Act by diagnosing fractional, wrong-typed, and null optional selectors.
+	tailAdvice := service.inputs[toolMemoryGet].advice(toolMemoryGet, []byte(`{"tail":1.5}`))
+	toAdvice := service.inputs[toolMemoryGet].advice(toolMemoryGet, []byte(`{"to":"bad"}`))
+	fromAdvice := service.inputs[toolMemoryGet].advice(toolMemoryGet, []byte(`{"from":0.5}`))
+	nullFromAdvice := service.inputs[toolMemoryGet].advice(toolMemoryGet, []byte(`{"from":null,"tail":1}`))
+	nullSubagentAdvice := service.inputs[toolMemoryRecall].advice(
+		toolMemoryRecall,
+		[]byte(`{"query":"x","subagent":null}`),
+	)
+
+	// Assert each diagnostic names the offending argument and its required type.
+	require.Contains(t, tailAdvice, `Argument "tail" must have type integer, got number.`)
+	require.Contains(t, toAdvice, `Argument "to" must have type integer, got string.`)
+	require.Contains(t, fromAdvice, `Argument "from" must have type integer, got number.`)
+	require.Contains(t, nullFromAdvice, `Argument "from" must have type integer, got null.`)
+	require.Contains(t, nullSubagentAdvice, `Argument "subagent" must have type string, got null.`)
+}
+
+// TestMemoryDateValidation verifies strict RFC 3339 shape and timezone offset checks alongside date-only parsing.
+func TestMemoryDateValidation(t *testing.T) {
+	t.Parallel()
+
+	// Arrange malformed timestamps, a valid fractional offset timestamp, and a date-only bound.
+	invalid := []string{
+		"2026-12-25T01:02:03+24:00",
+		"2026-12-25T01:02:03+01:60",
+		"2026-12-25T1:00:00Z",
+		"2026-12-25T01:00:00,2Z",
+		"2026-02-29T00:00:00Z",
+		"2026-02-29",
+	}
+
+	for _, raw := range invalid {
+		// Act by parsing each invalid date string.
+		_, err := memoryDate(&raw, false)
+
+		// Assert the invalid-date query error is returned.
+		var queryErr memory.QueryError
+		require.ErrorIs(t, err, memory.ErrInvalidQuery, raw)
+		require.ErrorAs(t, err, &queryErr, raw)
+		require.Equal(t, invalidDateHint, queryErr.Hint, raw)
+	}
+
+	// Act by parsing a valid fractional-nanosecond timestamp with non-UTC offset.
+	validStamp := "2026-12-25T01:02:03.123456789+04:30"
+	got, err := memoryDate(&validStamp, false)
+	// Assert the instant parses without error.
+	require.NoError(t, err)
+	require.True(t, got.IsSome())
+	expected, parseErr := time.Parse(time.RFC3339Nano, validStamp)
+	require.NoError(t, parseErr)
+	require.True(t, got.MustGet().Equal(expected))
+
+	// Act by parsing a date-only lower and upper bound.
+	dateOnly := "2026-12-25"
+	lower, err := memoryDate(&dateOnly, false)
+	require.NoError(t, err)
+	upper, err := memoryDate(&dateOnly, true)
+	require.NoError(t, err)
+	// Assert the day expands to 00:00:00Z through 23:59:59.999999999Z.
+	require.Equal(t, time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC), lower.MustGet())
+	require.Equal(t, time.Date(2026, 12, 25, 23, 59, 59, 999_999_999, time.UTC), upper.MustGet())
 }

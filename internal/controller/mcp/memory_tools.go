@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -16,25 +17,30 @@ import (
 // Memory tool names, descriptions, argument keys, and advertised limits.
 const (
 	toolMemoryRecall        = subfleetmcp.MemoryRecall
-	memoryRecallDescription = "Search conversations by meaning and keywords. " +
-		"Returns ranked excerpts with target_id and turn numbers for memory_get."
+	memoryRecallDescription = "Searches user chats and subagent sessions (including earlier turns) by meaning " +
+		"and keywords to recover context not in files (such as prior user decisions or earlier findings). " +
+		"Returns excerpts with target_id and turn numbers for memory_get."
 	toolMemoryGet        = subfleetmcp.MemoryGet
-	memoryGetDescription = "Read verbatim turns of a conversation (1-based, inclusive). " +
-		"Select turns with one mode: from/to (default: from turn 1), tail, or cursor to continue a truncated read."
+	memoryGetDescription = "Reads verbatim 1-based inclusive turns of a user chat or subagent session " +
+		"(including earlier turns) when you need the exact record (such as user wording or tool output) " +
+		"rather than excerpts. One selection mode per call: from/to, tail, or cursor."
 	toolMemoryScan        = subfleetmcp.MemoryScan
-	memoryScanDescription = "Find exact case-insensitive literal substring matches (not regex) " +
-		"inside one conversation across all content categories. Returns turn numbers for memory_get."
+	memoryScanDescription = "Finds exact case-insensitive substrings (not regex) across all content, " +
+		"including tool calls and outputs, in one user chat or subagent session to trace where a concrete item " +
+		"(such as a symbol or error) appeared. Returns turn numbers for memory_get."
 	toolMemorySessions        = subfleetmcp.MemorySessions
-	memorySessionsDescription = "List conversations newest first with target_id references " +
-		"for memory_sketch, memory_get, or memory_scan."
+	memorySessionsDescription = "Lists available user chats newest first (titles, timestamps, turn counts) " +
+		"to find which chat to continue, catch up on recent work, or locate work from a timeframe. " +
+		"Returns target_id for memory_sketch, memory_get, or memory_scan."
 	toolMemorySketch        = subfleetmcp.MemorySketch
-	memorySketchDescription = "Compact chronological overview of a conversation " +
-		"(opening, key turns, and conclusion with turn numbers) to orient before reading specific turns with memory_get."
+	memorySketchDescription = "Summarizes a user chat or subagent session chronologically " +
+		"(opening, key turns, conclusion) with turn numbers so you can catch up on its goal, decisions, " +
+		"and outcome quickly and pick turns to read with memory_get."
 	argMemoryScope                  = "scope"
 	argMemoryBlockType              = "block_type"
 	argMemoryBlockTypes             = "block_types"
 	argMemoryQuery                  = "query"
-	jsonSchemaArrayType             = "array"
+	jsonSchemaNullType              = "null"
 	argMemoryLimit                  = "limit"
 	argMemoryMaxChars               = "max_chars"
 	argMemoryFrom                   = "from"
@@ -43,19 +49,24 @@ const (
 	argMemoryOffset                 = "offset"
 	argMemoryTargetID               = "target_id"
 	argMemoryArchived               = "include_archived"
-	memoryScopeCurrentDescription   = "Scope: current (this conversation and its subagents)"
-	memoryScopeTreeDescription      = "Scope: current (current conversation tree: main conversation and its subagents)"
+	memoryScopeCurrentDescription   = "Scope: current (this user chat and its subagents)"
+	memoryScopeTreeDescription      = "Scope: current (current user chat and all its subagents)"
 	memoryScopeWorkspaceDescription = "workspace (current project, default)"
 	memoryScopeAllDescription       = "all (all available projects)"
-	memoryTargetPrefix              = "Conversation reference (mref_... from memory_recall, memory_sessions, " +
-		"or conversation context"
-	memoryTargetSuffix           = "). Omit for the current conversation."
+	memoryTargetPrefix              = "Reference (mref_... from memory_recall, memory_sessions, " +
+		"or current context"
+	memoryTargetSuffix           = ") to a user chat or subagent session. Omit for the current one."
 	memoryTargetDescription      = memoryTargetPrefix + memoryTargetSuffix
 	memoryChildTargetDescription = memoryTargetPrefix + ", or a direct subagent session_id" +
 		memoryTargetSuffix
 	memoryOffsetDefault   = "0"
 	memoryArchivedDefault = "true"
 	invalidDateHint       = "Invalid date format; use YYYY-MM-DD or RFC 3339."
+)
+
+// strictRFC3339Pattern rejects non-RFC spellings accepted by Go's time.Parse(time.RFC3339Nano, ...).
+var strictRFC3339Pattern = regexp.MustCompile(
+	`^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-](\d{2}):(\d{2}))$`,
 )
 
 // registerMemoryTools registers the complete read-only inventory; discovery filters it by caller.
@@ -129,9 +140,6 @@ func registerMemory[In, Out any](
 		}
 	}
 	if property := schema.Properties[argMemoryBlockTypes]; property != nil {
-		// Disallow explicit null values in tools/list; callers omit the optional field for the default.
-		property.Type = jsonSchemaArrayType
-		property.Types = nil
 		property.MinItems = new(1)
 		if property.Items != nil {
 			property.Items.Enum = []any{
@@ -140,6 +148,7 @@ func registerMemory[In, Out any](
 			}
 		}
 	}
+	normalizeMemoryOptionalTypes(schema)
 	numeric := []string{argMemoryLimit, argMemoryMaxChars, argMemoryFrom, argMemoryTo, argMemoryTail, argMemoryOffset}
 	for _, field := range numeric {
 		property := schema.Properties[field]
@@ -173,6 +182,24 @@ func registerMemory[In, Out any](
 	)
 }
 
+// normalizeMemoryOptionalTypes converts nullable two-element pointer unions into single non-null schema types.
+func normalizeMemoryOptionalTypes(schema *jsonschema.Schema) {
+	for _, property := range schema.Properties {
+		// Disallow explicit null values in tools/list; callers omit optional fields for their defaults.
+		if property == nil || property.Type != "" || len(property.Types) != 2 {
+			continue
+		}
+		switch {
+		case property.Types[0] == jsonSchemaNullType:
+			property.Type = property.Types[1]
+			property.Types = nil
+		case property.Types[1] == jsonSchemaNullType:
+			property.Type = property.Types[0]
+			property.Types = nil
+		}
+	}
+}
+
 // describeMemoryArguments installs descriptions too long for schema struct tags.
 func describeMemoryArguments(name string, schema *jsonschema.Schema) {
 	const (
@@ -181,9 +208,9 @@ func describeMemoryArguments(name string, schema *jsonschema.Schema) {
 		since           = "since"
 		until           = "until"
 		searchBlocks    = `Content categories. Defaults to ["conversation"] (messages and outcomes).`
-		subagentFilter  = "Restrict results to sessions of this subagent name (excludes main conversations)."
+		subagentFilter  = "Restrict results to sessions of this subagent name (excludes main user chats)."
 		cursorSelection = "Value of next_cursor from a previous response " +
-			"(pass the same target_id when reading another conversation)."
+			"(pass the same target_id when reading another chat or session)."
 		blockSelection = "Content category (default all; use conversation for messages and outcomes only)."
 		sessionSince   = "Inclusive lower bound on last activity: YYYY-MM-DD (UTC) or RFC 3339."
 		sessionUntil   = "Inclusive upper bound on last activity: YYYY-MM-DD (UTC) or RFC 3339."
@@ -244,11 +271,31 @@ func memoryDate(raw *string, upper bool) (mo.Option[time.Time], error) {
 		}
 		return mo.Some(day), nil
 	}
+	if !validRFC3339Shape(*raw) {
+		return mo.None[time.Time](), memory.NewQueryError(invalidDateHint)
+	}
 	stamp, err := time.Parse(time.RFC3339Nano, *raw)
 	if err != nil {
 		return mo.None[time.Time](), memory.NewQueryError(invalidDateHint)
 	}
 	return mo.Some(stamp), nil
+}
+
+// validRFC3339Shape rejects permissive Go timestamp spellings and out-of-range timezone offsets.
+func validRFC3339Shape(raw string) bool {
+	matches := strictRFC3339Pattern.FindStringSubmatch(raw)
+	if matches == nil {
+		return false
+	}
+	if matches[1] == "" {
+		return true
+	}
+	hours, err := strconv.Atoi(matches[1])
+	if err != nil || hours > 23 {
+		return false
+	}
+	minutes, err := strconv.Atoi(matches[2])
+	return err == nil && minutes <= 59
 }
 
 // toolMemoryRecall admits and translates a recall request.
