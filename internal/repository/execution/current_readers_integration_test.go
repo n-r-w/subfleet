@@ -96,7 +96,7 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	svc := uc.New(repo, reads, dirs, nil, flows, signals, map[driver.Kind]uc.Driver{driver.ACP: adapter})
 	defer func() { require.NoError(t, svc.Close(ctx)) }()
 	parent := status.New(reads, repo, signals, svc.Shutdown(), time.Now)
-	tools := mcp.New(nil, identity, parent, nil, nil, repo, signals)
+	tools := mcp.New(nil, identity, parent, nil, nil, repo, signals, nil)
 	call := mcp.SessionCall{
 		Owner: "orch-1",
 		ID:    mo.None[string](),
@@ -160,10 +160,11 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	task, err := newCheckoutMonitor(inspection.New(db.Reader), live.New(), nil, nil, "").GetTask(ctx, web.TaskQuery{
 		ID: call.Owner,
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  1,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        1,
 		},
 	})
 	// Assert the recorded target retains the same outcome, owner and diagnostic.
@@ -266,10 +267,11 @@ func TestFollowupWriteFault(t *testing.T) {
 	detail, err := monitor.GetSessionDetail(t.Context(), web.SessionQuery{
 		ID: candidate.ID,
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  50,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        50,
 		},
 	})
 	require.NoError(t, err)
@@ -356,10 +358,11 @@ func TestCurrentAttemptSelection(t *testing.T) {
 			web.TaskQuery{
 				ID: "orch-1",
 				Page: web.TimelinePage{
-					Before: mo.None[int64](),
-					After:  mo.None[int64](),
-					Seek:   mo.None[int64](),
-					Limit:  1,
+					Before:       mo.None[int64](),
+					After:        mo.None[int64](),
+					AroundCursor: mo.None[int64](),
+					Seek:         mo.None[int64](),
+					Limit:        1,
 				},
 			},
 		)

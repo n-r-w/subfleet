@@ -44,10 +44,11 @@ func TestAutomaticWaitJournal(t *testing.T) {
 	query := web.TaskQuery{
 		ID: "orch-1",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  30,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        30,
 		},
 	}
 	owner := mcp.CallOwner{
@@ -87,7 +88,7 @@ func TestAutomaticWaitJournal(t *testing.T) {
 
 	// Act by publishing an authoritative zero snapshot and reading the Operator detail response.
 	source.PublishBackgroundProgress(query.ID, 7, 1, chat.BackgroundProgress{})
-	handler := web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil)
+	handler := web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/web/tasks/orch-1", nil))
 	working, err := operator.ParseGetTaskResponse(response.Result())

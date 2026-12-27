@@ -10,6 +10,12 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
+// MemoryProjectSync updates the derived index after a project policy commit.
+type MemoryProjectSync interface {
+	PurgeProject(ctx context.Context, projectKey string)
+	EnqueueProject(ctx context.Context, projectKey string) bool
+}
+
 //go:generate go tool mockgen -source=interfaces.go -exclude_interfaces=Repository -destination=interfaces_mock_test.go -package=workspace -build_constraint=!integration
 //go:generate go tool mockgen -destination=repository_mock_test.go -package=workspace -build_constraint=!integration . Repository
 //go:generate go tool mockgen -source=git.go -destination=git_mock_test.go -package=workspace -build_constraint=!integration
@@ -22,6 +28,7 @@ type Repository interface {
 	FindProjectOrigin(context.Context, string) (NavigationOrigin, error)
 	FindHistoricalProjectOrigin(context.Context, string) (NavigationOrigin, error)
 	UpdateSetupScript(context.Context, workspace.Project, mo.Option[string]) (workspace.Project, error)
+	UpdateMemoryExclusion(context.Context, workspace.Project, bool) (workspace.Project, error)
 	ListNavigationOriginsForBackfill(context.Context) ([]NavigationOrigin, error)
 	BackfillProjects(context.Context, []BackfillProject) error
 	ListProjectWorktrees(context.Context, string) ([]workspace.Worktree, error)

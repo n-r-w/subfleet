@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	webctrl "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -65,14 +68,14 @@ func TestMemoryRoundTrip(t *testing.T) {
 	require.NotEmpty(t, web.Hits)
 	require.Contains(t, web.Hits[0].Snippet, "needle")
 	require.Empty(t, reranked)
-	caller := memory.CallerContext{
+	caller := mcp.CallerContext{
 		ConversationKey:     "orch-1",
 		RootID:              "orch-1",
 		RootProjectKey:      projectid.Key("", "/memory"),
 		RootProjectExcluded: false,
 		MaxScope:            policy.ScopeAll,
 	}
-	recall, err := service.Recall(t.Context(), caller, memory.RecallRequest{
+	recall, err := service.Recall(t.Context(), caller, mcp.RecallRequest{
 		Query:     "needle",
 		Scope:     mo.None[policy.Scope](),
 		BlockType: policy.BlockFilterAll,
@@ -120,7 +123,7 @@ func TestMemoryRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, status.Index.ChunksTotal)
 	require.True(t, status.Project.OrEmpty().Excluded)
-	find, err := service.FindInConversation(t.Context(), memory.WebFindRequest{
+	find, err := service.FindInConversation(t.Context(), webctrl.FindRequest{
 		Query:     "needle",
 		TaskID:    mo.Some("orch-1"),
 		SessionID: mo.None[string](),
@@ -178,8 +181,8 @@ func TestRebuildCorruptIndex(t *testing.T) {
 }
 
 // globalSearch selects all durable roots with the standard web options.
-func globalSearch(query string, exact bool) memory.WebSearchRequest {
-	return memory.WebSearchRequest{
+func globalSearch(query string, exact bool) webctrl.SearchRequest {
+	return webctrl.SearchRequest{
 		Query:            query,
 		Scope:            policy.ScopeAll,
 		TaskID:           mo.None[string](),

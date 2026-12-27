@@ -52,10 +52,11 @@ func verifyArchivedReaders(
 	detail, err := monitor.GetTask(ctx, web.TaskQuery{
 		ID: "orch-1",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  10,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        10,
 		},
 	})
 	require.NoError(t, err)

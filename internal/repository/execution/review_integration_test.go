@@ -71,7 +71,17 @@ func TestReviewScope(t *testing.T) {
 	files := hostfile.New(func(path string) bool { return denied && strings.HasSuffix(path, "/file") })
 	checkout := gitworktree.New(files, 0)
 	dirs := projectdir.New(files)
-	tasks := workspaceuc.New(workspaceuc.Options{}, workspacerepo.New(state, nil), checkout, dirs, nil, nil, nil, nil)
+	tasks := workspaceuc.New(
+		workspaceuc.Options{},
+		workspacerepo.New(state, nil),
+		checkout,
+		dirs,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
 	svc := workbench.NewReviewer(inspection.New(state.Reader), projectdir.NewReview(files, ""), checkout, tasks)
 	task := web.ReviewTarget{
 		TaskID:    "orch-1",

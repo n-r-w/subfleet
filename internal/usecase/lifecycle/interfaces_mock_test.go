@@ -19,6 +19,42 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
+// MockMemoryPurger is a mock of MemoryPurger interface.
+type MockMemoryPurger struct {
+	ctrl     *gomock.Controller
+	recorder *MockMemoryPurgerMockRecorder
+	isgomock struct{}
+}
+
+// MockMemoryPurgerMockRecorder is the mock recorder for MockMemoryPurger.
+type MockMemoryPurgerMockRecorder struct {
+	mock *MockMemoryPurger
+}
+
+// NewMockMemoryPurger creates a new mock instance.
+func NewMockMemoryPurger(ctrl *gomock.Controller) *MockMemoryPurger {
+	mock := &MockMemoryPurger{ctrl: ctrl}
+	mock.recorder = &MockMemoryPurgerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockMemoryPurger) EXPECT() *MockMemoryPurgerMockRecorder {
+	return m.recorder
+}
+
+// PurgeTasks mocks base method.
+func (m *MockMemoryPurger) PurgeTasks(ctx context.Context, rootIDs []string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "PurgeTasks", ctx, rootIDs)
+}
+
+// PurgeTasks indicates an expected call of PurgeTasks.
+func (mr *MockMemoryPurgerMockRecorder) PurgeTasks(ctx, rootIDs any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeTasks", reflect.TypeOf((*MockMemoryPurger)(nil).PurgeTasks), ctx, rootIDs)
+}
+
 // MockStore is a mock of Store interface.
 type MockStore struct {
 	ctrl     *gomock.Controller

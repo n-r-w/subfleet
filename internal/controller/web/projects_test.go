@@ -57,7 +57,7 @@ func TestProjectRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange exact registrations, path identity and Git picker facts.
 	mock := NewMockProjectUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil, nil)
 	ctx := gomock.Any()
 	p := projectExample()
 	const projects = "/api/v1/web/projects"
@@ -82,7 +82,7 @@ func TestProjectRoutes(t *testing.T) {
 	require.JSONEq(
 		t,
 		`[{"key":"p_demo","name":"demo","root_path":"/host/demo","is_git":true,"explicit":true,"has_setup_script":true,
-		"ready_worktrees_count":2,"active_chats_count":1,"archived_chats_count":3}]`,
+		"ready_worktrees_count":2,"active_chats_count":1,"archived_chats_count":3,"memory_excluded":false}]`,
 		list.Body.String(),
 	)
 	inspect := workspaceHTTP(t, svc, http.MethodPost, projects+"/inspect", body)
@@ -121,7 +121,7 @@ func TestGitRefsRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange one tracked branch and a remote-only branch with an offline refresh result.
 	mock := NewMockProjectUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, mock, nil, nil, nil)
 	p := projectExample().Project
 	local := workspace.GitRef{
 		Ref:         "refs/heads/main",

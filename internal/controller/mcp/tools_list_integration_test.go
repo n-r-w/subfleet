@@ -55,10 +55,11 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 				Depth:               0,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  true,
-				Workflows:  true,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   true,
+				Workflows:   true,
+				Init:        true,
 			},
 			wantInit:  true,
 			wantSub:   true,
@@ -79,10 +80,11 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 				Depth:               1,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  true,
-				Workflows:  true,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   true,
+				Workflows:   true,
+				Init:        true,
 			},
 			wantInit:  true,
 			wantSub:   true,
@@ -103,10 +105,11 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 				Depth:               1,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  true,
-				Init:       false,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   true,
+				Init:        false,
 			},
 			wantInit:  false,
 			wantSub:   false,
@@ -127,10 +130,11 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 				Depth:               1,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  true,
-				Workflows:  false,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   true,
+				Workflows:   false,
+				Init:        true,
 			},
 			wantInit:  true,
 			wantSub:   true,
@@ -151,10 +155,11 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 				Depth:               1,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  false,
-				Init:       false,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   false,
+				Init:        false,
 			},
 			wantInit:  false,
 			wantSub:   false,
@@ -166,7 +171,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 	mocks := gomock.NewController(t)
 	usecase := NewMockUsecase(mocks)
 	for _, tc := range cases {
-		usecase.EXPECT().ToolAccess(gomock.Any(), tc.boundID).Return(tc.access, nil).AnyTimes()
+		usecase.EXPECT().ToolAccess(gomock.Any(), tc.boundID, gomock.Any()).Return(tc.access, nil).AnyTimes()
 	}
 
 	service := New(usecase, "v0.2.0")
@@ -246,10 +251,11 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 				Depth:               0,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  true,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   true,
+				Init:        true,
 			},
 			wantInit:  true,
 			wantSub:   false,
@@ -270,10 +276,11 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 				Depth:               0,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  false,
-				Init:       false,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   false,
+				Init:        false,
 			},
 			wantInit:  false,
 			wantSub:   false,
@@ -285,7 +292,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			t.Parallel()
 			subMocks := gomock.NewController(t)
 			subUsecase := NewMockUsecase(subMocks)
-			subUsecase.EXPECT().ToolAccess(gomock.Any(), tc.boundID).Return(tc.access, nil).AnyTimes()
+			subUsecase.EXPECT().ToolAccess(gomock.Any(), tc.boundID, gomock.Any()).Return(tc.access, nil).AnyTimes()
 			subSvc := New(subUsecase, "v0.2.0")
 			subSrv := httptest.NewServer(subSvc)
 			t.Cleanup(subSrv.Close)
@@ -345,10 +352,11 @@ func TestListToolsManagedByHooks(t *testing.T) {
 				Depth:               0,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  true,
-				Workflows:  true,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   true,
+				Workflows:   true,
+				Init:        true,
 			},
 			wantSub:   true,
 			wantFlow:  true,
@@ -368,10 +376,11 @@ func TestListToolsManagedByHooks(t *testing.T) {
 				Depth:               1,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  true,
-				Workflows:  true,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   true,
+				Workflows:   true,
+				Init:        true,
 			},
 			wantSub:   true,
 			wantFlow:  true,
@@ -391,10 +400,11 @@ func TestListToolsManagedByHooks(t *testing.T) {
 				Depth:               1,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  true,
-				Init:       false,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   true,
+				Init:        false,
 			},
 			wantSub:   false,
 			wantFlow:  true,
@@ -414,10 +424,11 @@ func TestListToolsManagedByHooks(t *testing.T) {
 				Depth:               1,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  true,
-				Workflows:  false,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   true,
+				Workflows:   false,
+				Init:        true,
 			},
 			wantSub:   true,
 			wantFlow:  false,
@@ -437,10 +448,11 @@ func TestListToolsManagedByHooks(t *testing.T) {
 				Depth:               0,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  true,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   true,
+				Init:        true,
 			},
 			wantSub:   false,
 			wantFlow:  true,
@@ -460,10 +472,11 @@ func TestListToolsManagedByHooks(t *testing.T) {
 				Depth:               1,
 			},
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  false,
-				Init:       false,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   false,
+				Init:        false,
 			},
 			wantSub:   false,
 			wantFlow:  false,
@@ -478,7 +491,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 			// Arrange an MCP server for the role.
 			mocks := gomock.NewController(t)
 			usecase := NewMockUsecase(mocks)
-			usecase.EXPECT().ToolAccess(gomock.Any(), tc.boundID).Return(tc.access, nil).AnyTimes()
+			usecase.EXPECT().ToolAccess(gomock.Any(), tc.boundID, gomock.Any()).Return(tc.access, nil).AnyTimes()
 
 			service := New(usecase, "v0.2.0")
 			server := httptest.NewServer(service)
@@ -553,10 +566,10 @@ func TestListToolsIdentityFailures(t *testing.T) {
 	usecase := NewMockUsecase(mocks)
 	const invalidID, brokenID = "sf-91", "sf-92"
 	usecase.EXPECT().
-		ToolAccess(gomock.Any(), mo.Some(invalidID)).
+		ToolAccess(gomock.Any(), mo.Some(invalidID), gomock.Any()).
 		Return(ToolAccess{}, delegation.InvalidSession.WithDiagnostic("unknown session"))
 	usecase.EXPECT().
-		ToolAccess(gomock.Any(), mo.Some(brokenID)).
+		ToolAccess(gomock.Any(), mo.Some(brokenID), gomock.Any()).
 		Return(ToolAccess{}, errors.New("sqlite locked"))
 
 	service := New(usecase, "v0.2.0")
@@ -603,12 +616,13 @@ func TestListToolsAnnotationsAndWaitSchema(t *testing.T) {
 	mocks := gomock.NewController(t)
 	usecase := NewMockUsecase(mocks)
 	access := ToolAccess{
-		WaitPolicy: delegation.WaitPolicy{},
-		Subagents:  true,
-		Workflows:  true,
-		Init:       true,
+		MemoryScope: 0,
+		WaitPolicy:  delegation.WaitPolicy{},
+		Subagents:   true,
+		Workflows:   true,
+		Init:        true,
 	}
-	usecase.EXPECT().ToolAccess(gomock.Any(), mo.None[string]()).Return(access, nil).AnyTimes()
+	usecase.EXPECT().ToolAccess(gomock.Any(), mo.None[string](), gomock.Any()).Return(access, nil).AnyTimes()
 	usecase.EXPECT().VerifyBinding(gomock.Any(), proof).Return(ManagedPrincipal{
 		Binding: delegation.ManagedBinding{
 			Owner:             "orch-1",

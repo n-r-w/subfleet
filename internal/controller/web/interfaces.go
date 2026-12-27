@@ -26,6 +26,7 @@ type WorkStageUsecase interface {
 
 // ProjectUsecase exposes the workspace registry, Git refs, and managed checkout operations.
 type ProjectUsecase interface {
+	UpdateProjectMemory(context.Context, string, bool) (ProjectMemoryReceipt, error)
 	ListProjects(context.Context) ([]ProjectSummary, error)
 	InspectPath(context.Context, string) (ProjectSummary, error)
 	AddProject(context.Context, string) (ProjectSummary, error)
@@ -352,6 +353,14 @@ func (e CommandError) Error() string { return e.Cause.Error() }
 
 // Unwrap returns the underlying cause error.
 func (e CommandError) Unwrap() error { return e.Cause }
+
+// MemoryUsecase reads conversation history and manages the derived index.
+type MemoryUsecase interface {
+	SearchHistory(context.Context, SearchRequest) (SearchResponse, error)
+	FindInConversation(context.Context, FindRequest) (FindResponse, error)
+	Status(context.Context, bool, mo.Option[string]) (StatusSnapshot, error)
+	Rebuild(context.Context) error
+}
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=web -build_constraint=!integration
 

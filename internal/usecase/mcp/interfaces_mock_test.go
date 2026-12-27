@@ -18,10 +18,110 @@ import (
 	config "github.com/n-r-w/subfleet/internal/domain/config"
 	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	execution "github.com/n-r-w/subfleet/internal/domain/execution"
+	memory "github.com/n-r-w/subfleet/internal/domain/memory"
 	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
+
+// MockMemory is a mock of Memory interface.
+type MockMemory struct {
+	ctrl     *gomock.Controller
+	recorder *MockMemoryMockRecorder
+	isgomock struct{}
+}
+
+// MockMemoryMockRecorder is the mock recorder for MockMemory.
+type MockMemoryMockRecorder struct {
+	mock *MockMemory
+}
+
+// NewMockMemory creates a new mock instance.
+func NewMockMemory(ctrl *gomock.Controller) *MockMemory {
+	mock := &MockMemory{ctrl: ctrl}
+	mock.recorder = &MockMemoryMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockMemory) EXPECT() *MockMemoryMockRecorder {
+	return m.recorder
+}
+
+// Get mocks base method.
+func (m *MockMemory) Get(arg0 context.Context, arg1 CallerContext, arg2 GetRequest) (GetResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Get", arg0, arg1, arg2)
+	ret0, _ := ret[0].(GetResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Get indicates an expected call of Get.
+func (mr *MockMemoryMockRecorder) Get(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockMemory)(nil).Get), arg0, arg1, arg2)
+}
+
+// Recall mocks base method.
+func (m *MockMemory) Recall(arg0 context.Context, arg1 CallerContext, arg2 RecallRequest) (RecallResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Recall", arg0, arg1, arg2)
+	ret0, _ := ret[0].(RecallResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Recall indicates an expected call of Recall.
+func (mr *MockMemoryMockRecorder) Recall(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Recall", reflect.TypeOf((*MockMemory)(nil).Recall), arg0, arg1, arg2)
+}
+
+// Scan mocks base method.
+func (m *MockMemory) Scan(arg0 context.Context, arg1 CallerContext, arg2 ScanRequest) (ScanResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scan", arg0, arg1, arg2)
+	ret0, _ := ret[0].(ScanResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Scan indicates an expected call of Scan.
+func (mr *MockMemoryMockRecorder) Scan(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scan", reflect.TypeOf((*MockMemory)(nil).Scan), arg0, arg1, arg2)
+}
+
+// Sessions mocks base method.
+func (m *MockMemory) Sessions(arg0 context.Context, arg1 CallerContext, arg2 SessionsRequest) (SessionsResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Sessions", arg0, arg1, arg2)
+	ret0, _ := ret[0].(SessionsResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Sessions indicates an expected call of Sessions.
+func (mr *MockMemoryMockRecorder) Sessions(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Sessions", reflect.TypeOf((*MockMemory)(nil).Sessions), arg0, arg1, arg2)
+}
+
+// Sketch mocks base method.
+func (m *MockMemory) Sketch(arg0 context.Context, arg1 CallerContext, arg2 SketchRequest) (SketchResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Sketch", arg0, arg1, arg2)
+	ret0, _ := ret[0].(SketchResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Sketch indicates an expected call of Sketch.
+func (mr *MockMemoryMockRecorder) Sketch(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Sketch", reflect.TypeOf((*MockMemory)(nil).Sketch), arg0, arg1, arg2)
+}
 
 // MockCallJournal is a mock of CallJournal interface.
 type MockCallJournal struct {
@@ -166,6 +266,20 @@ func (mr *MockCatalogMockRecorder) ListSubagents(ctx, actor any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSubagents", reflect.TypeOf((*MockCatalog)(nil).ListSubagents), ctx, actor)
 }
 
+// MemoryAccess mocks base method.
+func (m *MockCatalog) MemoryAccess(actor delegation.Identity) memory.Scope {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MemoryAccess", actor)
+	ret0, _ := ret[0].(memory.Scope)
+	return ret0
+}
+
+// MemoryAccess indicates an expected call of MemoryAccess.
+func (mr *MockCatalogMockRecorder) MemoryAccess(actor any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MemoryAccess", reflect.TypeOf((*MockCatalog)(nil).MemoryAccess), actor)
+}
+
 // ToolAccess mocks base method.
 func (m *MockCatalog) ToolAccess(actor delegation.Identity) ToolAccess {
 	m.ctrl.T.Helper()
@@ -276,6 +390,22 @@ func (m *MockOrchestrators) Initialize(ctx context.Context, sessionID, cwd mo.Op
 func (mr *MockOrchestratorsMockRecorder) Initialize(ctx, sessionID, cwd any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Initialize", reflect.TypeOf((*MockOrchestrators)(nil).Initialize), ctx, sessionID, cwd)
+}
+
+// ResolveManagedRoot mocks base method.
+func (m *MockOrchestrators) ResolveManagedRoot(ctx context.Context, ownerID string) (string, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveManagedRoot", ctx, ownerID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ResolveManagedRoot indicates an expected call of ResolveManagedRoot.
+func (mr *MockOrchestratorsMockRecorder) ResolveManagedRoot(ctx, ownerID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveManagedRoot", reflect.TypeOf((*MockOrchestrators)(nil).ResolveManagedRoot), ctx, ownerID)
 }
 
 // VerifyBinding mocks base method.

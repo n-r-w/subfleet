@@ -330,10 +330,11 @@ func assertUnassociatedWait(t *testing.T, ctx context.Context, db *sqlite.Servic
 	rejected, e := monitor.GetTask(ctx, web.TaskQuery{
 		ID: id,
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  1,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        1,
 		},
 	})
 	// Assert the observation is diagnostic only and never fabricated a calling turn.
@@ -379,10 +380,11 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 	pending, e := monitor.GetTask(ctx, web.TaskQuery{
 		ID: id,
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  1,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        1,
 		},
 	})
 	// Assert current waiting is derived from the caller attempt even on a short page.
@@ -394,10 +396,11 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 	task, e := monitor.GetTask(ctx, web.TaskQuery{
 		ID: id,
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  100,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        100,
 		},
 	})
 	require.NoError(t, e)
@@ -412,10 +415,11 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 	child, e := monitor.GetSessionDetail(ctx, web.SessionQuery{
 		ID: starts[0].TargetID.MustGet(),
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  50,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        50,
 		},
 	})
 	require.NoError(t, e)

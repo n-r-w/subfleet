@@ -380,14 +380,15 @@ func newManagedRuntime(t *testing.T, ctx context.Context, cfg config.Config) *ma
 		map[driver.Kind]execution.Driver{driver.PiRPC: peer},
 	)
 	statuses := status.New(queries, store, observations, executor.Shutdown(), time.Now)
-	controller := mcpcontroller.New(mcpuc.New(roles, auth, statuses, executor, workflows, store, observations), "test")
+	usecase := mcpuc.New(roles, auth, statuses, executor, workflows, store, observations, nil)
+	controller := mcpcontroller.New(usecase, "test")
 	load := func() (config.Config, error) {
 		candidate := cfg
 		candidate.Orchestrator = config.Permissions{}
 		candidate.Workflows = nil
 		return candidate, nil
 	}
-	lifecycle, err := daemon.New(ctx, cfg, load, roles, executor, nil, new(slog.LevelVar), controller.RefreshTools)
+	lifecycle, err := daemon.New(ctx, cfg, load, roles, executor, nil, new(slog.LevelVar), controller.RefreshTools, nil)
 	require.NoError(t, err)
 	require.NoError(t, executor.Restore(ctx))
 	server := httptest.NewServer(controller)

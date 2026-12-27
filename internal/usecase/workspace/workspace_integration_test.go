@@ -95,7 +95,7 @@ func newWorkspaceWithOptions(
 		operationoutput.New(output),
 		&catalog.Service{},
 		nil,
-		signals,
+		signals, nil,
 	)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)

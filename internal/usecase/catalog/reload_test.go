@@ -133,10 +133,11 @@ func TestInitCatalogKeepsOneSnapshotAcrossPublication(t *testing.T) {
 
 		// Assert the returned snapshot reflects the initial configuration consistently.
 		require.Equal(t, mcpuc.ToolAccess{
-			WaitPolicy: delegation.WaitPolicy{},
-			Subagents:  true,
-			Workflows:  false,
-			Init:       true,
+			MemoryScope: 0,
+			WaitPolicy:  delegation.WaitPolicy{},
+			Subagents:   true,
+			Workflows:   false,
+			Init:        true,
 		}, got.Access)
 		require.Equal(t, []mcpuc.Subagent{{Name: "worker", Description: "old"}}, got.Subagents)
 
@@ -149,13 +150,52 @@ func TestInitCatalogKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		// Assert subagent probing is skipped when Subagents access is false.
 		require.NoError(t, err)
 		require.Equal(t, mcpuc.ToolAccess{
-			WaitPolicy: delegation.WaitPolicy{},
-			Subagents:  false,
-			Workflows:  false,
-			Init:       false,
+			MemoryScope: 0,
+			WaitPolicy:  delegation.WaitPolicy{},
+			Subagents:   false,
+			Workflows:   false,
+			Init:        false,
 		}, emptySnap.Access)
 		require.Nil(t, emptySnap.Subagents)
 	})
+}
+
+// TestMemoryAccessFollowsPublication checks reloaded roles and excluded roots are evaluated at discovery.
+func TestMemoryAccessFollowsPublication(t *testing.T) {
+	t.Parallel()
+	// Arrange an enabled catalog that grants one delegated role access to its workspace.
+	cfg := discoveryConfig("pi")
+	cfg.Memory.Enabled = true
+	agent := cfg.Agents["worker"]
+	agent.MemoryScope = memory.ScopeWorkspace
+	cfg.Agents["worker"] = agent
+	service := New(cfg, nil)
+	actor := delegation.Identity{
+		Agent:               "worker",
+		SessionID:           mo.Some("sf-1"),
+		OrchestratorID:      mo.None[string](),
+		Depth:               1,
+		Origin:              delegation.Origin{},
+		ManagedRootID:       mo.Some("orch-1"),
+		RootProjectKey:      "project",
+		RootProjectExcluded: false,
+	}
+
+	// Act and assert the live grant is identical in discovery and invocation policy.
+	require.Equal(t, memory.ScopeWorkspace, service.ToolAccess(actor).MemoryScope)
+	require.Equal(t, memory.ScopeWorkspace, service.MemoryAccess(actor))
+
+	// Act and assert a durable exclusion takes precedence even for a main chat.
+	actor.SessionID, actor.RootProjectExcluded = mo.None[string](), true
+	require.Equal(t, memory.ScopeNone, service.MemoryAccess(actor))
+	actor.RootProjectExcluded = false
+	require.Equal(t, memory.ScopeAll, service.MemoryAccess(actor))
+
+	// Act and assert removal of the delegated role revokes its previous grant.
+	cfg.Agents = nil
+	service.Publish(cfg)
+	actor.SessionID = mo.Some("sf-1")
+	require.Equal(t, memory.ScopeNone, service.ToolAccess(actor).MemoryScope)
 }
 
 // discoveryConfig uses one role and a separately named installation in each policy.

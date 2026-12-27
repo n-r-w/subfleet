@@ -424,10 +424,11 @@ func TestFollowupAdmission(t *testing.T) {
 	query := web.TaskQuery{
 		ID: "orch-1",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  1,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        1,
 		},
 	}
 	page, err := monitor.GetTask(t.Context(), query)
@@ -445,10 +446,11 @@ func TestFollowupAdmission(t *testing.T) {
 	detail, err := monitor.GetSessionDetail(t.Context(), web.SessionQuery{
 		ID: view.ID,
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  50,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        50,
 		},
 	})
 	require.NoError(t, err)

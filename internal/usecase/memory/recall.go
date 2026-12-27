@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
@@ -26,22 +28,26 @@ const (
 )
 
 // Recall retrieves authorized ranked passages and optionally rescores them with the configured provider.
-func (s *Service) Recall(ctx context.Context, caller CallerContext, req RecallRequest) (RecallResponse, error) {
+func (s *Service) Recall(
+	ctx context.Context,
+	caller mcp.CallerContext,
+	req mcp.RecallRequest,
+) (mcp.RecallResponse, error) {
 	g := s.snapshot()
 	if err := authorizeAgent(g, caller); err != nil {
-		return RecallResponse{}, err
+		return mcp.RecallResponse{}, err
 	}
 	scope, err := agentScope(caller, req.Scope)
 	if err != nil {
-		return RecallResponse{}, err
+		return mcp.RecallResponse{}, err
 	}
 	limit, err := requestLimit(req.Limit, defaultRecallLimit, maxRecallLimit)
 	if err != nil || strings.TrimSpace(req.Query) == "" || invalidDates(req.Since, req.Until) {
-		return RecallResponse{}, memory.ErrInvalidQuery
+		return mcp.RecallResponse{}, memory.ErrInvalidQuery
 	}
 	blocks, err := blockFilter(req.BlockType)
 	if err != nil {
-		return RecallResponse{}, err
+		return mcp.RecallResponse{}, err
 	}
 	eligible, err := s.history.ResolveEligibleConversations(ctx, HistoryFilter{
 		Scope:            scope,
@@ -52,7 +58,7 @@ func (s *Service) Recall(ctx context.Context, caller CallerContext, req RecallRe
 		IncludeDelegated: true,
 	})
 	if err != nil {
-		return RecallResponse{}, err
+		return mcp.RecallResponse{}, err
 	}
 	if role, ok := req.Role.Get(); ok {
 		eligible.Conversations = slices.DeleteFunc(
@@ -63,7 +69,7 @@ func (s *Service) Recall(ctx context.Context, caller CallerContext, req RecallRe
 	filter := chunkFilter(eligible.Conversations, blocks, req.Since, req.Until)
 	pool, err := s.rankedPool(ctx, g, req.Query, eligible.Conversations, filter, limit+1)
 	if err != nil {
-		return RecallResponse{}, err
+		return mcp.RecallResponse{}, err
 	}
 	matches := pool.matches
 	if g.cfg.Reranker.IsSome() && s.reranker != nil && len(matches) != 0 {
@@ -75,11 +81,11 @@ func (s *Service) Recall(ctx context.Context, caller CallerContext, req RecallRe
 	} else {
 		matches = matches[:min(limit, len(matches))]
 	}
-	out := RecallResponse{
+	out := mcp.RecallResponse{
 		Mode:    pool.mode,
 		Total:   total,
 		HasMore: total > len(matches),
-		Hits:    make([]RecallHit, 0, len(matches)),
+		Hits:    make([]mcp.RecallHit, 0, len(matches)),
 	}
 	return s.formatRecall(ctx, req, eligible, matches, out)
 }
@@ -87,11 +93,11 @@ func (s *Service) Recall(ctx context.Context, caller CallerContext, req RecallRe
 // formatRecall maps durable turn ordinals and bounded exchange excerpts onto ranked passages.
 func (s *Service) formatRecall(
 	ctx context.Context,
-	req RecallRequest,
+	req mcp.RecallRequest,
 	eligible EligibleConversations,
 	matches []rankedMatch,
-	out RecallResponse,
-) (RecallResponse, error) {
+	out mcp.RecallResponse,
+) (mcp.RecallResponse, error) {
 	conversations := conversationMap(eligible.Conversations)
 	histories := make(map[string][]historyTurn)
 	for i := range matches {
@@ -122,7 +128,7 @@ func (s *Service) formatRecall(
 		if len(ranges) == 0 {
 			snippet = clip(chunk.Text, recallSnippetLimit)
 		}
-		item := RecallHit{
+		item := mcp.RecallHit{
 			TargetID:      encodeRef(c.Key, c.ParentID.IsSome()),
 			Title:         root.Title,
 			Role:          c.Role,

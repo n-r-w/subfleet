@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
@@ -19,56 +21,24 @@ type diagnostics struct {
 	total        int   // Conversations selected for rebuild.
 }
 
-// StatusSnapshot reports memory availability and optional detailed diagnostics.
-type StatusSnapshot struct {
-	Enabled         bool                     // Whether memory is enabled.
-	InteractiveMode memory.RetrievalMode     // Ranked retrieval mode without agent reranking.
-	Embeddings      ProviderStatus           // Embeddings configuration and health.
-	Reranker        ProviderStatus           // Agent reranker configuration and health.
-	Index           IndexStatus              // Derived index counts, health, and rebuild progress.
-	Project         mo.Option[ProjectStatus] // Requested project status, when selected.
-}
-
-// ProviderStatus reports independent health for one inference provider.
-type ProviderStatus struct {
-	Status memory.ProviderHealthStatus // Availability of this provider.
-	Model  mo.Option[string]           // Configured model, if enabled.
-	Error  mo.Option[string]           // Complete diagnostic, when a call failed.
-}
-
-// IndexStatus records derived index health and progress.
-type IndexStatus struct {
-	ChunksTotal       int               // Total passages in the index.
-	EmbeddingsPending int               // Passages missing active embeddings.
-	Rebuilding        bool              // Whether rebuild is pending or running.
-	RebuildDone       int               // Number of conversations rebuilt.
-	RebuildTotal      int               // Number of conversations selected for rebuild.
-	StorageError      mo.Option[string] // Complete diagnostic for the most recent storage failure.
-}
-
-// ProjectStatus reports authoritative counts alongside derived coverage.
-type ProjectStatus struct {
-	Excluded           bool // Whether the project opted out of memory.
-	IndexingQueued     bool // Whether an inclusion catch-up is still pending.
-	ChunksCount        int  // Passages in the derived index for this project.
-	ChatsCount         int  // Durable managed chats owned by the project.
-	ArchivedChatsCount int  // Durable archived chats owned by the project.
-}
-
 // Status returns availability without storage access in summary mode.
-func (s *Service) Status(ctx context.Context, summaryOnly bool, projectKey mo.Option[string]) (StatusSnapshot, error) {
+func (s *Service) Status(
+	ctx context.Context,
+	summaryOnly bool,
+	projectKey mo.Option[string],
+) (web.StatusSnapshot, error) {
 	s.fenceMu.Lock()
 	g, d := s.current, s.diagnostics
 	_, queued := s.projects[projectKey.OrEmpty()]
 	s.fenceMu.Unlock()
 	if summaryOnly {
-		return StatusSnapshot{
+		return web.StatusSnapshot{
 			Enabled:         g.cfg.Enabled,
 			InteractiveMode: "",
-			Embeddings:      ProviderStatus{},
-			Reranker:        ProviderStatus{},
-			Index:           IndexStatus{},
-			Project:         mo.None[ProjectStatus](),
+			Embeddings:      web.ProviderStatus{},
+			Reranker:        web.ProviderStatus{},
+			Index:           web.IndexStatus{},
+			Project:         mo.None[web.ProjectStatus](),
 		}, nil
 	}
 	embeddings := providerStatus(
@@ -78,7 +48,7 @@ func (s *Service) Status(ctx context.Context, summaryOnly bool, projectKey mo.Op
 	)
 	reranker := providerStatus(g.cfg.Enabled && g.cfg.Reranker.IsSome(), g.cfg.Reranker.OrEmpty().Model, d.rerankerErr)
 	count, err := s.store.StatusCounts(ctx, mo.None[string](), g.fingerprint)
-	index := IndexStatus{
+	index := web.IndexStatus{
 		ChunksTotal:       count.Chunks,
 		EmbeddingsPending: count.EmbeddingsPending,
 		Rebuilding:        d.rebuilding,
@@ -86,13 +56,13 @@ func (s *Service) Status(ctx context.Context, summaryOnly bool, projectKey mo.Op
 		RebuildTotal:      d.total,
 		StorageError:      errorText(firstError(err, s.store.StorageError(), d.storageErr)),
 	}
-	out := StatusSnapshot{
+	out := web.StatusSnapshot{
 		Enabled:         g.cfg.Enabled,
 		InteractiveMode: retrievalMode(g, d.embeddingErr),
 		Embeddings:      embeddings,
 		Reranker:        reranker,
 		Index:           index,
-		Project:         mo.None[ProjectStatus](),
+		Project:         mo.None[web.ProjectStatus](),
 	}
 	if key, ok := projectKey.Get(); ok {
 		durable, readErr := s.history.ResolveProjectCounts(ctx, key)
@@ -103,7 +73,7 @@ func (s *Service) Status(ctx context.Context, summaryOnly bool, projectKey mo.Op
 		if readErr != nil && out.Index.StorageError.IsNone() {
 			out.Index.StorageError = mo.Some(readErr.Error())
 		}
-		out.Project = mo.Some(ProjectStatus{
+		out.Project = mo.Some(web.ProjectStatus{
 			Excluded:           durable.Excluded,
 			IndexingQueued:     queued,
 			ChunksCount:        derived.Chunks,
@@ -129,9 +99,9 @@ func retrievalMode(g generation, providerErr error) memory.RetrievalMode {
 }
 
 // providerStatus describes configured provider readiness and its last diagnostic.
-func providerStatus(enabled bool, model string, err error) ProviderStatus {
+func providerStatus(enabled bool, model string, err error) web.ProviderStatus {
 	if !enabled {
-		return ProviderStatus{
+		return web.ProviderStatus{
 			Status: memory.ProviderDisabled,
 			Model:  mo.None[string](),
 			Error:  mo.None[string](),
@@ -141,7 +111,7 @@ func providerStatus(enabled bool, model string, err error) ProviderStatus {
 	if err != nil {
 		status = memory.ProviderUnavailable
 	}
-	return ProviderStatus{
+	return web.ProviderStatus{
 		Status: status,
 		Model:  mo.Some(model),
 		Error:  errorText(err),

@@ -326,6 +326,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/memory/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["FindInConversation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/memory/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RebuildMemoryIndex"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/memory/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SearchMemoryHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/memory/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetMemoryStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/operations/{operationId}": {
         parameters: {
             query?: never;
@@ -447,6 +511,22 @@ export interface paths {
         };
         get: operations["GetProjectGitRefs"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["UpdateProjectMemory"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1877,6 +1957,24 @@ export interface components {
             settings_revision: number;
             active_operation?: string;
         };
+        /** @description A search result's exact timeline position and display text. */
+        WebConversationFindMatch: {
+            /** Format: int64 */
+            anchor_cursor: number;
+            anchor_slot: number;
+            /** Format: int64 */
+            turn_ordinal: number;
+            block_kind: components["schemas"]["WebMemoryBlockKind"];
+            /** Format: date-time */
+            created_at: string;
+            snippet: string;
+            match_ranges: components["schemas"]["WebMemoryMatchRange"][];
+        };
+        WebConversationFindResponse: {
+            total_entries: number;
+            has_more: boolean;
+            matches: components["schemas"]["WebConversationFindMatch"][];
+        };
         WebCreateProject: {
             operation_id: string;
             parent_path: string;
@@ -2093,6 +2191,71 @@ export interface components {
             added: number;
             removed: number;
         };
+        /** @enum {string} */
+        WebMemoryBlockFilter: "all" | "conversation" | "thinking" | "tool_call" | "tool_output";
+        /** @enum {string} */
+        WebMemoryBlockKind: "user" | "assistant" | "thinking" | "tool_call" | "tool_output" | "outcome";
+        WebMemoryIndexStatus: {
+            chunks_total: number;
+            embeddings_pending: number;
+            rebuilding: boolean;
+            rebuild_done?: number;
+            rebuild_total?: number;
+            storage_error?: string;
+        };
+        /** @enum {string} */
+        WebMemoryInteractiveMode: "disabled" | "full_text" | "hybrid" | "full_text_fallback";
+        /** @description A half-open UTF-16 range inside a search snippet. */
+        WebMemoryMatchRange: {
+            start: number;
+            end: number;
+        };
+        /** @enum {string} */
+        WebMemoryPeriod: "all" | "7d" | "30d";
+        WebMemoryProjectStatus: {
+            excluded: boolean;
+            indexing_queued: boolean;
+            chunks_count: number;
+            chats_count: number;
+            archived_chats_count: number;
+        };
+        /** @enum {string} */
+        WebMemoryProviderHealth: "disabled" | "healthy" | "unavailable";
+        WebMemoryProviderStatus: {
+            status: components["schemas"]["WebMemoryProviderHealth"];
+            model?: string;
+            error?: string;
+        };
+        WebMemorySearchHit: {
+            id: string;
+            task_id: string;
+            session_id?: string;
+            title: string;
+            project_key: string;
+            project_name: string;
+            role?: string;
+            archived: boolean;
+            semantic_only: boolean;
+        } & components["schemas"]["WebConversationFindMatch"];
+        /** @enum {string} */
+        WebMemorySearchMode: "full_text" | "hybrid" | "full_text_fallback" | "exact";
+        WebMemorySearchResponse: {
+            mode: components["schemas"]["WebMemorySearchMode"];
+            degraded_reason?: string;
+            excluded_projects_omitted: boolean;
+            hits: components["schemas"]["WebMemorySearchHit"][];
+        };
+        /** @enum {string} */
+        WebMemorySearchScope: "current" | "project" | "all";
+        /** @description With summary=true, only enabled is returned. */
+        WebMemoryStatusResponse: {
+            enabled: boolean;
+            interactive_mode?: components["schemas"]["WebMemoryInteractiveMode"];
+            embeddings?: components["schemas"]["WebMemoryProviderStatus"];
+            reranker?: components["schemas"]["WebMemoryProviderStatus"];
+            index?: components["schemas"]["WebMemoryIndexStatus"];
+            project?: components["schemas"]["WebMemoryProjectStatus"];
+        };
         /** @description File or directory suggestion for the chat composer. */
         WebMentionItem: {
             /** @description Absolute host path used to build the inserted reference. */
@@ -2184,6 +2347,7 @@ export interface components {
             is_git: boolean;
             explicit: boolean;
             has_setup_script: boolean;
+            memory_excluded: boolean;
             /** Format: int32 */
             ready_worktrees_count: number;
             /** Format: int32 */
@@ -2209,6 +2373,14 @@ export interface components {
         WebProjectInspection: {
             registered: boolean;
         } & components["schemas"]["WebProject"];
+        WebProjectMemoryReceipt: {
+            project_key: string;
+            excluded: boolean;
+            indexing_queued: boolean;
+        };
+        WebProjectMemoryUpdate: {
+            excluded: boolean;
+        };
         WebProjectPath: {
             path: string;
         };
@@ -2647,6 +2819,7 @@ export interface components {
             path?: string;
             is_git: boolean;
             registered: boolean;
+            memory_excluded: boolean;
         };
         WebTaskResponse: {
             /**
@@ -3240,6 +3413,8 @@ export interface operations {
                 after?: number;
                 /** @description Zero-based source rank, clamped to the last rank; exclusive with before and after. */
                 seek?: number;
+                /** @description Center on a committed cursor; exclusive with before, after, and seek. */
+                around_cursor?: number;
                 limit?: number;
             };
             header?: never;
@@ -4048,6 +4223,186 @@ export interface operations {
             };
         };
     };
+    FindInConversation: {
+        parameters: {
+            query: {
+                task_id?: string;
+                session_id?: string;
+                q: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebConversationFindResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    RebuildMemoryIndex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    SearchMemoryHistory: {
+        parameters: {
+            query: {
+                q: string;
+                scope: components["schemas"]["WebMemorySearchScope"];
+                task_id?: string;
+                session_id?: string;
+                project_key?: string;
+                include_archived?: boolean;
+                include_subagents?: boolean;
+                block_kind?: components["schemas"]["WebMemoryBlockFilter"];
+                period?: components["schemas"]["WebMemoryPeriod"];
+                exact?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebMemorySearchResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    GetMemoryStatus: {
+        parameters: {
+            query?: {
+                summary?: boolean;
+                project_key?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebMemoryStatusResponse"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
     GetOperation: {
         parameters: {
             query?: never;
@@ -4579,6 +4934,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    UpdateProjectMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebProjectMemoryUpdate"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectMemoryReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };
@@ -5304,6 +5721,8 @@ export interface operations {
                 after?: number;
                 /** @description Zero-based source rank, clamped to the last rank; exclusive with before and after. */
                 seek?: number;
+                /** @description Center on a committed cursor; exclusive with before, after, and seek. */
+                around_cursor?: number;
                 limit?: number;
             };
             header?: never;

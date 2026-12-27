@@ -8,6 +8,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/client"
@@ -23,7 +25,7 @@ func TestLiteralSnippet(t *testing.T) {
 	snippet, ranges := literalSnippet(text, "привет.*")
 	// Assert both ranges count UTF-16 code units within the snippet.
 	require.Equal(t, text, snippet)
-	require.Equal(t, []MatchRange{{Start: 3, End: 11}, {Start: 14, End: 22}}, ranges)
+	require.Equal(t, []web.MatchRange{{Start: 3, End: 11}, {Start: 14, End: 22}}, ranges)
 	// Act and assert syntax-looking punctuation stays literal and empty input is not a match.
 	_, missing := literalSnippet(text, "привет.?")
 	require.Empty(t, missing)

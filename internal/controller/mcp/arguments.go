@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 )
 
 // Caller-scoped schema property names adjusted per connection mode.
@@ -23,6 +25,8 @@ type callerShape struct {
 	delegated bool
 	// managed reports whether requests are authenticated as a managed chat session.
 	managed bool
+	// memoryScope caps the scope selector.
+	memoryScope memory.Scope
 }
 
 // argumentSchema retains the SDK's input contract for diagnosing rejected calls only.
@@ -95,6 +99,13 @@ func projectInputSchema(tool string, base *jsonschema.Schema, shape callerShape)
 		return nil
 	}
 	switch tool {
+	case toolMemoryRecall, toolMemorySessions:
+		if shape.memoryScope <= memory.ScopeCurrent {
+			return cloneInputSchema(base, []string{argMemoryScope}, false)
+		}
+		schema := cloneInputSchema(base, nil, false)
+		schema.Properties[argMemoryScope].Enum = memoryScopeEnum(shape.memoryScope)
+		return schema
 	case toolInit:
 		if shape.delegated || shape.managed {
 			return cloneInputSchema(base, []string{argCWD}, false)
@@ -117,17 +128,15 @@ func projectInputSchema(tool string, base *jsonschema.Schema, shape callerShape)
 	return base
 }
 
-// cloneInputSchema returns a shallow copy of base with selected properties omitted and token requirement applied.
+// cloneInputSchema copies property schemas recursively before projecting caller-specific constraints.
 func cloneInputSchema(base *jsonschema.Schema, omit []string, requireToken bool) *jsonschema.Schema {
-	schema := *base
-	props := maps.Clone(base.Properties)
+	schema := base.CloneSchemas()
 	for _, name := range omit {
-		delete(props, name)
+		delete(schema.Properties, name)
 	}
-	if len(props) == 0 {
-		props = nil
+	if len(schema.Properties) == 0 {
+		schema.Properties = nil
 	}
-	schema.Properties = props
 
 	required := slices.DeleteFunc(slices.Clone(base.Required), func(name string) bool {
 		return slices.Contains(omit, name)
@@ -136,7 +145,7 @@ func cloneInputSchema(base *jsonschema.Schema, omit []string, requireToken bool)
 		required = append([]string{argOrchestratorToken}, required...)
 	}
 	schema.Required = required
-	return &schema
+	return schema
 }
 
 // advice explains all identifiable corrections without quoting arbitrary keys, values or SDK diagnostics.

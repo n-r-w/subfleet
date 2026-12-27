@@ -47,7 +47,7 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 		f.catalog.EXPECT().Publish(initial),
 	)
 	d, err := New(t.Context(), initial, load, f.catalog, f.session,
-		map[driver.Kind]ManagedAgentManager{driver.TmuxSession: f.managed}, f.level, func() {})
+		map[driver.Kind]ManagedAgentManager{driver.TmuxSession: f.managed}, f.level, func() {}, nil)
 	require.NoError(t, err)
 	return d, f
 }
@@ -125,6 +125,8 @@ func TestReloadPublishesBeforeSweep(t *testing.T) {
 	candidate.WorktreesDir, candidate.WorktreeBranchPrefix = "different-worktrees", "reload/"
 	fixed := initial
 	fixed.LogLevel, fixed.MaxDepth = candidate.LogLevel, candidate.MaxDepth
+	candidate.Memory.Enabled = true
+	fixed.Memory = candidate.Memory
 	fixed.WorktreeBranchPrefix = candidate.WorktreeBranchPrefix
 	definitions := map[string]string{"role": "active definition"}
 	prepared := fixed
@@ -135,12 +137,15 @@ func TestReloadPublishesBeforeSweep(t *testing.T) {
 		{Driver: driver.TmuxSession, Definition: "", Launch: "selected"},
 	}
 	d, f := arrangeReload(t, initial, func() (config.Config, error) { return candidate, nil })
+	memory := NewMockMemoryConfigSync(gomock.NewController(t))
+	d.memory = memory
 	gomock.InOrder(
 		f.managed.EXPECT().Materialize(gomock.Any(), fixed).Return(definitions, nil),
 
 		f.catalog.EXPECT().
 			Publish(prepared).
 			Do(func(config.Config) { require.Equal(t, slog.LevelInfo, f.level.Level()) }),
+		memory.EXPECT().ApplyConfig(prepared.Memory),
 		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).DoAndReturn(
 			func(ctx context.Context, _ driver.Kind, prune func(context.Context, []driver.AgentReference) error) error {
 				return prune(ctx, refs)
@@ -323,7 +328,7 @@ func TestZeroManagedManagersReloadsWithoutDefinitionsOrSweep(t *testing.T) {
 		catalog.EXPECT().Publish(candidate),
 	)
 	d, err := New(t.Context(), initial, func() (config.Config, error) { return candidate, nil },
-		catalog, session, nil, level, func() {})
+		catalog, session, nil, level, func() {}, nil)
 	require.NoError(t, err)
 
 	// Act by reloading with no registered managers.
@@ -387,7 +392,7 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 		catalog, session, map[driver.Kind]ManagedAgentManager{
 			driver.TmuxSession: second,
 			driver.PiRPC:       first,
-		}, level, func() {})
+		}, level, func() {}, nil)
 	require.NoError(t, err)
 
 	// Act by reloading so both managers materialize, publish merged definitions, and sweep in sorted kind order.

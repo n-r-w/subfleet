@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
@@ -85,11 +86,28 @@ func (s *Service) ToolAccess(actor delegation.Identity) mcpuc.ToolAccess {
 	cfg := s.active.Load().cfg
 	subagents, workflows, initNeeded := toolAccessFrom(cfg, actor)
 	return mcpuc.ToolAccess{
-		Subagents:  subagents,
-		Workflows:  workflows,
-		Init:       initNeeded,
-		WaitPolicy: waitPolicyFrom(cfg, actor),
+		Subagents:   subagents,
+		Workflows:   workflows,
+		Init:        initNeeded,
+		WaitPolicy:  waitPolicyFrom(cfg, actor),
+		MemoryScope: memoryAccessFrom(cfg, actor),
 	}
+}
+
+// MemoryAccess resolves the caller's current memory grant.
+func (s *Service) MemoryAccess(actor delegation.Identity) memory.Scope {
+	return memoryAccessFrom(s.active.Load().cfg, actor)
+}
+
+// memoryAccessFrom evaluates memory policy within one published catalog.
+func memoryAccessFrom(cfg *config.Config, actor delegation.Identity) memory.Scope {
+	if !cfg.Memory.Enabled || actor.ManagedRootID.IsNone() || actor.RootProjectExcluded {
+		return memory.ScopeNone
+	}
+	if actor.SessionID.IsNone() {
+		return memory.ScopeAll
+	}
+	return cfg.Agents[actor.Agent].MemoryScope
 }
 
 // WaitPolicy resolves the delegated caller's ceiling from the active configuration.

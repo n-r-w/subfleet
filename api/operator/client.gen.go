@@ -204,6 +204,18 @@ type ClientInterface interface {
 	// GetLaunchOptions performs a GET /api/v1/web/launch-options (the `GetLaunchOptions` operationId) request.
 	GetLaunchOptions(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// FindInConversation performs a GET /api/v1/web/memory/find (the `FindInConversation` operationId) request.
+	FindInConversation(ctx context.Context, params *FindInConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RebuildMemoryIndex performs a POST /api/v1/web/memory/rebuild (the `RebuildMemoryIndex` operationId) request.
+	RebuildMemoryIndex(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SearchMemoryHistory performs a GET /api/v1/web/memory/search (the `SearchMemoryHistory` operationId) request.
+	SearchMemoryHistory(ctx context.Context, params *SearchMemoryHistoryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMemoryStatus performs a GET /api/v1/web/memory/status (the `GetMemoryStatus` operationId) request.
+	GetMemoryStatus(ctx context.Context, params *GetMemoryStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetOperation performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 	GetOperation(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -258,6 +270,14 @@ type ClientInterface interface {
 
 	// GetProjectGitRefs performs a GET /api/v1/web/projects/{projectKey}/git-refs (the `GetProjectGitRefs` operationId) request.
 	GetProjectGitRefs(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateProjectMemoryWithBody performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request,
+	// with any type of body and a specified content type.
+	UpdateProjectMemoryWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateProjectMemory performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request.
+	// Takes a body of the `application/json` content type.
+	UpdateProjectMemory(ctx context.Context, projectKey string, body UpdateProjectMemoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RestoreProjectWithBody performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request,
 	// with any type of body and a specified content type.
@@ -884,6 +904,58 @@ func (c *Client) GetLaunchOptions(ctx context.Context, reqEditors ...RequestEdit
 	return c.Client.Do(req)
 }
 
+// FindInConversation performs a GET /api/v1/web/memory/find (the `FindInConversation` operationId) request.
+func (c *Client) FindInConversation(ctx context.Context, params *FindInConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFindInConversationRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RebuildMemoryIndex performs a POST /api/v1/web/memory/rebuild (the `RebuildMemoryIndex` operationId) request.
+func (c *Client) RebuildMemoryIndex(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRebuildMemoryIndexRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SearchMemoryHistory performs a GET /api/v1/web/memory/search (the `SearchMemoryHistory` operationId) request.
+func (c *Client) SearchMemoryHistory(ctx context.Context, params *SearchMemoryHistoryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSearchMemoryHistoryRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetMemoryStatus performs a GET /api/v1/web/memory/status (the `GetMemoryStatus` operationId) request.
+func (c *Client) GetMemoryStatus(ctx context.Context, params *GetMemoryStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMemoryStatusRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetOperation performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 func (c *Client) GetOperation(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetOperationRequest(c.Server, operationId)
@@ -1079,6 +1151,34 @@ func (c *Client) FetchProjectGitRefs(ctx context.Context, projectKey string, bod
 // GetProjectGitRefs performs a GET /api/v1/web/projects/{projectKey}/git-refs (the `GetProjectGitRefs` operationId) request.
 func (c *Client) GetProjectGitRefs(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetProjectGitRefsRequest(c.Server, projectKey)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateProjectMemoryWithBody performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) UpdateProjectMemoryWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateProjectMemoryRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateProjectMemory performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) UpdateProjectMemory(ctx context.Context, projectKey string, body UpdateProjectMemoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateProjectMemoryRequest(c.Server, projectKey, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2350,6 +2450,18 @@ func NewGetSessionDetailRequest(server string, id string, params *GetSessionDeta
 
 		}
 
+		if params.AroundCursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "around_cursor", *params.AroundCursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Limit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
@@ -3139,6 +3251,363 @@ func NewGetLaunchOptionsRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewFindInConversationRequest constructs an http.Request for the FindInConversation method
+func NewFindInConversationRequest(server string, params *FindInConversationParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/memory/find"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.TaskId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "task_id", *params.TaskId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.SessionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "q", params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRebuildMemoryIndexRequest constructs an http.Request for the RebuildMemoryIndex method
+func NewRebuildMemoryIndexRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/memory/rebuild"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSearchMemoryHistoryRequest constructs an http.Request for the SearchMemoryHistory method
+func NewSearchMemoryHistoryRequest(server string, params *SearchMemoryHistoryParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/memory/search"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "q", params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "scope", params.Scope, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.TaskId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "task_id", *params.TaskId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.SessionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ProjectKey != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "project_key", *params.ProjectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.IncludeArchived != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include_archived", *params.IncludeArchived, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.IncludeSubagents != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include_subagents", *params.IncludeSubagents, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.BlockKind != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "block_kind", *params.BlockKind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Period != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "period", *params.Period, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Exact != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "exact", *params.Exact, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMemoryStatusRequest constructs an http.Request for the GetMemoryStatus method
+func NewGetMemoryStatusRequest(server string, params *GetMemoryStatusParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/memory/status"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Summary != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "summary", *params.Summary, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ProjectKey != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "project_key", *params.ProjectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetOperationRequest constructs an http.Request for the GetOperation method
 func NewGetOperationRequest(server string, operationId string) (*http.Request, error) {
 	var err error
@@ -3563,6 +4032,53 @@ func NewGetProjectGitRefsRequest(server string, projectKey string) (*http.Reques
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewUpdateProjectMemoryRequest calls the generic UpdateProjectMemory builder with application/json body
+func NewUpdateProjectMemoryRequest(server string, projectKey string, body UpdateProjectMemoryJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateProjectMemoryRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewUpdateProjectMemoryRequestWithBody constructs an http.Request for the UpdateProjectMemory method, with any body, and a specified content type
+func NewUpdateProjectMemoryRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/memory"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -4479,6 +4995,18 @@ func NewGetTaskRequest(server string, id string, params *GetTaskParams) (*http.R
 		if params.Seek != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "seek", *params.Seek, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.AroundCursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "around_cursor", *params.AroundCursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -6442,6 +6970,26 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetLaunchOptionsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetLaunchOptionsResponse, error)
 
+	// FindInConversationWithResponse performs a GET /api/v1/web/memory/find (the `FindInConversation` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	FindInConversationWithResponse(ctx context.Context, params *FindInConversationParams, reqEditors ...RequestEditorFn) (*FindInConversationResponse, error)
+
+	// RebuildMemoryIndexWithResponse performs a POST /api/v1/web/memory/rebuild (the `RebuildMemoryIndex` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RebuildMemoryIndexWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RebuildMemoryIndexResponse, error)
+
+	// SearchMemoryHistoryWithResponse performs a GET /api/v1/web/memory/search (the `SearchMemoryHistory` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SearchMemoryHistoryWithResponse(ctx context.Context, params *SearchMemoryHistoryParams, reqEditors ...RequestEditorFn) (*SearchMemoryHistoryResponse, error)
+
+	// GetMemoryStatusWithResponse performs a GET /api/v1/web/memory/status (the `GetMemoryStatus` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetMemoryStatusWithResponse(ctx context.Context, params *GetMemoryStatusParams, reqEditors ...RequestEditorFn) (*GetMemoryStatusResponse, error)
+
 	// GetOperationWithResponse performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -6516,6 +7064,16 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetProjectGitRefsWithResponse(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*GetProjectGitRefsResponse, error)
+
+	// UpdateProjectMemoryWithBodyWithResponse performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UpdateProjectMemoryWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectMemoryResponse, error)
+
+	// UpdateProjectMemoryWithResponse performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	UpdateProjectMemoryWithResponse(ctx context.Context, projectKey string, body UpdateProjectMemoryJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectMemoryResponse, error)
 
 	// RestoreProjectWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request,
 	// with any type of body and a specified content type.
@@ -8094,6 +8652,226 @@ func (r GetLaunchOptionsResponse) ContentType() string {
 	return ""
 }
 
+type FindInConversationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebConversationFindResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r FindInConversationResponse) GetJSON200() *WebConversationFindResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r FindInConversationResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r FindInConversationResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r FindInConversationResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r FindInConversationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r FindInConversationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r FindInConversationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r FindInConversationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RebuildMemoryIndexResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RebuildMemoryIndexResponse) GetJSON409() *ErrorDetail {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r RebuildMemoryIndexResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r RebuildMemoryIndexResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RebuildMemoryIndexResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RebuildMemoryIndexResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RebuildMemoryIndexResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SearchMemoryHistoryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebMemorySearchResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SearchMemoryHistoryResponse) GetJSON200() *WebMemorySearchResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SearchMemoryHistoryResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SearchMemoryHistoryResponse) GetJSON409() *ErrorDetail {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r SearchMemoryHistoryResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r SearchMemoryHistoryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SearchMemoryHistoryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SearchMemoryHistoryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SearchMemoryHistoryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetMemoryStatusResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebMemoryStatusResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetMemoryStatusResponse) GetJSON200() *WebMemoryStatusResponse {
+	return r.JSON200
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetMemoryStatusResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetMemoryStatusResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMemoryStatusResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMemoryStatusResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetMemoryStatusResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetOperationResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8729,6 +9507,75 @@ func (r GetProjectGitRefsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetProjectGitRefsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateProjectMemoryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebProjectMemoryReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateProjectMemoryResponse) GetJSON200() *WebProjectMemoryReceipt {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateProjectMemoryResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateProjectMemoryResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r UpdateProjectMemoryResponse) GetJSON409() *ErrorDetail {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UpdateProjectMemoryResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateProjectMemoryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateProjectMemoryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateProjectMemoryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateProjectMemoryResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -12272,6 +13119,50 @@ func (c *ClientWithResponses) GetLaunchOptionsWithResponse(ctx context.Context, 
 	return ParseGetLaunchOptionsResponse(rsp)
 }
 
+// FindInConversationWithResponse performs a GET /api/v1/web/memory/find (the `FindInConversation` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) FindInConversationWithResponse(ctx context.Context, params *FindInConversationParams, reqEditors ...RequestEditorFn) (*FindInConversationResponse, error) {
+	rsp, err := c.FindInConversation(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFindInConversationResponse(rsp)
+}
+
+// RebuildMemoryIndexWithResponse performs a POST /api/v1/web/memory/rebuild (the `RebuildMemoryIndex` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RebuildMemoryIndexWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RebuildMemoryIndexResponse, error) {
+	rsp, err := c.RebuildMemoryIndex(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRebuildMemoryIndexResponse(rsp)
+}
+
+// SearchMemoryHistoryWithResponse performs a GET /api/v1/web/memory/search (the `SearchMemoryHistory` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SearchMemoryHistoryWithResponse(ctx context.Context, params *SearchMemoryHistoryParams, reqEditors ...RequestEditorFn) (*SearchMemoryHistoryResponse, error) {
+	rsp, err := c.SearchMemoryHistory(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSearchMemoryHistoryResponse(rsp)
+}
+
+// GetMemoryStatusWithResponse performs a GET /api/v1/web/memory/status (the `GetMemoryStatus` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetMemoryStatusWithResponse(ctx context.Context, params *GetMemoryStatusParams, reqEditors ...RequestEditorFn) (*GetMemoryStatusResponse, error) {
+	rsp, err := c.GetMemoryStatus(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMemoryStatusResponse(rsp)
+}
+
 // GetOperationWithResponse performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -12435,6 +13326,28 @@ func (c *ClientWithResponses) GetProjectGitRefsWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseGetProjectGitRefsResponse(rsp)
+}
+
+// UpdateProjectMemoryWithBodyWithResponse performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateProjectMemoryWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateProjectMemoryResponse, error) {
+	rsp, err := c.UpdateProjectMemoryWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateProjectMemoryResponse(rsp)
+}
+
+// UpdateProjectMemoryWithResponse performs a PUT /api/v1/web/projects/{projectKey}/memory (the `UpdateProjectMemory` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateProjectMemoryWithResponse(ctx context.Context, projectKey string, body UpdateProjectMemoryJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateProjectMemoryResponse, error) {
+	rsp, err := c.UpdateProjectMemory(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateProjectMemoryResponse(rsp)
 }
 
 // RestoreProjectWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request,
@@ -14154,6 +15067,169 @@ func ParseGetLaunchOptionsResponse(rsp *http.Response) (*GetLaunchOptionsRespons
 	return response, nil
 }
 
+// ParseFindInConversationResponse parses an HTTP response from a FindInConversationWithResponse call
+func ParseFindInConversationResponse(rsp *http.Response) (*FindInConversationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &FindInConversationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebConversationFindResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRebuildMemoryIndexResponse parses an HTTP response from a RebuildMemoryIndexWithResponse call
+func ParseRebuildMemoryIndexResponse(rsp *http.Response) (*RebuildMemoryIndexResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RebuildMemoryIndexResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 202:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSearchMemoryHistoryResponse parses an HTTP response from a SearchMemoryHistoryWithResponse call
+func ParseSearchMemoryHistoryResponse(rsp *http.Response) (*SearchMemoryHistoryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SearchMemoryHistoryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebMemorySearchResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMemoryStatusResponse parses an HTTP response from a GetMemoryStatusWithResponse call
+func ParseGetMemoryStatusResponse(rsp *http.Response) (*GetMemoryStatusResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMemoryStatusResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebMemoryStatusResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetOperationResponse parses an HTTP response from a GetOperationWithResponse call
 func ParseGetOperationResponse(rsp *http.Response) (*GetOperationResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -14635,6 +15711,60 @@ func ParseGetProjectGitRefsResponse(rsp *http.Response) (*GetProjectGitRefsRespo
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateProjectMemoryResponse parses an HTTP response from a UpdateProjectMemoryWithResponse call
+func ParseUpdateProjectMemoryResponse(rsp *http.Response) (*UpdateProjectMemoryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateProjectMemoryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebProjectMemoryReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

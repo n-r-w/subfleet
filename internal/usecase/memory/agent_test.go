@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -47,7 +50,7 @@ func TestGetResumesInsideOneRenderedBlock(t *testing.T) {
 	}).Return(source, nil).Times(5)
 
 	// Act by repeatedly resuming a limited read of tool outputs only.
-	req := GetRequest{
+	req := mcp.GetRequest{
 		TargetID:  mo.None[string](),
 		From:      mo.None[int64](),
 		To:        mo.None[int64](),
@@ -64,7 +67,7 @@ func TestGetResumesInsideOneRenderedBlock(t *testing.T) {
 		require.Len(t, out.Turns[0].Blocks, 1)
 		require.Equal(t, out.Truncated, out.NextCursor.IsSome())
 		joined.WriteString(out.Turns[0].Blocks[0].Text)
-		req = GetRequest{
+		req = mcp.GetRequest{
 			TargetID:  mo.None[string](),
 			From:      mo.None[int64](),
 			To:        mo.None[int64](),
@@ -104,13 +107,13 @@ func TestAgentTargetScope(t *testing.T) {
 	history.EXPECT().ResolveRootEligibility(gomock.Any(), away.RootID).Return(mo.Some(private), nil)
 
 	// Act and assert that a local collision and unauthorized opaque locator never authorize a read.
-	_, err := service.Scan(t.Context(), caller, ScanRequest{
+	_, err := service.Scan(t.Context(), caller, mcp.ScanRequest{
 		TargetID: mo.Some("sf-1"),
 		Query:    "x",
 		Limit:    0,
 	})
 	require.ErrorIs(t, err, memory.ErrAmbiguousChildRef)
-	req := ScanRequest{
+	req := mcp.ScanRequest{
 		TargetID: mo.Some(encodeRef(away.RootID, false)),
 		Query:    "x",
 		Limit:    0,
@@ -156,7 +159,7 @@ func TestFindUsesVisiblePolicy(t *testing.T) {
 		SettledOnly: false,
 	}).Return(source, nil)
 	// Act by requesting only the first matching rendered entry.
-	out, err := service.FindInConversation(t.Context(), WebFindRequest{
+	out, err := service.FindInConversation(t.Context(), web.FindRequest{
 		TaskID:    mo.Some(c.Key),
 		SessionID: mo.None[string](),
 		Query:     "needle",
@@ -169,7 +172,7 @@ func TestFindUsesVisiblePolicy(t *testing.T) {
 	require.True(t, out.HasMore)
 	require.Len(t, out.Matches, 1)
 	require.Equal(t, int64(47), out.Matches[0].AnchorCursor)
-	require.Equal(t, []MatchRange{{Start: 3, End: 9}}, out.Matches[0].MatchRanges)
+	require.Equal(t, []web.MatchRange{{Start: 3, End: 9}}, out.Matches[0].MatchRanges)
 }
 
 // TestSessionsAndScan checks durable browsing, direct child references, and chronological literal pagination.
@@ -217,7 +220,7 @@ func TestSessionsAndScan(t *testing.T) {
 		}, nil)
 	source.EXPECT().ResolveDirectChildren(gomock.Any(), caller.ConversationKey).Return(children, nil)
 	// Act and assert that browsing exposes distinct usable locators without reading child transcripts.
-	page, err := service.Sessions(t.Context(), caller, SessionsRequest{
+	page, err := service.Sessions(t.Context(), caller, mcp.SessionsRequest{
 		Scope:           mo.None[memory.Scope](),
 		Since:           mo.None[time.Time](),
 		Until:           mo.None[time.Time](),
@@ -258,7 +261,7 @@ func TestSessionsAndScan(t *testing.T) {
 			Settlements: nil,
 		}, nil)
 	// Act by scanning with the opaque locator and a one-entry page.
-	out, err := service.Scan(t.Context(), caller, ScanRequest{
+	out, err := service.Scan(t.Context(), caller, mcp.ScanRequest{
 		Query:    "[term]",
 		TargetID: mo.Some(refs[0].TargetID),
 		Limit:    1,
@@ -279,17 +282,17 @@ func TestAgentRequestsRejectUnavailableScopes(t *testing.T) {
 	service := New(nil, nil, nil, nil, nil, enabledMemory())
 	caller := testCaller(testRoot("orch-1", "work"), memory.ScopeCurrent)
 	// Act and assert disallowed explicit scope cannot reach the catalog.
-	var list SessionsRequest
+	var list mcp.SessionsRequest
 	list.Scope = mo.Some(memory.ScopeAll)
 	_, err := service.Sessions(t.Context(), caller, list)
 	require.ErrorIs(t, err, memory.ErrScopeDenied)
 	// Act and assert exclusion denies the caller even on an opaque-target tool.
 	caller.RootProjectExcluded = true
-	_, err = service.Get(t.Context(), caller, GetRequest{})
+	_, err = service.Get(t.Context(), caller, mcp.GetRequest{})
 	require.ErrorIs(t, err, memory.ErrScopeDenied)
 	// Act and assert the feature toggle denies agent tools before touching history.
 	service.ApplyConfig(config.MemoryConfig{})
-	_, err = service.Get(t.Context(), caller, GetRequest{})
+	_, err = service.Get(t.Context(), caller, mcp.GetRequest{})
 	require.ErrorIs(t, err, memory.ErrMemoryDisabled)
 }
 
@@ -297,12 +300,12 @@ func TestAgentRequestsRejectUnavailableScopes(t *testing.T) {
 func TestGetSelectorsRejectInvalidState(t *testing.T) {
 	t.Parallel()
 	// Arrange conflicting tail/range selectors and a continuation combined with a fresh selector.
-	var both, continued, bad GetRequest
+	var both, continued, bad mcp.GetRequest
 	both.Tail, both.To = mo.Some(int64(1)), mo.Some(int64(1))
 	continued.Cursor, continued.From = mo.Some("e30"), mo.Some(int64(1))
 	bad.Cursor = mo.Some("!bad")
 	// Act and assert each request is rejected without yielding a non-progressing cursor.
-	for _, req := range []GetRequest{both, continued, bad} {
+	for _, req := range []mcp.GetRequest{both, continued, bad} {
 		_, err := getPosition(req, 3)
 		require.ErrorIs(t, err, memory.ErrInvalidQuery)
 	}
@@ -335,7 +338,7 @@ func TestGetTailAndValidatedBlockSelection(t *testing.T) {
 			Attempts:     []ManagedAttempt{older, latter},
 		}, nil).Times(2)
 	// Act and assert tail selects the latest chronological turn and returns an inline child locator.
-	var tail GetRequest
+	var tail mcp.GetRequest
 	tail.Tail = mo.Some(int64(1))
 	caller := testCaller(root, memory.ScopeCurrent)
 	out, err := service.Get(t.Context(), caller, tail)
@@ -343,7 +346,7 @@ func TestGetTailAndValidatedBlockSelection(t *testing.T) {
 	require.Len(t, out.Turns, 1)
 	require.EqualValues(t, 2, out.Turns[0].Turn)
 	require.Len(t, out.Turns[0].Blocks, 3)
-	require.Equal(t, mo.Some(SubagentRef{
+	require.Equal(t, mo.Some(mcp.SubagentRef{
 		TargetID:  encodeRef("sf-6", true),
 		SessionID: "sf-1",
 	}), out.Turns[0].Blocks[1].SubagentRef)
@@ -393,7 +396,7 @@ func TestGetResolvesUniqueDirectChild(t *testing.T) {
 			Points:       nil,
 			Settlements:  nil,
 		}, nil)
-	var request GetRequest
+	var request mcp.GetRequest
 	request.TargetID = mo.Some("sf-1")
 	caller := testCaller(root, memory.ScopeCurrent)
 	// Act and assert the initial authorized read emits the global opaque locator.
@@ -442,8 +445,8 @@ func testConversation(id, key string) Conversation {
 }
 
 // testCaller binds a caller to a managed root and declared role scope.
-func testCaller(root RootEligibility, scope memory.Scope) CallerContext {
-	return CallerContext{
+func testCaller(root RootEligibility, scope memory.Scope) mcp.CallerContext {
+	return mcp.CallerContext{
 		ConversationKey:     root.RootID,
 		RootID:              root.RootID,
 		RootProjectKey:      root.ProjectKey,

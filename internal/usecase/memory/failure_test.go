@@ -9,6 +9,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -127,7 +129,7 @@ func TestRecallPreservesDurableReadFailures(t *testing.T) {
 	}).Return(
 		ManagedConversation{}, unavailable)
 	caller := testCaller(root, memory.ScopeCurrent)
-	var request RecallRequest
+	var request mcp.RecallRequest
 	request.Query = "[.*]"
 	// Act and assert neither type of durable failure is converted into an apparently complete empty result.
 	for range 2 {
@@ -144,9 +146,9 @@ func TestAgentQueriesRejectInvertedDates(t *testing.T) {
 	service := New(nil, nil, nil, nil, nil, enabledMemory())
 	caller := testCaller(testRoot("orch-1", "work"), memory.ScopeCurrent)
 	since, until := mo.Some(time.Unix(2, 0)), mo.Some(time.Unix(1, 0))
-	var recall RecallRequest
+	var recall mcp.RecallRequest
 	recall.Query, recall.Since, recall.Until = "term", since, until
-	var sessions SessionsRequest
+	var sessions mcp.SessionsRequest
 	sessions.Since, sessions.Until = since, until
 	// Act and assert neither operation accepts the inverted interval.
 	_, err := service.Recall(t.Context(), caller, recall)
@@ -159,7 +161,7 @@ func TestAgentQueriesRejectInvertedDates(t *testing.T) {
 func TestGetContinuationCannotChangeItsBlockFilter(t *testing.T) {
 	t.Parallel()
 	// Arrange an assistant block longer than the initial page and issue the cursor through normal pagination.
-	var initial GetRequest
+	var initial mcp.GetRequest
 	initial.BlockType = memory.BlockFilterConversation
 	position, err := getPosition(initial, 1)
 	require.NoError(t, err)
@@ -168,11 +170,11 @@ func TestGetContinuationCannotChangeItsBlockFilter(t *testing.T) {
 		number: 1,
 		blocks: []historyBlock{makeBlock(memory.BlockAssistant, "long", 1, 0, stamp)},
 	}
-	first, err := getPage([]historyTurn{turn}, position, 1, GetResponse{})
+	first, err := getPage([]historyTurn{turn}, position, 1, mcp.GetResponse{})
 	require.NoError(t, err)
 	require.True(t, first.Truncated)
 	// Act and assert changing categories cannot broaden or otherwise alter the continued read.
-	var continued GetRequest
+	var continued mcp.GetRequest
 	continued.Cursor, continued.BlockType = first.NextCursor, memory.BlockFilterToolOutput
 	_, err = getPosition(continued, 1)
 	require.ErrorIs(t, err, memory.ErrInvalidQuery)

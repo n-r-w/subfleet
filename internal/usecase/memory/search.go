@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
@@ -31,21 +33,21 @@ type searchPool struct {
 }
 
 // SearchHistory searches eligible durable history or the derived ranked index without reranking.
-func (s *Service) SearchHistory(ctx context.Context, req WebSearchRequest) (WebSearchResponse, error) {
+func (s *Service) SearchHistory(ctx context.Context, req web.SearchRequest) (web.SearchResponse, error) {
 	g := s.snapshot()
 	if !g.cfg.Enabled {
-		return WebSearchResponse{}, memory.ErrMemoryDisabled
+		return web.SearchResponse{}, memory.ErrMemoryDisabled
 	}
 	if strings.TrimSpace(req.Query) == "" {
-		return WebSearchResponse{}, memory.ErrInvalidQuery
+		return web.SearchResponse{}, memory.ErrInvalidQuery
 	}
 	limit, err := requestLimit(req.Limit, defaultSearchLimit, maximumSearchLimit)
 	if err != nil {
-		return WebSearchResponse{}, err
+		return web.SearchResponse{}, err
 	}
 	eligible, chunks, err := s.webSelection(ctx, req)
 	if err != nil {
-		return WebSearchResponse{}, err
+		return web.SearchResponse{}, err
 	}
 	var pool searchPool
 	if req.Exact {
@@ -54,17 +56,17 @@ func (s *Service) SearchHistory(ctx context.Context, req WebSearchRequest) (WebS
 		pool, err = s.rankedPool(ctx, g, req.Query, eligible.Conversations, chunks, limit)
 	}
 	if err != nil {
-		return WebSearchResponse{}, err
+		return web.SearchResponse{}, err
 	}
 	matches := pool.matches
 	if pool.mode != memory.ModeExact {
 		matches = balancedMatches(matches, chunks.Blocks, limit)
 	}
-	out := WebSearchResponse{
+	out := web.SearchResponse{
 		Mode:                    pool.mode,
 		DegradedReason:          errorText(pool.diagnostic),
 		ExcludedProjectsOmitted: eligible.ExcludedProjectsOmitted,
-		Hits:                    make([]WebSearchHit, 0, len(matches)),
+		Hits:                    make([]web.SearchHit, 0, len(matches)),
 	}
 	conversations := conversationMap(eligible.Conversations)
 	for i := range matches {
@@ -78,7 +80,10 @@ func (s *Service) SearchHistory(ctx context.Context, req WebSearchRequest) (WebS
 }
 
 // webSelection validates public filters and resolves authoritative search candidates.
-func (s *Service) webSelection(ctx context.Context, req WebSearchRequest) (EligibleConversations, ChunkFilter, error) {
+func (s *Service) webSelection(
+	ctx context.Context,
+	req web.SearchRequest,
+) (EligibleConversations, ChunkFilter, error) {
 	filter, err := webFilter(req)
 	if err != nil {
 		return EligibleConversations{}, ChunkFilter{}, err
@@ -99,7 +104,7 @@ func (s *Service) webSelection(ctx context.Context, req WebSearchRequest) (Eligi
 }
 
 // resolveWebSession verifies a delegated current-chat locator against its durable root.
-func (s *Service) resolveWebSession(ctx context.Context, req WebSearchRequest, filter *HistoryFilter) error {
+func (s *Service) resolveWebSession(ctx context.Context, req web.SearchRequest, filter *HistoryFilter) error {
 	if req.Scope != memory.ScopeCurrent || req.SessionID.IsNone() {
 		return nil
 	}
@@ -116,7 +121,7 @@ func (s *Service) resolveWebSession(ctx context.Context, req WebSearchRequest, f
 }
 
 // webFilter maps operator scope to the durable eligibility query.
-func webFilter(req WebSearchRequest) (HistoryFilter, error) {
+func webFilter(req web.SearchRequest) (HistoryFilter, error) {
 	filter := HistoryFilter{
 		Scope:            req.Scope,
 		RootID:           req.TaskID.OrEmpty(),
@@ -367,7 +372,7 @@ func (s *Service) literalPool(
 }
 
 // webHit maps a candidate to a stable timeline jump with truthful highlighting and provenance.
-func webHit(match *rankedMatch, query string, c Conversation, root RootEligibility) WebSearchHit {
+func webHit(match *rankedMatch, query string, c Conversation, root RootEligibility) web.SearchHit {
 	chunk := &match.chunk
 	snippet, ranges := literalSnippet(chunk.Text, query)
 	if len(ranges) == 0 {
@@ -383,7 +388,7 @@ func webHit(match *rankedMatch, query string, c Conversation, root RootEligibili
 	) + ":" + string(
 		chunk.Kind,
 	)
-	return WebSearchHit{
+	return web.SearchHit{
 		ID:           id,
 		TaskID:       chunk.RootID,
 		SessionID:    session,
@@ -404,36 +409,36 @@ func webHit(match *rankedMatch, query string, c Conversation, root RootEligibili
 }
 
 // FindInConversation searches visible durable entries even when global memory is disabled or excluded.
-func (s *Service) FindInConversation(ctx context.Context, req WebFindRequest) (WebFindResponse, error) {
+func (s *Service) FindInConversation(ctx context.Context, req web.FindRequest) (web.FindResponse, error) {
 	if req.TaskID.IsSome() == req.SessionID.IsSome() || strings.TrimSpace(req.Query) == "" || req.Offset < 0 {
-		return WebFindResponse{}, memory.ErrInvalidQuery
+		return web.FindResponse{}, memory.ErrInvalidQuery
 	}
 	limit, err := requestLimit(req.Limit, findLimit, findLimit)
 	if err != nil {
-		return WebFindResponse{}, err
+		return web.FindResponse{}, err
 	}
 	id := req.TaskID.OrElse(req.SessionID.OrEmpty())
 	identity, err := s.history.ResolveConversationIdentity(ctx, id)
 	if err != nil {
-		return WebFindResponse{}, err
+		return web.FindResponse{}, err
 	}
 	c, ok := identity.Get()
 	if !ok || c.ParentID.IsSome() != req.SessionID.IsSome() {
-		return WebFindResponse{}, memory.ErrTargetNotFound
+		return web.FindResponse{}, memory.ErrTargetNotFound
 	}
 	history, err := s.readHistory(ctx, c, Watermark{}, false)
 	if err != nil {
-		return WebFindResponse{}, err
+		return web.FindResponse{}, err
 	}
 	return findMatches(history.turns, req.Query, req.Offset, limit), nil
 }
 
 // findMatches counts rendered entries rather than separate blocks or occurrences.
-func findMatches(turns []historyTurn, query string, offset, limit int) WebFindResponse {
-	out := WebFindResponse{
+func findMatches(turns []historyTurn, query string, offset, limit int) web.FindResponse {
+	out := web.FindResponse{
 		TotalEntries: 0,
 		HasMore:      false,
-		Matches:      make([]WebFindMatch, 0, limit),
+		Matches:      make([]web.FindMatch, 0, limit),
 	}
 	seen := make(map[blockKey]bool)
 	for _, turn := range turns {
@@ -454,7 +459,7 @@ func findMatches(turns []historyTurn, query string, offset, limit int) WebFindRe
 			seen[key] = true
 			out.TotalEntries++
 			if out.TotalEntries > offset && len(out.Matches) < limit {
-				out.Matches = append(out.Matches, WebFindMatch{
+				out.Matches = append(out.Matches, web.FindMatch{
 					AnchorCursor: block.cursor,
 					AnchorSlot:   block.slot,
 					TurnOrdinal:  turn.number,

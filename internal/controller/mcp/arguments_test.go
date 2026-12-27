@@ -19,16 +19,19 @@ func TestProjectCallerSchemas(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
 	external := callerShape{
-		delegated: false,
-		managed:   false,
+		memoryScope: 0,
+		delegated:   false,
+		managed:     false,
 	}
 	managed := callerShape{
-		delegated: false,
-		managed:   true,
+		memoryScope: 0,
+		delegated:   false,
+		managed:     true,
 	}
 	delegated := callerShape{
-		delegated: true,
-		managed:   false,
+		memoryScope: 0,
+		delegated:   true,
+		managed:     false,
 	}
 
 	type schemaExpectation struct {
@@ -178,16 +181,19 @@ func TestCallerProjectedArgumentAdvice(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
 	managed := callerShape{
-		delegated: false,
-		managed:   true,
+		memoryScope: 0,
+		delegated:   false,
+		managed:     true,
 	}
 	delegated := callerShape{
-		delegated: true,
-		managed:   false,
+		memoryScope: 0,
+		delegated:   true,
+		managed:     false,
 	}
 	external := callerShape{
-		delegated: false,
-		managed:   false,
+		memoryScope: 0,
+		delegated:   false,
+		managed:     false,
 	}
 
 	// Act by formatting invalid-argument advice for hidden and caller-required parameters.

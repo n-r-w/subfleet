@@ -123,7 +123,11 @@ func readTaskWindow(ctx context.Context, read SessionReadSnapshot, q web.TaskQue
 	positions := historyPositions(cursors)
 	var window taskWindow
 	var seed int64
-	if seek, ok := q.Page.Seek.Get(); ok {
+	ordinal, err := positions.seekOrdinal(q.Page)
+	if err != nil {
+		return taskWindow{}, err
+	}
+	if seek, ok := ordinal.Get(); ok {
 		var before, after int
 		seed, before, after = positions.seekHistory(seek, q.Page.Limit)
 		window, err = seekTaskWindow(ctx, read, q.ID, positions, seed, before, after)

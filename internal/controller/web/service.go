@@ -45,6 +45,7 @@ const (
 type Service struct {
 	apiMux      *http.ServeMux
 	monitor     MonitorUsecase
+	memory      MemoryUsecase
 	workbench   WorkbenchUsecase
 	lifecycle   LifecycleUsecase
 	projects    ProjectUsecase
@@ -77,6 +78,7 @@ func New(
 	projects ProjectUsecase,
 	workStages WorkStageUsecase,
 	fileBrowser FileBrowserUsecase,
+	memory MemoryUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
@@ -93,6 +95,7 @@ func New(
 		projects,
 		workStages,
 		fileBrowser,
+		memory,
 		sub,
 	)
 }
@@ -108,6 +111,7 @@ func newWithAssets(
 	projects ProjectUsecase,
 	workStages WorkStageUsecase,
 	fileBrowser FileBrowserUsecase,
+	memory MemoryUsecase,
 	assets fs.FS,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
@@ -121,6 +125,7 @@ func newWithAssets(
 	s := &Service{
 		apiMux:            apiMux,
 		monitor:           monitor,
+		memory:            memory,
 		workbench:         workbench,
 		lifecycle:         lifecycle,
 		projects:          projects,

@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 	"unicode/utf8"
+
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // Sketch budget bounds the response and each edge turn's share.
@@ -15,26 +17,30 @@ const (
 )
 
 // Sketch samples stored-vector novelty or evenly spaced milestones without provider calls.
-func (s *Service) Sketch(ctx context.Context, caller CallerContext, req SketchRequest) (SketchResponse, error) {
+func (s *Service) Sketch(
+	ctx context.Context,
+	caller mcp.CallerContext,
+	req mcp.SketchRequest,
+) (mcp.SketchResponse, error) {
 	g := s.snapshot()
 	c, root, err := s.resolveTarget(ctx, g, caller, req.TargetID)
 	if err != nil {
-		return SketchResponse{}, err
+		return mcp.SketchResponse{}, err
 	}
 	budget, err := requestLimit(req.MaxChars, sketchDefaultChars, sketchMaximumChars)
 	if err != nil {
-		return SketchResponse{}, err
+		return mcp.SketchResponse{}, err
 	}
 	history, err := s.readHistory(ctx, c, Watermark{}, true)
 	if err != nil {
-		return SketchResponse{}, err
+		return mcp.SketchResponse{}, err
 	}
 	turns := readableTurns(history.turns)
-	out := SketchResponse{
+	out := mcp.SketchResponse{
 		TargetID:   encodeRef(c.Key, c.ParentID.IsSome()),
 		Title:      root.Title,
 		TotalTurns: len(turns),
-		Mode:       SketchStructural,
+		Mode:       mcp.SketchStructural,
 		Entries:    nil,
 	}
 	var means map[int64][]float32
@@ -47,7 +53,7 @@ func (s *Service) Sketch(ctx context.Context, caller CallerContext, req SketchRe
 		}
 	}
 	if len(means) > 0 && len(means)*2 >= len(turns) {
-		out.Mode = SketchVector
+		out.Mode = mcp.SketchVector
 	}
 	out.Entries = sketchEntries(turns, means, out.Mode, budget)
 	return out, nil
@@ -94,11 +100,11 @@ func turnVectors(turns []historyTurn, chunks []VectorChunk) map[int64][]float32 
 }
 
 // sketchEntries reserves first and last turns, then samples milestones under a shared rune budget.
-func sketchEntries(turns []historyTurn, means map[int64][]float32, mode SketchMode, budget int) []SketchEntry {
+func sketchEntries(turns []historyTurn, means map[int64][]float32, mode mcp.SketchMode, budget int) []mcp.SketchEntry {
 	if len(turns) == 0 {
 		return nil
 	}
-	selected := make(map[int]SketchEntry)
+	selected := make(map[int]mcp.SketchEntry)
 	add := func(i, capRunes int) {
 		if len(turns[i].blocks) == 0 || capRunes <= 0 {
 			return
@@ -108,7 +114,7 @@ func sketchEntries(turns []historyTurn, means map[int64][]float32, mode SketchMo
 			return
 		}
 		first := &turns[i].blocks[0]
-		selected[i] = SketchEntry{
+		selected[i] = mcp.SketchEntry{
 			Turn:      int64(i + 1),
 			Timestamp: first.stamp,
 			BlockType: first.kind,
@@ -135,7 +141,7 @@ func sketchEntries(turns []historyTurn, means map[int64][]float32, mode SketchMo
 		indices = append(indices, i)
 	}
 	slices.Sort(indices)
-	out := make([]SketchEntry, 0, len(indices))
+	out := make([]mcp.SketchEntry, 0, len(indices))
 	for _, i := range indices {
 		out = append(out, selected[i])
 	}
@@ -143,7 +149,7 @@ func sketchEntries(turns []historyTurn, means map[int64][]float32, mode SketchMo
 }
 
 // nextMilestone maximizes minimum distance to existing milestones, using time spacing when no vector pairs exist.
-func nextMilestone(turns []historyTurn, means map[int64][]float32, mode SketchMode, used map[int]bool) int {
+func nextMilestone(turns []historyTurn, means map[int64][]float32, mode mcp.SketchMode, used map[int]bool) int {
 	best, bestNovel, bestSpacing := -1, -1.0, -1
 	for i, turn := range turns {
 		if used[i] {
@@ -154,13 +160,13 @@ func nextMilestone(turns []historyTurn, means map[int64][]float32, mode SketchMo
 		for j := range used {
 			spacing = min(spacing, max(i-j, j-i))
 			other := means[turns[j].number]
-			if mode == SketchVector && len(vector) != 0 && len(vector) == len(other) {
+			if mode == mcp.SketchVector && len(vector) != 0 && len(vector) == len(other) {
 				novelty = min(novelty, 1-cosine(vector, other))
 			}
 		}
 		if math.IsInf(novelty, 1) {
 			novelty = -1
-			if mode == SketchVector && len(vector) != 0 {
+			if mode == mcp.SketchVector && len(vector) != 0 {
 				novelty = 2
 			}
 		}

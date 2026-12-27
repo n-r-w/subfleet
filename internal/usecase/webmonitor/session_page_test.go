@@ -199,10 +199,11 @@ func TestSessionPagePreservesNonRoutineSuspensionDiagnostic(t *testing.T) {
 		{
 			name: "tail read returns faulted suspension with preserved detail",
 			page: web.TimelinePage{
-				Before: mo.None[int64](),
-				After:  mo.None[int64](),
-				Seek:   mo.None[int64](),
-				Limit:  1,
+				Before:       mo.None[int64](),
+				After:        mo.None[int64](),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        1,
 			},
 			wantCursor: []int64{12},
 			wantDetail: faultDetail,
@@ -212,10 +213,11 @@ func TestSessionPagePreservesNonRoutineSuspensionDiagnostic(t *testing.T) {
 		{
 			name: "head forward read sees answer with more ahead",
 			page: web.TimelinePage{
-				Before: mo.None[int64](),
-				After:  mo.Some(int64(0)),
-				Seek:   mo.None[int64](),
-				Limit:  1,
+				Before:       mo.None[int64](),
+				After:        mo.Some(int64(0)),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        1,
 			},
 			wantCursor: []int64{10},
 			wantDetail: "",
@@ -225,10 +227,11 @@ func TestSessionPagePreservesNonRoutineSuspensionDiagnostic(t *testing.T) {
 		{
 			name: "forward after answer skips routine stop and returns faulted suspension",
 			page: web.TimelinePage{
-				Before: mo.None[int64](),
-				After:  mo.Some(int64(10)),
-				Seek:   mo.None[int64](),
-				Limit:  1,
+				Before:       mo.None[int64](),
+				After:        mo.Some(int64(10)),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        1,
 			},
 			wantCursor: []int64{12},
 			wantDetail: faultDetail,

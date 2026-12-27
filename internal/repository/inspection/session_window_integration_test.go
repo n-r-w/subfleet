@@ -73,10 +73,11 @@ func TestSessionWindowReadsBoundedAtomicGroups(t *testing.T) {
 	query := web.SessionQuery{
 		ID: "parent",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  1,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        1,
 		},
 	}
 
@@ -144,10 +145,11 @@ func TestSessionWindowReadsBoundedAtomicGroups(t *testing.T) {
 	task, err := monitor.GetTask(ctx, web.TaskQuery{
 		ID: "root",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  1,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        1,
 		},
 	})
 	require.NoError(t, err)
@@ -213,10 +215,11 @@ func assertSessionPageReplay(t *testing.T, monitor *webmonitor.Service, id strin
 	q := web.SessionQuery{
 		ID: id,
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.Some(int64(0)),
-			Seek:   mo.None[int64](),
-			Limit:  200,
+			Before:       mo.None[int64](),
+			After:        mo.Some(int64(0)),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        200,
 		},
 	}
 	full, err := monitor.GetSessionDetail(t.Context(), q)
@@ -225,10 +228,11 @@ func assertSessionPageReplay(t *testing.T, monitor *webmonitor.Service, id strin
 	for _, limit := range []int{1, 2, 50} {
 		for _, forward := range []bool{true, false} {
 			q.Page = web.TimelinePage{
-				Before: mo.None[int64](),
-				After:  mo.TupleToOption(int64(0), forward),
-				Seek:   mo.None[int64](),
-				Limit:  limit,
+				Before:       mo.None[int64](),
+				After:        mo.TupleToOption(int64(0), forward),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        limit,
 			}
 			var all []web.SessionActivity
 			for {

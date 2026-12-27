@@ -38,6 +38,7 @@ type Service struct {
 	config    CatalogConfig
 	execution ExecutionReleaser
 	live      LiveNotifier
+	memory    MemoryProjectSync
 	// options holds immutable paths and retention settings.
 	options Options
 	// fetches coalesces remote fetches, independently of other workspace activity.
@@ -74,6 +75,7 @@ func New(
 	config CatalogConfig,
 	execution ExecutionReleaser,
 	live LiveNotifier,
+	memory MemoryProjectSync,
 ) *Service {
 	options.AgentScratchPatterns = slices.Clone(options.AgentScratchPatterns)
 	if options.Now == nil {
@@ -90,6 +92,7 @@ func New(
 		config:     config,
 		execution:  execution,
 		live:       live,
+		memory:     memory,
 		options:    options,
 		fetches:    singleflight.Group{},
 		mu:         sync.Mutex{},

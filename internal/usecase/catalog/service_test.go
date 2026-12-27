@@ -125,10 +125,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:               0,
 			},
 			want: mcpuc.ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  true,
-				Workflows:  true,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   true,
+				Workflows:   true,
+				Init:        true,
 			},
 		},
 		{
@@ -144,10 +145,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:               1,
 			},
 			want: mcpuc.ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  true,
-				Workflows:  true,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   true,
+				Workflows:   true,
+				Init:        true,
 			},
 		},
 		{
@@ -163,10 +165,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:               2,
 			},
 			want: mcpuc.ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  true,
-				Init:       false,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   true,
+				Init:        false,
 			},
 		},
 		{
@@ -182,10 +185,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:               1,
 			},
 			want: mcpuc.ToolAccess{
-				WaitPolicy: configuredPolicy,
-				Subagents:  false,
-				Workflows:  true,
-				Init:       false,
+				MemoryScope: 0,
+				WaitPolicy:  configuredPolicy,
+				Subagents:   false,
+				Workflows:   true,
+				Init:        false,
 			},
 		},
 		{
@@ -201,10 +205,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:               0,
 			},
 			want: mcpuc.ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  true,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   true,
+				Init:        true,
 			},
 		},
 		{
@@ -220,10 +225,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:               1,
 			},
 			want: mcpuc.ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  true,
-				Workflows:  false,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   true,
+				Workflows:   false,
+				Init:        true,
 			},
 		},
 		{
@@ -239,10 +245,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:               1,
 			},
 			want: mcpuc.ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  false,
-				Init:       false,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   false,
+				Init:        false,
 			},
 		},
 		{
@@ -258,10 +265,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:               1,
 			},
 			want: mcpuc.ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  false,
-				Init:       false,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   false,
+				Init:        false,
 			},
 		},
 	}
@@ -285,10 +293,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 	require.Equal(
 		t,
 		mcpuc.ToolAccess{
-			WaitPolicy: delegation.WaitPolicy{},
-			Subagents:  true,
-			Workflows:  false,
-			Init:       true,
+			MemoryScope: 0,
+			WaitPolicy:  delegation.WaitPolicy{},
+			Subagents:   true,
+			Workflows:   false,
+			Init:        true,
 		},
 		svcDisabled.ToolAccess(delegation.Identity{
 			ManagedRootID:       mo.None[string](),
@@ -304,10 +313,11 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 	require.Equal(
 		t,
 		mcpuc.ToolAccess{
-			WaitPolicy: configuredPolicy,
-			Subagents:  false,
-			Workflows:  false,
-			Init:       false,
+			MemoryScope: 0,
+			WaitPolicy:  configuredPolicy,
+			Subagents:   false,
+			Workflows:   false,
+			Init:        false,
 		},
 		svcDisabled.ToolAccess(delegation.Identity{
 			ManagedRootID:       mo.None[string](),

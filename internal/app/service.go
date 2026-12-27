@@ -32,10 +32,12 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+	"github.com/n-r-w/subfleet/internal/infra/memoryhttp"
 	"github.com/n-r-w/subfleet/internal/infra/operationoutput"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	lifecyclerepo "github.com/n-r-w/subfleet/internal/repository/lifecycle"
+	"github.com/n-r-w/subfleet/internal/repository/memorydb"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
@@ -49,6 +51,7 @@ import (
 	lifecycleuc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
+	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
@@ -103,6 +106,9 @@ type Service struct {
 	http       *httpcontroller.Service
 	mcp        *mcpcontroller.Service
 	db         *sqlite.Service
+	memory     *memory.Service
+	memoryDB   *memorydb.Service
+	memoryHTTP *memoryhttp.Service
 	daemon     *daemon.Service
 	workspaces *workspaceuc.Service
 }
@@ -143,12 +149,15 @@ func New(
 	if err != nil {
 		return nil, errors.Join(err, listener.Close(), db.Close())
 	}
+	memoryDB := memorydb.New(ctx, cfg.StateDir)
+	memoryHTTP := memoryhttp.New()
 	closeStartup := func() error {
+		memoryHTTP.CloseIdleConnections()
 		var closeErr error
 		if webListener != nil {
 			closeErr = errors.Join(closeErr, webListener.Close())
 		}
-		return errors.Join(closeErr, listener.Close(), db.Close())
+		return errors.Join(closeErr, listener.Close(), memoryDB.Close(), db.Close())
 	}
 	if sweepErr := acpDriver.SweepStaleArtifacts(ctx); sweepErr != nil {
 		return nil, errors.Join(fmt.Errorf("clean stale ACP artifacts: %w", sweepErr), closeStartup())
@@ -168,6 +177,7 @@ func New(
 	executionStore := executionrepo.New(db, runs)
 	queries := inspection.New(db.Reader)
 	observations := live.New()
+	memSvc := memory.New(memoryDB, queries, observations, memoryHTTP, memoryHTTP, cfg.Memory)
 	workflows := workflow.New(runs, observations, dirs, agents, workflow.ActivationText{
 		Activation: mcpcontroller.FormatActivation,
 		FollowUp:   mcpcontroller.FormatFollowUp,
@@ -200,6 +210,7 @@ func New(
 		agents,
 		executor,
 		observations,
+		memSvc,
 	)
 	executor.ConfigureCheckoutInspector(git)
 	if recoveryErr := recoverWorkspaces(ctx, workspaces); recoveryErr != nil {
@@ -229,13 +240,13 @@ func New(
 		Workflows: workflows,
 	})
 	statuses := status.New(queries, executionStore, observations, executor.Shutdown(), time.Now)
-	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, executor, workflows, executionStore, observations)
+	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, executor, workflows, executionStore, observations, memSvc)
 	controller := mcpcontroller.New(mcpUsecase, appVersion)
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, executor,
 		map[driver.Kind]daemon.ManagedAgentManager{
 			driver.TmuxSession: terminal,
 			driver.ACP:         acpDriver,
-		}, level, controller.RefreshTools)
+		}, level, controller.RefreshTools, memSvc)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), closeStartup())
 	}
@@ -253,10 +264,11 @@ func New(
 		lifecycle,
 		workbench.New(agents, dirs, queries, executor, branches, workspaces),
 		reviewer,
-		lifecycleuc.New(lifecyclerepo.New(db, executionStore), executor, observations, webFiles, workflows),
+		lifecycleuc.New(lifecyclerepo.New(db, executionStore), executor, observations, webFiles, workflows, memSvc),
 		workspaces,
 		workstageuc.New(workstagerepo.New(db), observations),
 		fileBrowser,
+		memSvc,
 	)
 	var webHandler http.Handler
 	if webListener != nil {
@@ -283,6 +295,9 @@ func New(
 		),
 		mcp:        controller,
 		db:         db,
+		memory:     memSvc,
+		memoryDB:   memoryDB,
+		memoryHTTP: memoryHTTP,
 		daemon:     lifecycle,
 		workspaces: workspaces,
 	}, nil
@@ -353,6 +368,9 @@ func (s *Service) Serve(ctx context.Context) error {
 	select {
 	case <-transport.serving:
 		resumeErr = s.executor.ResumeChats(admission)
+		if resumeErr == nil {
+			s.memory.Start(admission)
+		}
 	case primaryServeErr = <-served:
 		served = nil
 	}
@@ -393,7 +411,19 @@ func (s *Service) Serve(ctx context.Context) error {
 	// Admitted checkout drains still need the execution service and SQLite after HTTP admission closes.
 	workspaceErr := s.workspaces.Close(shutdownCtx)
 	s.daemon.BeginShutdown()
-	finalErr := errors.Join(serveErr, shutdownErr, sessionErr, workspaceErr, s.daemon.Close(ctx), s.db.Close())
+	daemonErr := s.daemon.Close(ctx)
+	memoryErr := s.memory.Close(shutdownCtx)
+	s.memoryHTTP.CloseIdleConnections()
+	finalErr := errors.Join(
+		serveErr,
+		shutdownErr,
+		sessionErr,
+		workspaceErr,
+		daemonErr,
+		memoryErr,
+		s.memoryDB.Close(),
+		s.db.Close(),
+	)
 	if finalErr != nil {
 		slog.WarnContext(shutdownCtx, daemonStopped, "error", finalErr)
 	} else {

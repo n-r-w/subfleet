@@ -1,6 +1,6 @@
 # MCP tool contract
 
-Subfleet exposes seven delegation tools and up to six [workflow tools](#workflow-tools). Use `tools/list` for the current descriptions and input schemas. All input fields are required unless marked optional. Examples show the JSON payload without the MCP transport envelope. Treat descriptions and guidance as explanatory text, not strings to match.
+Subfleet exposes seven delegation tools, up to six [workflow tools](#workflow-tools), and five [memory tools](#memory-tools) when available to the caller. Use `tools/list` for the current descriptions and input schemas. All input fields are required unless marked optional. Examples show the JSON payload without the MCP transport envelope. Treat descriptions and guidance as explanatory text, not strings to match.
 
 All agent-facing surfaces (tool and parameter descriptions, input schemas, prompts, tool replies, and tool errors) apply minimal sufficiency and rely only on facts visible to the calling agent. They omit internal Subfleet connection-mode terminology (such as `external standalone`, `managed`, `delegated`, or `non-delegated`). Instead of explaining in prose when a parameter does not apply to a caller, `tools/list` projects caller-scoped schemas that include only applicable arguments and mark `orchestrator_token` as required when that caller must supply it.
 
@@ -157,6 +157,18 @@ For another wait, pass only the sessions that did not return a result and were n
 A successful stop that returns `stopped` or `failed` consumes that result, so a pending or later `subagent_wait` sees the session as inactive. A stop that returns `completed` leaves an unread answer available to `subagent_wait` once. An interrupt that fails before settling the turn does not consume its result.
 
 A stop from the Web UI or Operator API is different: `subagent_wait` returns the stop once with `stopped_by: "user"`, unless the parent calls `subagent_stop` first.
+
+## Memory tools
+
+Use `tools/list` to see which tools and scopes you can use. None of the memory tools takes `orchestrator_token`. If a tool shows `scope`, omit it for the default (`workspace` if available, otherwise `current`). `current` covers the current chat and its subagent tree, `workspace` covers the same project, and `all` searches all available projects.
+
+- `memory_recall`: Search relevant passages with `query`. Optional filters are `scope`, `block_type`, `role`, `since`, `until`, and `limit` (1–20; default 8). Dates use RFC 3339. Each hit includes a `target_id` and turn number for `memory_get`. Use `oneline: true` for short snippets without surrounding context.
+- `memory_get`: Read verbatim turns. Omit `target_id` to read your own conversation. Select an inclusive range with `from` and `to`, or use `tail` for recent turns. Optionally filter by `block_type` and set `max_chars` (default 12000; maximum 40000). To continue a truncated read, pass the returned `next_cursor` as `cursor`.
+- `memory_scan`: Find literal `query` matches in one conversation. Optional `target_id` defaults to your own conversation; `limit` ranges from 1 to 50 (default 20). Use `get_from` and `get_to` for the matching turn range.
+- `memory_sessions`: List conversations and direct subagents with their `target_id` values. Optional filters are `scope`, `since`, `until`, and `include_archived` (default true). Paginate with `limit` (1–50; default 20) and `offset`.
+- `memory_sketch`: Get a compact overview without reading the full transcript. Optional `target_id` defaults to your own conversation; `max_chars` defaults to 8000 and accepts up to 24000.
+
+`block_type` accepts `all`, `conversation`, `thinking`, `tool_call`, or `tool_output`. For a known direct subagent, you can pass its local `sf-N` as `target_id`. If that ID is ambiguous, use the opaque reference returned by `memory_sessions` instead.
 
 ## Workflow tools
 

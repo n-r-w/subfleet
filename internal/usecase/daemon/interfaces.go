@@ -7,7 +7,12 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/daemon CatalogLifecycle,SessionLifecycle,ManagedAgentManager
+// MemoryConfigSync applies the published indexing and retrieval configuration.
+type MemoryConfigSync interface {
+	ApplyConfig(cfg config.MemoryConfig)
+}
+
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/daemon CatalogLifecycle,SessionLifecycle,ManagedAgentManager,MemoryConfigSync
 
 // ConfigLoader reads and validates the same complete configuration as startup.
 type ConfigLoader func() (config.Config, error)

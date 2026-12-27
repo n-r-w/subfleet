@@ -201,10 +201,11 @@ func TestTaskBrowsing(t *testing.T) {
 	selected := web.TaskQuery{
 		ID: "orch-1",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  2,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        2,
 		},
 	}
 	snapshot, err := monitor.GetTask(ctx, selected)
@@ -272,10 +273,11 @@ func TestTaskBrowsing(t *testing.T) {
 	detail, err := monitor.GetSessionDetail(ctx, web.SessionQuery{
 		ID: "parent",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  50,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        50,
 		},
 	})
 	// Assert the obsolete column is gone, old tools remain generic, and canonical identity drives new cards.
@@ -305,10 +307,11 @@ func TestTaskBrowsing(t *testing.T) {
 	detail, err = monitor.GetSessionDetail(ctx, web.SessionQuery{
 		ID: "parent",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  50,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        50,
 		},
 	})
 	require.NoError(t, err)
@@ -421,7 +424,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.NoError(t, err)
 	reader := inspection.New(db.Reader)
 	monitor := newCheckoutMonitor(reader, source, nil, nil, "")
-	server := httptest.NewServer(web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil))
+	server := httptest.NewServer(web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 	defer server.Close()
 	client, err := operator.NewClientWithResponses(server.URL)
 	require.NoError(t, err)
@@ -433,14 +436,15 @@ func TestNestedWaitHistory(t *testing.T) {
 	}
 	repo := store.New(db, nil)
 	roles := catalog.New(config.Config{}, nil)
-	tools := mcp.New(roles, identity, status.New(reader, repo, source, nil, time.Now), nil, nil, repo, source)
+	tools := mcp.New(roles, identity, status.New(reader, repo, source, nil, time.Now), nil, nil, repo, source, nil)
 	query := web.TaskQuery{
 		ID: "orch-1",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  20,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        20,
 		},
 	}
 	initial, err := monitor.GetTask(ctx, query)
@@ -478,10 +482,11 @@ func TestNestedWaitHistory(t *testing.T) {
 		active, e := monitor.GetSessionDetail(ctx, web.SessionQuery{
 			ID: parent.ID,
 			Page: web.TimelinePage{
-				Before: mo.None[int64](),
-				After:  mo.None[int64](),
-				Seek:   mo.None[int64](),
-				Limit:  50,
+				Before:       mo.None[int64](),
+				After:        mo.None[int64](),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        50,
 			},
 		})
 		// Assert a similarly named native tool remains a diagnostic, not another action.
@@ -568,10 +573,11 @@ func TestNestedWaitHistory(t *testing.T) {
 	detail, err := reloaded.GetSessionDetail(ctx, web.SessionQuery{
 		ID: parent.ID,
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  50,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        50,
 		},
 	})
 	require.NoError(t, err)

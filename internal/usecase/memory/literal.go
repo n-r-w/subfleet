@@ -5,19 +5,15 @@ import (
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
 )
 
 // snippetContext is the number of source runes retained on either side of the first match.
 const snippetContext = 120
 
-// MatchRange identifies a half-open UTF-16 code-unit range in a returned snippet.
-type MatchRange struct {
-	Start int // Inclusive start of the match.
-	End   int // Exclusive end of the match.
-}
-
 // literalSnippet locates literal matches in a bounded context around the first occurrence.
-func literalSnippet(text, query string) (string, []MatchRange) {
+func literalSnippet(text, query string) (string, []web.MatchRange) {
 	if query == "" {
 		return "", nil
 	}
@@ -33,9 +29,9 @@ func literalSnippet(text, query string) (string, []MatchRange) {
 }
 
 // literalRanges converts non-overlapping literal occurrences to snippet-relative UTF-16 offsets.
-func literalRanges(source []rune, needle string, length int) []MatchRange {
+func literalRanges(source []rune, needle string, length int) []web.MatchRange {
 	folded := strings.Map(foldRune, string(source))
-	var ranges []MatchRange
+	var ranges []web.MatchRange
 	var offset int
 	for {
 		before, after, ok := strings.Cut(folded, needle)
@@ -50,7 +46,7 @@ func literalRanges(source []rune, needle string, length int) []MatchRange {
 		for _, r := range source[n : n+length] {
 			offset += utf16.RuneLen(r)
 		}
-		ranges = append(ranges, MatchRange{
+		ranges = append(ranges, web.MatchRange{
 			Start: start,
 			End:   offset,
 		})

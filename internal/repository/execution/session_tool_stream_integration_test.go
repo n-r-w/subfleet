@@ -78,10 +78,11 @@ func TestDirectSessionStreamVerifiedAction(t *testing.T) {
 	snapshot, err := monitor.GetSessionDetail(ctx, web.SessionQuery{
 		ID: "sf-1",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  50,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        50,
 		},
 	})
 	require.NoError(t, err)
@@ -121,10 +122,11 @@ func TestDirectSessionStreamVerifiedAction(t *testing.T) {
 	snapshot, err = monitor.GetSessionDetail(ctx, web.SessionQuery{
 		ID: "sf-1",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  50,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        50,
 		},
 	})
 	require.NoError(t, err)
@@ -161,7 +163,7 @@ func TestSessionStreamWaitResponses(t *testing.T) {
 	require.NoError(t, err)
 	source := live.New()
 	monitor := newCheckoutMonitor(repo, source, nil, nil, "")
-	server := httptest.NewServer(web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil))
+	server := httptest.NewServer(web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 	defer server.Close()
 	client, err := operator.NewClientWithResponses(server.URL)
 	require.NoError(t, err)

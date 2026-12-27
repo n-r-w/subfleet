@@ -446,6 +446,21 @@ func (mr *MockProjectUsecaseMockRecorder) StartProvision(arg0, arg1 any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartProvision", reflect.TypeOf((*MockProjectUsecase)(nil).StartProvision), arg0, arg1)
 }
 
+// UpdateProjectMemory mocks base method.
+func (m *MockProjectUsecase) UpdateProjectMemory(arg0 context.Context, arg1 string, arg2 bool) (ProjectMemoryReceipt, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateProjectMemory", arg0, arg1, arg2)
+	ret0, _ := ret[0].(ProjectMemoryReceipt)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateProjectMemory indicates an expected call of UpdateProjectMemory.
+func (mr *MockProjectUsecaseMockRecorder) UpdateProjectMemory(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProjectMemory", reflect.TypeOf((*MockProjectUsecase)(nil).UpdateProjectMemory), arg0, arg1, arg2)
+}
+
 // UpdateSetupScript mocks base method.
 func (m *MockProjectUsecase) UpdateSetupScript(arg0 context.Context, arg1, arg2 string) (ProjectSummary, error) {
 	m.ctrl.T.Helper()
@@ -748,6 +763,89 @@ func (m *MockWorkbenchUsecase) Stop(arg0 context.Context, arg1 string, arg2 bran
 func (mr *MockWorkbenchUsecaseMockRecorder) Stop(arg0, arg1, arg2, arg3 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Stop", reflect.TypeOf((*MockWorkbenchUsecase)(nil).Stop), arg0, arg1, arg2, arg3)
+}
+
+// MockMemoryUsecase is a mock of MemoryUsecase interface.
+type MockMemoryUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockMemoryUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockMemoryUsecaseMockRecorder is the mock recorder for MockMemoryUsecase.
+type MockMemoryUsecaseMockRecorder struct {
+	mock *MockMemoryUsecase
+}
+
+// NewMockMemoryUsecase creates a new mock instance.
+func NewMockMemoryUsecase(ctrl *gomock.Controller) *MockMemoryUsecase {
+	mock := &MockMemoryUsecase{ctrl: ctrl}
+	mock.recorder = &MockMemoryUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockMemoryUsecase) EXPECT() *MockMemoryUsecaseMockRecorder {
+	return m.recorder
+}
+
+// FindInConversation mocks base method.
+func (m *MockMemoryUsecase) FindInConversation(arg0 context.Context, arg1 FindRequest) (FindResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindInConversation", arg0, arg1)
+	ret0, _ := ret[0].(FindResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindInConversation indicates an expected call of FindInConversation.
+func (mr *MockMemoryUsecaseMockRecorder) FindInConversation(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindInConversation", reflect.TypeOf((*MockMemoryUsecase)(nil).FindInConversation), arg0, arg1)
+}
+
+// Rebuild mocks base method.
+func (m *MockMemoryUsecase) Rebuild(arg0 context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Rebuild", arg0)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Rebuild indicates an expected call of Rebuild.
+func (mr *MockMemoryUsecaseMockRecorder) Rebuild(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Rebuild", reflect.TypeOf((*MockMemoryUsecase)(nil).Rebuild), arg0)
+}
+
+// SearchHistory mocks base method.
+func (m *MockMemoryUsecase) SearchHistory(arg0 context.Context, arg1 SearchRequest) (SearchResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SearchHistory", arg0, arg1)
+	ret0, _ := ret[0].(SearchResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SearchHistory indicates an expected call of SearchHistory.
+func (mr *MockMemoryUsecaseMockRecorder) SearchHistory(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchHistory", reflect.TypeOf((*MockMemoryUsecase)(nil).SearchHistory), arg0, arg1)
+}
+
+// Status mocks base method.
+func (m *MockMemoryUsecase) Status(arg0 context.Context, arg1 bool, arg2 mo.Option[string]) (StatusSnapshot, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Status", arg0, arg1, arg2)
+	ret0, _ := ret[0].(StatusSnapshot)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Status indicates an expected call of Status.
+func (mr *MockMemoryUsecaseMockRecorder) Status(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Status", reflect.TypeOf((*MockMemoryUsecase)(nil).Status), arg0, arg1, arg2)
 }
 
 // MockReviewUsecase is a mock of ReviewUsecase interface.

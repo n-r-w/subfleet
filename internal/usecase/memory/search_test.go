@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -69,7 +72,7 @@ func TestPunctuationSearchBypassesIndex(t *testing.T) {
 	require.Len(t, out.Hits, 1)
 	require.Equal(t, mo.Some(child.Key), out.Hits[0].SessionID)
 	require.EqualValues(t, 21, out.Hits[0].AnchorCursor)
-	require.Equal(t, []MatchRange{{Start: 11, End: 15}}, out.Hits[0].MatchRanges)
+	require.Equal(t, []web.MatchRange{{Start: 11, End: 15}}, out.Hits[0].MatchRanges)
 }
 
 // TestSearchValidation rejects invalid filters before consulting durable history or an index.
@@ -88,7 +91,7 @@ func TestSearchValidation(t *testing.T) {
 		memory.ScopeAll,
 	)
 	badPeriod.Period, badKind.BlockKind, badLimit.Limit = "year", "unrecognized", 51
-	requests := []WebSearchRequest{
+	requests := []web.SearchRequest{
 		badPeriod, badKind, badLimit, operatorSearch(" ", memory.ScopeAll), operatorSearch("q", memory.ScopeNone),
 		operatorSearch("text", memory.ScopeCurrent), operatorSearch("text", memory.ScopeWorkspace),
 	}
@@ -98,7 +101,7 @@ func TestSearchValidation(t *testing.T) {
 		require.ErrorIs(t, err, memory.ErrInvalidQuery)
 	}
 	// Act and assert invalid find and disabled search do not touch history.
-	_, err := service.FindInConversation(t.Context(), WebFindRequest{})
+	_, err := service.FindInConversation(t.Context(), web.FindRequest{})
 	require.ErrorIs(t, err, memory.ErrInvalidQuery)
 	service.ApplyConfig(config.MemoryConfig{})
 	_, err = service.SearchHistory(t.Context(), operatorSearch("text", memory.ScopeAll))
@@ -309,7 +312,7 @@ func TestRecallRoleAndContext(t *testing.T) {
 			Points:       nil,
 			Settlements:  nil,
 		}, nil).Times(2)
-	req := RecallRequest{
+	req := mcp.RecallRequest{
 		Query:     "needle",
 		Scope:     mo.None[memory.Scope](),
 		BlockType: memory.BlockFilterAll,
@@ -359,7 +362,7 @@ func TestFindReturnsSourceErrors(t *testing.T) {
 		id   string
 		want error
 	}{{id: "missing", want: memory.ErrTargetNotFound}, {id: "broken", want: failure}, {id: identity.Key, want: failure}} {
-		req := WebFindRequest{
+		req := web.FindRequest{
 			TaskID:    mo.Some(tc.id),
 			SessionID: mo.None[string](),
 			Query:     "text",
@@ -372,8 +375,8 @@ func TestFindReturnsSourceErrors(t *testing.T) {
 }
 
 // operatorSearch constructs a default operator request with an explicitly chosen scope.
-func operatorSearch(query string, scope memory.Scope) WebSearchRequest {
-	return WebSearchRequest{
+func operatorSearch(query string, scope memory.Scope) web.SearchRequest {
+	return web.SearchRequest{
 		Query:            query,
 		Scope:            scope,
 		TaskID:           mo.None[string](),

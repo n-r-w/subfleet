@@ -198,10 +198,11 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	answer.FileLinks = links
 
 	page := TimelinePage{
-		Before: mo.None[int64](),
-		After:  mo.None[int64](),
-		Seek:   mo.None[int64](),
-		Limit:  50,
+		Before:       mo.None[int64](),
+		After:        mo.None[int64](),
+		AroundCursor: mo.None[int64](),
+		Seek:         mo.None[int64](),
+		Limit:        50,
 	}
 	var history []SessionActivity
 	for i, entry := range []TranscriptEntry{initEntry, waitEntry, wfEntry, toolEntry, answer} {
@@ -259,7 +260,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 		SubagentRoles: nil,
 	}, nil)
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil)
 
 	// Act for missing, failing, and present sessions.
 	rec404 := httptest.NewRecorder()
@@ -435,7 +436,7 @@ func TestTasksProjectSort(t *testing.T) {
 		// Arrange the HTTP boundary and accept only the expected query in the monitor.
 		ctrl := gomock.NewController(t)
 		monitor := NewMockMonitorUsecase(ctrl)
-		svc := New(monitor, NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil, nil, nil)
+		svc := New(monitor, NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil, nil, nil, nil)
 		if tc.code == http.StatusOK {
 			monitor.EXPECT().ListTasks(t.Context(), gomock.Cond(func(query TasksQuery) bool {
 				sortMatches := query.ProjectSort == tc.sort && query.TaskSort == tc.taskSort &&
@@ -463,11 +464,12 @@ func TestTimelineParametersRejectInvalidBounds(t *testing.T) {
 	// Arrange a server whose monitor must not be called for invalid pagination.
 	ctrl := gomock.NewController(t)
 	svc := New(NewMockMonitorUsecase(ctrl),
-		NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil, nil, nil)
+		NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil, nil, nil, nil)
 
 	for _, path := range []string{"/api/v1/sessions/sf-1", "/api/v1/web/tasks/orch-1"} {
 		for _, query := range []string{
 			"before=0", "before=-1", "after=-1", "limit=0", "limit=201", "after=0&before=1", "after=no",
+			"around_cursor=0", "around_cursor=1&before=2", "around_cursor=1&after=0", "around_cursor=1&seek=0",
 		} {
 			// Act through the generated HTTP router.
 			rec := httptest.NewRecorder()
@@ -494,7 +496,7 @@ func TestPostReloadStatusesAndCrossOriginProtection(t *testing.T) {
 		reloader.EXPECT().Reload(gomock.Any()).Return(nil, nil),
 	)
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil)
 	protected := http.NewCrossOriginProtection().Handler(svc)
 
 	// Act & Assert 200 with warning, 400 on error, 503 on ErrReloadClosed.
@@ -570,7 +572,7 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		assets,
+		nil, assets,
 	)
 
 	// Assert API wrong methods return 405 with Allow header.
@@ -686,7 +688,7 @@ func TestNewWithAssetsPanicsWhenIndexMissing(t *testing.T) {
 			nil,
 			nil,
 			nil,
-			assets,
+			nil, assets,
 		)
 	})
 }

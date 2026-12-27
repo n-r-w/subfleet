@@ -664,6 +664,7 @@ model WebProject {
   is_git: boolean;
   explicit: boolean;
   has_setup_script: boolean;
+  memory_excluded: boolean;
   ready_worktrees_count: int32;
   active_chats_count: int32;
   archived_chats_count: int32;
@@ -1046,7 +1047,171 @@ model WebTaskProject {
   path?: string;
   is_git: boolean;
   registered: boolean;
+  memory_excluded: boolean;
 }
+
+@extension("x-enum-varnames", #["WebMemoryScopeCurrent", "WebMemoryScopeProject", "WebMemoryScopeAll"])
+enum WebMemorySearchScope { current, project, all }
+@extension("x-enum-varnames", #["WebMemoryUser", "WebMemoryAssistant", "WebMemoryThinking", "WebMemoryToolCall", "WebMemoryToolOutput", "WebMemoryOutcome"])
+enum WebMemoryBlockKind { user, assistant, thinking, tool_call, tool_output, outcome }
+@extension("x-enum-varnames", #["WebMemoryFilterAll", "WebMemoryFilterConversation", "WebMemoryFilterThinking", "WebMemoryFilterToolCall", "WebMemoryFilterToolOutput"])
+enum WebMemoryBlockFilter { all, conversation, thinking, tool_call, tool_output }
+@extension("x-enum-varnames", #["WebMemoryPeriodAll", "WebMemoryPeriodWeek", "WebMemoryPeriodMonth"])
+union WebMemoryPeriod { "all", "7d", "30d" }
+@extension("x-enum-varnames", #["WebMemorySearchFullText", "WebMemorySearchHybrid", "WebMemorySearchFallback", "WebMemorySearchExact"])
+enum WebMemorySearchMode { full_text, hybrid, full_text_fallback, exact }
+@extension("x-enum-varnames", #["WebMemoryInteractiveDisabled", "WebMemoryInteractiveFullText", "WebMemoryInteractiveHybrid", "WebMemoryInteractiveFallback"])
+enum WebMemoryInteractiveMode { disabled, full_text, hybrid, full_text_fallback }
+@extension("x-enum-varnames", #["WebMemoryProviderDisabled", "WebMemoryProviderHealthy", "WebMemoryProviderUnavailable"])
+enum WebMemoryProviderHealth { disabled, healthy, unavailable }
+
+/** A half-open UTF-16 range inside a search snippet. */
+model WebMemoryMatchRange {
+  start: integer;
+  end: integer;
+}
+
+/** A search result's exact timeline position and display text. */
+model WebConversationFindMatch {
+  anchor_cursor: int64;
+  anchor_slot: integer;
+  turn_ordinal: int64;
+  block_kind: WebMemoryBlockKind;
+  created_at: utcDateTime;
+  snippet: string;
+  match_ranges: WebMemoryMatchRange[];
+}
+
+model WebMemorySearchHit extends WebConversationFindMatch {
+  id: string;
+  task_id: string;
+  session_id?: string;
+  title: string;
+  project_key: string;
+  project_name: string;
+  role?: string;
+  archived: boolean;
+  semantic_only: boolean;
+}
+
+model WebMemorySearchResponse {
+  mode: WebMemorySearchMode;
+  degraded_reason?: string;
+  excluded_projects_omitted: boolean;
+  hits: WebMemorySearchHit[];
+}
+
+model WebConversationFindResponse {
+  total_entries: integer;
+  has_more: boolean;
+  matches: WebConversationFindMatch[];
+}
+
+model WebMemoryProviderStatus {
+  status: WebMemoryProviderHealth;
+  `model`?: string;
+  error?: string;
+}
+
+model WebMemoryIndexStatus {
+  chunks_total: integer;
+  embeddings_pending: integer;
+  rebuilding: boolean;
+  rebuild_done?: integer;
+  rebuild_total?: integer;
+  storage_error?: string;
+}
+
+model WebMemoryProjectStatus {
+  excluded: boolean;
+  indexing_queued: boolean;
+  chunks_count: integer;
+  chats_count: integer;
+  archived_chats_count: integer;
+}
+
+/** With summary=true, only enabled is returned. */
+model WebMemoryStatusResponse {
+  enabled: boolean;
+  interactive_mode?: WebMemoryInteractiveMode;
+  embeddings?: WebMemoryProviderStatus;
+  reranker?: WebMemoryProviderStatus;
+  index?: WebMemoryIndexStatus;
+  project?: WebMemoryProjectStatus;
+}
+
+model WebProjectMemoryUpdate {
+  @extension("x-go-type", "mo.Option[bool]")
+  @extension("x-go-type-import", #{ path: "github.com/samber/mo", name: "mo" })
+  excluded: boolean;
+}
+
+model WebProjectMemoryReceipt {
+  project_key: string;
+  excluded: boolean;
+  indexing_queued: boolean;
+}
+
+@get
+@route("/api/v1/web/memory/search")
+@operationId("SearchMemoryHistory")
+@tag("web")
+op searchMemoryHistory(
+  @query q: string,
+  @query scope: WebMemorySearchScope,
+  @query task_id?: string,
+  @query session_id?: string,
+  @query project_key?: string,
+  @query include_archived?: boolean,
+  @query include_subagents?: boolean,
+  @query block_kind?: WebMemoryBlockFilter,
+  @query period?: WebMemoryPeriod,
+  @query exact?: boolean,
+  @query @minValue(1) @maxValue(50) limit?: integer,
+): WebMemorySearchResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/web/memory/find")
+@operationId("FindInConversation")
+@tag("web")
+op findInConversation(
+  @query task_id?: string,
+  @query session_id?: string,
+  @query q: string,
+  @query @minValue(1) @maxValue(200) limit?: integer,
+  @query @minValue(0) offset?: integer,
+): WebConversationFindResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/web/memory/status")
+@operationId("GetMemoryStatus")
+@tag("web")
+op getMemoryStatus(@query summary?: boolean, @query project_key?: string): WebMemoryStatusResponse
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@post
+@route("/api/v1/web/memory/rebuild")
+@operationId("RebuildMemoryIndex")
+@tag("web")
+op rebuildMemoryIndex(): { @statusCode status: 202; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@put
+@route("/api/v1/web/projects/{projectKey}/memory")
+@operationId("UpdateProjectMemory")
+@tag("web")
+op updateProjectMemory(@path projectKey: string, @body input: WebProjectMemoryUpdate): WebProjectMemoryReceipt
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
 
 model WebTaskWorkflow {
   run_id: string;
@@ -2087,6 +2252,8 @@ op getTask(
   @query @minValue(0) after?: int64,
   /** Zero-based source rank, clamped to the last rank; exclusive with before and after. */
   @query @minValue(0) seek?: int64,
+  /** Center on a committed cursor; exclusive with before, after, and seek. */
+  @query @minValue(1) around_cursor?: int64,
   @query @minValue(1) @maxValue(200) limit?: integer,
 ): WebTaskResponse
   | { @statusCode status: 400; @body detail: ErrorDetail; }
@@ -2504,6 +2671,8 @@ op getSessionDetail(
   @query @minValue(0) after?: int64,
   /** Zero-based source rank, clamped to the last rank; exclusive with before and after. */
   @query @minValue(0) seek?: int64,
+  /** Center on a committed cursor; exclusive with before, after, and seek. */
+  @query @minValue(1) around_cursor?: int64,
   @query @minValue(1) @maxValue(200) limit?: integer,
 ): SessionDetailResponse
   | { @statusCode status: 400; @body detail: ErrorDetail; }

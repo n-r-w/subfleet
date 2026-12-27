@@ -5,6 +5,7 @@ package sqliteseed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -12,16 +13,21 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/repository/memorydb"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 )
 
-// Create migrates a fresh directory and closes both pools before it can be copied.
+// Create migrates both daemon stores and closes them before the seed can be copied.
 func Create(ctx context.Context, dir string) error {
 	db, err := sqlite.New(ctx, dir)
 	if err != nil {
 		return err
 	}
-	return db.Close()
+	if closeErr := db.Close(); closeErr != nil {
+		return closeErr
+	}
+	index := memorydb.New(ctx, dir)
+	return errors.Join(index.StorageError(), index.Close())
 }
 
 // Copy gives the caller private state without replacing an existing database.

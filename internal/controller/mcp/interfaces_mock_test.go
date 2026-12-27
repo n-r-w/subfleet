@@ -91,6 +91,21 @@ func (mr *MockUsecaseMockRecorder) FindWorkflows(ctx, creds, cwd any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindWorkflows", reflect.TypeOf((*MockUsecase)(nil).FindWorkflows), ctx, creds, cwd)
 }
 
+// Get mocks base method.
+func (m *MockUsecase) Get(arg0 context.Context, arg1 Caller, arg2 GetRequest) (GetResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Get", arg0, arg1, arg2)
+	ret0, _ := ret[0].(GetResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Get indicates an expected call of Get.
+func (mr *MockUsecaseMockRecorder) Get(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockUsecase)(nil).Get), arg0, arg1, arg2)
+}
+
 // GetWorkflowPreview mocks base method.
 func (m *MockUsecase) GetWorkflowPreview(ctx context.Context, sessionID mo.Option[string], workflowID string) (mo.Option[WorkflowPreview], error) {
 	m.ctrl.T.Helper()
@@ -181,6 +196,36 @@ func (mr *MockUsecaseMockRecorder) ListWorkflows(ctx, sessionID any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListWorkflows", reflect.TypeOf((*MockUsecase)(nil).ListWorkflows), ctx, sessionID)
 }
 
+// Recall mocks base method.
+func (m *MockUsecase) Recall(arg0 context.Context, arg1 Caller, arg2 RecallRequest) (RecallResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Recall", arg0, arg1, arg2)
+	ret0, _ := ret[0].(RecallResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Recall indicates an expected call of Recall.
+func (mr *MockUsecaseMockRecorder) Recall(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Recall", reflect.TypeOf((*MockUsecase)(nil).Recall), arg0, arg1, arg2)
+}
+
+// Scan mocks base method.
+func (m *MockUsecase) Scan(arg0 context.Context, arg1 Caller, arg2 ScanRequest) (ScanResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Scan", arg0, arg1, arg2)
+	ret0, _ := ret[0].(ScanResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Scan indicates an expected call of Scan.
+func (mr *MockUsecaseMockRecorder) Scan(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Scan", reflect.TypeOf((*MockUsecase)(nil).Scan), arg0, arg1, arg2)
+}
+
 // SendSubagent mocks base method.
 func (m *MockUsecase) SendSubagent(ctx context.Context, creds Caller, localID, message string) error {
 	m.ctrl.T.Helper()
@@ -193,6 +238,36 @@ func (m *MockUsecase) SendSubagent(ctx context.Context, creds Caller, localID, m
 func (mr *MockUsecaseMockRecorder) SendSubagent(ctx, creds, localID, message any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SendSubagent", reflect.TypeOf((*MockUsecase)(nil).SendSubagent), ctx, creds, localID, message)
+}
+
+// Sessions mocks base method.
+func (m *MockUsecase) Sessions(arg0 context.Context, arg1 Caller, arg2 SessionsRequest) (SessionsResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Sessions", arg0, arg1, arg2)
+	ret0, _ := ret[0].(SessionsResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Sessions indicates an expected call of Sessions.
+func (mr *MockUsecaseMockRecorder) Sessions(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Sessions", reflect.TypeOf((*MockUsecase)(nil).Sessions), arg0, arg1, arg2)
+}
+
+// Sketch mocks base method.
+func (m *MockUsecase) Sketch(arg0 context.Context, arg1 Caller, arg2 SketchRequest) (SketchResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Sketch", arg0, arg1, arg2)
+	ret0, _ := ret[0].(SketchResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Sketch indicates an expected call of Sketch.
+func (mr *MockUsecaseMockRecorder) Sketch(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Sketch", reflect.TypeOf((*MockUsecase)(nil).Sketch), arg0, arg1, arg2)
 }
 
 // StartSubagent mocks base method.
@@ -241,18 +316,18 @@ func (mr *MockUsecaseMockRecorder) SubagentStatus(ctx, creds, localID any) *gomo
 }
 
 // ToolAccess mocks base method.
-func (m *MockUsecase) ToolAccess(ctx context.Context, sessionID mo.Option[string]) (ToolAccess, error) {
+func (m *MockUsecase) ToolAccess(ctx context.Context, sessionID mo.Option[string], binding mo.Option[delegation.ManagedBinding]) (ToolAccess, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ToolAccess", ctx, sessionID)
+	ret := m.ctrl.Call(m, "ToolAccess", ctx, sessionID, binding)
 	ret0, _ := ret[0].(ToolAccess)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ToolAccess indicates an expected call of ToolAccess.
-func (mr *MockUsecaseMockRecorder) ToolAccess(ctx, sessionID any) *gomock.Call {
+func (mr *MockUsecaseMockRecorder) ToolAccess(ctx, sessionID, binding any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ToolAccess", reflect.TypeOf((*MockUsecase)(nil).ToolAccess), ctx, sessionID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ToolAccess", reflect.TypeOf((*MockUsecase)(nil).ToolAccess), ctx, sessionID, binding)
 }
 
 // TransitionWorkflow mocks base method.

@@ -8,6 +8,7 @@ export const ALPHA_PROJECT = {
   path: '/work/alpha-repo',
   is_git: true,
   registered: false,
+  memory_excluded: false,
 };
 
 // Default observed task used in list and detail responses.
@@ -54,6 +55,7 @@ export function emptyProjectPage(project: {
         path: project.root_path,
         is_git: project.is_git,
         registered: true,
+        memory_excluded: false,
       },
     ],
     total: 0,

@@ -18,6 +18,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
@@ -31,12 +32,27 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 	mocks := gomock.NewController(t)
 	usecase := NewMockUsecase(mocks)
 	fullAccess := ToolAccess{
-		WaitPolicy: delegation.WaitPolicy{},
-		Subagents:  true,
-		Workflows:  true,
-		Init:       true,
+		MemoryScope: 0,
+		WaitPolicy:  delegation.WaitPolicy{},
+		Subagents:   true,
+		Workflows:   true,
+		Init:        true,
 	}
-	usecase.EXPECT().ToolAccess(gomock.Any(), gomock.Any()).Return(fullAccess, nil).AnyTimes()
+	usecase.EXPECT().ToolAccess(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, session mo.Option[string], binding mo.Option[delegation.ManagedBinding]) (ToolAccess, error) {
+			access := fullAccess
+			switch {
+			case binding.IsSome():
+				access.MemoryScope = memory.ScopeAll
+			case session.OrEmpty() == "sf-2":
+				access.MemoryScope = memory.ScopeWorkspace
+			case session.IsSome():
+				access.MemoryScope = memory.ScopeCurrent
+			}
+			return access, nil
+		},
+	).
+		AnyTimes()
 	usecase.EXPECT().VerifyBinding(gomock.Any(), proof).Return(ManagedPrincipal{
 		Binding: delegation.ManagedBinding{
 			Owner:             "orch-1",
@@ -66,6 +82,45 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 
 	externalHeaders := initTestMCPSession(t, ctx, server, mo.None[string](), false)
 	externalTools := fetchListedTools(t, ctx, server, externalHeaders)
+
+	workspaceHeaders := initTestMCPSession(t, ctx, server, mo.Some("sf-2"), false)
+	workspaceTools := fetchListedTools(t, ctx, server, workspaceHeaders)
+
+	// Assert memory tools have no token field and scope choices reflect the caller's grant.
+	for _, name := range []string{toolMemoryRecall, toolMemoryGet, toolMemoryScan, toolMemorySessions, toolMemorySketch} {
+		require.NotContains(t, externalTools, name)
+		for _, granted := range []map[string]mcp.Tool{managedTools, delegatedTools} {
+			require.Contains(t, granted, name)
+			require.NotContains(t, listedProperties(t, granted[name]), argOrchestratorToken)
+		}
+	}
+	for _, name := range []string{toolMemoryRecall, toolMemorySessions} {
+		require.NotContains(t, listedProperties(t, delegatedTools[name]), argMemoryScope)
+		declared := listedProperties(t, managedTools[name])[argMemoryScope]
+		require.Equal(t, []any{"current", "workspace", "all"}, declared["enum"])
+		limited := listedProperties(t, workspaceTools[name])[argMemoryScope]
+		require.Equal(t, []any{"current", "workspace"}, limited["enum"])
+	}
+
+	// Act with malformed scope values; assert argument advice never reveals hidden selectors or wider choices.
+	const malformed = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":` +
+		`{"name":"memory_recall","arguments":{"query":"test","scope":"not-a-scope"}}}`
+	for _, headers := range []http.Header{externalHeaders, delegatedHeaders, workspaceHeaders} {
+		status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, malformed)
+		require.Equal(t, http.StatusOK, status)
+		var reply struct {
+			Result mcp.CallToolResult `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(body, &reply))
+		require.True(t, reply.Result.IsError)
+		text, ok := reply.Result.Content[0].(*mcp.TextContent)
+		require.True(t, ok)
+		require.NotContains(t, text.Text, `"all"`)
+		require.NotContains(t, text.Text, "not-a-scope")
+		if headers.Get(mcpwire.DelegatedSessionHeader) != "sf-2" {
+			require.NotContains(t, text.Text, `"scope"`)
+		}
+	}
 
 	// Assert managed callers omit cwd from init, workflow_activate, and workflow_find, and require orchestrator_token.
 	assertListedToolSchema(t, managedTools, toolInit, nil, nil)
@@ -168,6 +223,18 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 		[]string{"orchestrator_token", "reason", "revision", "run_id"},
 		[]string{"orchestrator_token", "run_id", "revision", "reason"},
 	)
+}
+
+// listedProperties decodes only property schemas, without asserting description wording.
+func listedProperties(t *testing.T, tool mcp.Tool) map[string]map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(tool.InputSchema)
+	require.NoError(t, err)
+	var input struct {
+		Properties map[string]map[string]any `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &input))
+	return input.Properties
 }
 
 // initManagedTestMCPSession opens an initialized MCP session authenticated with a managed bridge proof.

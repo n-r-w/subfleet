@@ -9,6 +9,9 @@
     // Act directly at ordinal 40; assert the committed source partition and absolute indices, independent of cursor gaps.
     {"id":"seek","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"seek=40&limit=20"},"expect_mode":"partial","expect":{"status":200,"body":{"has_before":true,"has_after":true,"count_before":30,"count_within":20,"count_after":50,"history_indices":[30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49]}}},
     {"id":"bounds","kind":"verify","handler":"Verify","request":{"actual":["{{steps.seek.response.body.timeline.0.cursor}}","{{steps.seek.response.body.timeline.10.cursor}}","{{steps.seek.response.body.timeline.19.cursor}}"],"expected":[310,410,500]}},
+    // Act with a cursor anchoring an existing fact, then a cursor in a gap. Assert only the exact cursor can be used.
+    {"id":"anchor","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"around_cursor=410&limit=1"},"expect_mode":"partial","expect":{"status":200,"body":{"history_indices":[40],"timeline":[{"cursor":410}]}}},
+    {"id":"anchor-gap","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"around_cursor=411&limit=1"},"expect_mode":"partial","expect":{"status":404}},
     // Act on an existing task with no history; assert that a seek does not invent a source position.
     {"id":"empty","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/empty","raw_query":"seek=100&limit=3"},"expect_mode":"partial","expect":{"status":200,"body":{"has_before":false,"has_after":false,"count_before":0,"count_within":0,"count_after":0,"history_indices":[],"timeline":[]}}}
   ]

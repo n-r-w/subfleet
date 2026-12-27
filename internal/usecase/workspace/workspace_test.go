@@ -42,7 +42,7 @@ func mockWorkspace(t *testing.T) workspaceMocks {
 		OperationTTL:         0,
 	}
 	return workspaceMocks{
-		svc:       New(options, repo, git, dirs, NewMockOperationOutputs(ctrl), cfg, execution, live),
+		svc:       New(options, repo, git, dirs, NewMockOperationOutputs(ctrl), cfg, execution, live, nil),
 		repo:      repo,
 		git:       git,
 		dirs:      dirs,

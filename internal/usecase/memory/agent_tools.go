@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
@@ -65,7 +67,7 @@ func canonicalID(value, prefix string) bool {
 }
 
 // authorizeAgent checks coarse feature access before any durable read or provider request.
-func authorizeAgent(g generation, caller CallerContext) error {
+func authorizeAgent(g generation, caller mcp.CallerContext) error {
 	if !g.cfg.Enabled {
 		return memory.ErrMemoryDisabled
 	}
@@ -76,7 +78,7 @@ func authorizeAgent(g generation, caller CallerContext) error {
 }
 
 // agentScope applies the documented default without widening the caller's grant.
-func agentScope(caller CallerContext, requested mo.Option[memory.Scope]) (memory.Scope, error) {
+func agentScope(caller mcp.CallerContext, requested mo.Option[memory.Scope]) (memory.Scope, error) {
 	scope := requested.OrElse(caller.MaxScope.Clamp(memory.ScopeWorkspace))
 	if scope <= memory.ScopeNone || scope > memory.ScopeAll || !caller.MaxScope.Allows(scope) {
 		return memory.ScopeNone, memory.ErrScopeDenied
@@ -88,7 +90,7 @@ func agentScope(caller CallerContext, requested mo.Option[memory.Scope]) (memory
 func (s *Service) resolveTarget(
 	ctx context.Context,
 	g generation,
-	caller CallerContext,
+	caller mcp.CallerContext,
 	target mo.Option[string],
 ) (Conversation, RootEligibility, error) {
 	if err := authorizeAgent(g, caller); err != nil {
@@ -123,7 +125,7 @@ func (s *Service) resolveTarget(
 // targetKey resolves a locator to a key and, when explicit, a required conversation kind.
 func (s *Service) targetKey(
 	ctx context.Context,
-	caller CallerContext,
+	caller mcp.CallerContext,
 	target mo.Option[string],
 ) (key string, child mo.Option[bool], err error) {
 	self := cmp.Or(caller.ConversationKey, caller.RootID)
@@ -166,7 +168,7 @@ func (s *Service) directChildKey(ctx context.Context, parent, local string) (str
 }
 
 // targetAllowed checks the root's live policy and the maximum scope needed to access it.
-func targetAllowed(caller CallerContext, root RootEligibility) bool {
+func targetAllowed(caller mcp.CallerContext, root RootEligibility) bool {
 	if root.MemoryExcluded {
 		return false
 	}
@@ -189,20 +191,20 @@ func readableTurns(turns []historyTurn) []historyTurn {
 }
 
 // Scan performs literal matching on durable text rather than on overlapping chunks.
-func (s *Service) Scan(ctx context.Context, caller CallerContext, req ScanRequest) (ScanResponse, error) {
+func (s *Service) Scan(ctx context.Context, caller mcp.CallerContext, req mcp.ScanRequest) (mcp.ScanResponse, error) {
 	c, _, err := s.resolveTarget(ctx, s.snapshot(), caller, req.TargetID)
 	if err != nil {
-		return ScanResponse{}, err
+		return mcp.ScanResponse{}, err
 	}
 	limit, err := requestLimit(req.Limit, defaultSearchLimit, maximumSearchLimit)
 	if err != nil || strings.TrimSpace(req.Query) == "" {
-		return ScanResponse{}, memory.ErrInvalidQuery
+		return mcp.ScanResponse{}, memory.ErrInvalidQuery
 	}
 	history, err := s.readHistory(ctx, c, Watermark{}, true)
 	if err != nil {
-		return ScanResponse{}, err
+		return mcp.ScanResponse{}, err
 	}
-	out := ScanResponse{
+	out := mcp.ScanResponse{
 		TargetID:     encodeRef(c.Key, c.ParentID.IsSome()),
 		TotalMatches: 0,
 		Truncated:    false,
@@ -217,7 +219,7 @@ func (s *Service) Scan(ctx context.Context, caller CallerContext, req ScanReques
 			out.TotalMatches++
 			if len(out.Hits) < limit {
 				ordinal := int64(i + 1)
-				out.Hits = append(out.Hits, ScanHit{
+				out.Hits = append(out.Hits, mcp.ScanHit{
 					Turn:      ordinal,
 					BlockType: block.kind,
 					Timestamp: block.stamp,
@@ -233,17 +235,21 @@ func (s *Service) Scan(ctx context.Context, caller CallerContext, req ScanReques
 }
 
 // Sessions browses authorized recent sessions and returns independently usable child locators.
-func (s *Service) Sessions(ctx context.Context, caller CallerContext, req SessionsRequest) (SessionsResponse, error) {
+func (s *Service) Sessions(
+	ctx context.Context,
+	caller mcp.CallerContext,
+	req mcp.SessionsRequest,
+) (mcp.SessionsResponse, error) {
 	if err := authorizeAgent(s.snapshot(), caller); err != nil {
-		return SessionsResponse{}, err
+		return mcp.SessionsResponse{}, err
 	}
 	scope, err := agentScope(caller, req.Scope)
 	if err != nil {
-		return SessionsResponse{}, err
+		return mcp.SessionsResponse{}, err
 	}
 	limit, err := requestLimit(req.Limit, defaultSearchLimit, maximumSearchLimit)
 	if err != nil || req.Offset < 0 || invalidDates(req.Since, req.Until) {
-		return SessionsResponse{}, memory.ErrInvalidQuery
+		return mcp.SessionsResponse{}, memory.ErrInvalidQuery
 	}
 	filter := HistoryFilter{
 		Scope:            scope,
@@ -261,12 +267,12 @@ func (s *Service) Sessions(ctx context.Context, caller CallerContext, req Sessio
 		Limit:  limit,
 	})
 	if err != nil {
-		return SessionsResponse{}, err
+		return mcp.SessionsResponse{}, err
 	}
-	out := SessionsResponse{
+	out := mcp.SessionsResponse{
 		Total:    page.Total,
 		HasMore:  page.HasMore,
-		Sessions: make([]SessionEntry, 0, len(page.Sessions)),
+		Sessions: make([]mcp.SessionEntry, 0, len(page.Sessions)),
 	}
 	for i := range page.Sessions {
 		session := &page.Sessions[i]
@@ -275,7 +281,7 @@ func (s *Service) Sessions(ctx context.Context, caller CallerContext, req Sessio
 			caller.ConversationKey != caller.RootID {
 			children, err = s.history.ResolveDirectChildren(ctx, caller.ConversationKey)
 			if err != nil {
-				return SessionsResponse{}, err
+				return mcp.SessionsResponse{}, err
 			}
 		}
 		out.Sessions = append(out.Sessions, sessionEntry(session, children))
@@ -284,9 +290,9 @@ func (s *Service) Sessions(ctx context.Context, caller CallerContext, req Sessio
 }
 
 // sessionEntry maps current metadata and direct child authorities to agent-visible locators.
-func sessionEntry(session *SessionSummary, children []ChildConversation) SessionEntry {
+func sessionEntry(session *SessionSummary, children []ChildConversation) mcp.SessionEntry {
 	r := &session.Root
-	out := SessionEntry{
+	out := mcp.SessionEntry{
 		TargetID:      encodeRef(r.RootID, false),
 		Title:         r.Title,
 		OpeningPrompt: sanitize(session.OpeningPrompt),
@@ -296,12 +302,12 @@ func sessionEntry(session *SessionSummary, children []ChildConversation) Session
 		CreatedAt:     r.CreatedAt,
 		UpdatedAt:     r.UpdatedAt,
 		Turns:         session.Turns,
-		Subagents:     make([]SessionChild, 0, len(children)),
+		Subagents:     make([]mcp.SessionChild, 0, len(children)),
 	}
 	for i := range children {
 		child := &children[i]
 		c := &child.Conversation
-		out.Subagents = append(out.Subagents, SessionChild{
+		out.Subagents = append(out.Subagents, mcp.SessionChild{
 			Role:          c.Role.OrEmpty(),
 			SessionID:     c.LocalSessionID.OrEmpty(),
 			TargetID:      encodeRef(c.Key, true),

@@ -350,9 +350,10 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 				queries[param.Name] = param.Schema
 			}
 		}
-		require.Len(t, queries, 4)
+		require.Len(t, queries, 5)
+		require.Equal(t, "int64", queries["around_cursor"].Format)
 		require.Equal(t, "int64", queries["seek"].Format)
-		for name, minValue := range map[string]int{"after": 0, "before": 1, "limit": 1, "seek": 0} {
+		for name, minValue := range map[string]int{"after": 0, "around_cursor": 1, "before": 1, "limit": 1, "seek": 0} {
 			require.NotNil(t, queries[name].Minimum, name)
 			require.Equal(t, minValue, *queries[name].Minimum, name)
 		}

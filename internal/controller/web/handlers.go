@@ -23,7 +23,13 @@ func (s *Service) GetSessionDetail(
 	if req.Id == "" {
 		return webapi.GetSessionDetail400JSONResponse{Error: "session id is required"}, nil
 	}
-	page, invalid := parseTimelinePage(req.Params.Before, req.Params.After, req.Params.Seek, req.Params.Limit)
+	page, invalid := parseTimelinePage(
+		req.Params.Before,
+		req.Params.After,
+		req.Params.Seek,
+		req.Params.AroundCursor,
+		req.Params.Limit,
+	)
 	if invalid != "" {
 		return webapi.GetSessionDetail400JSONResponse{Error: invalid}, nil
 	}
@@ -32,7 +38,7 @@ func (s *Service) GetSessionDetail(
 		Page: page,
 	})
 	if err != nil {
-		if errors.Is(err, ErrUnknownSession) {
+		if errors.Is(err, ErrUnknownSession) || errors.Is(err, ErrAnchorNotFound) {
 			return webapi.GetSessionDetail404JSONResponse{Error: err.Error()}, nil
 		}
 		return webapi.GetSessionDetail500JSONResponse{Error: err.Error()}, nil

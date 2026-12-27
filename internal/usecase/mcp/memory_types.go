@@ -1,4 +1,4 @@
-package memory
+package mcp
 
 import (
 	"time"
@@ -189,74 +189,4 @@ type SketchEntry struct {
 	Timestamp time.Time        // Creation time of the representative block.
 	BlockType memory.BlockKind // Category of the representative excerpt.
 	Excerpt   string           // Budgeted verbatim excerpt.
-}
-
-// WebSearchRequest selects global, project, or conversation history for the operator.
-type WebSearchRequest struct {
-	Query            string             // Literal substring or ranked search text.
-	Scope            memory.Scope       // Selected operator scope.
-	TaskID           mo.Option[string]  // Current managed task, when scoped to a chat.
-	SessionID        mo.Option[string]  // Current delegated conversation, when selected.
-	ProjectKey       mo.Option[string]  // Canonical project for workspace scope.
-	IncludeArchived  mo.Option[bool]    // Defaults to including archive.
-	IncludeSubagents mo.Option[bool]    // Defaults to including delegated chats.
-	BlockKind        memory.BlockFilter // Categories to search.
-	Period           string             // Optional all, 7d, or 30d time filter.
-	Exact            bool               // Bypass the derived index and providers.
-	Limit            int                // Maximum hits, or zero for the default.
-}
-
-// WebSearchResponse reports retrieval mode, degradation and matching jumps.
-type WebSearchResponse struct {
-	Mode                    memory.RetrievalMode // Retrieval mode actually used.
-	DegradedReason          mo.Option[string]    // Why a requested ranking stage was unavailable.
-	ExcludedProjectsOmitted bool                 // Whether project policy reduced the result scope.
-	Hits                    []WebSearchHit       // Ranked or literal timeline jumps.
-}
-
-// WebSearchHit describes a preview and locates the exact rendered history row.
-type WebSearchHit struct {
-	ID           string            // Stable hit identity for the result list.
-	TaskID       string            // Managed root ID.
-	SessionID    mo.Option[string] // Delegated session ID, if applicable.
-	Title        string            // Current managed title.
-	ProjectKey   string            // Canonical project key.
-	ProjectName  string            // Current project display name.
-	Role         mo.Option[string] // Delegated role, if applicable.
-	Archived     bool              // Managed archive state.
-	BlockKind    memory.BlockKind  // Content category.
-	TurnOrdinal  int64             // Durable turn identity.
-	AnchorCursor int64             // Cursor of the visible target row.
-	AnchorSlot   int               // Stable slot at the cursor.
-	CreatedAt    time.Time         // Source block creation time.
-	Snippet      string            // Sanitized context for the hit.
-	MatchRanges  []MatchRange      // UTF-16 ranges within Snippet.
-	SemanticOnly bool              // Whether vector retrieval alone supplied this hit.
-}
-
-// WebFindRequest selects an exact query over one durable conversation including open content.
-type WebFindRequest struct {
-	TaskID    mo.Option[string] // Managed task, mutually exclusive with SessionID.
-	SessionID mo.Option[string] // Delegated conversation, mutually exclusive with TaskID.
-	Query     string            // Literal query.
-	Limit     int               // Maximum entries, or zero for the default.
-	Offset    int               // Number of matching entries to skip.
-}
-
-// WebFindResponse returns a page of visible matching timeline entries.
-type WebFindResponse struct {
-	TotalEntries int            // Number of matching rendered entries.
-	HasMore      bool           // Whether another page of entries exists.
-	Matches      []WebFindMatch // Chronological entry matches.
-}
-
-// WebFindMatch identifies a visible matching row and its literal highlight.
-type WebFindMatch struct {
-	AnchorCursor int64            // Cursor of the visible target row.
-	AnchorSlot   int              // Stable slot at the cursor.
-	TurnOrdinal  int64            // Durable turn identity.
-	BlockKind    memory.BlockKind // Category of the matched block.
-	CreatedAt    time.Time        // Source block creation time.
-	Snippet      string           // Sanitized context around the first match.
-	MatchRanges  []MatchRange     // UTF-16 match ranges within Snippet.
 }

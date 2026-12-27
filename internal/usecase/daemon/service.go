@@ -20,6 +20,7 @@ import (
 type Service struct {
 	load         ConfigLoader
 	catalog      CatalogLifecycle
+	memory       MemoryConfigSync
 	session      SessionLifecycle
 	managed      map[driver.Kind]ManagedAgentManager
 	level        *slog.LevelVar
@@ -64,10 +65,12 @@ func New(
 	managed map[driver.Kind]ManagedAgentManager,
 	level *slog.LevelVar,
 	toolsChanged func(),
+	memory MemoryConfigSync,
 ) (*Service, error) {
 	s := &Service{
 		load:         load,
 		catalog:      catalog,
+		memory:       memory,
 		session:      session,
 		managed:      managed,
 		level:        level,
@@ -175,6 +178,9 @@ func (s *Service) apply(ctx context.Context, cfg *config.Config) error {
 	cfg.ManagedAgents = definitions
 	s.level.Set(level)
 	s.catalog.Publish(*cfg)
+	if s.memory != nil {
+		s.memory.ApplyConfig(cfg.Memory)
+	}
 	return nil
 }
 

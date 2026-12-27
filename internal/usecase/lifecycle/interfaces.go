@@ -9,6 +9,11 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 )
 
+// MemoryPurger clears derived history for deleted task roots after the durable commit.
+type MemoryPurger interface {
+	PurgeTasks(ctx context.Context, rootIDs []string)
+}
+
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=lifecycle -build_constraint=!integration
 
 // Selection identifies one root or the full canonical project, with optional exact batch filtering.

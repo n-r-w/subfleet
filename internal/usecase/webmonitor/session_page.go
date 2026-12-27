@@ -43,8 +43,11 @@ func readSessionPage(
 	positions := historyPositions(window.Cursors)
 	var page sessionPage
 	var seed int64
-	var err error
-	if seek, ok := query.Page.Seek.Get(); ok {
+	ordinal, err := positions.seekOrdinal(query.Page)
+	if err != nil {
+		return sessionPage{}, err
+	}
+	if seek, ok := ordinal.Get(); ok {
 		var before, after int
 		seed, before, after = positions.seekHistory(seek, query.Page.Limit)
 		page, err = r.seek(ctx, positions, seed, before, after)

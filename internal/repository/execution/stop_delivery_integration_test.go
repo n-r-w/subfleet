@@ -593,7 +593,7 @@ func newStopDeliveryFixture(t *testing.T) *stopDeliveryFixture {
 	t.Cleanup(func() { require.NoError(t, svc.Close(context.WithoutCancel(ctx))) })
 	parent := status.New(reads, repo, signals, svc.Shutdown(), time.Now)
 	f := &stopDeliveryFixture{
-		tools: mcp.New(nil, identity, parent, svc, nil, repo, signals),
+		tools: mcp.New(nil, identity, parent, svc, nil, repo, signals, nil),
 		caller: mcpcontroller.Caller{
 			Credentials: delegation.Credentials{
 				SessionID: mo.None[string](),

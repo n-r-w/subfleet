@@ -2,11 +2,13 @@ package mcp
 
 import (
 	"context"
+	"errors"
 
 	"github.com/samber/mo"
 
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -14,8 +16,22 @@ import (
 func (s *Service) ToolAccess(
 	ctx context.Context,
 	sessionID mo.Option[string],
+	binding mo.Option[delegation.ManagedBinding],
 ) (mcpcontroller.ToolAccess, error) {
-	actor, err := s.orchestrators.IdentifyForDiscovery(ctx, sessionID)
+	var actor delegation.Identity
+	var err error
+	if managed, ok := binding.Get(); ok {
+		actor, err = s.managedMemoryActor(ctx, managed)
+		if errors.Is(err, memory.ErrTargetNotFound) {
+			// A binding without recorded history still retains its non-memory discovery grants.
+			actor, err = managedActor(managed), nil
+		}
+	} else if sessionID.IsSome() {
+		actor, err = s.orchestrators.IdentifyForDiscovery(ctx, sessionID)
+	} else {
+		actor = managedActor(delegation.ManagedBinding{})
+		actor.OrchestratorID = mo.None[string]()
+	}
 	if err != nil {
 		return mcpcontroller.ToolAccess{}, err
 	}

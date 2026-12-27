@@ -121,7 +121,13 @@ func (s *Service) GetTaskOutcomes(
 
 // GetTask loads a direct link independently of the visible navigation page.
 func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) (webapi.GetTaskResponseObject, error) {
-	page, invalid := parseTimelinePage(req.Params.Before, req.Params.After, req.Params.Seek, req.Params.Limit)
+	page, invalid := parseTimelinePage(
+		req.Params.Before,
+		req.Params.After,
+		req.Params.Seek,
+		req.Params.AroundCursor,
+		req.Params.Limit,
+	)
 	if invalid != "" {
 		return webapi.GetTask400JSONResponse{Error: invalid}, nil
 	}
@@ -130,7 +136,7 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 		Page: page,
 	})
 	if err != nil {
-		if errors.Is(err, ErrUnknownTask) {
+		if errors.Is(err, ErrUnknownTask) || errors.Is(err, ErrAnchorNotFound) {
 			return webapi.GetTask404JSONResponse{Error: err.Error()}, nil
 		}
 		return webapi.GetTask500JSONResponse{Error: err.Error()}, nil
@@ -163,11 +169,12 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 // mapTaskProject converts a domain TaskProject into its Web API model.
 func mapTaskProject(project TaskProject) webapi.WebTaskProject {
 	return webapi.WebTaskProject{
-		Key:        project.Key,
-		Name:       project.Name,
-		Path:       project.Path.ToPointer(),
-		IsGit:      project.IsGit,
-		Registered: project.Registered,
+		Key:            project.Key,
+		Name:           project.Name,
+		Path:           project.Path.ToPointer(),
+		IsGit:          project.IsGit,
+		Registered:     project.Registered,
+		MemoryExcluded: project.MemoryExcluded,
 	}
 }
 

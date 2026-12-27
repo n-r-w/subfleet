@@ -10,8 +10,18 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
+
+// Memory reads session history under a verified caller's access grant.
+type Memory interface {
+	Recall(context.Context, CallerContext, RecallRequest) (RecallResponse, error)
+	Get(context.Context, CallerContext, GetRequest) (GetResponse, error)
+	Scan(context.Context, CallerContext, ScanRequest) (ScanResponse, error)
+	Sessions(context.Context, CallerContext, SessionsRequest) (SessionsResponse, error)
+	Sketch(context.Context, CallerContext, SketchRequest) (SketchResponse, error)
+}
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=mcp -build_constraint=!integration
 
@@ -58,6 +68,7 @@ type CallSignals interface{ CallCommitted(string) }
 type Catalog interface {
 	WorkflowCatalog() config.WorkflowCatalog
 	ToolAccess(actor delegation.Identity) ToolAccess
+	MemoryAccess(actor delegation.Identity) memory.Scope
 	WaitPolicy(actor delegation.Identity) delegation.WaitPolicy
 	InitCatalog(ctx context.Context, actor delegation.Identity) (CatalogSnapshot, error)
 	ListSubagents(ctx context.Context, actor delegation.Identity) ([]Subagent, error)
@@ -68,6 +79,7 @@ type Orchestrators interface {
 	VerifyBinding(ctx context.Context, proof string) (VerifiedBinding, error)
 	Identify(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error)
 	IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error)
+	ResolveManagedRoot(ctx context.Context, ownerID string) (string, bool, error)
 	Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (string, delegation.Identity, error)
 	VerifyOrchestrator(ctx context.Context, creds delegation.Credentials) (delegation.Identity, error)
 }
@@ -126,6 +138,8 @@ type Workflows interface {
 
 // ToolAccess reports which MCP tool families a caller may discover.
 type ToolAccess struct {
+	// MemoryScope caps available history queries.
+	MemoryScope memory.Scope
 	// Subagents reports whether subagent tools are visible to the caller.
 	Subagents bool
 	// Workflows reports whether workflow tools are visible to the caller.

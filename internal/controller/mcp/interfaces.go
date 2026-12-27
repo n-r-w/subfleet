@@ -8,6 +8,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -15,8 +16,17 @@ import (
 
 // Usecase handles all MCP discovery, delegation, and workflow application scenarios.
 type Usecase interface {
+	Recall(context.Context, Caller, RecallRequest) (RecallResponse, error)
+	Get(context.Context, Caller, GetRequest) (GetResponse, error)
+	Scan(context.Context, Caller, ScanRequest) (ScanResponse, error)
+	Sessions(context.Context, Caller, SessionsRequest) (SessionsResponse, error)
+	Sketch(context.Context, Caller, SketchRequest) (SketchResponse, error)
 	VerifyBinding(ctx context.Context, proof string) (ManagedPrincipal, error)
-	ToolAccess(ctx context.Context, sessionID mo.Option[string]) (ToolAccess, error)
+	ToolAccess(
+		ctx context.Context,
+		sessionID mo.Option[string],
+		binding mo.Option[delegation.ManagedBinding],
+	) (ToolAccess, error)
 	Initialize(ctx context.Context, caller Caller, cwd mo.Option[string]) (Initialization, error)
 	ListWorkflowPreviews(ctx context.Context, sessionID mo.Option[string]) ([]workflow.Definition, error)
 	GetWorkflowPreview(
@@ -71,6 +81,8 @@ type ManagedPrincipal struct {
 
 // ToolAccess reports which MCP tool families a caller may discover.
 type ToolAccess struct {
+	// MemoryScope caps advertised history queries.
+	MemoryScope memory.Scope
 	// Subagents enables discovery of subagent delegation tools.
 	Subagents bool
 	// Workflows enables discovery of workflow tools.

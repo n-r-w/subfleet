@@ -11,6 +11,7 @@ type Service struct {
 	status        Status
 	sessions      Sessions
 	workflows     Workflows
+	memory        Memory
 }
 
 var _ mcpcontroller.Usecase = (*Service)(nil)
@@ -21,7 +22,7 @@ func New(
 	orchestrators Orchestrators,
 	status Status,
 	sessions Sessions,
-	workflows Workflows, calls CallJournal, signals CallSignals,
+	workflows Workflows, calls CallJournal, signals CallSignals, memory Memory,
 ) *Service {
 	return &Service{
 		calls:         calls,
@@ -31,5 +32,6 @@ func New(
 		status:        status,
 		sessions:      sessions,
 		workflows:     workflows,
+		memory:        memory,
 	}
 }

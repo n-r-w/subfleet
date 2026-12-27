@@ -13,6 +13,7 @@ const project: Project = {
   is_git: true,
   explicit: true,
   has_setup_script: false,
+  memory_excluded: false,
   ready_worktrees_count: 26,
   active_chats_count: 0,
   archived_chats_count: 0,

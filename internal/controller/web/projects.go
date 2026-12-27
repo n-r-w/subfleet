@@ -12,6 +12,37 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
+// UpdateProjectMemory saves the indexing policy of an existing project.
+func (s *Service) UpdateProjectMemory(
+	ctx context.Context,
+	req webapi.UpdateProjectMemoryRequestObject,
+) (webapi.UpdateProjectMemoryResponseObject, error) {
+	excluded, ok := req.Body.Excluded.Get()
+	if !ok {
+		const required = "excluded is required"
+		return webapi.UpdateProjectMemory400JSONResponse{Error: required}, nil
+	}
+	receipt, err := s.projects.UpdateProjectMemory(ctx, req.ProjectKey, excluded)
+	if err == nil {
+		return webapi.UpdateProjectMemory200JSONResponse{
+			ProjectKey:     receipt.ProjectKey,
+			Excluded:       receipt.Excluded,
+			IndexingQueued: receipt.IndexingQueued,
+		}, nil
+	}
+	detail, code := workspaceProblem(err)
+	switch code {
+	case http.StatusNotFound:
+		return webapi.UpdateProjectMemory404JSONResponse{Error: detail.Error}, nil
+	case http.StatusConflict:
+		return webapi.UpdateProjectMemory409JSONResponse{Error: detail.Error}, nil
+	case http.StatusBadRequest:
+		return webapi.UpdateProjectMemory400JSONResponse{Error: detail.Error}, nil
+	default:
+		return webapi.UpdateProjectMemory500JSONResponse{Error: detail.Error}, nil
+	}
+}
+
 // GetProjects lists compact project records without setup script bodies.
 func (s *Service) GetProjects(
 	ctx context.Context,

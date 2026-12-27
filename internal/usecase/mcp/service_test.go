@@ -22,6 +22,7 @@ type testMocks struct {
 	status        *MockStatus
 	sessions      *MockSessions
 	workflows     *MockWorkflows
+	memory        *MockMemory
 	service       *Service
 }
 
@@ -36,6 +37,7 @@ func newTestMocks(t *testing.T) testMocks {
 		status:        NewMockStatus(ctrl),
 		sessions:      NewMockSessions(ctrl),
 		workflows:     NewMockWorkflows(ctrl),
+		memory:        NewMockMemory(ctrl),
 		service:       nil,
 	}
 	m.service = New(
@@ -46,6 +48,7 @@ func newTestMocks(t *testing.T) testMocks {
 		m.workflows,
 		m.calls,
 		m.signals,
+		m.memory,
 	)
 	return m
 }

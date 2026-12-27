@@ -44,14 +44,15 @@ func TestWaitDiscoveryAndOmission(t *testing.T) {
 			}, nil
 		},
 	).AnyTimes()
-	usecase.EXPECT().ToolAccess(gomock.Any(), mo.None[string]()).DoAndReturn(
-		func(ctx context.Context, _ mo.Option[string]) (ToolAccess, error) {
+	usecase.EXPECT().ToolAccess(gomock.Any(), mo.None[string](), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, _ mo.Option[string], _ mo.Option[delegation.ManagedBinding]) (ToolAccess, error) {
 			_, managed := ctx.Value(managedKey{}).(ManagedPrincipal)
 			return ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  !managed || !continues.Load(),
-				Workflows:  false,
-				Init:       false,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   !managed || !continues.Load(),
+				Workflows:   false,
+				Init:        false,
 			}, nil
 		},
 	).AnyTimes()

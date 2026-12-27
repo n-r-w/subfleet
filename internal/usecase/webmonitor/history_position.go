@@ -3,6 +3,8 @@ package webmonitor
 import (
 	"slices"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/controller/web"
 )
 
@@ -13,6 +15,19 @@ type historyPositions []int64
 func (p historyPositions) rank(cursor int64) int {
 	index, _ := slices.BinarySearch(p, cursor)
 	return index
+}
+
+// seekOrdinal converts an exact source cursor to the existing ordinal coordinate.
+func (p historyPositions) seekOrdinal(page web.TimelinePage) (mo.Option[int64], error) {
+	cursor, around := page.AroundCursor.Get()
+	if !around {
+		return page.Seek, nil
+	}
+	index, found := slices.BinarySearch(p, cursor)
+	if !found {
+		return mo.None[int64](), web.ErrAnchorNotFound
+	}
+	return mo.Some(int64(index)), nil
 }
 
 // seekHistory locates the inclusive seed and budgets context on either side.
@@ -67,7 +82,7 @@ func (p historyPositions) emptyCut(page web.TimelinePage, seed int64) int64 {
 		}
 		return int64(index)
 	}
-	if page.Seek.IsSome() {
+	if page.Seek.IsSome() || page.AroundCursor.IsSome() {
 		return int64(p.rank(seed))
 	}
 	return int64(len(p))

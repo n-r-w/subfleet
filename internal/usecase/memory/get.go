@@ -6,6 +6,8 @@ import (
 	"encoding/json/v2"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/memory"
@@ -35,7 +37,7 @@ func (p getCursor) valid() bool {
 }
 
 // getPosition validates mutually exclusive selectors and restores a continuation.
-func getPosition(req GetRequest, total int) (getCursor, error) {
+func getPosition(req mcp.GetRequest, total int) (getCursor, error) {
 	totalTurns := int64(total)
 	if raw, ok := req.Cursor.Get(); ok {
 		return restoreCursor(req, raw)
@@ -64,7 +66,7 @@ func getPosition(req GetRequest, total int) (getCursor, error) {
 }
 
 // restoreCursor decodes an opaque position and rejects malformed coordinates.
-func restoreCursor(req GetRequest, raw string) (getCursor, error) {
+func restoreCursor(req mcp.GetRequest, raw string) (getCursor, error) {
 	if req.Tail.IsSome() || req.From.IsSome() || req.To.IsSome() || len(raw) > 1024 {
 		return getCursor{}, memory.ErrInvalidQuery
 	}
@@ -86,25 +88,25 @@ func restoreCursor(req GetRequest, raw string) (getCursor, error) {
 }
 
 // Get reads sanitized text directly from durable history and continues within long blocks.
-func (s *Service) Get(ctx context.Context, caller CallerContext, req GetRequest) (GetResponse, error) {
+func (s *Service) Get(ctx context.Context, caller mcp.CallerContext, req mcp.GetRequest) (mcp.GetResponse, error) {
 	c, root, err := s.resolveTarget(ctx, s.snapshot(), caller, req.TargetID)
 	if err != nil {
-		return GetResponse{}, err
+		return mcp.GetResponse{}, err
 	}
 	limit, err := requestLimit(req.MaxChars, getDefaultChars, getMaximumChars)
 	if err != nil {
-		return GetResponse{}, err
+		return mcp.GetResponse{}, err
 	}
 	history, err := s.readHistory(ctx, c, Watermark{}, true)
 	if err != nil {
-		return GetResponse{}, err
+		return mcp.GetResponse{}, err
 	}
 	turns := readableTurns(history.turns)
 	cursor, err := getPosition(req, len(turns))
 	if err != nil {
-		return GetResponse{}, err
+		return mcp.GetResponse{}, err
 	}
-	out := GetResponse{
+	out := mcp.GetResponse{
 		TargetID:   encodeRef(c.Key, c.ParentID.IsSome()),
 		Title:      root.Title,
 		Role:       c.Role,
@@ -117,7 +119,7 @@ func (s *Service) Get(ctx context.Context, caller CallerContext, req GetRequest)
 }
 
 // getPage walks complete blocks and emits a continuation before the next unreturned rune.
-func getPage(turns []historyTurn, p getCursor, limit int, out GetResponse) (GetResponse, error) {
+func getPage(turns []historyTurn, p getCursor, limit int, out mcp.GetResponse) (mcp.GetResponse, error) {
 	for i := p.Turn; i < min(p.To, int64(len(turns))); i++ {
 		start, offset := 0, 0
 		if i == p.Turn {
@@ -125,7 +127,7 @@ func getPage(turns []historyTurn, p getCursor, limit int, out GetResponse) (GetR
 		}
 		result, next, err := readGetTurn(&turns[i], i, p.Filter, start, offset, &limit)
 		if err != nil {
-			return GetResponse{}, err
+			return mcp.GetResponse{}, err
 		}
 		if len(result.Blocks) != 0 {
 			out.Turns = append(out.Turns, result)
@@ -134,7 +136,7 @@ func getPage(turns []historyTurn, p getCursor, limit int, out GetResponse) (GetR
 			p.Turn, p.Block, p.Offset = i, next.Block, next.Offset
 			token, marshalErr := json.Marshal(p)
 			if marshalErr != nil {
-				return GetResponse{}, marshalErr
+				return mcp.GetResponse{}, marshalErr
 			}
 			out.Truncated, out.NextCursor = true, mo.Some(base64.RawURLEncoding.EncodeToString(token))
 			return out, nil
@@ -150,8 +152,8 @@ func readGetTurn(
 	filter memory.BlockFilter,
 	start, offset int,
 	limit *int,
-) (GetTurn, getCursor, error) {
-	result := GetTurn{
+) (mcp.GetTurn, getCursor, error) {
+	result := mcp.GetTurn{
 		Turn:      index + 1,
 		Timestamp: time.Time{},
 		Blocks:    nil,
@@ -184,7 +186,7 @@ func readGetTurn(
 		}
 		taken := min(len(runes)-offset, *limit)
 		if taken > 0 {
-			result.Blocks = append(result.Blocks, GetBlock{
+			result.Blocks = append(result.Blocks, mcp.GetBlock{
 				BlockType:   block.kind,
 				Text:        string(runes[offset : offset+taken]),
 				SubagentRef: block.child,

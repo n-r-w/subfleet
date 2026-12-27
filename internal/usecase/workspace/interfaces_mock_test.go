@@ -20,6 +20,56 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
+// MockMemoryProjectSync is a mock of MemoryProjectSync interface.
+type MockMemoryProjectSync struct {
+	ctrl     *gomock.Controller
+	recorder *MockMemoryProjectSyncMockRecorder
+	isgomock struct{}
+}
+
+// MockMemoryProjectSyncMockRecorder is the mock recorder for MockMemoryProjectSync.
+type MockMemoryProjectSyncMockRecorder struct {
+	mock *MockMemoryProjectSync
+}
+
+// NewMockMemoryProjectSync creates a new mock instance.
+func NewMockMemoryProjectSync(ctrl *gomock.Controller) *MockMemoryProjectSync {
+	mock := &MockMemoryProjectSync{ctrl: ctrl}
+	mock.recorder = &MockMemoryProjectSyncMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockMemoryProjectSync) EXPECT() *MockMemoryProjectSyncMockRecorder {
+	return m.recorder
+}
+
+// EnqueueProject mocks base method.
+func (m *MockMemoryProjectSync) EnqueueProject(ctx context.Context, projectKey string) bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "EnqueueProject", ctx, projectKey)
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// EnqueueProject indicates an expected call of EnqueueProject.
+func (mr *MockMemoryProjectSyncMockRecorder) EnqueueProject(ctx, projectKey any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EnqueueProject", reflect.TypeOf((*MockMemoryProjectSync)(nil).EnqueueProject), ctx, projectKey)
+}
+
+// PurgeProject mocks base method.
+func (m *MockMemoryProjectSync) PurgeProject(ctx context.Context, projectKey string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "PurgeProject", ctx, projectKey)
+}
+
+// PurgeProject indicates an expected call of PurgeProject.
+func (mr *MockMemoryProjectSyncMockRecorder) PurgeProject(ctx, projectKey any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeProject", reflect.TypeOf((*MockMemoryProjectSync)(nil).PurgeProject), ctx, projectKey)
+}
+
 // MockDirResolver is a mock of DirResolver interface.
 type MockDirResolver struct {
 	ctrl     *gomock.Controller

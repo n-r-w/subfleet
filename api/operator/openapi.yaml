@@ -212,6 +212,15 @@ paths:
             format: int64
             minimum: 0
           explode: false
+        - name: around_cursor
+          in: query
+          required: false
+          description: Center on a committed cursor; exclusive with before, after, and seek.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          explode: false
         - name: limit
           in: query
           required: false
@@ -917,6 +926,221 @@ paths:
                 $ref: '#/components/schemas/WebCommandError'
       tags:
         - web
+  /api/v1/web/memory/find:
+    get:
+      operationId: FindInConversation
+      parameters:
+        - name: task_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+          explode: false
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebConversationFindResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+  /api/v1/web/memory/rebuild:
+    post:
+      operationId: RebuildMemoryIndex
+      parameters: []
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+  /api/v1/web/memory/search:
+    get:
+      operationId: SearchMemoryHistory
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: scope
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/WebMemorySearchScope'
+          explode: false
+        - name: task_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: project_key
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: include_archived
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+        - name: include_subagents
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+        - name: block_kind
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/WebMemoryBlockFilter'
+          explode: false
+        - name: period
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/WebMemoryPeriod'
+          explode: false
+        - name: exact
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebMemorySearchResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+  /api/v1/web/memory/status:
+    get:
+      operationId: GetMemoryStatus
+      parameters:
+        - name: summary
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+        - name: project_key
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebMemoryStatusResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
   /api/v1/web/operations/{operationId}:
     get:
       operationId: GetOperation
@@ -1330,6 +1554,54 @@ paths:
                 $ref: '#/components/schemas/WebWorkspaceError'
       tags:
         - web
+  /api/v1/web/projects/{projectKey}/memory:
+    put:
+      operationId: UpdateProjectMemory
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectMemoryReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectMemoryUpdate'
   /api/v1/web/projects/{projectKey}/restore:
     post:
       operationId: RestoreProject
@@ -2086,6 +2358,15 @@ paths:
             type: integer
             format: int64
             minimum: 0
+          explode: false
+        - name: around_cursor
+          in: query
+          required: false
+          description: Center on a committed cursor; exclusive with before, after, and seek.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
           explode: false
         - name: limit
           in: query
@@ -5298,6 +5579,52 @@ components:
           format: int64
         active_operation:
           type: string
+    WebConversationFindMatch:
+      type: object
+      required:
+        - anchor_cursor
+        - anchor_slot
+        - turn_ordinal
+        - block_kind
+        - created_at
+        - snippet
+        - match_ranges
+      properties:
+        anchor_cursor:
+          type: integer
+          format: int64
+        anchor_slot:
+          type: integer
+        turn_ordinal:
+          type: integer
+          format: int64
+        block_kind:
+          $ref: '#/components/schemas/WebMemoryBlockKind'
+        created_at:
+          type: string
+          format: date-time
+        snippet:
+          type: string
+        match_ranges:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebMemoryMatchRange'
+      description: A search result's exact timeline position and display text.
+    WebConversationFindResponse:
+      type: object
+      required:
+        - total_entries
+        - has_more
+        - matches
+      properties:
+        total_entries:
+          type: integer
+        has_more:
+          type: boolean
+        matches:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebConversationFindMatch'
     WebCreateProject:
       type: object
       required:
@@ -5819,6 +6146,216 @@ components:
           type: integer
         removed:
           type: integer
+    WebMemoryBlockFilter:
+      type: string
+      enum:
+        - all
+        - conversation
+        - thinking
+        - tool_call
+        - tool_output
+      x-enum-varnames:
+        - WebMemoryFilterAll
+        - WebMemoryFilterConversation
+        - WebMemoryFilterThinking
+        - WebMemoryFilterToolCall
+        - WebMemoryFilterToolOutput
+    WebMemoryBlockKind:
+      type: string
+      enum:
+        - user
+        - assistant
+        - thinking
+        - tool_call
+        - tool_output
+        - outcome
+      x-enum-varnames:
+        - WebMemoryUser
+        - WebMemoryAssistant
+        - WebMemoryThinking
+        - WebMemoryToolCall
+        - WebMemoryToolOutput
+        - WebMemoryOutcome
+    WebMemoryIndexStatus:
+      type: object
+      required:
+        - chunks_total
+        - embeddings_pending
+        - rebuilding
+      properties:
+        chunks_total:
+          type: integer
+        embeddings_pending:
+          type: integer
+        rebuilding:
+          type: boolean
+        rebuild_done:
+          type: integer
+        rebuild_total:
+          type: integer
+        storage_error:
+          type: string
+    WebMemoryInteractiveMode:
+      type: string
+      enum:
+        - disabled
+        - full_text
+        - hybrid
+        - full_text_fallback
+      x-enum-varnames:
+        - WebMemoryInteractiveDisabled
+        - WebMemoryInteractiveFullText
+        - WebMemoryInteractiveHybrid
+        - WebMemoryInteractiveFallback
+    WebMemoryMatchRange:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: integer
+        end:
+          type: integer
+      description: A half-open UTF-16 range inside a search snippet.
+    WebMemoryPeriod:
+      type: string
+      enum:
+        - all
+        - 7d
+        - 30d
+      x-enum-varnames:
+        - WebMemoryPeriodAll
+        - WebMemoryPeriodWeek
+        - WebMemoryPeriodMonth
+    WebMemoryProjectStatus:
+      type: object
+      required:
+        - excluded
+        - indexing_queued
+        - chunks_count
+        - chats_count
+        - archived_chats_count
+      properties:
+        excluded:
+          type: boolean
+        indexing_queued:
+          type: boolean
+        chunks_count:
+          type: integer
+        chats_count:
+          type: integer
+        archived_chats_count:
+          type: integer
+    WebMemoryProviderHealth:
+      type: string
+      enum:
+        - disabled
+        - healthy
+        - unavailable
+      x-enum-varnames:
+        - WebMemoryProviderDisabled
+        - WebMemoryProviderHealthy
+        - WebMemoryProviderUnavailable
+    WebMemoryProviderStatus:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: '#/components/schemas/WebMemoryProviderHealth'
+        model:
+          type: string
+        error:
+          type: string
+    WebMemorySearchHit:
+      type: object
+      required:
+        - id
+        - task_id
+        - title
+        - project_key
+        - project_name
+        - archived
+        - semantic_only
+      properties:
+        id:
+          type: string
+        task_id:
+          type: string
+        session_id:
+          type: string
+        title:
+          type: string
+        project_key:
+          type: string
+        project_name:
+          type: string
+        role:
+          type: string
+        archived:
+          type: boolean
+        semantic_only:
+          type: boolean
+      allOf:
+        - $ref: '#/components/schemas/WebConversationFindMatch'
+    WebMemorySearchMode:
+      type: string
+      enum:
+        - full_text
+        - hybrid
+        - full_text_fallback
+        - exact
+      x-enum-varnames:
+        - WebMemorySearchFullText
+        - WebMemorySearchHybrid
+        - WebMemorySearchFallback
+        - WebMemorySearchExact
+    WebMemorySearchResponse:
+      type: object
+      required:
+        - mode
+        - excluded_projects_omitted
+        - hits
+      properties:
+        mode:
+          $ref: '#/components/schemas/WebMemorySearchMode'
+        degraded_reason:
+          type: string
+        excluded_projects_omitted:
+          type: boolean
+        hits:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebMemorySearchHit'
+    WebMemorySearchScope:
+      type: string
+      enum:
+        - current
+        - project
+        - all
+      x-enum-varnames:
+        - WebMemoryScopeCurrent
+        - WebMemoryScopeProject
+        - WebMemoryScopeAll
+    WebMemoryStatusResponse:
+      type: object
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+        interactive_mode:
+          $ref: '#/components/schemas/WebMemoryInteractiveMode'
+        embeddings:
+          $ref: '#/components/schemas/WebMemoryProviderStatus'
+        reranker:
+          $ref: '#/components/schemas/WebMemoryProviderStatus'
+        index:
+          $ref: '#/components/schemas/WebMemoryIndexStatus'
+        project:
+          $ref: '#/components/schemas/WebMemoryProjectStatus'
+      description: With summary=true, only enabled is returned.
     WebMentionItem:
       type: object
       required:
@@ -5991,6 +6528,7 @@ components:
         - is_git
         - explicit
         - has_setup_script
+        - memory_excluded
         - ready_worktrees_count
         - active_chats_count
         - archived_chats_count
@@ -6006,6 +6544,8 @@ components:
         explicit:
           type: boolean
         has_setup_script:
+          type: boolean
+        memory_excluded:
           type: boolean
         ready_worktrees_count:
           type: integer
@@ -6062,6 +6602,30 @@ components:
           type: boolean
       allOf:
         - $ref: '#/components/schemas/WebProject'
+    WebProjectMemoryReceipt:
+      type: object
+      required:
+        - project_key
+        - excluded
+        - indexing_queued
+      properties:
+        project_key:
+          type: string
+        excluded:
+          type: boolean
+        indexing_queued:
+          type: boolean
+    WebProjectMemoryUpdate:
+      type: object
+      required:
+        - excluded
+      properties:
+        excluded:
+          type: boolean
+          x-go-type-import:
+            path: github.com/samber/mo
+            name: mo
+          x-go-type: mo.Option[bool]
     WebProjectPath:
       type: object
       required:
@@ -7008,6 +7572,7 @@ components:
         - name
         - is_git
         - registered
+        - memory_excluded
       properties:
         key:
           type: string
@@ -7018,6 +7583,8 @@ components:
         is_git:
           type: boolean
         registered:
+          type: boolean
+        memory_excluded:
           type: boolean
     WebTaskResponse:
       type: object

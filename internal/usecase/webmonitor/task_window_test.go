@@ -76,10 +76,11 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 	snapshot, err := monitor.GetTask(t.Context(), web.TaskQuery{
 		ID: "task",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.Some(int64(0)),
-			Seek:   mo.None[int64](),
-			Limit:  1,
+			Before:       mo.None[int64](),
+			After:        mo.Some(int64(0)),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        1,
 		},
 	})
 
@@ -116,10 +117,11 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 		{
 			name: "head forward skips leading bindings and ignores trailing internal suffix",
 			page: web.TimelinePage{
-				Before: mo.None[int64](),
-				After:  mo.Some(int64(0)),
-				Seek:   mo.None[int64](),
-				Limit:  1,
+				Before:       mo.None[int64](),
+				After:        mo.Some(int64(0)),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        1,
 			},
 			wantCursor: []int64{3},
 			wantBefore: false,
@@ -128,10 +130,11 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 		{
 			name: "default tail skips trailing internal suffix and ignores leading bindings",
 			page: web.TimelinePage{
-				Before: mo.None[int64](),
-				After:  mo.None[int64](),
-				Seek:   mo.None[int64](),
-				Limit:  1,
+				Before:       mo.None[int64](),
+				After:        mo.None[int64](),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        1,
 			},
 			wantCursor: []int64{3},
 			wantBefore: false,
@@ -140,10 +143,11 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 		{
 			name: "forward after visible item returns empty for internal-only suffix",
 			page: web.TimelinePage{
-				Before: mo.None[int64](),
-				After:  mo.Some(int64(3)),
-				Seek:   mo.None[int64](),
-				Limit:  1,
+				Before:       mo.None[int64](),
+				After:        mo.Some(int64(3)),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        1,
 			},
 			wantCursor: nil,
 			wantBefore: true,
@@ -152,10 +156,11 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 		{
 			name: "backward before visible item returns empty for internal-only prefix",
 			page: web.TimelinePage{
-				Before: mo.Some(int64(3)),
-				After:  mo.None[int64](),
-				Seek:   mo.None[int64](),
-				Limit:  1,
+				Before:       mo.Some(int64(3)),
+				After:        mo.None[int64](),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        1,
 			},
 			wantCursor: nil,
 			wantBefore: false,

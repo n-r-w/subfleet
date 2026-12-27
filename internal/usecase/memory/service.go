@@ -7,7 +7,12 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/usecase/daemon"
+	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+	"github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // generation is the coherent provider configuration and write fence captured before work.
@@ -43,6 +48,15 @@ type Service struct {
 	projects    map[string]struct{} // Projects awaiting their next index pass.
 	diagnostics diagnostics         // Runtime provider, storage, and rebuild information.
 }
+
+// The memory service implements consumer-owned history, policy, and lifecycle ports.
+var (
+	_ mcp.Memory                  = (*Service)(nil)
+	_ web.MemoryUsecase           = (*Service)(nil)
+	_ lifecycle.MemoryPurger      = (*Service)(nil)
+	_ workspace.MemoryProjectSync = (*Service)(nil)
+	_ daemon.MemoryConfigSync     = (*Service)(nil)
+)
 
 // New constructs a service without starting background work.
 func New(
@@ -178,13 +192,18 @@ func (s *Service) ApplyConfig(cfg config.MemoryConfig) {
 	wake(s.embedWake)
 }
 
-// EnqueueProject schedules durable catch-up for a newly included project.
-func (s *Service) EnqueueProject(ctx context.Context, projectKey string) {
+// EnqueueProject schedules catch-up for a newly included project when indexing is enabled.
+func (s *Service) EnqueueProject(ctx context.Context, projectKey string) bool {
 	s.fenceMu.Lock()
 	defer s.fenceMu.Unlock()
+	if !s.current.cfg.Enabled {
+		return false
+	}
 	s.projects[projectKey] = struct{}{}
-	slog.DebugContext(ctx, "memory project catch-up queued", "project", projectKey)
+	const queued = "memory project catch-up queued"
+	slog.DebugContext(ctx, queued, "project", projectKey)
 	wake(s.indexWake)
+	return true
 }
 
 // PurgeTasks invalidates in-flight work and removes derived data for deleted roots.

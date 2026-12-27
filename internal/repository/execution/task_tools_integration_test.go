@@ -100,10 +100,11 @@ func TestManagedToolProjection(t *testing.T) {
 	older, err := monitor.GetTask(ctx, web.TaskQuery{
 		ID: "managed",
 		Page: web.TimelinePage{
-			Before: mo.Some(card.Cursor),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  1,
+			Before:       mo.Some(card.Cursor),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        1,
 		},
 	})
 	// Assert the hidden invocation is omitted without forcing an empty visible page.
@@ -139,10 +140,11 @@ func TestManagedToolProjection(t *testing.T) {
 		snapshot, readErr := monitor.GetTask(ctx, web.TaskQuery{
 			ID: "managed",
 			Page: web.TimelinePage{
-				Before: mo.None[int64](),
-				After:  mo.None[int64](),
-				Seek:   mo.None[int64](),
-				Limit:  limit,
+				Before:       mo.None[int64](),
+				After:        mo.None[int64](),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        limit,
 			},
 		})
 		// Assert the failed echo retains its identity, redacted request and distinct original diagnostic.
@@ -165,10 +167,11 @@ func TestManagedToolProjection(t *testing.T) {
 	all, err := monitor.GetTask(ctx, web.TaskQuery{
 		ID: "managed",
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.None[int64](),
-			Seek:   mo.None[int64](),
-			Limit:  30,
+			Before:       mo.None[int64](),
+			After:        mo.None[int64](),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        30,
 		},
 	})
 	page, gap, pageErr := repo.ReadTaskActivity(ctx, "managed", 0, 1)
@@ -197,7 +200,7 @@ func TestManagedToolProjection(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act by requesting task activity through the generated HTTP contract.
-	handler := web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil)
+	handler := web.New(monitor, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/web/tasks/managed?limit=1", nil)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
@@ -336,10 +339,11 @@ func TestManagedToolProjection(t *testing.T) {
 		page, pageErr := monitor.GetTask(ctx, web.TaskQuery{
 			ID: "managed",
 			Page: web.TimelinePage{
-				Before: mo.None[int64](),
-				After:  mo.None[int64](),
-				Seek:   mo.None[int64](),
-				Limit:  limit,
+				Before:       mo.None[int64](),
+				After:        mo.None[int64](),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        limit,
 			},
 		})
 		// Assert the snapshot is identical to the streamed result regardless of page size.
@@ -360,10 +364,11 @@ func assertTaskPageReplay(t *testing.T, monitor *webmonitor.Service, id string) 
 	q := web.TaskQuery{
 		ID: id,
 		Page: web.TimelinePage{
-			Before: mo.None[int64](),
-			After:  mo.Some(int64(0)),
-			Seek:   mo.None[int64](),
-			Limit:  200,
+			Before:       mo.None[int64](),
+			After:        mo.Some(int64(0)),
+			AroundCursor: mo.None[int64](),
+			Seek:         mo.None[int64](),
+			Limit:        200,
 		},
 	}
 	full, err := monitor.GetTask(t.Context(), q)
@@ -372,10 +377,11 @@ func assertTaskPageReplay(t *testing.T, monitor *webmonitor.Service, id string) 
 	for _, limit := range []int{1, 2, 50} {
 		for _, forward := range []bool{true, false} {
 			q.Page = web.TimelinePage{
-				Before: mo.None[int64](),
-				After:  mo.TupleToOption(int64(0), forward),
-				Seek:   mo.None[int64](),
-				Limit:  limit,
+				Before:       mo.None[int64](),
+				After:        mo.TupleToOption(int64(0), forward),
+				AroundCursor: mo.None[int64](),
+				Seek:         mo.None[int64](),
+				Limit:        limit,
 			}
 			var all []web.TaskActivity
 			for {

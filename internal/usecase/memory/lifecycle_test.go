@@ -9,6 +9,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -138,7 +140,7 @@ func TestStatusReportsIndependentDiagnostics(t *testing.T) {
 	service.recordProvider(t.Context(), g, true, errors.New("provider detail"))
 	service.recordProvider(t.Context(), g, false, nil)
 	service.recordStorage(t.Context(), errors.New("storage detail"))
-	service.EnqueueProject(t.Context(), "work")
+	require.True(t, service.EnqueueProject(t.Context(), "work"))
 	store.EXPECT().StatusCounts(gomock.Any(), mo.None[string](), g.fingerprint).Return(IndexCounts{
 		Chunks:            11,
 		EmbeddingsPending: 4,
@@ -162,7 +164,7 @@ func TestStatusReportsIndependentDiagnostics(t *testing.T) {
 	require.Equal(t, mo.Some("provider detail"), status.Embeddings.Error)
 	require.Equal(t, memory.ProviderHealthy, status.Reranker.Status)
 	require.Equal(t, mo.Some("storage detail"), status.Index.StorageError)
-	require.Equal(t, ProjectStatus{
+	require.Equal(t, web.ProjectStatus{
 		Excluded:           false,
 		IndexingQueued:     true,
 		ChunksCount:        8,

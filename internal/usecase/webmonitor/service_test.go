@@ -236,10 +236,11 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 
 	// Act on missing and valid session IDs.
 	page := webcontroller.TimelinePage{
-		Before: mo.None[int64](),
-		After:  mo.None[int64](),
-		Seek:   mo.None[int64](),
-		Limit:  50,
+		Before:       mo.None[int64](),
+		After:        mo.None[int64](),
+		AroundCursor: mo.None[int64](),
+		Seek:         mo.None[int64](),
+		Limit:        50,
 	}
 	_, missingErr := svc.GetSessionDetail(t.Context(), webcontroller.SessionQuery{
 		ID:   "sf-missing",

@@ -13,6 +13,7 @@ import (
 
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -30,23 +31,53 @@ func TestServiceToolAccess(t *testing.T) {
 		policy := delegation.NewWaitPolicy(mo.Some(300 * time.Second))
 		m.orchestrators.EXPECT().IdentifyForDiscovery(t.Context(), actor.SessionID).Return(actor, nil)
 		m.catalog.EXPECT().ToolAccess(actor).Return(ToolAccess{
-			WaitPolicy: policy,
-			Subagents:  true,
-			Workflows:  true,
-			Init:       true,
+			MemoryScope: 0,
+			WaitPolicy:  policy,
+			Subagents:   true,
+			Workflows:   true,
+			Init:        true,
 		})
 
 		// Act by requesting MCP tool access for the caller.
-		got, err := m.service.ToolAccess(t.Context(), actor.SessionID)
+		got, err := m.service.ToolAccess(t.Context(), actor.SessionID, mo.None[delegation.ManagedBinding]())
 
 		// Assert that the grants and wait policy are preserved.
 		require.NoError(t, err)
 		assert.Equal(t, mcpcontroller.ToolAccess{
-			WaitPolicy: policy,
-			Subagents:  true,
-			Workflows:  true,
-			Init:       true,
+			MemoryScope: 0,
+			WaitPolicy:  policy,
+			Subagents:   true,
+			Workflows:   true,
+			Init:        true,
 		}, got)
+	})
+
+	t.Run("preserves discovery for a binding with no history", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a verified binding with no durable managed history root.
+		m := newTestMocks(t)
+		binding := delegation.ManagedBinding{
+			Owner:             "orch-1",
+			Epoch:             1,
+			AutomaticDelivery: false,
+		}
+		m.orchestrators.EXPECT().
+			ResolveManagedRoot(t.Context(), binding.Owner).
+			Return("", false, memory.ErrTargetNotFound)
+		m.catalog.EXPECT().ToolAccess(managedActor(binding)).Return(ToolAccess{
+			MemoryScope: memory.ScopeNone,
+			WaitPolicy:  delegation.WaitPolicy{},
+			Subagents:   true,
+			Workflows:   true,
+			Init:        true,
+		})
+
+		// Act and assert only memory access is unavailable.
+		got, err := m.service.ToolAccess(t.Context(), mo.None[string](), mo.Some(binding))
+		require.NoError(t, err)
+		require.True(t, got.Subagents)
+		require.True(t, got.Workflows)
+		require.Equal(t, memory.ScopeNone, got.MemoryScope)
 	})
 
 	t.Run("propagates discovery identification error", func(t *testing.T) {
@@ -59,7 +90,7 @@ func TestServiceToolAccess(t *testing.T) {
 			Return(delegation.Identity{}, wantErr)
 
 		// Act by requesting MCP tool access.
-		_, err := m.service.ToolAccess(t.Context(), mo.Some("bad"))
+		_, err := m.service.ToolAccess(t.Context(), mo.Some("bad"), mo.None[delegation.ManagedBinding]())
 
 		// Assert that the error is returned without touching the catalog.
 		require.ErrorIs(t, err, wantErr)
@@ -84,10 +115,11 @@ func TestServiceInitialize(t *testing.T) {
 		{
 			name: "both subagents and workflows enabled",
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  true,
-				Workflows:  true,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   true,
+				Workflows:   true,
+				Init:        true,
 			},
 			wantSubagents: []mcpcontroller.Subagent{{Name: "worker", Description: "Worker role"}},
 			wantWorkflows: expectedWorkflows,
@@ -95,10 +127,11 @@ func TestServiceInitialize(t *testing.T) {
 		{
 			name: "only subagents enabled",
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  true,
-				Workflows:  false,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   true,
+				Workflows:   false,
+				Init:        true,
 			},
 			wantSubagents: []mcpcontroller.Subagent{{Name: "worker", Description: "Worker role"}},
 			wantWorkflows: nil,
@@ -106,10 +139,11 @@ func TestServiceInitialize(t *testing.T) {
 		{
 			name: "only workflows enabled",
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  true,
-				Init:       true,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   true,
+				Init:        true,
 			},
 			wantSubagents: nil,
 			wantWorkflows: expectedWorkflows,
@@ -117,10 +151,11 @@ func TestServiceInitialize(t *testing.T) {
 		{
 			name: "neither enabled",
 			access: ToolAccess{
-				WaitPolicy: delegation.WaitPolicy{},
-				Subagents:  false,
-				Workflows:  false,
-				Init:       false,
+				MemoryScope: 0,
+				WaitPolicy:  delegation.WaitPolicy{},
+				Subagents:   false,
+				Workflows:   false,
+				Init:        false,
 			},
 			wantSubagents: nil,
 			wantWorkflows: nil,

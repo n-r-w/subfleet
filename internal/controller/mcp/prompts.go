@@ -11,6 +11,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/samber/lo"
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
@@ -51,7 +55,7 @@ func (s *Service) listTools(
 		return nil, protocolAdvice(jsonrpc.CodeInternalError, unavailable)
 	}
 	defer release()
-	access, err := s.usecase.ToolAccess(admitted, boundSession(admitted))
+	access, shape, err := s.callerToolAccess(admitted, req)
 	if err != nil {
 		if rejected, ok := errors.AsType[delegation.RejectionError](err); ok {
 			return nil, protocolAdvice(jsonrpc.CodeInvalidParams, rejectionAdvice(rejected.Reason(), false).Error)
@@ -64,10 +68,7 @@ func (s *Service) listTools(
 	if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
 		principal, managed := admitted.Value(managedKey{}).(ManagedPrincipal)
 		list.Tools = filterTools(list.Tools, access, managedByHooks(admitted), principal)
-		projectCallerSchemas(list.Tools, callerShape{
-			delegated: boundSession(admitted).IsSome(),
-			managed:   managed && principal.Binding.Owner != "",
-		})
+		projectCallerSchemas(list.Tools, shape)
 		projectWaitSchema(list.Tools, principal.WaitPolicy.Tighten(access.WaitPolicy.Max()))
 		if principal.Binding.AutomaticDelivery {
 			projectAutomaticDescriptions(list.Tools)
@@ -77,6 +78,15 @@ func (s *Service) listTools(
 		}
 	}
 	return result, err
+}
+
+// callerToolAccess shares the same authenticated discovery policy with SDK argument advice.
+func (s *Service) callerToolAccess(ctx context.Context, req mcp.Request) (ToolAccess, callerShape, error) {
+	principal, verified := managedPrincipal(ctx, req)
+	access, err := s.usecase.ToolAccess(ctx, boundSession(ctx), mo.TupleToOption(principal.Binding, verified))
+	shape := requestShape(ctx, req)
+	shape.memoryScope = access.MemoryScope
+	return access, shape, err
 }
 
 // projectAutomaticDescriptions adds result guidance without mutating registered tools.
@@ -149,15 +159,25 @@ func filterTools(tools []*mcp.Tool, access ToolAccess, hideDiscovery bool, princ
 			filtered = append(filtered, tool)
 			continue
 		}
-		if !access.Subagents && strings.HasPrefix(tool.Name, subagentPrefix) {
-			continue
+		if toolFamilyAllowed(tool.Name, access) {
+			filtered = append(filtered, tool)
 		}
-		if !access.Workflows && strings.HasPrefix(tool.Name, workflowPrefix) {
-			continue
-		}
-		filtered = append(filtered, tool)
 	}
 	return filtered
+}
+
+// toolFamilyAllowed checks discovery grants for the tool's family.
+func toolFamilyAllowed(name string, access ToolAccess) bool {
+	switch {
+	case strings.HasPrefix(name, subagentPrefix):
+		return access.Subagents
+	case strings.HasPrefix(name, workflowPrefix):
+		return access.Workflows
+	case subfleetmcp.IsMemoryTool(name):
+		return access.MemoryScope != memory.ScopeNone
+	default:
+		return true
+	}
 }
 
 // promptPageSize limits the number of permitted prompts per page.

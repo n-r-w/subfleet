@@ -213,6 +213,50 @@ func TestManagedFirstTurn(t *testing.T) {
 	}
 }
 
+// checkManagedMemoryTools verifies the public MCP/HTTP path on one reused authenticated session.
+func checkManagedMemoryTools(
+	t *testing.T, ctx context.Context, session *mcp.ClientSession, client *operator.ClientWithResponses, project string,
+) {
+	t.Helper()
+	// Act and assert each visible tool returns its expected result shape on an empty conversation.
+	recall := callMCPTool(t, ctx, session, "memory_recall", map[string]any{"query": "needle"})
+	require.Empty(t, recall["hits"])
+	get := callMCPTool(t, ctx, session, "memory_get", nil)
+	require.NotEmpty(t, get["target_id"])
+	scan := callMCPTool(t, ctx, session, "memory_scan", map[string]any{"query": "needle"})
+	require.Equal(t, get["target_id"], scan["target_id"])
+	sketch := callMCPTool(t, ctx, session, "memory_sketch", nil)
+	require.Equal(t, get["target_id"], sketch["target_id"])
+	history := callMCPTool(t, ctx, session, "memory_sessions", nil)
+	require.NotEmpty(t, history["sessions"])
+
+	// Act through the public project policy route. Assert the existing MCP session immediately loses memory access.
+	resp, err := client.UpdateProjectMemoryWithResponse(
+		ctx,
+		project,
+		operator.WebProjectMemoryUpdate{Excluded: mo.Some(true)},
+	)
+	require.NoError(t, err)
+	require.NotNil(t, resp.JSON200, string(resp.Body))
+	listed, err := session.ListTools(ctx, nil)
+	require.NoError(t, err)
+	for _, tool := range listed.Tools {
+		require.False(t, strings.HasPrefix(tool.Name, "memory_"))
+	}
+	//nolint:exhaustruct_v5 // The SDK defaults optional request metadata.
+	denied, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "memory_sessions", Arguments: map[string]any{}})
+	require.NoError(t, err)
+	require.True(t, denied.IsError)
+	resp, err = client.UpdateProjectMemoryWithResponse(
+		ctx,
+		project,
+		operator.WebProjectMemoryUpdate{Excluded: mo.Some(false)},
+	)
+	require.NoError(t, err)
+	require.NotNil(t, resp.JSON200, string(resp.Body))
+	require.True(t, resp.JSON200.IndexingQueued)
+}
+
 // checkManagedTurn runs a single managed-turn scenario through the real daemon.
 func checkManagedTurn(t *testing.T, scenario string) {
 	t.Helper()
@@ -367,6 +411,9 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		defer func() { _ = session.Close() }()
 		_, e := session.ListTools(ctx, nil)
 		require.NoError(t, e)
+		if scenario == "discovery" {
+			checkManagedMemoryTools(t, ctx, session, client, snapshot().Task.Project.Key)
+		}
 	}
 	connect := func() fixtureOpen {
 		o := receiveOpen()

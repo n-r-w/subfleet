@@ -160,6 +160,7 @@ func New(usecase Usecase, serverVersion string) *Service {
 	)
 	s.RefreshTools()
 	s.registerTurns()
+	s.registerMemoryTools()
 	return s
 }
 
@@ -338,8 +339,9 @@ func requestShape(ctx context.Context, req mcp.Request) callerShape {
 	id, _ := ctx.Value(connectionKey{}).(mo.Option[string])
 	principal, managed := managedPrincipal(ctx, req)
 	return callerShape{
-		delegated: id.IsSome(),
-		managed:   managed && principal.Binding.Owner != "",
+		delegated:   id.IsSome(),
+		managed:     managed && principal.Binding.Owner != "",
+		memoryScope: 0,
 	}
 }
 

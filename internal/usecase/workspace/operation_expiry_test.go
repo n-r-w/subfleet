@@ -27,7 +27,7 @@ func TestOperationOutputTimerEvictsWithoutPolling(t *testing.T) {
 			Now:                  time.Now,
 			OperationTTL:         ttl,
 		},
-			nil, nil, nil, output, nil, nil, nil)
+			nil, nil, nil, output, nil, nil, nil, nil)
 		const id = "terminal"
 		removed := make(chan struct{})
 		output.EXPECT().Remove(id).DoAndReturn(func(string) error {

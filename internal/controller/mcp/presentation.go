@@ -13,8 +13,10 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
 const (
@@ -134,17 +136,43 @@ func (s *Service) presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler
 			return reportToolFailure(ctx, call, tool, err), nil
 		}
 		reply, isToolResult := result.(*mcp.CallToolResult)
-		if isToolResult && reply.IsError && reply.StructuredContent == nil {
-			s.mu.Lock()
-			input := s.inputs[tool]
-			s.mu.Unlock()
-			message := input.forCaller(tool, requestShape(ctx, call)).advice(tool, call.Params.Arguments)
-			// SDK validation errors can quote argument values. Only the operator gets the diagnostic.
-			logToolFailure(ctx, tool, reply.GetError())
-			return errorAdvice(message).result(reply.GetError()), nil
+		if !isToolResult || !reply.IsError || reply.StructuredContent != nil {
+			return result, nil
 		}
-		return result, nil
+		return s.sdkArgumentError(ctx, call, reply), nil
 	}
+}
+
+// sdkArgumentError diagnoses malformed calls using the advertised caller schema.
+func (s *Service) sdkArgumentError(
+	ctx context.Context,
+	call *mcp.CallToolRequest,
+	reply *mcp.CallToolResult,
+) *mcp.CallToolResult {
+	tool := call.Params.Name
+	shape := requestShape(ctx, call)
+	if subfleetmcp.IsMemoryTool(tool) {
+		admitted, release, err := s.admitTool(ctx, call)
+		if err != nil {
+			return reportToolFailure(ctx, call, tool, err)
+		}
+		defer release()
+		_, projected, err := s.callerToolAccess(admitted, call)
+		if err != nil {
+			return reportToolFailure(ctx, call, tool, err)
+		}
+		if projected.memoryScope == memory.ScopeNone {
+			return reportToolFailure(ctx, call, tool, memory.ErrScopeDenied)
+		}
+		shape = projected
+	}
+	s.mu.Lock()
+	input := s.inputs[tool]
+	s.mu.Unlock()
+	message := input.forCaller(tool, shape).advice(tool, call.Params.Arguments)
+	// SDK validation errors can quote argument values. Only the operator gets the diagnostic.
+	logToolFailure(ctx, tool, reply.GetError())
+	return errorAdvice(message).result(reply.GetError())
 }
 
 // logToolCall emits selected metadata for an incoming tool invocation.
@@ -227,6 +255,9 @@ const (
 
 // toolErrorAdvice classifies failures from request or delivery facts, never diagnostic text.
 func toolErrorAdvice(tool string, cause error, automatic bool) errorOutput {
+	if advice := memoryErrorMessage(cause); advice != "" {
+		return errorAdvice(advice)
+	}
 	if invalid, ok := errors.AsType[invalidToolArgumentError](cause); ok {
 		return errorAdvice(string(invalid))
 	}
@@ -258,6 +289,26 @@ func toolErrorAdvice(tool string, cause error, automatic bool) errorOutput {
 		}
 	}
 	return errorAdvice(toolFailureMessage(tool))
+}
+
+// memoryErrorMessage translates memory failures without exposing stored data or internal diagnostics.
+func memoryErrorMessage(cause error) string {
+	switch {
+	case errors.Is(cause, memory.ErrMemoryDisabled), errors.Is(cause, memory.ErrScopeDenied):
+		const denied = "Memory is not available for this request. Check the tools and options in tools/list."
+		return denied
+	case errors.Is(cause, memory.ErrTargetNotFound):
+		const missing = "Conversation not found. Use a target_id from memory_sessions."
+		return missing
+	case errors.Is(cause, memory.ErrAmbiguousChildRef):
+		const ambiguous = "More than one conversation matches. Use a target_id from memory_sessions."
+		return ambiguous
+	case errors.Is(cause, memory.ErrInvalidQuery):
+		const invalidMemory = "Invalid memory arguments. Check the options and bounds in tools/list."
+		return invalidMemory
+	default:
+		return ""
+	}
 }
 
 // rejectionAdvice translates a typed delegation rejection for its caller.

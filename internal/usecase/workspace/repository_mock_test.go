@@ -412,6 +412,21 @@ func (mr *MockRepositoryMockRecorder) UpdateCreatingBranchIntent(arg0, arg1, arg
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateCreatingBranchIntent", reflect.TypeOf((*MockRepository)(nil).UpdateCreatingBranchIntent), arg0, arg1, arg2, arg3)
 }
 
+// UpdateMemoryExclusion mocks base method.
+func (m *MockRepository) UpdateMemoryExclusion(arg0 context.Context, arg1 workspace.Project, arg2 bool) (workspace.Project, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateMemoryExclusion", arg0, arg1, arg2)
+	ret0, _ := ret[0].(workspace.Project)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateMemoryExclusion indicates an expected call of UpdateMemoryExclusion.
+func (mr *MockRepositoryMockRecorder) UpdateMemoryExclusion(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateMemoryExclusion", reflect.TypeOf((*MockRepository)(nil).UpdateMemoryExclusion), arg0, arg1, arg2)
+}
+
 // UpdateSetupScript mocks base method.
 func (m *MockRepository) UpdateSetupScript(arg0 context.Context, arg1 workspace.Project, arg2 mo.Option[string]) (workspace.Project, error) {
 	m.ctrl.T.Helper()

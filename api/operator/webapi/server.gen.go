@@ -639,6 +639,174 @@ func (e WebGitFetchErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for WebMemoryBlockFilter.
+const (
+	WebMemoryFilterAll          WebMemoryBlockFilter = "all"
+	WebMemoryFilterConversation WebMemoryBlockFilter = "conversation"
+	WebMemoryFilterThinking     WebMemoryBlockFilter = "thinking"
+	WebMemoryFilterToolCall     WebMemoryBlockFilter = "tool_call"
+	WebMemoryFilterToolOutput   WebMemoryBlockFilter = "tool_output"
+)
+
+// Valid indicates whether the value is a known member of the WebMemoryBlockFilter enum.
+func (e WebMemoryBlockFilter) Valid() bool {
+	switch e {
+	case WebMemoryFilterAll:
+		return true
+	case WebMemoryFilterConversation:
+		return true
+	case WebMemoryFilterThinking:
+		return true
+	case WebMemoryFilterToolCall:
+		return true
+	case WebMemoryFilterToolOutput:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemoryBlockKind.
+const (
+	WebMemoryAssistant  WebMemoryBlockKind = "assistant"
+	WebMemoryOutcome    WebMemoryBlockKind = "outcome"
+	WebMemoryThinking   WebMemoryBlockKind = "thinking"
+	WebMemoryToolCall   WebMemoryBlockKind = "tool_call"
+	WebMemoryToolOutput WebMemoryBlockKind = "tool_output"
+	WebMemoryUser       WebMemoryBlockKind = "user"
+)
+
+// Valid indicates whether the value is a known member of the WebMemoryBlockKind enum.
+func (e WebMemoryBlockKind) Valid() bool {
+	switch e {
+	case WebMemoryAssistant:
+		return true
+	case WebMemoryOutcome:
+		return true
+	case WebMemoryThinking:
+		return true
+	case WebMemoryToolCall:
+		return true
+	case WebMemoryToolOutput:
+		return true
+	case WebMemoryUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemoryInteractiveMode.
+const (
+	WebMemoryInteractiveDisabled WebMemoryInteractiveMode = "disabled"
+	WebMemoryInteractiveFallback WebMemoryInteractiveMode = "full_text_fallback"
+	WebMemoryInteractiveFullText WebMemoryInteractiveMode = "full_text"
+	WebMemoryInteractiveHybrid   WebMemoryInteractiveMode = "hybrid"
+)
+
+// Valid indicates whether the value is a known member of the WebMemoryInteractiveMode enum.
+func (e WebMemoryInteractiveMode) Valid() bool {
+	switch e {
+	case WebMemoryInteractiveDisabled:
+		return true
+	case WebMemoryInteractiveFallback:
+		return true
+	case WebMemoryInteractiveFullText:
+		return true
+	case WebMemoryInteractiveHybrid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemoryPeriod.
+const (
+	WebMemoryPeriodAll   WebMemoryPeriod = "all"
+	WebMemoryPeriodMonth WebMemoryPeriod = "30d"
+	WebMemoryPeriodWeek  WebMemoryPeriod = "7d"
+)
+
+// Valid indicates whether the value is a known member of the WebMemoryPeriod enum.
+func (e WebMemoryPeriod) Valid() bool {
+	switch e {
+	case WebMemoryPeriodAll:
+		return true
+	case WebMemoryPeriodMonth:
+		return true
+	case WebMemoryPeriodWeek:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemoryProviderHealth.
+const (
+	WebMemoryProviderDisabled    WebMemoryProviderHealth = "disabled"
+	WebMemoryProviderHealthy     WebMemoryProviderHealth = "healthy"
+	WebMemoryProviderUnavailable WebMemoryProviderHealth = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the WebMemoryProviderHealth enum.
+func (e WebMemoryProviderHealth) Valid() bool {
+	switch e {
+	case WebMemoryProviderDisabled:
+		return true
+	case WebMemoryProviderHealthy:
+		return true
+	case WebMemoryProviderUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemorySearchMode.
+const (
+	WebMemorySearchExact    WebMemorySearchMode = "exact"
+	WebMemorySearchFallback WebMemorySearchMode = "full_text_fallback"
+	WebMemorySearchFullText WebMemorySearchMode = "full_text"
+	WebMemorySearchHybrid   WebMemorySearchMode = "hybrid"
+)
+
+// Valid indicates whether the value is a known member of the WebMemorySearchMode enum.
+func (e WebMemorySearchMode) Valid() bool {
+	switch e {
+	case WebMemorySearchExact:
+		return true
+	case WebMemorySearchFallback:
+		return true
+	case WebMemorySearchFullText:
+		return true
+	case WebMemorySearchHybrid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemorySearchScope.
+const (
+	WebMemoryScopeAll     WebMemorySearchScope = "all"
+	WebMemoryScopeCurrent WebMemorySearchScope = "current"
+	WebMemoryScopeProject WebMemorySearchScope = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebMemorySearchScope enum.
+func (e WebMemorySearchScope) Valid() bool {
+	switch e {
+	case WebMemoryScopeAll:
+		return true
+	case WebMemoryScopeCurrent:
+		return true
+	case WebMemoryScopeProject:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebNativeCommandKind.
 const (
 	WebNativeCommandKindPromptBound WebNativeCommandKind = "prompt_bound"
@@ -1967,6 +2135,24 @@ type WebControls struct {
 	SteerImages *WebImageLimits `json:"steer_images,omitempty"`
 }
 
+// WebConversationFindMatch A search result's exact timeline position and display text.
+type WebConversationFindMatch struct {
+	AnchorCursor int64                 `json:"anchor_cursor"`
+	AnchorSlot   int                   `json:"anchor_slot"`
+	BlockKind    WebMemoryBlockKind    `json:"block_kind"`
+	CreatedAt    time.Time             `json:"created_at"`
+	MatchRanges  []WebMemoryMatchRange `json:"match_ranges"`
+	Snippet      string                `json:"snippet"`
+	TurnOrdinal  int64                 `json:"turn_ordinal"`
+}
+
+// WebConversationFindResponse defines model for WebConversationFindResponse.
+type WebConversationFindResponse struct {
+	HasMore      bool                       `json:"has_more"`
+	Matches      []WebConversationFindMatch `json:"matches"`
+	TotalEntries int                        `json:"total_entries"`
+}
+
 // WebCreateProject defines model for WebCreateProject.
 type WebCreateProject struct {
 	FolderName    string  `json:"folder_name"`
@@ -2239,6 +2425,97 @@ type WebLineCounts struct {
 	Removed int `json:"removed"`
 }
 
+// WebMemoryBlockFilter defines model for WebMemoryBlockFilter.
+type WebMemoryBlockFilter string
+
+// WebMemoryBlockKind defines model for WebMemoryBlockKind.
+type WebMemoryBlockKind string
+
+// WebMemoryIndexStatus defines model for WebMemoryIndexStatus.
+type WebMemoryIndexStatus struct {
+	ChunksTotal       int     `json:"chunks_total"`
+	EmbeddingsPending int     `json:"embeddings_pending"`
+	RebuildDone       *int    `json:"rebuild_done,omitempty"`
+	RebuildTotal      *int    `json:"rebuild_total,omitempty"`
+	Rebuilding        bool    `json:"rebuilding"`
+	StorageError      *string `json:"storage_error,omitempty"`
+}
+
+// WebMemoryInteractiveMode defines model for WebMemoryInteractiveMode.
+type WebMemoryInteractiveMode string
+
+// WebMemoryMatchRange A half-open UTF-16 range inside a search snippet.
+type WebMemoryMatchRange struct {
+	End   int `json:"end"`
+	Start int `json:"start"`
+}
+
+// WebMemoryPeriod defines model for WebMemoryPeriod.
+type WebMemoryPeriod string
+
+// WebMemoryProjectStatus defines model for WebMemoryProjectStatus.
+type WebMemoryProjectStatus struct {
+	ArchivedChatsCount int  `json:"archived_chats_count"`
+	ChatsCount         int  `json:"chats_count"`
+	ChunksCount        int  `json:"chunks_count"`
+	Excluded           bool `json:"excluded"`
+	IndexingQueued     bool `json:"indexing_queued"`
+}
+
+// WebMemoryProviderHealth defines model for WebMemoryProviderHealth.
+type WebMemoryProviderHealth string
+
+// WebMemoryProviderStatus defines model for WebMemoryProviderStatus.
+type WebMemoryProviderStatus struct {
+	Error  *string                 `json:"error,omitempty"`
+	Model  *string                 `json:"model,omitempty"`
+	Status WebMemoryProviderHealth `json:"status"`
+}
+
+// WebMemorySearchHit defines model for WebMemorySearchHit.
+type WebMemorySearchHit struct {
+	AnchorCursor int64                 `json:"anchor_cursor"`
+	AnchorSlot   int                   `json:"anchor_slot"`
+	Archived     bool                  `json:"archived"`
+	BlockKind    WebMemoryBlockKind    `json:"block_kind"`
+	CreatedAt    time.Time             `json:"created_at"`
+	Id           string                `json:"id"`
+	MatchRanges  []WebMemoryMatchRange `json:"match_ranges"`
+	ProjectKey   string                `json:"project_key"`
+	ProjectName  string                `json:"project_name"`
+	Role         *string               `json:"role,omitempty"`
+	SemanticOnly bool                  `json:"semantic_only"`
+	SessionId    *string               `json:"session_id,omitempty"`
+	Snippet      string                `json:"snippet"`
+	TaskId       string                `json:"task_id"`
+	Title        string                `json:"title"`
+	TurnOrdinal  int64                 `json:"turn_ordinal"`
+}
+
+// WebMemorySearchMode defines model for WebMemorySearchMode.
+type WebMemorySearchMode string
+
+// WebMemorySearchResponse defines model for WebMemorySearchResponse.
+type WebMemorySearchResponse struct {
+	DegradedReason          *string              `json:"degraded_reason,omitempty"`
+	ExcludedProjectsOmitted bool                 `json:"excluded_projects_omitted"`
+	Hits                    []WebMemorySearchHit `json:"hits"`
+	Mode                    WebMemorySearchMode  `json:"mode"`
+}
+
+// WebMemorySearchScope defines model for WebMemorySearchScope.
+type WebMemorySearchScope string
+
+// WebMemoryStatusResponse With summary=true, only enabled is returned.
+type WebMemoryStatusResponse struct {
+	Embeddings      *WebMemoryProviderStatus  `json:"embeddings,omitempty"`
+	Enabled         bool                      `json:"enabled"`
+	Index           *WebMemoryIndexStatus     `json:"index,omitempty"`
+	InteractiveMode *WebMemoryInteractiveMode `json:"interactive_mode,omitempty"`
+	Project         *WebMemoryProjectStatus   `json:"project,omitempty"`
+	Reranker        *WebMemoryProviderStatus  `json:"reranker,omitempty"`
+}
+
 // WebMentionItem File or directory suggestion for the chat composer.
 type WebMentionItem struct {
 	// AbsPath Absolute host path used to build the inserted reference.
@@ -2348,6 +2625,7 @@ type WebProject struct {
 	HasSetupScript      bool   `json:"has_setup_script"`
 	IsGit               bool   `json:"is_git"`
 	Key                 string `json:"key"`
+	MemoryExcluded      bool   `json:"memory_excluded"`
 	Name                string `json:"name"`
 	ReadyWorktreesCount int32  `json:"ready_worktrees_count"`
 	RootPath            string `json:"root_path"`
@@ -2361,6 +2639,7 @@ type WebProjectDetail struct {
 	HasSetupScript      bool    `json:"has_setup_script"`
 	IsGit               bool    `json:"is_git"`
 	Key                 string  `json:"key"`
+	MemoryExcluded      bool    `json:"memory_excluded"`
 	Name                string  `json:"name"`
 	ReadyWorktreesCount int32   `json:"ready_worktrees_count"`
 	RootPath            string  `json:"root_path"`
@@ -2387,10 +2666,23 @@ type WebProjectInspection struct {
 	HasSetupScript      bool   `json:"has_setup_script"`
 	IsGit               bool   `json:"is_git"`
 	Key                 string `json:"key"`
+	MemoryExcluded      bool   `json:"memory_excluded"`
 	Name                string `json:"name"`
 	ReadyWorktreesCount int32  `json:"ready_worktrees_count"`
 	Registered          bool   `json:"registered"`
 	RootPath            string `json:"root_path"`
+}
+
+// WebProjectMemoryReceipt defines model for WebProjectMemoryReceipt.
+type WebProjectMemoryReceipt struct {
+	Excluded       bool   `json:"excluded"`
+	IndexingQueued bool   `json:"indexing_queued"`
+	ProjectKey     string `json:"project_key"`
+}
+
+// WebProjectMemoryUpdate defines model for WebProjectMemoryUpdate.
+type WebProjectMemoryUpdate struct {
+	Excluded mo.Option[bool] `json:"excluded"`
 }
 
 // WebProjectPath defines model for WebProjectPath.
@@ -2907,11 +3199,12 @@ type WebTaskOutcomesResponse struct {
 
 // WebTaskProject defines model for WebTaskProject.
 type WebTaskProject struct {
-	IsGit      bool    `json:"is_git"`
-	Key        string  `json:"key"`
-	Name       string  `json:"name"`
-	Path       *string `json:"path,omitempty"`
-	Registered bool    `json:"registered"`
+	IsGit          bool    `json:"is_git"`
+	Key            string  `json:"key"`
+	MemoryExcluded bool    `json:"memory_excluded"`
+	Name           string  `json:"name"`
+	Path           *string `json:"path,omitempty"`
+	Registered     bool    `json:"registered"`
 }
 
 // WebTaskResponse defines model for WebTaskResponse.
@@ -3337,8 +3630,11 @@ type GetSessionDetailParams struct {
 	After  *int64 `form:"after,omitempty" json:"after,omitempty"`
 
 	// Seek Zero-based source rank, clamped to the last rank; exclusive with before and after.
-	Seek  *int64 `form:"seek,omitempty" json:"seek,omitempty"`
-	Limit *int   `form:"limit,omitempty" json:"limit,omitempty"`
+	Seek *int64 `form:"seek,omitempty" json:"seek,omitempty"`
+
+	// AroundCursor Center on a committed cursor; exclusive with before, after, and seek.
+	AroundCursor *int64 `form:"around_cursor,omitempty" json:"around_cursor,omitempty"`
+	Limit        *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetBoardParams defines parameters for GetBoard.
@@ -3384,6 +3680,36 @@ type ListHostEntriesParams struct {
 
 	// Prefix Filter entry names and apply the completion limit when supplied, even if empty.
 	Prefix *string `form:"prefix,omitempty" json:"prefix,omitempty"`
+}
+
+// FindInConversationParams defines parameters for FindInConversation.
+type FindInConversationParams struct {
+	TaskId    *string `form:"task_id,omitempty" json:"task_id,omitempty"`
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Q         string  `form:"q" json:"q"`
+	Limit     *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset    *int    `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// SearchMemoryHistoryParams defines parameters for SearchMemoryHistory.
+type SearchMemoryHistoryParams struct {
+	Q                string                `form:"q" json:"q"`
+	Scope            WebMemorySearchScope  `form:"scope" json:"scope"`
+	TaskId           *string               `form:"task_id,omitempty" json:"task_id,omitempty"`
+	SessionId        *string               `form:"session_id,omitempty" json:"session_id,omitempty"`
+	ProjectKey       *string               `form:"project_key,omitempty" json:"project_key,omitempty"`
+	IncludeArchived  *bool                 `form:"include_archived,omitempty" json:"include_archived,omitempty"`
+	IncludeSubagents *bool                 `form:"include_subagents,omitempty" json:"include_subagents,omitempty"`
+	BlockKind        *WebMemoryBlockFilter `form:"block_kind,omitempty" json:"block_kind,omitempty"`
+	Period           *WebMemoryPeriod      `form:"period,omitempty" json:"period,omitempty"`
+	Exact            *bool                 `form:"exact,omitempty" json:"exact,omitempty"`
+	Limit            *int                  `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetMemoryStatusParams defines parameters for GetMemoryStatus.
+type GetMemoryStatusParams struct {
+	Summary    *bool   `form:"summary,omitempty" json:"summary,omitempty"`
+	ProjectKey *string `form:"project_key,omitempty" json:"project_key,omitempty"`
 }
 
 // DeleteProjectParams defines parameters for DeleteProject.
@@ -3456,8 +3782,11 @@ type GetTaskParams struct {
 	After  *int64 `form:"after,omitempty" json:"after,omitempty"`
 
 	// Seek Zero-based source rank, clamped to the last rank; exclusive with before and after.
-	Seek  *int64 `form:"seek,omitempty" json:"seek,omitempty"`
-	Limit *int   `form:"limit,omitempty" json:"limit,omitempty"`
+	Seek *int64 `form:"seek,omitempty" json:"seek,omitempty"`
+
+	// AroundCursor Center on a committed cursor; exclusive with before, after, and seek.
+	AroundCursor *int64 `form:"around_cursor,omitempty" json:"around_cursor,omitempty"`
+	Limit        *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetChangesParams defines parameters for GetChanges.
@@ -3581,6 +3910,9 @@ type ArchiveProjectJSONRequestBody = WebArchiveRequest
 
 // FetchProjectGitRefsJSONRequestBody defines body for FetchProjectGitRefs for application/json ContentType.
 type FetchProjectGitRefsJSONRequestBody = WebGitFetch
+
+// UpdateProjectMemoryJSONRequestBody defines body for UpdateProjectMemory for application/json ContentType.
+type UpdateProjectMemoryJSONRequestBody = WebProjectMemoryUpdate
 
 // RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
 type RestoreProjectJSONRequestBody = WebProjectRestoreRequest
@@ -4434,6 +4766,18 @@ type ServerInterface interface {
 	// (GET /api/v1/web/launch-options)
 	GetLaunchOptions(w http.ResponseWriter, r *http.Request)
 
+	// (GET /api/v1/web/memory/find)
+	FindInConversation(w http.ResponseWriter, r *http.Request, params FindInConversationParams)
+
+	// (POST /api/v1/web/memory/rebuild)
+	RebuildMemoryIndex(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/v1/web/memory/search)
+	SearchMemoryHistory(w http.ResponseWriter, r *http.Request, params SearchMemoryHistoryParams)
+
+	// (GET /api/v1/web/memory/status)
+	GetMemoryStatus(w http.ResponseWriter, r *http.Request, params GetMemoryStatusParams)
+
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(w http.ResponseWriter, r *http.Request, operationId string)
 
@@ -4463,6 +4807,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/projects/{projectKey}/git-refs)
 	GetProjectGitRefs(w http.ResponseWriter, r *http.Request, projectKey string)
+
+	// (PUT /api/v1/web/projects/{projectKey}/memory)
+	UpdateProjectMemory(w http.ResponseWriter, r *http.Request, projectKey string)
 
 	// (POST /api/v1/web/projects/{projectKey}/restore)
 	RestoreProject(w http.ResponseWriter, r *http.Request, projectKey string)
@@ -4679,6 +5026,19 @@ func (siw *ServerInterfaceWrapper) GetSessionDetail(w http.ResponseWriter, r *ht
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "seek"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "seek", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "around_cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "around_cursor", r.URL.Query(), &params.AroundCursor, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "around_cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "around_cursor", Err: err})
 		}
 		return
 	}
@@ -5078,6 +5438,314 @@ func (siw *ServerInterfaceWrapper) GetLaunchOptions(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// FindInConversation operation middleware
+func (siw *ServerInterfaceWrapper) FindInConversation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FindInConversationParams
+
+	// ------------- Optional query parameter "task_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "task_id", r.URL.Query(), &params.TaskId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "task_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FindInConversation(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RebuildMemoryIndex operation middleware
+func (siw *ServerInterfaceWrapper) RebuildMemoryIndex(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RebuildMemoryIndex(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SearchMemoryHistory operation middleware
+func (siw *ServerInterfaceWrapper) SearchMemoryHistory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchMemoryHistoryParams
+
+	// ------------- Required query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "task_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "task_id", r.URL.Query(), &params.TaskId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "task_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project_key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "project_key", r.URL.Query(), &params.ProjectKey, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project_key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include_archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include_archived", r.URL.Query(), &params.IncludeArchived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_archived", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include_subagents" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include_subagents", r.URL.Query(), &params.IncludeSubagents, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_subagents"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_subagents", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "block_kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "block_kind", r.URL.Query(), &params.BlockKind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "block_kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "block_kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "period" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "period", r.URL.Query(), &params.Period, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "period"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "period", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "exact" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "exact", r.URL.Query(), &params.Exact, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "exact"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "exact", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SearchMemoryHistory(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMemoryStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetMemoryStatus(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetMemoryStatusParams
+
+	// ------------- Optional query parameter "summary" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "summary", r.URL.Query(), &params.Summary, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "summary"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "summary", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project_key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "project_key", r.URL.Query(), &params.ProjectKey, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project_key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_key", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMemoryStatus(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetOperation operation middleware
 func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.Request) {
 
@@ -5323,6 +5991,32 @@ func (siw *ServerInterfaceWrapper) GetProjectGitRefs(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProjectGitRefs(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateProjectMemory operation middleware
+func (siw *ServerInterfaceWrapper) UpdateProjectMemory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateProjectMemory(w, r, projectKey)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5929,6 +6623,19 @@ func (siw *ServerInterfaceWrapper) GetTask(w http.ResponseWriter, r *http.Reques
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "seek"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "seek", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "around_cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "around_cursor", r.URL.Query(), &params.AroundCursor, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "around_cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "around_cursor", Err: err})
 		}
 		return
 	}
@@ -7066,6 +7773,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/git/fetch", wrapper.FetchGitRefsByPath)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/git/refs", wrapper.InspectGitRefsByPath)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/launch-options", wrapper.GetLaunchOptions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/find", wrapper.FindInConversation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/memory/rebuild", wrapper.RebuildMemoryIndex)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/search", wrapper.SearchMemoryHistory)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/status", wrapper.GetMemoryStatus)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/operations/{operationId}", wrapper.GetOperation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects", wrapper.GetProjects)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects", wrapper.AddProject)
@@ -7076,6 +7787,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/archive", wrapper.ArchiveProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git-fetch", wrapper.FetchProjectGitRefs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git-refs", wrapper.GetProjectGitRefs)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/memory", wrapper.UpdateProjectMemory)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/restore", wrapper.RestoreProject)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/setup-script", wrapper.UpdateProjectSetupScript)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/summary", wrapper.GetProjectSummary)
@@ -7920,6 +8632,213 @@ func (response GetLaunchOptions500JSONResponse) VisitGetLaunchOptionsResponse(w 
 	return err
 }
 
+type FindInConversationRequestObject struct {
+	Params FindInConversationParams
+}
+
+type FindInConversationResponseObject interface {
+	VisitFindInConversationResponse(w http.ResponseWriter) error
+}
+
+type FindInConversation200JSONResponse WebConversationFindResponse
+
+func (response FindInConversation200JSONResponse) VisitFindInConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindInConversation400JSONResponse ErrorDetail
+
+func (response FindInConversation400JSONResponse) VisitFindInConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindInConversation404JSONResponse ErrorDetail
+
+func (response FindInConversation404JSONResponse) VisitFindInConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindInConversation500JSONResponse ErrorDetail
+
+func (response FindInConversation500JSONResponse) VisitFindInConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RebuildMemoryIndexRequestObject struct {
+}
+
+type RebuildMemoryIndexResponseObject interface {
+	VisitRebuildMemoryIndexResponse(w http.ResponseWriter) error
+}
+
+type RebuildMemoryIndex202Response struct {
+}
+
+func (response RebuildMemoryIndex202Response) VisitRebuildMemoryIndexResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type RebuildMemoryIndex409JSONResponse ErrorDetail
+
+func (response RebuildMemoryIndex409JSONResponse) VisitRebuildMemoryIndexResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RebuildMemoryIndex500JSONResponse ErrorDetail
+
+func (response RebuildMemoryIndex500JSONResponse) VisitRebuildMemoryIndexResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchMemoryHistoryRequestObject struct {
+	Params SearchMemoryHistoryParams
+}
+
+type SearchMemoryHistoryResponseObject interface {
+	VisitSearchMemoryHistoryResponse(w http.ResponseWriter) error
+}
+
+type SearchMemoryHistory200JSONResponse WebMemorySearchResponse
+
+func (response SearchMemoryHistory200JSONResponse) VisitSearchMemoryHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchMemoryHistory400JSONResponse ErrorDetail
+
+func (response SearchMemoryHistory400JSONResponse) VisitSearchMemoryHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchMemoryHistory409JSONResponse ErrorDetail
+
+func (response SearchMemoryHistory409JSONResponse) VisitSearchMemoryHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchMemoryHistory500JSONResponse ErrorDetail
+
+func (response SearchMemoryHistory500JSONResponse) VisitSearchMemoryHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMemoryStatusRequestObject struct {
+	Params GetMemoryStatusParams
+}
+
+type GetMemoryStatusResponseObject interface {
+	VisitGetMemoryStatusResponse(w http.ResponseWriter) error
+}
+
+type GetMemoryStatus200JSONResponse WebMemoryStatusResponse
+
+func (response GetMemoryStatus200JSONResponse) VisitGetMemoryStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMemoryStatus500JSONResponse ErrorDetail
+
+func (response GetMemoryStatus500JSONResponse) VisitGetMemoryStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOperationRequestObject struct {
 	OperationId string `json:"operationId"`
 }
@@ -8593,6 +9512,85 @@ func (response GetProjectGitRefs422JSONResponse) VisitGetProjectGitRefsResponse(
 type GetProjectGitRefs500JSONResponse WebWorkspaceError
 
 func (response GetProjectGitRefs500JSONResponse) VisitGetProjectGitRefsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectMemoryRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Body       *UpdateProjectMemoryJSONRequestBody
+}
+
+type UpdateProjectMemoryResponseObject interface {
+	VisitUpdateProjectMemoryResponse(w http.ResponseWriter) error
+}
+
+type UpdateProjectMemory200JSONResponse WebProjectMemoryReceipt
+
+func (response UpdateProjectMemory200JSONResponse) VisitUpdateProjectMemoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectMemory400JSONResponse ErrorDetail
+
+func (response UpdateProjectMemory400JSONResponse) VisitUpdateProjectMemoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectMemory404JSONResponse ErrorDetail
+
+func (response UpdateProjectMemory404JSONResponse) VisitUpdateProjectMemoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectMemory409JSONResponse ErrorDetail
+
+func (response UpdateProjectMemory409JSONResponse) VisitUpdateProjectMemoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectMemory500JSONResponse ErrorDetail
+
+func (response UpdateProjectMemory500JSONResponse) VisitUpdateProjectMemoryResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -11895,6 +12893,18 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/launch-options)
 	GetLaunchOptions(ctx context.Context, request GetLaunchOptionsRequestObject) (GetLaunchOptionsResponseObject, error)
 
+	// (GET /api/v1/web/memory/find)
+	FindInConversation(ctx context.Context, request FindInConversationRequestObject) (FindInConversationResponseObject, error)
+
+	// (POST /api/v1/web/memory/rebuild)
+	RebuildMemoryIndex(ctx context.Context, request RebuildMemoryIndexRequestObject) (RebuildMemoryIndexResponseObject, error)
+
+	// (GET /api/v1/web/memory/search)
+	SearchMemoryHistory(ctx context.Context, request SearchMemoryHistoryRequestObject) (SearchMemoryHistoryResponseObject, error)
+
+	// (GET /api/v1/web/memory/status)
+	GetMemoryStatus(ctx context.Context, request GetMemoryStatusRequestObject) (GetMemoryStatusResponseObject, error)
+
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(ctx context.Context, request GetOperationRequestObject) (GetOperationResponseObject, error)
 
@@ -11924,6 +12934,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/web/projects/{projectKey}/git-refs)
 	GetProjectGitRefs(ctx context.Context, request GetProjectGitRefsRequestObject) (GetProjectGitRefsResponseObject, error)
+
+	// (PUT /api/v1/web/projects/{projectKey}/memory)
+	UpdateProjectMemory(ctx context.Context, request UpdateProjectMemoryRequestObject) (UpdateProjectMemoryResponseObject, error)
 
 	// (POST /api/v1/web/projects/{projectKey}/restore)
 	RestoreProject(ctx context.Context, request RestoreProjectRequestObject) (RestoreProjectResponseObject, error)
@@ -12428,6 +13441,108 @@ func (sh *strictHandler) GetLaunchOptions(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// FindInConversation operation middleware
+func (sh *strictHandler) FindInConversation(w http.ResponseWriter, r *http.Request, params FindInConversationParams) {
+	var request FindInConversationRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.FindInConversation(ctx, request.(FindInConversationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FindInConversation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FindInConversationResponseObject); ok {
+		if err := validResponse.VisitFindInConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RebuildMemoryIndex operation middleware
+func (sh *strictHandler) RebuildMemoryIndex(w http.ResponseWriter, r *http.Request) {
+	var request RebuildMemoryIndexRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RebuildMemoryIndex(ctx, request.(RebuildMemoryIndexRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RebuildMemoryIndex")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RebuildMemoryIndexResponseObject); ok {
+		if err := validResponse.VisitRebuildMemoryIndexResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SearchMemoryHistory operation middleware
+func (sh *strictHandler) SearchMemoryHistory(w http.ResponseWriter, r *http.Request, params SearchMemoryHistoryParams) {
+	var request SearchMemoryHistoryRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SearchMemoryHistory(ctx, request.(SearchMemoryHistoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SearchMemoryHistory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SearchMemoryHistoryResponseObject); ok {
+		if err := validResponse.VisitSearchMemoryHistoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMemoryStatus operation middleware
+func (sh *strictHandler) GetMemoryStatus(w http.ResponseWriter, r *http.Request, params GetMemoryStatusParams) {
+	var request GetMemoryStatusRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMemoryStatus(ctx, request.(GetMemoryStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMemoryStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMemoryStatusResponseObject); ok {
+		if err := validResponse.VisitGetMemoryStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetOperation operation middleware
 func (sh *strictHandler) GetOperation(w http.ResponseWriter, r *http.Request, operationId string) {
 	var request GetOperationRequestObject
@@ -12709,6 +13824,39 @@ func (sh *strictHandler) GetProjectGitRefs(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProjectGitRefsResponseObject); ok {
 		if err := validResponse.VisitGetProjectGitRefsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateProjectMemory operation middleware
+func (sh *strictHandler) UpdateProjectMemory(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request UpdateProjectMemoryRequestObject
+
+	request.ProjectKey = projectKey
+
+	var body UpdateProjectMemoryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateProjectMemory(ctx, request.(UpdateProjectMemoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateProjectMemory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateProjectMemoryResponseObject); ok {
+		if err := validResponse.VisitUpdateProjectMemoryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

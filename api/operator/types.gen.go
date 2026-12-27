@@ -630,6 +630,174 @@ func (e WebGitFetchErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for WebMemoryBlockFilter.
+const (
+	WebMemoryFilterAll          WebMemoryBlockFilter = "all"
+	WebMemoryFilterConversation WebMemoryBlockFilter = "conversation"
+	WebMemoryFilterThinking     WebMemoryBlockFilter = "thinking"
+	WebMemoryFilterToolCall     WebMemoryBlockFilter = "tool_call"
+	WebMemoryFilterToolOutput   WebMemoryBlockFilter = "tool_output"
+)
+
+// Valid indicates whether the value is a known member of the WebMemoryBlockFilter enum.
+func (e WebMemoryBlockFilter) Valid() bool {
+	switch e {
+	case WebMemoryFilterAll:
+		return true
+	case WebMemoryFilterConversation:
+		return true
+	case WebMemoryFilterThinking:
+		return true
+	case WebMemoryFilterToolCall:
+		return true
+	case WebMemoryFilterToolOutput:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemoryBlockKind.
+const (
+	WebMemoryAssistant  WebMemoryBlockKind = "assistant"
+	WebMemoryOutcome    WebMemoryBlockKind = "outcome"
+	WebMemoryThinking   WebMemoryBlockKind = "thinking"
+	WebMemoryToolCall   WebMemoryBlockKind = "tool_call"
+	WebMemoryToolOutput WebMemoryBlockKind = "tool_output"
+	WebMemoryUser       WebMemoryBlockKind = "user"
+)
+
+// Valid indicates whether the value is a known member of the WebMemoryBlockKind enum.
+func (e WebMemoryBlockKind) Valid() bool {
+	switch e {
+	case WebMemoryAssistant:
+		return true
+	case WebMemoryOutcome:
+		return true
+	case WebMemoryThinking:
+		return true
+	case WebMemoryToolCall:
+		return true
+	case WebMemoryToolOutput:
+		return true
+	case WebMemoryUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemoryInteractiveMode.
+const (
+	WebMemoryInteractiveDisabled WebMemoryInteractiveMode = "disabled"
+	WebMemoryInteractiveFallback WebMemoryInteractiveMode = "full_text_fallback"
+	WebMemoryInteractiveFullText WebMemoryInteractiveMode = "full_text"
+	WebMemoryInteractiveHybrid   WebMemoryInteractiveMode = "hybrid"
+)
+
+// Valid indicates whether the value is a known member of the WebMemoryInteractiveMode enum.
+func (e WebMemoryInteractiveMode) Valid() bool {
+	switch e {
+	case WebMemoryInteractiveDisabled:
+		return true
+	case WebMemoryInteractiveFallback:
+		return true
+	case WebMemoryInteractiveFullText:
+		return true
+	case WebMemoryInteractiveHybrid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemoryPeriod.
+const (
+	WebMemoryPeriodAll   WebMemoryPeriod = "all"
+	WebMemoryPeriodMonth WebMemoryPeriod = "30d"
+	WebMemoryPeriodWeek  WebMemoryPeriod = "7d"
+)
+
+// Valid indicates whether the value is a known member of the WebMemoryPeriod enum.
+func (e WebMemoryPeriod) Valid() bool {
+	switch e {
+	case WebMemoryPeriodAll:
+		return true
+	case WebMemoryPeriodMonth:
+		return true
+	case WebMemoryPeriodWeek:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemoryProviderHealth.
+const (
+	WebMemoryProviderDisabled    WebMemoryProviderHealth = "disabled"
+	WebMemoryProviderHealthy     WebMemoryProviderHealth = "healthy"
+	WebMemoryProviderUnavailable WebMemoryProviderHealth = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the WebMemoryProviderHealth enum.
+func (e WebMemoryProviderHealth) Valid() bool {
+	switch e {
+	case WebMemoryProviderDisabled:
+		return true
+	case WebMemoryProviderHealthy:
+		return true
+	case WebMemoryProviderUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemorySearchMode.
+const (
+	WebMemorySearchExact    WebMemorySearchMode = "exact"
+	WebMemorySearchFallback WebMemorySearchMode = "full_text_fallback"
+	WebMemorySearchFullText WebMemorySearchMode = "full_text"
+	WebMemorySearchHybrid   WebMemorySearchMode = "hybrid"
+)
+
+// Valid indicates whether the value is a known member of the WebMemorySearchMode enum.
+func (e WebMemorySearchMode) Valid() bool {
+	switch e {
+	case WebMemorySearchExact:
+		return true
+	case WebMemorySearchFallback:
+		return true
+	case WebMemorySearchFullText:
+		return true
+	case WebMemorySearchHybrid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebMemorySearchScope.
+const (
+	WebMemoryScopeAll     WebMemorySearchScope = "all"
+	WebMemoryScopeCurrent WebMemorySearchScope = "current"
+	WebMemoryScopeProject WebMemorySearchScope = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebMemorySearchScope enum.
+func (e WebMemorySearchScope) Valid() bool {
+	switch e {
+	case WebMemoryScopeAll:
+		return true
+	case WebMemoryScopeCurrent:
+		return true
+	case WebMemoryScopeProject:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebNativeCommandKind.
 const (
 	WebNativeCommandKindPromptBound WebNativeCommandKind = "prompt_bound"
@@ -1958,6 +2126,24 @@ type WebControls struct {
 	SteerImages *WebImageLimits `json:"steer_images,omitempty"`
 }
 
+// WebConversationFindMatch A search result's exact timeline position and display text.
+type WebConversationFindMatch struct {
+	AnchorCursor int64                 `json:"anchor_cursor"`
+	AnchorSlot   int                   `json:"anchor_slot"`
+	BlockKind    WebMemoryBlockKind    `json:"block_kind"`
+	CreatedAt    time.Time             `json:"created_at"`
+	MatchRanges  []WebMemoryMatchRange `json:"match_ranges"`
+	Snippet      string                `json:"snippet"`
+	TurnOrdinal  int64                 `json:"turn_ordinal"`
+}
+
+// WebConversationFindResponse defines model for WebConversationFindResponse.
+type WebConversationFindResponse struct {
+	HasMore      bool                       `json:"has_more"`
+	Matches      []WebConversationFindMatch `json:"matches"`
+	TotalEntries int                        `json:"total_entries"`
+}
+
 // WebCreateProject defines model for WebCreateProject.
 type WebCreateProject struct {
 	FolderName    string  `json:"folder_name"`
@@ -2230,6 +2416,97 @@ type WebLineCounts struct {
 	Removed int `json:"removed"`
 }
 
+// WebMemoryBlockFilter defines model for WebMemoryBlockFilter.
+type WebMemoryBlockFilter string
+
+// WebMemoryBlockKind defines model for WebMemoryBlockKind.
+type WebMemoryBlockKind string
+
+// WebMemoryIndexStatus defines model for WebMemoryIndexStatus.
+type WebMemoryIndexStatus struct {
+	ChunksTotal       int     `json:"chunks_total"`
+	EmbeddingsPending int     `json:"embeddings_pending"`
+	RebuildDone       *int    `json:"rebuild_done,omitempty"`
+	RebuildTotal      *int    `json:"rebuild_total,omitempty"`
+	Rebuilding        bool    `json:"rebuilding"`
+	StorageError      *string `json:"storage_error,omitempty"`
+}
+
+// WebMemoryInteractiveMode defines model for WebMemoryInteractiveMode.
+type WebMemoryInteractiveMode string
+
+// WebMemoryMatchRange A half-open UTF-16 range inside a search snippet.
+type WebMemoryMatchRange struct {
+	End   int `json:"end"`
+	Start int `json:"start"`
+}
+
+// WebMemoryPeriod defines model for WebMemoryPeriod.
+type WebMemoryPeriod string
+
+// WebMemoryProjectStatus defines model for WebMemoryProjectStatus.
+type WebMemoryProjectStatus struct {
+	ArchivedChatsCount int  `json:"archived_chats_count"`
+	ChatsCount         int  `json:"chats_count"`
+	ChunksCount        int  `json:"chunks_count"`
+	Excluded           bool `json:"excluded"`
+	IndexingQueued     bool `json:"indexing_queued"`
+}
+
+// WebMemoryProviderHealth defines model for WebMemoryProviderHealth.
+type WebMemoryProviderHealth string
+
+// WebMemoryProviderStatus defines model for WebMemoryProviderStatus.
+type WebMemoryProviderStatus struct {
+	Error  *string                 `json:"error,omitempty"`
+	Model  *string                 `json:"model,omitempty"`
+	Status WebMemoryProviderHealth `json:"status"`
+}
+
+// WebMemorySearchHit defines model for WebMemorySearchHit.
+type WebMemorySearchHit struct {
+	AnchorCursor int64                 `json:"anchor_cursor"`
+	AnchorSlot   int                   `json:"anchor_slot"`
+	Archived     bool                  `json:"archived"`
+	BlockKind    WebMemoryBlockKind    `json:"block_kind"`
+	CreatedAt    time.Time             `json:"created_at"`
+	Id           string                `json:"id"`
+	MatchRanges  []WebMemoryMatchRange `json:"match_ranges"`
+	ProjectKey   string                `json:"project_key"`
+	ProjectName  string                `json:"project_name"`
+	Role         *string               `json:"role,omitempty"`
+	SemanticOnly bool                  `json:"semantic_only"`
+	SessionId    *string               `json:"session_id,omitempty"`
+	Snippet      string                `json:"snippet"`
+	TaskId       string                `json:"task_id"`
+	Title        string                `json:"title"`
+	TurnOrdinal  int64                 `json:"turn_ordinal"`
+}
+
+// WebMemorySearchMode defines model for WebMemorySearchMode.
+type WebMemorySearchMode string
+
+// WebMemorySearchResponse defines model for WebMemorySearchResponse.
+type WebMemorySearchResponse struct {
+	DegradedReason          *string              `json:"degraded_reason,omitempty"`
+	ExcludedProjectsOmitted bool                 `json:"excluded_projects_omitted"`
+	Hits                    []WebMemorySearchHit `json:"hits"`
+	Mode                    WebMemorySearchMode  `json:"mode"`
+}
+
+// WebMemorySearchScope defines model for WebMemorySearchScope.
+type WebMemorySearchScope string
+
+// WebMemoryStatusResponse With summary=true, only enabled is returned.
+type WebMemoryStatusResponse struct {
+	Embeddings      *WebMemoryProviderStatus  `json:"embeddings,omitempty"`
+	Enabled         bool                      `json:"enabled"`
+	Index           *WebMemoryIndexStatus     `json:"index,omitempty"`
+	InteractiveMode *WebMemoryInteractiveMode `json:"interactive_mode,omitempty"`
+	Project         *WebMemoryProjectStatus   `json:"project,omitempty"`
+	Reranker        *WebMemoryProviderStatus  `json:"reranker,omitempty"`
+}
+
 // WebMentionItem File or directory suggestion for the chat composer.
 type WebMentionItem struct {
 	// AbsPath Absolute host path used to build the inserted reference.
@@ -2339,6 +2616,7 @@ type WebProject struct {
 	HasSetupScript      bool   `json:"has_setup_script"`
 	IsGit               bool   `json:"is_git"`
 	Key                 string `json:"key"`
+	MemoryExcluded      bool   `json:"memory_excluded"`
 	Name                string `json:"name"`
 	ReadyWorktreesCount int32  `json:"ready_worktrees_count"`
 	RootPath            string `json:"root_path"`
@@ -2352,6 +2630,7 @@ type WebProjectDetail struct {
 	HasSetupScript      bool    `json:"has_setup_script"`
 	IsGit               bool    `json:"is_git"`
 	Key                 string  `json:"key"`
+	MemoryExcluded      bool    `json:"memory_excluded"`
 	Name                string  `json:"name"`
 	ReadyWorktreesCount int32   `json:"ready_worktrees_count"`
 	RootPath            string  `json:"root_path"`
@@ -2378,10 +2657,23 @@ type WebProjectInspection struct {
 	HasSetupScript      bool   `json:"has_setup_script"`
 	IsGit               bool   `json:"is_git"`
 	Key                 string `json:"key"`
+	MemoryExcluded      bool   `json:"memory_excluded"`
 	Name                string `json:"name"`
 	ReadyWorktreesCount int32  `json:"ready_worktrees_count"`
 	Registered          bool   `json:"registered"`
 	RootPath            string `json:"root_path"`
+}
+
+// WebProjectMemoryReceipt defines model for WebProjectMemoryReceipt.
+type WebProjectMemoryReceipt struct {
+	Excluded       bool   `json:"excluded"`
+	IndexingQueued bool   `json:"indexing_queued"`
+	ProjectKey     string `json:"project_key"`
+}
+
+// WebProjectMemoryUpdate defines model for WebProjectMemoryUpdate.
+type WebProjectMemoryUpdate struct {
+	Excluded mo.Option[bool] `json:"excluded"`
 }
 
 // WebProjectPath defines model for WebProjectPath.
@@ -2898,11 +3190,12 @@ type WebTaskOutcomesResponse struct {
 
 // WebTaskProject defines model for WebTaskProject.
 type WebTaskProject struct {
-	IsGit      bool    `json:"is_git"`
-	Key        string  `json:"key"`
-	Name       string  `json:"name"`
-	Path       *string `json:"path,omitempty"`
-	Registered bool    `json:"registered"`
+	IsGit          bool    `json:"is_git"`
+	Key            string  `json:"key"`
+	MemoryExcluded bool    `json:"memory_excluded"`
+	Name           string  `json:"name"`
+	Path           *string `json:"path,omitempty"`
+	Registered     bool    `json:"registered"`
 }
 
 // WebTaskResponse defines model for WebTaskResponse.
@@ -3338,8 +3631,11 @@ type GetSessionDetailParams struct {
 	After  *int64 `form:"after,omitempty" json:"after,omitempty"`
 
 	// Seek Zero-based source rank, clamped to the last rank; exclusive with before and after.
-	Seek  *int64 `form:"seek,omitempty" json:"seek,omitempty"`
-	Limit *int   `form:"limit,omitempty" json:"limit,omitempty"`
+	Seek *int64 `form:"seek,omitempty" json:"seek,omitempty"`
+
+	// AroundCursor Center on a committed cursor; exclusive with before, after, and seek.
+	AroundCursor *int64 `form:"around_cursor,omitempty" json:"around_cursor,omitempty"`
+	Limit        *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetSessionEventsParams defines parameters for GetSessionEvents.
@@ -3402,6 +3698,36 @@ type ListHostEntriesParams struct {
 
 	// Prefix Filter entry names and apply the completion limit when supplied, even if empty.
 	Prefix *string `form:"prefix,omitempty" json:"prefix,omitempty"`
+}
+
+// FindInConversationParams defines parameters for FindInConversation.
+type FindInConversationParams struct {
+	TaskId    *string `form:"task_id,omitempty" json:"task_id,omitempty"`
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Q         string  `form:"q" json:"q"`
+	Limit     *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset    *int    `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// SearchMemoryHistoryParams defines parameters for SearchMemoryHistory.
+type SearchMemoryHistoryParams struct {
+	Q                string                `form:"q" json:"q"`
+	Scope            WebMemorySearchScope  `form:"scope" json:"scope"`
+	TaskId           *string               `form:"task_id,omitempty" json:"task_id,omitempty"`
+	SessionId        *string               `form:"session_id,omitempty" json:"session_id,omitempty"`
+	ProjectKey       *string               `form:"project_key,omitempty" json:"project_key,omitempty"`
+	IncludeArchived  *bool                 `form:"include_archived,omitempty" json:"include_archived,omitempty"`
+	IncludeSubagents *bool                 `form:"include_subagents,omitempty" json:"include_subagents,omitempty"`
+	BlockKind        *WebMemoryBlockFilter `form:"block_kind,omitempty" json:"block_kind,omitempty"`
+	Period           *WebMemoryPeriod      `form:"period,omitempty" json:"period,omitempty"`
+	Exact            *bool                 `form:"exact,omitempty" json:"exact,omitempty"`
+	Limit            *int                  `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetMemoryStatusParams defines parameters for GetMemoryStatus.
+type GetMemoryStatusParams struct {
+	Summary    *bool   `form:"summary,omitempty" json:"summary,omitempty"`
+	ProjectKey *string `form:"project_key,omitempty" json:"project_key,omitempty"`
 }
 
 // DeleteProjectParams defines parameters for DeleteProject.
@@ -3482,8 +3808,11 @@ type GetTaskParams struct {
 	After  *int64 `form:"after,omitempty" json:"after,omitempty"`
 
 	// Seek Zero-based source rank, clamped to the last rank; exclusive with before and after.
-	Seek  *int64 `form:"seek,omitempty" json:"seek,omitempty"`
-	Limit *int   `form:"limit,omitempty" json:"limit,omitempty"`
+	Seek *int64 `form:"seek,omitempty" json:"seek,omitempty"`
+
+	// AroundCursor Center on a committed cursor; exclusive with before, after, and seek.
+	AroundCursor *int64 `form:"around_cursor,omitempty" json:"around_cursor,omitempty"`
+	Limit        *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetChangesParams defines parameters for GetChanges.
@@ -3629,6 +3958,9 @@ type ArchiveProjectJSONRequestBody = WebArchiveRequest
 
 // FetchProjectGitRefsJSONRequestBody defines body for FetchProjectGitRefs for application/json ContentType.
 type FetchProjectGitRefsJSONRequestBody = WebGitFetch
+
+// UpdateProjectMemoryJSONRequestBody defines body for UpdateProjectMemory for application/json ContentType.
+type UpdateProjectMemoryJSONRequestBody = WebProjectMemoryUpdate
 
 // RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
 type RestoreProjectJSONRequestBody = WebProjectRestoreRequest
