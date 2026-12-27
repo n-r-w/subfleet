@@ -26,13 +26,21 @@ type serveCmd struct {
 	Config string `help:"${config_help}" placeholder:"PATH" short:"c"`
 }
 
-// Run selects the daemon configuration in CLI, environment, then default order and starts serving.
-func (c *serveCmd) Run(ctx context.Context, rt *cliRuntime) error {
+// daemonConfigPath applies flag, environment and default precedence for daemon commands.
+func daemonConfigPath(override string) (string, error) {
 	cfgEnv, err := env.ReadEnvironment()
 	if err != nil {
-		return fmt.Errorf("load process configuration: %w", err)
+		return "", fmt.Errorf("load process configuration: %w", err)
 	}
-	configPath := cmp.Or(c.Config, cfgEnv.ConfigPath, env.DefaultPath)
+	return cmp.Or(override, cfgEnv.ConfigPath, env.DefaultPath), nil
+}
+
+// Run starts the daemon and keeps the selected path fixed for reloads.
+func (c *serveCmd) Run(ctx context.Context, rt *cliRuntime) error {
+	configPath, err := daemonConfigPath(c.Config)
+	if err != nil {
+		return err
+	}
 	load := func() (policy.Config, error) { return app.LoadConfig(configPath) }
 	cfg, err := load()
 	if err != nil {

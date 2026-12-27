@@ -22,6 +22,7 @@ func TestServiceSetup(t *testing.T) {
 	okInst := NewMockInstaller(ctrl)
 	okInst.EXPECT().Name().Return("alpha").AnyTimes()
 	okInst.EXPECT().Setup(gomock.Any(), Options{
+		Daemon:     Daemon{},
 		BinaryPath: "/usr/local/bin/subfleet",
 		ConfigDir:  "/tmp/alpha",
 		DryRun:     true,
@@ -48,6 +49,8 @@ func TestServiceSetup(t *testing.T) {
 
 	// Act & Assert case-insensitive dispatch maps Request -> Options and Action -> controller Action.
 	got, err := svc.Setup(t.Context(), setupctrl.Request{
+		URL:        "",
+		StateDir:   "",
 		Client:     setupctrl.NewClient("  ALPHA "),
 		BinaryPath: "/usr/local/bin/subfleet",
 		ConfigDir:  "/tmp/alpha",
@@ -68,6 +71,8 @@ func TestServiceSetup(t *testing.T) {
 
 	// Act & Assert unknown client returns descriptive error listing sorted supported clients.
 	_, err = svc.Setup(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient(" UnKnown "),
 		BinaryPath:        "",
 		ConfigDir:         "",
@@ -79,6 +84,8 @@ func TestServiceSetup(t *testing.T) {
 
 	// Act & Assert installer errors propagate unchanged.
 	_, err = svc.Setup(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient("beta"),
 		BinaryPath:        "",
 		ConfigDir:         "",
@@ -98,6 +105,7 @@ func TestServiceSetupResolvesBinary(t *testing.T) {
 	inst := NewMockInstaller(ctrl)
 	inst.EXPECT().Name().Return("alpha").AnyTimes()
 	inst.EXPECT().Setup(gomock.Any(), Options{
+		Daemon:            Daemon{},
 		BinaryPath:        "/resolved/subfleet",
 		ConfigDir:         "",
 		DryRun:            false,
@@ -105,6 +113,7 @@ func TestServiceSetupResolvesBinary(t *testing.T) {
 		OrchestratorAgent: mo.None[OrchestratorAgent](),
 	}).Return(nil, nil)
 	inst.EXPECT().Setup(gomock.Any(), Options{
+		Daemon:            Daemon{},
 		BinaryPath:        "",
 		ConfigDir:         "",
 		DryRun:            false,
@@ -120,6 +129,8 @@ func TestServiceSetupResolvesBinary(t *testing.T) {
 
 	// Act install with empty BinaryPath triggers binary resolution.
 	_, err := svc.Setup(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient("alpha"),
 		BinaryPath:        "",
 		ConfigDir:         "",
@@ -132,6 +143,8 @@ func TestServiceSetupResolvesBinary(t *testing.T) {
 
 	// Act uninstall skips binary resolution completely.
 	_, err = svc.Setup(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient("alpha"),
 		BinaryPath:        "",
 		ConfigDir:         "",
@@ -147,6 +160,8 @@ func TestServiceSetupResolvesBinary(t *testing.T) {
 		return "", errors.New("no exe")
 	}, inst)
 	_, err = errSvc.Setup(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient("alpha"),
 		BinaryPath:        "",
 		ConfigDir:         "",

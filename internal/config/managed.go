@@ -12,7 +12,7 @@ import (
 )
 
 // readManaged resolves only explicitly named root launches, without probing installations.
-func readManaged(
+func (d decoders) readManaged(
 	top fields.Fields,
 	backends map[string]policy.Backend,
 	shared string,
@@ -35,8 +35,13 @@ func readManaged(
 		if err != nil {
 			return nil, fmt.Errorf("managed.%s: %w", name, err)
 		}
-		if _, ok := backends[choice.Backend]; !ok {
+		backend, ok := backends[choice.Backend]
+		if !ok {
 			return nil, fmt.Errorf("managed.%s.backend refers to unknown backend %q", name, choice.Backend)
+		}
+		capability, ok := d.backends[backend.Driver].(ManagedConfigDecoder)
+		if !ok || !capability.SupportsManaged() {
+			return nil, fmt.Errorf("managed.%s.backend %q does not support managed chats", name, choice.Backend)
 		}
 		result[name] = choice
 	}

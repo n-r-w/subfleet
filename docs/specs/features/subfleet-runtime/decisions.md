@@ -130,4 +130,4 @@ No retention cap or automatic expiry for orchestrator identities is introduced w
 
 ## YAML root sections
 
-Keep extra top-level keys available for YAML anchors and merge helpers. This means a misspelling of the entire `server` section, unlike a misspelled field inside `server`, does not produce a validation error: an absent effective `server` selects the documented defaults. Do not start a smoke test with unverified effective port and state settings. A separate root-key allowlist or custom alias parser is not part of this delivery.
+Full configuration loading, reload and `subfleet validate` reject unknown root keys, including keys used only to hold YAML anchors. This prevents a misspelled section such as `sever` from silently selecting the default port and state directory. Define anchors within recognized sections and use aliases or merges there instead. Client setup reads only the settings it needs and is not a substitute for full validation.

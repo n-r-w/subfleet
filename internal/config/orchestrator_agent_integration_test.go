@@ -23,26 +23,36 @@ func TestLoadOrchestratorAgentFiles(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "config.yaml")
 
 		// Act & Assert missing implicit config returns None without error.
-		got, err := loadOrchestratorAgent(path, nil, false, true)
+		got, err := loadSetup(path, nil, false, false)
 		require.NoError(t, err)
-		require.True(t, got.IsAbsent())
+		require.True(t, got.Agent.IsAbsent())
 
 		// Act & Assert missing explicit config returns fs.ErrNotExist.
-		_, err = LoadOrchestratorAgent(path, nil)
+		_, err = LoadSetup(path, nil, false)
 		require.ErrorIs(t, err, fs.ErrNotExist)
 
 		// Act & Assert empty YAML file returns None without error.
 		require.NoError(t, os.WriteFile(path, []byte("# empty\n"), 0o600))
-		got, err = LoadOrchestratorAgent(path, nil)
+		got, err = LoadSetup(path, nil, false)
 		require.NoError(t, err)
-		require.True(t, got.IsAbsent())
+		require.True(t, got.Agent.IsAbsent())
 
-		// Act & Assert config without orchestrator section ignores invalid other sections.
-		const otherSections = "server: [not, a, server]\nbackends: invalid\n"
-		require.NoError(t, os.WriteFile(path, []byte(otherSections), 0o600))
-		got, err = LoadOrchestratorAgent(path, nil)
+		// Act and assert installation needs a server mapping, but removal does not.
+		require.NoError(t, os.WriteFile(path, []byte("server: [not, a, server]"), 0o600))
+		_, err = LoadSetup(path, nil, false)
+		require.ErrorContains(t, err, "server")
+		_, err = LoadSetup(path, nil, true)
 		require.NoError(t, err)
-		require.True(t, got.IsAbsent())
+
+		// Act and assert unrelated daemon settings are still ignored during setup.
+		const otherSections = "server: {port: 7337, state_dir: ~/.local/state/subfleet, max_depth: invalid}\n" +
+			"backends: invalid\n"
+		require.NoError(t, os.WriteFile(path, []byte(otherSections), 0o600))
+		got, err = LoadSetup(path, nil, false)
+		require.NoError(t, err)
+		require.True(t, got.Agent.IsAbsent())
+		require.Empty(t, got.URL)
+		require.Empty(t, got.StateDir)
 	})
 
 	t.Run("managed launches do not configure external clients", func(t *testing.T) {
@@ -54,13 +64,13 @@ func TestLoadOrchestratorAgentFiles(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, []byte(source), 0o600))
 
 		// Act through both narrow setup readers.
-		install, err := LoadOrchestratorAgent(path, nil)
+		install, err := LoadSetup(path, nil, false)
 		require.NoError(t, err)
-		uninstall, err := LoadOrchestratorAgentForUninstall(path)
+		uninstall, err := LoadSetup(path, nil, true)
 		require.NoError(t, err)
 
 		// Assert neither client settings nor shared instructions are inferred.
-		for _, agent := range []OrchestratorAgent{install.MustGet(), uninstall.MustGet()} {
+		for _, agent := range []OrchestratorAgent{install.Agent.MustGet(), uninstall.Agent.MustGet()} {
 			require.Empty(t, agent.Clients)
 			require.False(t, agent.HasInstructions())
 		}
@@ -88,9 +98,9 @@ orchestrator:
 		require.NoError(t, os.WriteFile(cfgPath, []byte(yamlText), 0o600))
 
 		// Act: load orchestrator agent config and resolve combined body.
-		gotOpt, err := LoadOrchestratorAgent(cfgPath, nil)
+		gotOpt, err := LoadSetup(cfgPath, nil, false)
 		require.NoError(t, err)
-		got, ok := gotOpt.Get()
+		got, ok := gotOpt.Agent.Get()
 		require.True(t, ok)
 
 		body, err := got.ResolvedBody()
@@ -123,13 +133,13 @@ orchestrator:
 			os.WriteFile(cfgPath, []byte("orchestrator: {agent_name: custom, instructions_file: missing.md}\n"), 0o600),
 		)
 		// Act & Assert install loader rejects missing instructions_file.
-		_, err := LoadOrchestratorAgent(cfgPath, nil)
+		_, err := LoadSetup(cfgPath, nil, false)
 		require.ErrorContains(t, err, "instructions_file")
 
 		// Act & Assert uninstall loader accepts missing instructions_file while keeping agent_name and instructions flag.
-		uninstallOpt, err := LoadOrchestratorAgentForUninstall(cfgPath)
+		uninstallOpt, err := LoadSetup(cfgPath, nil, true)
 		require.NoError(t, err)
-		uninstallCfg, ok := uninstallOpt.Get()
+		uninstallCfg, ok := uninstallOpt.Agent.Get()
 		require.True(t, ok)
 		require.Equal(t, "custom", uninstallCfg.AgentName)
 		require.True(t, uninstallCfg.HasInstructions())
@@ -140,9 +150,9 @@ orchestrator:
 		require.NoError(t, os.WriteFile(cfgPath, []byte(invalidClientsYAML), 0o600))
 
 		// Act & Assert uninstall loader ignores orchestrator.clients validation while keeping agent_name.
-		uninstallOpt, err = LoadOrchestratorAgentForUninstall(cfgPath)
+		uninstallOpt, err = LoadSetup(cfgPath, nil, true)
 		require.NoError(t, err)
-		uninstallCfg, ok = uninstallOpt.Get()
+		uninstallCfg, ok = uninstallOpt.Agent.Get()
 		require.True(t, ok)
 		require.Equal(t, "custom", uninstallCfg.AgentName)
 		require.Empty(t, uninstallCfg.Clients)
@@ -150,25 +160,25 @@ orchestrator:
 		// Arrange null orchestrator section.
 		require.NoError(t, os.WriteFile(cfgPath, []byte("orchestrator: null\n"), 0o600))
 		// Act & Assert null orchestrator section is rejected.
-		_, err = LoadOrchestratorAgent(cfgPath, nil)
+		_, err = LoadSetup(cfgPath, nil, false)
 		require.ErrorContains(t, err, "orchestrator")
 
 		// Arrange unknown key under orchestrator.
 		require.NoError(t, os.WriteFile(cfgPath, []byte("orchestrator: {unknown_opt: true}\n"), 0o600))
 		// Act & Assert unknown key under orchestrator is rejected.
-		_, err = LoadOrchestratorAgent(cfgPath, nil)
+		_, err = LoadSetup(cfgPath, nil, false)
 		require.ErrorContains(t, err, "unknown_opt")
 
 		// Arrange legacy top-level tools under orchestrator.
 		require.NoError(t, os.WriteFile(cfgPath, []byte("orchestrator: {tools: [read_file]}\n"), 0o600))
 		// Act & Assert legacy top-level tools key is rejected.
-		_, err = LoadOrchestratorAgent(cfgPath, nil)
+		_, err = LoadSetup(cfgPath, nil, false)
 		require.ErrorContains(t, err, "tools")
 
 		// Arrange unknown client under orchestrator.clients.
 		require.NoError(t, os.WriteFile(cfgPath, []byte("orchestrator: {clients: {unknown: {}}}\n"), 0o600))
 		// Act & Assert unknown client under orchestrator.clients is rejected.
-		_, err = LoadOrchestratorAgent(cfgPath, nil)
+		_, err = LoadSetup(cfgPath, nil, false)
 		require.ErrorContains(t, err, "unknown")
 	})
 }

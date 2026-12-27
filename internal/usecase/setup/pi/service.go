@@ -125,6 +125,7 @@ func (s *Service) runInstall(configDir string, opts setupuc.Options) ([]setupuc.
 	}
 
 	renderedExt, err := s.store.RenderExtension(ExtensionSpec{
+		HookArgs:            opts.Daemon.HookArgs(),
 		BinaryPath:          binaryPath,
 		ClientName:          domainclient.Pi,
 		FlagName:            flagName,
@@ -142,7 +143,7 @@ func (s *Service) runInstall(configDir string, opts setupuc.Options) ([]setupuc.
 	mcpPlan, err := s.store.PlanMCPInstall(mcpPath, MCPServerSpec{
 		ServerKey:      subfleetServerKey,
 		Command:        binaryPath,
-		Args:           []string{mcpCommandArg, managedByHooksFlag},
+		Args:           opts.Daemon.MCPArgs(mcpCommandArg, managedByHooksFlag),
 		Exposure:       mcpExposureDirect,
 		ToolExposure:   map[string]string{mcpMemoryToolsPattern: mcpExposureDeferred},
 		TimeoutSeconds: mcpTimeoutSeconds,

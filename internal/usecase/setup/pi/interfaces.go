@@ -26,6 +26,7 @@ type MCPServerSpec struct {
 
 // ExtensionSpec describes the managed Pi TypeScript extension to render.
 type ExtensionSpec struct {
+	HookArgs            []string            // HookArgs supplies daemon overrides shared by all hook events.
 	BinaryPath          string              // BinaryPath is the path to the subfleet executable.
 	ClientName          string              // ClientName is the hook client identifier passed to subfleet.
 	FlagName            string              // FlagName is the long CLI flag registered by the extension.

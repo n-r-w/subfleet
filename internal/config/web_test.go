@@ -152,7 +152,7 @@ func TestWebServerYAML(t *testing.T) {
 		},
 		{
 			name: "valid alias and merge inside server.web",
-			yaml: "defaults: &w {host: '0.0.0.0'}\nserver: {web: {<<: *w, port: 8080}}",
+			yaml: "server: {<<: {web: &w {host: '0.0.0.0'}}, web: {<<: *w, port: 8080}}",
 			want: policy.WebConfig{
 				Host: "0.0.0.0",
 				Port: mo.Some(8080),
@@ -197,7 +197,7 @@ func TestWebServerYAML(t *testing.T) {
 		},
 		{
 			name: "unknown key via merge in server.web",
-			yaml: "extra: &e {bad_opt: 1}\nserver: {web: {<<: *e}}",
+			yaml: "server: {web: {<<: {bad_opt: 1}}}",
 			want: policy.WebConfig{
 				Host: "",
 				Port: mo.None[int](),

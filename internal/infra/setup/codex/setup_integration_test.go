@@ -65,6 +65,8 @@ shell_tool: false
 	require.NoError(t, err)
 
 	req := setupctrl.Request{
+		URL:        "",
+		StateDir:   "",
 		Client:     setupctrl.NewClient(client.Codex),
 		BinaryPath: binPath,
 		ConfigDir:  cfgDir,
@@ -170,6 +172,8 @@ func TestCodexSetupDryRunNeverTouchesConfigDir(t *testing.T) {
 	// Act: run --dry-run against non-existent configDir.
 	var out bytes.Buffer
 	require.NoError(t, dryCtrl.Run(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient(client.Codex),
 		BinaryPath:        binPath,
 		ConfigDir:         missingDir,
@@ -190,6 +194,8 @@ func TestCodexSetupDryRunNeverTouchesConfigDir(t *testing.T) {
 	existingDir := t.TempDir()
 	realShim := makeFakeCodexShim(t, fakeCodexOpts{})
 	require.NoError(t, newTestCodexController(realShim).Run(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient(client.Codex),
 		BinaryPath:        binPath,
 		ConfigDir:         existingDir,
@@ -208,6 +214,8 @@ func TestCodexSetupDryRunNeverTouchesConfigDir(t *testing.T) {
 	// Act: dry-run against already-installed existingDir with same binary reports unchanged.
 	out.Reset()
 	require.NoError(t, newTestCodexController(existingDryShim).Run(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient(client.Codex),
 		BinaryPath:        binPath,
 		ConfigDir:         existingDir,
@@ -223,6 +231,8 @@ func TestCodexSetupDryRunNeverTouchesConfigDir(t *testing.T) {
 	// Act: dry-run with a new binary path reports update without touching files.
 	out.Reset()
 	require.NoError(t, newTestCodexController(existingDryShim).Run(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient(client.Codex),
 		BinaryPath:        "/opt/upgraded/subfleet",
 		ConfigDir:         existingDir,
@@ -354,6 +364,8 @@ trusted_hash = %q
 	})
 	var out bytes.Buffer
 	require.NoError(t, newTestCodexController(dryShim).Run(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient(client.Codex),
 		BinaryPath:        "",
 		ConfigDir:         cfgDir,
@@ -374,6 +386,8 @@ trusted_hash = %q
 		failWrite:     true,
 	})
 	err := newTestCodexController(failShim).Run(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient(client.Codex),
 		BinaryPath:        "",
 		ConfigDir:         cfgDir,
@@ -392,6 +406,8 @@ trusted_hash = %q
 	realShim := makeFakeCodexShim(t, fakeCodexOpts{})
 	out.Reset()
 	require.NoError(t, newTestCodexController(realShim).Run(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient(client.Codex),
 		BinaryPath:        "",
 		ConfigDir:         cfgDir,
@@ -433,6 +449,8 @@ trusted_hash = %q
 	deadCtrl := newTestCodexController("/nonexistent/codex-must-not-run")
 	out.Reset()
 	require.NoError(t, deadCtrl.Run(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient(client.Codex),
 		BinaryPath:        "",
 		ConfigDir:         cfgDir,
@@ -446,6 +464,8 @@ trusted_hash = %q
 	missingDir := filepath.Join(t.TempDir(), "absent-codex")
 	out.Reset()
 	require.NoError(t, deadCtrl.Run(t.Context(), setupctrl.Request{
+		URL:               "",
+		StateDir:          "",
 		Client:            setupctrl.NewClient(client.Codex),
 		BinaryPath:        "",
 		ConfigDir:         missingDir,
@@ -475,6 +495,8 @@ func TestCodexSetupPreflightProtection(t *testing.T) {
 		// Act & Assert install and uninstall reject the foreign profile in both dry-run and real mode.
 		for _, dryRun := range []bool{true, false} {
 			err := deadCtrl.Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				Client:            setupctrl.NewClient(client.Codex),
 				BinaryPath:        binPath,
 				ConfigDir:         cfgDir,
@@ -485,6 +507,8 @@ func TestCodexSetupPreflightProtection(t *testing.T) {
 			require.ErrorContains(t, err, foreignPath)
 
 			err = deadCtrl.Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				Client:            setupctrl.NewClient(client.Codex),
 				BinaryPath:        "",
 				ConfigDir:         cfgDir,
@@ -517,6 +541,8 @@ func TestCodexSetupPreflightProtection(t *testing.T) {
 
 		// Act & Assert install rejects the symlink before spawning codex.
 		err := deadCtrl.Run(t.Context(), setupctrl.Request{
+			URL:               "",
+			StateDir:          "",
 			Client:            setupctrl.NewClient(client.Codex),
 			BinaryPath:        binPath,
 			ConfigDir:         cfgDir,
@@ -535,6 +561,8 @@ func TestCodexSetupPreflightProtection(t *testing.T) {
 		// Act & Assert install rejects the invalid profile name in both dry-run and real mode.
 		for _, dryRun := range []bool{true, false} {
 			err := deadCtrl.Run(t.Context(), setupctrl.Request{
+				URL:        "",
+				StateDir:   "",
 				Client:     setupctrl.NewClient(client.Codex),
 				BinaryPath: binPath,
 				ConfigDir:  cfgDir,
@@ -655,6 +683,8 @@ trusted_hash = %q
 			// Act: dry-run detects stale key cleanup without touching configDir.
 			var dryOut bytes.Buffer
 			require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				Client:            setupctrl.NewClient(client.Codex),
 				BinaryPath:        binPath,
 				ConfigDir:         cfgDir,
@@ -666,6 +696,8 @@ trusted_hash = %q
 
 			// Act: real install collapses duplicate hook and deletes stale kDup from config.toml.
 			require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				Client:            setupctrl.NewClient(client.Codex),
 				BinaryPath:        binPath,
 				ConfigDir:         cfgDir,
@@ -790,6 +822,8 @@ trusted_hash = %q
 			})
 			var dryOut bytes.Buffer
 			require.NoError(t, newTestCodexController(dryShim).Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				Client:            setupctrl.NewClient(client.Codex),
 				BinaryPath:        binPath,
 				ConfigDir:         cfgDir,
@@ -802,6 +836,8 @@ trusted_hash = %q
 			// Act: live install compacts both groups and re-keys shifted third-party state.
 			ctrl := newTestCodexController(makeFakeCodexShim(t, fakeCodexOpts{}))
 			require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				Client:            setupctrl.NewClient(client.Codex),
 				BinaryPath:        binPath,
 				ConfigDir:         cfgDir,
@@ -841,6 +877,8 @@ trusted_hash = %q
 			// Act & Assert second install is a no-op across all targets.
 			var rerunOut bytes.Buffer
 			require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				Client:            setupctrl.NewClient(client.Codex),
 				BinaryPath:        binPath,
 				ConfigDir:         cfgDir,
@@ -853,6 +891,8 @@ trusted_hash = %q
 
 			// Act & Assert uninstall removes Subfleet hooks and preserves both third-party states cleanly.
 			require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				Client:            setupctrl.NewClient(client.Codex),
 				BinaryPath:        "",
 				ConfigDir:         cfgDir,
@@ -905,6 +945,8 @@ trusted_hash = %q
 		})
 		var out bytes.Buffer
 		require.NoError(t, newTestCodexController(dryShim).Run(t.Context(), setupctrl.Request{
+			URL:               "",
+			StateDir:          "",
 			Client:            setupctrl.NewClient(client.Codex),
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
@@ -939,6 +981,8 @@ trusted_hash = %q
 			// Act: uninstall succeeds even with invalid codex binary because config.toml needs zero RPC edits.
 			var out bytes.Buffer
 			require.NoError(t, newTestCodexController("/nonexistent/codex").Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				Client:            setupctrl.NewClient(client.Codex),
 				BinaryPath:        "",
 				ConfigDir:         cfgDir,
@@ -959,6 +1003,8 @@ trusted_hash = %q
 		deadCtrl := newTestCodexController("/nonexistent/codex")
 		// Act & Assert empty binary path fails before spawning codex.
 		require.ErrorContains(t, deadCtrl.Run(t.Context(), setupctrl.Request{
+			URL:               "",
+			StateDir:          "",
 			Client:            setupctrl.NewClient(client.Codex),
 			BinaryPath:        "",
 			ConfigDir:         t.TempDir(),
@@ -972,6 +1018,8 @@ trusted_hash = %q
 		require.NoError(t, os.WriteFile(filepath.Join(badTOMLDir, configFileName), []byte("[[[broken toml"), 0o600))
 		// Act & Assert install fails with a TOML parse error before spawning codex.
 		require.ErrorContains(t, deadCtrl.Run(t.Context(), setupctrl.Request{
+			URL:               "",
+			StateDir:          "",
 			Client:            setupctrl.NewClient(client.Codex),
 			BinaryPath:        "/bin/subfleet",
 			ConfigDir:         badTOMLDir,
@@ -988,6 +1036,8 @@ trusted_hash = %q
 		)
 		// Act & Assert install fails with a JSON parse error before spawning codex.
 		require.ErrorContains(t, deadCtrl.Run(t.Context(), setupctrl.Request{
+			URL:               "",
+			StateDir:          "",
 			Client:            setupctrl.NewClient(client.Codex),
 			BinaryPath:        "/bin/subfleet",
 			ConfigDir:         badJSONDir,
@@ -1013,6 +1063,8 @@ trusted_hash = %q
 
 		// Act & Assert initialize fails with stderr included in the error message.
 		err := newTestCodexController(eofBin).Run(t.Context(), setupctrl.Request{
+			URL:               "",
+			StateDir:          "",
 			Client:            setupctrl.NewClient(client.Codex),
 			BinaryPath:        "/bin/subfleet",
 			ConfigDir:         cfgDir,

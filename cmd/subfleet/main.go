@@ -76,6 +76,8 @@ type rootCLI struct {
 
 	// Serve starts the local Subfleet daemon.
 	Serve serveCmd `cmd:"" help:"Start the local Subfleet daemon."`
+	// Validate checks the daemon configuration offline.
+	Validate validateCmd `cmd:"" help:"Validate daemon configuration without starting the daemon."`
 	// MCP runs the MCP stdio bridge to a running daemon.
 	MCP mcpCmd `cmd:"" help:"Run the MCP stdio bridge to a running daemon."`
 	// Setup configures an orchestrator client's MCP and hook files.

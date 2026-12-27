@@ -82,6 +82,7 @@ func TestClaudeSetupInstallIdempotencyDryRunAndUninstall(t *testing.T) {
 
 	// Act & Assert --dry-run reports planned changes without modifying existing files or creating agent file.
 	dryActions, err := svc.Setup(t.Context(), setupuc.Options{
+		Daemon:            setupuc.Daemon{},
 		BinaryPath:        "/usr/local/bin/subfleet",
 		ConfigDir:         cfgDir,
 		DryRun:            true,
@@ -102,6 +103,7 @@ func TestClaudeSetupInstallIdempotencyDryRunAndUninstall(t *testing.T) {
 
 	// Act & Assert real install updates .claude.json and settings.json, creates subfleet.md, and preserves permissions.
 	installActions, err := svc.Setup(t.Context(), setupuc.Options{
+		Daemon:            setupuc.Daemon{},
 		BinaryPath:        "/usr/local/bin/subfleet",
 		ConfigDir:         cfgDir,
 		DryRun:            false,
@@ -131,6 +133,7 @@ func TestClaudeSetupInstallIdempotencyDryRunAndUninstall(t *testing.T) {
 
 	// Act & Assert second install is strictly idempotent with byte-identical files.
 	secondActions, err := svc.Setup(t.Context(), setupuc.Options{
+		Daemon:            setupuc.Daemon{},
 		BinaryPath:        "/usr/local/bin/subfleet",
 		ConfigDir:         cfgDir,
 		DryRun:            false,
@@ -157,6 +160,7 @@ func TestClaudeSetupInstallIdempotencyDryRunAndUninstall(t *testing.T) {
 	// Arrange a renamed managed agent and a foreign user agent in agentsDir.
 	renamedAgentPath := filepath.Join(agentsDir, "lead.md")
 	_, err = svc.Setup(t.Context(), setupuc.Options{
+		Daemon:     setupuc.Daemon{},
 		BinaryPath: "/usr/local/bin/subfleet",
 		ConfigDir:  cfgDir,
 		DryRun:     false,
@@ -176,6 +180,7 @@ func TestClaudeSetupInstallIdempotencyDryRunAndUninstall(t *testing.T) {
 
 	// Act: uninstall removes Subfleet entries and BOTH managed agents (subfleet.md and lead.md).
 	uninstallActions, err := svc.Setup(t.Context(), setupuc.Options{
+		Daemon:            setupuc.Daemon{},
 		BinaryPath:        "",
 		ConfigDir:         cfgDir,
 		DryRun:            false,
@@ -240,6 +245,7 @@ func TestClaudeSetupForeignAndSymlinkPreFlight(t *testing.T) {
 
 		// Act: run install.
 		_, err := claudeuc.New(NewStore("")).Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "/usr/local/bin/subfleet",
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -278,6 +284,7 @@ func TestClaudeSetupForeignAndSymlinkPreFlight(t *testing.T) {
 
 		// Act & Assert install rejects symlink without creating .claude.json or settings.json.
 		_, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "/usr/local/bin/subfleet",
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -290,6 +297,7 @@ func TestClaudeSetupForeignAndSymlinkPreFlight(t *testing.T) {
 
 		// Act & Assert uninstall also rejects symlink.
 		_, err = svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            false,

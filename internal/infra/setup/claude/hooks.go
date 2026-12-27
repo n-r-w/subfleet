@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"strings"
 
 	infrasetup "github.com/n-r-w/subfleet/internal/infra/setup"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
@@ -186,10 +185,7 @@ func planHooksUninstall(
 
 // buildHookGroup converts a use-case HookSpec into Claude Code's settings.json matcher group DTO.
 func buildHookGroup(spec claudeuc.HookSpec) claudeHookGroup {
-	cmd := infrasetup.ShellQuoteCommand(spec.BinaryPath)
-	if len(spec.Args) > 0 {
-		cmd += " " + strings.Join(spec.Args, " ")
-	}
+	cmd := infrasetup.ShellCommand(spec.BinaryPath, spec.Args)
 	return claudeHookGroup{
 		Matcher: spec.Matcher,
 		Hooks: []claudeCommandHook{

@@ -35,12 +35,10 @@ type document struct {
 type server struct {
 	// Host is the daemon bind address; only loopback is permitted.
 	Host string `yaml:"host"`
-	// Port is the raw YAML node for the primary daemon TCP port.
-	Port yaml.Node `yaml:"port"`
+	// Connection contains the settings shared with client setup.
+	Connection connectionSettings `yaml:",inline"`
 	// Web is the raw YAML node for the optional server.web block.
 	Web yaml.Node `yaml:"web"`
-	// StateDir is the configured directory for daemon state and database files.
-	StateDir string `yaml:"state_dir"`
 
 	// MaxDepth is the raw YAML node for the nested delegation depth limit.
 	MaxDepth yaml.Node `yaml:"max_depth"`
@@ -54,6 +52,14 @@ type server struct {
 	LogMaxArchives yaml.Node `yaml:"log_max_archives"`
 	// Extra captures unrecognized or driver-owned server settings.
 	Extra map[string]yaml.Node `yaml:",inline"`
+}
+
+// connectionSettings defines the server fields used by installed commands.
+type connectionSettings struct {
+	// Port is the raw YAML node for the primary daemon TCP port.
+	Port yaml.Node `yaml:"port"`
+	// StateDir is the configured directory for daemon state and database files.
+	StateDir string `yaml:"state_dir"`
 }
 
 // Load reads a YAML file and resolves its startup paths.
@@ -86,10 +92,12 @@ func Load(
 func defaultDocument() document {
 	return document{
 		Server: server{
-			Host:     policy.Loopback,
-			Port:     yaml.Node{},
-			Web:      yaml.Node{},
-			StateDir: env.DefaultStateDirPath,
+			Host: policy.Loopback,
+			Connection: connectionSettings{
+				Port:     yaml.Node{},
+				StateDir: env.DefaultStateDirPath,
+			},
+			Web: yaml.Node{},
 
 			MaxDepth:       yaml.Node{},
 			IdleTTLSeconds: yaml.Node{},
@@ -122,7 +130,7 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	if d.Server.Host != policy.Loopback {
 		return policy.Config{}, fmt.Errorf("server.host must be %s", policy.Loopback)
 	}
-	port, err := d.Server.listenPort()
+	port, err := d.Server.Connection.listenPort()
 	if err != nil {
 		return policy.Config{}, err
 	}
@@ -130,12 +138,9 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	if err != nil {
 		return policy.Config{}, err
 	}
-	if strings.TrimSpace(d.Server.StateDir) == "" {
-		return policy.Config{}, errors.New("server.state_dir must not be empty")
-	}
-	stateDir, err := env.ResolvePath(d.Server.StateDir, base)
+	stateDir, err := d.Server.Connection.resolveStateDir(base)
 	if err != nil {
-		return policy.Config{}, fmt.Errorf("resolve server.state_dir: %w", err)
+		return policy.Config{}, err
 	}
 	worktreesDir, worktreeBranchPrefix, err := decodeWorktreeSettings(fields.New(base, d.Server.Extra), stateDir)
 	if err != nil {
@@ -168,6 +173,10 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	memoryCfg, err := readMemory(fields.New(base, d.Extra))
 	if err != nil {
 		return policy.Config{}, err
+	}
+
+	if err = fields.New(base, d.Extra).CheckEmpty(); err != nil {
+		return policy.Config{}, fmt.Errorf("configuration root: %w", err)
 	}
 
 	return policy.Config{
@@ -243,7 +252,7 @@ func (d document) resolveCatalog(
 	if err != nil {
 		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
-	managed, err := readManaged(top, backends, instructions)
+	managed, err := adapters.readManaged(top, backends, instructions)
 	if err != nil {
 		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
@@ -272,8 +281,20 @@ func (s server) validateRuntime() error {
 	return validateLogLevel(s.LogLevel)
 }
 
+// resolveStateDir anchors relative state paths to the configuration file.
+func (s connectionSettings) resolveStateDir(base string) (string, error) {
+	if strings.TrimSpace(s.StateDir) == "" {
+		return "", errors.New("server.state_dir must not be empty")
+	}
+	dir, err := env.ResolvePath(s.StateDir, base)
+	if err != nil {
+		return "", fmt.Errorf("resolve server.state_dir: %w", err)
+	}
+	return dir, nil
+}
+
 // listenPort accepts the effective YAML integer rather than YAML's numeric coercions.
-func (s server) listenPort() (int, error) {
+func (s connectionSettings) listenPort() (int, error) {
 	if s.Port.IsZero() {
 		return env.DefaultPort, nil
 	}

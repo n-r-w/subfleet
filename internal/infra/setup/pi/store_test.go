@@ -97,6 +97,7 @@ func TestRenderExtensionReservedFlags(t *testing.T) {
 	for _, flag := range reserved {
 		// Act: attempt to render extension with each reserved flag.
 		_, err := store.RenderExtension(piuc.ExtensionSpec{
+			HookArgs:            nil,
 			BinaryPath:          "/usr/local/bin/subfleet",
 			ClientName:          domainclient.Pi,
 			FlagName:            flag,
@@ -120,6 +121,7 @@ func TestRenderExtensionOutput(t *testing.T) {
 	// Arrange spec with special characters, quotes, backticks, newlines, and Unicode.
 	store := NewStore("")
 	spec := piuc.ExtensionSpec{
+		HookArgs:            nil,
 		BinaryPath:          `/opt/my "bin"/subfleet`,
 		ClientName:          domainclient.Pi,
 		FlagName:            "subfleet",

@@ -40,6 +40,7 @@ type OrchestratorAgent struct {
 
 // Options controls how a client installer updates local host configuration.
 type Options struct {
+	Daemon            Daemon                       // Daemon supplies command overrides.
 	BinaryPath        string                       // BinaryPath is the path to the subfleet executable to register.
 	ConfigDir         string                       // ConfigDir overrides the client's default configuration directory.
 	DryRun            bool                         // DryRun previews actions without modifying the filesystem.

@@ -84,46 +84,95 @@ func joinInstructions(first, second string) string {
 	return first + orchestratorInstructionsSeparator + second
 }
 
-// LoadOrchestratorAgent reads and validates the orchestrator section from the selected Subfleet configuration.
-func LoadOrchestratorAgent(
-	path string,
-	clients map[string]OrchestratorClientConfigDecoder,
-) (mo.Option[OrchestratorAgent], error) {
-	if path == "" {
-		return loadOrchestratorAgent(env.DefaultPath, clients, false, true)
-	}
-	return loadOrchestratorAgent(path, clients, true, true)
+// SetupConfig contains only the settings used to install or remove client entries.
+type SetupConfig struct {
+	// Agent is absent when the file has no orchestrator section.
+	Agent mo.Option[OrchestratorAgent]
+	// URL overrides the bridge and hook default endpoint.
+	URL string
+	// StateDir overrides the hook state directory.
+	StateDir string
 }
 
-// LoadOrchestratorAgentForUninstall reads orchestrator config for uninstall without requiring
-// instructions_file to exist or validating orchestrator.clients settings.
-func LoadOrchestratorAgentForUninstall(path string) (mo.Option[OrchestratorAgent], error) {
+// LoadSetup skips installation-only settings when removing an existing registration.
+func LoadSetup(path string, clients map[string]OrchestratorClientConfigDecoder, uninstall bool) (SetupConfig, error) {
 	if path == "" {
-		return loadOrchestratorAgent(env.DefaultPath, nil, false, false)
+		return loadSetup(env.DefaultPath, clients, false, uninstall)
 	}
-	return loadOrchestratorAgent(path, nil, true, false)
+	return loadSetup(path, clients, true, uninstall)
 }
 
-// loadOrchestratorAgent treats a missing implicit config file or empty YAML as absent.
-func loadOrchestratorAgent(
+// loadSetup permits missing implicit files and empty documents.
+func loadSetup(
 	path string,
 	clients map[string]OrchestratorClientConfigDecoder,
-	explicit, validateDetails bool,
-) (mo.Option[OrchestratorAgent], error) {
+	explicit, uninstall bool,
+) (SetupConfig, error) {
 	resolvedPath, err := env.ResolvePath(path, "")
 	if err != nil {
-		return mo.None[OrchestratorAgent](), fmt.Errorf("resolve configuration path: %w", err)
+		return SetupConfig{}, fmt.Errorf("resolve configuration path: %w", err)
 	}
 	var doc struct {
+		Server       yaml.Node `yaml:"server"`
 		Orchestrator yaml.Node `yaml:"orchestrator"`
 	}
 	if readErr := fields.ReadFile(resolvedPath, &doc); readErr != nil {
 		if (!explicit && errors.Is(readErr, fs.ErrNotExist)) || errors.Is(readErr, io.EOF) {
-			return mo.None[OrchestratorAgent](), nil
+			return SetupConfig{}, nil
 		}
-		return mo.None[OrchestratorAgent](), readErr
+		return SetupConfig{}, readErr
 	}
-	node := dereference(&doc.Orchestrator)
+	base := filepath.Dir(resolvedPath)
+	var cfg SetupConfig
+	if !uninstall && !doc.Server.IsZero() {
+		if serverErr := cfg.readServer(base, doc.Server); serverErr != nil {
+			return SetupConfig{}, serverErr
+		}
+	}
+	cfg.Agent, err = decodeSetupAgent(base, dereference(&doc.Orchestrator), clients, !uninstall)
+	return cfg, err
+}
+
+// readServer selects only values that can be persisted in static client commands.
+func (c *SetupConfig) readServer(base string, node yaml.Node) error {
+	srv := defaultDocument().Server.Connection
+	if err := node.Decode(&srv); err != nil {
+		return fmt.Errorf("server: %w", err)
+	}
+	port, err := srv.listenPort()
+	if err != nil {
+		return err
+	}
+	if port == 0 {
+		return errors.New("server.port must be nonzero for setup; a dynamic port cannot be saved in client commands")
+	}
+	if port != env.DefaultPort {
+		c.URL = env.DaemonURL(port)
+	}
+	if srv.StateDir == env.DefaultStateDirPath {
+		return nil
+	}
+	state, err := srv.resolveStateDir(base)
+	if err != nil {
+		return err
+	}
+	defaultDir, err := env.DefaultStateDir()
+	if err != nil {
+		return err
+	}
+	if state != defaultDir {
+		c.StateDir = state
+	}
+	return nil
+}
+
+// decodeSetupAgent preserves the distinction between absent and empty orchestrator settings.
+func decodeSetupAgent(
+	base string,
+	node *yaml.Node,
+	clients map[string]OrchestratorClientConfigDecoder,
+	validateDetails bool,
+) (mo.Option[OrchestratorAgent], error) {
 	if node.Kind == 0 {
 		return mo.None[OrchestratorAgent](), nil
 	}
@@ -134,7 +183,7 @@ func loadOrchestratorAgent(
 	if decodeErr := node.Decode(&nodes); decodeErr != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("orchestrator: %w", decodeErr)
 	}
-	top := fields.New(filepath.Dir(resolvedPath), nodes)
+	top := fields.New(base, nodes)
 	if _, permErr := readPermissions(top, true); permErr != nil {
 		return mo.None[OrchestratorAgent](), fmt.Errorf("orchestrator: %w", permErr)
 	}

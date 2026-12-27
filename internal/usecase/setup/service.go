@@ -80,6 +80,10 @@ func mapRequestToOptions(req setupctrl.Request) Options {
 		})
 	}
 	return Options{
+		Daemon: Daemon{
+			URL:      req.URL,
+			StateDir: req.StateDir,
+		},
 		BinaryPath:        req.BinaryPath,
 		ConfigDir:         req.ConfigDir,
 		DryRun:            req.DryRun,

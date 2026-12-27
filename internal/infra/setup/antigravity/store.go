@@ -399,10 +399,7 @@ func buildHookGroupEntry(spec aguc.HooksSpec) hookGroupEntry {
 func buildCommandHookEntries(specs []aguc.CommandHookSpec) []commandHookEntry {
 	entries := make([]commandHookEntry, len(specs))
 	for i, h := range specs {
-		cmd := infrasetup.ShellQuoteCommand(h.BinaryPath)
-		if len(h.Args) > 0 {
-			cmd += " " + strings.Join(h.Args, " ")
-		}
+		cmd := infrasetup.ShellCommand(h.BinaryPath, h.Args)
 		entries[i] = commandHookEntry{
 			Type:    hookCommandType,
 			Command: cmd,

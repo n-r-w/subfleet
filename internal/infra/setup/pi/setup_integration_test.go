@@ -60,6 +60,8 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 		// Act: run dry-run install.
 		var out bytes.Buffer
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+			URL:               "",
+			StateDir:          "",
 			BinaryPath:        "",
 			Client:            setupctrl.NewClient(domainclient.Pi),
 			ConfigDir:         cfgDir,
@@ -80,6 +82,8 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 		// Act: run real install.
 		out.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+			URL:               "",
+			StateDir:          "",
 			BinaryPath:        "",
 			Client:            setupctrl.NewClient(domainclient.Pi),
 			ConfigDir:         cfgDir,
@@ -111,6 +115,8 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 		// Act: re-run install with identical inputs.
 		out.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+			URL:               "",
+			StateDir:          "",
 			BinaryPath:        "",
 			Client:            setupctrl.NewClient(domainclient.Pi),
 			ConfigDir:         cfgDir,
@@ -126,6 +132,8 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 		// Act: uninstall even when orchestrator config has an invalid agent name and malformed settings.
 		out.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+			URL:        "",
+			StateDir:   "",
 			BinaryPath: "",
 			Client:     setupctrl.NewClient(domainclient.Pi),
 			ConfigDir:  cfgDir,
@@ -156,6 +164,8 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 		// Act: repeat uninstall reports unchanged.
 		out.Reset()
 		require.NoError(t, ctrl.Run(t.Context(), setupctrl.Request{
+			URL:               "",
+			StateDir:          "",
 			BinaryPath:        "",
 			Client:            setupctrl.NewClient(domainclient.Pi),
 			ConfigDir:         cfgDir,
@@ -185,6 +195,8 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 			// Act & Assert install refuses foreign file without creating mcp.json.
 			var out bytes.Buffer
 			err := ctrl.Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				BinaryPath:        "",
 				Client:            setupctrl.NewClient(domainclient.Pi),
 				ConfigDir:         "",
@@ -204,6 +216,8 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 
 			// Act & Assert install and uninstall both refuse symlink without touching mcp.json.
 			err = ctrl.Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				BinaryPath:        "",
 				Client:            setupctrl.NewClient(domainclient.Pi),
 				ConfigDir:         "",
@@ -216,6 +230,8 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 			require.ErrorIs(t, statErr, os.ErrNotExist)
 
 			err = ctrl.Run(t.Context(), setupctrl.Request{
+				URL:               "",
+				StateDir:          "",
 				BinaryPath:        "",
 				Client:            setupctrl.NewClient(domainclient.Pi),
 				ConfigDir:         "",
@@ -229,6 +245,8 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 			cleanDir := t.TempDir()
 			cleanMCPPath := filepath.Join(cleanDir, testMCPConfigFileName)
 			err = ctrl.Run(t.Context(), setupctrl.Request{
+				URL:        "",
+				StateDir:   "",
 				BinaryPath: "",
 				Client:     setupctrl.NewClient(domainclient.Pi),
 				ConfigDir:  cleanDir,
@@ -282,6 +300,7 @@ if (args[2] === "session-start") {
 
 	// Render two extensions: one with tools: [] + replaceSystemPrompt: false, one with replaceSystemPrompt: true.
 	extDefaultBytes, err := store.RenderExtension(piuc.ExtensionSpec{
+		HookArgs:            []string{"--url", "http://127.0.0.1:8345", "--state-dir", "/local state"},
 		BinaryPath:          fakeBinPath,
 		ClientName:          domainclient.Pi,
 		FlagName:            "subfleet",
@@ -296,6 +315,7 @@ if (args[2] === "session-start") {
 	require.NoError(t, os.WriteFile(extDefaultPath, extDefaultBytes, 0o600))
 
 	extReplaceBytes, err := store.RenderExtension(piuc.ExtensionSpec{
+		HookArgs:            nil,
 		BinaryPath:          fakeBinPath,
 		ClientName:          domainclient.Pi,
 		FlagName:            "custom-orch",
@@ -420,6 +440,9 @@ assert.deepEqual(piReplace.currentActive, ["read", "mcp__subfleet__subagent_star
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(string(logBytes)), "\n")
 	require.Len(t, lines, 3)
+	for _, line := range lines {
+		require.Contains(t, line, `"--url","http://127.0.0.1:8345","--state-dir","/local state"`)
+	}
 	require.Contains(t, lines[0], `"session-start"`)
 	require.Contains(t, lines[1], `"compact"`)
 	require.Contains(t, lines[2], `"post-tool"`)

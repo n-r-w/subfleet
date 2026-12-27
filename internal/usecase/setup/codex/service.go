@@ -97,7 +97,7 @@ func (s *Service) runInstall(
 		return nil, err
 	}
 
-	desiredMCP := s.buildDesiredMCPConfig(binaryPath)
+	desiredMCP := s.buildDesiredMCPConfig(binaryPath, opts.Daemon)
 	configPath := filepath.Join(configDir, configFileName)
 	cfgSnap, err := s.store.ReadConfigSnapshot(configPath, mo.Some(desiredMCP))
 	if err != nil {
@@ -105,7 +105,7 @@ func (s *Service) runInstall(
 	}
 
 	hooksPath := filepath.Join(configDir, hooksConfigFileName)
-	hooksPlan, err := s.store.PlanHooksInstall(hooksPath, s.buildHooksInstallSpec(binaryPath))
+	hooksPlan, err := s.store.PlanHooksInstall(hooksPath, s.buildHooksInstallSpec(binaryPath, opts.Daemon))
 	if err != nil {
 		return nil, err
 	}

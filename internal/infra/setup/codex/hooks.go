@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	infrasetup "github.com/n-r-w/subfleet/internal/infra/setup"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
@@ -222,10 +221,7 @@ func planHooksUninstall(
 func buildHookGroup(spec codexuc.HookGroupSpec) codexHookGroup {
 	hooks := make([]codexCommandHook, len(spec.Hooks))
 	for i, h := range spec.Hooks {
-		cmd := infrasetup.ShellQuoteCommand(h.BinaryPath)
-		if len(h.Args) > 0 {
-			cmd += " " + strings.Join(h.Args, " ")
-		}
+		cmd := infrasetup.ShellCommand(h.BinaryPath, h.Args)
 		var limit *int
 		if v, ok := h.AdditionalContextLimit.Get(); ok {
 			limit = &v

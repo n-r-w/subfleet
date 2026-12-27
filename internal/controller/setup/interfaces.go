@@ -63,6 +63,10 @@ func NewClient(name string) Client {
 
 // Request carries prepared CLI inputs for one host-client setup invocation.
 type Request struct {
+	// URL overrides the default daemon endpoint for installed commands.
+	URL string
+	// StateDir overrides the default hook storage location.
+	StateDir string
 	// Client identifies the target host CLI to configure or uninstall.
 	Client Client
 	// BinaryPath is the path to the subfleet executable written into client config.

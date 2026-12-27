@@ -26,6 +26,8 @@ func TestServiceRun(t *testing.T) {
 		uc.EXPECT().Names().Return([]string{"antigravity", "codex"})
 
 		liveReq := Request{
+			URL:               "",
+			StateDir:          "",
 			Client:            NewClient("antigravity"),
 			BinaryPath:        "/usr/local/bin/subfleet",
 			ConfigDir:         "/tmp/cfg",
@@ -81,6 +83,8 @@ func TestServiceRun(t *testing.T) {
 		// Act & Assert blank client fails before calling Setup.
 		var out bytes.Buffer
 		err := svc.Run(t.Context(), Request{
+			URL:               "",
+			StateDir:          "",
 			Client:            NewClient("   "),
 			BinaryPath:        "/bin/subfleet",
 			ConfigDir:         "",
@@ -95,6 +99,8 @@ func TestServiceRun(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		err = svc.Run(ctx, Request{
+			URL:               "",
+			StateDir:          "",
 			Client:            NewClient("antigravity"),
 			BinaryPath:        "/bin/subfleet",
 			ConfigDir:         "",
@@ -106,6 +112,8 @@ func TestServiceRun(t *testing.T) {
 
 		// Act & Assert usecase error propagates unchanged without writing actions.
 		err = svc.Run(t.Context(), Request{
+			URL:               "",
+			StateDir:          "",
 			Client:            NewClient("antigravity"),
 			BinaryPath:        "/bin/subfleet",
 			ConfigDir:         "",

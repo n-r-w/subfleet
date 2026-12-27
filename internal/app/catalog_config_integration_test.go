@@ -132,6 +132,20 @@ orchestrator:
 	require.Equal(t, selected, retained)
 	require.Equal(t, initial, retainedInitial)
 
+	// Arrange invalid root settings and an unsupported managed driver.
+	for _, bad := range []struct{ yaml, key string }{
+		{base + "workflow_dir: flows", "workflow_dir"},
+		{"backends: {shell: {type: tmux, profile: antigravity}}\n" +
+			"orchestrator: {managed: {review: {backend: shell}}}", "managed.review.backend"},
+	} {
+		require.NoError(t, os.WriteFile(path, []byte(bad.yaml), 0o600))
+		// Act on the candidate without restarting the daemon.
+		_, err = lifecycle.Reload(t.Context())
+		// Assert the old revision remains available.
+		require.ErrorContains(t, err, bad.key)
+		require.Equal(t, options, service.LaunchOptions())
+	}
+
 	// Arrange each invalid scalar in either launch section without changing the other.
 	for _, field := range []struct{ section, valid string }{
 		{"agents.review", "300"},

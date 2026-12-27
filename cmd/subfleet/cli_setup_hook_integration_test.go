@@ -144,9 +144,9 @@ func TestResolveSetupAgent(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, nil, 0o600))
 	cfgPath := filepath.Join(dir, "config.yaml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte("orchestrator:\n  instructions_file: agent.md\n"), 0o600))
-	loaded, err := config.LoadOrchestratorAgent(cfgPath, nil)
+	loaded, err := config.LoadSetup(cfgPath, nil, false)
 	require.NoError(t, err)
-	cfg := loaded.MustGet()
+	cfg := loaded.Agent.MustGet()
 	cfg.Clients = map[string][]byte{"codex": {}}
 
 	// Act: resolve the selected settings on install.
@@ -256,7 +256,7 @@ orchestrator:
 
 	// Act & Assert dry-run config validation fails before client dispatch.
 	err = run(t.Context(), []string{"setup", " Unknown ", "-n", "--config", cfgPath}, &stdout, &stderr)
-	require.ErrorContains(t, err, "load orchestrator agent configuration")
+	require.ErrorContains(t, err, "load setup configuration")
 	require.ErrorContains(t, err, instrPath)
 
 	// Act & Assert uninstall skips the missing file, removes managed subfleet.md and preserves foreign main.md.
@@ -776,8 +776,9 @@ func TestHelperFakeCodexCLI(t *testing.T) {
 	os.Exit(runFakeCodexCLIAppServer())
 }
 
-// TestSetupCodexCLICommands verifies subfleet setup codex end-to-end via PATH-injected fake codex binary.
-func TestSetupCodexCLICommands(t *testing.T) {
+// fakeCodexPath prepends the fixture directory to the subprocess search path.
+func fakeCodexPath(t *testing.T) string {
+	t.Helper()
 	// Arrange a PATH shim pointing `codex` at this test binary's fake app-server helper.
 	exe, err := os.Executable()
 	require.NoError(t, err)
@@ -787,8 +788,78 @@ func TestSetupCodexCLICommands(t *testing.T) {
 		"export %s=1\nexec %q -test.run=^TestHelperFakeCodexCLI$ -- \"$@\"\n"
 	shimScript := fmt.Sprintf(shimFormat, envWantFakeCodexCLI, exe)
 	require.NoError(t, testfs.WriteExecutable(shimPath, []byte(shimScript)))
-	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return binDir + string(os.PathListSeparator) + os.Getenv("PATH")
+}
 
+// TestSetupDaemonSettings checks upgrades, repeat installation and removal with an ephemeral port.
+func TestSetupDaemonSettings(t *testing.T) {
+	t.Setenv("PATH", fakeCodexPath(t))
+	for _, tc := range []struct {
+		client, mcp, hooks string
+		events             int
+	}{
+		{"antigravity", "mcp_config.json", "hooks.json", 3},
+		{"claude", ".claude.json", "settings.json", 2},
+		{"codex", "config.toml", "hooks.json", 3},
+		{"pi", "mcp.json", "extensions/subfleet.ts", 1},
+	} {
+		t.Logf("Checking %s installation", tc.client)
+		// Arrange an existing default installation.
+		dir := t.TempDir()
+		cfg := filepath.Join(dir, "daemon.yaml")
+		invoke := func(extra ...string) error {
+			var out bytes.Buffer
+			return run(
+				t.Context(),
+				append([]string{"setup", tc.client, "--config", cfg, "--config-dir", dir}, extra...),
+				&out,
+				&out,
+			)
+		}
+		read := func(file string) string {
+			data, err := os.ReadFile(filepath.Join(dir, file))
+			require.NoError(t, err)
+			return string(data)
+		}
+		require.NoError(t, os.WriteFile(cfg, []byte("{}"), 0o600))
+		require.NoError(t, invoke())
+		require.NotContains(t, read(tc.mcp), "--url")
+		require.NotContains(t, read(tc.hooks), "--state-dir")
+		// Act with a non-default URL and a path requiring shell quoting.
+		require.NoError(t, os.WriteFile(cfg, []byte("server: {port: 8345, state_dir: local state}"), 0o600))
+		require.NoError(t, invoke())
+		// Assert MCP receives only the URL and every hook receives both overrides.
+		mcp, hooks := read(tc.mcp), read(tc.hooks)
+		const url = "http://127.0.0.1:8345"
+		require.Contains(t, mcp, url)
+		require.NotContains(t, mcp, "--state-dir")
+		require.Equal(t, tc.events, strings.Count(hooks, url))
+		state := filepath.Join(dir, "local state")
+		if tc.client != "pi" {
+			state = "'" + state + "'"
+		}
+		require.Equal(t, tc.events, strings.Count(hooks, state))
+		// Act and assert reinstallation is byte-stable.
+		require.NoError(t, invoke())
+		require.Equal(t, mcp, read(tc.mcp))
+		require.Equal(t, hooks, read(tc.hooks))
+		// Act and assert a dynamic port blocks installation but not removal.
+		require.NoError(t, os.WriteFile(cfg, []byte("server: {port: 0}"), 0o600))
+		require.ErrorContains(t, invoke(), "server.port")
+		require.NoError(t, invoke("--uninstall"))
+		require.NotContains(t, read(tc.mcp), url)
+		if tc.client == "pi" {
+			require.NoFileExists(t, filepath.Join(dir, tc.hooks))
+		} else {
+			require.NotContains(t, read(tc.hooks), url)
+		}
+	}
+}
+
+// TestSetupCodexCLICommands verifies subfleet setup codex end-to-end via PATH-injected fake codex binary.
+func TestSetupCodexCLICommands(t *testing.T) {
+	// Arrange the isolated Codex app-server.
+	t.Setenv("PATH", fakeCodexPath(t))
 	subfleetDir := t.TempDir()
 	instrPath := filepath.Join(subfleetDir, "codex-orch.md")
 	require.NoError(t, os.WriteFile(instrPath, []byte("Coordinate via Subfleet.\n"), 0o600))

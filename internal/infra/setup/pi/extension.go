@@ -60,6 +60,8 @@ func reservedCLIFlagList() []string {
 
 // extensionConfigWire is the JSON configuration object embedded into extensions/subfleet.ts.
 type extensionConfigWire struct {
+	// HookArgs contains the daemon flags passed to every hook subprocess.
+	HookArgs []string `json:"hookArgs"`
 	// Binary is the Subfleet executable path invoked by extension hooks.
 	Binary string `json:"binary"`
 	// ClientName is the client identifier passed to `subfleet hook <client>`.
@@ -150,7 +152,7 @@ function runHook(args: string[], payload: unknown, timeoutMs: number): Promise<s
 
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(CONFIG.binary, args, {
+      child = spawn(CONFIG.binary, [...args, ...CONFIG.hookArgs], {
         shell: false,
         stdio: ["pipe", "pipe", "ignore"],
       });
@@ -388,6 +390,7 @@ func (*Store) RenderExtension(spec piuc.ExtensionSpec) ([]byte, error) {
 	}
 
 	cfgBytes, err := json.Marshal(extensionConfigWire{
+		HookArgs:            spec.HookArgs,
 		Binary:              spec.BinaryPath,
 		ClientName:          spec.ClientName,
 		FlagName:            spec.FlagName,

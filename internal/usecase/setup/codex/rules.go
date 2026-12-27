@@ -48,10 +48,10 @@ type hookKeyShift struct {
 }
 
 // buildDesiredMCPConfig returns the desired [mcp_servers.subfleet] specification for Codex.
-func (s *Service) buildDesiredMCPConfig(binaryPath string) MCPServerSpec {
+func (s *Service) buildDesiredMCPConfig(binaryPath string, daemon setupuc.Daemon) MCPServerSpec {
 	return MCPServerSpec{
 		Command:        binaryPath,
-		Args:           []string{mcpCommandArg, managedByHooksFlag},
+		Args:           daemon.MCPArgs(mcpCommandArg, managedByHooksFlag),
 		EnvVars:        []string{s.sessionIDEnv},
 		ToolTimeoutSec: mcpToolTimeoutSec,
 	}
@@ -73,7 +73,7 @@ func (*Service) preToolSubcmd() string {
 }
 
 // buildHooksInstallSpec returns the desired Subfleet hook definitions for Codex hooks.json.
-func (s *Service) buildHooksInstallSpec(binaryPath string) HooksSpec {
+func (s *Service) buildHooksInstallSpec(binaryPath string, daemon setupuc.Daemon) HooksSpec {
 	return HooksSpec{
 		Events: []HookEventSpec{
 			{
@@ -84,12 +84,12 @@ func (s *Service) buildHooksInstallSpec(binaryPath string) HooksSpec {
 					Hooks: []HookCommandSpec{
 						{
 							BinaryPath: binaryPath,
-							Args: []string{
+							Args: daemon.HookArgs(
 								hookSubcommand,
 								client.Codex,
 								client.EventSessionStart,
 								managedByHooksFlag,
-							},
+							),
 							Timeout:                hookTimeoutSeconds,
 							AdditionalContextLimit: mo.Some(sessionStartAdditionalLimit),
 						},
@@ -104,11 +104,11 @@ func (s *Service) buildHooksInstallSpec(binaryPath string) HooksSpec {
 					Hooks: []HookCommandSpec{
 						{
 							BinaryPath: binaryPath,
-							Args: []string{
+							Args: daemon.HookArgs(
 								hookSubcommand,
 								client.Codex,
 								client.EventPostTool,
-							},
+							),
 							Timeout:                hookTimeoutSeconds,
 							AdditionalContextLimit: mo.None[int](),
 						},
@@ -123,11 +123,11 @@ func (s *Service) buildHooksInstallSpec(binaryPath string) HooksSpec {
 					Hooks: []HookCommandSpec{
 						{
 							BinaryPath: binaryPath,
-							Args: []string{
+							Args: daemon.HookArgs(
 								hookSubcommand,
 								client.Codex,
 								client.EventPreTool,
-							},
+							),
 							Timeout:                hookTimeoutSeconds,
 							AdditionalContextLimit: mo.None[int](),
 						},

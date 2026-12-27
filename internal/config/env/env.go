@@ -65,9 +65,12 @@ func BridgeSessionID() (mo.Option[string], error) {
 }
 
 // DefaultDaemonURL returns the default loopback origin for clients of the daemon.
-func DefaultDaemonURL() string {
+func DefaultDaemonURL() string { return DaemonURL(DefaultPort) }
+
+// DaemonURL builds the local HTTP endpoint for a configured primary port.
+func DaemonURL(port int) string {
 	const scheme = "http://"
-	return scheme + net.JoinHostPort(policy.Loopback, strconv.Itoa(DefaultPort))
+	return scheme + net.JoinHostPort(policy.Loopback, strconv.Itoa(port))
 }
 
 // DefaultStateDir returns the resolved default directory for local daemon and client state.

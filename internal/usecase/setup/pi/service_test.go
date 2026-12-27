@@ -60,6 +60,7 @@ func TestServiceInstall(t *testing.T) {
 			Content: nil,
 		}, nil)
 		store.EXPECT().RenderExtension(ExtensionSpec{
+			HookArgs:            nil,
 			BinaryPath:          binaryPath,
 			ClientName:          domainclient.Pi,
 			FlagName:            domainconfig.DefaultOrchestratorAgentName,
@@ -85,6 +86,7 @@ func TestServiceInstall(t *testing.T) {
 
 		// Act: run install.
 		actions, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        binaryPath,
 			ConfigDir:         "",
 			DryRun:            false,
@@ -124,6 +126,7 @@ func TestServiceInstall(t *testing.T) {
 			Content: oldExt,
 		}, nil)
 		store.EXPECT().RenderExtension(ExtensionSpec{
+			HookArgs:            nil,
 			BinaryPath:          binaryPath,
 			ClientName:          domainclient.Pi,
 			FlagName:            "orchestrator_v2",
@@ -145,6 +148,7 @@ func TestServiceInstall(t *testing.T) {
 
 		// Act: run install with orchestrator agent.
 		actions, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:     setupuc.Daemon{},
 			BinaryPath: binaryPath,
 			ConfigDir:  configDir,
 			DryRun:     false,
@@ -221,6 +225,7 @@ func TestServiceInstall(t *testing.T) {
 
 				// Act: run install.
 				actions, err := svc.Setup(t.Context(), setupuc.Options{
+					Daemon:            setupuc.Daemon{},
 					BinaryPath:        binaryPath,
 					ConfigDir:         "",
 					DryRun:            tc.dryRun,
@@ -250,6 +255,7 @@ func TestServiceInstall(t *testing.T) {
 
 			// Act: run install with invalid flag name.
 			_, err := svc.Setup(t.Context(), setupuc.Options{
+				Daemon:     setupuc.Daemon{},
 				BinaryPath: binaryPath,
 				ConfigDir:  "",
 				DryRun:     false,
@@ -295,6 +301,7 @@ func TestServiceInstall(t *testing.T) {
 
 			// Act: run install with reserved flag name.
 			_, err := svc.Setup(t.Context(), setupuc.Options{
+				Daemon:     setupuc.Daemon{},
 				BinaryPath: binaryPath,
 				ConfigDir:  "",
 				DryRun:     false,
@@ -329,6 +336,7 @@ func TestServiceInstall(t *testing.T) {
 
 		// Act: run install.
 		_, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        binaryPath,
 			ConfigDir:         "",
 			DryRun:            false,
@@ -357,6 +365,7 @@ func TestServiceInstall(t *testing.T) {
 
 		// Act: run install.
 		_, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        binaryPath,
 			ConfigDir:         "",
 			DryRun:            false,
@@ -379,6 +388,7 @@ func TestServiceInstall(t *testing.T) {
 		canceledCtx, cancel := context.WithCancel(t.Context())
 		cancel()
 		_, err := svc.Setup(canceledCtx, setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        binaryPath,
 			ConfigDir:         "",
 			DryRun:            false,
@@ -390,6 +400,7 @@ func TestServiceInstall(t *testing.T) {
 		// Act & Assert blank binary path fails after resolving config dir.
 		store.EXPECT().ResolveConfigDir("").Return(configDir, nil)
 		_, err = svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "   ",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -438,6 +449,7 @@ func TestServiceUninstall(t *testing.T) {
 
 			// Act: run uninstall with invalid agent_name and malformed client settings.
 			actions, err := svc.Setup(t.Context(), setupuc.Options{
+				Daemon:     setupuc.Daemon{},
 				BinaryPath: "",
 				ConfigDir:  configDir,
 				DryRun:     false,
@@ -514,6 +526,7 @@ func TestServiceUninstall(t *testing.T) {
 
 				// Act: run uninstall.
 				actions, err := svc.Setup(t.Context(), setupuc.Options{
+					Daemon:            setupuc.Daemon{},
 					BinaryPath:        "",
 					ConfigDir:         "",
 					DryRun:            tc.dryRun,
@@ -548,6 +561,7 @@ func TestServiceUninstall(t *testing.T) {
 
 		// Act: run uninstall.
 		_, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -576,6 +590,7 @@ func TestServiceUninstall(t *testing.T) {
 
 		// Act: run uninstall.
 		_, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "",
 			ConfigDir:         "",
 			DryRun:            false,

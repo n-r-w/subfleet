@@ -44,6 +44,7 @@ func TestProfileValidationAndTargetName(t *testing.T) {
 
 	// Act & Assert default and explicit profile name resolution.
 	require.Equal(t, "subfleet", resolveTargetProfileName(setupuc.Options{
+		Daemon:            setupuc.Daemon{},
 		BinaryPath:        "",
 		ConfigDir:         "",
 		DryRun:            false,
@@ -51,6 +52,7 @@ func TestProfileValidationAndTargetName(t *testing.T) {
 		OrchestratorAgent: mo.None[setupuc.OrchestratorAgent](),
 	}))
 	require.Equal(t, "custom_orch-1", resolveTargetProfileName(setupuc.Options{
+		Daemon:     setupuc.Daemon{},
 		BinaryPath: "",
 		ConfigDir:  "",
 		DryRun:     false,
@@ -419,7 +421,7 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 		svc := New(store, appServer, testSessionIDEnv)
 		require.Equal(t, client.Codex, svc.Name())
 
-		wantHooksSpec := svc.buildHooksInstallSpec("/bin/subfleet")
+		wantHooksSpec := svc.buildHooksInstallSpec("/bin/subfleet", setupuc.Daemon{})
 		require.Len(t, wantHooksSpec.Events, 3)
 		require.Equal(t, "SessionStart", wantHooksSpec.Events[0].EventKey)
 		require.Equal(t, " hook codex session-start", wantHooksSpec.Events[0].MatchSubcmd)
@@ -479,6 +481,7 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 
 		// Act run live install.
 		actions, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "/bin/subfleet",
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -542,6 +545,7 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 
 		// Act & Assert error propagates after restoring hooks.json.
 		_, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -577,6 +581,7 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 
 		// Act run uninstall on absent dir.
 		actions, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            false,

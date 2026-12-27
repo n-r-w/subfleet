@@ -118,6 +118,7 @@ func TestServiceInstallWithoutOrchestratorAgent(t *testing.T) {
 
 	// Act by running Setup install.
 	actions, err := New(store).Setup(t.Context(), setupuc.Options{
+		Daemon:            setupuc.Daemon{},
 		BinaryPath:        "/usr/local/bin/subfleet",
 		ConfigDir:         "",
 		DryRun:            false,
@@ -189,6 +190,7 @@ func TestServiceInstallWithOrchestratorAgentAndIdempotency(t *testing.T) {
 
 	// Act by running Setup install on already-configured files.
 	actions, err := New(store).Setup(t.Context(), setupuc.Options{
+		Daemon:     setupuc.Daemon{},
 		BinaryPath: "/usr/local/bin/subfleet",
 		ConfigDir:  "/custom/claude",
 		DryRun:     false,
@@ -252,6 +254,7 @@ func TestServiceInstallDryRun(t *testing.T) {
 
 	// Act by running Setup with DryRun enabled.
 	actions, err := New(store).Setup(t.Context(), setupuc.Options{
+		Daemon:            setupuc.Daemon{},
 		BinaryPath:        "/usr/local/bin/subfleet",
 		ConfigDir:         "",
 		DryRun:            true,
@@ -317,6 +320,7 @@ func TestServiceUninstall(t *testing.T) {
 
 		// Act by running Setup uninstall.
 		actions, err := New(store).Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -364,6 +368,7 @@ func TestServiceUninstall(t *testing.T) {
 
 		// Act by running Setup uninstall.
 		actions, err := New(store).Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -413,6 +418,7 @@ func TestServiceUninstall(t *testing.T) {
 
 		// Act by running Setup uninstall with DryRun enabled.
 		actions, err := New(store).Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "",
 			ConfigDir:         "",
 			DryRun:            true,
@@ -503,6 +509,7 @@ func TestServiceForeignAndSymlinkProtection(t *testing.T) {
 
 			// Act by running Setup.
 			_, err := New(store).Setup(t.Context(), setupuc.Options{
+				Daemon:            setupuc.Daemon{},
 				BinaryPath:        "/usr/local/bin/subfleet",
 				ConfigDir:         "",
 				DryRun:            false,
@@ -555,6 +562,7 @@ func TestServiceInvalidAgentNamePreFlight(t *testing.T) {
 
 				// Act by invoking Setup with the invalid agent name.
 				_, err := New(store).Setup(t.Context(), setupuc.Options{
+					Daemon:     setupuc.Daemon{},
 					BinaryPath: "/usr/local/bin/subfleet",
 					ConfigDir:  "",
 					DryRun:     false,
@@ -588,6 +596,7 @@ func TestServiceErrorPropagation(t *testing.T) {
 
 		// Act & Assert Setup returns context.Canceled immediately.
 		_, err := New(NewMockStore(ctrl)).Setup(ctx, setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "/usr/local/bin/subfleet",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -607,6 +616,7 @@ func TestServiceErrorPropagation(t *testing.T) {
 
 		// Act & Assert empty binary path returns an error.
 		_, err := New(store).Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "   ",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -627,6 +637,7 @@ func TestServiceErrorPropagation(t *testing.T) {
 
 		// Act & Assert decode error is propagated.
 		_, err := New(store).Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "/usr/local/bin/subfleet",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -672,6 +683,7 @@ func TestServiceErrorPropagation(t *testing.T) {
 
 		// Act & Assert error is returned and WriteFile is never invoked.
 		_, err := New(store).Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "/usr/local/bin/subfleet",
 			ConfigDir:         "",
 			DryRun:            false,

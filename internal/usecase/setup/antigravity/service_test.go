@@ -68,8 +68,8 @@ func TestServiceInstall(t *testing.T) {
 		svc := New(store)
 		require.Equal(t, client.Antigravity, svc.Name())
 
-		wantMCP := svc.buildMCPServerSpec("/bin/subfleet")
-		wantHooks := svc.buildHooksSpec("/bin/subfleet")
+		wantMCP := svc.buildMCPServerSpec("/bin/subfleet", setupuc.Daemon{})
+		wantHooks := svc.buildHooksSpec("/bin/subfleet", setupuc.Daemon{})
 		require.Equal(t, "subfleet", wantMCP.ServerKey)
 		require.Equal(t, []string{"mcp", "--managed-by-hooks"}, wantMCP.Args)
 		require.Equal(t, -1, wantMCP.TimeoutSeconds)
@@ -105,6 +105,7 @@ func TestServiceInstall(t *testing.T) {
 
 		// Act run live install.
 		actions, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:     setupuc.Daemon{},
 			BinaryPath: "/bin/subfleet",
 			ConfigDir:  cfgDir,
 			DryRun:     false,
@@ -142,21 +143,26 @@ func TestServiceInstall(t *testing.T) {
 			Tools:       mo.None[[]string](),
 		}, nil)
 		svc := New(store)
-		store.EXPECT().PlanMCPInstall(mcpPath, svc.buildMCPServerSpec("/bin/subfleet")).Return(ConfigPlan{
-			Path:    mcpPath,
-			Existed: true,
-			Changed: false,
-			Updated: nil,
-		}, nil)
-		store.EXPECT().PlanHooksInstall(hooksPath, svc.buildHooksSpec("/bin/subfleet")).Return(ConfigPlan{
-			Path:    hooksPath,
-			Existed: false,
-			Changed: true,
-			Updated: []byte(`{}`),
-		}, nil)
+		store.EXPECT().
+			PlanMCPInstall(mcpPath, svc.buildMCPServerSpec("/bin/subfleet", setupuc.Daemon{})).
+			Return(ConfigPlan{
+				Path:    mcpPath,
+				Existed: true,
+				Changed: false,
+				Updated: nil,
+			}, nil)
+		store.EXPECT().
+			PlanHooksInstall(hooksPath, svc.buildHooksSpec("/bin/subfleet", setupuc.Daemon{})).
+			Return(ConfigPlan{
+				Path:    hooksPath,
+				Existed: false,
+				Changed: true,
+				Updated: []byte(`{}`),
+			}, nil)
 
 		// Act run dry-run install with grants-only orchestrator config.
 		actions, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:     setupuc.Daemon{},
 			BinaryPath: "/bin/subfleet",
 			ConfigDir:  "",
 			DryRun:     true,
@@ -223,6 +229,7 @@ func TestServiceInstall(t *testing.T) {
 				// Act run install against the conflicting target.
 				svc := New(store)
 				_, err := svc.Setup(t.Context(), setupuc.Options{
+					Daemon:     setupuc.Daemon{},
 					BinaryPath: "/bin/subfleet",
 					ConfigDir:  cfgDir,
 					DryRun:     false,
@@ -253,6 +260,7 @@ func TestServiceInstall(t *testing.T) {
 
 		// Act & Assert empty binary path returns an error.
 		_, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "   ",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -265,6 +273,7 @@ func TestServiceInstall(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		_, err = svc.Setup(ctx, setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "/bin/subfleet",
 			ConfigDir:         "",
 			DryRun:            false,
@@ -322,6 +331,7 @@ func TestServiceUninstall(t *testing.T) {
 
 		// Act run uninstall.
 		actions, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:            setupuc.Daemon{},
 			BinaryPath:        "",
 			ConfigDir:         cfgDir,
 			DryRun:            false,
@@ -377,6 +387,7 @@ func TestServiceUninstall(t *testing.T) {
 		// Act run dry-run uninstall with configured orchestrator instructions.
 		svc := New(store)
 		actions, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:     setupuc.Daemon{},
 			BinaryPath: "",
 			ConfigDir:  cfgDir,
 			DryRun:     true,
@@ -421,6 +432,7 @@ func TestServiceUninstall(t *testing.T) {
 		// Act run uninstall against the foreign target.
 		svc := New(store)
 		_, err := svc.Setup(t.Context(), setupuc.Options{
+			Daemon:     setupuc.Daemon{},
 			BinaryPath: "",
 			ConfigDir:  cfgDir,
 			DryRun:     false,

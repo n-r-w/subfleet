@@ -79,13 +79,19 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 		return fmt.Errorf("read environment: %w", err)
 	}
 	client := setup.NewClient(c.Client)
+	var loaded config.SetupConfig
 	var agentOpt mo.Option[setup.OrchestratorAgent]
 	if !c.Uninstall || client.Key != domainclient.Pi {
-		loaded, loadErr := loadOrchestratorConfig(cmp.Or(c.Config, cfgEnv.ConfigPath), c.Uninstall)
+		var loadErr error
+		loaded, loadErr = config.LoadSetup(
+			cmp.Or(c.Config, cfgEnv.ConfigPath),
+			app.OrchestratorClientDecoders(),
+			c.Uninstall,
+		)
 		if loadErr != nil {
-			return fmt.Errorf("load orchestrator agent configuration: %w", loadErr)
+			return fmt.Errorf("load setup configuration: %w", loadErr)
 		}
-		if cfg, ok := loaded.Get(); ok {
+		if cfg, ok := loaded.Agent.Get(); ok {
 			agent, resolveErr := resolveSetupAgent(cfg, client.Key, c.Uninstall)
 			if resolveErr != nil {
 				return resolveErr
@@ -95,20 +101,14 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 	}
 	return newSetupController().Run(ctx, setup.Request{
 		Client:            client,
+		URL:               loaded.URL,
+		StateDir:          loaded.StateDir,
 		BinaryPath:        "",
 		ConfigDir:         c.ConfigDir,
 		DryRun:            c.DryRun,
 		Uninstall:         c.Uninstall,
 		OrchestratorAgent: agentOpt,
 	}, rt.stdout)
-}
-
-// loadOrchestratorConfig skips installation-only validation during uninstall.
-func loadOrchestratorConfig(configPath string, uninstall bool) (mo.Option[config.OrchestratorAgent], error) {
-	if uninstall {
-		return config.LoadOrchestratorAgentForUninstall(configPath)
-	}
-	return config.LoadOrchestratorAgent(configPath, app.OrchestratorClientDecoders())
 }
 
 // resolveSetupAgent prepares only the selected client's settings and installation instructions.

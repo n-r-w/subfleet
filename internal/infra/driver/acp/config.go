@@ -18,7 +18,13 @@ type ConfigDecoder struct {
 	profiles map[driver.ProfileKind]ProfileRegistration
 }
 
-var _ config.DriverConfigDecoder = (*ConfigDecoder)(nil)
+var (
+	_ config.DriverConfigDecoder  = (*ConfigDecoder)(nil)
+	_ config.ManagedConfigDecoder = (*ConfigDecoder)(nil)
+)
+
+// SupportsManaged advertises the managed chat capability of Service.
+func (*ConfigDecoder) SupportsManaged() bool { return true }
 
 // NewConfigDecoder constructs a config decoder backed by the registered ACP profiles.
 func NewConfigDecoder(profiles map[driver.ProfileKind]ProfileRegistration) *ConfigDecoder {

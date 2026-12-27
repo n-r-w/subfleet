@@ -133,7 +133,7 @@ func (s *Service) runInstall(configDir string, opts setupuc.Options) ([]setupuc.
 	hooksPath := filepath.Join(configDir, hooksConfigFileName)
 	actions := make([]setupuc.Action, 0, 3) //nolint:mnd // Up to MCP, hooks, and agent file actions.
 
-	mcpPlan, err := s.store.PlanMCPInstall(mcpPath, s.buildMCPServerSpec(binaryPath))
+	mcpPlan, err := s.store.PlanMCPInstall(mcpPath, s.buildMCPServerSpec(binaryPath, opts.Daemon))
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ func (s *Service) runInstall(configDir string, opts setupuc.Options) ([]setupuc.
 	}
 	actions = append(actions, mcpAction)
 
-	hooksPlan, err := s.store.PlanHooksInstall(hooksPath, s.buildHooksSpec(binaryPath))
+	hooksPlan, err := s.store.PlanHooksInstall(hooksPath, s.buildHooksSpec(binaryPath, opts.Daemon))
 	if err != nil {
 		return nil, err
 	}
@@ -401,7 +401,7 @@ func hasOwnershipMarker(content []byte) bool {
 }
 
 // buildMCPServerSpec constructs the desired Subfleet MCP server registration with its 10 eager tools.
-func (s *Service) buildMCPServerSpec(binaryPath string) MCPServerSpec {
+func (s *Service) buildMCPServerSpec(binaryPath string, daemon setupuc.Daemon) MCPServerSpec {
 	exposedTools := []string{
 		"subagent_start",
 		"subagent_send",
@@ -429,25 +429,25 @@ func (s *Service) buildMCPServerSpec(binaryPath string) MCPServerSpec {
 	return MCPServerSpec{
 		ServerKey:      client.SubfleetServerKey,
 		Command:        binaryPath,
-		Args:           []string{mcpCommandArg, managedByHooksFlag},
+		Args:           daemon.MCPArgs(mcpCommandArg, managedByHooksFlag),
 		TimeoutSeconds: mcpTimeoutDisabled,
 		Tools:          tools,
 	}
 }
 
 // buildHooksSpec constructs the three Subfleet lifecycle hook registrations for Antigravity.
-func (s *Service) buildHooksSpec(binaryPath string) HooksSpec {
+func (s *Service) buildHooksSpec(binaryPath string, daemon setupuc.Daemon) HooksSpec {
 	return HooksSpec{
 		GroupKey: client.SubfleetServerKey,
 		SessionStart: []CommandHookSpec{
 			{
 				BinaryPath: binaryPath,
-				Args: []string{
+				Args: daemon.HookArgs(
 					hookSubcommand,
 					client.Antigravity,
 					client.EventSessionStart,
 					managedByHooksFlag,
-				},
+				),
 				Timeout: hookTimeoutSeconds,
 			},
 		},
@@ -457,11 +457,11 @@ func (s *Service) buildHooksSpec(binaryPath string) HooksSpec {
 				Hooks: []CommandHookSpec{
 					{
 						BinaryPath: binaryPath,
-						Args: []string{
+						Args: daemon.HookArgs(
 							hookSubcommand,
 							client.Antigravity,
 							client.EventPostTool,
-						},
+						),
 						Timeout: hookTimeoutSeconds,
 					},
 				},
@@ -470,12 +470,12 @@ func (s *Service) buildHooksSpec(binaryPath string) HooksSpec {
 		PreInvocation: []CommandHookSpec{
 			{
 				BinaryPath: binaryPath,
-				Args: []string{
+				Args: daemon.HookArgs(
 					hookSubcommand,
 					client.Antigravity,
 					client.EventPreInvocation,
 					managedByHooksFlag,
-				},
+				),
 				Timeout: hookTimeoutSeconds,
 			},
 		},

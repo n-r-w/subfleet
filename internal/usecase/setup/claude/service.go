@@ -121,11 +121,11 @@ func (s *Service) runInstall(paths ResolvedPaths, agentName string, opts setupuc
 		return nil, err
 	}
 
-	mcpPlan, err := s.store.PlanMCPInstall(paths.MCPConfigPath, buildMCPServerSpec(binaryPath))
+	mcpPlan, err := s.store.PlanMCPInstall(paths.MCPConfigPath, buildMCPServerSpec(binaryPath, opts.Daemon))
 	if err != nil {
 		return nil, err
 	}
-	hooksPlan, err := s.store.PlanHooksInstall(paths.SettingsPath, buildHooksInstallSpec(binaryPath))
+	hooksPlan, err := s.store.PlanHooksInstall(paths.SettingsPath, buildHooksInstallSpec(binaryPath, opts.Daemon))
 	if err != nil {
 		return nil, err
 	}
@@ -381,25 +381,30 @@ func hasOwnershipMarker(content []byte) bool {
 }
 
 // buildMCPServerSpec constructs the desired Subfleet stdio MCP entry for Claude Code's .claude.json.
-func buildMCPServerSpec(binaryPath string) MCPServerSpec {
+func buildMCPServerSpec(binaryPath string, daemon setupuc.Daemon) MCPServerSpec {
 	return MCPServerSpec{
 		Transport:  mcpTransportStdio,
 		Command:    binaryPath,
-		Args:       []string{mcpCommandArg, managedByHooksFlag},
+		Args:       daemon.MCPArgs(mcpCommandArg, managedByHooksFlag),
 		TimeoutMs:  mcpTimeoutMilliseconds,
 		AlwaysLoad: mcpAlwaysLoad,
 	}
 }
 
 // buildHooksInstallSpec constructs the desired SessionStart and PostToolUse hooks for settings.json.
-func buildHooksInstallSpec(binaryPath string) HooksInstallSpec {
+func buildHooksInstallSpec(binaryPath string, daemon setupuc.Daemon) HooksInstallSpec {
 	return HooksInstallSpec{
 		Hooks: []HookSpec{
 			{
-				EventKey:    eventKeySessionStart,
-				Matcher:     "",
-				BinaryPath:  binaryPath,
-				Args:        []string{hookSubcommand, client.Claude, client.EventSessionStart, managedByHooksFlag},
+				EventKey:   eventKeySessionStart,
+				Matcher:    "",
+				BinaryPath: binaryPath,
+				Args: daemon.HookArgs(
+					hookSubcommand,
+					client.Claude,
+					client.EventSessionStart,
+					managedByHooksFlag,
+				),
 				Timeout:     hookTimeoutSeconds,
 				MatchSubcmd: hookMatchSubcmd(client.EventSessionStart),
 			},
@@ -407,7 +412,7 @@ func buildHooksInstallSpec(binaryPath string) HooksInstallSpec {
 				EventKey:    eventKeyPostToolUse,
 				Matcher:     postToolMatcher,
 				BinaryPath:  binaryPath,
-				Args:        []string{hookSubcommand, client.Claude, client.EventPostTool},
+				Args:        daemon.HookArgs(hookSubcommand, client.Claude, client.EventPostTool),
 				Timeout:     hookTimeoutSeconds,
 				MatchSubcmd: hookMatchSubcmd(client.EventPostTool),
 			},

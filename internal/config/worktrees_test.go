@@ -29,7 +29,7 @@ func TestWorktreeServerYAML(t *testing.T) {
 		{"absolute", "server: {worktrees_dir: '/var/../trees'}", "/trees", "wt/", ""},
 		{
 			"merge and alias",
-			"root: &r /trees\nsettings: &s {worktrees_dir: *r, worktree_branch_prefix: 'custom/'}\nserver: {<<: *s}",
+			"server: {state_dir: &r /trees, <<: {worktrees_dir: *r, worktree_branch_prefix: 'custom/'}}",
 			"/trees",
 			"custom/",
 			"",

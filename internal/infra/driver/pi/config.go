@@ -28,7 +28,13 @@ type ConfigDecoder struct {
 }
 
 // ConfigDecoder supplies Pi installation and role settings to the loader.
-var _ config.DriverConfigDecoder = (*ConfigDecoder)(nil)
+var (
+	_ config.DriverConfigDecoder  = (*ConfigDecoder)(nil)
+	_ config.ManagedConfigDecoder = (*ConfigDecoder)(nil)
+)
+
+// SupportsManaged advertises the managed chat capability of Service.
+func (*ConfigDecoder) SupportsManaged() bool { return true }
 
 // NewConfigDecoder constructs the stateless Pi configuration decoder.
 func NewConfigDecoder() *ConfigDecoder {

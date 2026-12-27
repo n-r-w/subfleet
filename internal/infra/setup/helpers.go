@@ -62,7 +62,18 @@ func AtomicWriteFile(path string, data []byte, defaultPerm os.FileMode) error {
 	return nil
 }
 
-// ShellQuoteCommand quotes binaryPath only when it contains shell metacharacters or whitespace.
+// ShellCommand preserves argument boundaries for hooks executed by a shell.
+func ShellCommand(binaryPath string, args []string) string {
+	var cmd strings.Builder
+	cmd.WriteString(ShellQuoteCommand(binaryPath))
+	for _, arg := range args {
+		cmd.WriteByte(' ')
+		cmd.WriteString(ShellQuoteCommand(arg))
+	}
+	return cmd.String()
+}
+
+// ShellQuoteCommand quotes a command word containing shell metacharacters or whitespace.
 func ShellQuoteCommand(binaryPath string) string {
 	if !strings.ContainsAny(binaryPath, shellSpecialChars) {
 		return binaryPath
