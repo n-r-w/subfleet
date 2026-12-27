@@ -99,7 +99,7 @@ Set `agents.<name>.max_wait_seconds` to an optional positive integer number of s
 
 ### Session memory
 
-Session memory gives managed agents pull-on-demand access to recorded conversations (`memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, `memory_sketch`) and powers full-history search in Web Workbench (`Ctrl+K` / `Cmd+K` globally and `Ctrl+F` / `Cmd+F` inside any open chat or subagent).
+Unlike agent-maintained Markdown note files that can omit details, distort decisions, or drift out of date, Subfleet's session memory works directly over the verbatim recorded history of managed chats and subagent sessions. Managed agents pull prior turns on demand (`memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, `memory_sketch`) to step back to exact earlier discussions and tool outputs without distortion, and Web Workbench searches the same history (`Ctrl+K` / `Cmd+K` globally and `Ctrl+F` / `Cmd+F` inside any open chat or subagent).
 
 #### How it works out of the box
 

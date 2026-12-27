@@ -81,6 +81,7 @@ Modern AI coding tools are powerful on their own, yet working across real engine
 - **Every tool locks you into its own silo:** subagents, custom instructions, and team rules live inside one client. Switch from Claude Code to Codex, Antigravity, or Pi and you rebuild everything from scratch.
 - **No single agent or model is best at every step:** you want a fast, read-only model for codebase tracing, a strong coding agent for isolated implementation, and a fresh independent session on a different CLI for review, without manually copying context between terminals.
 - **Giant playbooks drift and break:** cramming a multi-stage engineering process into one system prompt leads agents to skip checks, blur roles, or forget where they were after context compaction.
+- **Agent-written memory files go stale and distort:** asking agents to maintain Markdown note files means key details get missed, paraphrased inaccurately, or left outdated as decisions change.
 - **Background work turns into a black box:** once an agent spawns parallel helpers, it is hard to see what is running, steer the work, inspect diffs, or resume cleanly after a disconnect.
 
 Subfleet solves this by separating **how you interact** from **the agents and workflows that execute the work**:
@@ -88,7 +89,8 @@ Subfleet solves this by separating **how you interact** from **the agents and wo
 1. **Mix agents and modes freely:** launch managed orchestrator chats straight from **Web Workbench** (locally or over a trusted LAN), or work from **Claude Code, Codex CLI, Antigravity, Pi, or VS Code** while Subfleet observes them in the same workspace.
 2. **Compose a heterogeneous fleet:** assign each role its own backend (`pi`, `codex`, `acp` for Antigravity or any ACP-compatible CLI), model, thinking level, instructions, sandbox, and delegation grants, including multi-level nested delegation.
 3. **Enforce real engineering workflows:** define reusable YAML state machines that feed an agent one stage at a time, validate transitions and rework loops, attach automatically to subagent roles, and survive context compaction and daemon restarts.
-4. **Stay in full control from one cockpit:** watch live transcripts, track chats across projects and custom work stages on the **Workspace board**, search full chat and subagent history (`Ctrl+K` / `Ctrl+F`) with pull-on-demand agent memory, monitor context usage and run compaction, queue or steer follow-ups while agents work, stop an entire run or a single delegated branch, run parallel chats in isolated Git worktrees, browse files and review diffs in a unified side drawer, and reload configuration without restarting.
+4. **Recall real history without stale memory files:** index completed turns across managed chats and delegated subagents automatically so agents and humans can step back to exact prior decisions, discussions, and tool outputs verbatim instead of relying on lossy agent-maintained notes.
+5. **Stay in full control from one cockpit:** watch live transcripts, track chats across projects and custom work stages on the **Workspace board**, search full chat and subagent history (`Ctrl+K` / `Ctrl+F`), monitor context usage and run compaction, queue or steer follow-ups while agents work, stop an entire run or a single delegated branch, run parallel chats in isolated Git worktrees, browse files and review diffs in a unified side drawer, and reload configuration without restarting.
 
 ## How it works
 
@@ -113,6 +115,19 @@ Instead of dumping a massive playbook upfront, Subfleet delivers **one stage at 
 - **Durable across compaction and restarts:** active runs and stage state persist locally. After a disconnect, restart, or context compaction, lifecycle hooks (or `workflow_find` / `workflow_inspect`) restore the active stage so work continues where it left off.
 
 See [docs/examples/workflows/review.yaml](docs/examples/workflows/review.yaml) for a working example and [Workflows](docs/operation.md#workflows) for the full schema.
+
+## Verbatim session memory
+
+Most agent memory tools rely on agents explicitly writing summaries into Markdown files. That approach breaks down in real work: agents miss nuances, misstate conclusions, and leave notes silently out of date as decisions evolve.
+
+Subfleet takes a fundamentally different approach: memory works directly over the **actual recorded history** of your managed chats and subagent sessions, never rewritten into separate note files:
+
+- **Always grounded in real interactions:** completed turns from human-agent chats and agent-to-agent subagent runs enter the index automatically, with no manual "remember this" calls and no separate memory docs to keep in sync.
+- **Verbatim time travel, not lossy recaps:** instead of trusting a compressed summary, agents can search by meaning or keywords, browse recent chats by time, get a quick chronological overview, scan for exact strings across messages and tool outputs, and step back to any earlier turn (including turns before context compaction) to read exact wording, code, or command output without distortion.
+- **Pull-on-demand with zero prompt bloat:** nothing is injected into every turn by default. Agents pull history only when needed, bounded by per-role visibility scopes (`none`, `current`, `workspace`, `all`) and per-project exclusion.
+- **Shared between agents and humans:** search the exact same history yourself from Web Workbench (`Ctrl+K` / `Cmd+K` globally or `Ctrl+F` / `Cmd+F` inside any open chat or subagent), or copy a conversation reference (`mref_…`) directly into an agent prompt.
+
+Works out of the box with local full-text search (no external server required); see [Session memory](docs/operation.md#session-memory) for optional semantic embeddings, reranking, and role scopes.
 
 ## Web Workbench
 
