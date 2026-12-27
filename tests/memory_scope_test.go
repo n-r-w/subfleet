@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 	mcptest "github.com/n-r-w/subfleet/tests/internal/mcp"
+	wire "github.com/n-r-w/subfleet/tests/internal/operator"
 )
 
 // Memory roles use the same test backend but have distinct authorized scopes.
@@ -33,7 +34,7 @@ agents:
 func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	t.Parallel()
 	// Arrange two linked checkouts and a separate repository, plus three delegated grants.
-	h := newMemoryDaemon(t, "")
+	h := newMemoryDaemon(t, memoryOn)
 	replaceMemoryConfig(
 		t,
 		h,
@@ -120,7 +121,14 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 
 	// Act during a native turn, delegating outside the root's checkout and then launching a nested reviewer.
 	beginHeldMemoryTurn(t, h, current)
-	worker, workerID, _ := startMemoryChild(t, h, mainClient, "managed", "worker", "rootowned current child")
+	worker, workerID, workerGlobalID := startMemoryChild(
+		t,
+		h,
+		mainClient,
+		"managed",
+		"worker",
+		"rootowned current child",
+	)
 	firstOwner := registerMemoryCaller(t, worker, nil)
 	reviewer, firstID, _ := startMemoryChild(t, h, worker, firstOwner, "reviewer", "rootowned nested child")
 	secondOwner := registerMemoryCaller(t, worker, nil)
@@ -242,6 +250,34 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	get = string(callMemory(t, mainClient, memoryGetTool, map[string]any{"target_id": workerID, "tail": 1}, false))
 	require.Contains(t, get, "rootowned current child")
 
+	// Assert an idle direct ?session= SSE stream drops then restores memory_ref on global memory.enabled reload.
+	const sessionWatcher = "memory-reload-session"
+	_, err := openRawSSE(t.Context(), h, wire.OpenRequest{
+		Name: sessionWatcher,
+		Request: wire.Request{
+			Method:  http.MethodGet,
+			Path:    "/api/v1/web/stream",
+			Task:    "",
+			Part:    "",
+			Query:   url.Values{"session": {workerGlobalID}},
+			Headers: map[string]string{"Accept": "text/event-stream"},
+		},
+	})
+	require.NoError(t, err)
+	initialRef := readSessionUpdatedRef(t, h, sessionWatcher)
+	require.NotNil(t, initialRef)
+
+	replaceMemoryConfig(t, h, memoryOn, memoryOff)
+	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
+	disabledRef := readSessionUpdatedRef(t, h, sessionWatcher)
+	require.Nil(t, disabledRef)
+
+	replaceMemoryConfig(t, h, memoryOff, memoryOn)
+	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
+	restoredRef := readSessionUpdatedRef(t, h, sessionWatcher)
+	require.NotNil(t, restoredRef)
+	require.Equal(t, *initialRef, *restoredRef)
+
 	// Act by settling a subagent under a standalone registration in an included checkout.
 	standalone := connectMemoryMCP(t, h, false)
 	standaloneToken := registerMemoryCaller(t, standalone, map[string]any{"cwd": linked})
@@ -352,4 +388,28 @@ func assertMemoryScope(t *testing.T, client *mcp.ClientSession, values []any) {
 		}
 	}
 	t.Fatal("memory recall tool not advertised")
+}
+
+// readSessionUpdatedRef waits for the next session_updated SSE frame and returns its optional memory_ref.
+func readSessionUpdatedRef(t *testing.T, h *runtimeCase, name string) *string {
+	t.Helper()
+	raw, err := h.streams.Read(t.Context(), wire.StreamRead{
+		Name:            name,
+		Count:           1,
+		Event:           "session_updated",
+		Match:           nil,
+		AllowEOF:        false,
+		AllowTruncation: false,
+	})
+	require.NoError(t, err)
+	encoded, err := json.Marshal(raw)
+	require.NoError(t, err)
+	var decoded struct {
+		Frames []struct {
+			Data webapi.WebSessionDetail `json:"data"`
+		} `json:"frames"`
+	}
+	require.NoError(t, json.Unmarshal(encoded, &decoded))
+	require.Len(t, decoded.Frames, 1)
+	return decoded.Frames[0].Data.MemoryRef
 }

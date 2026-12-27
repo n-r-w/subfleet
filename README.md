@@ -30,7 +30,7 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
   <img src="docs/assets/workbench-search.png" alt="Subfleet Web Workbench global history search modal showing hybrid matches across active chats, archived history, delegated coder tool output, and a cross-project semantic match" />
 </p>
 
-**Find matches across the full recorded history of any open chat or subagent** with `Ctrl+F` (`Cmd+F`), jumping across unloaded paginated pages and turns before context compaction:
+**Find matches across the full recorded history of any open managed chat or subagent** with `Ctrl+F` (`Cmd+F`), jumping across unloaded paginated pages and turns before context compaction:
 
 <p align="center">
   <img src="docs/assets/workbench-find.png" alt="Subfleet Web Workbench in-conversation floating find bar highlighting all four retry matches in the open chat transcript" />
@@ -123,9 +123,9 @@ Most agent memory tools rely on agents explicitly writing summaries into Markdow
 Subfleet takes a fundamentally different approach: memory works directly over the **actual recorded history** of your managed chats and subagent sessions, never rewritten into separate note files:
 
 - **Always grounded in real interactions:** completed turns from human-agent chats and agent-to-agent subagent runs enter the index automatically, with no manual "remember this" calls and no separate memory docs to keep in sync.
-- **Verbatim time travel, not lossy recaps:** instead of trusting a compressed summary, agents can search by meaning or keywords, browse recent chats by time, get a quick chronological overview, scan for exact strings across messages and tool outputs, and step back to any earlier turn (including turns before context compaction) to read exact wording, code, or command output without distortion.
+- **Verbatim time travel, not lossy recaps:** instead of trusting a compressed summary, agents can search by meaning or keywords, browse recent chats by time, get a quick chronological overview, scan for exact strings across messages and tool outputs, and step back to any earlier turn (including turns before context compaction) to read recorded conversation text (subject to data hygiene omitting sensitive payloads and prior memory-tool results; see [How it works out of the box](docs/operation.md#how-it-works-out-of-the-box)).
 - **Pull-on-demand with zero prompt bloat:** nothing is injected into every turn by default. Agents pull history only when needed, bounded by per-role visibility scopes (`none`, `current`, `workspace`, `all`) and per-project exclusion.
-- **Shared between agents and humans:** search the exact same history yourself from Web Workbench (`Ctrl+K` / `Cmd+K` globally or `Ctrl+F` / `Cmd+F` inside any open chat or subagent), or copy a conversation reference (`mref_…`) directly into an agent prompt.
+- **Shared between agents and humans:** search the exact same history yourself from Web Workbench (`Ctrl+K` / `Cmd+K` globally or `Ctrl+F` / `Cmd+F` inside any open managed chat or subagent), or copy a conversation reference (`mref_…`) directly into an agent prompt.
 
 Works out of the box with local full-text search (no external server required); see [Session memory](docs/operation.md#session-memory) for optional semantic embeddings, reranking, and role scopes.
 
@@ -298,7 +298,7 @@ In Web Workbench, you can also pick a workflow directly in **New chat** or type 
 
 ### Recall prior decisions with session memory
 
-Session memory is enabled out of the box for managed chats with local full-text search (no external server required). New messages enter the index once a turn finishes or a delegated subagent completes, rather than mid-stream while a reply is still running. Press `Ctrl+K` (`Cmd+K`) to search across active chats, archives, and subagents (or pick **Search history** from the menu of any project included in session memory, even when it has no active chats), press `Ctrl+F` (`Cmd+F`) to search the full history of an open conversation, or simply ask a managed chat to pull past context on demand:
+Session memory is enabled out of the box for managed chats with local full-text search (no external server required). New messages enter the index once a turn finishes or a delegated subagent completes, rather than mid-stream while a reply is still running. Press `Ctrl+K` (`Cmd+K`) to search across active chats, archives, and subagents (or pick **Search history** from the menu of any project included in session memory, even when it has no active chats), press `Ctrl+F` (`Cmd+F`) to search the full history of an open managed chat or subagent, or simply ask a managed chat to pull past context on demand:
 
 > Recall why we chose `FOR UPDATE SKIP LOCKED` in earlier chats for this project, and check the exact error from before compaction.
 

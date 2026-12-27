@@ -183,15 +183,32 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 // queueWorkspaceChange invalidates the workspace and refreshes the summary of an idle watched session.
 func (s *transcriptStream) queueWorkspaceChange(ctx context.Context) error {
 	rev, wake := s.service.source.WorkspaceState()
-	s.workspaceWake = wake
 	if rev <= s.workspaceRev {
+		s.workspaceWake = wake
 		return nil
 	}
+	var sessionEvent mo.Option[webcontroller.StreamEvent]
+	if s.hasSession {
+		// Force summary emission so global memory.enabled toggles reach controller projection
+		// even when the durable SessionSummary compares equal.
+		ev, changed, err := s.refreshWatchedSession(ctx, true)
+		if err != nil {
+			return err
+		}
+		if changed {
+			sessionEvent = mo.Some(ev)
+		}
+	}
+	// Commit revision and wake only after a successful watched refresh so a timed-out read retries cleanly.
 	s.workspaceRev = rev
+	s.workspaceWake = wake
 	event := taskSignal(webcontroller.StreamEventWorkspaceChanged)
 	event.WorkspaceRev = mo.Some(rev)
 	s.pending = append(s.pending, event)
-	return s.queueWatchedSession(ctx)
+	if ev, ok := sessionEvent.Get(); ok {
+		s.pending = append(s.pending, ev)
+	}
+	return nil
 }
 
 // nextReady prioritizes queued output and durable history over waiting for notifications.
@@ -337,7 +354,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 	}
 	s.initialSummaryPending = false
 
-	ev, changed, err := s.refreshWatchedSession(ctx)
+	ev, changed, err := s.refreshWatchedSession(ctx, false)
 	if err != nil {
 		return webcontroller.StreamEvent{}, false, err
 	}
@@ -377,7 +394,7 @@ func (s *transcriptStream) queueWatchedSession(ctx context.Context) error {
 	if !s.hasSession {
 		return nil
 	}
-	ev, changed, err := s.refreshWatchedSession(ctx)
+	ev, changed, err := s.refreshWatchedSession(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -442,7 +459,11 @@ func (s *transcriptStream) replayedDelegationPatches() []transcript.Patch {
 }
 
 // refreshWatchedSession updates verified actions and reports changes to the watched summary.
-func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontroller.StreamEvent, bool, error) {
+// When force is true, it emits the updated summary even if the durable snapshot compares equal.
+func (s *transcriptStream) refreshWatchedSession(
+	ctx context.Context,
+	force bool,
+) (webcontroller.StreamEvent, bool, error) {
 	history, found, err := s.service.repo.ReadSessionHistory(ctx, s.sessionID)
 	if err != nil {
 		return webcontroller.StreamEvent{}, false, err
@@ -455,8 +476,10 @@ func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontro
 	s.queueActionPatches(&history, false)
 	detail, _ := s.service.sessionDetail(ctx, &history.Record)
 	summary := normalizeSessionSummary(&detail)
-	if prev, ok := s.lastSummary.Get(); ok && prev == summary {
-		return webcontroller.StreamEvent{}, false, nil
+	if !force {
+		if prev, ok := s.lastSummary.Get(); ok && prev == summary {
+			return webcontroller.StreamEvent{}, false, nil
+		}
 	}
 	s.lastSummary = mo.Some(summary)
 

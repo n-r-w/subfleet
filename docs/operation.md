@@ -99,7 +99,7 @@ Set `agents.<name>.max_wait_seconds` to an optional positive integer number of s
 
 ### Session memory
 
-Unlike agent-maintained Markdown note files that can omit details, distort decisions, or drift out of date, Subfleet's session memory works directly over the verbatim recorded history of managed chats and subagent sessions. Managed agents pull prior turns on demand (`memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, `memory_sketch`) to step back to exact earlier discussions and tool outputs without distortion, and Web Workbench searches the same history (`Ctrl+K` / `Cmd+K` globally and `Ctrl+F` / `Cmd+F` inside any open chat or subagent).
+Unlike agent-maintained Markdown note files that can omit details, distort decisions, or drift out of date, Subfleet's session memory works directly over the recorded conversation history of managed chats and subagent sessions. Managed agents pull prior turns on demand (`memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, `memory_sketch`) to step back to earlier discussions and tool outputs (subject to the data hygiene omissions below), and Web Workbench searches the same history (`Ctrl+K` / `Cmd+K` globally and `Ctrl+F` / `Cmd+F` inside any open managed chat or subagent).
 
 #### How it works out of the box
 
@@ -109,7 +109,7 @@ Unlike agent-maintained Markdown note files that can omit details, distort decis
   1. Direct-history features work immediately (even while `memory.db` is empty): **Find in conversation** (`Ctrl+F`), global search with **Exact** enabled, and agent `memory_sessions`, `memory_get`, `memory_scan`, and structural `memory_sketch`.
   2. A background indexer backfills the local FTS5 index from newest conversations to oldest (typically a few seconds). Each chat becomes searchable as soon as it is written; after warm-up, only newly settled turns are indexed incrementally.
   3. When `memory.embeddings` is configured, a single sequential background worker computes vectors for conversation messages and turn outcomes (`user`, `assistant`, `outcome`) from newest chats to oldest in 16-chunk batches, reusing existing vectors for identical passage hashes without starving active chats. `thinking`, `tool_call`, and `tool_output` remain indexed verbatim in full-text search (and accessible via `Exact`, `Find`, `memory_scan`, and `memory_get`). Already-embedded messages join hybrid search immediately while remaining passages stay searchable via full-text; progress survives restarts.
-- **Data hygiene:** Pasted image attachments, explicit `data:...;base64,` URIs, structured JSON image/audio/base64 tool payloads, Subfleet internal protocol fields (`orchestrator_token`, `sfo_*` tokens, internal workflow/subagent run coordinates, raw `init` output), and previous `memory_*` tool-result bodies are omitted from the index and outbound provider calls while original chat records in `subfleet.db` remain untouched.
+- **Data hygiene:** Pasted image attachments, explicit `data:...;base64,` URIs, structured JSON image/audio/base64 tool payloads, Subfleet internal protocol fields (`orchestrator_token`, `sfo_*` tokens, internal workflow/subagent run coordinates, raw `init` output), and previous `memory_*` tool-result bodies are omitted from direct agent memory reads, the index, and outbound provider calls while original chat records in `subfleet.db` remain untouched.
 
 #### Configure optional semantic embeddings and reranking
 

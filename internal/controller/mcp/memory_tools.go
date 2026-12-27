@@ -4,6 +4,7 @@ import (
 	"context"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -274,7 +275,7 @@ func memoryDate(raw *string, upper bool) (mo.Option[time.Time], error) {
 	if !validRFC3339Shape(*raw) {
 		return mo.None[time.Time](), memory.NewQueryError(invalidDateHint)
 	}
-	stamp, err := time.Parse(time.RFC3339Nano, *raw)
+	stamp, err := time.Parse(time.RFC3339Nano, strings.ToUpper(*raw))
 	if err != nil {
 		return mo.None[time.Time](), memory.NewQueryError(invalidDateHint)
 	}

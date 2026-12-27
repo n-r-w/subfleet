@@ -143,32 +143,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	source.EXPECT().WorkspaceState().Return(int64(0), workspaceWake)
 
 	now := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
-	baseRec := SessionRecord{
-		MemoryEligible:   true,
-		TranscriptCursor: 0,
-		Waiting:          false,
-		View: makeSessionView(
-			"sf-live", "loc-live", "coder", "", execution.Running, 2, false,
-			mo.None[execution.Outcome](), mo.None[string](), mo.None[execution.FailureError](),
-		),
-		Owner:              "orch-1",
-		RootOrchestratorID: "orch-1",
-		ParentSessionID:    mo.None[string](),
-		Initiator:          "orchestrator",
-		Backend:            "local",
-		Driver:             "pi_rpc",
-		CWD:                "",
-		PhysicalCWD:        "/repos/demo",
-		ProjectGitDir:      "",
-		ProjectDir:         "/repos/demo",
-		CreatedAt:          now,
-		UpdatedAt:          now,
-		LastActivityAt:     now,
-		TurnStartedAt:      mo.None[time.Time](),
-		LastTurnAt:         mo.None[time.Time](),
-		LatestActivityAt:   now,
-		Launch:             driver.SavedLaunch{},
-	}
+	baseRec := newTestSessionRecord("sf-live", "loc-live", 2, now)
 
 	changes1 := make(chan struct{})
 	changes2 := make(chan struct{})
@@ -420,4 +395,201 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	// Assert Close releases history subscription cleanly.
 	stream.Close()
 	require.True(t, released)
+}
+
+// TestOpenStreamWorkspaceChangeForcesSummaryRefresh verifies a workspace wake emits session_updated
+// even when the durable SessionSummary is unchanged, while an unchanged throttle tick does not.
+func TestOpenStreamWorkspaceChangeForcesSummaryRefresh(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an idle watched session whose durable summary remains unchanged across both wakes.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
+	workspaceWake := make(chan struct{})
+	changes1 := make(chan struct{})
+	changes2 := make(chan struct{})
+	historyWake := make(chan struct{}, 1)
+	now := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
+	rec := newTestSessionRecord("sf-idle", "loc-idle", 0, now)
+	history := SessionHistory{
+		Record:        rec,
+		Cursor:        0,
+		Positions:     nil,
+		Actions:       nil,
+		WaitResponses: nil,
+	}
+
+	source.EXPECT().WorkspaceState().Return(int64(1), workspaceWake)
+	source.EXPECT().SubscribeChanges().Return(changes1)
+	source.EXPECT().SubscribeHistory("sf-idle").Return(historyWake, func() {})
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-idle").Return(history, true, nil)
+	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
+		ID:    "sf-idle",
+		After: 0,
+		Upper: math.MaxInt64,
+		Limit: historyPageSize,
+	}).Return(nil, nil).AnyTimes()
+	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
+
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", nil, nil)
+	svc.throttleInterval = 15 * time.Millisecond
+
+	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
+		TaskID:    mo.None[string](),
+		SessionID: mo.Some("sf-idle"),
+		AfterSeq:  0,
+	})
+	require.NoError(t, err)
+	defer stream.Close()
+
+	// Consume the initial session_updated snapshot.
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-idle").Return(history, true, nil)
+	initEvent, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventSessionUpdated, initEvent.Kind)
+
+	// Act by firing an unchanged throttle tick.
+	source.EXPECT().SubscribeChanges().Return(changes2)
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-idle").Return(history, true, nil)
+	close(changes1)
+	fleetEvent, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventFleetChanged, fleetEvent.Kind)
+
+	// Assert ordinary fleet deduplication suppresses a duplicate session_updated.
+	noDupCtx, cancelNoDup := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	_, noDupErr := stream.ReadNext(noDupCtx)
+	cancelNoDup()
+	require.ErrorIs(t, noDupErr, context.DeadlineExceeded)
+
+	// Act by firing a workspace wake with the exact same durable SessionSummary.
+	source.EXPECT().WorkspaceState().Return(int64(2), nil)
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-idle").Return(history, true, nil)
+	close(workspaceWake)
+	readCtx, cancelRead := context.WithTimeout(t.Context(), time.Second)
+	defer cancelRead()
+	wsEvent, err := stream.ReadNext(readCtx)
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventWorkspaceChanged, wsEvent.Kind)
+	require.Equal(t, mo.Some(int64(2)), wsEvent.WorkspaceRev)
+
+	// Assert session_updated is still emitted so controller projection can reflect global config changes.
+	sessionEvent, err := stream.ReadNext(readCtx)
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventSessionUpdated, sessionEvent.Kind)
+	require.True(t, sessionEvent.Session.MustGet().Summary.MemoryEligible)
+}
+
+// TestOpenStreamWorkspaceChangeRetriesAfterDeadline verifies a timed-out watched refresh does not
+// consume the workspace wake or emit a premature workspace_changed before the retry succeeds.
+func TestOpenStreamWorkspaceChangeRetriesAfterDeadline(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an idle watched session whose first workspace-triggered summary read hits DeadlineExceeded.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
+	workspaceWake := make(chan struct{})
+	changes := make(chan struct{})
+	historyWake := make(chan struct{}, 1)
+	now := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
+	rec := newTestSessionRecord("sf-retry", "loc-retry", 0, now)
+	initial := SessionHistory{
+		Record:        rec,
+		Cursor:        0,
+		Positions:     nil,
+		Actions:       nil,
+		WaitResponses: nil,
+	}
+	excluded := initial
+	excluded.Record.MemoryEligible = false
+
+	source.EXPECT().WorkspaceState().Return(int64(1), workspaceWake)
+	source.EXPECT().SubscribeChanges().Return(changes)
+	source.EXPECT().SubscribeHistory("sf-retry").Return(historyWake, func() {})
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-retry").Return(initial, true, nil)
+	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
+		ID:    "sf-retry",
+		After: 0,
+		Upper: math.MaxInt64,
+		Limit: historyPageSize,
+	}).Return(nil, nil).AnyTimes()
+	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
+
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", nil, nil)
+	stream, err := svc.OpenStream(t.Context(), webcontroller.StreamRequest{
+		TaskID:    mo.None[string](),
+		SessionID: mo.Some("sf-retry"),
+		AfterSeq:  0,
+	})
+	require.NoError(t, err)
+	defer stream.Close()
+
+	// Consume the initial session_updated snapshot.
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-retry").Return(initial, true, nil)
+	initEvent, err := stream.ReadNext(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, webcontroller.StreamEventSessionUpdated, initEvent.Kind)
+
+	// Act by triggering a workspace wake whose first repository read returns DeadlineExceeded.
+	gomock.InOrder(
+		source.EXPECT().WorkspaceState().Return(int64(2), make(chan struct{})),
+		repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-retry").Return(
+			SessionHistory{}, false, context.DeadlineExceeded,
+		),
+		source.EXPECT().WorkspaceState().Return(int64(2), make(chan struct{})),
+		repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-retry").Return(excluded, true, nil),
+	)
+	close(workspaceWake)
+	_, err = stream.ReadNext(t.Context())
+
+	// Assert the first attempt surfaces DeadlineExceeded without queuing workspace_changed.
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	// Act by retrying ReadNext with a fresh budget.
+	readCtx, cancelRead := context.WithTimeout(t.Context(), time.Second)
+	defer cancelRead()
+	wsEvent, err := stream.ReadNext(readCtx)
+	require.NoError(t, err)
+	sessionEvent, err := stream.ReadNext(readCtx)
+	require.NoError(t, err)
+
+	// Assert workspace_changed precedes session_updated with the updated eligibility.
+	require.Equal(t, webcontroller.StreamEventWorkspaceChanged, wsEvent.Kind)
+	require.Equal(t, mo.Some(int64(2)), wsEvent.WorkspaceRev)
+	require.Equal(t, webcontroller.StreamEventSessionUpdated, sessionEvent.Kind)
+	require.False(t, sessionEvent.Session.MustGet().Summary.MemoryEligible)
+}
+
+// newTestSessionRecord constructs a running managed SessionRecord fixture for stream tests.
+func newTestSessionRecord(id, localID string, lastSeq int64, now time.Time) SessionRecord {
+	return SessionRecord{
+		MemoryEligible:   true,
+		TranscriptCursor: 0,
+		Waiting:          false,
+		View: makeSessionView(
+			id, localID, "coder", "", execution.Running, lastSeq, false,
+			mo.None[execution.Outcome](), mo.None[string](), mo.None[execution.FailureError](),
+		),
+		Owner:              "orch-1",
+		RootOrchestratorID: "orch-1",
+		ParentSessionID:    mo.None[string](),
+		Initiator:          "orchestrator",
+		Backend:            "local",
+		Driver:             "pi_rpc",
+		CWD:                "",
+		PhysicalCWD:        "/repos/demo",
+		ProjectGitDir:      "",
+		ProjectDir:         "/repos/demo",
+		CreatedAt:          now,
+		UpdatedAt:          now,
+		LastActivityAt:     now,
+		TurnStartedAt:      mo.None[time.Time](),
+		LastTurnAt:         mo.None[time.Time](),
+		LatestActivityAt:   now,
+		Launch:             driver.SavedLaunch{},
+	}
 }

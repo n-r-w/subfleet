@@ -296,15 +296,24 @@ func TestMemoryDateValidation(t *testing.T) {
 		require.Equal(t, invalidDateHint, queryErr.Hint, raw)
 	}
 
-	// Act by parsing a valid fractional-nanosecond timestamp with non-UTC offset.
-	validStamp := "2026-12-25T01:02:03.123456789+04:30"
-	got, err := memoryDate(&validStamp, false)
-	// Assert the instant parses without error.
-	require.NoError(t, err)
-	require.True(t, got.IsSome())
-	expected, parseErr := time.Parse(time.RFC3339Nano, validStamp)
-	require.NoError(t, parseErr)
-	require.True(t, got.MustGet().Equal(expected))
+	// Act by parsing valid uppercase and lowercase RFC 3339 timestamps.
+	validCases := []struct {
+		raw  string
+		want string
+	}{
+		{raw: "2026-12-25T01:02:03.123456789+04:30", want: "2026-12-25T01:02:03.123456789+04:30"},
+		{raw: "2026-12-25t01:02:03z", want: "2026-12-25T01:02:03Z"},
+		{raw: "2026-12-25t01:02:03.123+04:30", want: "2026-12-25T01:02:03.123+04:30"},
+	}
+	for _, tc := range validCases {
+		got, err := memoryDate(&tc.raw, false)
+		// Assert each instant parses without error and equals its uppercase equivalent.
+		require.NoError(t, err, tc.raw)
+		require.True(t, got.IsSome(), tc.raw)
+		expected, parseErr := time.Parse(time.RFC3339Nano, tc.want)
+		require.NoError(t, parseErr, tc.raw)
+		require.True(t, got.MustGet().Equal(expected), tc.raw)
+	}
 
 	// Act by parsing a date-only lower and upper bound.
 	dateOnly := "2026-12-25"
