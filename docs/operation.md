@@ -135,6 +135,7 @@ memory:
     model: bge-reranker-v2-m3
     # api_key_env: OPENROUTER_API_KEY
     # timeout: 15s
+    # min_score: -5.0                 # Optional finite score cutoff for reranked recall hits (accepts negative logits such as bge-reranker-v2-m3; omit to disable; weak hits below the floor are dropped without appending unscored candidates).
 ```
 
 Provider configuration notes:
@@ -142,7 +143,7 @@ Provider configuration notes:
 - **Local servers (Ollama, `llama.cpp`, TEI, vLLM):** point `base_url` at the server's loopback OpenAI-compatible base URL (for example `http://127.0.0.1:11434/v1` for Ollama or `http://127.0.0.1:11435/v1` for `llama-server`) and omit `api_key_env`.
 - **Remote APIs (OpenAI, OpenRouter, Cohere, Jina, Voyage, etc.):** set `api_key_env` to the name of an environment variable exported to `subfleet serve` (for example in your shell, `systemd` `EnvironmentFile`, or `launchd` `EnvironmentVariables`). Subfleet sends `Authorization: Bearer <value>` and redacts the secret from logs and diagnostics.
 - **Safe first-time rollout with remote embedding APIs:** Existing projects default to included after upgrading. If you have sensitive projects that must never be sent to a remote provider, start `subfleet serve` first **without** `memory.embeddings`, exclude those projects in **Project settings → Memory**, then add `memory.embeddings` to `config.yaml` and click **Reload config**.
-- **Live reload without restarting:** Click **Reload config** in Web Workbench (or call `POST /api/v1/reload`). Changing `embeddings.model` or `embeddings.document_prefix` invalidates incompatible vectors and recomputes them in the background while full-text search continues uninterrupted. Changing only `query_prefix`, `min_score`, or `api_key_env` applies immediately without re-embedding. Setting `memory.enabled: false` hides global Search (`Ctrl+K`) and disables `memory_*` tools while keeping local `Ctrl+F` available.
+- **Live reload without restarting:** Click **Reload config** in Web Workbench (or call `POST /api/v1/reload`). Changing `embeddings.model` or `embeddings.document_prefix` invalidates incompatible vectors and recomputes them in the background while full-text search continues uninterrupted. Changing only `query_prefix`, `embeddings.min_score`, `reranker.min_score`, or `api_key_env` applies immediately without re-embedding. Setting `memory.enabled: false` hides global Search (`Ctrl+K`) and disables `memory_*` tools while keeping local `Ctrl+F` available.
 - **Graceful fallback:** If either provider is unreachable, misconfigured, or returns an error, active chats and recall calls never fail; search degrades cleanly to the available stages (down to local full-text) and records the original provider error (body capped at 64 KiB with API keys redacted) in logs and **Settings → Memory & Search**.
 
 #### Agent access and role scopes
@@ -161,8 +162,8 @@ No separate MCP setup is required: permitted managed chats and subagents automat
   - `current`: only the active task and its delegated subagent tree (useful for post-compaction self-recall or inspecting sibling/child runs).
   - `workspace`: all non-excluded managed history in the same project (including linked Git worktrees).
   - `all`: all non-excluded projects.
-- **Using memory with agents:** Ask in natural language: *“Recall why we chose approach X”*, *“check the exact test failure before compaction”*, or *“inspect what subagent `sf-2` found”*. Agent recall returns short excerpts and turn numbers; use `memory_get` for the text. Filter `memory_recall` by `subagent` and use inclusive `since` and `until` dates with either `YYYY-MM-DD` (UTC) or RFC 3339 timestamps for `memory_recall` and `memory_sessions`.
-- **Handing off a conversation:** Choose **Copy reference** from the chat's sidebar menu (`⋮` or right-click), next to **Find in conversation** in Subagent Detail, or on a global Search hit (which also includes the citation and excerpt). Paste the `mref_…` reference into your prompt, or pass it as `target_id` to `memory_get`, `memory_scan`, or `memory_sketch`. The action is available only when memory is enabled and the managed root project is included; external standalone conversations do not have references. A reference does not override the receiving agent's scope.
+- **Using memory with agents:** Ask in natural language: *“Recall why we chose approach X”*, *“check the exact test failure before compaction”*, or *“inspect what subagent `sf-2` found”*. Agent recall returns short excerpts and turn numbers; use `memory_get` for the text. Filter `memory_recall` by `subagent` and use inclusive `since` and `until` dates with either `YYYY-MM-DD` (UTC) or RFC 3339 timestamps for `memory_recall` and `memory_sessions`. Workspace search includes linked Git worktrees of the same repository and marks results from active parallel worktrees with `branch` and `other_worktree`.
+- **Handing off a conversation:** Choose **Copy reference** from the chat's sidebar menu (`⋮` or right-click), next to **Find in conversation** in Subagent Detail, or on a global Search hit (which also includes the citation and excerpt). Paste the `mref_…` reference into your prompt, or pass it as `target_id` to `memory_recall`, `memory_get`, `memory_scan`, or `memory_sketch`. The action is available only when memory is enabled and the managed root project is included; external standalone conversations do not have references. A reference does not override the receiving agent's scope.
 
 #### Orchestrator profile and client settings
 

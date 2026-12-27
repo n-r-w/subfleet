@@ -38,6 +38,12 @@ const (
 	memoryRussianNoise   = "сжатие очередь"
 	memoryNoiseCorpus    = "emit memory noise corpus"
 	memoryCandidateCap   = 60
+	memoryCompoundID     = "AC-3.7"
+	memoryAbsentCompound = "zqxw987654_no_such_marker"
+	memoryCompoundDecoy  = "There is no such marker here; AC and 3 and 7 appear separately."
+	memoryToolNoise      = "log diagnostic очередь recorded"
+	memoryRerankModel    = "model: reranker"
+	memoryDefaultRerank  = 15
 )
 
 // providerMemoryConfig enables both test providers without touching process-wide environment.
@@ -51,9 +57,10 @@ func providerMemoryConfig(endpoint string) string {
     query_prefix: %q
   reranker:
     base_url: %q
-    model: reranker
+    %s
 `
-	return fmt.Sprintf(configFormat, endpoint, memoryEmbeddingModel, memoryDocumentPrefix, memoryQueryPrefix, endpoint)
+	return fmt.Sprintf(configFormat, endpoint, memoryEmbeddingModel, memoryDocumentPrefix, memoryQueryPrefix,
+		endpoint, memoryRerankModel)
 }
 
 // memoryDocumentRequest identifies document batches independently of query embedding calls.
@@ -291,7 +298,7 @@ func assertMemoryVectorSketch(t *testing.T, provider *memoryprovider.Server, cli
 	require.Len(t, provider.Requests(""), count)
 }
 
-// TestMemoryProviderFallback verifies category filters, non-prose embedding exclusion, provider diagnostics, and Exact.
+// TestMemoryProviderFallback verifies lexical and hybrid retrieval, reranking, and provider fallback.
 func TestMemoryProviderFallback(t *testing.T) {
 	t.Parallel()
 	// Arrange healthy providers, an indexed managed turn with reasoning and tool outputs, and an authenticated MCP client.
@@ -300,6 +307,8 @@ func TestMemoryProviderFallback(t *testing.T) {
 	startMemoryDaemon(t, h)
 	task := launchMemoryChat(t, h, h.dir, "launch")
 	sendMemoryTurn(t, h, task, "seed", memoryDecision)
+	sendMemoryTurn(t, h, task, "compound-decoy", memoryCompoundDecoy)
+	sendMemoryTurn(t, h, task, "compound-match", "Verified requirement "+memoryCompoundID)
 	sendMemoryTurn(t, h, task, "noise", memoryNoiseCorpus)
 	awaitMemoryStatus(t, h, func(status webapi.WebMemoryStatusResponse) bool {
 		return memoryReady(status) && status.Index.ChunksTotal > memoryCandidateCap
@@ -326,7 +335,7 @@ func TestMemoryProviderFallback(t *testing.T) {
 	})
 
 	// Assert the cross-lingual decision ranks first alongside deduplicated tool outputs and no rerank calls.
-	require.NotEmpty(t, hybrid.Hits)
+	require.Greater(t, len(hybrid.Hits), memoryDefaultRerank, "the reranker floor scenario needs an unscored tail")
 	assert.Contains(t, hybrid.Hits[0].Snippet, memoryDecision)
 	assert.True(t, hybrid.Hits[0].SemanticOnly)
 	seen := make(map[int64]bool)
@@ -341,12 +350,9 @@ func TestMemoryProviderFallback(t *testing.T) {
 	require.Empty(t, provider.Requests(memoryprovider.Rerank))
 
 	// Assert tool outputs and reasoning passages stay out of document embedding requests.
-	const (
-		toolNoiseMarker     = "log diagnostic очередь recorded"
-		thinkingNoiseMarker = "Reasoning trace about очередь scheduling"
-	)
+	const thinkingNoiseMarker = "Reasoning trace about очередь scheduling"
 	for _, req := range provider.Requests(memoryprovider.Embeddings) {
-		require.NotContains(t, req.Body, toolNoiseMarker)
+		require.NotContains(t, req.Body, memoryToolNoise)
 		require.NotContains(t, req.Body, thinkingNoiseMarker)
 	}
 
@@ -366,13 +372,6 @@ func TestMemoryProviderFallback(t *testing.T) {
 	require.Len(t, provider.Requests(""), initial+2)
 
 	// Act by calling MCP memory_recall with default, mixed, and invalid empty block_types.
-	type recallHit struct {
-		BlockType string `json:"block_type"`
-		Snippet   string `json:"snippet"`
-	}
-	type recallPayload struct {
-		Hits []recallHit `json:"hits"`
-	}
 	agentRaw := callMemory(t, client, memoryRecallTool, map[string]any{"query": memoryRussianNoise}, false)
 	agentMixedRaw := callMemory(t, client, memoryRecallTool, map[string]any{
 		"query":       memoryRussianNoise,
@@ -385,11 +384,11 @@ func TestMemoryProviderFallback(t *testing.T) {
 
 	// Assert default recall returns only conversation prose while mixed recall includes tool outputs.
 	require.Len(t, provider.Requests(memoryprovider.Rerank), 2)
-	var agent, agentMixed recallPayload
+	var agent, agentMixed providerRecallPayload
 	require.NoError(t, json.Unmarshal(agentRaw, &agent))
 	require.NoError(t, json.Unmarshal(agentMixedRaw, &agentMixed))
 	require.NotEmpty(t, agent.Hits)
-	assert.True(t, slices.ContainsFunc(agent.Hits, func(hit recallHit) bool {
+	assert.True(t, slices.ContainsFunc(agent.Hits, func(hit providerRecallHit) bool {
 		return strings.Contains(hit.Snippet, memoryDecision)
 	}))
 	for _, hit := range agent.Hits {
@@ -397,12 +396,13 @@ func TestMemoryProviderFallback(t *testing.T) {
 		require.NotEqual(t, "thinking", hit.BlockType)
 	}
 	require.NotEmpty(t, agentMixed.Hits)
-	assert.True(t, slices.ContainsFunc(agentMixed.Hits, func(hit recallHit) bool {
+	assert.True(t, slices.ContainsFunc(agentMixed.Hits, func(hit providerRecallHit) bool {
 		return strings.Contains(hit.Snippet, memoryDecision)
 	}))
-	assert.True(t, slices.ContainsFunc(agentMixed.Hits, func(hit recallHit) bool {
+	assert.True(t, slices.ContainsFunc(agentMixed.Hits, func(hit providerRecallHit) bool {
 		return hit.BlockType == "tool_output"
 	}))
+	assertMemoryRerankLimit(t, provider, client)
 
 	// Act by failing embeddings while leaving the reranker healthy.
 	const embeddingError = "fixture embeddings rejected the input; downstream trace e-42"
@@ -425,6 +425,7 @@ func TestMemoryProviderFallback(t *testing.T) {
 	require.Contains(t, *status.Embeddings.Error, embeddingError)
 	require.Equal(t, webapi.WebMemoryProviderUnavailable, status.Embeddings.Status)
 	require.Equal(t, webapi.WebMemoryProviderHealthy, status.Reranker.Status)
+	assertMemoryCompoundFTS(t, h)
 
 	// Act by recovering embeddings and failing only the reranker.
 	const rerankerError = "fixture reranker is unavailable; downstream trace r-73"
@@ -466,6 +467,125 @@ func TestMemoryProviderFallback(t *testing.T) {
 	out = searchMemory(t, h, memoryLiteral, nil)
 	require.Equal(t, webapi.WebMemorySearchFallback, out.Mode)
 	require.NotEmpty(t, out.Hits)
+
+	provider.Respond(memoryprovider.Embeddings, nil)
+	assertMemoryRerankFloorReload(t, h, provider, client)
+}
+
+// providerRecallHit decodes hit identity used by the provider assertions.
+type providerRecallHit struct {
+	BlockType string `json:"block_type"`
+	Snippet   string `json:"snippet"`
+}
+
+// providerRecallPayload decodes the wire hits and optional continuation indicator.
+type providerRecallPayload struct {
+	Hits    []providerRecallHit `json:"hits"`
+	HasMore bool                `json:"has_more"`
+}
+
+// assertMemoryRerankLimit verifies the reranker request scales with the requested recall limit.
+func assertMemoryRerankLimit(t *testing.T, provider *memoryprovider.Server, client *mcp.ClientSession) {
+	t.Helper()
+	// Arrange a tool-only query whose matching corpus already saturates the candidate pool.
+	const query = "очередь"
+	args := map[string]any{"query": query, "block_types": []string{"tool_output"}}
+	before := len(provider.Requests(memoryprovider.Rerank))
+
+	// Act with an omitted limit, then an explicit limit of ten.
+	callMemory(t, client, memoryRecallTool, args, false)
+	args["limit"] = 10
+	callMemory(t, client, memoryRecallTool, args, false)
+
+	// Assert the provider received the default and scaled candidate counts.
+	calls := provider.Requests(memoryprovider.Rerank)[before:]
+	require.Len(t, calls, 2)
+	require.Len(t, calls[0].Payload.Documents, memoryDefaultRerank)
+	require.Len(t, calls[1].Payload.Documents, 20)
+}
+
+// assertMemoryRerankFloorReload checks cutoff, ordering, and vector reuse through the public APIs.
+func assertMemoryRerankFloorReload(
+	t *testing.T, h *runtimeCase, provider *memoryprovider.Server, client *mcp.ClientSession,
+) {
+	t.Helper()
+	// Arrange scores with the earlier hybrid decision below one tool result, but both above the new floor.
+	provider.Respond(memoryprovider.Rerank, memoryRerankLogits)
+	defer provider.Respond(memoryprovider.Rerank, nil)
+	args := map[string]any{
+		"query":       memoryRussianNoise,
+		"block_types": []string{"conversation", "tool_output"},
+	}
+
+	// Act and assert: without a floor, lower-scored results still fill the default page.
+	var unfiltered providerRecallPayload
+	require.NoError(t, json.Unmarshal(callMemory(t, client, memoryRecallTool, args, false), &unfiltered))
+	require.Len(t, unfiltered.Hits, 5)
+	require.True(t, unfiltered.HasMore)
+	before := len(provider.Requests(memoryprovider.Embeddings))
+
+	// Act by applying the negative threshold without reconnecting the caller.
+	const floorConfig = memoryRerankModel + "\n    min_score: -5.0"
+	replaceMemoryConfig(t, h, memoryRerankModel, floorConfig)
+	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
+	var filtered providerRecallPayload
+	require.NoError(t, json.Unmarshal(callMemory(t, client, memoryRecallTool, args, false), &filtered))
+	status := scriptedHTTP[webapi.WebMemoryStatusResponse](t, h, http.MethodGet, memoryStatusPath, http.StatusOK, nil)
+
+	// Assert score order, no lower-scored or unscored tail, and immediate use of the stored semantic vector.
+	require.Len(t, filtered.Hits, 2)
+	require.Equal(t, "tool_output", filtered.Hits[0].BlockType)
+	require.Contains(t, filtered.Hits[1].Snippet, memoryDecision)
+	require.False(t, filtered.HasMore)
+	require.True(t, memoryReady(status))
+	calls := provider.Requests(memoryprovider.Embeddings)[before:]
+	require.Len(t, calls, 1)
+	require.Equal(t, []string{memoryQueryPrefix + memoryRussianNoise}, calls[0].Payload.Input)
+}
+
+// memoryRerankLogits returns one score per candidate, admitting the decision and just one tool passage.
+func memoryRerankLogits(req memoryprovider.Request) memoryprovider.Reply {
+	type score struct {
+		Index int     `json:"index"`
+		Logit float64 `json:"relevance_score"`
+	}
+	results := make([]score, 0, len(req.Payload.Documents))
+	var toolScored bool
+	for i, doc := range req.Payload.Documents {
+		logit := -9.0
+		switch {
+		case strings.Contains(doc, memoryDecision):
+			logit = -3.0
+		case !toolScored && strings.Contains(doc, memoryToolNoise):
+			logit = -1.0
+			toolScored = true
+		}
+		results = append(results, score{Index: i, Logit: logit})
+	}
+	body, err := json.Marshal(map[string][]score{"results": results})
+	if err != nil {
+		return memoryprovider.Reply{Status: http.StatusInternalServerError, Body: err.Error()}
+	}
+	return memoryprovider.Reply{Status: http.StatusOK, Body: string(body)}
+}
+
+// assertMemoryCompoundFTS exercises ranked lexical search while embeddings are unavailable.
+func assertMemoryCompoundFTS(t *testing.T, h *runtimeCase) {
+	t.Helper()
+	// Act with a component word, an absent compound, and the indexed compound.
+	const component = "marker"
+	decoy := searchMemory(t, h, component, nil)
+	absent := searchMemory(t, h, memoryAbsentCompound, nil)
+	match := searchMemory(t, h, memoryCompoundID, nil)
+
+	// Assert the indexed decoy is searchable but neither compound matches its separated words.
+	require.Len(t, decoy.Hits, 1)
+	require.Contains(t, decoy.Hits[0].Snippet, memoryCompoundDecoy)
+	require.Equal(t, webapi.WebMemorySearchFallback, absent.Mode)
+	require.Empty(t, absent.Hits)
+	require.Equal(t, webapi.WebMemorySearchFallback, match.Mode)
+	require.Len(t, match.Hits, 1)
+	require.Contains(t, match.Hits[0].Snippet, memoryCompoundID)
 }
 
 // TestMemoryCorruptIndexRecovery verifies that startup preserves chat availability and online rebuild recovers search.

@@ -152,8 +152,9 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	stranger := launchMemoryChat(t, h, other, "other")
 	otherView := sendMemoryTurn(t, h, stranger, "seed-other", "scopebeacon separate repo")
 	require.NoError(t, os.WriteFile(filepath.Join(h.dir, "manual-compact"), nil, 0o600))
+	const linkedQuery = "scopebeacon linked checkout"
 	current := launchMemoryChat(t, h, linked, "current")
-	sendMemoryTurn(t, h, current, "seed-linked", "scopebeacon linked checkout")
+	sendMemoryTurn(t, h, current, "seed-linked", linkedQuery)
 	mainClient := connectMemoryMCP(t, h, true)
 	pollMemory(t, func() bool { return len(searchMemory(t, h, "scopebeacon", nil).Hits) == 4 })
 
@@ -190,6 +191,7 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	require.Contains(t, allScope, `"project"`)
 	priorRef := memoryTarget(t, mainClient, "scopebeacon prior checkout")
 	strangerRef := memoryTarget(t, mainClient, "scopebeacon separate repo")
+	linkedRef := memoryTarget(t, mainClient, linkedQuery)
 
 	// Act during a native turn, delegating outside the root's checkout and then launching a nested reviewer.
 	beginHeldMemoryTurn(t, h, current)
@@ -199,10 +201,11 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 		mainClient,
 		"managed",
 		"worker",
-		"rootowned current child",
+		"rootowned current child scopebeacon",
 	)
 	firstOwner := registerMemoryCaller(t, worker, nil)
-	reviewer, firstID, _ := startMemoryChild(t, h, worker, firstOwner, "reviewer", "rootowned nested child")
+	const firstPrompt = "rootowned nested child scopebeacon"
+	reviewer, firstID, _ := startMemoryChild(t, h, worker, firstOwner, "reviewer", firstPrompt)
 	secondOwner := registerMemoryCaller(t, worker, nil)
 	require.NotEqual(t, firstOwner, secondOwner)
 	_, secondID, _ := startMemoryChild(t, h, worker, secondOwner, "reviewer", "second nested registration")
@@ -263,15 +266,15 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	ambiguous := callMemory(t, worker, memoryGetTool, map[string]any{"target_id": firstID}, true)
 	require.Contains(t, string(ambiguous), "Pass its mref_ target_id instead.")
 	callMemory(t, worker, memoryRecallTool, map[string]any{"target_id": firstID, "query": "nested"}, true)
-	// Act by waiting directly on the filtered reviewer recall until both distinct child references appear.
-	const firstPrompt, secondPrompt = "rootowned nested child", "second nested registration"
+	// Act by waiting for a reviewer-filtered recall within the root to return both distinct child references.
+	const secondPrompt = "second nested registration"
 	refs := make(map[string]string)
 	pollMemory(t, func() bool {
 		nested := callMemory(
 			t,
 			worker,
 			memoryRecallTool,
-			map[string]any{"query": "nested", "subagent": "reviewer"},
+			map[string]any{"query": "nested", "target_id": linkedRef, "subagent": "reviewer"},
 			false,
 		)
 		var children struct {
@@ -355,6 +358,14 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	// Assert the marker and the durable child session use the same reference.
 	require.NotNil(t, initialRef)
 	require.Equal(t, *initialRef, markers.Hits[0].SubagentTargetID)
+	assertMemoryRecallRootSelection(
+		t,
+		mainClient,
+		linkedRef,
+		branch,
+		priorRef,
+		[]string{*initialRef, refs[firstPrompt]},
+	)
 
 	// Act by disabling memory and reloading the configuration.
 	replaceMemoryConfig(t, h, memoryOn, memoryOff)
@@ -410,11 +421,73 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 	checkoutClient := connectMemoryMCP(t, h, true)
 
 	// Act and assert: both callers find the same persisted workspace turn, but only the main caller sees another worktree.
-	const linkedQuery = "scopebeacon linked checkout"
-	linkedRef := memoryTarget(t, mainClient, linkedQuery)
 	assertMemoryWireProvenance(t, subdirClient, linkedRef, linkedQuery, branch, false)
 	assertMemoryWireProvenance(t, checkoutClient, linkedRef, linkedQuery, branch, true)
 	assertMemoryWireProvenance(t, subdirClient, priorRef, "scopebeacon prior checkout", "", false)
+}
+
+// assertMemoryRecallRootSelection contrasts selecting one root tree and excluding it from workspace recall.
+func assertMemoryRecallRootSelection(
+	t *testing.T, client *mcp.ClientSession, target, branch, prior string, children []string,
+) {
+	t.Helper()
+	const (
+		query       = "scopebeacon"
+		workspace   = "workspace"
+		branchKey   = "branch"
+		worktreeKey = "other_worktree"
+		projectKey  = "project"
+		targetKey   = "target_id"
+		snippetKey  = "snippet"
+	)
+	type recallPage struct {
+		Hits []map[string]any `json:"hits"`
+	}
+	// Arrange the root and its expected matching descendants.
+	remaining := map[string]bool{target: true}
+	for _, child := range children {
+		remaining[child] = true
+	}
+
+	// Act by selecting the managed root via its public reference.
+	var selected recallPage
+	raw := callMemory(t, client, memoryRecallTool, map[string]any{
+		"query": query, targetKey: target, "limit": 10,
+	}, false)
+	require.NoError(t, json.Unmarshal(raw, &selected))
+
+	// Assert the tree contains the root, direct worker and nested reviewer, with the root's checkout provenance.
+	for _, hit := range selected.Hits {
+		ref, ok := hit[targetKey].(string)
+		require.True(t, ok, "recall hit lacks a target reference: %v", hit)
+		require.Contains(t, remaining, ref)
+		remaining[ref] = false
+		require.Equal(t, branch, hit[branchKey])
+		require.NotContains(t, hit, worktreeKey)
+		require.NotContains(t, hit, projectKey)
+	}
+	for ref, missing := range remaining {
+		require.False(t, missing, "missing recall hits for %s", ref)
+	}
+
+	// Act by excluding the caller's root and querying the same term across the workspace.
+	var excluded recallPage
+	raw = callMemory(t, client, memoryRecallTool, map[string]any{
+		"query": query, "scope": workspace, "exclude_current": true,
+	}, false)
+	require.NoError(t, json.Unmarshal(raw, &excluded))
+
+	// Assert only the archived chat's two passages remain, both from the main checkout, not a linked worktree.
+	var snippets []string
+	for _, hit := range excluded.Hits {
+		require.Equal(t, prior, hit[targetKey])
+		require.NotContains(t, hit, branchKey)
+		require.NotContains(t, hit, worktreeKey)
+		snippet, ok := hit[snippetKey].(string)
+		require.True(t, ok, "recall hit lacks a snippet: %v", hit)
+		snippets = append(snippets, snippet)
+	}
+	require.ElementsMatch(t, []string{"scopebeacon prior checkout", "scopebeacon recent prior passage"}, snippets)
 }
 
 // assertMemoryWireProvenance checks matching memory outputs without depending on list order.
@@ -536,10 +609,14 @@ func assertMemoryScope(t *testing.T, client *mcp.ClientSession, values []any) {
 		if tool.Name == memoryRecallTool {
 			schema := tool.InputSchema.(map[string]any)
 			properties := schema["properties"].(map[string]any)
+			const excludeCurrent = "exclude_current"
 			if values == nil {
 				require.NotContains(t, properties, "scope")
+				require.NotContains(t, properties, excludeCurrent)
 			} else {
 				require.Equal(t, values, properties["scope"].(map[string]any)["enum"])
+				require.Contains(t, properties, excludeCurrent)
+				require.Equal(t, "boolean", properties[excludeCurrent].(map[string]any)["type"])
 			}
 			return
 		}
