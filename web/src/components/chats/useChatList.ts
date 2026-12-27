@@ -39,9 +39,13 @@ function toggle(keys: string[], key: string) {
 // Owns list filters, disclosure, and the exact row order shared with lifecycle navigation.
 export function useChatList(selected?: string, routeTarget?: string) {
   const routeTargetRef = useRef(routeTarget);
-  routeTargetRef.current = routeTarget;
   // Tracks explicit user sidebar toggles so late task confirmations for the same route cannot override them.
   const manualTargetRef = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (routeTargetRef.current === routeTarget) return;
+    routeTargetRef.current = routeTarget;
+    manualTargetRef.current = undefined;
+  }, [routeTarget]);
   const [projectSort, setProjectSort] = usePreference<ProjectSort>(
     projectSortPreference,
     latestChatSort,
@@ -223,27 +227,27 @@ export function useChatList(selected?: string, routeTarget?: string) {
   // Render and choose lifecycle neighbors from the same press-stable row order.
   const { value: sections, onPointerDown } = useFrozenWhilePressed(projectedSections, true);
 
-  function openArchive(preserveSearch = false, project?: string) {
+  // Expands a collapsed active project section without altering unrelated disclosure entries.
+  function expandActiveProject(project?: string) {
+    if (project && collapsed.includes(project)) {
+      setCollapsed(collapsed.filter((key) => key !== project));
+    }
+  }
+
+  function openArchive(preserveSearch = false) {
     manualTargetRef.current = routeTargetRef.current;
     if (!preserveSearch) setSearch('');
     setFilters({
       archived: true,
       q: preserveSearch ? search.trim() || undefined : undefined,
     });
-    if (project) {
-      setArchiveCollapsed((keys) =>
-        keys.includes(project) ? keys.filter((key) => key !== project) : keys,
-      );
-    }
   }
 
   function activeWorkspace(project?: string) {
     manualTargetRef.current = routeTargetRef.current;
     setSearch('');
     setFilters({});
-    if (project && collapsed.includes(project)) {
-      setCollapsed(collapsed.filter((key) => key !== project));
-    }
+    expandActiveProject(project);
   }
 
   // Synchronizes Active/Archive sidebar mode with navigated task state unless overridden manually for this route.
@@ -264,8 +268,8 @@ export function useChatList(selected?: string, routeTarget?: string) {
       setArchiveCollapsed((keys) =>
         keys.includes(project) ? keys.filter((key) => key !== project) : keys,
       );
-    } else if (collapsed.includes(project)) {
-      setCollapsed(collapsed.filter((key) => key !== project));
+    } else {
+      expandActiveProject(project);
     }
   }
 
@@ -273,7 +277,7 @@ export function useChatList(selected?: string, routeTarget?: string) {
   function revealProject(project: string) {
     setFilters({});
     setSearch('');
-    setCollapsed(collapsed.filter((key) => key !== project));
+    expandActiveProject(project);
   }
 
   function clearSearch() {

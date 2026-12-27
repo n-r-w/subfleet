@@ -744,22 +744,34 @@ func TestStatusEmbeddingsETA(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, errStatus.Index.EmbeddingsETASeconds.IsNone())
 
-		// Act by restoring throughput samples, tuning min_score (keeps ETA), then switching model via ApplyConfig.
+		// Act by clearing the provider error without recording new batches.
 		service.recordProvider(t.Context(), g, true, nil)
+		clearedStatus, err := service.Status(t.Context(), false, mo.None[string]())
+		// Assert prior throughput samples were cleared on failure rather than merely hidden.
+		require.NoError(t, err)
+		require.True(t, clearedStatus.Index.EmbeddingsETASeconds.IsNone())
+
+		// Act by recording two fresh embedding batches after recovery.
 		service.recordEmbeddingBatch(g, 16, time.Second)
 		service.recordEmbeddingBatch(g, 16, time.Second)
 		recovered, err := service.Status(t.Context(), false, mo.None[string]())
+		// Assert throughput estimation resumes once two fresh samples accrue (104 / 16 = 6.5 -> 7s).
 		require.NoError(t, err)
-		require.True(t, recovered.Index.EmbeddingsETASeconds.IsSome())
+		require.Equal(t, mo.Some(int64(7)), recovered.Index.EmbeddingsETASeconds)
+
+		// Act by hot-reloading a different min_score floor while keeping the same model and endpoint.
 		tuned := cfg.Embeddings.MustGet()
-		tuned.MinScore = 0.55
+		tuned.MinScore = 0.65
 		cfg.Embeddings = mo.Some(tuned)
-		service.ApplyConfig(cfg)
+		require.True(t, service.ApplyConfig(cfg))
 		afterMinScore, err := service.Status(t.Context(), false, mo.None[string]())
+		// Assert query-only min_score reload preserves the active embedding ETA.
 		require.NoError(t, err)
-		require.True(t, afterMinScore.Index.EmbeddingsETASeconds.IsSome())
+		require.Equal(t, recovered.Index.EmbeddingsETASeconds, afterMinScore.Index.EmbeddingsETASeconds)
+
+		// Act by switching the configured embedding model via ApplyConfig.
 		cfg.Embeddings = mo.Some(testEmbedding("embed-b"))
-		service.ApplyConfig(cfg)
+		require.True(t, service.ApplyConfig(cfg))
 		reloaded, err := service.Status(t.Context(), false, mo.None[string]())
 		// Assert changing the embedding model resets the previous model's throughput estimate.
 		require.NoError(t, err)

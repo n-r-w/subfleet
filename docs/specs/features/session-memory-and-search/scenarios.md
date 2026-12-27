@@ -241,7 +241,7 @@ Operators search across active chats, archives, and subagents from a keyboard-ac
 
 **Shall:**
 - THE UI SHALL focus and select the query input on open, trap `Tab` focus inside the modal while open, and restore focus to the invoker upon `Escape` or `×`.
-- THE UI SHALL display each hit with conversation identity, subagent role when applicable, distinct `Tool call` / `Tool output` category tags, compact turn reference, timestamp with full-precision tooltip, and truthful highlights (marking semantic-only matches without fabricating literal highlights).
+- THE UI SHALL display each hit with the provenance, timestamp, and truthful highlight rules specified in [PRD FRQ.07](prd.md) (prominent leading project badge in `All projects` scope, subagent role when applicable, archived status, non-default content category tags with clarifying tooltips, timestamp with full-precision tooltip, and semantic-only badges without fabricating literal highlights).
 - THE UI SHALL provide a `Copy` reference action that preserves the visible timestamp (hover/focus-revealed on desktop, inline on touch).
 - THE UI SHALL widen only scope (never rewriting the user's query) on `Search all projects` and omit that button when already at `All projects`.
 - THE UI SHALL close the overlay on hit selection, navigate to the exact target conversation or Subagent Detail (including archived conversations and unloaded history pages), and apply a temporary visual highlight to the landed entry.

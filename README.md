@@ -283,7 +283,7 @@ In Web Workbench, you can also pick a workflow directly in **New chat** or type 
 
 ### Recall prior decisions with session memory
 
-Session memory is enabled out of the box for managed chats with local full-text search (no external server required). Press `Ctrl+K` (`Cmd+K`) to search across active chats, archives, and subagents, press `Ctrl+F` (`Cmd+F`) to search the full history of an open conversation, or simply ask a managed chat to pull past context on demand:
+Session memory is enabled out of the box for managed chats with local full-text search (no external server required). New messages enter the index once a turn finishes or a delegated subagent completes, rather than mid-stream while a reply is still running. Press `Ctrl+K` (`Cmd+K`) to search across active chats, archives, and subagents, press `Ctrl+F` (`Cmd+F`) to search the full history of an open conversation, or simply ask a managed chat to pull past context on demand:
 
 > Recall why we chose `FOR UPDATE SKIP LOCKED` in earlier chats for this project, and check the exact error from before compaction.
 

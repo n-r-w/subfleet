@@ -62,8 +62,8 @@ export function SessionHeader({
         )
       }
       heading={title && <strong title={title}>{title}</strong>}
-      tools={findControl}
-      lifecycle={actions}
+      tools={actions}
+      lifecycle={findControl}
       metadata={session && <SessionInfo {...info} session={session} />}
     />
   );

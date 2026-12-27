@@ -122,19 +122,9 @@ func unmatchedSnippet(chunk *Chunk, limit int) string {
 		return snippet
 	}
 	source := []rune(clip(chunk.Text, limit+snippetWordLookback*2+1))
-	start := continuationStart(source)
-	to := min(len(source), start+limit)
-	end := to
-	if to < len(source) {
-		end = snippetBoundary(source, to, -1)
-		for end > start && to-end < snippetWordLookback && unicode.IsSpace(source[end-1]) {
-			end--
-		}
-	}
-	if to == len(source) {
-		return snippetEllipsis + string(source[start:end])
-	}
-	return snippetEllipsis + string(source[start:end]) + snippetEllipsis
+	tail := source[continuationStart(source):]
+	snippet, _ := snippetExcerpt(tail, 0, min(len(tail), limit), "", 0)
+	return snippetEllipsis + snippet
 }
 
 // continuationStart advances past a potentially mid-word prefix and leading whitespace on continuation chunks.

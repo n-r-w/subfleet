@@ -84,9 +84,9 @@ it('shows fallback diagnostics and only starts a rebuild after confirmation', as
   }
 });
 
-// Settings formats rebuild, embedding ETA, and idle status in a stable two-line Index block.
-it('renders approximate remaining time for rebuild, pending embeddings, and idle state cleanly', async () => {
-  // Arrange rebuilding, post-rebuild embedding catch-up, and idle responses.
+// Settings renders rebuild, pending embedding, idle, and storage-error Index snapshots cleanly.
+it('renders grouped counts, units, approximate ETA, and storage-error status snapshots cleanly', async () => {
+  // Arrange rebuilding, post-rebuild embedding catch-up, idle, and storage-error responses.
   let call = 0;
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
     call++;
@@ -121,15 +121,29 @@ it('renders approximate remaining time for rebuild, pending embeddings, and idle
         },
       });
     }
+    if (call === 3) {
+      return Response.json({
+        enabled: true,
+        interactive_mode: 'hybrid',
+        embeddings: { status: 'healthy', model: 'bge-m3' },
+        reranker: { status: 'disabled' },
+        index: {
+          chunks_total: 65123,
+          embeddings_pending: 0,
+          rebuilding: false,
+        },
+      });
+    }
     return Response.json({
       enabled: true,
       interactive_mode: 'hybrid',
       embeddings: { status: 'healthy', model: 'bge-m3' },
       reranker: { status: 'disabled' },
       index: {
-        chunks_total: 65123,
+        chunks_total: 0,
         embeddings_pending: 0,
         rebuilding: false,
+        storage_error: 'count indexed chunks and pending embeddings: disk I/O error',
       },
     });
   });
@@ -140,9 +154,11 @@ it('renders approximate remaining time for rebuild, pending embeddings, and idle
         <MemorySettingsSection />
       </QueryClientProvider>,
     );
-    // Assert rebuild ETA appears on line two of Index while pending embeddings ETA is suppressed.
-    expect(await screen.findByRole('status')).toHaveTextContent('Rebuilding 118 / 536 · ~1m left');
-    expect(screen.queryByText(/pending/)).toBeNull();
+    // Assert rebuild progress includes chat units and ETA while embedding backlog is omitted.
+    const rebuildStatus = await screen.findByRole('status');
+    expect(rebuildStatus).toHaveTextContent(/Rebuilding 118 \/ 536 chats/);
+    expect(rebuildStatus).toHaveTextContent(/~1m left/);
+    expect(screen.queryByText(/to embed/)).toBeNull();
     first.unmount();
 
     // Act by rendering post-rebuild embedding catch-up.
@@ -151,19 +167,34 @@ it('renders approximate remaining time for rebuild, pending embeddings, and idle
         <MemorySettingsSection />
       </QueryClientProvider>,
     );
-    // Assert pending embeddings and ETA appear on line two without trailing dots.
-    expect(await screen.findByText('5401 pending · ~12m left')).toBeVisible();
-    expect(screen.getByText('65123 chunks')).toBeVisible();
+    // Assert grouped chunk count, explicit embedding unit, and ETA appear cleanly.
+    expect(await screen.findByText(/65,123 chunks/)).toBeVisible();
+    const pending = screen.getByText(/5,401 to embed/);
+    expect(pending).toHaveTextContent(/~12m left/);
     second.unmount();
 
     // Act by rendering the idle state once embedding finishes.
+    const third = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemorySettingsSection />
+      </QueryClientProvider>,
+    );
+    // Assert idle status confirms the index is up to date.
+    expect(await screen.findByText('Up to date')).toBeVisible();
+    third.unmount();
+
+    // Act by rendering a storage failure with zero counts.
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemorySettingsSection />
       </QueryClientProvider>,
     );
-    // Assert line two stays populated as Up to date so layout height stays constant.
-    expect(await screen.findByText('Up to date')).toBeVisible();
+    // Assert the full diagnostic stays visible and completion is not claimed.
+    expect(
+      await screen.findByText('count indexed chunks and pending embeddings: disk I/O error'),
+    ).toBeVisible();
+    expect(screen.getByText('Check storage error')).toBeVisible();
+    expect(screen.queryByText('Up to date')).toBeNull();
   } finally {
     fetch.mockRestore();
   }

@@ -87,13 +87,35 @@ func TestMemoryProviderLifecycle(t *testing.T) {
 	sendMemoryTurn(t, h, task, "turn-a", memoryDecision)
 	waitMemorySignal(t, first.Entered)
 
-	// Assert lexical search is live; semantic-only recall cannot rank the blocked document yet.
+	// Assert lexical search is live, warmup hides ETA, and semantic-only recall waits for vectors.
+	warmupStatus := scriptedHTTP[webapi.WebMemoryStatusResponse](
+		t,
+		h,
+		http.MethodGet,
+		memoryStatusPath,
+		http.StatusOK,
+		nil,
+	)
+	require.NotNil(t, warmupStatus.Index)
+	require.Nil(t, warmupStatus.Index.EmbeddingsEtaSeconds)
+	require.Nil(t, warmupStatus.Index.RebuildEtaSeconds)
 	lexical := searchMemory(t, h, memoryLiteral, nil)
 	require.NotEmpty(t, lexical.Hits)
 	require.Equal(t, task, lexical.Hits[0].TaskId)
 	require.Empty(t, searchMemory(t, h, memoryParaphrase, nil).Hits)
 	first.Release()
 	awaitMemoryStatus(t, h, memoryReady)
+	drainedStatus := scriptedHTTP[webapi.WebMemoryStatusResponse](
+		t,
+		h,
+		http.MethodGet,
+		memoryStatusPath,
+		http.StatusOK,
+		nil,
+	)
+	require.NotNil(t, drainedStatus.Index)
+	require.Nil(t, drainedStatus.Index.EmbeddingsEtaSeconds)
+	require.Nil(t, drainedStatus.Index.RebuildEtaSeconds)
 	semantic := searchMemory(t, h, memoryParaphrase, nil)
 	require.Equal(t, webapi.WebMemorySearchHybrid, semantic.Mode)
 	require.NotEmpty(t, semantic.Hits)
@@ -154,6 +176,58 @@ func TestMemoryProviderLifecycle(t *testing.T) {
 	newBatch.Release()
 	awaitMemoryStatus(t, h, memoryReady)
 	require.NotEmpty(t, searchMemory(t, h, memoryParaphrase, nil).Hits)
+
+	// Act by completing a second batch for embedding-b and pausing a third batch to observe background ETA.
+	beforeTurnC := scriptedHTTP[webapi.WebMemoryStatusResponse](
+		t,
+		h,
+		http.MethodGet,
+		memoryStatusPath,
+		http.StatusOK,
+		nil,
+	)
+	require.NotNil(t, beforeTurnC.Index)
+	secondBatch := provider.PauseNext(func(req memoryprovider.Request) bool {
+		return memoryDocumentRequest(req) && req.Payload.Model == "embedding-b"
+	})
+	sendMemoryTurn(t, h, task, "turn-c", "A third durable note completes warmup throughput sampling.")
+	waitMemorySignal(t, secondBatch.Entered)
+	secondBatch.Release()
+	awaitMemoryStatus(t, h, func(status webapi.WebMemoryStatusResponse) bool {
+		return memoryReady(status) && status.Index.ChunksTotal > beforeTurnC.Index.ChunksTotal
+	})
+	thirdBatch := provider.PauseNext(func(req memoryprovider.Request) bool {
+		return memoryDocumentRequest(req) && req.Payload.Model == "embedding-b"
+	})
+	sendMemoryTurn(t, h, task, "turn-d", "A fourth durable note waits behind the paused embedding batch.")
+	waitMemorySignal(t, thirdBatch.Entered)
+	etaStatus := scriptedHTTP[webapi.WebMemoryStatusResponse](
+		t,
+		h,
+		http.MethodGet,
+		memoryStatusPath,
+		http.StatusOK,
+		nil,
+	)
+
+	// Assert public status exposes positive embedding ETA while omitting rebuild ETA, then clears it on drain.
+	require.NotNil(t, etaStatus.Index)
+	require.Positive(t, etaStatus.Index.EmbeddingsPending)
+	require.NotNil(t, etaStatus.Index.EmbeddingsEtaSeconds)
+	require.Positive(t, *etaStatus.Index.EmbeddingsEtaSeconds)
+	require.Nil(t, etaStatus.Index.RebuildEtaSeconds)
+	thirdBatch.Release()
+	awaitMemoryStatus(t, h, memoryReady)
+	clearedETA := scriptedHTTP[webapi.WebMemoryStatusResponse](
+		t,
+		h,
+		http.MethodGet,
+		memoryStatusPath,
+		http.StatusOK,
+		nil,
+	)
+	require.NotNil(t, clearedETA.Index)
+	require.Nil(t, clearedETA.Index.EmbeddingsEtaSeconds)
 
 	// Act by changing only the query prefix, leaving the document basis unchanged.
 	before := provider.Requests(memoryprovider.Embeddings)

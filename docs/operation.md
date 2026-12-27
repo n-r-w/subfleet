@@ -103,7 +103,7 @@ Session memory gives managed agents pull-on-demand access to past conversations 
 
 #### How it works out of the box
 
-- **Managed-only verbatim indexing:** Subfleet automatically indexes completed turns of all managed chats launched from Web Workbench and all delegated subagents spawned under them, including archived conversations. External standalone CLI sessions launched outside Web Workbench are neither indexed nor granted memory tools.
+- **Managed-only verbatim indexing:** Subfleet automatically indexes completed turns of all managed chats launched from Web Workbench and all delegated subagents spawned under them, including archived conversations. In-flight streaming output enters the index once a turn finishes or a delegated subagent completes, rather than mid-turn. External standalone CLI sessions launched outside Web Workbench are neither indexed nor granted memory tools.
 - **Pull-only and rebuildable:** Subfleet does not inject memory into every prompt and does not summarize or overwrite transcripts. Durable history stays in `<state_dir>/subfleet.db`; the search index lives in a separate rebuildable `<state_dir>/memory.db` (SQLite WAL + FTS5 with Russian/English normalization). Archiving a chat keeps it searchable; deleting a chat, project, or archive permanently purges both history and index.
 - **Two-stage warm-up after startup or upgrade:** Starting or restarting `subfleet serve` never blocks on indexing:
   1. Direct-history features work immediately (even while `memory.db` is empty): **Find in conversation** (`Ctrl+F`), global search with **Exact** enabled, and agent `memory_sessions`, `memory_get`, `memory_scan`, and structural `memory_sketch`.

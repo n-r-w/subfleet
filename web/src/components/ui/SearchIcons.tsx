@@ -1,5 +1,11 @@
+/** Sizing props shared by Workbench search trigger icons. */
+export interface SearchIconProps {
+  /** Rendered width and height in CSS pixels. */
+  size?: number;
+}
+
 /** Balanced 16x16 magnifying glass for global history search, matching TopBar icon weight. */
-export function SearchIcon({ size = 16 }: { size?: number }) {
+export function SearchIcon({ size = 16 }: SearchIconProps) {
   return (
     <svg
       aria-hidden="true"
@@ -19,7 +25,7 @@ export function SearchIcon({ size = 16 }: { size?: number }) {
 }
 
 /** Balanced 16x16 text-search icon distinguishing in-conversation Find from global Search. */
-export function FindInConversationIcon({ size = 16 }: { size?: number }) {
+export function FindInConversationIcon({ size = 16 }: SearchIconProps) {
   return (
     <svg
       aria-hidden="true"

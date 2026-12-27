@@ -145,7 +145,7 @@
   align-items: flex-start;
   gap: 4px;
   min-height: 22px;
-  padding-right: 138px;
+  padding-right: 122px;
 }
 .sf-search-identity {
   display: flex;
@@ -185,11 +185,11 @@
   max-width: 100%;
   padding: 1px 6px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.35;
-  color: var(--sf-hl-value);
-  background: color-mix(in srgb, var(--sf-hl-value) 12%, transparent);
-  border-color: color-mix(in srgb, var(--sf-hl-value) 40%, var(--sf-border));
+  color: var(--sf-text);
+  background: var(--sf-surface-hover);
+  border-color: var(--sf-btn-border);
 }
 .sf-search-project svg {
   flex: none;
@@ -228,6 +228,13 @@
   font-size: 11px;
 }
 @media (hover: hover) {
+  .sf-search-hit-head {
+    padding-right: 88px;
+  }
+  .sf-search-hit:hover .sf-search-hit-head,
+  .sf-search-hit:focus-within .sf-search-hit-head {
+    padding-right: 122px;
+  }
   .sf-search-copy {
     opacity: 0;
     pointer-events: none;

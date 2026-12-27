@@ -2,17 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { rebuildMemoryIndex } from '../../api/client';
-import type { WebMemoryProviderStatus } from '../../api/types';
+import type { WebMemoryProviderStatus, WebMemoryStatusResponse } from '../../api/types';
 import { memoryKey, memoryStatusOptions } from '../../state/memoryQueries';
 import { formatDuration } from '../../utils/time';
 import './memory-settings.css';
-
-/** Formats a positive backend ETA estimate through the shared Workbench duration formatter. */
-function formatETA(seconds?: number): string | undefined {
-  if (seconds === undefined || seconds <= 0) return undefined;
-  const formatted = formatDuration(seconds * 1000);
-  return formatted ? `~${formatted} left` : undefined;
-}
 
 /** Labels distinguish interactive retrieval from agent-only reranking. */
 const modes = {
@@ -26,25 +19,63 @@ const modes = {
 const rerankerTitle =
   'Used to rerank agent memory recall results; interactive search skips reranking to stay fast.';
 
-/** Fixed status copy shown on line two of Index when no background work is running. */
+/** Stable labels and units for provider and index rows. */
+const providerNotConfigured = 'Not configured';
+const providerUnavailableSuffix = ' · Unavailable';
+const indexChunksUnit = 'chunks';
+const indexRebuildPrefix = 'Rebuilding ';
+const indexRebuildUnit = ' chats';
+const indexPendingUnit = ' to embed';
+const indexEtaPrefix = '~';
+const indexEtaSuffix = ' left';
 const indexUpToDate = 'Up to date';
+const indexStorageErrorStatus = 'Check storage error';
+
+/** Formats non-negative integer counts with locale-independent thousands separators. */
+function formatCount(count: number): string {
+  return String(Math.trunc(count)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+/** Formats a positive backend ETA estimate through the shared Workbench duration formatter. */
+function formatETA(seconds?: number): string | undefined {
+  if (seconds === undefined || seconds <= 0) return undefined;
+  const formatted = formatDuration(seconds * 1000);
+  return formatted ? `${indexEtaPrefix}${formatted}${indexEtaSuffix}` : undefined;
+}
+
+/** Builds line two of the Index row across rebuild, embedding backlog, storage error, and idle states. */
+function formatIndexStatus(index?: WebMemoryStatusResponse['index']): string {
+  if (!index) return indexUpToDate;
+  if (index.rebuilding) {
+    const rebuildEta = formatETA(index.rebuild_eta_seconds);
+    return `${indexRebuildPrefix}${formatCount(index.rebuild_done ?? 0)} / ${formatCount(index.rebuild_total ?? 0)}${indexRebuildUnit}${rebuildEta ? ` · ${rebuildEta}` : ''}`;
+  }
+  if (index.embeddings_pending > 0) {
+    const pendingEta = formatETA(index.embeddings_eta_seconds);
+    return `${formatCount(index.embeddings_pending)}${indexPendingUnit}${pendingEta ? ` · ${pendingEta}` : ''}`;
+  }
+  if (index.storage_error) return indexStorageErrorStatus;
+  return indexUpToDate;
+}
+
+/** Row inputs for one memory provider's configuration and diagnostic state. */
+interface ProviderProps {
+  /** Visible row heading shown in the left `<dt>` column. */
+  label: string;
+  /** Optional tooltip explaining where the provider is applied. */
+  labelTitle?: string;
+  /** Current provider health, model name, and error from status diagnostics. */
+  provider?: WebMemoryProviderStatus;
+}
 
 /** Shows one provider's complete diagnostic independently of its peers. */
-function Provider({
-  label,
-  labelTitle,
-  provider,
-}: {
-  label: string;
-  labelTitle?: string;
-  provider?: WebMemoryProviderStatus;
-}) {
+function Provider({ label, labelTitle, provider }: ProviderProps) {
   return (
     <div>
       <dt title={labelTitle}>{label}</dt>
       <dd>
-        {provider?.model ?? 'Not configured'}
-        {provider?.status === 'unavailable' && ' · Unavailable'}
+        {provider?.model ?? providerNotConfigured}
+        {provider?.status === 'unavailable' && providerUnavailableSuffix}
       </dd>
       {provider?.error && <dd className="sf-memory-error">{provider.error}</dd>}
     </div>
@@ -73,14 +104,8 @@ export default function MemorySettingsSection() {
   // Do not show cached provider health while the status for this opening is still loading.
   const status = query.isFetching && !query.isFetchedAfterMount ? undefined : query.data;
   const index = status?.index;
-  const pendingEta = !index?.rebuilding ? formatETA(index?.embeddings_eta_seconds) : undefined;
-  const rebuildEta = index?.rebuilding ? formatETA(index?.rebuild_eta_seconds) : undefined;
-  // Keep Index to two stable lines across rebuild, embedding catch-up, and idle states.
-  const indexStatus = index?.rebuilding
-    ? `Rebuilding ${index.rebuild_done ?? 0} / ${index.rebuild_total ?? 0}${rebuildEta ? ` · ${rebuildEta}` : ''}`
-    : index && index.embeddings_pending > 0
-      ? `${index.embeddings_pending} pending${pendingEta ? ` · ${pendingEta}` : ''}`
-      : indexUpToDate;
+  // Keep Index to two stable lines across rebuild, embedding catch-up, error, and idle states.
+  const indexStatus = formatIndexStatus(index);
   const indexActive = Boolean(index?.rebuilding || (index && index.embeddings_pending > 0));
   return (
     <section className="sf-memory-settings" aria-label="Memory & Search">
@@ -143,7 +168,7 @@ export default function MemorySettingsSection() {
               <div>
                 <dt>Index</dt>
                 <dd>
-                  {index.chunks_total} chunks
+                  {formatCount(index.chunks_total)} {indexChunksUnit}
                   <span
                     className="sf-memory-index-status"
                     data-active={indexActive ? 'true' : undefined}

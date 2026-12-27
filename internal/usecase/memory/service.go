@@ -182,8 +182,7 @@ func (s *Service) ApplyConfig(cfg config.MemoryConfig) bool {
 	}
 	if !cfg.Enabled || old.fingerprint != s.current.fingerprint ||
 		old.cfg.Embeddings.OrEmpty().BaseURL != cfg.Embeddings.OrEmpty().BaseURL {
-		s.diagnostics.embedRate = 0
-		s.diagnostics.embedSamples = 0
+		s.diagnostics.resetEmbeddingThroughput()
 	}
 	if old.cfg.Reranker != cfg.Reranker || !cfg.Enabled {
 		s.diagnostics.rerankerErr = nil

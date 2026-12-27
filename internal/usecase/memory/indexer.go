@@ -302,7 +302,7 @@ func (s *Service) Rebuild(ctx context.Context) error {
 	g := s.advanceFence()
 	s.diagnostics.rebuilding, s.diagnostics.done, s.diagnostics.total = true, 0, 0
 	s.diagnostics.rebuildStarted = time.Now()
-	s.diagnostics.embedRate, s.diagnostics.embedSamples = 0, 0
+	s.diagnostics.resetEmbeddingThroughput()
 	s.workers.Add(1)
 	go s.runRebuild(context.WithoutCancel(ctx), g)
 	return nil

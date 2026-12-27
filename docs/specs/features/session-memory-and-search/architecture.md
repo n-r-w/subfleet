@@ -269,10 +269,10 @@ flowchart LR
 
 ## Configuration
 
-- Added under top-level `memory:` in `config.yaml` (live-reloadable via `POST /api/v1/reload`, no daemon restart required):
+- Added under top-level `memory:` in `config.yaml` (live-reloadable via `POST /api/v1/reload`, no daemon restart required; see [Configuration](../../../operation.md#configure-optional-semantic-embeddings-and-reranking) for the authoritative field list and defaults):
   - `enabled` (boolean, default `true`): controls session memory indexing, global search, and agent memory tools.
-  - `embeddings` (optional object): `base_url`, `model`, optional `api_key_env` (name of environment variable holding Bearer token; never logged or returned in API responses), optional `query_prefix`, optional `document_prefix`, optional `timeout`.
-  - `reranker` (optional object): `base_url`, `model`, optional `api_key_env`, optional `timeout`.
+  - `embeddings` (optional object): endpoint, model, optional credential env var name, optional query/document prefixes, timeout, and optional `min_score` cosine similarity floor (default `0.55`).
+  - `reranker` (optional object): endpoint, model, optional credential env var name, and timeout.
 - Extended per delegated role under `agents.<role>`:
   - `memory_scope`: `none` (default), `current`, `workspace`, or `all`. Managed main chats default to `all` (default query scope `workspace`) when `memory.enabled` is true.
 - Per-project exclusion lives solely in SQLite (`projects.memory_excluded`), never in `config.yaml`.

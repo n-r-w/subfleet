@@ -85,7 +85,7 @@ it('widens an empty query scope and turns off Exact without modifying what was t
 
 // Search rows preserve provenance and timestamps without inventing literal highlights.
 it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnostics and selection', async () => {
-  // Arrange one tool_output literal result, one semantic-only result, and one regular assistant result.
+  // Arrange one tool_output literal result, one semantic-only result, one regular assistant result, and a main-chat outcome.
   const second: WebMemorySearchHit = {
     ...hit,
     id: 'hit-2',
@@ -106,13 +106,26 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
     snippet: 'Normal trace reply',
     match_ranges: [{ start: 7, end: 12 }],
   };
+  const mainOutcome: WebMemorySearchHit = {
+    ...hit,
+    id: 'hit-4',
+    session_id: undefined,
+    title: 'Stopped main chat',
+    role: undefined,
+    archived: false,
+    block_kind: 'outcome',
+    semantic_only: false,
+    turn_ordinal: 5,
+    snippet: 'Turn stopped during trace',
+    match_ranges: [{ start: 20, end: 25 }],
+  };
   const client = new QueryClient();
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     if (String(input).includes('/memory/status')) {
       return Response.json({ enabled: true, interactive_mode: 'hybrid' });
     }
     return Response.json({
-      hits: [hit, second, plain],
+      hits: [hit, second, plain, mainOutcome],
       mode: 'full_text_fallback',
       degraded_reason: 'Provider unavailable',
     });
@@ -145,29 +158,38 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
     const literal = (await screen.findByText(hit.title)).closest('article');
     const semantic = screen.getByText(second.title).closest('article');
     const conversation = screen.getByText(plain.title).closest('article');
-    if (!literal || !semantic || !conversation)
-      throw new Error('Expected three search result rows');
+    const outcome = screen.getByText(mainOutcome.title).closest('article');
+    if (!literal || !semantic || !conversation || !outcome)
+      throw new Error('Expected four search result rows');
     // Assert selection semantics, clean provenance (no Turn N or Conversation badge), and badge tooltips.
     const list = screen.getByRole('listbox', { name: 'Search results' });
     expect(within(list).getByRole('option', { selected: true })).toHaveTextContent(hit.title);
-    expect(within(list).getAllByRole('option', { selected: false })).toHaveLength(2);
+    expect(within(list).getAllByRole('option', { selected: false })).toHaveLength(3);
     expect(literal.querySelector('mark')).toHaveTextContent('trace');
     expect(semantic.querySelector('mark')).toBeNull();
     expect(within(literal).queryByText(/Turn \d+/)).toBeNull();
     expect(within(conversation).queryByText('Conversation')).toBeNull();
     expect(within(conversation).queryByText(/Turn \d+/)).toBeNull();
     const projectBadge = within(literal).getByTitle('Project: Repo');
-    expect(projectBadge).toHaveClass('sf-search-project');
-    expect(projectBadge).toHaveTextContent(/^Repo$/);
+    expect(projectBadge).toHaveTextContent('Repo');
     expect(projectBadge.querySelector('[data-entity="project"]')).not.toBeNull();
-    expect(projectBadge.parentElement?.firstElementChild).toBe(projectBadge);
-    expect(within(literal).getByText('investigator')).toHaveAttribute('title');
-    expect(within(literal).getByText('Archived')).toHaveAttribute('title');
-    expect(within(literal).getByText('Tool output')).toHaveAttribute('title');
-    await waitFor(() => expect(within(semantic).getByText('Semantic')).toHaveAttribute('title'));
+    const roleBadge = within(literal).getByText('investigator');
+    expect(
+      Boolean(projectBadge.compareDocumentPosition(roleBadge) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+    expect(roleBadge.getAttribute('title')).toBeTruthy();
+    expect(within(literal).getByText('Archived').getAttribute('title')).toBeTruthy();
+    expect(within(literal).getByText('Tool output').getAttribute('title')).toBeTruthy();
+    expect(within(outcome).getByText('Outcome')).toHaveAttribute(
+      'title',
+      'Matched in a turn outcome',
+    );
+    await waitFor(() =>
+      expect(within(semantic).getByText('Semantic').getAttribute('title')).toBeTruthy(),
+    );
     const date = within(literal).getByText(formatDateTime(hit.created_at));
     expect(date).toHaveAttribute('title', formatFullDateTime(hit.created_at));
-    const last = within(conversation).getByRole('button', { name: /Copy reference/ });
+    const last = within(outcome).getByRole('button', { name: /Copy reference/ });
     // Act by tabbing across both ends of the dialog.
     last.focus();
     fireEvent.keyDown(last, { key: 'Tab' });
@@ -181,13 +203,14 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
     );
     fireEvent.click(screen.getByRole('button', { name: 'View diagnostics' }));
     fireEvent.click(within(literal).getByRole('option', { name: /Search findings.*Tool output/ }));
-    // Assert copying omits internal Turn numbers, preserves date, and keeps callbacks accurate.
-    await waitFor(() =>
-      expect(clipboard).toHaveBeenCalledWith(
-        expect.stringContaining(formatDateTime(hit.created_at)),
-      ),
-    );
-    expect(clipboard.mock.calls[0]?.[0]).not.toContain('Turn ');
+    // Assert copied citation includes title, project, date, and excerpt without Turn numbers.
+    await waitFor(() => expect(clipboard).toHaveBeenCalledOnce());
+    const copiedText = clipboard.mock.calls[0]?.[0] ?? '';
+    expect(copiedText).toContain(hit.title);
+    expect(copiedText).toContain(hit.project_name);
+    expect(copiedText).toContain(formatDateTime(hit.created_at));
+    expect(copiedText).toContain(hit.snippet);
+    expect(copiedText).not.toContain('Turn ');
     expect(date).toBeVisible();
     expect(diagnostics).toHaveBeenCalledOnce();
     expect(onHit).toHaveBeenCalledOnce();

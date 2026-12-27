@@ -17,6 +17,7 @@ import { useLocation, useParams } from 'react-router';
 import { ApiError, postReload } from '../../api/client';
 import type { Chat, SessionDetailCache, TasksDeleted } from '../../api/types';
 import { FileGrantEpoch } from '../../state/fileGrantEpoch';
+import type { MemoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { visibleTranscriptEntries } from '../../state/sessionCache';
 import type { TaskState } from '../../state/taskHistory';
@@ -149,8 +150,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { sessionDetail, detailNotFound, sessionDetailQuery } = detail;
   const owner = sessionDetail?.session.root_orchestrator_id;
   const id = taskId || owner;
-  const memoryJumpToken = (location.state as { memoryJump?: { token?: number } } | null)?.memoryJump
-    ?.token;
+  const memoryJumpToken = (location.state as { memoryJump?: MemoryJump } | null)?.memoryJump?.token;
   const sidebarRouteTarget = id ? `${id}:${sessionId ?? ''}:${memoryJumpToken ?? ''}` : undefined;
   const fileBrowser = useFileBrowser(id);
   const [loadedPreviewPath, setLoadedPreviewPath] = useState<string>();

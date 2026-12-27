@@ -1,4 +1,4 @@
-import { CopyOutlined, SearchOutlined } from '@ant-design/icons';
+import { CheckOutlined, CopyOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from 'antd';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
@@ -33,16 +33,27 @@ const scopes = {
   project: 'Current project',
   all: 'All projects',
 } as const;
+/** Display label and explanatory tooltip for one non-default content category badge. */
+interface CategoryBadge {
+  /** Short pill text rendered on the search result row. */
+  label: string;
+  /** Tooltip text describing what matched in the conversation. */
+  title: string;
+}
+
 /** Non-default content badges and tooltips; ordinary user/assistant messages carry no badge. */
-const categoryBadges: Partial<Record<WebMemoryBlockKind, { label: string; title: string }>> = {
+const categoryBadges: Partial<Record<WebMemoryBlockKind, CategoryBadge>> = {
   thinking: { label: 'Thinking', title: 'Matched in model reasoning' },
   tool_call: { label: 'Tool call', title: 'Matched in a tool invocation' },
   tool_output: { label: 'Tool output', title: 'Matched in tool output' },
-  outcome: { label: 'Outcome', title: 'Matched in a subagent outcome' },
+  outcome: { label: 'Outcome', title: 'Matched in a turn outcome' },
 };
-/** Explanatory tooltips for status and retrieval provenance badges. */
+/** Explanatory tooltips and prefixes for provenance badges and reference copy controls. */
+const projectBadgeTitlePrefix = 'Project: ';
+const roleBadgeTitlePrefix = 'Delegated subagent role: ';
 const archivedBadgeTitle = 'Archived conversation';
 const semanticBadgeTitle = 'Matched by meaning (no exact phrase match)';
+const copyReferenceTitlePrefix = 'Copy reference · ';
 const modes = {
   full_text: 'Full-text',
   hybrid: 'Hybrid',
@@ -381,14 +392,14 @@ export default function GlobalSearchOverlay({
                         {scope === 'all' && (
                           <span
                             className="sf-search-project"
-                            title={`Project: ${hit.project_name}`}
+                            title={`${projectBadgeTitlePrefix}${hit.project_name}`}
                           >
                             <EntityIcon kind="project" size={12} />
                             <span>{hit.project_name}</span>
                           </span>
                         )}
                         {hit.role && (
-                          <span title={`Delegated subagent role: ${hit.role}`}>{hit.role}</span>
+                          <span title={`${roleBadgeTitlePrefix}${hit.role}`}>{hit.role}</span>
                         )}
                         {hit.archived && <span title={archivedBadgeTitle}>Archived</span>}
                         {categoryBadge && (
@@ -411,8 +422,8 @@ export default function GlobalSearchOverlay({
                   <IconButton
                     className="sf-search-copy"
                     label={`Copy reference for ${hit.title}`}
-                    title={`Copy reference · ${fullStamp}`}
-                    icon={copied === hit.id ? '✓' : <CopyOutlined />}
+                    title={`${copyReferenceTitlePrefix}${fullStamp}`}
+                    icon={copied === hit.id ? <CheckOutlined /> : <CopyOutlined />}
                     disabled={stale}
                     onClick={async () => {
                       if (stale) return;

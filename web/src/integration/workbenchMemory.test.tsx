@@ -592,9 +592,9 @@ it('synchronizes the left sidebar between Active and Archive on search navigatio
     // Assert the left sidebar switches to Archive and selects the opened archived chat.
     expect(await screen.findByRole('textbox', { name: 'Search archive' })).toBeVisible();
     await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: /^(?!Actions for).*Archived findings/ }),
-      ).toHaveAttribute('aria-current', 'page'),
+      expect(screen.getByRole('button', { current: 'page' })).toHaveTextContent(
+        'Archived findings',
+      ),
     );
 
     // Act by manually returning to active chats while keeping the archived chat open.
@@ -613,14 +613,78 @@ it('synchronizes the left sidebar between Active and Archive on search navigatio
     // Assert the left sidebar switches back to Active chats and selects the opened active chat.
     expect(await screen.findByRole('textbox', { name: 'Search chats' })).toBeVisible();
     await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: new RegExp(`^(?!Actions for).*${task.title}`) }),
-      ).toHaveAttribute('aria-current', 'page'),
+      expect(screen.getByRole('button', { current: 'page' })).toHaveTextContent(task.title),
     );
 
     // Act by manually opening Archive while viewing the active chat; sidebar must stay in Archive.
     fireEvent.click(await screen.findByRole('button', { name: 'Archive 1' }));
     expect(await screen.findByRole('textbox', { name: 'Search archive' })).toBeVisible();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// Leaving a chat via browser Back expires a manual Archive override so Forward resynchronizes the sidebar.
+it('expires manual Archive browsing when leaving to root and resynchronizes on browser Forward', async () => {
+  // Arrange browser history starting at root with one active chat and one archived chat.
+  vi.stubGlobal('EventSource', StubEventSource);
+  StubEventSource.instances = [];
+  const fetch = vi.fn(async (input) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/memory/status')) return Response.json({ enabled: true });
+    if (url.pathname.endsWith('/tasks/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
+    if (url.pathname.endsWith(`/tasks/${task.id}`)) {
+      return Response.json({
+        ...detail,
+        task,
+        timeline: [activity(10, 'text', 'active note')],
+      });
+    }
+    if (url.pathname.endsWith('/tasks')) {
+      const isArchived = url.searchParams.get('archived') === 'true';
+      const item = isArchived ? archived : task;
+      return Response.json({
+        ...page,
+        archived_count: 1,
+        groups: [{ key: item.project.key, count: 1, waiting_count: 0, on_hold_count: 0 }],
+        tasks: [{ group_key: item.project.key, task: item }],
+      });
+    }
+    return Response.json(page);
+  });
+  vi.stubGlobal('fetch', fetch);
+  try {
+    // Act by opening an active chat from root and manually browsing Archive.
+    browse('/', { browser: true });
+    fireEvent.click(await screen.findByText(task.title));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { current: 'page' })).toHaveTextContent(task.title),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive 1' }));
+    expect(await screen.findByRole('textbox', { name: 'Search archive' })).toBeVisible();
+
+    // Act by refreshing the same route; manual Archive browsing must persist.
+    act(() => {
+      StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', {});
+    });
+    expect(await screen.findByRole('textbox', { name: 'Search archive' })).toBeVisible();
+
+    // Act by navigating Back to root and Forward back to the active chat.
+    act(() => {
+      window.history.back();
+    });
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    act(() => {
+      window.history.forward();
+    });
+    await waitFor(() => expect(window.location.pathname).toBe(`/tasks/${task.id}`));
+
+    // Assert Forward arrival resynchronizes the sidebar back to Active chats and selects the chat.
+    expect(await screen.findByRole('textbox', { name: 'Search chats' })).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { current: 'page' })).toHaveTextContent(task.title),
+    );
   } finally {
     vi.unstubAllGlobals();
   }

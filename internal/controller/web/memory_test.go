@@ -126,7 +126,7 @@ func TestMemoryStatusETA(t *testing.T) {
 			RebuildDone:          40,
 			RebuildTotal:         100,
 			RebuildETASeconds:    mo.Some(int64(25)),
-			EmbeddingsETASeconds: mo.Some(int64(999)),
+			EmbeddingsETASeconds: mo.None[int64](),
 			StorageError:         mo.None[string](),
 		}), nil),
 		mem.EXPECT().Status(ctx, false, mo.None[string]()).Return(snapshot(IndexStatus{
@@ -135,7 +135,7 @@ func TestMemoryStatusETA(t *testing.T) {
 			Rebuilding:           false,
 			RebuildDone:          100,
 			RebuildTotal:         100,
-			RebuildETASeconds:    mo.Some(int64(25)),
+			RebuildETASeconds:    mo.None[int64](),
 			EmbeddingsETASeconds: mo.Some(int64(180)),
 			StorageError:         mo.None[string](),
 		}), nil),

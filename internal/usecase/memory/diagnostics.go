@@ -13,7 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/memory"
 )
 
-// ETA thresholds suppress noisy estimates during cold startup, rebuilds, or stalled runs.
+// ETA thresholds suppress noisy estimates during warmup, rebuilds, or provider errors.
 const (
 	rebuildETAMinDone    = 10
 	rebuildETAMinElapsed = 3 * time.Second
@@ -33,6 +33,45 @@ type diagnostics struct {
 	rebuildStarted time.Time // When the active rebuild began processing conversations.
 	embedRate      float64   // Smoothed passages-per-second throughput for background embedding.
 	embedSamples   int       // Successful embedding batches observed since the last reset.
+}
+
+// resetEmbeddingThroughput clears background embedding speed samples before warmup restarts.
+func (d *diagnostics) resetEmbeddingThroughput() {
+	d.embedRate = 0
+	d.embedSamples = 0
+}
+
+// rebuildETASeconds estimates remaining rebuild time once enough conversations and elapsed time have accrued.
+func (d diagnostics) rebuildETASeconds(now time.Time) mo.Option[int64] {
+	if !d.rebuilding || d.done < rebuildETAMinDone || d.total <= d.done || d.rebuildStarted.IsZero() {
+		return mo.None[int64]()
+	}
+	elapsed := now.Sub(d.rebuildStarted)
+	if elapsed < rebuildETAMinElapsed {
+		return mo.None[int64]()
+	}
+	return etaSeconds(float64(d.total-d.done), float64(d.done)/elapsed.Seconds())
+}
+
+// embeddingsETASeconds estimates remaining background embedding time only after rebuild settles.
+func (d diagnostics) embeddingsETASeconds(pending int) mo.Option[int64] {
+	if d.rebuilding || pending <= 0 || d.embeddingErr != nil ||
+		d.embedSamples < embedETAMinSamples || d.embedRate <= 0 {
+		return mo.None[int64]()
+	}
+	return etaSeconds(float64(pending), d.embedRate)
+}
+
+// etaSeconds converts remaining work and positive throughput into a bounded whole-second estimate.
+func etaSeconds(remaining, rate float64) mo.Option[int64] {
+	if remaining <= 0 || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+		return mo.None[int64]()
+	}
+	seconds := math.Round(remaining / rate)
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds > maxETASeconds {
+		return mo.None[int64]()
+	}
+	return mo.Some(max(int64(1), int64(seconds)))
 }
 
 // Status returns availability without storage access in summary mode.
@@ -69,8 +108,8 @@ func (s *Service) Status(
 		Rebuilding:           d.rebuilding,
 		RebuildDone:          d.done,
 		RebuildTotal:         d.total,
-		RebuildETASeconds:    rebuildETASeconds(d, now),
-		EmbeddingsETASeconds: embeddingsETASeconds(d, count.EmbeddingsPending),
+		RebuildETASeconds:    d.rebuildETASeconds(now),
+		EmbeddingsETASeconds: d.embeddingsETASeconds(count.EmbeddingsPending),
 		StorageError:         errorText(firstError(err, s.store.StorageError(), d.storageErr)),
 	}
 	out := web.StatusSnapshot{
@@ -174,8 +213,7 @@ func (s *Service) recordProvider(ctx context.Context, g generation, embedding bo
 	if embedding {
 		s.diagnostics.embeddingErr = err
 		if err != nil {
-			s.diagnostics.embedRate = 0
-			s.diagnostics.embedSamples = 0
+			s.diagnostics.resetEmbeddingThroughput()
 		}
 	} else {
 		s.diagnostics.rerankerErr = err
@@ -207,37 +245,4 @@ func (s *Service) recordEmbeddingBatch(g generation, count int, elapsed time.Dur
 		s.diagnostics.embedRate = embedETASmoothing*rate + (1-embedETASmoothing)*s.diagnostics.embedRate
 	}
 	s.diagnostics.embedSamples++
-}
-
-// rebuildETASeconds estimates remaining rebuild time once enough conversations and elapsed time have accrued.
-func rebuildETASeconds(d diagnostics, now time.Time) mo.Option[int64] {
-	if !d.rebuilding || d.done < rebuildETAMinDone || d.total <= d.done || d.rebuildStarted.IsZero() {
-		return mo.None[int64]()
-	}
-	elapsed := now.Sub(d.rebuildStarted)
-	if elapsed < rebuildETAMinElapsed {
-		return mo.None[int64]()
-	}
-	return etaSeconds(float64(d.total-d.done), float64(d.done)/elapsed.Seconds())
-}
-
-// embeddingsETASeconds estimates remaining background embedding time only after rebuild settles.
-func embeddingsETASeconds(d diagnostics, pending int) mo.Option[int64] {
-	if d.rebuilding || pending <= 0 || d.embeddingErr != nil ||
-		d.embedSamples < embedETAMinSamples || d.embedRate <= 0 {
-		return mo.None[int64]()
-	}
-	return etaSeconds(float64(pending), d.embedRate)
-}
-
-// etaSeconds converts remaining work and positive throughput into a bounded whole-second estimate.
-func etaSeconds(remaining, rate float64) mo.Option[int64] {
-	if remaining <= 0 || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
-		return mo.None[int64]()
-	}
-	seconds := math.Round(remaining / rate)
-	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds > maxETASeconds {
-		return mo.None[int64]()
-	}
-	return mo.Some(max(int64(1), int64(seconds)))
 }
