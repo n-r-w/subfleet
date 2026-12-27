@@ -251,9 +251,11 @@ func handlePrompt(
 	}
 	_ = json.Unmarshal(params, &body)
 	var userText string
-	for _, block := range body.Prompt {
+	for i, block := range body.Prompt {
 		if strings.Contains(block.Text, "<system_instructions>") {
-			recordLine(metaFile, "first_prompt_instructions")
+			if i > 0 && strings.HasPrefix(block.Text, "\n\n<system_instructions>\n") {
+				recordLine(metaFile, "first_prompt_instructions")
+			}
 			continue
 		}
 		userText = taskOrCommand(block.Text, "/fixture native turn")

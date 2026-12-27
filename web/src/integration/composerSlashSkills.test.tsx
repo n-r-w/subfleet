@@ -321,8 +321,8 @@ describe('Managed composer', () => {
     },
   );
 
-  // Verifies slash completion works at whitespace/line boundaries anywhere, shows skills without local commands, and ignores paths and URLs.
-  it('triggers slash skills anywhere at word boundaries, ignores paths, and omits local commands', async () => {
+  // Verifies slash completion works only at document offset 0, omits local commands, and prepends from the Add menu.
+  it('triggers slash skills only at offset 0, ignores mid-text/paths, and prepends via Add menu', async () => {
     // Arrange a chat with a prompt-bound skill and a standalone backend command.
     const skill = {
       name: '/review',
@@ -357,11 +357,16 @@ describe('Managed composer', () => {
     const view = EditorView.findFromDOM(field);
     if (!view) throw Error('Expected composer editor');
 
-    // Act: type a path, a URL, and a slash glued to following text.
+    // Act: type paths, URLs, glued slashes, mid-sentence slashes, leading-whitespace slashes, and second slashes.
     for (const sample of [
       { text: 'docs/arch.md', anchor: 12 },
       { text: 'https://example.com', anchor: 8 },
-      { text: 'see /word', anchor: 5 },
+      { text: '/word', anchor: 1 },
+      { text: 'Please / now', anchor: 8 },
+      { text: ' /', anchor: 2 },
+      { text: '\n/', anchor: 2 },
+      { text: '/review /', anchor: 9 },
+      { text: '/usr/local', anchor: 10 },
     ]) {
       act(() =>
         view.dispatch({
@@ -373,15 +378,15 @@ describe('Managed composer', () => {
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 25));
       });
-      // Assert no slash completion popup appears for paths, URLs, or glued tokens.
+      // Assert no slash completion popup appears outside offset 0 or for paths, URLs, and glued tokens.
       expect(document.querySelector('.cm-tooltip-autocomplete')).toBeNull();
     }
 
-    // Act: type a standalone slash in the middle of a sentence surrounded by spaces.
+    // Act: type a leading slash at offset 0 before existing text.
     act(() =>
       view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: 'Please / now' },
-        selection: { anchor: 8 },
+        changes: { from: 0, to: view.state.doc.length, insert: '/ now' },
+        selection: { anchor: 1 },
         userEvent: 'input.type',
       }),
     );
@@ -396,35 +401,45 @@ describe('Managed composer', () => {
     expect(names).not.toContain('/workflow');
     expect(names).not.toContain('/stop');
 
-    // Act: accept the highlighted skill using Tab and continue typing at the resulting caret.
+    // Act: accept the highlighted skill using Tab before the existing space.
     const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
     fireEvent(field, tabEvent);
 
-    // Assert Tab accepted the skill cleanly and advanced the caret past the existing space.
+    // Assert Tab accepted the skill cleanly at offset 0 and advanced the caret past the existing space.
     expect(tabEvent.defaultPrevented).toBe(true);
-    await waitFor(() => expect(field.textContent).toBe('Please /review now'));
-    expect(view.state.selection.main.head).toBe('Please /review '.length);
+    await waitFor(() => expect(field.textContent).toBe('/review now'));
+    expect(view.state.selection.main.head).toBe('/review '.length);
+    expect(field.querySelectorAll('.sf-skill-token')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled();
 
-    // Act: select a skill after leading whitespace and after a leading newline.
-    for (const prefix of [' ', '\n']) {
-      act(() =>
-        view.dispatch({
-          changes: { from: 0, to: view.state.doc.length, insert: `${prefix}/` },
-          selection: { anchor: prefix.length + 1 },
-          userEvent: 'input.type',
-        }),
-      );
-      await screen.findByText('Review changes');
-      fireEvent(
-        field,
-        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
-      );
-      // Assert whitespace-prefixed skills remain sendable unbound prose with no blocking alert.
-      await waitFor(() => expect(view.state.doc.toString()).toBe(`${prefix}/review `));
-      expect(screen.queryByRole('alert')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled();
-    }
+    // Act: trigger Commands from the Add menu while ordinary text is already in the draft.
+    typeText(field, 'Please check');
+    fireEvent.click(screen.getByLabelText('Add'));
+    fireEvent.click(await screen.findByText('Commands'));
+    await screen.findByText('Review changes');
+    fireEvent(field, new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+
+    // Assert Add -> Commands prepends the skill at offset 0 without duplicating spaces or dropping existing text.
+    await waitFor(() => expect(view.state.doc.toString()).toBe('/review Please check'));
+    expect(
+      Array.from(field.querySelectorAll('.sf-skill-token')).map((el) => el.textContent),
+    ).toEqual(['/review']);
+
+    // Act: trigger Commands again while a leading slash token already exists at offset 0.
+    act(() =>
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: '/rev check' },
+        selection: { anchor: 10 },
+        userEvent: 'input.type',
+      }),
+    );
+    fireEvent.click(screen.getByLabelText('Add'));
+    fireEvent.click(await screen.findByText('Commands'));
+
+    // Assert Add -> Commands reopens completion on the existing offset-0 token without inserting another slash.
+    await screen.findByText('Review changes');
+    expect(view.state.doc.toString()).toBe('/rev check');
+    expect(view.state.selection.main.head).toBe(4);
 
     // Act: accept a leading skill on an empty line immediately before a newline.
     act(() =>
@@ -441,7 +456,7 @@ describe('Managed composer', () => {
     await waitFor(() => expect(view.state.doc.toString()).toBe('/review \ncheck'));
   });
 
-  // Verifies Queue editing offers prompt-bound skills via slash, Tab, and its Add menu while omitting standalone commands.
+  // Verifies Queue editing offers prompt-bound skills only at offset 0 and prepends via its Add menu while omitting standalone commands.
   it('accepts prompt-bound skills with Tab inside queued message editing', async () => {
     // Arrange a working chat with a queued message, one skill, and one standalone command.
     const skill = {
@@ -484,14 +499,21 @@ describe('Managed composer', () => {
     browse('/tasks/orch-alpha');
     await connect();
 
-    // Act: open the first queued message for editing and trigger slash completion via the Add menu.
+    // Act: open the first queued message for editing and verify mid-text slash does not open completion.
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0] as HTMLElement);
     const edit = await screen.findByLabelText('Queued message');
+    typeText(edit, 'Please /');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    expect(document.querySelector('.cm-tooltip-autocomplete')).toBeNull();
+
+    // Act: trigger slash completion via the Add -> Skills menu on existing text.
     typeText(edit, 'Please');
     fireEvent.click(screen.getByRole('button', { name: 'Add to queued message' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Skills' }));
 
-    // Assert only prompt-bound skills appear and Tab accepts the skill inside the queue editor.
+    // Assert only prompt-bound skills appear and Tab prepends the skill at offset 0 inside the queue editor.
     await screen.findByText('Review changes');
     const names = Array.from(
       document.querySelectorAll('.cm-tooltip-autocomplete .sf-command-name'),
@@ -500,6 +522,9 @@ describe('Managed composer', () => {
     const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
     fireEvent(edit, tabEvent);
     expect(tabEvent.defaultPrevented).toBe(true);
-    await waitFor(() => expect(edit.textContent).toBe('Please /review '));
+    await waitFor(() => expect(edit.textContent).toBe('/review Please'));
+    expect(
+      Array.from(edit.querySelectorAll('.sf-skill-token')).map((el) => el.textContent),
+    ).toEqual(['/review']);
   });
 });

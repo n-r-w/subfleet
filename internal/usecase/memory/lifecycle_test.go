@@ -627,7 +627,10 @@ func TestStatusRebuildETA(t *testing.T) {
 			return ManagedConversation{}, nil
 		}).Times(len(conversations))
 		store.EXPECT().StatusCounts(gomock.Any(), mo.None[string](), service.snapshot().fingerprint).Return(
-			IndexCounts{Chunks: 200, EmbeddingsPending: 150},
+			IndexCounts{
+				Chunks:            200,
+				EmbeddingsPending: 150,
+			},
 			nil,
 		).AnyTimes()
 		store.EXPECT().StorageError().Return(nil).AnyTimes()
@@ -716,7 +719,10 @@ func TestStatusEmbeddingsETA(t *testing.T) {
 			},
 		).Times(2)
 		store.EXPECT().StatusCounts(gomock.Any(), mo.None[string](), gomock.Any()).Return(
-			IndexCounts{Chunks: 200, EmbeddingsPending: 104},
+			IndexCounts{
+				Chunks:            200,
+				EmbeddingsPending: 104,
+			},
 			nil,
 		).AnyTimes()
 

@@ -546,7 +546,7 @@ func sendAgyChunk(send func(any), sessionID, updateKind, text string) {
 	})
 }
 
-// extractPromptText extracts the last text block from a session/prompt request.
+// extractPromptText extracts the user text block from a session/prompt request and records trailing instructions.
 func extractPromptText(params jsontext.Value) string {
 	var body struct {
 		Prompt []struct {
@@ -556,10 +556,17 @@ func extractPromptText(params jsontext.Value) string {
 	if err := json.Unmarshal(params, &body); err != nil || len(body.Prompt) == 0 {
 		return ""
 	}
-	if len(body.Prompt) > 1 && strings.Contains(body.Prompt[0].Text, "<system_instructions>") {
-		recordLine(metaFile, "first_prompt_instructions")
+	var userText string
+	for i, block := range body.Prompt {
+		if strings.Contains(block.Text, "<system_instructions>") {
+			if i > 0 && strings.HasPrefix(block.Text, "\n\n<system_instructions>\n") {
+				recordLine(metaFile, "first_prompt_instructions")
+			}
+			continue
+		}
+		userText = taskOrCommand(block.Text, "/compact")
 	}
-	return taskOrCommand(body.Prompt[len(body.Prompt)-1].Text, "/compact")
+	return userText
 }
 
 // sendUsageUpdate emits an ACP usage_update step boundary notification.

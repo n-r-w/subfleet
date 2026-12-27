@@ -6,7 +6,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"io"
 	"time"
 
@@ -16,13 +15,11 @@ import (
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
-// Standard ACP prompt stopReason values and system instructions delimiters.
+// Standard ACP prompt stopReason values.
 const (
 	StopReasonEndTurn   = "end_turn"
 	StopReasonCancelled = "cancelled" //nolint:misspell // ACP protocol wire value uses British spelling.
 	StopReasonRefusal   = "refusal"
-	contentTypeText     = "text"
-	instructionsFormat  = "<system_instructions>\n%s\n</system_instructions>"
 )
 
 // TurnInput carries the raw turn completion signals passed to a profile classifier.
@@ -119,36 +116,6 @@ func StandardClassify(in TurnInput) TurnOutcome {
 			NonResumable: false,
 			Diagnostics:  nil,
 		}
-	}
-}
-
-// promptParams is the wire payload for ACP session/prompt.
-type promptParams struct {
-	// SessionID targets the active ACP session.
-	SessionID string `json:"sessionId"`
-	// Prompt holds the ordered text and image content blocks.
-	Prompt []promptBlock `json:"prompt"`
-}
-
-// promptBlock represents an ACP text or base64 image content block.
-type promptBlock struct {
-	// Type is the ACP content block discriminator ("text" or "image").
-	Type string `json:"type"`
-	// Text carries text content when Type is "text".
-	Text string `json:"text,omitempty"`
-	// Data carries raw image bytes encoded by JSON as base64 when Type is "image".
-	Data []byte `json:"data,omitempty"`
-	// MIME carries the image media type when Type is "image".
-	MIME string `json:"mimeType,omitempty"`
-}
-
-// textBlock constructs an ACP text content block.
-func textBlock(text string) promptBlock {
-	return promptBlock{
-		Type: contentTypeText,
-		Text: text,
-		Data: nil,
-		MIME: "",
 	}
 }
 
@@ -482,12 +449,16 @@ func (s *State) publishOutcome(ctx context.Context, outcome TurnOutcome, stopRea
 	}))
 }
 
-// buildPromptBlocks prepends standing instructions on the first prompt of a new session when not native.
+// buildPromptBlocks appends standing instructions on the first non-command prompt when not native.
 func (s *State) buildPromptBlocks(prompt string, command bool) []promptBlock {
-	if !command && !s.FirstPromptSent && !s.NativePrompt && s.Instructions != "" {
-		return []promptBlock{textBlock(fmt.Sprintf(instructionsFormat, s.Instructions)), textBlock(prompt)}
+	instructions := ""
+	if !command && !s.FirstPromptSent && !s.NativePrompt {
+		instructions = s.Instructions
 	}
-	return []promptBlock{textBlock(prompt)}
+	return composePromptBlocks([]executionuc.Prompt{{
+		Text:   prompt,
+		Images: nil,
+	}}, instructions)
 }
 
 // emitRejected publishes a SubmissionRejected durability barrier with its cause.

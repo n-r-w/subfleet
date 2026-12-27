@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -43,6 +44,7 @@ const (
 	agyModelOption       = "model"
 	agyThinkingOption    = "thinking_level"
 	agyWorkbenchImage    = "image-and-steer"
+	agyWorkbenchSkill    = "/fixture check skill"
 	agyWorkbenchHold     = "hold"
 	agyWorkbenchQueued   = "keep this paused"
 	agyCompactPrompt     = "/compact"
@@ -169,12 +171,25 @@ func (w *agyWorkbench) prompt(t *testing.T, send func(any), req framing.Envelope
 	require.NoError(t, json.Unmarshal(req.Params, &params))
 	var text string
 	var textBlocks []string
+	var instructionBlocks []string
 	images := []harness.ImageDigest{}
-	for _, block := range params.Prompt {
+	for i, block := range params.Prompt {
 		switch block.Type {
 		case "text":
-			text = harness.Task(block.Text)
 			textBlocks = append(textBlocks, block.Text)
+			if strings.Contains(block.Text, "<system_instructions>") {
+				if len(textBlocks) > 1 {
+					require.Positive(t, i, "system instructions must not precede user prompt")
+					require.True(
+						t,
+						strings.HasPrefix(block.Text, "\n\n<system_instructions>\n"),
+						"system instructions must be separated from preceding text by a blank line",
+					)
+				}
+				instructionBlocks = append(instructionBlocks, block.Text)
+				continue
+			}
+			text = harness.Task(block.Text)
 		case "image":
 			require.NotEmpty(t, block.Data)
 			images = append(images, harness.DigestImage(block.MIME, block.Data))
@@ -193,6 +208,18 @@ func (w *agyWorkbench) prompt(t *testing.T, send func(any), req framing.Envelope
 		return
 	}
 	switch text {
+	case agyWorkbenchSkill:
+		const (
+			skillAnswer = "skill: "
+			skillTrace  = "skill-offset-zero"
+		)
+		require.GreaterOrEqual(t, len(params.Prompt), 2)
+		require.Equal(t, "text", params.Prompt[0].Type)
+		require.Equal(t, agyWorkbenchSkill, params.Prompt[0].Text)
+		require.Len(t, instructionBlocks, 1)
+		recordLine(metaFile, skillTrace)
+		sendAgyChunk(send, agySessionID, agyAssistantChunk, skillAnswer+text)
+		sendEndTurn(send, req.ID, submission.StopReasonEndTurn)
 	case agyWorkbenchImage, agyWorkbenchHold:
 		w.active = req.ID.Clone()
 		const imageAnswer, imageTrace = "images: %d", "image-digests:"

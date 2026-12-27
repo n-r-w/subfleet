@@ -56,14 +56,17 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 		Context:   "",
 	}, false))
 
-	// Assert InputSent and TurnAccepted were emitted and <system_instructions> was prepended.
+	// Assert InputSent and TurnAccepted were emitted and <system_instructions> follows the prompt with a blank line.
 	require.True(t, st.Active())
 	require.Len(t, emitted, 2)
 	require.Equal(t, int64(71), emitted[0].AttemptID)
 	require.Equal(t, int64(71), emitted[1].AttemptID)
 	require.Equal(t, executionuc.InputSent, emitted[0].Kind)
 	require.Equal(t, executionuc.TurnAccepted, emitted[1].Kind)
-	require.Contains(t, buf.String(), "<system_instructions>\\nbe concise\\n</system_instructions>")
+	require.Equal(t, []wirePromptBlock{
+		{Type: "text", Text: "hello", MIME: ""},
+		{Type: "text", Text: "\n\n<system_instructions>\nbe concise\n</system_instructions>", MIME: ""},
+	}, decodePromptBlocks(t, buf.Bytes()))
 
 	// Act by submitting an overlapping prompt while active without steering.
 	err := st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{

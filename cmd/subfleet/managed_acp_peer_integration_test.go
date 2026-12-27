@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -295,12 +296,11 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			// Assert native command isolation and the exact ordinary text and image, once per attempt.
 			require.Equal(t, "native", p["sessionId"])
 			parts := p["prompt"].([]any)
-			standaloneReview := parts[0].(map[string]any)["text"] == "/review"
-			promptBoundReview := len(parts) == 2 && parts[1].(map[string]any)["text"] == "/review"
+			standaloneReview := len(parts) == 1 && parts[0].(map[string]any)["text"] == "/review"
+			promptBoundReview := len(parts) == 2 &&
+				parts[0].(map[string]any)["text"] == "/review" &&
+				strings.HasPrefix(parts[1].(map[string]any)["text"].(string), "\n\n<system_instructions>\n")
 			if standaloneReview || promptBoundReview {
-				if standaloneReview {
-					require.Len(t, parts, 1)
-				}
 				require.Len(t, managedCall(t, t.Context(), client, "workflow_find", map[string]any{})["runs"], 1)
 				if scenario == "command-failure" {
 					reply(map[string]string{"stopReason": "refusal"})
@@ -316,13 +316,15 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				continue
 			}
 			if scenario == "switch" {
-				previousRun = checkReplacedRun(t, client, previousRun, parts[0].(map[string]any)["text"].(string))
-				require.Equal(t, "message", parts[1].(map[string]any)["text"])
+				require.Equal(t, "message", parts[0].(map[string]any)["text"])
+				previousRun = checkReplacedRun(
+					t, client, previousRun, parts[len(parts)-1].(map[string]any)["text"].(string),
+				)
 				reply(map[string]string{"stopReason": "end_turn"})
 				continue
 			}
 			if scenario == "late-tool" && sent {
-				require.Equal(t, "second", parts[1].(map[string]any)["text"])
+				require.Equal(t, "second", parts[0].(map[string]any)["text"])
 				update(map[string]any{
 					"sessionUpdate": "tool_call_update",
 					"toolCallId":    "first",
@@ -336,7 +338,7 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			}
 			if scenario == "steer" {
 				if firstPromptID == 0 {
-					require.Equal(t, "message", parts[1].(map[string]any)["text"])
+					require.Equal(t, "message", parts[0].(map[string]any)["text"])
 					firstPromptID = req.ID
 					text("working")
 					continue
@@ -355,10 +357,13 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			}
 			require.False(t, sent)
 			sent = true
-			require.NotEmpty(t, parts[0].(map[string]any)["text"])
+			require.True(
+				t,
+				strings.HasPrefix(parts[len(parts)-1].(map[string]any)["text"].(string), "\n\n<system_instructions>\n"),
+			)
 			if scenario == "controls" && resumed {
 				// Assert the saved pair at the native prompt, before any acceptance evidence.
-				require.Equal(t, "second", parts[1].(map[string]any)["text"])
+				require.Equal(t, "second", parts[0].(map[string]any)["text"])
 				require.Equal(t, "next", model)
 				require.Equal(t, "low", thinking)
 				wait()
@@ -372,9 +377,9 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				continue
 			}
 			if scenario == "load" && resumed {
-				require.Equal(t, "second", parts[1].(map[string]any)["text"])
+				require.Equal(t, "second", parts[0].(map[string]any)["text"])
 			} else {
-				require.Equal(t, "message", parts[1].(map[string]any)["text"])
+				require.Equal(t, "message", parts[0].(map[string]any)["text"])
 			}
 			require.Equal(
 				t,
@@ -427,7 +432,7 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				require.Equal(t, map[string]any{
 					"type": "image", "mimeType": "image/png",
 					"data": base64.StdEncoding.EncodeToString(screenshot(t, "png")),
-				}, parts[2])
+				}, parts[1])
 				if scenario == "fixed" {
 					break
 				}

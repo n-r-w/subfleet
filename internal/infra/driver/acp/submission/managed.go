@@ -18,21 +18,15 @@ func (s *State) submitManaged(ctx context.Context, sessionID string, input execu
 	if s.Active() {
 		return executionuc.RefusalError{Cause: errors.New("ACP turn already active")}
 	}
-	const textParts = 2 // Guidance and the unmodified operator text.
-	blocks := make([]promptBlock, 0, textParts+len(input.Images))
-	contextText := input.Context
+	instructions := input.Context
 	if !s.NativePrompt && s.Instructions != "" {
-		contextText = s.Instructions + "\n\n" + contextText
-	}
-	if contextText != "" {
-		blocks = append(blocks, textBlock(fmt.Sprintf(instructionsFormat, contextText)))
-	}
-	for _, m := range input.Prompts() {
-		if m.Text != "" {
-			blocks = append(blocks, textBlock(m.Text))
+		if instructions != "" {
+			instructions = s.Instructions + promptBlockSep + instructions
+		} else {
+			instructions = s.Instructions
 		}
-		blocks = appendImageBlocks(blocks, m.Images)
 	}
+	blocks := composePromptBlocks(input.Prompts(), instructions)
 	id := s.NextID()
 	params := promptParams{
 		SessionID: sessionID,
@@ -97,20 +91,6 @@ func (s *State) SteerManaged(
 	s.pendingSteerIsCommand = false
 	s.pendingSteerBlocks = blocks
 	return nil
-}
-
-// appendImageBlocks converts image inputs into ACP image content blocks appended to blocks.
-func appendImageBlocks(blocks []promptBlock, images []chat.ImageInput) []promptBlock {
-	const image = "image"
-	for _, part := range images {
-		blocks = append(blocks, promptBlock{
-			Type: image,
-			Text: "",
-			Data: part.Data,
-			MIME: part.MediaType,
-		})
-	}
-	return blocks
 }
 
 // Command runs an advertised native command outside ordinary delivery and reports lost session continuity.

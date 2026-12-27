@@ -324,15 +324,9 @@ describe('Managed composer', () => {
       }),
     );
 
-    // Act: select a standalone command immediately before an existing space (leading and mid-sentence) and before a newline.
+    // Act: select a leading standalone command immediately before an existing space and before a newline.
     for (const sample of [
       { input: '/ details', anchor: 1, wantDoc: '/explain details', wantHead: '/explain '.length },
-      {
-        input: 'Please / now',
-        anchor: 8,
-        wantDoc: 'Please /explain now',
-        wantHead: 'Please /explain '.length,
-      },
       { input: '/\ncheck', anchor: 1, wantDoc: '/explain \ncheck', wantHead: '/explain '.length },
     ]) {
       act(() =>
@@ -383,8 +377,8 @@ describe('Managed composer', () => {
     }
   });
 
-  // Verifies leading whitespace before a bound skill clears the binding without error, tokens highlight consistently across the draft and async command loads, and @ ignores embedded email tokens.
-  it('handles leading whitespace, multi-token highlights, async command updates, and @ word boundaries', async () => {
+  // Verifies leading whitespace before a bound skill clears the binding without error, tokens highlight only at offset 0 across async command loads, and @ ignores embedded email tokens.
+  it('handles leading whitespace, offset-0 command highlights, async command updates, and @ word boundaries', async () => {
     // Arrange a chat whose command catalog starts empty and then loads one skill and one standalone command.
     let commandsLoaded = false;
     let mentionQueries: string[] = [];
@@ -434,21 +428,21 @@ describe('Managed composer', () => {
     commandsLoaded = true;
     changed();
 
-    // Assert both repeated skill tokens highlight immediately upon catalog arrival without further editing.
+    // Assert only the leading offset-0 skill token highlights upon catalog arrival without further editing.
     await waitFor(() =>
       expect(
         Array.from(field.querySelectorAll('.sf-skill-token')).map((el) => el.textContent),
-      ).toEqual(['/check-instructions', '/check-instructions']),
+      ).toEqual(['/check-instructions']),
     );
 
-    // Act: bind a leading skill and then prepend a leading space and a newline before it.
+    // Act: bind a leading skill and then prepend a leading space, newline, or prose before it.
     typeText(field, '/check-instructions ');
     await waitFor(() =>
       expect(
         Array.from(field.querySelectorAll('.sf-skill-token')).map((el) => el.textContent),
       ).toEqual(['/check-instructions']),
     );
-    for (const prefix of [' ', '\n']) {
+    for (const prefix of [' ', '\n', 'Please ']) {
       act(() =>
         view.dispatch({
           changes: { from: 0, to: view.state.doc.length, insert: `${prefix}/check-instructions` },
@@ -456,13 +450,11 @@ describe('Managed composer', () => {
           userEvent: 'input.type',
         }),
       );
-      // Assert no blocking alert appears, Send remains enabled, and the skill stays highlighted.
+      // Assert no blocking alert appears, Send remains enabled, and non-leading skill tokens are not highlighted.
       await waitFor(() => expect(view.state.doc.toString()).toBe(`${prefix}/check-instructions`));
       expect(screen.queryByRole('alert')).toBeNull();
       expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled();
-      expect(
-        Array.from(field.querySelectorAll('.sf-skill-token')).map((el) => el.textContent),
-      ).toEqual(['/check-instructions']);
+      expect(field.querySelectorAll('.sf-skill-token')).toHaveLength(0);
     }
 
     // Act: verify standalone commands highlight only at offset 0 and unbind when preceded by whitespace.

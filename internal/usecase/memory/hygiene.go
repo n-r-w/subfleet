@@ -202,7 +202,10 @@ func scanMediaField(dec *jsontext.Decoder, src, key string) (isMedia bool, span 
 	if quote < 0 {
 		return false, byteSpan{}, true
 	}
-	return false, byteSpan{start: before + quote, end: after}, true
+	return false, byteSpan{
+		start: before + quote,
+		end:   after,
+	}, true
 }
 
 // redactBinaryObject replaces a non-empty inline data payload on a recognized media object.

@@ -12,14 +12,7 @@ import {
   startCompletion,
 } from '@codemirror/autocomplete';
 import { history, historyKeymap, insertNewline } from '@codemirror/commands';
-import {
-  EditorState,
-  Prec,
-  type Range,
-  StateEffect,
-  StateField,
-  Transaction,
-} from '@codemirror/state';
+import { EditorState, Prec, StateEffect, StateField, Transaction } from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -34,7 +27,7 @@ import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { fetchMentions } from '../../api/client';
 import type { Controls } from '../../api/types';
 import { buildFileReference, canDrillMentionPath } from '../../utils/fileReferences';
-import { rankCommands } from './commands';
+import { leadingToken, rankCommands } from './commands';
 import {
   type MentionMeta,
   renderHighlighted,
@@ -129,10 +122,32 @@ interface Props {
   editor?: RefObject<EditorView | null>;
 }
 
-// Inserts an explicit mention or command trigger at the current selection with surrounding spacing when needed.
+// Inserts a file-mention trigger at the caret, or places a slash trigger at document offset 0.
 export function insertTrigger(view: EditorView | null, trigger: '/' | '@') {
   if (!view) return;
   view.focus();
+  if (trigger === '/') {
+    const doc = view.state.doc.toString();
+    // Reopen completion on an existing offset-0 slash token instead of inserting a second slash.
+    const leading = /^\/[^\s/]*(?=\s|$)/.exec(doc);
+    if (leading) {
+      view.dispatch({
+        selection: { anchor: leading[0].length },
+        scrollIntoView: true,
+      });
+      startCompletion(view);
+      return;
+    }
+    const insert = doc.length > 0 && !/\s/.test(doc[0] ?? '') ? '/ ' : '/';
+    view.dispatch({
+      changes: { from: 0, to: 0, insert },
+      selection: { anchor: 1 },
+      scrollIntoView: true,
+      userEvent: 'input.type',
+    });
+    startCompletion(view);
+    return;
+  }
   const { from, to } = view.state.selection.main;
   const before = from > 0 ? view.state.sliceDoc(from - 1, from) : '';
   const after = to < view.state.doc.length ? view.state.sliceDoc(to, to + 1) : '';
@@ -169,25 +184,11 @@ function applyWithTrailingSpace(
 // Updates the active command catalog inside CodeMirror so token highlights refresh without document edits.
 const setCommands = StateEffect.define<Controls['commands']>();
 
-// Highlights prompt-bound skills at whitespace boundaries and standalone commands only at offset 0.
+// Highlights a recognized skill or standalone command only when it leads the draft at offset 0.
 function buildCommandDecorations(text: string, commands: Controls['commands']): DecorationSet {
-  if (!commands.length || !text) return Decoration.none;
-  const skills = new Set<string>();
-  const standalone = new Set<string>();
-  for (const cmd of commands) {
-    if (cmd.kind === 'prompt_bound') skills.add(cmd.name);
-    else standalone.add(cmd.name);
-  }
-  const mark = Decoration.mark({ class: 'sf-skill-token' });
-  const ranges: Range<Decoration>[] = [];
-  for (const match of text.matchAll(/\S+/g)) {
-    const token = match[0];
-    const start = match.index;
-    if (skills.has(token) || (start === 0 && standalone.has(token))) {
-      ranges.push(mark.range(start, start + token.length));
-    }
-  }
-  return ranges.length ? Decoration.set(ranges) : Decoration.none;
+  const token = leadingToken(text);
+  if (!token || !commands.some((cmd) => cmd.name === token)) return Decoration.none;
+  return Decoration.set([Decoration.mark({ class: 'sf-skill-token' }).range(0, token.length)]);
 }
 
 // Keeps command token highlights synchronized with both document edits and catalog refreshes.
@@ -216,7 +217,7 @@ const commandDecorations = StateField.define<{
   provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
 });
 
-// Matches an active mention or slash trigger at pos, requiring whitespace or line boundaries around both triggers.
+// Matches @ mentions at whitespace/line boundaries and / commands or skills only at document offset 0.
 function matchTrigger(
   state: EditorState,
   pos: number,
@@ -234,11 +235,9 @@ function matchTrigger(
     const token = mention[1] ?? '';
     return { kind: '@', from: pos - token.length, text: token };
   }
-  if (completionMode !== 'all' || !hasCommands) return null;
-  const slash = /(?:^|\s)(\/[^\s/]*)$/.exec(before);
-  if (!slash) return null;
-  const token = slash[1] ?? '';
-  return { kind: '/', from: pos - token.length, text: token };
+  if (completionMode !== 'all' || !hasCommands || line.number !== 1) return null;
+  if (!/^\/[^\s/]*$/.test(before)) return null;
+  return { kind: '/', from: 0, text: before };
 }
 
 // Navigates from an active mention by replacing only its token, not inserting a file reference.
