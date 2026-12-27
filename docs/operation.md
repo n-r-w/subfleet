@@ -522,7 +522,7 @@ Replace `7337` if you configured a different port.
 
 What reloads live vs. requires a restart:
 
-- **Reloads live:** `orchestrator`, `backends`, `agents`, `workflows_dir` and its contents, `server.max_depth`, `server.log_level`, and `server.worktree_branch_prefix`. Use **Reload config** in Web Workbench to apply a new branch prefix. Existing delegated conversations keep the settings they started with. Top-level Codex sessions receive updated instructions on the next `SessionStart` event.
+- **Reloads live:** `orchestrator`, `backends`, `agents`, `memory`, `workflows_dir` and its contents, `server.max_depth`, `server.log_level`, and `server.worktree_branch_prefix`. Use **Reload config** in Web Workbench to apply a new branch prefix. Existing delegated conversations keep their launch-time settings. Changes to `agents.<role>.memory_scope` apply on the next call, including on already-open connections. Top-level Codex sessions receive updated instructions on the next `SessionStart` event.
 - **Requires a restart:** switching to a different config file, or changing `server.port`, `server.web`, `server.state_dir`, `server.worktrees_dir`, `server.log_max_size_mib`, or `server.log_max_archives`.
 
 Press `Ctrl+C` in the daemon's terminal to stop a foreground daemon.

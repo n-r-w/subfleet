@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/stretchr/testify/require"
 
@@ -89,6 +90,20 @@ func TestMemoryPreCompaction(t *testing.T) {
 	require.Contains(t, string(scan), `"get_from":1`)
 	scan = callMemory(t, client, memoryScanTool, map[string]any{"query": "err4: fooZbar"}, false)
 	require.Contains(t, string(scan), `"total_matches":0`)
+
+	// Act by looking up the same passage in Global Search.
+	hits := searchMemory(t, h, memoryRegexLiteral, url.Values{"exact": {"true"}}).Hits
+	// Assert clipping is marked and the wire range highlights the match.
+	require.Len(t, hits, 1)
+	hit := hits[0]
+	require.Equal(t, task, hit.TaskId)
+	require.True(t, strings.HasPrefix(hit.Snippet, "…boundary prose "))
+	require.True(t, strings.HasSuffix(hit.Snippet, " tail…"))
+	require.Len(t, hit.MatchRanges, 1)
+	rangeOnWire := hit.MatchRanges[0]
+	units := utf16.Encode([]rune(hit.Snippet))
+	require.LessOrEqual(t, rangeOnWire.End, len(units))
+	require.Equal(t, memoryRegexLiteral, string(utf16.Decode(units[rangeOnWire.Start:rangeOnWire.End])))
 
 	// Assert Get continues inside the first turn and reassembles its complete original prompt.
 	var replay strings.Builder

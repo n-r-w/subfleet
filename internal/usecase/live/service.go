@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 
 	"github.com/samber/mo"
@@ -30,7 +31,7 @@ type Service struct {
 	mu sync.Mutex
 	// wake is closed and replaced whenever committed state or faults change.
 	wake chan struct{}
-	// workspaceRev advances when the workspace registry changes.
+	// workspaceRev advances when workspace snapshots need refreshing.
 	workspaceRev int64
 	// workspaceWake is closed and replaced on workspace invalidation only.
 	workspaceWake chan struct{}
@@ -55,18 +56,19 @@ type Service struct {
 }
 
 var (
-	_ memory.ChangeSource       = (*Service)(nil)
-	_ mcp.CallSignals           = (*Service)(nil)
-	_ executionuc.ChatSignals   = (*Service)(nil)
-	_ workflow.LivePublisher    = (*Service)(nil)
-	_ workspace.LiveNotifier    = (*Service)(nil)
-	_ executionuc.LivePublisher = (*Service)(nil)
-	_ operator.SessionSource    = (*Service)(nil)
-	_ orchestrator.Observations = (*Service)(nil)
-	_ lifecycle.Live            = (*Service)(nil)
-	_ status.LiveObserver       = (*Service)(nil)
-	_ webmonitor.SessionSource  = (*Service)(nil)
-	_ workstageuc.Live          = (*Service)(nil)
+	_ daemon.WorkspaceChangeNotifier = (*Service)(nil)
+	_ memory.ChangeSource            = (*Service)(nil)
+	_ mcp.CallSignals                = (*Service)(nil)
+	_ executionuc.ChatSignals        = (*Service)(nil)
+	_ workflow.LivePublisher         = (*Service)(nil)
+	_ workspace.LiveNotifier         = (*Service)(nil)
+	_ executionuc.LivePublisher      = (*Service)(nil)
+	_ operator.SessionSource         = (*Service)(nil)
+	_ orchestrator.Observations      = (*Service)(nil)
+	_ lifecycle.Live                 = (*Service)(nil)
+	_ status.LiveObserver            = (*Service)(nil)
+	_ webmonitor.SessionSource       = (*Service)(nil)
+	_ workstageuc.Live               = (*Service)(nil)
 )
 
 // New creates a shared observation source for the daemon.
@@ -95,7 +97,7 @@ func (s *Service) WorkspaceState() (revision int64, wake <-chan struct{}) {
 	return s.workspaceRev, s.workspaceWake
 }
 
-// NotifyWorkspaceChanged invalidates snapshots of the committed workspace registry.
+// NotifyWorkspaceChanged invalidates workspace snapshots after a registry or configuration change.
 func (s *Service) NotifyWorkspaceChanged() {
 	s.mu.Lock()
 	defer s.mu.Unlock()

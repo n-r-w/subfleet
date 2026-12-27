@@ -93,6 +93,7 @@ func stripBinaryRuns(text string) string {
 		if !looksBinary(compact) {
 			continue
 		}
+		end = wrappedBinaryEnd(text, start, end)
 		clean.WriteString(text[last:start])
 		clean.WriteString(binaryOmitted)
 		last = end
@@ -102,6 +103,31 @@ func stripBinaryRuns(text string) string {
 	}
 	clean.WriteString(text[last:])
 	return clean.String()
+}
+
+// wrappedBinaryEnd includes one short, complete final line after an established wrapped encoding.
+func wrappedBinaryEnd(text string, start, end int) int {
+	const (
+		minimumFullLine = 24
+		encodingQuantum = 4
+	)
+	if text[end-1] == '=' || !strings.ContainsRune(text[start:end], '\n') {
+		return end
+	}
+	rest, ok := strings.CutPrefix(strings.TrimPrefix(text[end:], "\r"), "\n")
+	if !ok {
+		return end
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	line = strings.TrimSuffix(line, "\r")
+	// Only consume a whole, shorter line of complete base64 quanta, never a prefix of a caption.
+	if len(line) >= minimumFullLine || len(line)%encodingQuantum != 0 || !base64Line.MatchString(line) {
+		return end
+	}
+	if _, err := base64.StdEncoding.Strict().DecodeString(line); err != nil {
+		return end
+	}
+	return len(text) - len(rest) + len(line)
 }
 
 // identifierRune recognizes neighboring characters that make a candidate part of a word.
@@ -146,7 +172,7 @@ func toolContent(
 	marker = name
 	cleanArgs := subfleetmcp.DisplayToolArgs(server, name, args)
 	if len(cleanArgs) != 0 {
-		sanitizeArgument(cleanArgs)
+		sanitizeArguments(cleanArgs)
 		if encoded, err := json.Marshal(cleanArgs, json.Deterministic(true)); err == nil {
 			marker = joinText(marker, string(encoded))
 		}
@@ -178,7 +204,12 @@ func sanitizeToolBody(server, name, text string) string {
 	return sanitize(text)
 }
 
-// sanitizeArgument cleans values in the detached display tree before JSON escapes line breaks.
+// sanitizeArguments cleans a detached display argument tree before any formatting.
+func sanitizeArguments(args map[string]any) {
+	sanitizeArgument(args)
+}
+
+// sanitizeArgument cleans a JSON value, replacing strings and traversing nested containers.
 func sanitizeArgument(value any) any {
 	switch arg := value.(type) {
 	case map[string]any:

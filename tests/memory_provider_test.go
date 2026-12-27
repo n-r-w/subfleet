@@ -22,6 +22,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/memoryprovider"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
+	wire "github.com/n-r-w/subfleet/tests/internal/operator"
 )
 
 // Memory provider configuration prefixes make query and background requests independently controllable.
@@ -109,6 +110,22 @@ func TestMemoryProviderLifecycle(t *testing.T) {
 	sendMemoryTurn(t, h, task, "turn-b", "A second durable note for restart.")
 	waitMemorySignal(t, oldBatch.Entered)
 	assertMemoryVectorSketch(t, provider, client)
+	const (
+		reloadObserver = "reload-observer"
+		workspaceEvent = "workspace_changed"
+	)
+	_, err := openRawSSE(t.Context(), h, wire.OpenRequest{
+		Name: reloadObserver,
+		Request: wire.Request{
+			Method:  http.MethodGet,
+			Path:    "/api/v1/web/stream",
+			Task:    "",
+			Part:    "",
+			Query:   nil,
+			Headers: map[string]string{"Accept": "text/event-stream"},
+		},
+	})
+	require.NoError(t, err)
 
 	// Act by applying the new model and document prefix with the old batch in flight.
 	replaceMemoryConfig(t, h, memoryEmbeddingModel, "embedding-b")
@@ -117,8 +134,20 @@ func TestMemoryProviderLifecycle(t *testing.T) {
 	waitMemorySignal(t, oldBatch.Canceled)
 	waitMemorySignal(t, newBatch.Entered)
 
-	// Assert backlog and that incompatible vectors never contribute to a new query.
+	// Assert an already-connected browser is notified and can see the new provider with its backlog.
+	_, err = h.streams.Read(t.Context(), wire.StreamRead{
+		Name:            reloadObserver,
+		Count:           1,
+		Event:           workspaceEvent,
+		Match:           nil,
+		AllowEOF:        false,
+		AllowTruncation: false,
+	})
+	require.NoError(t, err)
 	status := scriptedHTTP[webapi.WebMemoryStatusResponse](t, h, http.MethodGet, memoryStatusPath, http.StatusOK, nil)
+	require.NotNil(t, status.Embeddings)
+	require.NotNil(t, status.Embeddings.Model)
+	require.Equal(t, "embedding-b", *status.Embeddings.Model)
 	require.NotNil(t, status.Index)
 	require.Positive(t, status.Index.EmbeddingsPending)
 	require.Empty(t, searchMemory(t, h, memoryParaphrase, nil).Hits)

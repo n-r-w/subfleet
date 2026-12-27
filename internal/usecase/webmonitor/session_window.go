@@ -117,7 +117,7 @@ func replaySessionEvents(
 	if err != nil {
 		return nil, err
 	}
-	replay := transcript.NewSessionReplay(actions)
+	replay := transcript.NewSessionReplay(actions, nil)
 	for after < interval.last {
 		page, pageErr := read.ReadWebEventPage(ctx, WebEventQuery{
 			ID:    id,

@@ -388,7 +388,18 @@ func newManagedRuntime(t *testing.T, ctx context.Context, cfg config.Config) *ma
 		candidate.Workflows = nil
 		return candidate, nil
 	}
-	lifecycle, err := daemon.New(ctx, cfg, load, roles, executor, nil, new(slog.LevelVar), controller.RefreshTools, nil)
+	lifecycle, err := daemon.New(
+		ctx,
+		cfg,
+		load,
+		roles,
+		executor,
+		nil,
+		new(slog.LevelVar),
+		controller.RefreshTools,
+		nil,
+		observations,
+	)
 	require.NoError(t, err)
 	require.NoError(t, executor.Restore(ctx))
 	server := httptest.NewServer(controller)

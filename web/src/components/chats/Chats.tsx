@@ -1,4 +1,4 @@
-import { PlusOutlined } from '@ant-design/icons';
+import { DatabaseOutlined, PlusOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Spin } from 'antd';
 import { useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
@@ -21,6 +21,9 @@ import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
 
 // Confirmation shared by both sidebar menus.
 const PATH_COPIED = 'Path copied';
+
+/** Accessible status for projects excluded from session memory. */
+const NO_MEMORY = 'No memory';
 
 /** Project-local parked disclosure and continuation labels. */
 const PARKED_LABEL = 'Waiting & on hold';
@@ -342,10 +345,12 @@ export function Chats({
                     <span className="sf-group-name">{project.name}</span>{' '}
                     {project.memory_excluded && (
                       <span
-                        className="sf-pill sf-project-memory-badge"
-                        title="Excluded from session memory"
+                        className="sf-project-memory-badge"
+                        role="img"
+                        aria-label={NO_MEMORY}
+                        title={NO_MEMORY}
                       >
-                        No memory
+                        <DatabaseOutlined aria-hidden="true" />
                       </span>
                     )}
                     {((archived && closed) || (totals.get(key) ?? 0) > 1) && (

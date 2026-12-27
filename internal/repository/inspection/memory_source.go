@@ -164,7 +164,10 @@ func (s *Service) ResolveEligibleConversations(
 				continue
 			}
 			out.Roots[root.RootID] = root
-			members = append(members, memoryMember{conversation: rootMemoryConversation(root), updated: root.UpdatedAt})
+			members = append(members, memoryMember{
+				conversation: rootMemoryConversation(root),
+				updated:      root.UpdatedAt,
+			})
 		}
 		if filter.IncludeDelegated && len(out.Roots) != 0 {
 			delegated, readErr := snapshot.eligibleMemoryChildren(ctx, rootID, out.Roots)

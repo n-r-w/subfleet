@@ -23,6 +23,8 @@ const reloadLabel = 'Reload config';
 const settingsLabel = 'Settings';
 const themeLabel = 'Toggle theme';
 const searchLabel = 'Search';
+/** Shortcut hint for the global Search trigger. */
+const searchTitle = 'Search history (Ctrl+K)';
 const settingsLoadError = 'Settings could not be loaded.';
 
 /** Settings content stays out of the startup bundle. */
@@ -129,6 +131,8 @@ function SendingSettings({
       open={open}
       onOpenChange={setOpen}
       trigger="click"
+      fresh
+      classNames={{ root: 'sf-settings-popover' }}
       placement="bottomRight"
       align={{ overflow: { shiftX: true, adjustY: true } }}
       content={
@@ -294,6 +298,7 @@ export function TopBar({
           {onSearch && (
             <IconButton
               label={searchLabel}
+              title={searchTitle}
               icon={<SearchOutlined />}
               onClick={(event) => onSearch(event.currentTarget)}
             />

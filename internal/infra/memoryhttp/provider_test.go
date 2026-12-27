@@ -143,7 +143,12 @@ func TestMissingCredential(t *testing.T) {
 	const name = "SUBFLEET_TEST_MEMORYHTTP_UNSET_KEY"
 	t.Setenv(name, "")
 	require.NoError(t, os.Unsetenv(name))
-	target := endpoint{baseURL: "", route: "", apiKeyEnv: mo.Some(name), timeout: 0}
+	target := endpoint{
+		baseURL:   "",
+		route:     "",
+		apiKeyEnv: mo.Some(name),
+		timeout:   0,
+	}
 
 	// Act on the configured credential reference.
 	key, err := target.apiKey()
@@ -195,8 +200,12 @@ func TestInvalidRequestFailsLocally(t *testing.T) {
 			cancel()
 			req := memory.EmbedRequest{
 				Provider: config.MemoryEmbeddingsConfig{
-					BaseURL: tc.base, Model: "embed", APIKeyEnv: mo.None[string](),
-					QueryPrefix: "", DocumentPrefix: "", Timeout: 0,
+					BaseURL:        tc.base,
+					Model:          "embed",
+					APIKeyEnv:      mo.None[string](),
+					QueryPrefix:    "",
+					DocumentPrefix: "",
+					Timeout:        0,
 				},
 				Texts: []string{tc.text},
 			}

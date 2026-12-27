@@ -47,7 +47,8 @@ export default function MemorySettingsSection() {
     cancel.current?.focus();
     cancel.current?.scrollIntoView?.({ block: 'nearest' });
   }, [confirm]);
-  const status = query.data;
+  // Do not show cached provider health while the status for this opening is still loading.
+  const status = query.isFetching && !query.isFetchedAfterMount ? undefined : query.data;
   const index = status?.index;
   return (
     <section className="sf-memory-settings" aria-label="Memory & Search">
@@ -71,8 +72,10 @@ export default function MemorySettingsSection() {
               <div>
                 <dt>Index</dt>
                 <dd>
-                  {index.chunks_total} indexed chunks · {index.embeddings_pending} embeddings
-                  pending
+                  {index.chunks_total} indexed chunks ·{' '}
+                  <span className="sf-memory-pending">
+                    {index.embeddings_pending} embeddings pending
+                  </span>
                 </dd>
               </div>
             )}

@@ -31,7 +31,12 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.sf-project-memory {
+.sf-memory-pending {
+  white-space: nowrap;
+}
+.sf-project-slot.sf-project-memory {
+  display: block;
+  overflow: auto;
   padding: 14px 0;
 }
 .sf-project-memory-toggle {

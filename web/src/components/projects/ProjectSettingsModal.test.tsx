@@ -107,6 +107,8 @@ it('confirms purge, restores the switch on cancel, and discloses providers befor
   // Arrange memory status and a project-scoped mutation with an observable queue receipt.
   let excluded = false;
   let queued = false;
+  let model: string | undefined;
+  let failStatus = false;
   const mutations: boolean[] = [];
   const view = mount(
     (url, init) => {
@@ -117,9 +119,10 @@ it('confirms purge, restores the switch on cancel, and discloses providers befor
         return Response.json({ project_key: 'p', excluded, indexing_queued: queued });
       }
       expect(url.searchParams.get('project_key')).toBe('p');
+      if (failStatus) return Response.json({ error: 'Status unavailable' }, { status: 503 });
       return Response.json({
         enabled: true,
-        embeddings: { status: 'healthy', model: 'bge-model' },
+        embeddings: model && { status: 'healthy', model },
         project: {
           excluded,
           indexing_queued: queued,
@@ -148,9 +151,18 @@ it('confirms purge, restores the switch on cancel, and discloses providers befor
     // Assert the committed receipt updates policy and count.
     await waitFor(() => expect(control).toHaveAttribute('aria-checked', 'false'));
     expect(screen.getByText('0 indexed chunks')).toBeVisible();
-    // Act by starting inclusion; assert disclosure precedes the write.
+    // Act by attempting inclusion while the status read fails.
+    failStatus = true;
     fireEvent.click(control);
-    expect(screen.getByText(/external providers \(bge-model\)/)).toBeVisible();
+    // Assert a failed read blocks inclusion.
+    expect(await screen.findByText(/Status unavailable/)).toBeVisible();
+    expect(mutations).toEqual([true]);
+    // Act after an external reload has configured a provider absent from the cached status.
+    failStatus = false;
+    model = 'bge-model';
+    fireEvent.click(control);
+    // Assert disclosure precedes the write.
+    expect(await screen.findByText(/external providers \(bge-model\)/)).toBeVisible();
     expect(mutations).toEqual([true]);
     fireEvent.click(screen.getByRole('button', { name: 'Include project' }));
     // Assert progress replaces the old indexed total.

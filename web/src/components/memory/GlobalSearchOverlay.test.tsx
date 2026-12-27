@@ -116,25 +116,37 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
         </MemoryRouter>
       </QueryClientProvider>,
     );
+    const query = screen.getByRole('textbox', { name: 'Search query' });
     // Act by editing the initial query.
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search query' }), {
+    fireEvent.change(query, {
       target: { value: 'trace' },
     });
     const literal = (await screen.findByText(hit.title)).closest('article');
     const semantic = screen.getByText(second.title).closest('article');
     if (!literal || !semantic) throw new Error('Expected two search result rows');
-    // Assert markup is sourced from the range and the semantic result has no literal mark.
+    // Assert selection semantics and literal highlights identify the active result.
+    const list = screen.getByRole('listbox', { name: 'Search results' });
+    expect(within(list).getByRole('option', { selected: true })).toHaveTextContent(hit.title);
+    expect(within(list).getByRole('option', { selected: false })).toHaveTextContent(second.title);
     expect(literal.querySelector('mark')).toHaveTextContent('trace');
     expect(semantic.querySelector('mark')).toBeNull();
     await waitFor(() => expect(within(semantic).getByText('Semantic')).toBeVisible());
     const date = within(literal).getByText(formatDateTime(hit.created_at));
     expect(date).toHaveAttribute('title', formatFullDateTime(hit.created_at));
+    const last = within(semantic).getByRole('button', { name: /Copy reference/ });
+    // Act by tabbing across both ends of the dialog.
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    // Assert focus stays in Search in both directions.
+    expect(query).toHaveFocus();
+    fireEvent.keyDown(query, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
     // Act using the reference, diagnostics and navigation controls independently.
     fireEvent.click(
       within(literal).getByRole('button', { name: 'Copy reference for Search findings' }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'View diagnostics' }));
-    fireEvent.click(within(literal).getByRole('button', { name: /Search findings.*Tool output/ }));
+    fireEvent.click(within(literal).getByRole('option', { name: /Search findings.*Tool output/ }));
     // Assert copying never displaced the date and callbacks retained the actual hit.
     await waitFor(() =>
       expect(clipboard).toHaveBeenCalledWith(

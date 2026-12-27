@@ -140,6 +140,9 @@ func (p *Projector) classifyTool(
 		delete(args, historicalWaitModeArg)
 		result = waitResultWithoutNotice(result)
 	}
+	if p.cleanArguments != nil {
+		p.cleanArguments(args)
+	}
 	setGenericTool(entry, args, facts, state, result)
 	return false
 }

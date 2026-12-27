@@ -3,6 +3,7 @@
 package tests
 
 import (
+	"encoding/base64"
 	"encoding/json/jsontext"
 	"net/http"
 	"net/url"
@@ -43,7 +44,13 @@ func TestMemoryOutboundIsolation(t *testing.T) {
 	require.NoError(t, os.Mkdir(excludedDir, 0o700))
 	startMemoryDaemon(t, h)
 	included := launchMemoryChat(t, h, includedDir, "included")
+	encoded := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\x00\x01\x02\xfe\xf0", 93)))
+	var wrapped []string
+	for offset := 0; offset < len(encoded); offset += 76 {
+		wrapped = append(wrapped, encoded[offset:min(offset+76, len(encoded))])
+	}
 	sendMemoryTurn(t, h, included, "image", memoryCaption+"\ndata:image/png;base64,"+memoryBlob+
+		"\nBinary attachment:\n"+strings.Join(wrapped, "\n")+"\nEnd of attachment."+
 		"\norchestrator_token="+memoryProtocolCanary)
 	waitMemorySignal(t, first.Entered)
 
@@ -91,6 +98,14 @@ func TestMemoryOutboundIsolation(t *testing.T) {
 			require.True(t, req.Authorized)
 			require.NotContains(t, req.Body, memoryExcludedCanary, "%s contained excluded content", route)
 			require.NotContains(t, req.Body, memoryBlob, "%s contained inline binary", route)
+			require.NotContains(t, req.Body, wrapped[0], "%s contained the first wrapped binary line", route)
+			require.NotContains(
+				t,
+				req.Body,
+				wrapped[len(wrapped)-1],
+				"%s contained the short wrapped binary tail",
+				route,
+			)
 			require.NotContains(t, req.Body, memoryProtocolCanary, "%s contained the history token", route)
 		}
 	}

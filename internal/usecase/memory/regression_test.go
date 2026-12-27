@@ -19,14 +19,34 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
-// TestManagedWrappedArgumentsStayOutOfProviders verifies the indexed marker and both outbound inputs.
-func TestManagedWrappedArgumentsStayOutOfProviders(t *testing.T) {
+// TestWrappedArgumentsStayOutOfProviders verifies the indexed marker and both outbound inputs.
+func TestWrappedArgumentsStayOutOfProviders(t *testing.T) {
 	t.Parallel()
-	// Arrange a command with wrapped binary in a nested argument, followed by readable text.
-	encoded := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\x00\x01\x02\xfe\xf0", 90)))
+	for _, delegated := range []bool{false, true} {
+		name := "managed short tail"
+		if delegated {
+			name = "delegated nested edits"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			verifyWrappedArgumentsStayOutOfProviders(t, delegated)
+		})
+	}
+}
+
+// verifyWrappedArgumentsStayOutOfProviders runs the same outbound checks for both replay paths.
+func verifyWrappedArgumentsStayOutOfProviders(t *testing.T, delegated bool) {
+	t.Helper()
+	// Arrange nested tool edits containing wrapped binary followed by readable text.
+	repeats := 93 // 465 bytes leave a 12-character line at width 76.
+	if delegated {
+		repeats = 90 // Isolate the delegated formatting defect from short-tail removal.
+	}
+	encoded := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\x00\x01\x02\xfe\xf0", repeats)))
 	var lines []string
 	for len(encoded) > 0 {
 		n := min(76, len(encoded))
@@ -35,12 +55,8 @@ func TestManagedWrappedArgumentsStayOutOfProviders(t *testing.T) {
 	}
 	command := "base64 -d <<'EOF'\n" + strings.Join(lines, "\n") + "\nEOF\nprintf 'readable suffix'"
 	nested := []any{map[string]any{"command": command}}
-	item := testItem(1, execution.EventKind(execution.ToolCall), "command", "")
-	item.Item.Tool, item.Item.ToolArgs = "shell", map[string]any{"commands": nested}
-	attempt := testAttempt(1, item)
-	blocks := managedBlocks(&attempt, true)
-	require.Len(t, blocks, 1)
-	chunk := rankChunk(1, 1, memory.BlockToolCall, blocks[0].text)
+	args := map[string]any{"edits": nested}
+	chunk := rankChunk(1, 1, memory.BlockToolCall, wrappedArgumentMarker(t, delegated, args))
 	ctl := gomock.NewController(t)
 	store, source := NewMockIndexStore(ctl), NewMockHistorySource(ctl)
 	embedder, reranker := NewMockEmbedder(ctl), NewMockReranker(ctl)
@@ -82,9 +98,40 @@ func TestManagedWrappedArgumentsStayOutOfProviders(t *testing.T) {
 	for _, text := range []string{chunk.Text, document, passage} {
 		require.Contains(t, text, binaryOmitted)
 		require.NotContains(t, text, lines[0])
+		require.NotContains(t, text, lines[len(lines)-1])
+		require.Contains(t, text, "EOF")
 		require.Contains(t, text, "readable suffix")
 	}
-	require.Equal(t, command, nested[0].(map[string]any)["command"])
+	require.Equal(t, map[string]any{"edits": []any{map[string]any{"command": command}}}, args)
+}
+
+// wrappedArgumentMarker replays a tool invocation as a real history row.
+func wrappedArgumentMarker(t *testing.T, delegated bool, args map[string]any) string {
+	t.Helper()
+	if delegated {
+		call := delegatedOutput(1, execution.ToolCall, "edit", "")
+		call.Facts.ToolArgs = args
+		history := DelegatedConversation{
+			Conversation: testConversation("sf-1", "work"),
+			Watermark:    Watermark{},
+			Events:       []execution.HistoryEvent{call},
+			Positions: map[int64]transcript.SessionPosition{
+				1: {Cursor: 1, Settlement: mo.None[execution.Outcome]()},
+			},
+			Points:      nil,
+			Actions:     nil,
+			Settlements: nil,
+		}
+		turns := assembleDelegated(history, true).turns
+		require.Len(t, turns, 1)
+		return blockWithText(t, turns[0].blocks, "readable suffix").text
+	}
+	item := testItem(1, execution.EventKind(execution.ToolCall), "command", "")
+	item.Item.Tool, item.Item.ToolArgs = "shell", args
+	attempt := testAttempt(1, item)
+	blocks := managedBlocks(&attempt, true)
+	require.Len(t, blocks, 1)
+	return blocks[0].text
 }
 
 // TestRecallRejectsAnInvalidatedGeneration distinguishes exclusion from ordinary reranker failure.

@@ -3,6 +3,7 @@
 package memory
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -249,12 +250,77 @@ func TestSearchWithDegradedIndexPreservesDiagnostic(t *testing.T) {
 			ExcludedProjectsOmitted: false,
 		}, nil)
 	store.EXPECT().SearchFTS(gomock.Any(), gomock.Any()).Return(nil, storageErr)
-	// Act by using ranked Web search.
+	store.EXPECT().StatusCounts(gomock.Any(), mo.None[string](), "").Return(IndexCounts{}, nil)
+	store.EXPECT().StorageError().Return(nil)
+
+	// Act by using ranked Web search and then requesting index status.
 	out, err := service.SearchHistory(t.Context(), operatorSearch("text", memory.ScopeAll))
-	// Assert a degraded response retains the original diagnostic and never invents hits.
+	status, statusErr := service.Status(t.Context(), false, mo.None[string]())
+
+	// Assert the search never invents hits and both responses preserve the original diagnostic.
 	require.NoError(t, err)
 	require.Empty(t, out.Hits)
 	require.Equal(t, mo.Some(storageErr.Error()), out.DegradedReason)
+	require.NoError(t, statusErr)
+	require.Equal(t, mo.Some(storageErr.Error()), status.Index.StorageError)
+}
+
+// TestCanceledFTSSearchDoesNotRecordStorageError checks cancellation without poisoning subsequent diagnostics.
+func TestCanceledFTSSearchDoesNotRecordStorageError(t *testing.T) {
+	t.Parallel()
+	// Arrange a ranked lookup whose FTS read is canceled by its caller.
+	ctl := gomock.NewController(t)
+	store, source := NewMockIndexStore(ctl), NewMockHistorySource(ctl)
+	service := New(store, source, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(
+		EligibleConversations{
+			Conversations:           []Conversation{testConversation(root.RootID, root.ProjectKey)},
+			Roots:                   map[string]RootEligibility{root.RootID: root},
+			ExcludedProjectsOmitted: false,
+		}, nil)
+	store.EXPECT().
+		SearchFTS(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(ctx context.Context, _ FTSQuery) ([]LexicalMatch, error) {
+			cancel()
+			return nil, ctx.Err()
+		})
+	store.EXPECT().StatusCounts(gomock.Any(), mo.None[string](), "").Return(IndexCounts{}, nil)
+	store.EXPECT().StorageError().Return(nil)
+
+	// Act by running the canceled search and then requesting status independently.
+	_, searchErr := service.SearchHistory(ctx, operatorSearch("text", memory.ScopeAll))
+	status, statusErr := service.Status(t.Context(), false, mo.None[string]())
+
+	// Assert the caller sees cancellation but the index remains healthy.
+	require.ErrorIs(t, searchErr, context.Canceled)
+	require.NoError(t, statusErr)
+	require.True(t, status.Index.StorageError.IsNone())
+}
+
+// TestUnmatchedWebHitMarksTruncation checks an excerpt with lexical evidence but no contiguous match.
+func TestUnmatchedWebHitMarksTruncation(t *testing.T) {
+	t.Parallel()
+	// Arrange a cut in the middle of a hyphenated word.
+	prefix := strings.TrimSpace(strings.Repeat("before ", 33))
+	chunk := rankChunk(1, 1, memory.BlockAssistant, prefix+" Pre-compaction details")
+	match := rankedMatch{
+		chunk:   chunk,
+		score:   0,
+		best:    0,
+		lexical: true,
+		vector:  false,
+	}
+	root := testRoot(chunk.RootID, chunk.ProjectKey)
+
+	// Act by projecting the ranked candidate for Workbench.
+	hit := webHit(&match, "before details", testConversation(root.RootID, root.ProjectKey), root)
+
+	// Assert it marks the omitted suffix without inventing match ranges.
+	require.Equal(t, prefix+"…", hit.Snippet)
+	require.Empty(t, hit.MatchRanges)
 }
 
 // TestRecallRoleAndContext checks role selection, oneline excerpts, and neighboring turns from durable history.

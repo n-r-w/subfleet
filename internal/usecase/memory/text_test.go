@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
@@ -33,8 +34,22 @@ func TestLiteralSnippet(t *testing.T) {
 	require.Empty(t, empty)
 	// Act and assert that the context shrinks relative to the result, not the original text.
 	clipped, relative := literalSnippet(strings.Repeat("😀", 150)+text+strings.Repeat("界", 170), "привет.*")
-	require.Equal(t, 248, utf8.RuneCountInString(clipped))
-	require.Equal(t, 239, relative[0].Start)
+	require.Equal(t, 250, utf8.RuneCountInString(clipped))
+	require.Equal(t, 240, relative[0].Start)
+
+	// Arrange cuts inside longer words around two mixed-script matches.
+	word := "MatchПривет😀"
+	middle := strings.Repeat("before ", 16) + "🧪 " + word + " / " + word + " " + strings.Repeat("after ", 14)
+	passage := strings.Repeat("lead", 12) + " " + middle + strings.Repeat("pre-compaction", 8)
+	// Act by building a marked excerpt from the middle of the passage.
+	clipped, relative = literalSnippet(passage, "matchпривет😀")
+	// Assert the cuts keep only complete words and the marker shifts the UTF-16 ranges.
+	require.Equal(t, "…"+strings.TrimSpace(middle)+"…", clipped)
+	require.Equal(t, []web.MatchRange{{Start: 116, End: 129}, {Start: 132, End: 145}}, relative)
+	units := utf16.Encode([]rune(clipped))
+	for _, match := range relative {
+		require.Equal(t, word, string(utf16.Decode(units[match.Start:match.End])))
+	}
 }
 
 // TestSplitPassage checks preferred boundaries, overlap, hard rune limits and round-trip text.

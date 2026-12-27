@@ -11,17 +11,37 @@ import './conversation-find.css';
 /** The find endpoint caps each page to this many matching entries. */
 const pageSize = 200;
 
-/** Highlights the active find text in the rendered row without rewriting Markdown or tool DOM. */
-function useVisibleFindText(field: RefObject<HTMLInputElement | null>, query?: string) {
+/** Reveals a match inside the nearest bounded payload without moving the outer transcript. */
+function revealPayloadRange(range: Range) {
+  const scroller = range.startContainer.parentElement?.closest<HTMLElement>(
+    '.sf-payload-viewport[data-bounded="true"] > .sf-payload-scroll',
+  );
+  if (!scroller) return true;
+  if (!scroller.clientHeight) return false;
+  if (scroller.scrollHeight <= scroller.clientHeight) return true;
+  const { top, bottom, height } = range.getBoundingClientRect();
+  if (!height) return false;
+  const start = scroller.getBoundingClientRect().top + scroller.clientTop;
+  const end = start + scroller.clientHeight;
+  if (top < start) scroller.scrollTop += top - start;
+  else if (bottom > end) scroller.scrollTop += bottom - end;
+  return true;
+}
+
+/** Highlights only the accepted Find landing without rewriting Markdown or tool DOM. */
+function useVisibleFindText(field: RefObject<HTMLInputElement | null>, landing?: MemoryJump) {
   useLayoutEffect(() => {
     const stream = field.current?.closest('.sf-stream-body');
-    if (!query || !stream || !globalThis.CSS?.highlights || !globalThis.Highlight) return;
+    const query = landing?.findQuery;
+    if (!query || !stream) return;
+    const highlights = globalThis.CSS?.highlights;
+    let revealed = false;
     const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
     const name = 'sf-conversation-match';
     function update() {
       const root = stream?.querySelector('.sf-memory-landed');
       if (!root) {
-        CSS.highlights.delete(name);
+        highlights?.delete(name);
         return;
       }
       const ranges: Range[] = [];
@@ -36,7 +56,9 @@ function useVisibleFindText(field: RefObject<HTMLInputElement | null>, query?: s
           ranges.push(range);
         }
       }
-      CSS.highlights.set(name, new Highlight(...ranges));
+      if (highlights && globalThis.Highlight) highlights.set(name, new Highlight(...ranges));
+      // Disclosure and virtualization can mount the match after the initial update.
+      if (!revealed && ranges[0]) revealed = revealPayloadRange(ranges[0]);
     }
     update();
     const observer = new MutationObserver(update);
@@ -49,18 +71,24 @@ function useVisibleFindText(field: RefObject<HTMLInputElement | null>, query?: s
     });
     return () => {
       observer.disconnect();
-      CSS.highlights.delete(name);
+      highlights?.delete(name);
     };
-  }, [field, query]);
+  }, [field, landing]);
 }
 
 /** Non-modal controls for finding durable entries beyond the loaded viewport. */
 export default function ConversationFindBar({
+  field,
+  landing,
   taskId,
   sessionId,
   onMatch,
   onClose,
 }: {
+  /** The header can refocus this input without remounting Find. */
+  field: RefObject<HTMLInputElement | null>;
+  /** Accepted stream landing, including its unique navigation token. */
+  landing?: MemoryJump;
   /** Open main chat, when finding outside Subagent Detail. */
   taskId?: string;
   /** Open delegated session, when finding inside Subagent Detail. */
@@ -70,7 +98,6 @@ export default function ConversationFindBar({
   /** Closes the floating bar. */
   onClose: () => void;
 }) {
-  const field = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<number>();
   const target = sessionId ? { session_id: sessionId } : { task_id: taskId };
@@ -92,11 +119,11 @@ export default function ConversationFindBar({
     retry: false,
   });
   const match = firstMatch ?? page.data?.matches[index - offset];
-  useVisibleFindText(field, match ? query : undefined);
+  useVisibleFindText(field, landing);
   const sent = useRef<WebConversationFindMatch | undefined>(undefined);
   useLayoutEffect(() => {
     field.current?.focus();
-  }, []);
+  }, [field]);
   useLayoutEffect(() => {
     if (!match || sent.current === match) return;
     sent.current = match;

@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { board } from '../test/board';
 import { original as sessionEntry, snapshot as sessionSnapshot } from '../test/monitorShell';
 import { browse, PRIOR_DAY_ISO, page, StubEventSource } from '../test/shell';
 import { transcriptHistory } from '../test/transcript';
@@ -81,7 +82,7 @@ it('lands in cold Subagent Detail at the selected slot instead of its same-curso
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search query' }), {
       target: { value: 'delegated' },
     });
-    fireEvent.click(await screen.findByRole('button', { name: /Delegated findings.*Tool output/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /Delegated findings.*Tool output/ }));
     // Assert the exact slot is highlighted, tool output is expanded, and local find is available.
     const result = await screen.findByText('Unique delegated result');
     expect(result.closest('.sf-memory-landed')).not.toBeNull();
@@ -126,7 +127,7 @@ it('refreshes the No memory badge over SSE and opens a non-Git project at its Me
     excluded = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', { rev: 2 }));
     // Assert the project readback updates the group heading.
-    expect(await screen.findByText('No memory')).toBeVisible();
+    expect(await screen.findByRole('img', { name: 'No memory' })).toBeVisible();
     // Act by opening settings from the project menu.
     fireEvent.click(screen.getByRole('button', { name: `Actions for ${task.project.name}` }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Project settings' }));
@@ -251,11 +252,180 @@ it('offers local find with memory disabled and leaves the second shortcut to the
       expect(screen.getByText('trace Alpha').closest('.sf-memory-landed')).not.toBeNull(),
     );
     expect(within(bar).getByRole('status')).toHaveTextContent('1 / 3');
+    // Act by reactivating Find from its header button.
+    const trigger = screen.getByRole('button', { name: 'Find in conversation' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    // Assert the input is refocused without losing the selected hit.
+    expect(input).toHaveFocus();
+    expect(input).toHaveProperty('selectionEnd', 'trace'.length);
+    expect(within(bar).getByRole('status')).toHaveTextContent('1 / 3');
+    expect(screen.getByText('trace Alpha').closest('.sf-memory-landed')).not.toBeNull();
     // Act by replacing the known query.
     fireEvent.change(input, { target: { value: 'absent phrase' } });
     // Assert no match or old visual highlight survives the query edit.
     expect(within(bar).getByRole('status')).toHaveTextContent('0 / 0');
     expect(document.querySelector('.sf-memory-landed')).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// Find opens a direct-child response and reveals a deep match without overriding manual scrolling.
+it.each(['child response', 'tool output'])('reveals a match inside %s', async (kind) => {
+  // Arrange an overflowing payload and simulate browser range geometry in the shell test.
+  const text = `${'Earlier output\n'.repeat(80)}Needle at the end`;
+  const child = kind === 'child response';
+  const event = child
+    ? {
+        cursor: 76,
+        created_at: PRIOR_DAY_ISO,
+        kind: 'turn_finished',
+        child_settlement: {
+          session_id: sessionSnapshot.session.id,
+          agent: 'reviewer',
+          prompt_number: 1,
+          outcome: 'completed',
+          response: text,
+        },
+      }
+    : {
+        ...activity(76, 'tool_result', text, false, 1, 'tool'),
+        chat: { ...activity(76, 'tool_result', text, false, 1, 'tool').chat, tool: 'read' },
+      };
+  const makeRect = (range: Range) =>
+    new DOMRect(
+      0,
+      1000 - (range.startContainer.parentElement?.closest('.sf-payload-scroll')?.scrollTop ?? 0),
+      30,
+      18,
+    );
+  const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (
+    this: Element,
+  ) {
+    return this.matches('.sf-payload-scroll') ? 1100 : 0;
+  });
+  const viewport = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (
+    this: Element,
+  ) {
+    return this.matches('.sf-payload-scroll') ? 220 : 0;
+  });
+  const range = vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: Range,
+  ) {
+    return makeRect(this);
+  });
+  vi.stubGlobal(
+    'Highlight',
+    class extends Set<Range> {
+      constructor(...ranges: Range[]) {
+        super(ranges);
+      }
+    },
+  );
+  vi.stubGlobal('CSS', { ...globalThis.CSS, highlights: new Map() });
+  vi.stubGlobal('EventSource', StubEventSource);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input) => {
+      const path = new URL(String(input), location.origin).pathname;
+      if (path.endsWith('/memory/status')) return Response.json({ enabled: true });
+      if (path.endsWith('/memory/find'))
+        return Response.json({ total_entries: 1, matches: [match(76, 'Needle')] });
+      if (path.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (path.endsWith('/work-stages')) return Response.json({ stages: [] });
+      if (path.endsWith(`/tasks/${task.id}`))
+        return Response.json({ ...detail, cursor: 76, timeline: [event] });
+      return Response.json(page);
+    }),
+  );
+  try {
+    browse(`/tasks/${task.id}`);
+    // Act by finding the text in the collapsed payload.
+    fireEvent.click(await screen.findByRole('button', { name: 'Find in conversation' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Find in full history' }), {
+      target: { value: 'Needle' },
+    });
+    // Assert the response is rendered and its first match is within the inner viewport.
+    const response = await screen.findByText(/Needle at the end/);
+    expect(response).toBeVisible();
+    const scroll = response.closest('.sf-payload-scroll');
+    if (!scroll) throw new Error('Expected a bounded payload');
+    await waitFor(() => expect(scroll.scrollTop).toBeGreaterThanOrEqual(798));
+    // Act by manually scrolling and causing a later render mutation in the stream.
+    scroll.scrollTop = 42;
+    await act(async () => {
+      response.classList.add('test-update');
+    });
+    // Assert the subsequent mutation does not steal the manual scroll position.
+    expect(scroll.scrollTop).toBe(42);
+  } finally {
+    height.mockRestore();
+    viewport.mockRestore();
+    range.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+// Search diagnostics replaces cached healthy status with the current provider error.
+it('shows fresh degraded Settings diagnostics from Search', async () => {
+  // Arrange a previously viewed healthy status and delay the next detailed status response.
+  let degraded = false;
+  let release!: (response: Response) => void;
+  const response = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal('EventSource', StubEventSource);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/memory/status')) {
+        if (url.searchParams.has('summary')) return Response.json({ enabled: true });
+        if (degraded) return response;
+        return Response.json({ enabled: true, interactive_mode: 'hybrid' });
+      }
+      if (url.pathname.endsWith('/memory/search'))
+        return Response.json({
+          hits: [],
+          mode: 'full_text_fallback',
+          degraded_reason: 'Provider unavailable',
+        });
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
+      return Response.json(page);
+    }),
+  );
+  try {
+    browse('/');
+    const settings = screen.getByRole('button', { name: 'Settings' });
+    fireEvent.click(settings);
+    expect(await screen.findByText('Hybrid')).toBeVisible();
+    fireEvent.click(settings);
+    degraded = true;
+    // Act by opening diagnostics from the fallback search banner.
+    fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Search query' }), {
+      target: { value: 'Needle' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'View diagnostics' }));
+    // Assert stale healthy data is not displayed while fresh diagnostics are pending.
+    const section = await screen.findByRole('region', { name: 'Memory & Search' });
+    expect(within(section).queryByText('Hybrid')).toBeNull();
+    release(
+      Response.json({
+        enabled: true,
+        interactive_mode: 'full_text_fallback',
+        embeddings: {
+          model: 'embedding-model',
+          status: 'unavailable',
+          error: 'Embedding endpoint returned HTTP 503',
+        },
+      }),
+    );
+    await waitFor(() =>
+      expect(within(section).getByText('Embedding endpoint returned HTTP 503')).toBeVisible(),
+    );
   } finally {
     vi.unstubAllGlobals();
   }
@@ -285,6 +455,7 @@ it.each([false, true])('navigates to a cold archived hit (stale: %s)', async (st
           },
         ],
       });
+    if (url.pathname.endsWith('/board')) return Response.json(board);
     if (url.pathname.endsWith('/tasks/outcomes')) return Response.json({ outcomes: [] });
     if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
     if (url.pathname.endsWith(`/${archived.id}`)) {
@@ -306,13 +477,27 @@ it.each([false, true])('navigates to a cold archived hit (stale: %s)', async (st
   vi.stubGlobal('fetch', fetch);
   try {
     browse('/');
-    // Act by opening global search and selecting the archived result.
-    fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
+    const search = await screen.findByRole('button', { name: 'Search' });
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace board' }));
+    await screen.findByRole('region', { name: 'Workspace board' });
+    // Act by canceling Search over the board.
+    fireEvent.click(search);
+    fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Search query' }), {
+      key: 'Escape',
+    });
+    // Assert cancellation leaves the board open.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('region', { name: 'Workspace board' })).toBeVisible();
+    // Act by reopening Search and selecting the archived result.
+    fireEvent.click(search);
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search query' }), {
       target: { value: 'Cold' },
     });
-    fireEvent.click(await screen.findByRole('button', { name: /Archived findings.*Cold/ }));
-    // Assert the exact centered cursor was requested and only a surviving row is highlighted.
+    fireEvent.click(await screen.findByRole('option', { name: /Archived findings.*Cold/ }));
+    // Assert selection uncovers the destination and seeks the exact cursor.
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Workspace board' })).toBeNull(),
+    );
     await waitFor(() =>
       expect(fetch.mock.calls.some(([url]) => String(url).includes('around_cursor=577'))).toBe(
         true,
@@ -329,6 +514,7 @@ it.each([false, true])('navigates to a cold archived hit (stale: %s)', async (st
         const result = screen.getByText('Cold archived result');
         expect(result.closest('.sf-memory-landed')).not.toBeNull();
         expect(result.closest('details')).toHaveAttribute('open');
+        expect(result.closest('[inert]')).toBeNull();
       });
     }
   } finally {

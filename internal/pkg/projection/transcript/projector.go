@@ -38,16 +38,17 @@ type toolCallKey struct {
 // Projector projects committed session history events into semantic entries and incremental patches.
 // The zero value is ready for use.
 type Projector struct {
-	verified      mo.Option[map[int64][]delegation.Action] // Journaled actions grouped by caller prompt when enabled.
-	entries       []Entry                                  // Entries in arrival order.
-	meta          []entryMeta                              // Bookkeeping aligned with entries.
-	groups        map[int64][]int                          // Tool and workflow entry indices per prompt.
-	answerPrompt  int64                                    // Prompt accumulating streamed answer text.
-	answer        []string                                 // Observed answer chunks for answerPrompt.
-	promptRows    map[int64]int                            // Accepted prompt numbers mapped to entry indices.
-	queued        map[int64]string                         // Prompt text waiting for acceptance or cancellation.
-	calls         map[toolCallKey]int                      // Native call identities mapped to entry indices.
-	subagentRoles map[string]string                        // Learned child session IDs mapped to role names.
+	cleanArguments func(map[string]any)                     // Optional transformation of detached display arguments.
+	verified       mo.Option[map[int64][]delegation.Action] // Journaled actions grouped by caller prompt when enabled.
+	entries        []Entry                                  // Entries in arrival order.
+	meta           []entryMeta                              // Bookkeeping aligned with entries.
+	groups         map[int64][]int                          // Tool and workflow entry indices per prompt.
+	answerPrompt   int64                                    // Prompt accumulating streamed answer text.
+	answer         []string                                 // Observed answer chunks for answerPrompt.
+	promptRows     map[int64]int                            // Accepted prompt numbers mapped to entry indices.
+	queued         map[int64]string                         // Prompt text waiting for acceptance or cancellation.
+	calls          map[toolCallKey]int                      // Native call identities mapped to entry indices.
+	subagentRoles  map[string]string                        // Learned child session IDs mapped to role names.
 }
 
 // Entries returns a copy of all projected entries in arrival order.

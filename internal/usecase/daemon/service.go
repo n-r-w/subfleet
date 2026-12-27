@@ -21,12 +21,15 @@ type Service struct {
 	load         ConfigLoader
 	catalog      CatalogLifecycle
 	memory       MemoryConfigSync
+	workspace    WorkspaceChangeNotifier
 	session      SessionLifecycle
 	managed      map[driver.Kind]ManagedAgentManager
 	level        *slog.LevelVar
 	toolsChanged func()
 	// fixed retains startup-only settings that reloads must preserve.
 	fixed startupSettings
+	// memoryCfg stores the last published memory configuration for workspace invalidation gating.
+	memoryCfg config.MemoryConfig
 
 	// serial ensures only one reload executes load, apply, and sweep at a time.
 	serial sync.Mutex
@@ -66,11 +69,13 @@ func New(
 	level *slog.LevelVar,
 	toolsChanged func(),
 	memory MemoryConfigSync,
+	workspace WorkspaceChangeNotifier,
 ) (*Service, error) {
 	s := &Service{
 		load:         load,
 		catalog:      catalog,
 		memory:       memory,
+		workspace:    workspace,
 		session:      session,
 		managed:      managed,
 		level:        level,
@@ -83,10 +88,11 @@ func New(
 			stateDir:     initial.StateDir,
 			worktreesDir: initial.WorktreesDir,
 		},
-		serial:  sync.Mutex{},
-		admit:   sync.Mutex{},
-		closing: false,
-		reloads: sync.WaitGroup{},
+		memoryCfg: initial.Memory,
+		serial:    sync.Mutex{},
+		admit:     sync.Mutex{},
+		closing:   false,
+		reloads:   sync.WaitGroup{},
 	}
 	if err := s.apply(ctx, &initial); err != nil {
 		return nil, err
@@ -121,11 +127,16 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 	cfg.Port, cfg.Web, cfg.StateDir = s.fixed.port, s.fixed.web, s.fixed.stateDir
 	cfg.LogMaxSizeMiB, cfg.LogMaxArchives = s.fixed.logSize, s.fixed.logArchives
 	cfg.WorktreesDir = s.fixed.worktreesDir
+	memoryChanged := s.memoryCfg != cfg.Memory
 	if applyErr := s.apply(ctx, &cfg); applyErr != nil {
 		slog.ErrorContext(ctx, reloadFailed, "error", applyErr)
 		return nil, applyErr
 	}
+	s.memoryCfg = cfg.Memory
 	s.toolsChanged()
+	if memoryChanged && s.workspace != nil {
+		s.workspace.NotifyWorkspaceChanged()
+	}
 	slog.InfoContext(
 		ctx,
 		configReloaded,

@@ -124,9 +124,32 @@
   overflow-y: auto;
 }
 
+@media (max-width: 420px) {
+  .sf-settings-popover.ant-popover {
+    /* biome-ignore lint/complexity/noImportantStyles: Override the popup engine's inline horizontal offsets on phones. */
+    inset-inline: 12px !important;
+  }
+  .sf-settings-popover .ant-popover-arrow {
+    display: none;
+  }
+  .sf-settings-content {
+    width: 100%;
+  }
+}
+
 .sf-project-memory-badge {
+  position: relative;
+  display: inline-flex;
   flex: none;
-  font-size: 10px;
+  color: var(--sf-text-muted);
+  font-size: 13px;
+}
+.sf-project-memory-badge::after {
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid currentColor;
+  transform: rotate(-45deg);
+  content: "";
 }
 
 .sf-sending {

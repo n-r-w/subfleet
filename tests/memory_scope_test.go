@@ -3,6 +3,7 @@
 package tests
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/http"
 	"net/url"
@@ -148,6 +149,19 @@ func TestMemoryScopesAcrossWorktrees(t *testing.T) {
 			callMemory(t, denied.client, tool, args, true)
 		}
 	}
+	callMemory(t, auditor, memoryGetTool, map[string]any{"target_id": strangerRef}, false)
+
+	// Act by revoking and restoring the auditor's grant without reconnecting.
+	const (
+		auditorAll  = "description: All auditor, memory_scope: all"
+		auditorNone = "description: All auditor, memory_scope: none"
+	)
+	replaceMemoryConfig(t, h, auditorAll, auditorNone)
+	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
+	// Assert the next call uses the updated grant on the original connection.
+	callMemory(t, auditor, memoryGetTool, map[string]any{"target_id": strangerRef}, true)
+	replaceMemoryConfig(t, h, auditorNone, auditorAll)
+	scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
 	callMemory(t, auditor, memoryGetTool, map[string]any{"target_id": strangerRef}, false)
 
 	// Act by excluding the borrowed target's project after the opaque reference was distributed.

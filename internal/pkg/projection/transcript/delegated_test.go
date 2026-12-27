@@ -31,7 +31,7 @@ func TestSessionReplayFinalization(t *testing.T) {
 	}
 
 	// Act by collecting complete updates before materializing rows.
-	r := NewSessionReplay(nil)
+	r := NewSessionReplay(nil, nil)
 	r.Apply(makeEvent(1, 1, execution.Output, now, thinking), SessionPosition{
 		Cursor:     20,
 		Settlement: mo.None[execution.Outcome](),
@@ -77,7 +77,7 @@ func TestSessionReplayEchoTargets(t *testing.T) {
 	second = first
 	first.ID, first.TargetLocalID = "first", mo.Some("sf-1")
 	second.ID, second.TargetLocalID = "second", mo.Some("sf-2")
-	r := NewSessionReplay([]delegation.Action{first, second})
+	r := NewSessionReplay([]delegation.Action{first, second}, nil)
 
 	// Act by replaying the native echoes in the opposite order from the journal.
 	for i, target := range []string{"sf-2", "sf-1"} {

@@ -12,7 +12,12 @@ type MemoryConfigSync interface {
 	ApplyConfig(cfg config.MemoryConfig)
 }
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/daemon CatalogLifecycle,SessionLifecycle,ManagedAgentManager,MemoryConfigSync
+// WorkspaceChangeNotifier invalidates Workbench snapshots that depend on the active configuration.
+type WorkspaceChangeNotifier interface {
+	NotifyWorkspaceChanged()
+}
+
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/daemon CatalogLifecycle,SessionLifecycle,ManagedAgentManager,MemoryConfigSync,WorkspaceChangeNotifier
 
 // ConfigLoader reads and validates the same complete configuration as startup.
 type ConfigLoader func() (config.Config, error)

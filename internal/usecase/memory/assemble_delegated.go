@@ -45,7 +45,7 @@ func collectReplayAnchors(rows []transcript.SessionRow) replayAnchors {
 
 // assembleDelegated reuses finalized projector slots, including those occupied by hidden rows.
 func assembleDelegated(history DelegatedConversation, settled bool) assembledHistory {
-	replay := transcript.NewSessionReplay(history.Actions)
+	replay := transcript.NewSessionReplay(history.Actions, sanitizeArguments)
 	for i := range history.Events {
 		event := &history.Events[i]
 		replay.Apply(*event, history.Positions[event.Seq])

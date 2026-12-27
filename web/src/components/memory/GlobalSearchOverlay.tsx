@@ -1,7 +1,7 @@
 import { CopyOutlined, SearchOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Modal } from 'antd';
-import { useRef, useState } from 'react';
+import { type KeyboardEvent, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { searchMemoryHistory } from '../../api/client';
 import type {
@@ -11,7 +11,7 @@ import type {
   WebMemorySearchHit,
 } from '../../api/types';
 import { memoryJump } from '../../state/memoryJump';
-import { memoryKey } from '../../state/memoryQueries';
+import { memoryKey, memoryStatusOptions } from '../../state/memoryQueries';
 import { nextReadSequence } from '../../state/readSequence';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import { EntityIcon } from '../ui/EntityIcon';
@@ -60,6 +60,27 @@ function Snippet({ text, ranges }: { text: string; ranges: WebMemoryMatchRange[]
   );
 }
 
+/** Keeps Tab in Search without intercepting keystrokes from a nested copy dialog. */
+function wrapSearchFocus(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.key !== 'Tab' || event.defaultPrevented || !(event.target instanceof HTMLElement))
+    return;
+  const dialog = event.target.closest('[role="dialog"]');
+  if (!dialog?.classList.contains('sf-search-modal')) return;
+  const controls = Array.from(
+    dialog.querySelectorAll<HTMLElement>('button, input, select, [tabindex]'),
+  ).filter(
+    (control) =>
+      control.tabIndex >= 0 &&
+      !control.matches(':disabled') &&
+      !control.closest('[hidden], [inert]'),
+  );
+  const first = controls[0];
+  const last = controls.at(-1);
+  if (!first || !last || event.target !== (event.shiftKey ? first : last)) return;
+  event.preventDefault();
+  (event.shiftKey ? last : first).focus();
+}
+
 /** Search applies to the selected chat/subagent and its canonical project. */
 export default function GlobalSearchOverlay({
   taskId,
@@ -84,6 +105,7 @@ export default function GlobalSearchOverlay({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
+  const client = useQueryClient();
   function onHit(hit: WebMemorySearchHit) {
     onSelect();
     const task = `/tasks/${encodeURIComponent(hit.task_id)}`;
@@ -114,7 +136,16 @@ export default function GlobalSearchOverlay({
   };
   const result = useQuery({
     queryKey: [...memoryKey, 'search', params],
-    queryFn: ({ signal }) => searchMemoryHistory(params, signal),
+    queryFn: async ({ signal }) => {
+      const response = await searchMemoryHistory(params, signal);
+      if (response.mode === 'full_text_fallback')
+        void client.invalidateQueries({
+          queryKey: memoryStatusOptions().queryKey,
+          exact: true,
+          refetchType: 'all',
+        });
+      return response;
+    },
     enabled: !!query.trim(),
     retry: false,
   });
@@ -130,6 +161,10 @@ export default function GlobalSearchOverlay({
       closable={false}
       footer={null}
       onCancel={onClose}
+      modalRender={(dialog) => (
+        // biome-ignore lint/a11y/noStaticElementInteractions: keyboard containment belongs to the entire dialog.
+        <div onKeyDown={wrapSearchFocus}>{dialog}</div>
+      )}
       afterOpenChange={(open) => {
         if (open) {
           input.current?.focus();
@@ -245,6 +280,7 @@ export default function GlobalSearchOverlay({
       <section
         ref={results}
         className="sf-search-hits"
+        role={hits.length ? 'listbox' : undefined}
         aria-label="Search results"
         aria-busy={result.isFetching}
       >
@@ -273,7 +309,14 @@ export default function GlobalSearchOverlay({
             const turn = `Turn ${hit.turn_ordinal}`;
             return (
               <article className="sf-search-hit" key={hit.id} data-active={index === activeHit}>
-                <button type="button" className="sf-search-open-hit" onClick={() => onHit(hit)}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={index === activeHit}
+                  className="sf-search-open-hit"
+                  onFocus={() => setActive(index)}
+                  onClick={() => onHit(hit)}
+                >
                   <span className="sf-search-hit-head">
                     <span className="sf-search-identity">
                       <EntityIcon kind={hit.session_id ? 'subagent' : 'chat'} />

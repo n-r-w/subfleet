@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 import type { Action, Activity, WebSessionSummary } from '../../api/types';
 import { formatWaitTargets, stoppedLabel, waitLabels, waitStatus } from '../../utils/format';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
@@ -153,10 +153,16 @@ export function ChildSettlement({
   settlement,
   timestamp,
   onSelect,
+  openOnLanding,
 }: {
+  /** Original direct-child outcome. */
   settlement: NonNullable<Activity['child_settlement']>;
+  /** Settlement time on the parent timeline. */
   timestamp: string;
+  /** Opens the child session. */
   onSelect?: (id: string) => void;
+  /** Opens the body for this navigation token. */
+  openOnLanding?: number;
 }) {
   const { session_id, agent, description, outcome, response, error } = settlement;
   return (
@@ -168,6 +174,7 @@ export function ChildSettlement({
       state={settledCallState(outcome)}
       note={outcome === 'stopped' ? { label: stoppedLabel, state: outcome } : undefined}
       timing={<OperationTiming timestamp={timestamp} />}
+      openOnLanding={openOnLanding}
       body={
         response || error ? (
           <>
@@ -190,6 +197,7 @@ function TargetEvent({
   note,
   timing,
   body,
+  openOnLanding,
 }: {
   verb: string;
   role: string;
@@ -199,6 +207,8 @@ function TargetEvent({
   note?: { label: string; state: string };
   timing: React.ReactNode;
   body?: React.ReactNode;
+  /** A new landing expands the row without disabling manual disclosure. */
+  openOnLanding?: number;
 }) {
   const label = [role, description].filter(Boolean).join(' · ');
   const targetContent = (
@@ -212,7 +222,10 @@ function TargetEvent({
       )}
     </>
   );
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(openOnLanding !== undefined);
+  useLayoutEffect(() => {
+    if (openOnLanding !== undefined) setExpanded(true);
+  }, [openOnLanding]);
   const bodyId = useId();
   return (
     <div className="sf-step sf-target-event">

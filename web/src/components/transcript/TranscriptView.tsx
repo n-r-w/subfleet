@@ -402,6 +402,7 @@ export function TranscriptView({
             settlement={row.child_settlement}
             timestamp={row.created_at}
             onSelect={onSelect}
+            openOnLanding={key === matchKey ? openToken : undefined}
           />
         ),
         children: null,

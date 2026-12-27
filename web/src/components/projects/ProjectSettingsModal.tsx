@@ -82,6 +82,7 @@ export default function ProjectSettingsModal({
           projectKey={projectKey}
           memoryExcluded={memoryExcluded}
           onChanged={onWorkspaceChanged}
+          onClose={onClose}
         />
       )}
     </ProjectDialog>

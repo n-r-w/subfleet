@@ -247,7 +247,9 @@ func (s *Service) rankedPool(
 			ToolLimit:  tool,
 		})
 		if err != nil {
-			s.recordStorage(ctx, err)
+			if ctx.Err() == nil && g.ctx.Err() == nil {
+				s.recordStorage(ctx, err)
+			}
 			degraded = err
 		} else {
 			lexical = rows
@@ -384,7 +386,8 @@ func webHit(match *rankedMatch, query string, c Conversation, root RootEligibili
 	snippet, ranges := literalSnippet(chunk.Text, query)
 	if len(ranges) == 0 {
 		const unmatchedSnippetLimit = 240
-		snippet = clip(chunk.Text, unmatchedSnippetLimit)
+		source := []rune(clip(chunk.Text, unmatchedSnippetLimit+1))
+		snippet, _ = snippetExcerpt(source, 0, min(len(source), unmatchedSnippetLimit))
 	}
 	session := mo.TupleToOption(c.Key, c.ParentID.IsSome())
 	id := chunk.ConversationKey + ":" + strconv.FormatInt(

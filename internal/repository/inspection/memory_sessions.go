@@ -74,7 +74,12 @@ func (s *readSnapshot) memorySessionSummary(
 	ctx context.Context,
 	root memory.RootEligibility,
 ) (memory.SessionSummary, error) {
-	result := memory.SessionSummary{Root: root, OpeningPrompt: "", Turns: 0, Children: nil}
+	result := memory.SessionSummary{
+		Root:          root,
+		OpeningPrompt: "",
+		Turns:         0,
+		Children:      nil,
+	}
 	const summary = `SELECT coalesce((SELECT substr(m.body,1,?1) FROM managed_members member
  JOIN managed_messages m ON m.owner=member.owner AND m.id=member.message_id WHERE member.owner=?2
  ORDER BY member.attempt_id,member.position LIMIT 1),''),

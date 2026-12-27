@@ -50,7 +50,10 @@ func validateScores(items []rerankItem, count int) ([]memory.RerankScore, error)
 			return nil, fmt.Errorf("memory provider returned a missing or non-finite score at rerank index %d", index)
 		}
 		seen[index] = true
-		scores = append(scores, memory.RerankScore{Index: index, Score: *item.Score})
+		scores = append(scores, memory.RerankScore{
+			Index: index,
+			Score: *item.Score,
+		})
 	}
 	return scores, nil
 }
@@ -61,8 +64,18 @@ func (s *Service) Rerank(ctx context.Context, req memory.RerankRequest) ([]memor
 		return nil, nil
 	}
 	p := req.Provider
-	target := endpoint{baseURL: p.BaseURL, route: rerankRoute, apiKeyEnv: p.APIKeyEnv, timeout: p.Timeout}
-	payload := rerankPayload{Model: p.Model, Query: req.Query, Documents: req.Passages, TopN: len(req.Passages)}
+	target := endpoint{
+		baseURL:   p.BaseURL,
+		route:     rerankRoute,
+		apiKeyEnv: p.APIKeyEnv,
+		timeout:   p.Timeout,
+	}
+	payload := rerankPayload{
+		Model:     p.Model,
+		Query:     req.Query,
+		Documents: req.Passages,
+		TopN:      len(req.Passages),
+	}
 	var response rerankResponse
 	if err := s.postJSON(ctx, target, payload, &response); err != nil {
 		return nil, err

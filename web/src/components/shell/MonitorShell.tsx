@@ -60,6 +60,8 @@ const BOARD_LOAD_ERROR = 'The workspace board could not be loaded.';
 const GlobalSearchOverlay = lazy(() => import('../memory/GlobalSearchOverlay'));
 const ConversationFindBar = lazy(() => import('../memory/ConversationFindBar'));
 const findLabel = 'Find in conversation';
+/** Shortcut hint for the chat and subagent headers. */
+const findTitle = `${findLabel} (Ctrl+F)`;
 const dismissLabel = 'Close';
 
 /** Labels for the three inspector destinations. */
@@ -319,12 +321,19 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     around: sessionId ? detail.loadAround : loadAround,
     latest: sessionId ? detail.jumpToLatest : jumpToLatest,
   });
+  const findField = useRef<HTMLInputElement>(null);
   const findControl = memory.openFind && (
     <IconButton
       label={findLabel}
+      title={findTitle}
       aria-pressed={memory.findOpen}
       icon={<SearchOutlined />}
-      onClick={(event) => memory.openFind?.(event.currentTarget)}
+      onClick={(event) => {
+        if (memory.findOpen) {
+          findField.current?.focus({ preventScroll: true });
+          findField.current?.select();
+        } else memory.openFind?.(event.currentTarget);
+      }}
     />
   );
   const findBar = memory.findOpen && (
@@ -335,6 +344,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       <Suspense fallback={null}>
         <ConversationFindBar
           key={locationKey}
+          field={findField}
+          landing={memory.landing.jump}
           taskId={id}
           sessionId={sessionId}
           onMatch={memory.selectMatch}
@@ -386,6 +397,13 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         inspectorButton.current?.focus({ preventScroll: true });
     }
   }, [viewingSession, sessionId]);
+  // Navigation uncovers the destination without restoring the previous review's focus.
+  function uncoverSelection() {
+    returnFocus.current = null;
+    dismiss();
+    startTransition(() => setBoardOpen(false));
+  }
+
   function closeBoard() {
     setBoardOpen(false);
     boardButtonRef.current?.focus({ preventScroll: true });
@@ -568,7 +586,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               taskId={managedTask ? id : undefined}
               sessionId={managedView ? sessionId : undefined}
               projectKey={snapshot?.task.project.key}
-              onSelect={() => memory.closeSearch(false)}
+              onSelect={() => {
+                memory.closeSearch(false);
+                uncoverSelection();
+              }}
               onClose={() => memory.closeSearch()}
               onDiagnostics={memory.diagnostics}
             />
@@ -805,13 +826,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               >
                 <WorkspaceBoardOverlay
                   onClose={closeBoard}
-                  onSelect={() => {
-                    // Route selection is not a cancel; do not restore the former review's focus.
-                    returnFocus.current = null;
-                    dismiss();
-                    // Uncover in the same transition as navigation, not over the old chat.
-                    startTransition(() => setBoardOpen(false));
-                  }}
+                  onSelect={uncoverSelection}
                   unseen={unseen}
                   projectSort={chatList.projectSort}
                 />

@@ -246,7 +246,7 @@ func New(
 		map[driver.Kind]daemon.ManagedAgentManager{
 			driver.TmuxSession: terminal,
 			driver.ACP:         acpDriver,
-		}, level, controller.RefreshTools, memSvc)
+		}, level, controller.RefreshTools, memSvc, observations)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), closeStartup())
 	}

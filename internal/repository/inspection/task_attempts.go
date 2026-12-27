@@ -75,8 +75,12 @@ func taskAttemptEvidence(
 		func(attempt int64, call memory.ManagedWorkflowCall) {
 			a := attempts[attempt]
 			a.Calls = append(a.Calls, webmonitor.AttemptCall{
-				ID: call.ID, Tool: call.Tool, Admission: call.Admission, Committed: call.Committed,
-				Diagnostic: call.Diagnostic, Effect: call.Effect,
+				ID:         call.ID,
+				Tool:       call.Tool,
+				Admission:  call.Admission,
+				Committed:  call.Committed,
+				Diagnostic: call.Diagnostic,
+				Effect:     call.Effect,
 			})
 			attempts[attempt] = a
 		},

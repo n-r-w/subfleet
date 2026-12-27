@@ -108,12 +108,12 @@ function ActivityItem({
   now: number;
   /** Shares step disclosure choices across row virtualization and reading restoration. */
   openItems: Set<string>;
-  /** Opens the tool when the exact landing mounts a replacement virtual list. */
-  openOnLanding: boolean;
+  /** Opens the exact disclosed row on a new landing. */
+  openOnLanding?: number;
 }) {
   const { chat, kind } = row;
   const key = itemKey(row);
-  const [expanded, setExpanded] = useState(() => openItems.has(key) || openOnLanding);
+  const [expanded, setExpanded] = useState(() => openItems.has(key) || openOnLanding !== undefined);
   const disclosure = {
     open: expanded,
     onToggle: (event: React.ToggleEvent<HTMLDetailsElement>) => {
@@ -146,6 +146,7 @@ function ActivityItem({
           settlement={row.child_settlement}
           timestamp={row.created_at}
           onSelect={onSelect}
+          openOnLanding={openOnLanding}
         />
       </article>
     );
@@ -771,7 +772,9 @@ export function History({
                 pending={isPending(row)}
                 now={now}
                 openItems={openItems}
-                openOnLanding={landed && Boolean(jump?.expandTool || jump?.findQuery)}
+                openOnLanding={
+                  landed && (jump?.expandTool || jump?.findQuery) ? jump.token : undefined
+                }
               />
             </div>
           );

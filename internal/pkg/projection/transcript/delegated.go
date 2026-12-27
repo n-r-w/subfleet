@@ -78,9 +78,10 @@ type SessionReplay struct {
 	refs      []sessionEntryRef // Stable append positions in native sequence order.
 }
 
-// NewSessionReplay starts a fresh interval with its verified delegation evidence.
-func NewSessionReplay(actions []delegation.Action) *SessionReplay {
+// NewSessionReplay starts a fresh interval with verified delegation evidence and optional display argument cleaning.
+func NewSessionReplay(actions []delegation.Action, cleanArguments func(map[string]any)) *SessionReplay {
 	r := &SessionReplay{}
+	r.projector.cleanArguments = cleanArguments
 	r.projector.SetVerifiedActions(actions)
 	return r
 }

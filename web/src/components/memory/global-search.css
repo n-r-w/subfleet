@@ -81,12 +81,20 @@
 .sf-search-empty > button {
   margin: 3px;
 }
+.sf-search-hits,
+.sf-search-hit,
+.sf-search-open-hit {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
 .sf-search-hit {
   position: relative;
   border-bottom: 1px solid var(--sf-border);
 }
 .sf-search-open-hit {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   gap: 4px;
   padding: 9px 12px;
@@ -95,6 +103,9 @@
   background: transparent;
   color: inherit;
   cursor: pointer;
+}
+.sf-search-open-hit:focus-visible {
+  outline-offset: -2px;
 }
 .sf-search-hit:hover,
 .sf-search-hit[data-active="true"],
@@ -125,12 +136,14 @@
 }
 .sf-search-identity strong,
 .sf-search-meta small {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .sf-search-meta {
   display: flex;
+  min-width: 0;
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
@@ -149,6 +162,7 @@
   color: var(--sf-hl-addition);
 }
 .sf-search-snippet {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .sf-search-snippet mark {
@@ -164,16 +178,19 @@
   align-items: center;
   gap: 3px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   color: var(--sf-text-muted);
   font-size: 11px;
 }
 @media (hover: hover) {
   .sf-search-copy {
     opacity: 0;
+    pointer-events: none;
   }
   .sf-search-hit:hover .sf-search-copy,
   .sf-search-hit:focus-within .sf-search-copy {
     opacity: 1;
+    pointer-events: auto;
   }
 }
 .sf-search-summary {

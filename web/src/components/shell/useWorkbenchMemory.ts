@@ -1,9 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { fetchMemoryAvailability } from '../../api/client';
 import { type MemoryJump, staleMemoryEntry } from '../../state/memoryJump';
-import { memoryKey } from '../../state/memoryQueries';
+import { memoryKey, memoryStatusOptions } from '../../state/memoryQueries';
 
 /** Current transcript navigation, whether opened directly or by a search hit. */
 interface MemoryView {
@@ -24,6 +24,7 @@ interface MemoryView {
 /** Owns keyboard gestures, transient route intents, and the accepted transcript landing. */
 export function useWorkbenchMemory(view: MemoryView) {
   const location = useLocation();
+  const client = useQueryClient();
   const [settings, setSettings] = useState(false);
   const [search, setSearch] = useState(false);
   const [findRoute, setFindRoute] = useState<string>();
@@ -111,14 +112,20 @@ export function useWorkbenchMemory(view: MemoryView) {
   useEffect(() => {
     if (!enabled) setSearch(false);
   }, [enabled]);
+  // Both the toolbar and Search diagnostics open the same fresh status view.
+  const changeSettings = (open: boolean) => {
+    if (open)
+      void client.invalidateQueries({ queryKey: memoryStatusOptions().queryKey, exact: true });
+    setSettings(open);
+  };
   return {
-    settings: [settings, setSettings] as [boolean, (open: boolean) => void],
+    settings: [settings, changeSettings] as [boolean, (open: boolean) => void],
     openSearch: enabled ? openSearch : undefined,
     searchOpen: enabled && search,
     closeSearch,
     diagnostics: () => {
       closeSearch(false);
-      setSettings(true);
+      changeSettings(true);
     },
     findOpen,
     openFind: view.managed ? openFind : undefined,
