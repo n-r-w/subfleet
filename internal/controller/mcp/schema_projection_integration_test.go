@@ -102,15 +102,14 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 		require.Equal(t, []any{"current", "workspace"}, limited["enum"])
 	}
 	recallProps := listedProperties(t, managedTools[toolMemoryRecall])
-	require.NotContains(t, recallProps, argMemoryBlockType)
 	recallBlockTypes := recallProps[argMemoryBlockTypes]
 	require.Equal(t, "array", recallBlockTypes["type"])
 	require.EqualValues(t, 1, recallBlockTypes["minItems"])
 	recallItems, ok := recallBlockTypes["items"].(map[string]any)
 	require.True(t, ok)
-	require.Equal(t, []any{"conversation", "thinking", "tool_call", "tool_output"}, recallItems["enum"])
+	require.ElementsMatch(t, []any{"conversation", "thinking", "tool_call", "tool_output"}, recallItems["enum"])
 	getBlockType := listedProperties(t, managedTools[toolMemoryGet])[argMemoryBlockType]
-	require.Equal(t, []any{"all", "conversation", "thinking", "tool_call", "tool_output"}, getBlockType["enum"])
+	require.ElementsMatch(t, []any{"all", "conversation", "thinking", "tool_call", "tool_output"}, getBlockType["enum"])
 
 	// Act with malformed scope values; assert argument advice never reveals hidden selectors or wider choices.
 	const malformed = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":` +

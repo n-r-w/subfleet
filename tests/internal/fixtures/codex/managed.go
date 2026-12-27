@@ -425,9 +425,14 @@ func managedMemoryStream(t *testing.T, thread, turn string) {
 	}
 }
 
-// managedMemoryToolOutputs provides enough settled tool passages to saturate the ranked candidate pool.
+// managedMemoryToolOutputs emits settled reasoning and tool outputs to saturate the ranked candidate pool.
 func managedMemoryToolOutputs(t *testing.T, thread, turn, cwd string) {
 	t.Helper()
+	codexItem(t, framing.ItemCompleted, thread, turn, map[string]any{
+		"id":      "memory-thinking-0",
+		"type":    "reasoning",
+		"summary": []string{"Reasoning trace about очередь scheduling"},
+	})
 	const outputs, repeats = 20, 110
 	for i := range outputs {
 		item := watchCommand(cwd)

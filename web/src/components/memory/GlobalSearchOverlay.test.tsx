@@ -394,11 +394,15 @@ it('selects and switches projects inside Search from no-chat state while omittin
     expect(screen.queryByRole('option', { name: /Secret repo/ })).toBeNull();
     fireEvent.click(screen.getByRole('option', { name: /Beta service/ }));
 
-    // Assert choosing a project queries that project with Messages selected by default.
+    // Assert choosing a project keeps Project active.
     expect(screen.getByRole('button', { name: 'Project' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Act by entering a search query for the chosen project.
     fireEvent.change(screen.getByRole('textbox', { name: 'Search query' }), {
       target: { value: 'trace' },
     });
+
+    // Assert the request queries that project with Messages selected by default.
     await waitFor(() => {
       const url = latestSearchUrl();
       expect(url?.searchParams.get('scope')).toBe('project');
@@ -406,13 +410,19 @@ it('selects and switches projects inside Search from no-chat state while omittin
       expect(url?.searchParams.getAll('block_kind')).toEqual(['conversation']);
     });
 
-    // Act by switching to All projects and back to Project.
+    // Act by switching to All projects.
     fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+
+    // Assert the project picker hides and the request switches to all scope.
     expect(screen.queryByRole('combobox', { name: 'Project scope' })).toBeNull();
     await waitFor(() => {
       expect(latestSearchUrl()?.searchParams.get('scope')).toBe('all');
     });
+
+    // Act by switching back to Project.
     fireEvent.click(screen.getByRole('button', { name: 'Project' }));
+
+    // Assert the picker reappears with the prior project preserved.
     expect(screen.getByRole('combobox', { name: 'Project scope' })).toBeInTheDocument();
     await waitFor(() => {
       const url = latestSearchUrl();
@@ -460,7 +470,7 @@ it('supports multi-select content chips, Last 24h period, and Search all content
       </QueryClientProvider>,
     );
 
-    // Assert Messages is the sole active default chip and cannot be deselected alone.
+    // Assert Messages is the sole active default chip.
     const messagesChip = screen.getByRole('button', { name: 'Messages' });
     const thinkingChip = screen.getByRole('button', { name: 'Thinking' });
     const toolCallsChip = screen.getByRole('button', { name: 'Tool calls' });
@@ -469,7 +479,11 @@ it('supports multi-select content chips, Last 24h period, and Search all content
     expect(thinkingChip).toHaveAttribute('aria-pressed', 'false');
     expect(toolCallsChip).toHaveAttribute('aria-pressed', 'false');
     expect(toolOutputChip).toHaveAttribute('aria-pressed', 'false');
+
+    // Act by attempting to deselect the sole active Messages chip.
     fireEvent.click(messagesChip);
+
+    // Assert the sole active chip remains selected.
     expect(messagesChip).toHaveAttribute('aria-pressed', 'true');
 
     // Act by enabling Tool output, selecting Last 24h, and running a query.

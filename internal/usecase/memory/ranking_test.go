@@ -96,8 +96,8 @@ func TestBalancedMatchesPreservesTopOneAndFillsSlots(t *testing.T) {
 	}
 	items = append(items, prose)
 	// Act with limit=1 and limit=20 on mixed prose and tool results.
-	topOne := balancedMatches(items, memory.AllBlocks(), 1)
-	full := balancedMatches(items, memory.AllBlocks(), 20)
+	topOne := balancedMatches(items, testAllBlocks(t), 1)
+	full := balancedMatches(items, testAllBlocks(t), 20)
 	// Assert limit=1 keeps the #1 tool output and limit=20 fills all slots while retaining prose.
 	require.Len(t, topOne, 1)
 	require.EqualValues(t, 1, topOne[0].chunk.ID)
@@ -112,7 +112,7 @@ func TestNonPositiveVectorsDoNotBoostLexicalNoise(t *testing.T) {
 	store := NewMockIndexStore(gomock.NewController(t))
 	service := New(store, nil, nil, nil, nil, enabledMemory())
 	g := service.snapshot()
-	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, memory.AllBlocks(),
+	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, testAllBlocks(t),
 		mo.None[time.Time](), mo.None[time.Time]())
 	strong := rankChunk(1, 1, memory.BlockAssistant, "cross-lingual architecture decision")
 	orthogonal := rankChunk(2, 2, memory.BlockToolOutput, "noise")
@@ -148,16 +148,16 @@ func TestNonPositiveVectorsDoNotBoostLexicalNoise(t *testing.T) {
 	}
 }
 
-// TestVectorCandidateQuotas checks that unfiltered vector scans retain only bounded prose hits.
+// TestVectorCandidateQuotas checks that mixed-category vector scans retain only bounded prose hits.
 func TestVectorCandidateQuotas(t *testing.T) {
 	t.Parallel()
-	// Arrange non-prose rows alongside more prose vectors than the unfiltered prose quota.
+	// Arrange non-prose rows alongside more prose vectors than the mixed-category prose quota.
 	store := NewMockIndexStore(gomock.NewController(t))
 	service := New(store, nil, nil, nil, nil, enabledMemory())
 	g := service.snapshot()
 	filter := chunkFilter(
 		[]Conversation{testConversation("orch-1", "work")},
-		memory.AllBlocks(),
+		testAllBlocks(t),
 		mo.None[time.Time](),
 		mo.None[time.Time](),
 	)
@@ -184,7 +184,7 @@ func TestVectorCandidateQuotas(t *testing.T) {
 	matches, err := service.vectorCandidates(t.Context(), g, filter, []float32{1, 0})
 	require.NoError(t, err)
 	final := balancedMatches(mergeRanks(nil, matches, 1), filter.Blocks, 10)
-	// Assert non-prose vectors are excluded and prose candidates cap at the unfiltered prose quota.
+	// Assert non-prose vectors are excluded and prose candidates cap at the mixed-category prose quota.
 	require.Len(t, matches, proseCandidates)
 	require.Len(t, final, 10)
 	for i := range matches {
@@ -203,7 +203,7 @@ func TestQueryFailureDegrades(t *testing.T) {
 	service := New(store, nil, nil, provider, nil, cfg)
 	g := service.snapshot()
 	conversations := []Conversation{testConversation("orch-1", "work")}
-	filter := chunkFilter(conversations, memory.AllBlocks(), mo.None[time.Time](), mo.None[time.Time]())
+	filter := chunkFilter(conversations, testAllBlocks(t), mo.None[time.Time](), mo.None[time.Time]())
 	providerErr := errors.New("upstream 503")
 	lexical := LexicalMatch{
 		Chunk:        rankChunk(1, 1, memory.BlockAssistant, "needle"),
@@ -241,7 +241,7 @@ func TestFilteredVectorPool(t *testing.T) {
 	store := NewMockIndexStore(gomock.NewController(t))
 	service := New(store, nil, nil, nil, nil, enabledMemory())
 	g := service.snapshot()
-	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, memory.DefaultSearchBlocks(),
+	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, testDefaultBlocks(t),
 		mo.None[time.Time](), mo.None[time.Time]())
 	store.EXPECT().ScanVectors(gomock.Any(), filter, g.fingerprint, gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ ChunkFilter, _ string, visit func(VectorChunk) error) error {
@@ -345,7 +345,7 @@ func TestIncompatibleQueryDimensionsDegrade(t *testing.T) {
 	service := New(store, nil, nil, provider, nil, cfg)
 	g := service.snapshot()
 	conversations := []Conversation{testConversation("orch-1", "work")}
-	filter := chunkFilter(conversations, memory.AllBlocks(), mo.None[time.Time](), mo.None[time.Time]())
+	filter := chunkFilter(conversations, testAllBlocks(t), mo.None[time.Time](), mo.None[time.Time]())
 	chunk := rankChunk(1, 1, memory.BlockAssistant, "needle")
 	store.EXPECT().SearchFTS(gomock.Any(), gomock.Any()).Return([]LexicalMatch{{Chunk: chunk, MatchedTerms: 1}}, nil)
 	model.Timeout = queryDeadline
@@ -383,6 +383,27 @@ func TestIncompatibleQueryDimensionsDegrade(t *testing.T) {
 	require.Equal(t, memory.ProviderUnavailable, status.Embeddings.Status)
 	require.Contains(t, status.Embeddings.Error.OrEmpty(), "dimensions")
 	require.True(t, status.Index.StorageError.IsNone())
+}
+
+// testAllBlocks builds a four-category block set through the production parser.
+func testAllBlocks(t *testing.T) memory.BlockSet {
+	t.Helper()
+	set, err := memory.ParseSearchBlockSet([]memory.BlockFilter{
+		memory.BlockFilterConversation,
+		memory.BlockFilterThinking,
+		memory.BlockFilterToolCall,
+		memory.BlockFilterToolOutput,
+	})
+	require.NoError(t, err)
+	return set
+}
+
+// testDefaultBlocks builds the default conversation block set through the production parser.
+func testDefaultBlocks(t *testing.T) memory.BlockSet {
+	t.Helper()
+	set, err := memory.ParseSearchBlockSet(nil)
+	require.NoError(t, err)
+	return set
 }
 
 // rankChunk creates a complete ranking passage with distinct durable identity.
@@ -446,7 +467,7 @@ func TestVectorCandidatesMinScore(t *testing.T) {
 	}
 	filter := ChunkFilter{
 		ConversationKeys: []string{"orch-1"},
-		Blocks:           memory.AllBlocks(),
+		Blocks:           testAllBlocks(t),
 		Since:            mo.None[time.Time](),
 		Until:            mo.None[time.Time](),
 	}

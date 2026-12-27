@@ -79,16 +79,10 @@ const (
 	blockToolOutput
 )
 
-// DefaultSearchBlocks selects conversation messages and turn outcomes.
-func DefaultSearchBlocks() BlockSet { return blockConversation }
-
-// AllBlocks selects every retrievable content category.
-func AllBlocks() BlockSet { return blockConversation | blockThinking | blockToolCall | blockToolOutput }
-
 // ParseSearchBlockSet validates multi-category search filters, defaulting a nil slice to conversation messages.
 func ParseSearchBlockSet(filters []BlockFilter) (BlockSet, error) {
 	if filters == nil {
-		return DefaultSearchBlocks(), nil
+		return blockConversation, nil
 	}
 	if len(filters) == 0 {
 		return 0, fmt.Errorf("%w: block filter list cannot be empty", ErrInvalidQuery)
@@ -136,12 +130,12 @@ func (s BlockSet) HasProse() bool {
 	return s&blockConversation != 0
 }
 
-// HasAuxiliary reports whether s admits non-prose reasoning or tool blocks.
-func (s BlockSet) HasAuxiliary() bool {
+// hasAuxiliary reports whether s admits non-prose reasoning or tool blocks.
+func (s BlockSet) hasAuxiliary() bool {
 	return s&(blockThinking|blockToolCall|blockToolOutput) != 0
 }
 
 // SplitsPools reports whether s mixes embeddable prose with auxiliary reasoning or tool blocks.
 func (s BlockSet) SplitsPools() bool {
-	return s.HasProse() && s.HasAuxiliary()
+	return s.HasProse() && s.hasAuxiliary()
 }

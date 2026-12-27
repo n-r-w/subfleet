@@ -777,27 +777,33 @@ it('opens project-scoped search from an empty project menu, omits excluded proje
     browse(`/tasks/${task.id}`);
     await screen.findByText(emptyProject.name);
 
-    // Act by opening the excluded project menu; Search history must be omitted.
+    // Act by opening the excluded project menu.
     fireEvent.click(screen.getByRole('button', { name: `Actions for ${excludedProject.name}` }));
+
+    // Assert Search history is omitted for excluded projects.
     expect(await screen.findByRole('menuitem', { name: 'Project settings' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Search history' })).toBeNull();
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
-    // Act by launching Search history from the zero-chat project menu while another chat is open.
+    // Act by closing the menu and launching Search history from the zero-chat project menu while another chat is open.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     const emptyMenuTrigger = screen.getByRole('button', {
       name: `Actions for ${emptyProject.name}`,
     });
     fireEvent.click(emptyMenuTrigger);
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Search history' }));
 
-    // Assert Search opens scoped to the zero-chat project and queries its history.
+    // Assert Search opens scoped to Project.
     expect(await screen.findByRole('button', { name: 'Project' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
+
+    // Act by entering a query inside the zero-chat project search.
     fireEvent.change(screen.getByRole('textbox', { name: 'Search query' }), {
       target: { value: 'rules' },
     });
+
+    // Assert Search queries and displays the zero-chat project's archived history.
     expect(await screen.findByText('Archived rules chat')).toBeVisible();
     const firstSearch = new URL(
       String(fetch.mock.calls.find(([u]) => String(u).includes('/memory/search'))?.[0]),

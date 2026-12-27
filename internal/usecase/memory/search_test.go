@@ -212,22 +212,30 @@ func TestExactProjectDates(t *testing.T) {
 			Attempts:         []ManagedAttempt{testAttempt(1, older), testAttempt(2, mid), testAttempt(3, newer)},
 		}, nil,
 	).Times(3)
-	// Act and assert 1d matches only the passage within the last 24 hours.
+	// Act by running exact search for the last 24 hours.
 	req := operatorSearch("[term]", memory.ScopeWorkspace)
 	req.Exact, req.ProjectKey, req.Period = true, mo.Some(root.ProjectKey), "1d"
 	req.IncludeArchived, req.IncludeSubagents = mo.Some(false), mo.Some(false)
 	today, err := service.SearchHistory(t.Context(), req)
+
+	// Assert 1d matches only the passage within the last 24 hours.
 	require.NoError(t, err)
 	require.Len(t, today.Hits, 1)
 	require.Contains(t, today.Hits[0].Snippet, "today")
-	// Act and assert 7d includes passages from the last week while excluding older history.
+
+	// Act by widening the rolling window to 7 days.
 	req.Period = "7d"
 	recent, err := service.SearchHistory(t.Context(), req)
+
+	// Assert 7d includes passages from the last week while excluding older history.
 	require.NoError(t, err)
 	require.Len(t, recent.Hits, 2)
-	// Act and assert the wider 30d period includes all three passages without using the index.
+
+	// Act by widening the rolling window to 30 days.
 	req.Period = "30d"
 	wider, err := service.SearchHistory(t.Context(), req)
+
+	// Assert 30d includes all three passages without using the index.
 	require.NoError(t, err)
 	require.Len(t, wider.Hits, 3)
 }
@@ -344,7 +352,7 @@ func TestRecallRoleAndContext(t *testing.T) {
 	block.ConversationKey, block.Turn = selected.Key, 2
 	filter := chunkFilter(
 		[]Conversation{selected},
-		memory.DefaultSearchBlocks(),
+		testDefaultBlocks(t),
 		mo.None[time.Time](),
 		mo.None[time.Time](),
 	)

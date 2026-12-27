@@ -1,6 +1,6 @@
 # MCP tool contract
 
-Subfleet exposes seven delegation tools, up to six [workflow tools](#workflow-tools), and five [memory tools](#memory-tools) when available to the caller. Use `tools/list` for the current descriptions and input schemas. All input fields are required unless marked optional. Examples show the JSON payload without the MCP transport envelope. Treat descriptions and guidance as explanatory text, not strings to match.
+This document is a reference for operators, users, and integration developers describing Subfleet's MCP server contract. Subfleet exposes seven delegation tools, up to six [workflow tools](#workflow-tools), and five [memory tools](#memory-tools) when permitted for the connected caller. Connected MCP clients discover the caller's exact tool descriptions and input schemas through the MCP `tools/list` method. All input fields are required unless marked optional. Examples show the JSON payload without the MCP transport envelope. Treat descriptions and guidance as explanatory text, not strings to match.
 
 All agent-facing surfaces (tool and parameter descriptions, input schemas, prompts, tool replies, and tool errors) apply minimal sufficiency and rely only on facts visible to the calling agent. They omit internal Subfleet connection-mode terminology (such as `external standalone`, `managed`, `delegated`, or `non-delegated`). Instead of explaining in prose when a parameter does not apply to a caller, `tools/list` projects caller-scoped schemas that include only applicable arguments and mark `orchestrator_token` as required when that caller must supply it.
 
@@ -160,15 +160,21 @@ A stop from the Web UI or Operator API is different: `subagent_wait` returns the
 
 ## Memory tools
 
-Use `tools/list` to see which tools and scopes you can use. None of the memory tools takes `orchestrator_token`. If a tool shows `scope`, omit it for the default (`workspace` if available, otherwise `current`). `current` covers the current chat and its subagent tree, `workspace` covers the same project, and `all` searches all available projects.
+Memory tools are exposed in `tools/list` only when session memory is enabled and the caller's project is not excluded:
 
-- `memory_recall`: Search relevant passages with `query`. Optional filters are `scope`, `block_types` (non-empty array of `conversation`, `thinking`, `tool_call`, `tool_output`; defaults to `["conversation"]`), `role`, `since`, `until`, and `limit` (1–20; default 8). Dates use RFC 3339. Each hit includes a `target_id` and turn number for `memory_get`. Use `oneline: true` for short snippets without surrounding context.
-- `memory_get`: Read verbatim turns. Omit `target_id` to read your own conversation. Select an inclusive range with `from` and `to`, or use `tail` for recent turns. Optionally filter by `block_type` (`all`, `conversation`, `thinking`, `tool_call`, or `tool_output`; defaults to `all`) and set `max_chars` (default 12000; maximum 40000). To continue a truncated read, pass the returned `next_cursor` as `cursor`.
-- `memory_scan`: Find literal `query` matches in one conversation. Optional `target_id` defaults to your own conversation; `limit` ranges from 1 to 50 (default 20). Use `get_from` and `get_to` for the matching turn range.
-- `memory_sessions`: List conversations and direct subagents with their `target_id` values. Optional filters are `scope`, `since`, `until`, and `include_archived` (default true). Paginate with `limit` (1–50; default 20) and `offset`.
-- `memory_sketch`: Get a compact overview without reading the full transcript. Optional `target_id` defaults to your own conversation; `max_chars` defaults to 8000 and accepts up to 24000.
+- Managed chats receive all five memory tools with `scope` choices `["current", "workspace", "all"]`.
+- Delegated subagents receive them only when their configured role grants a `memory_scope` above `none`. When capped at `current`, `tools/list` omits the `scope` parameter on `memory_recall` and `memory_sessions`; when capped at `workspace`, `scope` lists only `["current", "workspace"]`.
+- External standalone sessions and chats in excluded projects receive no memory tools.
 
-For a known direct subagent, you can pass its local `sf-N` as `target_id`. If that ID is ambiguous, use the opaque reference returned by `memory_sessions` instead.
+None of the memory tools takes `orchestrator_token`. When `scope` is available and omitted, it defaults to `workspace` (or `current` when capped at `current`). `current` covers the caller's chat and its subagent tree, `workspace` covers the same project, and `all` searches all non-excluded projects.
+
+- `memory_recall`: Searches relevant passages with `query`. Optional filters are `scope`, `block_types` (non-empty array of `conversation`, `thinking`, `tool_call`, `tool_output`; defaults to `["conversation"]`), `role`, `since`, `until`, and `limit` (1–20; default 8). Dates use RFC 3339. Each hit includes a `target_id` and turn number for `memory_get`. `oneline: true` returns short snippets without surrounding context.
+- `memory_get`: Reads verbatim turns. Omitting `target_id` reads the caller's own conversation. Selects an inclusive range with `from` and `to`, or recent turns with `tail`. Optional `block_type` (`all`, `conversation`, `thinking`, `tool_call`, or `tool_output`; defaults to `all`) and `max_chars` (default 12000; maximum 40000). A truncated read returns `next_cursor` to pass as `cursor`.
+- `memory_scan`: Finds literal `query` matches in one conversation. Optional `target_id` defaults to the caller's own conversation; `limit` ranges from 1 to 50 (default 20). Returns matching turn ranges (`get_from`, `get_to`) for `memory_get`.
+- `memory_sessions`: Lists conversations and direct subagents with their `target_id` values. Optional filters are `scope`, `since`, `until`, and `include_archived` (default true). Paginates with `limit` (1–50; default 20) and `offset`.
+- `memory_sketch`: Returns a compact overview of a conversation without reading the full transcript. Optional `target_id` defaults to the caller's own conversation; `max_chars` defaults to 8000 and accepts up to 24000.
+
+For a known direct subagent, callers can pass its local `sf-N` as `target_id`. If that ID is ambiguous, callers must use the opaque `target_id` returned by `memory_sessions` instead.
 
 ## Workflow tools
 

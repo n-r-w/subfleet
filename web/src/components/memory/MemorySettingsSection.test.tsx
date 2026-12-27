@@ -63,17 +63,27 @@ it('refreshes idle status while open to pick up newly indexed turns and stops on
         <MemorySettingsSection />
       </QueryClientProvider>,
     );
-    // Act by waiting for initial idle render, then advancing one idle refresh interval (4s).
+    // Act by waiting for the initial idle fetch.
     await act(() => vi.advanceTimersByTimeAsync(20));
+
+    // Assert the initial chunk count renders with no pending embedding backlog.
     expect(screen.getByText('100 chunks')).toBeVisible();
-    expect(screen.getByText('Up to date')).toBeVisible();
+    expect(screen.queryByText(/to embed/)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    // Act by advancing one idle refresh interval (4s).
     await act(() => vi.advanceTimersByTimeAsync(4000));
-    // Assert the updated chunk count and embedding backlog appear live, then polling stops after unmount.
+
+    // Assert the updated chunk count and embedding backlog appear live.
     expect(screen.getByText('104 chunks')).toBeVisible();
     expect(screen.getByText('3 to embed')).toBeVisible();
     expect(fetch).toHaveBeenCalledTimes(2);
+
+    // Act by unmounting the popover and advancing past multiple polling intervals.
     view.unmount();
     await act(() => vi.advanceTimersByTimeAsync(10000));
+
+    // Assert polling stops after unmount.
     expect(fetch).toHaveBeenCalledTimes(2);
   } finally {
     fetch.mockRestore();

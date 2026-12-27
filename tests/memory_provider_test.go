@@ -4,6 +4,7 @@ package tests
 
 import (
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -291,10 +292,10 @@ func assertMemoryVectorSketch(t *testing.T, provider *memoryprovider.Server, cli
 	require.Len(t, provider.Requests(""), count)
 }
 
-// TestMemoryProviderFallback verifies independent HTTP diagnostics, malformed responses, and provider-free Exact.
+// TestMemoryProviderFallback verifies category filters, non-prose embedding exclusion, provider diagnostics, and Exact.
 func TestMemoryProviderFallback(t *testing.T) {
 	t.Parallel()
-	// Arrange healthy providers, an indexed managed turn, and its authenticated MCP client.
+	// Arrange healthy providers, an indexed managed turn with reasoning and tool outputs, and an authenticated MCP client.
 	provider := memoryprovider.Start(t, "", nil)
 	h := newMemoryDaemon(t, providerMemoryConfig(provider.URL))
 	startMemoryDaemon(t, h)
@@ -306,9 +307,11 @@ func TestMemoryProviderFallback(t *testing.T) {
 	})
 	client := connectMemoryMCP(t, h, true)
 
-	// Act by searching with default categories first, then combining messages and tool outputs across the noise corpus.
+	// Act by searching with default categories over the last 24 hours.
 	initial := len(provider.Requests(""))
 	defaultHybrid := searchMemory(t, h, memoryRussianNoise, url.Values{"period": {"1d"}})
+
+	// Assert default search returns the cross-lingual prose decision without auxiliary hits.
 	require.NotEmpty(t, defaultHybrid.Hits)
 	assert.Contains(t, defaultHybrid.Hits[0].Snippet, memoryDecision)
 	assert.True(t, defaultHybrid.Hits[0].SemanticOnly)
@@ -316,12 +319,15 @@ func TestMemoryProviderFallback(t *testing.T) {
 		require.NotEqual(t, webapi.WebMemoryToolOutput, hit.BlockKind)
 		require.NotEqual(t, webapi.WebMemoryThinking, hit.BlockKind)
 	}
+
+	// Act by combining messages and tool outputs across the noise corpus.
 	hybrid := searchMemory(t, h, memoryRussianNoise, url.Values{
 		"block_kind": {"conversation", "tool_output"},
 		"period":     {"1d"},
 	})
+
+	// Assert the cross-lingual decision ranks first alongside deduplicated tool outputs and no rerank calls.
 	require.NotEmpty(t, hybrid.Hits)
-	// Assert the cross-lingual decision survives lexical noise and duplicate windows across both categories.
 	assert.Contains(t, hybrid.Hits[0].Snippet, memoryDecision)
 	assert.True(t, hybrid.Hits[0].SemanticOnly)
 	seen := make(map[int64]bool)
@@ -334,33 +340,70 @@ func TestMemoryProviderFallback(t *testing.T) {
 	require.NotEmpty(t, seen)
 	require.Len(t, provider.Requests(""), initial+2)
 	require.Empty(t, provider.Requests(memoryprovider.Rerank))
-	// Assert tool outputs and thinking stay out of document embeddings and auxiliary-only searches skip query embedding.
+
+	// Assert tool outputs and reasoning passages stay out of document embedding requests.
+	const (
+		toolNoiseMarker     = "log diagnostic очередь recorded"
+		thinkingNoiseMarker = "Reasoning trace about очередь scheduling"
+	)
 	for _, req := range provider.Requests(memoryprovider.Embeddings) {
-		require.NotContains(t, req.Body, "log diagnostic очередь recorded")
+		require.NotContains(t, req.Body, toolNoiseMarker)
+		require.NotContains(t, req.Body, thinkingNoiseMarker)
 	}
+
+	// Act by querying tool-only, thinking-only, and Exact modes.
 	toolOnly := searchMemory(t, h, "очередь", url.Values{"block_kind": {"tool_output"}})
+	thinkingOnly := searchMemory(t, h, "очередь", url.Values{"block_kind": {"thinking"}})
+	exactHits := searchMemory(t, h, memoryLiteral, url.Values{"exact": {"true"}})
+
+	// Assert auxiliary-only and Exact queries return matching passages without calling query embeddings.
 	require.Equal(t, webapi.WebMemorySearchFullText, toolOnly.Mode)
 	require.NotEmpty(t, toolOnly.Hits)
-	require.Len(t, provider.Requests(""), initial+2)
-	thinkingOnly := searchMemory(t, h, "очередь", url.Values{"block_kind": {"thinking"}})
 	require.Equal(t, webapi.WebMemorySearchFullText, thinkingOnly.Mode)
+	require.NotEmpty(t, thinkingOnly.Hits)
+	require.Equal(t, webapi.WebMemoryThinking, thinkingOnly.Hits[0].BlockKind)
+	require.Contains(t, thinkingOnly.Hits[0].Snippet, thinkingNoiseMarker)
+	require.NotEmpty(t, exactHits.Hits)
 	require.Len(t, provider.Requests(""), initial+2)
-	require.NotEmpty(t, searchMemory(t, h, memoryLiteral, url.Values{"exact": {"true"}}).Hits)
-	require.Len(t, provider.Requests(""), initial+2)
-	agent := callMemory(t, client, memoryRecallTool, map[string]any{"query": memoryRussianNoise}, false)
-	require.Len(t, provider.Requests(memoryprovider.Rerank), 1)
-	require.Contains(t, string(agent), memoryDecision)
-	require.NotContains(t, string(agent), `"block_type":"tool_output"`)
-	agentMixed := callMemory(t, client, memoryRecallTool, map[string]any{
+
+	// Act by calling MCP memory_recall with default, mixed, and invalid empty block_types.
+	type recallHit struct {
+		BlockType string `json:"block_type"`
+		Snippet   string `json:"snippet"`
+	}
+	type recallPayload struct {
+		Hits []recallHit `json:"hits"`
+	}
+	agentRaw := callMemory(t, client, memoryRecallTool, map[string]any{"query": memoryRussianNoise}, false)
+	agentMixedRaw := callMemory(t, client, memoryRecallTool, map[string]any{
 		"query":       memoryRussianNoise,
 		"block_types": []string{"conversation", "tool_output"},
 	}, false)
-	require.Contains(t, string(agentMixed), memoryDecision)
-	require.Contains(t, string(agentMixed), `"block_type":"tool_output"`)
 	callMemory(t, client, memoryRecallTool, map[string]any{
 		"query":       memoryRussianNoise,
 		"block_types": []string{},
 	}, true)
+
+	// Assert default recall returns only conversation prose while mixed recall includes tool outputs.
+	require.Len(t, provider.Requests(memoryprovider.Rerank), 2)
+	var agent, agentMixed recallPayload
+	require.NoError(t, json.Unmarshal(agentRaw, &agent))
+	require.NoError(t, json.Unmarshal(agentMixedRaw, &agentMixed))
+	require.NotEmpty(t, agent.Hits)
+	assert.True(t, slices.ContainsFunc(agent.Hits, func(hit recallHit) bool {
+		return strings.Contains(hit.Snippet, memoryDecision)
+	}))
+	for _, hit := range agent.Hits {
+		require.NotEqual(t, "tool_output", hit.BlockType)
+		require.NotEqual(t, "thinking", hit.BlockType)
+	}
+	require.NotEmpty(t, agentMixed.Hits)
+	assert.True(t, slices.ContainsFunc(agentMixed.Hits, func(hit recallHit) bool {
+		return strings.Contains(hit.Snippet, memoryDecision)
+	}))
+	assert.True(t, slices.ContainsFunc(agentMixed.Hits, func(hit recallHit) bool {
+		return hit.BlockType == "tool_output"
+	}))
 
 	// Act by failing embeddings while leaving the reranker healthy.
 	const embeddingError = "fixture embeddings rejected the input; downstream trace e-42"

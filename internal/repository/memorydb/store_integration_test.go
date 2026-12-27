@@ -69,12 +69,26 @@ func passage(c memory.IndexedConversation, turn, cursor int64, kind domain.Block
 	}
 }
 
+// mustBlockSet parses a test block filter slice through the production parser.
+func mustBlockSet(filters []domain.BlockFilter) domain.BlockSet {
+	set, err := domain.ParseSearchBlockSet(filters)
+	if err != nil {
+		panic(err)
+	}
+	return set
+}
+
 func filterFor(keys ...string) memory.ChunkFilter {
 	return memory.ChunkFilter{
 		ConversationKeys: keys,
-		Blocks:           domain.AllBlocks(),
-		Since:            mo.None[time.Time](),
-		Until:            mo.None[time.Time](),
+		Blocks: mustBlockSet([]domain.BlockFilter{
+			domain.BlockFilterConversation,
+			domain.BlockFilterThinking,
+			domain.BlockFilterToolCall,
+			domain.BlockFilterToolOutput,
+		}),
+		Since: mo.None[time.Time](),
+		Until: mo.None[time.Time](),
 	}
 }
 
@@ -379,7 +393,7 @@ func TestVectorScan(t *testing.T) {
 		require.NoError(t, s.SaveEmbeddings(t.Context(), fp, []memory.ChunkEmbedding{embedding(hit.Chunk)}))
 	}
 	f := filterFor(a.Conversation.Key)
-	f.Blocks, f.Since, f.Until = domain.DefaultSearchBlocks(), mo.Some(
+	f.Blocks, f.Since, f.Until = mustBlockSet(nil), mo.Some(
 		chosen.CreatedAt,
 	), mo.Some(
 		time.UnixMilli(5000),
@@ -399,26 +413,26 @@ func TestVectorScan(t *testing.T) {
 	require.Len(t, got, 1)
 	require.Equal(t, chosen.Text, got[0].Chunk.Text)
 	require.Equal(t, embedding(chosen).Vector, got[0].Vector)
-	// Act with no eligible conversations or a tool-only filter.
+	// Act with no eligible conversations and with an auxiliary-only filter.
 	got = nil
 	err := s.ScanVectors(t.Context(), filterFor(), testFingerprint, func(v memory.VectorChunk) error {
 		got = append(got, v)
 		return nil
 	})
-	toolOnly := filterFor(a.Conversation.Key)
+	auxOnly := filterFor(a.Conversation.Key)
 	auxFilter, parseErr := domain.ParseSearchBlockSet([]domain.BlockFilter{
 		domain.BlockFilterThinking,
 		domain.BlockFilterToolCall,
 	})
 	require.NoError(t, parseErr)
-	toolOnly.Blocks = auxFilter
-	toolErr := s.ScanVectors(t.Context(), toolOnly, testFingerprint, func(v memory.VectorChunk) error {
+	auxOnly.Blocks = auxFilter
+	auxErr := s.ScanVectors(t.Context(), auxOnly, testFingerprint, func(v memory.VectorChunk) error {
 		got = append(got, v)
 		return nil
 	})
-	// Assert neither an empty eligibility set nor a tool-only category scans vectors.
+	// Assert neither an empty eligibility set nor an auxiliary-only category scans vectors.
 	require.NoError(t, err)
-	require.NoError(t, toolErr)
+	require.NoError(t, auxErr)
 	require.Empty(t, got)
 	// Act once with a callback error and once with cancellation during a callback.
 	stop := errors.New("stop scan")
@@ -598,7 +612,7 @@ VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001);`,
 	// Act by opening the v2 database through Service (running migration 003).
 	s := openTestStore(t, dir)
 
-	// Assert assistant embedding survived, thinking embedding was purged, and thinking stays FTS-searchable.
+	// Assert assistant embedding survived and thinking embedding was purged with zero pending embeddings.
 	require.NoError(t, s.StorageError())
 	vecs, err := s.LoadConversationVectors(t.Context(), "orch-think", testFingerprint)
 	require.NoError(t, err)
@@ -610,11 +624,15 @@ VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001);`,
 		Chunks:            2,
 		EmbeddingsPending: 0,
 	}, counts)
+
+	// Act by querying FTS5 with a thinking-only block filter after migration.
 	thinkingFilter, err := domain.ParseSearchBlockSet([]domain.BlockFilter{domain.BlockFilterThinking})
 	require.NoError(t, err)
 	f := filterFor("orch-think")
 	f.Blocks = thinkingFilter
 	hits := search(t, s, f, 5, 0, "discrepancy")
+
+	// Assert the thinking chunk remains lexically searchable.
 	require.Len(t, hits, 1)
 	require.Equal(t, domain.BlockThinking, hits[0].Chunk.Kind)
 }

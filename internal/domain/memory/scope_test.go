@@ -64,32 +64,39 @@ func TestBlockFilters(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidQuery)
 	require.False(t, BlockFilter("unknown").Matches(BlockUser))
 
-	// Act and assert prose eligibility covers conversation messages and outcomes, excluding thinking and tools.
+	// Act by evaluating prose eligibility across all durable kinds.
 	for _, kind := range kinds {
 		expectedProse := kind == BlockUser || kind == BlockAssistant || kind == BlockOutcome
+		// Assert only conversation messages and outcomes are embeddable prose.
 		require.Equal(t, expectedProse, kind.IsProse())
 	}
 	require.False(t, BlockKind("unknown").IsProse())
 
-	// Act and assert multi-category search sets default to messages and split pools only when mixing prose and auxiliary.
+	// Act by parsing nil, mixed, auxiliary-only, and all-category search sets.
 	def, err := ParseSearchBlockSet(nil)
+	mixed, mixedErr := ParseSearchBlockSet([]BlockFilter{
+		BlockFilterConversation,
+		BlockFilterToolOutput,
+		BlockFilterToolOutput,
+	})
+	auxOnly, auxErr := ParseSearchBlockSet([]BlockFilter{BlockFilterThinking, BlockFilterToolCall})
+	all, allErr := ParseSearchBlockSet([]BlockFilter{
+		BlockFilterConversation,
+		BlockFilterThinking,
+		BlockFilterToolCall,
+		BlockFilterToolOutput,
+	})
+
+	// Assert default admits only prose and pool splitting triggers only when mixing prose with auxiliary blocks.
 	require.NoError(t, err)
-	require.Equal(t, DefaultSearchBlocks(), def)
 	require.True(t, def.HasProse())
-	require.False(t, def.HasAuxiliary())
 	require.False(t, def.SplitsPools())
 	for _, kind := range kinds {
 		require.Equal(t, kind.IsProse(), def.Matches(kind))
 	}
 
-	mixed, err := ParseSearchBlockSet([]BlockFilter{
-		BlockFilterConversation,
-		BlockFilterToolOutput,
-		BlockFilterToolOutput,
-	})
-	require.NoError(t, err)
+	require.NoError(t, mixedErr)
 	require.True(t, mixed.HasProse())
-	require.True(t, mixed.HasAuxiliary())
 	require.True(t, mixed.SplitsPools())
 	require.True(t, mixed.Matches(BlockUser))
 	require.True(t, mixed.Matches(BlockOutcome))
@@ -97,26 +104,27 @@ func TestBlockFilters(t *testing.T) {
 	require.False(t, mixed.Matches(BlockThinking))
 	require.False(t, mixed.Matches(BlockToolCall))
 
-	auxOnly, err := ParseSearchBlockSet([]BlockFilter{BlockFilterThinking, BlockFilterToolCall})
-	require.NoError(t, err)
+	require.NoError(t, auxErr)
 	require.False(t, auxOnly.HasProse())
-	require.True(t, auxOnly.HasAuxiliary())
 	require.False(t, auxOnly.SplitsPools())
 	require.True(t, auxOnly.Matches(BlockThinking))
 	require.True(t, auxOnly.Matches(BlockToolCall))
 	require.False(t, auxOnly.Matches(BlockUser))
 
-	all := AllBlocks()
+	require.NoError(t, allErr)
+	require.True(t, all.HasProse())
 	require.True(t, all.SplitsPools())
 	for _, kind := range kinds {
 		require.True(t, all.Matches(kind))
 	}
 
-	// Act and assert explicit empty slices and retired or unknown category names are rejected.
-	_, err = ParseSearchBlockSet([]BlockFilter{})
-	require.ErrorIs(t, err, ErrInvalidQuery)
-	_, err = ParseSearchBlockSet([]BlockFilter{BlockFilterAll})
-	require.ErrorIs(t, err, ErrInvalidQuery)
-	_, err = ParseSearchBlockSet([]BlockFilter{"unknown"})
-	require.ErrorIs(t, err, ErrInvalidQuery)
+	// Act by parsing explicit empty slices and retired or unknown category names.
+	_, emptyErr := ParseSearchBlockSet([]BlockFilter{})
+	_, retiredErr := ParseSearchBlockSet([]BlockFilter{BlockFilterAll})
+	_, unknownErr := ParseSearchBlockSet([]BlockFilter{"unknown"})
+
+	// Assert invalid multi-category inputs fail with ErrInvalidQuery.
+	require.ErrorIs(t, emptyErr, ErrInvalidQuery)
+	require.ErrorIs(t, retiredErr, ErrInvalidQuery)
+	require.ErrorIs(t, unknownErr, ErrInvalidQuery)
 }
