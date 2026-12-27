@@ -53,6 +53,49 @@ func TestRankFusion(t *testing.T) {
 	require.Equal(t, []string{"the", "и"}, queryTerms("the и the"))
 }
 
+// TestNonPositiveVectorsDoNotBoostLexicalNoise verifies that only semantic matches earn vector rank.
+func TestNonPositiveVectorsDoNotBoostLexicalNoise(t *testing.T) {
+	t.Parallel()
+	// Arrange one true semantic hit and lexical noise with orthogonal and opposite vectors.
+	store := NewMockIndexStore(gomock.NewController(t))
+	service := New(store, nil, nil, nil, nil, enabledMemory())
+	g := service.snapshot()
+	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, memory.BlockFilterAll,
+		mo.None[time.Time](), mo.None[time.Time]())
+	strong := rankChunk(1, 1, memory.BlockAssistant, "cross-lingual decision")
+	orthogonal := rankChunk(2, 2, memory.BlockToolOutput, "noise")
+	opposite := rankChunk(3, 3, memory.BlockToolOutput, "other noise")
+	store.EXPECT().ScanVectors(gomock.Any(), filter, g.fingerprint, gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ ChunkFilter, _ string, visit func(VectorChunk) error) error {
+			for _, row := range []VectorChunk{
+				{Chunk: strong, Vector: []float32{1, 0}},
+				{Chunk: orthogonal, Vector: []float32{0, 1}},
+				{Chunk: opposite, Vector: []float32{-1, 0}},
+			} {
+				if err := visit(row); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+
+	// Act by scanning vectors and fusing both incidental lexical matches.
+	vectors, err := service.vectorCandidates(t.Context(), g, filter, []float32{1, 0})
+	require.NoError(t, err)
+	ranked := mergeRanks([]LexicalMatch{
+		{Chunk: orthogonal, MatchedTerms: 1}, {Chunk: opposite, MatchedTerms: 1},
+	}, vectors, 2)
+
+	// Assert the decision ranks first and the other hits have only lexical provenance.
+	require.Len(t, ranked, 3)
+	require.Equal(t, strong.ID, ranked[0].chunk.ID)
+	require.True(t, ranked[0].vector)
+	for _, hit := range ranked[1:] {
+		require.True(t, hit.lexical)
+		require.False(t, hit.vector)
+	}
+}
+
 // TestVectorCandidateQuotas checks pre-truncation quotas under a tool-output flood.
 func TestVectorCandidateQuotas(t *testing.T) {
 	t.Parallel()
@@ -71,7 +114,7 @@ func TestVectorCandidateQuotas(t *testing.T) {
 			for i := range 90 {
 				kind, vector := memory.BlockToolOutput, []float32{1, 0}
 				if i >= 50 {
-					kind, vector = memory.BlockAssistant, []float32{0, 1}
+					kind, vector = memory.BlockAssistant, []float32{.6, .8}
 				}
 				if err := visit(VectorChunk{
 					Chunk:  rankChunk(int64(i), int64(i), kind, "passage"),

@@ -113,6 +113,10 @@ func (s *Service) vectorCandidates(
 		if math.IsNaN(value.score) || math.IsInf(value.score, 0) {
 			return fmt.Errorf("non-finite cosine score for chunk %d", row.Chunk.ID)
 		}
+		// Non-positive similarity is not semantic evidence and must not contribute to fusion.
+		if value.score <= 0 {
+			return ctx.Err()
+		}
 		if toolLimit > 0 && (row.Chunk.Kind == memory.BlockToolCall || row.Chunk.Kind == memory.BlockToolOutput) {
 			tools.keep(value, toolLimit)
 		} else {
