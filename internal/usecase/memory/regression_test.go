@@ -40,10 +40,11 @@ func TestInlineArgumentsStayOutOfProviders(t *testing.T) {
 // verifyInlineArgumentsStayOutOfProviders runs the same outbound checks for both replay paths.
 func verifyInlineArgumentsStayOutOfProviders(t *testing.T, delegated bool) {
 	t.Helper()
-	// Arrange nested tool edits with an inline data URI and a quoted Subfleet object.
+	// Arrange nested tool edits with an inline data URI, an explicit protocol token, and unrelated third-party JSON.
 	const blob = "AAbBCD+/"
+	thirdPartyJSON := `{"workflow_id":"build","run_id":"job7","revision":4}`
 	command := "data:image/png;name=image.1;base64," + blob + "\nNext\nImportant conclusion\n" +
-		`{"workflow_id":"flow","run_id":"private-run","revision":98765,"orchestrator_token":"sfo_argument"}` +
+		`{"orchestrator_token":"sfo_argument"}` + "\n" + thirdPartyJSON +
 		"\nprintf 'readable suffix'"
 	args := map[string]any{"edits": []any{map[string]any{"command": command}}}
 	chunk := rankChunk(1, 1, memory.BlockToolCall, inlineArgumentMarker(t, delegated, args))
@@ -84,13 +85,13 @@ func verifyInlineArgumentsStayOutOfProviders(t *testing.T, delegated bool) {
 		"readable",
 		[]rankedMatch{{chunk: chunk, score: 0, best: 0, lexical: true, vector: false}},
 	)
-	// Assert the payload is omitted in all three views without changing durable arguments.
+	// Assert the binary URI and token are omitted in all views while third-party JSON and durable arguments survive.
 	for _, text := range []string{chunk.Text, document, passage} {
 		require.Contains(t, text, binaryOmitted)
 		require.NotContains(t, text, blob)
-		require.NotContains(t, text, "private-run")
-		require.NotContains(t, text, "98765")
 		require.NotContains(t, text, "sfo_argument")
+		require.Contains(t, text, "workflow_id")
+		require.Contains(t, text, "job7")
 		require.Contains(t, text, "Important conclusion")
 		require.Contains(t, text, "Next")
 		require.Contains(t, text, "printf 'readable suffix'")
@@ -257,93 +258,73 @@ func TestAgentTitleHygiene(t *testing.T) {
 	require.Equal(t, root.Title, operator.Hits[0].Title)
 }
 
-// TestEmbeddingBacklogRecovers checks both ways to restart a quiet backlog after the provider recovers.
+// TestEmbeddingBacklogRecovers checks that the quiet retry timer resumes a stalled backlog after provider recovery.
 func TestEmbeddingBacklogRecovers(t *testing.T) {
 	t.Parallel()
-	for _, trigger := range []string{"timer", "query"} {
-		t.Run(trigger, func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				// Arrange one pending document with no external wake after an outage.
-				ctl := gomock.NewController(t)
-				store, history, provider := NewMockIndexStore(ctl), NewMockHistorySource(ctl), NewMockEmbedder(ctl)
-				cfg := enabledMemory()
-				model := testEmbedding("model")
-				cfg.Embeddings = mo.Some(model)
-				svc := New(store, history, nil, provider, nil, cfg)
-				g := svc.snapshot()
-				chunk := rankChunk(1, 1, memory.BlockAssistant, "pending")
-				root := testRoot(chunk.RootID, chunk.ProjectKey)
-				saved := make(chan struct{})
-				stalled := make(chan struct{})
-				store.EXPECT().ActiveEmbeddingFingerprint(gomock.Any()).Return(g.fingerprint, nil).AnyTimes()
-				history.EXPECT().
-					ResolveRootEligibility(gomock.Any(), chunk.RootID).
-					Return(mo.Some(root), nil).
-					Times(embeddingFailures + 1)
-				gomock.InOrder(
-					store.EXPECT().NextUnembeddedBatch(gomock.Any(), g.fingerprint, []int64(nil), embeddingBatch).
-						Return([]Chunk{chunk}, nil).Times(embeddingFailures),
-					store.EXPECT().NextUnembeddedBatch(gomock.Any(), g.fingerprint, []int64{chunk.ID}, embeddingBatch).
-						DoAndReturn(func(context.Context, string, []int64, int) ([]Chunk, error) {
-							close(stalled)
-							return nil, nil
-						}),
-					store.EXPECT().
-						NextUnembeddedBatch(gomock.Any(), g.fingerprint, []int64(nil), embeddingBatch).
-						Return([]Chunk{chunk}, nil),
-					store.EXPECT().SaveEmbeddings(gomock.Any(), g.fingerprint, []ChunkEmbedding{
-						{ChunkID: chunk.ID, ContentHash: chunk.ContentHash, Vector: []float32{1, 0}},
-					}).DoAndReturn(func(context.Context, string, []ChunkEmbedding) error {
-						close(saved)
-						return nil
-					}),
-					store.EXPECT().
-						NextUnembeddedBatch(gomock.Any(), g.fingerprint, []int64(nil), embeddingBatch).
-						Return(nil, nil),
-				)
-				doc := EmbedRequest{
-					Provider: model,
-					Texts:    []string{"document: pending"},
-				}
-				gomock.InOrder(
-					provider.EXPECT().
-						Embed(gomock.Any(), doc).
-						Return(nil, errors.New("provider offline")).
-						Times(embeddingFailures),
-					provider.EXPECT().Embed(gomock.Any(), doc).Return([][]float32{{1, 0}}, nil),
-				)
-				if trigger == "query" {
-					model.Timeout = queryDeadline
-					provider.EXPECT().Embed(gomock.Any(), EmbedRequest{
-						Provider: model,
-						Texts:    []string{"query: search"},
-					}).
-						Return([][]float32{{1, 0}}, nil)
-				}
-				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
-				go svc.embedLoop(ctx)
-				wake(svc.embedWake)
-				<-stalled
-				synctest.Wait()
-				// Act by waiting for the timer or by making a successful interactive query before it fires.
-				within := embeddingRetryMax + time.Second
-				if trigger == "query" {
-					_, err := svc.queryVector(ctx, g, "search")
-					require.NoError(t, err)
-					within = time.Second
-				}
-				// Assert the recovered provider causes a durable document save without a new chat commit.
-				select {
-				case <-saved:
-				case <-time.After(within):
-					t.Fatal("embedding backlog did not resume")
-				}
-				synctest.Wait()
-			})
-		})
-	}
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange one pending document with no external wake after an outage.
+		ctl := gomock.NewController(t)
+		store, history, provider := NewMockIndexStore(ctl), NewMockHistorySource(ctl), NewMockEmbedder(ctl)
+		cfg := enabledMemory()
+		model := testEmbedding("model")
+		cfg.Embeddings = mo.Some(model)
+		svc := New(store, history, nil, provider, nil, cfg)
+		g := svc.snapshot()
+		chunk := rankChunk(1, 1, memory.BlockAssistant, "pending")
+		root := testRoot(chunk.RootID, chunk.ProjectKey)
+		saved := make(chan struct{})
+		stalled := make(chan struct{})
+		store.EXPECT().ActiveEmbeddingFingerprint(gomock.Any()).Return(g.fingerprint, nil).Times(2)
+		history.EXPECT().
+			ResolveRootEligibility(gomock.Any(), chunk.RootID).
+			Return(mo.Some(root), nil).
+			Times(embeddingFailures + 1)
+		gomock.InOrder(
+			store.EXPECT().NextUnembeddedBatch(gomock.Any(), g.fingerprint, []int64(nil), embeddingBatch).
+				Return([]Chunk{chunk}, nil).Times(embeddingFailures),
+			store.EXPECT().NextUnembeddedBatch(gomock.Any(), g.fingerprint, []int64{chunk.ID}, embeddingBatch).
+				DoAndReturn(func(context.Context, string, []int64, int) ([]Chunk, error) {
+					close(stalled)
+					return nil, nil
+				}),
+			store.EXPECT().
+				NextUnembeddedBatch(gomock.Any(), g.fingerprint, []int64(nil), embeddingBatch).
+				Return([]Chunk{chunk}, nil),
+			store.EXPECT().SaveEmbeddings(gomock.Any(), g.fingerprint, []ChunkEmbedding{
+				{ChunkID: chunk.ID, ContentHash: chunk.ContentHash, Vector: []float32{1, 0}},
+			}).DoAndReturn(func(context.Context, string, []ChunkEmbedding) error {
+				close(saved)
+				return nil
+			}),
+			store.EXPECT().
+				NextUnembeddedBatch(gomock.Any(), g.fingerprint, []int64(nil), embeddingBatch).
+				Return(nil, nil),
+		)
+		doc := EmbedRequest{
+			Provider: model,
+			Texts:    []string{"document: pending"},
+		}
+		gomock.InOrder(
+			provider.EXPECT().
+				Embed(gomock.Any(), doc).
+				Return(nil, errors.New("provider offline")).
+				Times(embeddingFailures),
+			provider.EXPECT().Embed(gomock.Any(), doc).Return([][]float32{{1, 0}}, nil),
+		)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go svc.embedLoop(ctx)
+		wake(svc.embedWake)
+		<-stalled
+		synctest.Wait()
+		// Act by letting the quiet retry timer fire after provider recovery.
+		select {
+		case <-saved:
+		case <-time.After(embeddingRetryMax + time.Second):
+			t.Fatal("embedding backlog did not resume")
+		}
+		synctest.Wait()
+	})
 }
 
 // TestSketchKeepsOpeningAndConclusion checks endpoint coverage in both selection modes.

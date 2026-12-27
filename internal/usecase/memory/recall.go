@@ -3,8 +3,6 @@ package memory
 import (
 	"cmp"
 	"context"
-	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -172,7 +170,7 @@ func (s *Service) formatRecall(
 	return out, nil
 }
 
-// rerank verifies every distinct root again before admitting sanitized passages to the provider.
+// rerank verifies every distinct root again before admitting sanitized, bounded passages to the provider.
 func (s *Service) rerank(ctx context.Context, g generation, query string, matches []rankedMatch) []rankedMatch {
 	top := matches[:min(len(matches), rerankLimit)]
 	provider := g.cfg.Reranker.OrEmpty()
@@ -183,8 +181,6 @@ func (s *Service) rerank(ctx context.Context, g generation, query string, matche
 		Passages: make([]string, 0, len(top)),
 	}
 	checked := make(map[string]bool)
-	ctx, cancel := generationContext(ctx, g)
-	defer cancel()
 	for i := range top {
 		match := &top[i]
 		id := match.chunk.RootID
@@ -194,7 +190,7 @@ func (s *Service) rerank(ctx context.Context, g generation, query string, matche
 			}
 			checked[id] = true
 		}
-		req.Passages = append(req.Passages, sanitize(match.chunk.Text))
+		req.Passages = append(req.Passages, clip(sanitize(match.chunk.Text), passageCap))
 	}
 	if ctx.Err() != nil {
 		return matches
@@ -202,35 +198,26 @@ func (s *Service) rerank(ctx context.Context, g generation, query string, matche
 	call, stop := context.WithTimeout(ctx, provider.Timeout)
 	defer stop()
 	scores, err := s.reranker.Rerank(call, req)
-	var ordered []rankedMatch
-	if err == nil {
-		ordered, err = applyScores(matches, scores, len(top))
-	}
 	s.recordProvider(ctx, g, false, err)
 	if err != nil || ctx.Err() != nil {
 		return matches
 	}
-	return ordered
+	return applyScores(matches, scores)
 }
 
-// applyScores validates index provenance before applying finite relevance scores.
-func applyScores(matches []rankedMatch, scores []RerankScore, top int) ([]rankedMatch, error) {
-	seen := make(map[int]bool, len(scores))
-	for _, score := range scores {
-		if score.Index < 0 || score.Index >= top || seen[score.Index] {
-			return nil, invalidRerankIndex(score.Index)
-		}
-		if math.IsInf(score.Score, 0) || math.IsNaN(score.Score) {
-			return nil, fmt.Errorf("non-finite reranker score for index %d", score.Index)
-		}
-		seen[score.Index] = true
-	}
+// applyScores reorders matches using validated provider relevance scores and appends unscored items.
+func applyScores(matches []rankedMatch, scores []RerankScore) []rankedMatch {
 	scores = slices.Clone(scores)
 	slices.SortStableFunc(scores, func(a, b RerankScore) int {
 		return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.Index, b.Index))
 	})
+	seen := make([]bool, len(matches))
 	out := make([]rankedMatch, 0, len(matches))
 	for _, score := range scores {
+		if score.Index < 0 || score.Index >= len(matches) || seen[score.Index] {
+			continue
+		}
+		seen[score.Index] = true
 		out = append(out, matches[score.Index])
 	}
 	for i := range matches {
@@ -238,7 +225,7 @@ func applyScores(matches []rankedMatch, scores []RerankScore, top int) ([]ranked
 			out = append(out, matches[i])
 		}
 	}
-	return out, nil
+	return out
 }
 
 // turnExcerpt limits neighboring text to the first pieces of an exchange.

@@ -16,13 +16,23 @@ const (
 	snippetEllipsis     = "…"
 )
 
+// foldText maps text into its Unicode simple case-folded representation for literal matching.
+func foldText(text string) string {
+	return strings.Map(foldRune, text)
+}
+
+// containsFolded reports whether text contains an already case-folded non-empty substring.
+func containsFolded(text, foldedNeedle string) bool {
+	return foldedNeedle != "" && strings.Contains(foldText(text), foldedNeedle)
+}
+
 // literalSnippet locates literal matches in a bounded context around the first occurrence.
 func literalSnippet(text, query string) (string, []web.MatchRange) {
 	if query == "" {
 		return "", nil
 	}
-	needle := strings.Map(foldRune, query)
-	prefix, _, found := strings.Cut(strings.Map(foldRune, text), needle)
+	needle := foldText(query)
+	prefix, _, found := strings.Cut(foldText(text), needle)
 	if !found {
 		return "", nil
 	}
@@ -60,22 +70,7 @@ func snippetExcerpt(source []rune, from, to int, needle string, length int) (str
 	if to == len(source) {
 		return prefix + string(excerpt), ranges
 	}
-	if len(excerpt) > 0 && excerpt[len(excerpt)-1] == '.' && !matchEndsExcerpt(excerpt, prefix, ranges) {
-		excerpt = excerpt[:len(excerpt)-1]
-	}
 	return prefix + string(excerpt) + snippetEllipsis, ranges
-}
-
-// matchEndsExcerpt reports whether the last character is part of the final highlighted span.
-func matchEndsExcerpt(excerpt []rune, prefix string, ranges []web.MatchRange) bool {
-	if len(ranges) == 0 {
-		return false
-	}
-	end := utf8.RuneCountInString(prefix)
-	for _, r := range excerpt {
-		end += utf16.RuneLen(r)
-	}
-	return ranges[len(ranges)-1].End == end
 }
 
 // snippetBoundary moves a cut inward to a nearby word edge or keeps it for an unbroken run.

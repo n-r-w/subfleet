@@ -58,7 +58,7 @@ type ChangeSource interface {
 	DrainDirtyMemory() (ids []string, fullScan bool)
 }
 
-// Embedder returns one vector per text, in input order.
+// Embedder returns one validated, unit-normalized vector per input text, in input order.
 type Embedder interface {
 	Embed(ctx context.Context, req EmbedRequest) ([][]float32, error)
 }
@@ -69,7 +69,7 @@ type EmbedRequest struct {
 	Texts    []string                      // Sanitized text, including any query or document prefix.
 }
 
-// Reranker scores selected recall passages without changing their identities.
+// Reranker returns validated finite relevance scores with unique in-range passage indices.
 type Reranker interface {
 	Rerank(ctx context.Context, req RerankRequest) ([]RerankScore, error)
 }

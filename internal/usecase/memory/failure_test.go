@@ -186,10 +186,10 @@ func TestGetContinuationCannotChangeItsBlockFilter(t *testing.T) {
 	require.Equal(t, 1, next.Offset)
 }
 
-// TestQueryRejectsMalformedVectors prevents invalid provider success payloads from entering cosine ranking.
-func TestQueryRejectsMalformedVectors(t *testing.T) {
+// TestQueryRejectsEmptyVectors prevents missing query vectors from entering cosine ranking.
+func TestQueryRejectsEmptyVectors(t *testing.T) {
 	t.Parallel()
-	// Arrange two malformed query responses and a provider with the standard capped deadline.
+	// Arrange an empty query response and a provider with the standard capped deadline.
 	embedder := NewMockEmbedder(gomock.NewController(t))
 	cfg := enabledMemory()
 	provider := testEmbedding("model")
@@ -201,8 +201,8 @@ func TestQueryRejectsMalformedVectors(t *testing.T) {
 		Texts:    []string{"query: query"},
 	}
 	embedder.EXPECT().Embed(gomock.Any(), req).Return(nil, nil)
-	embedder.EXPECT().Embed(gomock.Any(), req).Return([][]float32{{0, 0}}, nil)
-	// Act and assert both malformed result classes degrade without returning a query vector.
+	embedder.EXPECT().Embed(gomock.Any(), req).Return([][]float32{{}}, nil)
+	// Act and assert both empty response shapes degrade without returning a query vector.
 	for range 2 {
 		vector, err := service.queryVector(t.Context(), service.snapshot(), "query")
 		require.Empty(t, vector)

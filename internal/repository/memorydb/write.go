@@ -88,14 +88,12 @@ func keyOf(c *memory.Chunk) chunkKey {
 	}
 }
 
-// storedChunk holds the row identity and content already stored for a passage.
+// storedChunk holds the row identity and content hash already stored for a passage.
 type storedChunk struct {
 	// id is the stable row identity used by both FTS and embeddings.
 	id int64
 	// hash fingerprints the stored text.
 	hash string
-	// text also detects a replacement if the supplied fingerprint is unchanged.
-	text string
 }
 
 // existingChunks loads the current identities for the replaced turn range and closes the cursor before writes.
@@ -105,7 +103,7 @@ func existingChunks(
 	key string,
 	firstTurn int64,
 ) (_ map[chunkKey]storedChunk, err error) {
-	const query = `SELECT anchor_cursor, anchor_slot, block_kind, chunk_index, id, content_hash, text
+	const query = `SELECT anchor_cursor, anchor_slot, block_kind, chunk_index, id, content_hash
 FROM memory_chunks WHERE conversation_key = ? AND turn_ordinal >= ?`
 	rows, err := tx.QueryContext(ctx, query, key, firstTurn)
 	if err != nil {
@@ -116,7 +114,7 @@ FROM memory_chunks WHERE conversation_key = ? AND turn_ordinal >= ?`
 	for rows.Next() {
 		var k chunkKey
 		var c storedChunk
-		if err = rows.Scan(&k.cursor, &k.slot, &k.kind, &k.index, &c.id, &c.hash, &c.text); err != nil {
+		if err = rows.Scan(&k.cursor, &k.slot, &k.kind, &k.index, &c.id, &c.hash); err != nil {
 			return nil, fmt.Errorf("scan replaced chunk: %w", err)
 		}
 		chunks[k] = c
@@ -161,7 +159,7 @@ anchor_cursor, anchor_slot, block_kind, created_at_ms, text, content_hash) VALUE
 			continue
 		}
 		delete(existing, key)
-		if prior.hash != chunk.ContentHash || prior.text != chunk.Text {
+		if prior.hash != chunk.ContentHash {
 			if replaceErr := replaceChunk(ctx, tx, c, prior.id, chunk); replaceErr != nil {
 				return replaceErr
 			}

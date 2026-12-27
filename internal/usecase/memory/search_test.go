@@ -166,22 +166,6 @@ func TestRerankerRecovery(t *testing.T) {
 	require.Equal(t, matches, service.rerank(t.Context(), g, "sfo_secret", matches))
 }
 
-// TestRerankValidatesIndices rejects malformed score provenance rather than selecting the wrong passage.
-func TestRerankValidatesIndices(t *testing.T) {
-	t.Parallel()
-	// Arrange a one-passage reranking pool.
-	chunk := rankChunk(1, 1, memory.BlockAssistant, "answer")
-	matches := mergeRanks([]LexicalMatch{{Chunk: chunk, MatchedTerms: 1}}, nil, 1)
-	// Act and assert duplicate, out-of-range and negative indices fail validation.
-	cases := [][]RerankScore{
-		{{Index: 0, Score: 1}, {Index: 0, Score: 2}}, {{Index: 1, Score: 1}}, {{Index: -1, Score: 1}},
-	}
-	for _, scores := range cases {
-		_, err := applyScores(matches, scores, 1)
-		require.Error(t, err)
-	}
-}
-
 // TestExactProjectDates checks that Exact uses passage time independently of chat age.
 func TestExactProjectDates(t *testing.T) {
 	t.Parallel()
@@ -439,6 +423,36 @@ func TestFindReturnsSourceErrors(t *testing.T) {
 		_, err := service.FindInConversation(t.Context(), req)
 		require.ErrorIs(t, err, tc.want)
 	}
+}
+
+// TestRerankBoundsOversizedPassages clips unchunked literal fallbacks before provider dispatch.
+func TestRerankBoundsOversizedPassages(t *testing.T) {
+	t.Parallel()
+	// Arrange a multi-kilobyte literal fallback passage larger than the chunk cap.
+	ctl := gomock.NewController(t)
+	source, provider := NewMockHistorySource(ctl), NewMockReranker(ctl)
+	cfg := enabledMemory()
+	cfg.Reranker = mo.Some(config.MemoryRerankerConfig{
+		BaseURL:   "http://example.test",
+		Model:     "reranker",
+		APIKeyEnv: mo.None[string](),
+		Timeout:   rerankTimeout,
+	})
+	svc := New(nil, source, nil, nil, provider, cfg)
+	g := svc.snapshot()
+	root := testRoot("orch-1", "work")
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil)
+	oversized := rankChunk(1, 1, memory.BlockToolOutput, strings.Repeat("語", passageCap+500))
+	var sent string
+	provider.EXPECT().Rerank(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, req RerankRequest) ([]RerankScore, error) {
+			sent = req.Passages[0]
+			return []RerankScore{{Index: 0, Score: 1}}, nil
+		})
+	// Act by reranking the unchunked candidate.
+	svc.rerank(t.Context(), g, "::", []rankedMatch{{chunk: oversized, score: 0, best: 0, lexical: true, vector: false}})
+	// Assert the outbound passage is bounded to passageCap runes.
+	require.Len(t, []rune(sent), passageCap)
 }
 
 // operatorSearch constructs a default operator request with an explicitly chosen scope.

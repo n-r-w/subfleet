@@ -28,10 +28,9 @@ var (
 	protocolToken      = regexp.MustCompile(`\bsfo_[A-Za-z0-9_-]+\b`)
 )
 
-// sanitize removes transport payloads and private protocol coordinates without rewriting other text.
+// sanitize removes transport payloads and explicit protocol tokens without rewriting other text.
 func sanitize(text string) string {
 	text = dataURI.ReplaceAllString(text, binaryOmitted)
-	text = stripWorkflowJSON(text)
 	text = tokenField.ReplaceAllString(text, protocolOmitted)
 	return protocolToken.ReplaceAllString(text, protocolOmitted)
 }

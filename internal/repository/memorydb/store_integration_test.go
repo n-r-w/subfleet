@@ -134,8 +134,9 @@ func TestFTS(t *testing.T) {
 	f.Blocks = domain.BlockFilterToolOutput
 	f.Since, f.Until = mo.Some(chunks[3].CreatedAt), mo.Some(chunks[4].CreatedAt)
 	got = search(t, s, f, 6, 0, "cafe")
-	// Assert the explicit category uses the full prose quota but stays in the window.
+	// Assert the explicit category uses the full prose quota, stays in the window, and reports one matched term.
 	require.Len(t, got, 2)
+	require.Equal(t, 1, got[0].MatchedTerms)
 	require.Equal(t, chunks[3].AnchorCursor, got[0].Chunk.AnchorCursor)
 	require.Equal(t, chunks[4].AnchorCursor, got[1].Chunk.AnchorCursor)
 	// Act with no terms, no tokens, or no eligible conversations.

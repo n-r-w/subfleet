@@ -52,12 +52,6 @@ func TestBlockFilters(t *testing.T) {
 		BlockFilterToolCall:   {BlockToolCall},
 		BlockFilterToolOutput: {BlockToolOutput},
 	}
-	for _, kind := range kinds {
-		// Act and assert round trip through the storage spelling.
-		parsed, err := ParseBlockKind(string(kind))
-		require.NoError(t, err)
-		require.Equal(t, kind, parsed)
-	}
 	for filter, selected := range filters {
 		// Act and assert filter parsing and matching.
 		parsed, err := ParseBlockFilter(string(filter))
@@ -69,8 +63,6 @@ func TestBlockFilters(t *testing.T) {
 	}
 	// Act and assert invalid input is rejected rather than widening retrieval.
 	_, err := ParseBlockFilter("outcome")
-	require.ErrorIs(t, err, ErrInvalidQuery)
-	_, err = ParseBlockKind("unknown")
 	require.ErrorIs(t, err, ErrInvalidQuery)
 	require.False(t, BlockFilter("unknown").Matches(BlockUser))
 }

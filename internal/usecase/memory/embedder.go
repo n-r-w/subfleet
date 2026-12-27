@@ -55,30 +55,30 @@ func (s *Service) embedLoop(ctx context.Context) {
 	}
 }
 
-// drainEmbeddings skips repeatedly failing passages for this pass and reports unfinished retryable work.
+// drainEmbeddings skips a repeatedly failing batch for this pass and reports unfinished retryable work.
 func (s *Service) drainEmbeddings(ctx context.Context, g generation) bool {
 	retry := backoff.NewExponentialBackOff()
 	retry.InitialInterval, retry.MaxInterval, retry.RandomizationFactor = embeddingRetryInitial, embeddingRetryMax, 0
 	ctx, cancel := generationContext(ctx, g)
 	defer cancel()
-	failures := make(map[int64]int)
+	active, err := s.store.ActiveEmbeddingFingerprint(ctx)
+	if err != nil {
+		s.recordStorage(ctx, err)
+		return false
+	}
+	if active != g.fingerprint {
+		return false
+	}
 	var skipped []int64
+	batchFailures := 0
 	retrySkipped := false
 	for ctx.Err() == nil {
 		if s.snapshot().revision != g.revision {
 			return false
 		}
-		active, err := s.store.ActiveEmbeddingFingerprint(ctx)
-		if err != nil {
-			s.recordStorage(ctx, err)
-			return false
-		}
-		if active != g.fingerprint {
-			return false
-		}
-		batch, err := s.store.NextUnembeddedBatch(ctx, g.fingerprint, skipped, embeddingBatch)
-		if err != nil {
-			s.recordStorage(ctx, err)
+		batch, fetchErr := s.store.NextUnembeddedBatch(ctx, g.fingerprint, skipped, embeddingBatch)
+		if fetchErr != nil {
+			s.recordStorage(ctx, fetchErr)
 			return false
 		}
 		if len(batch) == 0 {
@@ -87,36 +87,37 @@ func (s *Service) drainEmbeddings(ctx context.Context, g generation) bool {
 		err = s.embedBatch(ctx, g, batch)
 		switch {
 		case errors.Is(err, memory.ErrScopeDenied):
+			batchFailures = 0
 			for i := range batch {
 				skipped = append(skipped, batch[i].ID)
 			}
 		case ctx.Err() != nil:
 			return false
 		case err != nil:
-			for i := range batch {
-				chunk := &batch[i]
-				failures[chunk.ID]++
-				if failures[chunk.ID] >= embeddingFailures {
-					retrySkipped = true
-					skipped = append(skipped, chunk.ID)
-					slog.WarnContext(
-						ctx,
-						"memory embedding passage skipped after repeated failures",
-						"chunk_id",
-						chunk.ID,
-						"error",
-						err,
-					)
+			batchFailures++
+			if batchFailures >= embeddingFailures {
+				retrySkipped = true
+				batchFailures = 0
+				for i := range batch {
+					skipped = append(skipped, batch[i].ID)
 				}
+				slog.WarnContext(
+					ctx,
+					"memory embedding batch skipped after repeated failures",
+					"batch_size",
+					len(batch),
+					"first_chunk_id",
+					batch[0].ID,
+					"error",
+					err,
+				)
 			}
 			if !waitFor(ctx, retry.NextBackOff()) {
 				return false
 			}
 		default:
 			retry.Reset()
-			for i := range batch {
-				delete(failures, batch[i].ID)
-			}
+			batchFailures = 0
 		}
 	}
 	return false
@@ -147,15 +148,10 @@ func (s *Service) embedBatch(ctx context.Context, g generation, batch []Chunk) e
 		rows = make([]ChunkEmbedding, 0, len(batch))
 		for i := range batch {
 			chunk := &batch[i]
-			vector, valid := normalized(vectors[i])
-			if !valid || len(vector) != len(vectors[0]) {
-				err = fmt.Errorf("invalid embedding vector at position %d", i)
-				break
-			}
 			rows = append(rows, ChunkEmbedding{
 				ChunkID:     chunk.ID,
 				ContentHash: chunk.ContentHash,
-				Vector:      vector,
+				Vector:      vectors[i],
 			})
 		}
 	}

@@ -156,6 +156,7 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
     expect(date).toBeVisible();
     expect(diagnostics).toHaveBeenCalledOnce();
     expect(onHit).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls.every(([url]) => !String(url).includes('/memory/status'))).toBe(true);
   } finally {
     vi.unstubAllGlobals();
     fetch.mockRestore();

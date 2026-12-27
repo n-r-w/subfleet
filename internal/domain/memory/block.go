@@ -15,17 +15,6 @@ const (
 	BlockOutcome    BlockKind = "outcome"
 )
 
-// ParseBlockKind validates a stored block kind.
-func ParseBlockKind(value string) (BlockKind, error) {
-	kind := BlockKind(value)
-	switch kind {
-	case BlockUser, BlockAssistant, BlockThinking, BlockToolCall, BlockToolOutput, BlockOutcome:
-		return kind, nil
-	default:
-		return "", fmt.Errorf("%w: invalid block kind %q", ErrInvalidQuery, value)
-	}
-}
-
 // BlockFilter selects a category or allows all block kinds.
 type BlockFilter string
 

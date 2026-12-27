@@ -20,37 +20,78 @@ import (
 // TestRankFusion preserves semantic precedence for weak incidental terms and deduplicates overlaps.
 func TestRankFusion(t *testing.T) {
 	t.Parallel()
-	// Arrange a strong semantic result, several hundred weak vector candidates, and overlapping lexical hits.
+	// Arrange a strong semantic result, a rank-2 weak vector candidate, an absent lexical-only hit, and an overlap.
 	strong := rankChunk(2, 11, memory.BlockAssistant, "cross-lingual paraphrase")
 	weak := rankChunk(3, 12, memory.BlockToolOutput, "need")
 	overlap := rankChunk(4, 12, memory.BlockToolOutput, "need and second")
-	vectors := []vectorMatch{{chunk: strong, score: 1}}
-	for i := range 58 {
-		vectors = append(vectors, vectorMatch{
-			chunk: rankChunk(int64(i)+5, int64(i)+100, memory.BlockAssistant, "other"),
-			score: .5,
-		})
+	exactOnly := rankChunk(5, 13, memory.BlockToolOutput, "ErrTokenExpired")
+	vectors := []vectorMatch{
+		{chunk: strong, score: 1},
+		{chunk: weak, score: .01},
 	}
-	vectors = append(vectors, vectorMatch{
-		chunk: weak,
-		score: .01,
-	})
-	// Act with one lexical term matched, then with a stronger overlapping lexical hit.
-	low := mergeRanks([]LexicalMatch{{Chunk: weak, MatchedTerms: 1}}, vectors, 2)
+	// Act with a single-term lexical hit on rank-2 vector, a lexical-only single-term hit, and a two-term overlap.
+	low := mergeRanks([]LexicalMatch{
+		{Chunk: weak, MatchedTerms: 1},
+		{Chunk: exactOnly, MatchedTerms: 1},
+	}, vectors, 2)
 	high := mergeRanks([]LexicalMatch{{Chunk: weak, MatchedTerms: 1}, {Chunk: overlap, MatchedTerms: 2}}, vectors, 2)
-	// Assert weak incidental lexical noise cannot displace the best semantic hit, and each anchor appears once.
+	lexicalOnly := mergeRanks([]LexicalMatch{
+		{Chunk: weak, MatchedTerms: 1},
+		{Chunk: strong, MatchedTerms: 2},
+	}, nil, 2)
+	// Assert weak single-token lexical noise cannot displace semantic #1, lexical-only hits survive, and BM25 order holds.
 	require.Equal(t, strong.ID, low[0].chunk.ID)
 	require.True(t, low[0].vector)
 	require.False(t, low[0].lexical)
+	require.Len(t, low, 3)
+	require.Equal(t, exactOnly.ID, low[2].chunk.ID)
+	require.True(t, low[2].lexical)
+	require.False(t, low[2].vector)
+	require.Equal(t, weak.ID, lexicalOnly[0].chunk.ID)
 	require.Len(t, high, len(vectors))
 	for i := range high {
 		if high[i].chunk.AnchorCursor == weak.AnchorCursor {
-			require.Equal(t, overlap.ID, high[i].chunk.ID)
 			require.True(t, high[i].lexical && high[i].vector)
 		}
 	}
+	// Assert overlapping lexical chunks on the same anchor select the higher-scoring chunk.
+	dedup := mergeRanks([]LexicalMatch{{Chunk: weak, MatchedTerms: 1}, {Chunk: overlap, MatchedTerms: 2}}, nil, 2)
+	require.Len(t, dedup, 1)
+	require.Equal(t, weak.ID, dedup[0].chunk.ID)
 	require.Equal(t, []string{"тест", "query"}, queryTerms("И тест AND query тест"))
 	require.Equal(t, []string{"the", "и"}, queryTerms("the и the"))
+}
+
+// TestBalancedMatchesPreservesTopOneAndFillsSlots checks prose reservation without starving limit=1 or underfilling.
+func TestBalancedMatchesPreservesTopOneAndFillsSlots(t *testing.T) {
+	t.Parallel()
+	// Arrange 19 high-ranked tool outputs followed by one prose hit.
+	items := make([]rankedMatch, 0, 20)
+	for i := range 19 {
+		items = append(items, rankedMatch{
+			chunk:   rankChunk(int64(i+1), int64(i+1), memory.BlockToolOutput, "log"),
+			score:   float64(100 - i),
+			best:    float64(100 - i),
+			lexical: true,
+			vector:  false,
+		})
+	}
+	prose := rankedMatch{
+		chunk:   rankChunk(100, 100, memory.BlockAssistant, "decision"),
+		score:   1,
+		best:    1,
+		lexical: true,
+		vector:  false,
+	}
+	items = append(items, prose)
+	// Act with limit=1 and limit=20 on unfiltered results.
+	topOne := balancedMatches(items, memory.BlockFilterAll, 1)
+	full := balancedMatches(items, memory.BlockFilterAll, 20)
+	// Assert limit=1 keeps the #1 tool output and limit=20 fills all slots while retaining prose.
+	require.Len(t, topOne, 1)
+	require.EqualValues(t, 1, topOne[0].chunk.ID)
+	require.Len(t, full, 20)
+	require.Equal(t, prose.chunk.ID, full[19].chunk.ID)
 }
 
 // TestNonPositiveVectorsDoNotBoostLexicalNoise verifies that only semantic matches earn vector rank.

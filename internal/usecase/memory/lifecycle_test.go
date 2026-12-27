@@ -205,7 +205,7 @@ func TestEmbeddingPoisonDoesNotStarveBacklog(t *testing.T) {
 			"healthy",
 		)
 		failure := errors.New("bad payload")
-		store.EXPECT().ActiveEmbeddingFingerprint(gomock.Any()).Return(g.fingerprint, nil).Times(5)
+		store.EXPECT().ActiveEmbeddingFingerprint(gomock.Any()).Return(g.fingerprint, nil)
 		history.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).Times(4)
 		gomock.InOrder(
 			store.EXPECT().
@@ -230,7 +230,7 @@ func TestEmbeddingPoisonDoesNotStarveBacklog(t *testing.T) {
 			Provider: model,
 			Texts:    []string{"document: healthy"},
 		}).
-			Return([][]float32{{3, 4}}, nil)
+			Return([][]float32{{.6, .8}}, nil)
 		// Act by draining the provider backlog with the standard clock-controlled backoff.
 		service.drainEmbeddings(t.Context(), g)
 		// Assert successful subsequent work restores provider health, and the old payload never produced a vector.
@@ -373,7 +373,7 @@ func TestEmbeddingSkipsExcludedRoots(t *testing.T) {
 	root := testRoot("orch-1", "work")
 	root.MemoryExcluded = true
 	chunk := rankChunk(1, 1, memory.BlockAssistant, "private")
-	store.EXPECT().ActiveEmbeddingFingerprint(gomock.Any()).Return(g.fingerprint, nil).Times(2)
+	store.EXPECT().ActiveEmbeddingFingerprint(gomock.Any()).Return(g.fingerprint, nil)
 	gomock.InOrder(
 		store.EXPECT().
 			NextUnembeddedBatch(gomock.Any(), g.fingerprint, []int64(nil), embeddingBatch).
@@ -443,10 +443,10 @@ func TestWorkerRetriesUnsuccessfulCatchUp(t *testing.T) {
 	})
 }
 
-// TestEmbedBatchRejectsMalformedProviderVectors guards against invalid embeddings being persisted.
-func TestEmbedBatchRejectsMalformedProviderVectors(t *testing.T) {
+// TestEmbedBatchRejectsCountMismatch guards against indexing out of bounds if an adapter returns too few vectors.
+func TestEmbedBatchRejectsCountMismatch(t *testing.T) {
 	t.Parallel()
-	// Arrange an eligible root and a provider serving malformed count, zero norm and mixed dimensions.
+	// Arrange an eligible root and an adapter response with fewer vectors than requested passages.
 	ctl := gomock.NewController(t)
 	store, source, provider := NewMockIndexStore(ctl), NewMockHistorySource(ctl), NewMockEmbedder(ctl)
 	cfg := enabledMemory()
@@ -455,21 +455,17 @@ func TestEmbedBatchRejectsMalformedProviderVectors(t *testing.T) {
 	service := New(store, source, nil, provider, nil, cfg)
 	g := service.snapshot()
 	root := testRoot("orch-1", "work")
-	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).Times(3)
+	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil)
 	batch := []Chunk{rankChunk(1, 1, memory.BlockAssistant, "one"), rankChunk(2, 2, memory.BlockAssistant, "two")}
 	req := EmbedRequest{
 		Provider: model,
 		Texts:    []string{"document: one", "document: two"},
 	}
 	provider.EXPECT().Embed(gomock.Any(), req).Return([][]float32{{1, 0}}, nil)
-	provider.EXPECT().Embed(gomock.Any(), req).Return([][]float32{{0, 0}, {1, 0}}, nil)
-	provider.EXPECT().Embed(gomock.Any(), req).Return([][]float32{{0, 1}, {1, 0, 0}}, nil)
-	// Act and assert each rejected response updates the original diagnostic but cannot reach storage.
-	for range 3 {
-		err := service.embedBatch(t.Context(), g, batch)
-		require.Error(t, err)
-		require.ErrorIs(t, service.diagnostics.embeddingErr, err)
-	}
+	// Act and assert the mismatched response updates diagnostics and never reaches storage.
+	err := service.embedBatch(t.Context(), g, batch)
+	require.Error(t, err)
+	require.ErrorIs(t, service.diagnostics.embeddingErr, err)
 }
 
 // awaitSignal fails if supervised test work does not reach its explicit barrier.

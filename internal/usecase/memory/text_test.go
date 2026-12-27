@@ -57,8 +57,8 @@ func TestLiteralSnippet(t *testing.T) {
 	// Act by matching once without the period, then with it.
 	withoutPeriod, relative := literalSnippet(passage, "commits")
 	withPeriod, punctuation := literalSnippet(passage, "commits.")
-	// Assert the trailing period is redundant only when it is outside the match.
-	require.Equal(t, strings.TrimSuffix(ending, ".")+"…", withoutPeriod)
+	// Assert trailing periods in source text are preserved verbatim before the ellipsis.
+	require.Equal(t, ending+"…", withoutPeriod)
 	require.Equal(t, []web.MatchRange{{Start: 3, End: 10}, {Start: 117, End: 124}}, relative)
 	require.Equal(t, ending+"…", withPeriod)
 	require.Equal(t, []web.MatchRange{{Start: 3, End: 11}, {Start: 117, End: 125}}, punctuation)
@@ -127,18 +127,19 @@ func TestWorkflowHygieneKeepsAuthoredStructuredMetadata(t *testing.T) {
 	require.Equal(t, identifier, actual)
 }
 
-// TestHygiene strips recognized encodings and protocol coordinates without corrupting ordinary identifiers.
+// TestHygiene strips recognized encodings and protocol tokens without corrupting ordinary JSON or identifiers.
 func TestHygiene(t *testing.T) {
 	t.Parallel()
-	// Arrange inline payloads followed by captions and code that happen to use the base64 alphabet.
+	// Arrange inline payloads, explicit tokens, and unrelated third-party workflow JSON.
 	ordinary := strings.Repeat("LongFunctionName", 48)
 	code := "alpha+beta+2"
+	thirdPartyJSON := `{"workflow_id":"build","run_id":"job7","revision":4}`
 	text := strings.Join([]string{
 		"data:image/png;charset=UTF-8;name=image.1;base64,AAAA==", ordinary,
-		`{"orchestrator_token":"canary","run_id":"opaque","revision":99}`, "auth sfo_example only",
+		`{"orchestrator_token":"canary"}`, "auth sfo_example only",
 		"data:image/png;base64,BBBB==\nImportant conclusion", "config_revision=123; git revision: abcdef",
 		`{"revision":99,"config_revision":123}`,
-		`{"run_id":"nested-private","workflow_id":"flow","stage":{"id":"done","revision":321},"revision":17}`,
+		thirdPartyJSON,
 		"data:image/png;base64,CCCC\r\n" + code + "\r\nNext",
 		"data:image/png;base64,DDDD\nNext",
 	}, "\n.\n")
@@ -153,20 +154,16 @@ func TestHygiene(t *testing.T) {
 		"",
 		subfleetmcp.Succeeded,
 	)
-	// Assert encodings, tokens, and raw init output are omitted but ordinary source text is unchanged.
+	// Assert encodings, tokens, and raw init output are omitted while third-party JSON and identifiers stay intact.
 	require.Equal(t, 4, strings.Count(clean, binaryOmitted))
 	require.NotContains(t, clean, "data:image/png")
 	require.Contains(t, clean, binaryOmitted+"\r\n"+code+"\r\nNext")
 	require.Contains(t, clean, binaryOmitted+"\nNext")
-	require.NotContains(t, clean, "nested-private")
-	require.NotContains(t, clean, `"revision":17`)
-	require.Contains(t, clean, `"stage":{"id":"done","revision":321}`)
+	require.Contains(t, clean, thirdPartyJSON)
 	require.Contains(t, clean, "Important conclusion")
 	require.Contains(t, clean, "config_revision=123; git revision: abcdef")
 	require.Contains(t, clean, `{"revision":99,"config_revision":123}`)
-	require.NotContains(t, clean, `"revision":99}`)
 	require.Contains(t, clean, ordinary)
-	require.NotContains(t, clean, "opaque")
 	require.NotContains(t, clean, "canary")
 	require.NotContains(t, clean, "sfo_example")
 	require.NotContains(t, marker, "argument")

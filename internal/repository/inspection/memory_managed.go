@@ -37,9 +37,6 @@ func (s *Service) ReadManagedConversation(
 			if err != nil {
 				return err
 			}
-			for i := range out.ChildSettlements {
-				out.Watermark.SourceCursor = max(out.Watermark.SourceCursor, out.ChildSettlements[i].Cursor)
-			}
 		}
 		positions, err := snapshot.affectedManagedAttempts(ctx, read)
 		if err != nil {

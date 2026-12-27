@@ -19,21 +19,18 @@ const (
 	getMaximumChars = 40000
 )
 
-// getCursor preserves the original selected range, block filter, and exact passage position.
+// getCursor preserves the remaining selected end bound, block filter, and exact passage position.
 type getCursor struct {
 	Turn   int64              `json:"turn"`        // Zero-based index of the next chronological turn.
 	Block  int                `json:"block_idx"`   // Zero-based block index within Turn.
 	Offset int                `json:"rune_offset"` // Rune offset within that block.
-	From   int64              `json:"from"`        // Selected one-based range start.
 	To     int64              `json:"to"`          // Selected one-based range end, fixed at first read.
-	Tail   int64              `json:"tail"`        // Original tail selector if supplied.
 	Filter memory.BlockFilter `json:"block_type"`  // Original block filter.
 }
 
-// valid checks whether a decoded continuation can address its original selection.
+// valid checks whether a decoded continuation can address its remaining selection.
 func (p getCursor) valid() bool {
-	return p.From >= 1 && p.To >= p.From && p.Turn >= p.From-1 && p.Turn < p.To && p.Block >= 0 && p.Offset >= 0 &&
-		p.Tail >= 0
+	return p.To >= 1 && p.Turn >= 0 && p.Turn < p.To && p.Block >= 0 && p.Offset >= 0
 }
 
 // getPosition validates mutually exclusive selectors and restores a continuation.
@@ -58,9 +55,7 @@ func getPosition(req mcp.GetRequest, total int) (getCursor, error) {
 		Turn:   from - 1,
 		Block:  0,
 		Offset: 0,
-		From:   from,
 		To:     min(to, totalTurns),
-		Tail:   tail,
 		Filter: filter,
 	}, nil
 }
@@ -162,9 +157,7 @@ func readGetTurn(
 		Turn:   0,
 		Block:  -1,
 		Offset: 0,
-		From:   0,
 		To:     0,
-		Tail:   0,
 		Filter: "",
 	}
 	if len(turn.blocks) == 0 {

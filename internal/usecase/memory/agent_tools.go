@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -210,14 +209,15 @@ func (s *Service) Scan(ctx context.Context, caller mcp.CallerContext, req mcp.Sc
 		Truncated:    false,
 		Hits:         nil,
 	}
+	needle := foldText(req.Query)
 	for i, turn := range readableTurns(history.turns) {
 		for _, block := range turn.blocks {
-			snippet, ranges := literalSnippet(block.text, req.Query)
-			if len(ranges) == 0 {
+			if !containsFolded(block.text, needle) {
 				continue
 			}
 			out.TotalMatches++
 			if len(out.Hits) < limit {
+				snippet, _ := literalSnippet(block.text, req.Query)
 				ordinal := int64(i + 1)
 				out.Hits = append(out.Hits, mcp.ScanHit{
 					Turn:      ordinal,
@@ -321,9 +321,4 @@ func sessionEntry(session *SessionSummary, children []ChildConversation) mcp.Ses
 // invalidDates rejects an inverted inclusive date interval.
 func invalidDates(since, until mo.Option[time.Time]) bool {
 	return since.IsSome() && until.IsSome() && until.OrEmpty().Before(since.OrEmpty())
-}
-
-// invalidRerankIndex retains the rejected provider index in operator diagnostics.
-func invalidRerankIndex(index int) error {
-	return fmt.Errorf("invalid or duplicate reranker index %d", index)
 }

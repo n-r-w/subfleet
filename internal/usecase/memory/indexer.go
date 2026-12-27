@@ -281,8 +281,7 @@ func (s *Service) indexConversation(
 func (s *Service) indexWrite(g generation, write func() error) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	active := s.snapshot()
-	if active.epoch != g.epoch || active.fingerprint != g.fingerprint || g.ctx.Err() != nil {
+	if s.snapshot().epoch != g.epoch || g.ctx.Err() != nil {
 		return context.Canceled
 	}
 	return write()

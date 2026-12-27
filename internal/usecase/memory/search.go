@@ -282,15 +282,13 @@ func (s *Service) rankedPool(
 	}, nil
 }
 
-// queryVector embeds an interactive query once under the generation and interactive deadline.
+// queryVector embeds an interactive query once under the caller's generation-bound context and deadline.
 func (s *Service) queryVector(ctx context.Context, g generation, query string) ([]float32, error) {
 	if s.embedder == nil {
 		return nil, errors.New("embedding provider unavailable")
 	}
 	provider := g.cfg.Embeddings.OrEmpty()
 	provider.Timeout = min(positiveTimeout(provider.Timeout, documentTimeout), queryDeadline)
-	ctx, cancel := generationContext(ctx, g)
-	defer cancel()
 	call, stop := context.WithTimeout(ctx, provider.Timeout)
 	defer stop()
 	records, err := s.embedder.Embed(call, EmbedRequest{
@@ -299,22 +297,16 @@ func (s *Service) queryVector(ctx context.Context, g generation, query string) (
 	})
 	var vector []float32
 	if err == nil {
-		if len(records) != 1 {
-			err = fmt.Errorf("expected one query embedding, got %d", len(records))
+		if len(records) != 1 || len(records[0]) == 0 {
+			err = fmt.Errorf("expected one non-empty query embedding, got %d", len(records))
 		} else {
-			var ok bool
-			vector, ok = normalized(records[0])
-			if !ok {
-				err = errors.New("invalid query embedding")
-			}
+			vector = records[0]
 		}
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if s.recordProvider(ctx, g, true, err) {
-		wake(s.embedWake)
-	}
+	s.recordProvider(ctx, g, true, err)
 	return vector, err
 }
 
@@ -331,6 +323,7 @@ func (s *Service) literalPool(
 		mode:       memory.ModeExact,
 		diagnostic: nil,
 	}
+	needle := foldText(query)
 	for _, candidate := range conversations {
 		if err := ctx.Err(); err != nil {
 			return out, err
@@ -346,8 +339,7 @@ func (s *Service) literalPool(
 					(filter.Until.IsSome() && block.stamp.After(filter.Until.OrEmpty())) {
 					continue
 				}
-				_, ranges := literalSnippet(block.text, query)
-				if len(ranges) == 0 {
+				if !containsFolded(block.text, needle) {
 					continue
 				}
 				chunk := Chunk{
@@ -450,6 +442,7 @@ func findMatches(turns []historyTurn, query string, offset, limit int) web.FindR
 		HasMore:      false,
 		Matches:      make([]web.FindMatch, 0, limit),
 	}
+	needle := foldText(query)
 	seen := make(map[blockKey]bool)
 	for _, entry := range orderedFindBlocks(turns) {
 		block := entry.block
@@ -459,16 +452,13 @@ func findMatches(turns []historyTurn, query string, offset, limit int) web.FindR
 			slot:         block.slot,
 			kind:         "",
 		}
-		if seen[key] {
-			continue
-		}
-		snippet, ranges := literalSnippet(block.text, query)
-		if len(ranges) == 0 {
+		if seen[key] || !containsFolded(block.text, needle) {
 			continue
 		}
 		seen[key] = true
 		out.TotalEntries++
 		if out.TotalEntries > offset && len(out.Matches) < limit {
+			snippet, ranges := literalSnippet(block.text, query)
 			out.Matches = append(out.Matches, web.FindMatch{
 				AnchorCursor: block.cursor,
 				AnchorSlot:   block.slot,

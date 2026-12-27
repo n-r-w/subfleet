@@ -1,5 +1,5 @@
 import { CopyOutlined, SearchOutlined } from '@ant-design/icons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Modal } from 'antd';
 import { type KeyboardEvent, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -11,7 +11,7 @@ import type {
   WebMemorySearchHit,
 } from '../../api/types';
 import { memoryJump } from '../../state/memoryJump';
-import { memoryKey, memoryStatusOptions } from '../../state/memoryQueries';
+import { memoryKey } from '../../state/memoryQueries';
 import { nextReadSequence } from '../../state/readSequence';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import { EntityIcon } from '../ui/EntityIcon';
@@ -105,7 +105,6 @@ export default function GlobalSearchOverlay({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
-  const client = useQueryClient();
   function onHit(hit: WebMemorySearchHit) {
     onSelect();
     const task = `/tasks/${encodeURIComponent(hit.task_id)}`;
@@ -136,16 +135,7 @@ export default function GlobalSearchOverlay({
   };
   const result = useQuery({
     queryKey: [...memoryKey, 'search', params],
-    queryFn: async ({ signal }) => {
-      const response = await searchMemoryHistory(params, signal);
-      if (response.mode === 'full_text_fallback')
-        void client.invalidateQueries({
-          queryKey: memoryStatusOptions().queryKey,
-          exact: true,
-          refetchType: 'all',
-        });
-      return response;
-    },
+    queryFn: ({ signal }) => searchMemoryHistory(params, signal),
     enabled: !!query.trim(),
     retry: false,
   });

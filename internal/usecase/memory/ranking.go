@@ -101,13 +101,21 @@ func mergeRanks(lexical []LexicalMatch, vectors []vectorMatch, termCount int) []
 		}
 	}
 	lexicalScores := make(map[blockKey]float64)
+	hybrid := len(vectors) > 0
 	for i := range lexical {
 		candidate := &lexical[i]
 		key := keyForBlock(&candidate.Chunk)
 		item := fused[key]
-		weight := lexicalWeight
-		if termCount > 1 && candidate.MatchedTerms < 2 {
-			weight = singleTermWeight
+		// In hybrid mode, never let an incidental single-term match boost an already vector-ranked hit.
+		if hybrid && termCount > 1 && candidate.MatchedTerms < 2 && item.vector {
+			continue
+		}
+		weight := 1.0
+		if hybrid {
+			weight = lexicalWeight
+			if termCount > 1 && candidate.MatchedTerms < 2 {
+				weight = singleTermWeight
+			}
 		}
 		score := weight / float64(rankOffset+i+1)
 		previous := lexicalScores[key]
@@ -140,36 +148,44 @@ func mergeRanks(lexical []LexicalMatch, vectors []vectorMatch, termCount int) []
 	return out
 }
 
-// balancedMatches caps tool outputs at half of an unfiltered response whenever prose is available.
+// isProseKind reports whether kind represents authored conversation prose rather than tool traffic.
+func isProseKind(kind memory.BlockKind) bool {
+	switch kind {
+	case memory.BlockUser, memory.BlockAssistant, memory.BlockThinking, memory.BlockOutcome:
+		return true
+	case memory.BlockToolCall, memory.BlockToolOutput:
+		return false
+	default:
+		return false
+	}
+}
+
+// balancedMatches reserves prose slots when unfiltered results have limit > 1 without underfilling.
 func balancedMatches(items []rankedMatch, filter memory.BlockFilter, limit int) []rankedMatch {
-	if filter != memory.BlockFilterAll {
+	if filter != memory.BlockFilterAll || limit <= 1 || len(items) == 0 {
 		return items[:min(len(items), limit)]
 	}
-	var prose, other int
+	var prose int
 	for i := range items {
-		switch items[i].chunk.Kind {
-		case memory.BlockToolOutput:
-		case memory.BlockToolCall:
-			other++
-		case memory.BlockUser, memory.BlockAssistant, memory.BlockThinking, memory.BlockOutcome:
+		if isProseKind(items[i].chunk.Kind) {
 			prose++
 		}
 	}
 	if prose == 0 {
 		return items[:min(len(items), limit)]
 	}
-	const toolShare = 2
-	maxTools := min(limit/toolShare, prose+other)
+	const proseShare = 2
+	needProse := min(prose, limit/proseShare)
 	out := make([]rankedMatch, 0, min(len(items), limit))
+	takenProse := 0
 	for i := range items {
 		item := &items[i]
-		if item.chunk.Kind == memory.BlockToolOutput {
-			if maxTools == 0 {
-				continue
-			}
-			maxTools--
+		if isProseKind(item.chunk.Kind) {
+			takenProse++
+			out = append(out, *item)
+		} else if len(out)+max(0, needProse-takenProse) < limit {
+			out = append(out, *item)
 		}
-		out = append(out, *item)
 		if len(out) == limit {
 			break
 		}

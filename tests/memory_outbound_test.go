@@ -44,14 +44,14 @@ func TestMemoryOutboundIsolation(t *testing.T) {
 	startMemoryDaemon(t, h)
 	included := launchMemoryChat(t, h, includedDir, "included")
 	const (
-		caption = "Important conclusion"
-		next    = "Next"
-		code    = "alpha+beta+2"
-		private = "private-workflow-run"
+		caption        = "Important conclusion"
+		next           = "Next"
+		code           = "alpha+beta+2"
+		thirdPartyJSON = `{"workflow_id":"build","run_id":"job7","revision":4}`
 	)
 	sendMemoryTurn(t, h, included, "image", memoryCaption+"\ndata:image/png;base64,"+memoryBlob+
 		"\n"+code+"\n"+caption+"\ndata:image/png;base64,"+memoryBlob+"\n"+next+
-		"\n"+`{"workflow_id":"flow","run_id":"`+private+`","revision":98765}`+
+		"\n"+thirdPartyJSON+
 		"\norchestrator_token="+memoryProtocolCanary)
 	waitMemorySignal(t, first.Entered)
 
@@ -71,10 +71,10 @@ func TestMemoryOutboundIsolation(t *testing.T) {
 	require.Contains(t, hits[0].Snippet, caption)
 	require.Contains(t, hits[0].Snippet, next)
 	require.Contains(t, hits[0].Snippet, code)
+	require.Contains(t, hits[0].Snippet, thirdPartyJSON)
 	require.Contains(t, hits[0].Snippet, "[binary omitted]")
 	require.NotContains(t, hits[0].Snippet, memoryProtocolCanary)
 	require.NotContains(t, hits[0].Snippet, memoryBlob)
-	require.NotContains(t, hits[0].Snippet, private)
 
 	// Arrange a second project and exclude it before its first settlement.
 	excluded := launchMemoryChat(t, h, excludedDir, "excluded")
@@ -105,17 +105,16 @@ func TestMemoryOutboundIsolation(t *testing.T) {
 			require.True(t, req.Authorized)
 			require.NotContains(t, req.Body, memoryExcludedCanary, "%s contained excluded content", route)
 			require.NotContains(t, req.Body, memoryBlob, "%s contained inline binary", route)
-			require.NotContains(t, req.Body, private, "%s contained a workflow run coordinate", route)
-			require.NotContains(t, req.Body, "98765", "%s contained a workflow revision", route)
 			require.NotContains(t, req.Body, memoryProtocolCanary, "%s contained the history token", route)
 		}
 	}
 	require.Contains(t, string(raw), caption)
 	require.Contains(t, string(raw), next)
 	require.Contains(t, string(raw), code)
+	require.Contains(t, string(raw), "workflow_id")
+	require.Contains(t, string(raw), "job7")
 	require.NotContains(t, string(raw), memoryProtocolCanary)
 	require.NotContains(t, string(raw), memoryBlob)
-	require.NotContains(t, string(raw), private)
 
 	// Arrange a stale derived snapshot like one left behind by a crash after a durable delete.
 	require.NoError(t, client.Close())
