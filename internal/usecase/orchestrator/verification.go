@@ -45,11 +45,14 @@ func (s *Service) identify(
 	id, delegated := sessionID.Get()
 	if !delegated {
 		return delegation.Identity{
-			Agent:          config.Orchestrator,
-			Origin:         delegation.Origin{},
-			SessionID:      mo.None[string](),
-			OrchestratorID: mo.None[string](),
-			Depth:          0,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               config.Orchestrator,
+			Origin:              delegation.Origin{},
+			SessionID:           mo.None[string](),
+			OrchestratorID:      mo.None[string](),
+			Depth:               0,
 		}, nil
 	}
 	identity, accepted, version, err := s.repo.ReadIdentity(ctx, id)

@@ -34,6 +34,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/infra/hookclient"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
@@ -160,6 +161,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 		Settings:  nil,
 	}
 	cfg := config.Config{
+		Memory:               config.MemoryConfig{},
 		Port:                 7337,
 		Web:                  config.WebConfig{},
 		StateDir:             stateDir,
@@ -187,6 +189,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 		},
 		Agents: map[string]config.Agent{
 			"analyst": {
+				MemoryScope:    memory.ScopeNone,
 				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents: config.Grants{
@@ -212,6 +215,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 				Settings:         nil,
 			},
 			"extractor": {
+				MemoryScope:    memory.ScopeNone,
 				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents:    config.Grants{},

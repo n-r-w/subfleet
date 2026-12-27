@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -67,6 +68,7 @@ func reserveSessionAt(t *testing.T, repo *store.Service, cwd string) delegation.
 			Depth:          1,
 			IdleTTLSeconds: 300,
 			Role: config.Agent{
+				MemoryScope:      memory.ScopeNone,
 				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      config.Permissions{},
 				InitialWorkflow:  mo.None[string](),

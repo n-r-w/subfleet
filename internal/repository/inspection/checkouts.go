@@ -16,8 +16,8 @@ func (s *readSnapshot) ReadCheckoutRegistry(
 	ctx context.Context,
 	projectKey string,
 ) (webmonitor.CheckoutRegistry, error) {
-	const projectList = `SELECT key,name,root_path,git_common_dir,explicit,setup_script,created_at_ms,updated_at_ms
- FROM projects WHERE ?1='' OR key=?1`
+	const projectList = `SELECT key,name,root_path,git_common_dir,explicit,setup_script,
+ created_at_ms,updated_at_ms,memory_excluded FROM projects WHERE ?1='' OR key=?1`
 	projects, err := readCheckoutRows(ctx, s.tx, projectList, func(row *sql.Rows) (workspace.Project, error) {
 		var p workspace.Project
 		err := row.Scan(
@@ -29,6 +29,7 @@ func (s *readSnapshot) ReadCheckoutRegistry(
 			&p.SetupScript,
 			&p.CreatedAtMs,
 			&p.UpdatedAtMs,
+			&p.MemoryExcluded,
 		)
 		return p, err
 	}, projectKey)

@@ -33,8 +33,8 @@ func (s *Service) ListAllWorktrees(ctx context.Context) ([]WorktreeView, error) 
 		return nil, err
 	}
 	byKey := make(map[string]workspace.Project, len(projects))
-	for _, p := range projects {
-		byKey[p.Key] = p
+	for i := range projects {
+		byKey[projects[i].Key] = projects[i]
 	}
 	var result []WorktreeView
 	for i := range trees {

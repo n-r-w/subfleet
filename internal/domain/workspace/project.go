@@ -5,6 +5,8 @@ import "github.com/samber/mo"
 
 // Project identifies a registered workspace root.
 type Project struct {
+	// MemoryExcluded prevents global retrieval and indexing of this project's history.
+	MemoryExcluded bool
 	// Key is the stable project identity.
 	Key string
 	// Name is the project name.

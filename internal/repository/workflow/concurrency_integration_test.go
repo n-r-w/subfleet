@@ -60,18 +60,24 @@ transitions: [{from: first, to: last, type: advance}]
 	}))
 	s := usecase.New(New(db), live.New(), projectdir.New(hostfile.New()), nil, usecase.ActivationText{})
 	actor := delegation.Identity{
-		Agent:          config.Orchestrator,
-		SessionID:      mo.None[string](),
-		OrchestratorID: mo.Some("orch-1"),
-		Depth:          0,
-		Origin:         delegation.Origin{},
+		ManagedRootID:       mo.None[string](),
+		RootProjectKey:      "",
+		RootProjectExcluded: false,
+		Agent:               config.Orchestrator,
+		SessionID:           mo.None[string](),
+		OrchestratorID:      mo.Some("orch-1"),
+		Depth:               0,
+		Origin:              delegation.Origin{},
 	}
 	peer := delegation.Identity{
-		Agent:          config.Orchestrator,
-		SessionID:      mo.None[string](),
-		OrchestratorID: mo.Some("orch-2"),
-		Depth:          0,
-		Origin:         delegation.Origin{},
+		ManagedRootID:       mo.None[string](),
+		RootProjectKey:      "",
+		RootProjectExcluded: false,
+		Agent:               config.Orchestrator,
+		SessionID:           mo.None[string](),
+		OrchestratorID:      mo.Some("orch-2"),
+		Depth:               0,
+		Origin:              delegation.Origin{},
 	}
 	alias := filepath.Join(root, "link")
 	require.NoError(t, os.Symlink(root, alias))

@@ -90,6 +90,8 @@ const (
 
 // TaskProject is a grouping hint, not a file grant.
 type TaskProject struct {
+	// MemoryExcluded is the durable project memory policy.
+	MemoryExcluded bool
 	// Key is the canonical project grouping key.
 	Key string
 	// Name is the display label for the project.

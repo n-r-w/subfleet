@@ -69,11 +69,14 @@ func TestStopDuringPaneCreation(t *testing.T) {
 	sessions, queries, statuses := receiptExecution(t, f.launchSettings(nil), adapter)
 	const owner = "orch-1"
 	actor := delegation.Identity{
-		Agent:          config.Orchestrator,
-		SessionID:      mo.None[string](),
-		OrchestratorID: mo.Some(owner),
-		Depth:          0,
-		Origin:         delegation.Origin{},
+		ManagedRootID:       mo.None[string](),
+		RootProjectKey:      "",
+		RootProjectExcluded: false,
+		Agent:               config.Orchestrator,
+		SessionID:           mo.None[string](),
+		OrchestratorID:      mo.Some(owner),
+		Depth:               0,
+		Origin:              delegation.Origin{},
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -266,6 +269,7 @@ func receiptExecution(
 		GitCommonDir:    mo.None[string](),
 	}))
 	roles := catalog.New(config.Config{
+		Memory:                   config.MemoryConfig{},
 		OrchestratorInstructions: "",
 		Port:                     0,
 		Web:                      config.WebConfig{},

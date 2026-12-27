@@ -28,6 +28,7 @@ func TestWorktreeBranchPrefix(t *testing.T) {
 // configWithWorktreePrefix builds a snapshot with only the prefix relevant to this test.
 func configWithWorktreePrefix(prefix string) config.Config {
 	return config.Config{
+		Memory:                   config.MemoryConfig{},
 		OrchestratorInstructions: "",
 		Port:                     0,
 		Web:                      config.WebConfig{},

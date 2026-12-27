@@ -1,16 +1,12 @@
 package webmonitor
 
 import (
-	"cmp"
 	"context"
-	"slices"
-	"strings"
 
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
-	"github.com/n-r-w/subfleet/internal/domain/execution"
-	"github.com/n-r-w/subfleet/internal/usecase/transcript"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
 
 // replayInterval describes an indivisible native replay range and any independent points inside it.
@@ -27,12 +23,6 @@ type sessionWindowRow struct {
 	activity web.SessionActivity         // Timeline identity and event metadata.
 	entry    mo.Option[transcript.Entry] // Finalized native transcript entry.
 	point    mo.Option[SessionPoint]     // Independent call or child terminal fact.
-}
-
-// sessionEntryRef preserves the append position of an entry updated in place during replay.
-type sessionEntryRef struct {
-	activity web.SessionActivity // Original timeline event and its cursor.
-	index    mo.Option[int]      // Projector entry index, absent for an outcome-only marker.
 }
 
 // buildReplayIntervals transitively merges overlapping prompt spans before assigning independent points.
@@ -87,41 +77,37 @@ func buildReplayIntervals(prompts []PromptSpan, points []SessionPoint) []replayI
 	return append(intervals, native[n:]...)
 }
 
-// replaySessionInterval finalizes all updates before resolving append references and assigning cursor slots.
+// replaySessionInterval reads one bounded interval, then maps its finalized rows to Web metadata.
 func replaySessionInterval(
 	ctx context.Context, read SessionReadSnapshot, id string, interval *replayInterval,
 ) ([]sessionWindowRow, error) {
-	var rows []sessionWindowRow
+	replay := &transcript.SessionReplay{}
 	if interval.first != 0 {
-		native, err := replaySessionEvents(ctx, read, id, interval)
+		var err error
+		replay, err = replaySessionEvents(ctx, read, id, interval)
 		if err != nil {
 			return nil, err
 		}
-		rows = native
 	}
-	for _, point := range interval.points {
+	projected := replay.Rows(interval.points)
+	rows := make([]sessionWindowRow, 0, len(projected))
+	for i := range projected {
+		row := &projected[i]
+		activity := sessionItem(row.Cursor, row.Seq, row.PromptNumber, row.Kind, row.CreatedAt)
+		activity.Slot, activity.Outcome, activity.StoppedBy = row.Slot, row.Outcome, row.StoppedBy
 		rows = append(rows, sessionWindowRow{
-			activity: sessionItem(point.Cursor, 0, 0, point.Kind, point.CreatedAt),
-			entry:    mo.None[transcript.Entry](),
-			point:    mo.Some(point),
+			activity: activity,
+			entry:    row.Entry,
+			point:    row.Point,
 		})
-	}
-	slices.SortStableFunc(
-		rows,
-		func(a, b sessionWindowRow) int { return cmp.Compare(a.activity.Cursor, b.activity.Cursor) },
-	)
-	for i := 1; i < len(rows); i++ {
-		if rows[i].activity.Cursor == rows[i-1].activity.Cursor {
-			rows[i].activity.Slot = rows[i-1].activity.Slot + 1
-		}
 	}
 	return rows, nil
 }
 
-// replaySessionEvents reads each event once in sequence order and resolves patches against finalized entries.
+// replaySessionEvents streams native events from the pinned snapshot in sequence order.
 func replaySessionEvents(
 	ctx context.Context, read SessionReadSnapshot, id string, interval *replayInterval,
-) ([]sessionWindowRow, error) {
+) (*transcript.SessionReplay, error) {
 	after := interval.first - 1
 	positions, err := read.ReadPositions(ctx, id, after, interval.last)
 	if err != nil {
@@ -131,9 +117,7 @@ func replaySessionEvents(
 	if err != nil {
 		return nil, err
 	}
-	var projector transcript.Projector
-	projector.SetVerifiedActions(actions)
-	var refs []sessionEntryRef
+	replay := transcript.NewSessionReplay(actions)
 	for after < interval.last {
 		page, pageErr := read.ReadWebEventPage(ctx, WebEventQuery{
 			ID:    id,
@@ -149,69 +133,14 @@ func replaySessionEvents(
 		}
 		for i := range page {
 			event := &page[i]
-			changes := projector.Apply(*event)
-			refs = appendSessionRefs(refs, positions[event.Seq], event, changes.Patches)
+			replay.Apply(*event, positions[event.Seq])
 			after = event.Seq
 		}
 	}
-	entries := projector.Entries()
-	rows := make([]sessionWindowRow, 0, len(refs))
-	for i := range refs {
-		ref := &refs[i]
-		var entry mo.Option[transcript.Entry]
-		if index, ok := ref.index.Get(); ok {
-			entry = mo.Some(entries[index])
-		}
-		rows = append(rows, sessionWindowRow{
-			activity: ref.activity,
-			entry:    entry,
-			point:    mo.None[SessionPoint](),
-		})
-	}
-	return rows, nil
+	return replay, nil
 }
 
-// appendSessionRefs records only appends; a settlement without a new entry keeps its own position.
-func appendSessionRefs(
-	refs []sessionEntryRef, position SessionPosition, event *execution.HistoryEvent, patches []transcript.Patch,
-) []sessionEntryRef {
-	activity := sessionItem(position.Cursor, event.Seq, event.PromptNumber, event.Kind, event.CreatedAt)
-	start := len(refs)
-	for i := range patches {
-		if patches[i].Op == transcript.PatchAppend {
-			refs = append(refs, sessionEntryRef{
-				activity: activity,
-				index:    mo.Some(patches[i].Entry.Index),
-			})
-		}
-	}
-	if position.Settlement.IsSome() {
-		if len(refs) == start {
-			refs = append(refs, sessionEntryRef{
-				activity: activity,
-				index:    mo.None[int](),
-			})
-		}
-		last := &refs[len(refs)-1].activity
-		last.Outcome, last.StoppedBy = position.Settlement, event.Facts.StoppedBy
-	}
-	return refs
-}
-
-// visibleSessionRow counts actionable or semantic rows rather than routine markers or hidden echoes.
+// visibleSessionRow uses the same visibility rule as verbatim history retrieval.
 func visibleSessionRow(row *sessionWindowRow) bool {
-	if row.point.IsSome() {
-		return true
-	}
-	if entry, ok := row.entry.Get(); ok {
-		if entry.Hidden {
-			return false
-		}
-		// Routine stop/idle_ttl/daemon_shutdown releases have empty detail after projection; fault details stay visible.
-		if entry.Kind == transcript.SessionSuspended {
-			return strings.TrimSpace(entry.Detail) != ""
-		}
-		return entry.Kind != transcript.Thinking || strings.TrimSpace(entry.Text) != ""
-	}
-	return row.activity.Outcome.IsSome() && row.activity.Outcome.OrEmpty() != execution.Completed
+	return transcript.VisibleSessionRow(row.entry, row.point.IsSome(), row.activity.Outcome)
 }

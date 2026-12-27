@@ -16,6 +16,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -252,6 +253,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 
 	// Act and Assert empty-table Materialize error and unregistered Launch/ValidateSaved errors.
 	_, matErr := svc.Materialize(t.Context(), config.Config{
+		Memory:               config.MemoryConfig{},
 		Port:                 0,
 		Web:                  config.WebConfig{},
 		MaxDepth:             0,
@@ -275,6 +277,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 		},
 		Agents: map[string]config.Agent{
 			"w": {
+				MemoryScope:      memory.ScopeNone,
 				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      config.Permissions{},
 				InitialWorkflow:  mo.None[string](),

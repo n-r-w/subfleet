@@ -52,6 +52,20 @@ func TestClassification(t *testing.T) {
 	}
 }
 
+// TestMemoryClassification verifies exact tool and server attribution.
+func TestMemoryClassification(t *testing.T) {
+	t.Parallel()
+
+	// Arrange exact tool names and lookalikes.
+	for _, name := range []string{"memory_recall", "memory_get", "memory_scan", "memory_sessions", "memory_sketch"} {
+		// Act and assert that only the canonical server and name match.
+		require.Equal(t, name, MemoryOp("subfleet", name))
+		require.Empty(t, MemoryOp("other", name))
+		require.Empty(t, MemoryOp("", name))
+		require.Empty(t, MemoryOp("subfleet", name+"_extra"))
+	}
+}
+
 // TestParseWorkflowCall verifies inspect context, actual stage shape, and state-specific fallback.
 func TestParseWorkflowCall(t *testing.T) {
 	t.Parallel()

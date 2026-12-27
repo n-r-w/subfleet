@@ -14,6 +14,7 @@ import (
 
 // Repository persists orchestrator verifiers and reads durable delegated session identities.
 type Repository interface {
+	ReadManagedRoot(ctx context.Context, ownerID string) (projectKey string, excluded bool, err error)
 	LookupBinding(ctx context.Context, verifier string) (BoundOwner, error)
 	ReadIdentity(
 		ctx context.Context,

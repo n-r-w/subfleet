@@ -14,7 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
-	"github.com/n-r-w/subfleet/internal/usecase/transcript"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
 
 // TestReplayIntervalsMergeTransitively keeps late corrections with all prompts they overlap.

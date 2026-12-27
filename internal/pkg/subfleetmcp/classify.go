@@ -12,6 +12,15 @@ const (
 	exit       = "workflow_exit"
 )
 
+// Canonical memory retrieval tool names.
+const (
+	memoryRecall   = "memory_recall"
+	memoryGet      = "memory_get"
+	memoryScan     = "memory_scan"
+	memorySessions = "memory_sessions"
+	memorySketch   = "memory_sketch"
+)
+
 // IsSubfleet reports whether the canonical MCP server identity denotes Subfleet.
 func IsSubfleet(server string) bool { return server == client.SubfleetServerKey }
 
@@ -33,6 +42,17 @@ func WorkflowReadOp(server, tool string) WorkflowCallOp {
 		switch op {
 		case Inspect, Find, List:
 			return op
+		}
+	}
+	return ""
+}
+
+// MemoryOp returns a canonical memory operation or an empty string.
+func MemoryOp(server, tool string) string {
+	if IsSubfleet(server) {
+		switch tool {
+		case memoryRecall, memoryGet, memoryScan, memorySessions, memorySketch:
+			return tool
 		}
 	}
 	return ""

@@ -9,7 +9,7 @@ import (
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
-	"github.com/n-r-w/subfleet/internal/usecase/transcript"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
 
 // mapTranscriptEntry converts one semantic transcript entry and its file links into web controller format.

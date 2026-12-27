@@ -25,6 +25,7 @@ func TestForegroundDiagnostics(t *testing.T) {
 	var foreground bytes.Buffer
 	stateDir := t.TempDir()
 	level, closeLogging, err := ConfigureLogging(config.Config{
+		Memory:               config.MemoryConfig{},
 		Port:                 0,
 		Web:                  config.WebConfig{},
 		MaxDepth:             0,

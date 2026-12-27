@@ -154,11 +154,12 @@ func (s *Service) ProjectSummary(ctx context.Context, key string) (web.Lifecycle
 	}
 	return web.LifecycleSummary{
 		Project: web.TaskProject{
-			Key:        summary.Project.Key,
-			Name:       summary.Project.Name,
-			Path:       summary.Project.Path,
-			IsGit:      summary.Project.IsGit,
-			Registered: summary.Registered,
+			Key:            summary.Project.Key,
+			Name:           summary.Project.Name,
+			Path:           summary.Project.Path,
+			IsGit:          summary.Project.IsGit,
+			Registered:     summary.Registered,
+			MemoryExcluded: summary.Project.MemoryExcluded,
 		},
 		ActiveCount:            summary.ActiveCount,
 		ArchivedCount:          summary.ArchivedCount,

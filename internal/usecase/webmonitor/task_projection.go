@@ -11,8 +11,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/client"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
-	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
 // attemptProjection holds display decisions indexed by the native observation or journal call.

@@ -55,10 +55,11 @@ func roots(ctx context.Context, tx *sql.Tx, selection uc.Selection, allProjects 
 		}
 		identity := projectid.Identity(gitDir, dir)
 		r.project = uc.Project{
-			Key:   key,
-			Name:  identity.Name,
-			Path:  mo.EmptyableToOption(identity.Path),
-			IsGit: gitDir != "",
+			Key:            key,
+			Name:           identity.Name,
+			Path:           mo.EmptyableToOption(identity.Path),
+			IsGit:          gitDir != "",
+			MemoryExcluded: false,
 		}
 		selected = append(selected, r)
 	}

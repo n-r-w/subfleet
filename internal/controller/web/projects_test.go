@@ -35,14 +35,15 @@ func workspaceHTTP(t *testing.T, s *Service, method, path, body string) *httptes
 func projectExample() ProjectSummary {
 	return ProjectSummary{
 		Project: workspace.Project{
-			Key:          "p_demo",
-			Name:         "demo",
-			RootPath:     "/host/demo",
-			GitCommonDir: mo.Some("/host/demo/.git"),
-			Explicit:     true,
-			CreatedAtMs:  10,
-			UpdatedAtMs:  11,
-			SetupScript:  mo.Some("printf hello"),
+			MemoryExcluded: false,
+			Key:            "p_demo",
+			Name:           "demo",
+			RootPath:       "/host/demo",
+			GitCommonDir:   mo.Some("/host/demo/.git"),
+			Explicit:       true,
+			CreatedAtMs:    10,
+			UpdatedAtMs:    11,
+			SetupScript:    mo.Some("printf hello"),
 		},
 		Registered:     true,
 		ReadyWorktrees: 2,

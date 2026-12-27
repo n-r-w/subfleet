@@ -23,6 +23,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/requests"
@@ -174,6 +175,7 @@ done
 		ServerSettings: nil,
 		ManagedAgent:   "",
 		Role: config.Agent{
+			MemoryScope:      memory.ScopeNone,
 			MaxWaitSeconds:   mo.None[int](),
 			Permissions:      config.Permissions{},
 			InitialWorkflow:  mo.None[string](),
@@ -499,6 +501,7 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 			Settings:  []byte(`{}`),
 		},
 		Role: config.Agent{
+			MemoryScope:      memory.ScopeNone,
 			MaxWaitSeconds:   mo.None[int](),
 			Permissions:      config.Permissions{},
 			InitialWorkflow:  mo.None[string](),

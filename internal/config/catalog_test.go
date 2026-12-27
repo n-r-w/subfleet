@@ -14,6 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 )
 
 // TestRegisteredAuthoredTypeRoutesAgent verifies that a registered type need not be known by shared YAML loading.
@@ -21,7 +22,7 @@ func TestRegisteredAuthoredTypeRoutesAgent(t *testing.T) {
 	t.Parallel()
 	// Arrange two installations and an agent using an authored decoder-specific name.
 	const authored = `backends: {example: {type: custom, profile: "test"}, second: {type: custom}}
-agents: {worker: {backend: example, description: Worker}}`
+agents: {worker: {backend: example, description: Worker, memory_scope: workspace}}`
 	ctrl := gomock.NewController(t)
 	decoder := NewMockDriverConfigDecoder(ctrl)
 	decoder.EXPECT().AuthoredType().Return("custom")
@@ -38,7 +39,13 @@ agents: {worker: {backend: example, description: Worker}}`
 	)
 	decoder.EXPECT().DecodeAgent(gomock.Any(), gomock.Any(), gomock.Cond(func(backend policy.Backend) bool {
 		return backend.Driver == driver.PiRPC && backend.Profile == "test"
-	})).Return([]byte(`{"enabled":true}`), nil)
+	})).DoAndReturn(
+		func(f fields.Fields, agent policy.Agent, _ policy.Backend) ([]byte, error) {
+			require.NoError(t, f.CheckEmpty())
+			require.Equal(t, memory.ScopeWorkspace, agent.MemoryScope)
+			return []byte(`{"enabled":true}`), nil
+		},
+	)
 
 	// Act through YAML decode and catalog validation.
 	doc := defaultDocument()

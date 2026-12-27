@@ -306,11 +306,12 @@ func taskCard(row *TaskRow) web.Task {
 		origin = unknownOrigin
 	}
 	project := web.TaskProject{
-		Key:        projectid.Key(row.GitCommonDir, row.PhysicalCWD),
-		Name:       identity.Name,
-		Path:       mo.EmptyableToOption(identity.Path),
-		IsGit:      row.GitCommonDir != "",
-		Registered: false,
+		MemoryExcluded: false,
+		Key:            projectid.Key(row.GitCommonDir, row.PhysicalCWD),
+		Name:           identity.Name,
+		Path:           mo.EmptyableToOption(identity.Path),
+		IsGit:          row.GitCommonDir != "",
+		Registered:     false,
 	}
 	current, ok := row.Workflow.Get()
 	kind, status := web.TaskExternal, string(web.TaskExternal)

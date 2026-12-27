@@ -55,14 +55,15 @@ func mockWorkspace(t *testing.T) workspaceMocks {
 // projectFixture describes the canonical identity returned by Git inspection.
 func projectFixture() workspace.Project {
 	return workspace.Project{
-		Key:          projectid.Key("/repo/.git", "/repo"),
-		Name:         "repo",
-		RootPath:     "/repo",
-		GitCommonDir: mo.Some("/repo/.git"),
-		Explicit:     false,
-		SetupScript:  mo.None[string](),
-		CreatedAtMs:  90,
-		UpdatedAtMs:  90,
+		MemoryExcluded: false,
+		Key:            projectid.Key("/repo/.git", "/repo"),
+		Name:           "repo",
+		RootPath:       "/repo",
+		GitCommonDir:   mo.Some("/repo/.git"),
+		Explicit:       false,
+		SetupScript:    mo.None[string](),
+		CreatedAtMs:    90,
+		UpdatedAtMs:    90,
 	}
 }
 

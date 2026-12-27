@@ -69,8 +69,9 @@ func (s *Service) inspectCheckouts(
 	for _, path := range paths {
 		addPath(path)
 	}
-	for _, project := range registry.Projects {
-		p.projects[project.Key] = project
+	for i := range registry.Projects {
+		project := &registry.Projects[i]
+		p.projects[project.Key] = *project
 		p.visible[project.Key] = project.Explicit || project.SetupScript.IsSome()
 		addPath(project.RootPath)
 	}
@@ -108,25 +109,27 @@ func (p checkoutProjection) project(row *TaskRow) (workspace.Project, bool) {
 	}
 	identity := projectid.Identity(row.GitCommonDir, row.PhysicalCWD)
 	return workspace.Project{
-		Key:          key,
-		Name:         identity.Name,
-		RootPath:     identity.Path,
-		GitCommonDir: mo.EmptyableToOption(row.GitCommonDir),
-		Explicit:     false,
-		SetupScript:  mo.None[string](),
-		CreatedAtMs:  0,
-		UpdatedAtMs:  0,
+		MemoryExcluded: false,
+		Key:            key,
+		Name:           identity.Name,
+		RootPath:       identity.Path,
+		GitCommonDir:   mo.EmptyableToOption(row.GitCommonDir),
+		Explicit:       false,
+		SetupScript:    mo.None[string](),
+		CreatedAtMs:    0,
+		UpdatedAtMs:    0,
 	}, false
 }
 
 // taskProject maps the canonical project and its registration state to navigation metadata.
 func taskProject(p workspace.Project, registered bool) web.TaskProject {
 	return web.TaskProject{
-		Key:        p.Key,
-		Name:       p.Name,
-		Path:       mo.EmptyableToOption(p.RootPath),
-		IsGit:      p.IsGit(),
-		Registered: registered,
+		Key:            p.Key,
+		Name:           p.Name,
+		Path:           mo.EmptyableToOption(p.RootPath),
+		IsGit:          p.IsGit(),
+		Registered:     registered,
+		MemoryExcluded: p.MemoryExcluded,
 	}
 }
 

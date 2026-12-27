@@ -426,11 +426,14 @@ func TestInitializeRecordsRootOrchestratorOrigin(t *testing.T) {
 
 		sid := mo.Some("sf-parent")
 		repo.EXPECT().ReadIdentity(gomock.Any(), "sf-parent").Return(delegation.Identity{
-			Agent:          "analyst",
-			Origin:         delegation.Origin{},
-			SessionID:      sid,
-			OrchestratorID: mo.None[string](),
-			Depth:          1,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               "analyst",
+			Origin:              delegation.Origin{},
+			SessionID:           sid,
+			OrchestratorID:      mo.None[string](),
+			Depth:               1,
 		}, true, execution.Version{
 			Revision:  1,
 			AttemptID: 1,
@@ -466,10 +469,13 @@ func testCredentials(token string) delegation.Credentials {
 // testActor is the external initiator.
 func testActor() delegation.Identity {
 	return delegation.Identity{
-		Origin:         delegation.Origin{},
-		Agent:          "orchestrator",
-		Depth:          0,
-		SessionID:      mo.None[string](),
-		OrchestratorID: mo.None[string](),
+		ManagedRootID:       mo.None[string](),
+		RootProjectKey:      "",
+		RootProjectExcluded: false,
+		Origin:              delegation.Origin{},
+		Agent:               "orchestrator",
+		Depth:               0,
+		SessionID:           mo.None[string](),
+		OrchestratorID:      mo.None[string](),
 	}
 }

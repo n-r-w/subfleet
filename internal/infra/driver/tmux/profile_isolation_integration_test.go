@@ -20,6 +20,7 @@ import (
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -74,6 +75,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 	require.NoError(t, err)
 
 	cfg := policy.Config{
+		Memory:               policy.MemoryConfig{},
 		Port:                 0,
 		Web:                  policy.WebConfig{},
 		MaxDepth:             0,
@@ -96,6 +98,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"Worker Role": {
+				MemoryScope:      memory.ScopeNone,
 				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
@@ -112,6 +115,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 				Settings:         nil,
 			},
 			"Orphan Role": {
+				MemoryScope:      memory.ScopeNone,
 				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
@@ -304,6 +308,7 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 
 	// Act: Materialize and retainNative skip profiles without ManagedDefinitionProfile.
 	cfg := policy.Config{
+		Memory:               policy.MemoryConfig{},
 		Port:                 0,
 		Web:                  policy.WebConfig{},
 		MaxDepth:             0,
@@ -326,6 +331,7 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"worker": {
+				MemoryScope:      memory.ScopeNone,
 				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),

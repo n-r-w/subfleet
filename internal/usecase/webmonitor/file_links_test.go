@@ -14,8 +14,8 @@ import (
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
-	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
 func sessionOrigin(id string) webcontroller.FileOrigin {

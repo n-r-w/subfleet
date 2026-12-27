@@ -45,10 +45,19 @@ func TestBoardProjection(t *testing.T) {
 	navigation := TaskNavigation{
 		Tasks: rows,
 		Registry: CheckoutRegistry{
-			Projects: []workspace.Project{{
-				Key: "empty", Name: "Empty", RootPath: "/empty", GitCommonDir: mo.None[string](), Explicit: true,
-				SetupScript: mo.None[string](), CreatedAtMs: 0, UpdatedAtMs: 0,
-			}},
+			Projects: []workspace.Project{
+				{
+					MemoryExcluded: true,
+					Key:            "empty",
+					Name:           "Empty",
+					RootPath:       "/empty",
+					GitCommonDir:   mo.None[string](),
+					Explicit:       true,
+					SetupScript:    mo.None[string](),
+					CreatedAtMs:    0,
+					UpdatedAtMs:    0,
+				},
+			},
 			Worktrees: nil,
 		},
 	}
@@ -123,6 +132,9 @@ func TestBoardProjection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"Empty"}, projectNames(view.Projects))
 	require.Empty(t, view.Lanes)
+	for _, project := range view.Projects {
+		require.Equal(t, project.Key == "empty", project.MemoryExcluded)
+	}
 }
 
 // TestBoardProjectionErrors preserves navigation and checkout errors rather than returning a partial board.

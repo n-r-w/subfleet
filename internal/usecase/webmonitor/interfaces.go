@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/domain/workstage"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=webmonitor -build_constraint=!integration
@@ -157,10 +158,7 @@ type OutcomeRow struct {
 }
 
 // SessionPosition associates a transcript event with its task cursor and any committed settlement.
-type SessionPosition struct {
-	Cursor     int64                        // Task timeline cursor corresponding to the session event.
-	Settlement mo.Option[execution.Outcome] // Turn settlement outcome committed at this position.
-}
+type SessionPosition = transcript.SessionPosition
 
 // WaitTargetKey identifies the exact child attempt whose result a wait returned.
 type WaitTargetKey struct {
@@ -223,13 +221,7 @@ type ChildSettlement struct {
 }
 
 // SessionPoint identifies a verified invocation or immediate child settlement without its body.
-type SessionPoint struct {
-	Cursor    int64               // Position in the session timeline.
-	ID        string              // Call ID or child session ID.
-	Seq       int64               // Child event sequence; zero for a call.
-	CreatedAt time.Time           // Time the invocation or child event was recorded.
-	Kind      execution.EventKind // Journal invocation or terminal execution event.
-}
+type SessionPoint = transcript.SessionPoint
 
 // SessionWindow contains only the metadata needed to locate and replay a bounded session window.
 type SessionWindow struct {

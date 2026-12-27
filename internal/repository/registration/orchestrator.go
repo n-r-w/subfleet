@@ -10,6 +10,8 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 )
@@ -115,22 +117,80 @@ func readRegistration(row *sql.Row) (registration orchestrator.Registration, roo
 	return registration, rootID, archived, nil
 }
 
+// ReadManagedRoot reads the canonical project and policy for a managed owner.
+func (s *Service) ReadManagedRoot(ctx context.Context, ownerID string) (projectKey string, excluded bool, err error) {
+	tx, err := s.db.Reader.BeginTx(ctx, nil)
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { err = errors.Join(err, tx.Rollback()) }()
+	root, err := readRootProject(ctx, tx, ownerID)
+	if err != nil {
+		return "", false, err
+	}
+	if root.managedID.OrEmpty() != ownerID || ownerID == "" {
+		return "", false, memory.ErrTargetNotFound
+	}
+	return root.projectKey, root.excluded, nil
+}
+
 // ReadIdentity returns an accepted or still-starting session and its first acceptance evidence.
 func (s *Service) ReadIdentity(
 	ctx context.Context, id string,
 ) (actor delegation.Identity, accepted bool, version execution.Version, err error) {
 	const lookup = `SELECT agent,initiator,cwd,physical_cwd,git_common_dir,
- json_extract(launch_settings_json,'$.depth'),` + AcceptedSession + `,execution_revision,attempt_id
+ json_extract(launch_settings_json,'$.depth'),` + AcceptedSession + `,execution_revision,attempt_id,orchestrator_id
  FROM sessions WHERE id=? AND (status=? OR ` + AcceptedSession + `)`
-	err = s.db.Reader.QueryRowContext(ctx, lookup, id, execution.Starting).Scan(&actor.Agent,
+	tx, err := s.db.Reader.BeginTx(ctx, nil)
+	if err != nil {
+		return delegation.Identity{}, false, execution.Version{}, err
+	}
+	defer func() { err = errors.Join(err, tx.Rollback()) }()
+	var ownerID string
+	err = tx.QueryRowContext(ctx, lookup, id, execution.Starting).Scan(&actor.Agent,
 		&actor.Origin.Initiator, &actor.Origin.CWD, &actor.Origin.PhysicalCWD, &actor.Origin.GitCommonDir,
-		&actor.Depth, &accepted, &version.Revision, &version.AttemptID)
+		&actor.Depth, &accepted, &version.Revision, &version.AttemptID, &ownerID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return delegation.Identity{}, false, execution.Version{}, nil
 	}
 	if err != nil {
 		return delegation.Identity{}, false, execution.Version{}, fmt.Errorf("lookup session identity: %w", err)
 	}
+	root, err := readRootProject(ctx, tx, ownerID)
+	if err != nil {
+		return delegation.Identity{}, false, execution.Version{}, err
+	}
 	actor.SessionID = mo.Some(id)
+	actor.ManagedRootID, actor.RootProjectKey, actor.RootProjectExcluded = root.managedID, root.projectKey, root.excluded
 	return actor, accepted, version, nil
+}
+
+// rootProject carries the canonical navigation identity and policy in one pinned snapshot.
+type rootProject struct {
+	managedID  mo.Option[string] // Enclosing task ID when backed by a managed chat.
+	projectKey string            // Derived from the durable navigation origin.
+	excluded   bool              // Durable memory exclusion, defaulting to false without a registered project.
+}
+
+// readRootProject uses the shared task tree and navigation origin, not the child session's checkout.
+func readRootProject(ctx context.Context, tx *sql.Tx, ownerID string) (rootProject, error) {
+	const lineage = `WITH ` + taskroot.NavigationCTE + `
+ SELECT mc.orchestrator_id,n.origin_git_common_dir,n.origin_physical_cwd
+ FROM task_owners own JOIN navigation_roots n ON n.id=own.task_id
+ LEFT JOIN managed_chats mc ON mc.orchestrator_id=n.id WHERE own.owner_id=?`
+	var result rootProject
+	var common, dir string
+	err := tx.QueryRowContext(ctx, lineage, ownerID).Scan(&result.managedID, &common, &dir)
+	if errors.Is(err, sql.ErrNoRows) {
+		return rootProject{}, nil
+	}
+	if err != nil {
+		return rootProject{}, fmt.Errorf("lookup task lineage: %w", err)
+	}
+	result.projectKey = projectid.Key(common, dir)
+	const policy = `SELECT COALESCE((SELECT memory_excluded FROM projects WHERE key=?),0)`
+	if policyErr := tx.QueryRowContext(ctx, policy, result.projectKey).Scan(&result.excluded); policyErr != nil {
+		return rootProject{}, fmt.Errorf("lookup root project memory policy: %w", policyErr)
+	}
+	return result, nil
 }

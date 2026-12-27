@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
 
@@ -98,6 +99,7 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 
 	// Act and Assert DecodeAgent delegates to the default route's validator.
 	_, err = decoder.DecodeAgent(fields.Fields{}, policy.Agent{
+		MemoryScope:      memory.ScopeNone,
 		MaxWaitSeconds:   mo.None[int](),
 		Permissions:      policy.Permissions{},
 		InitialWorkflow:  mo.None[string](),

@@ -24,6 +24,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
@@ -155,6 +156,7 @@ done
 		ServerSettings: nil,
 		ManagedAgent:   "",
 		Role: config.Agent{
+			MemoryScope:      memory.ScopeNone,
 			MaxWaitSeconds:   mo.None[int](),
 			Permissions:      config.Permissions{},
 			InitialWorkflow:  mo.None[string](),

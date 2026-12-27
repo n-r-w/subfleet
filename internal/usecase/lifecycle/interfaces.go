@@ -47,6 +47,8 @@ type Deleted struct {
 
 // Project identifies the canonical navigation group of a set of roots.
 type Project struct {
+	// MemoryExcluded is the durable project memory policy.
+	MemoryExcluded bool
 	// Key is the opaque project identifier.
 	Key string
 	// Name labels the project in navigation.

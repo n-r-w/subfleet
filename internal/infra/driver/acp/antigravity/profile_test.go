@@ -13,6 +13,7 @@ import (
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 )
@@ -309,6 +310,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 
 	// Assert NeedsManagedDefinition triggers only when tools or exclude_tools is non-nil.
 	require.False(t, p.NeedsManagedDefinition(policy.Agent{
+		MemoryScope:      memory.ScopeNone,
 		MaxWaitSeconds:   mo.None[int](),
 		Permissions:      policy.Permissions{},
 		InitialWorkflow:  mo.None[string](),
@@ -325,6 +327,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		Settings:         nil,
 	}))
 	require.True(t, p.NeedsManagedDefinition(policy.Agent{
+		MemoryScope:      memory.ScopeNone,
 		MaxWaitSeconds:   mo.None[int](),
 		Permissions:      policy.Permissions{},
 		InitialWorkflow:  mo.None[string](),
@@ -341,6 +344,7 @@ func TestSavedSelectionsAndAgentNames(t *testing.T) {
 		Settings:         nil,
 	}))
 	require.True(t, p.NeedsManagedDefinition(policy.Agent{
+		MemoryScope:      memory.ScopeNone,
 		MaxWaitSeconds:   mo.None[int](),
 		Permissions:      policy.Permissions{},
 		InitialWorkflow:  mo.None[string](),

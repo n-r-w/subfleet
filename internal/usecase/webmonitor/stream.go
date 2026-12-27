@@ -11,8 +11,8 @@ import (
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
-	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
 // transcriptStream drives one unified per-tab SSE connection with persistent trailing-edge throttling.

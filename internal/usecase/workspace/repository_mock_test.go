@@ -132,6 +132,21 @@ func (mr *MockRepositoryMockRecorder) FinalizeWorktreeRemoval(arg0, arg1, arg2 a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinalizeWorktreeRemoval", reflect.TypeOf((*MockRepository)(nil).FinalizeWorktreeRemoval), arg0, arg1, arg2)
 }
 
+// FindHistoricalProjectOrigin mocks base method.
+func (m *MockRepository) FindHistoricalProjectOrigin(arg0 context.Context, arg1 string) (NavigationOrigin, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindHistoricalProjectOrigin", arg0, arg1)
+	ret0, _ := ret[0].(NavigationOrigin)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindHistoricalProjectOrigin indicates an expected call of FindHistoricalProjectOrigin.
+func (mr *MockRepositoryMockRecorder) FindHistoricalProjectOrigin(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindHistoricalProjectOrigin", reflect.TypeOf((*MockRepository)(nil).FindHistoricalProjectOrigin), arg0, arg1)
+}
+
 // FindProjectOrigin mocks base method.
 func (m *MockRepository) FindProjectOrigin(arg0 context.Context, arg1 string) (NavigationOrigin, error) {
 	m.ctrl.T.Helper()

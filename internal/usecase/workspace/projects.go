@@ -35,9 +35,10 @@ func (s *Service) ListProjects(ctx context.Context) ([]ProjectSummary, error) {
 	}
 	summaries := make([]ProjectSummary, len(projects))
 	index := make(map[string]int, len(projects))
-	for i, p := range projects {
+	for i := range projects {
+		p := &projects[i]
 		summaries[i] = ProjectSummary{
-			Project:        p,
+			Project:        *p,
 			Registered:     true,
 			ActiveChats:    0,
 			ArchivedChats:  0,
@@ -210,7 +211,8 @@ func (s *Service) ExplicitProjectKeys(ctx context.Context) (map[string]struct{},
 		return nil, err
 	}
 	keys := make(map[string]struct{})
-	for _, p := range projects {
+	for i := range projects {
+		p := &projects[i]
 		if p.Explicit {
 			keys[p.Key] = struct{}{}
 			keys[projectid.Key("", p.RootPath)] = struct{}{}
@@ -284,14 +286,15 @@ func (s *Service) inspectProjectMain(ctx context.Context, p workspace.Project) (
 func (s *Service) newProject(common, root, name string) workspace.Project {
 	now := s.options.Now().UnixMilli()
 	return workspace.Project{
-		Key:          projectid.Key(common, root),
-		Name:         name,
-		RootPath:     root,
-		GitCommonDir: mo.EmptyableToOption(common),
-		Explicit:     false,
-		SetupScript:  mo.None[string](),
-		CreatedAtMs:  now,
-		UpdatedAtMs:  now,
+		MemoryExcluded: false,
+		Key:            projectid.Key(common, root),
+		Name:           name,
+		RootPath:       root,
+		GitCommonDir:   mo.EmptyableToOption(common),
+		Explicit:       false,
+		SetupScript:    mo.None[string](),
+		CreatedAtMs:    now,
+		UpdatedAtMs:    now,
 	}
 }
 

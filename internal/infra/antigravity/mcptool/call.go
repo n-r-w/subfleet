@@ -100,6 +100,7 @@ func isSubfleetTool(tool string) bool {
 		const subfleet = client.SubfleetServerKey
 		return subfleetmcp.WorkflowMutationOp(subfleet, tool) != "" ||
 			subfleetmcp.WorkflowReadOp(subfleet, tool) != "" ||
+			subfleetmcp.MemoryOp(subfleet, tool) != "" ||
 			subfleetmcp.IsVerifiedDelegation(subfleet, tool)
 	}
 }

@@ -20,6 +20,7 @@ type Repository interface {
 	GetProject(context.Context, string) (workspace.Project, error)
 	UpsertExplicitProject(context.Context, workspace.Project) (workspace.Project, error)
 	FindProjectOrigin(context.Context, string) (NavigationOrigin, error)
+	FindHistoricalProjectOrigin(context.Context, string) (NavigationOrigin, error)
 	UpdateSetupScript(context.Context, workspace.Project, mo.Option[string]) (workspace.Project, error)
 	ListNavigationOriginsForBackfill(context.Context) ([]NavigationOrigin, error)
 	BackfillProjects(context.Context, []BackfillProject) error

@@ -14,6 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
+	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
@@ -45,9 +46,16 @@ type Service struct {
 	history map[string]map[chan struct{}]struct{}
 	// deleted holds undelivered IDs independently for each connected Web stream.
 	deleted map[chan struct{}][]string
+	// memoryWake coalesces durable commit notifications for the memory indexer.
+	memoryWake chan struct{}
+	// dirtyMemory stores distinct conversation IDs committed since the last drain.
+	dirtyMemory map[string]struct{}
+	// fullMemoryScan records overflow of the incremental dirty queue.
+	fullMemoryScan bool
 }
 
 var (
+	_ memory.ChangeSource       = (*Service)(nil)
 	_ mcp.CallSignals           = (*Service)(nil)
 	_ executionuc.ChatSignals   = (*Service)(nil)
 	_ workflow.LivePublisher    = (*Service)(nil)
@@ -64,16 +72,19 @@ var (
 // New creates a shared observation source for the daemon.
 func New() *Service {
 	return &Service{
-		mu:            sync.Mutex{},
-		wake:          make(chan struct{}),
-		workspaceRev:  0,
-		workspaceWake: make(chan struct{}),
-		chatFaults:    make(map[string]chat.State),
-		background:    make(map[string]backgroundSnapshot),
-		faults:        make(map[string]delegation.View),
-		hints:         make(map[string]execution.AttachHint),
-		history:       make(map[string]map[chan struct{}]struct{}),
-		deleted:       make(map[chan struct{}][]string),
+		mu:             sync.Mutex{},
+		wake:           make(chan struct{}),
+		workspaceRev:   0,
+		workspaceWake:  make(chan struct{}),
+		chatFaults:     make(map[string]chat.State),
+		background:     make(map[string]backgroundSnapshot),
+		faults:         make(map[string]delegation.View),
+		hints:          make(map[string]execution.AttachHint),
+		history:        make(map[string]map[chan struct{}]struct{}),
+		deleted:        make(map[chan struct{}][]string),
+		memoryWake:     make(chan struct{}, 1),
+		dirtyMemory:    make(map[string]struct{}),
+		fullMemoryScan: false,
 	}
 }
 
@@ -106,6 +117,7 @@ func (s *Service) CallCommitted(id string) {
 	defer s.mu.Unlock()
 	s.broadcastLocked()
 	s.signalHistoryLocked(id)
+	s.markMemoryDirtyLocked(id)
 }
 
 // PublishChatFault pins an unresolved managed fault to its committed execution version.
@@ -145,6 +157,7 @@ func (s *Service) ExecutionCommitted(id string) {
 	delete(s.faults, id)
 	s.broadcastLocked()
 	s.signalHistoryLocked(id)
+	s.markMemoryDirtyLocked(id)
 }
 
 // NotifyTasksChanged wakes task history and fleet subscribers after a lifecycle commit.

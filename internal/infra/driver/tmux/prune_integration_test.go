@@ -13,6 +13,7 @@ import (
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
 
@@ -77,6 +78,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 	})
 	require.NoError(t, err)
 	cfg := policy.Config{
+		Memory:               policy.MemoryConfig{},
 		Port:                 0,
 		Web:                  policy.WebConfig{},
 		MaxDepth:             0,
@@ -100,6 +102,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"Worker": {
+				MemoryScope:      memory.ScopeNone,
 				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),

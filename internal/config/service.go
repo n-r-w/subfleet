@@ -165,7 +165,13 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 		return policy.Config{}, err
 	}
 
+	memoryCfg, err := readMemory(fields.New(base, d.Extra))
+	if err != nil {
+		return policy.Config{}, err
+	}
+
 	return policy.Config{
+		Memory:                   memoryCfg,
 		Port:                     port,
 		Web:                      webCfg,
 		StateDir:                 stateDir,

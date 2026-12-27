@@ -158,6 +158,10 @@ func readAgent(f fields.Fields, workflows map[string]workflow.Definition) (polic
 	}
 	var agent policy.Agent
 	var err error
+	agent.MemoryScope, err = readMemoryScope(f)
+	if err != nil {
+		return policy.Agent{}, err
+	}
 	agent.Permissions, err = readPermissions(f, false)
 	if err != nil {
 		return policy.Agent{}, err

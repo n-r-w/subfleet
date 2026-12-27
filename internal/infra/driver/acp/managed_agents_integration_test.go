@@ -15,6 +15,7 @@ import (
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 )
 
 // managedProfileMock composes the mockgen-generated Profile and ManagedDefinitionProfile mocks.
@@ -43,6 +44,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 	}, "test")
 
 	cfg := policy.Config{
+		Memory:               policy.MemoryConfig{},
 		Port:                 0,
 		Web:                  policy.WebConfig{},
 		MaxDepth:             0,
@@ -66,6 +68,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"restricted": {
+				MemoryScope:      memory.ScopeNone,
 				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
@@ -116,6 +119,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		Launch:     "",
 	}}
 	emptyCfg := policy.Config{
+		Memory:               policy.MemoryConfig{},
 		Port:                 0,
 		Web:                  policy.WebConfig{},
 		MaxDepth:             0,

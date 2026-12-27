@@ -47,24 +47,26 @@ func TestTaskOrdering(t *testing.T) {
 	}
 	empty := []workspace.Project{
 		{
-			Key:          "empty-b",
-			Name:         "bravo",
-			RootPath:     "/bravo",
-			GitCommonDir: mo.None[string](),
-			Explicit:     true,
-			SetupScript:  mo.None[string](),
-			CreatedAtMs:  0,
-			UpdatedAtMs:  0,
+			MemoryExcluded: false,
+			Key:            "empty-b",
+			Name:           "bravo",
+			RootPath:       "/bravo",
+			GitCommonDir:   mo.None[string](),
+			Explicit:       true,
+			SetupScript:    mo.None[string](),
+			CreatedAtMs:    0,
+			UpdatedAtMs:    0,
 		},
 		{
-			Key:          "empty-a",
-			Name:         "Able",
-			RootPath:     "/able",
-			GitCommonDir: mo.None[string](),
-			Explicit:     true,
-			SetupScript:  mo.None[string](),
-			CreatedAtMs:  0,
-			UpdatedAtMs:  0,
+			MemoryExcluded: false,
+			Key:            "empty-a",
+			Name:           "Able",
+			RootPath:       "/able",
+			GitCommonDir:   mo.None[string](),
+			Explicit:       true,
+			SetupScript:    mo.None[string](),
+			CreatedAtMs:    0,
+			UpdatedAtMs:    0,
 		},
 	}
 	nameOrder := []string{"Able", "alpha", "bravo", "Zeta", "Unknown project"}
@@ -208,7 +210,8 @@ func TestTaskStageOrdering(t *testing.T) {
 	rows[7].ArchivedAt, rows[8].ArchivedAt = mo.Some(time.UnixMilli(12)), mo.Some(time.UnixMilli(12))
 	registry := CheckoutRegistry{
 		Projects: []workspace.Project{{
-			Key: "empty", Name: "Empty", RootPath: "/empty", GitCommonDir: mo.None[string](), Explicit: true,
+			MemoryExcluded: false,
+			Key:            "empty", Name: "Empty", RootPath: "/empty", GitCommonDir: mo.None[string](), Explicit: true,
 			SetupScript: mo.None[string](), CreatedAtMs: 0, UpdatedAtMs: 0,
 		}},
 		Worktrees: nil,

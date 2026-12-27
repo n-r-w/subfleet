@@ -15,8 +15,8 @@ import (
 )
 
 // projectProjection is the shared durable project representation.
-const projectProjection = `SELECT key,name,root_path,git_common_dir,explicit,setup_script,created_at_ms,updated_at_ms
- FROM projects`
+const projectProjection = `SELECT key,name,root_path,git_common_dir,explicit,setup_script,
+ created_at_ms,updated_at_ms,memory_excluded FROM projects`
 
 // scanProject decodes a project projection with nullable settings.
 func scanProject(row workspacetx.Scanner) (workspace.Project, error) {
@@ -30,6 +30,7 @@ func scanProject(row workspacetx.Scanner) (workspace.Project, error) {
 		&p.SetupScript,
 		&p.CreatedAtMs,
 		&p.UpdatedAtMs,
+		&p.MemoryExcluded,
 	)
 	return p, err
 }
@@ -94,6 +95,42 @@ func ensureProject(ctx context.Context, tx *sql.Tx, p workspace.Project) error {
 	return err
 }
 
+// UpdateMemoryExclusion saves the memory policy without promoting project registration.
+func (s *Service) UpdateMemoryExclusion(
+	ctx context.Context,
+	p workspace.Project,
+	excluded bool,
+) (workspace.Project, error) {
+	var result workspace.Project
+	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
+		if err := checkProjectWrite(ctx, tx, p.Key); err != nil {
+			return err
+		}
+		const upsert = `INSERT INTO projects
+ (key,name,root_path,git_common_dir,explicit,memory_excluded,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,0,?,?,?) ON CONFLICT(key) DO UPDATE SET
+ memory_excluded=excluded.memory_excluded,updated_at_ms=excluded.updated_at_ms`
+		now := currentMs()
+		if _, err := tx.ExecContext(
+			ctx,
+			upsert,
+			p.Key,
+			p.Name,
+			p.RootPath,
+			p.GitCommonDir.ToPointer(),
+			excluded,
+			now,
+			now,
+		); err != nil {
+			return err
+		}
+		var err error
+		result, err = getProject(ctx, tx, p.Key)
+		return err
+	})
+	return result, err
+}
+
 // UpdateSetupScript registers the project and saves or clears its script atomically.
 func (s *Service) UpdateSetupScript(
 	ctx context.Context,
@@ -130,12 +167,17 @@ func scanNavigationOrigin(row workspacetx.Scanner) (wsuc.NavigationOrigin, error
 
 // FindProjectOrigin resolves a currently visible project that has not been explicitly registered.
 func (s *Service) FindProjectOrigin(ctx context.Context, key string) (wsuc.NavigationOrigin, error) {
-	origins, err := selectMany(
-		ctx,
-		s.db.Reader,
-		navigationOrigins+` AND archived_at_ms IS NULL ORDER BY initialized_at_ms DESC,id`,
-		scanNavigationOrigin,
-	)
+	return s.findProjectOrigin(ctx, key, navigationOrigins+` AND archived_at_ms IS NULL`)
+}
+
+// FindHistoricalProjectOrigin includes archived roots and does not consult the filesystem.
+func (s *Service) FindHistoricalProjectOrigin(ctx context.Context, key string) (wsuc.NavigationOrigin, error) {
+	return s.findProjectOrigin(ctx, key, navigationOrigins)
+}
+
+// findProjectOrigin matches an ordered set of canonical navigation roots against the opaque key.
+func (s *Service) findProjectOrigin(ctx context.Context, key, query string) (wsuc.NavigationOrigin, error) {
+	origins, err := selectMany(ctx, s.db.Reader, query+` ORDER BY initialized_at_ms DESC,id`, scanNavigationOrigin)
 	if err != nil {
 		return wsuc.NavigationOrigin{}, err
 	}

@@ -114,10 +114,13 @@ func TestToolObservations(t *testing.T) {
 // testActor is the external initiator.
 func testActor() delegation.Identity {
 	return delegation.Identity{
-		Origin:         delegation.Origin{},
-		Agent:          "orchestrator",
-		Depth:          0,
-		SessionID:      mo.None[string](),
-		OrchestratorID: mo.None[string](),
+		ManagedRootID:       mo.None[string](),
+		RootProjectKey:      "",
+		RootProjectExcluded: false,
+		Origin:              delegation.Origin{},
+		Agent:               "orchestrator",
+		Depth:               0,
+		SessionID:           mo.None[string](),
+		OrchestratorID:      mo.None[string](),
 	}
 }

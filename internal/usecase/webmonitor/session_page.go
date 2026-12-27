@@ -10,8 +10,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
-	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
 // sessionPage carries the emitted window and exact visibility at both cursor edges.

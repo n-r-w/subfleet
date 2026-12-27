@@ -44,10 +44,13 @@ func (s *Service) verifyOwner(ctx context.Context, creds mcpcontroller.Caller) (
 // managedActor constructs the top-level orchestrator identity bound to a verified managed root.
 func managedActor(binding delegation.ManagedBinding) delegation.Identity {
 	return delegation.Identity{
-		Agent:          config.Orchestrator,
-		SessionID:      mo.None[string](),
-		OrchestratorID: mo.Some(binding.Owner),
-		Depth:          0,
-		Origin:         delegation.Origin{},
+		ManagedRootID:       mo.None[string](),
+		RootProjectKey:      "",
+		RootProjectExcluded: false,
+		Agent:               config.Orchestrator,
+		SessionID:           mo.None[string](),
+		OrchestratorID:      mo.Some(binding.Owner),
+		Depth:               0,
+		Origin:              delegation.Origin{},
 	}
 }

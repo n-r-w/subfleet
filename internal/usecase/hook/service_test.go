@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -61,6 +62,7 @@ func testWorkflowCatalog() config.WorkflowCatalog {
 		},
 		Agents: map[string]config.Agent{
 			"analyst": {
+				MemoryScope:    memory.ScopeNone,
 				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents: config.Grants{
@@ -86,6 +88,7 @@ func testWorkflowCatalog() config.WorkflowCatalog {
 				Settings:         nil,
 			},
 			"wf-only": {
+				MemoryScope:    memory.ScopeNone,
 				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents: config.Grants{},
@@ -108,6 +111,7 @@ func testWorkflowCatalog() config.WorkflowCatalog {
 				Settings:         nil,
 			},
 			"initial-only": {
+				MemoryScope:    memory.ScopeNone,
 				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents: config.Grants{},
@@ -149,11 +153,14 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		svc := New(cat, orchs, statusSvc, wfs)
 
 		actor := delegation.Identity{
-			Agent:          config.Orchestrator,
-			Origin:         delegation.Origin{},
-			SessionID:      mo.None[string](),
-			OrchestratorID: mo.None[string](),
-			Depth:          0,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               config.Orchestrator,
+			Origin:              delegation.Origin{},
+			SessionID:           mo.None[string](),
+			OrchestratorID:      mo.None[string](),
+			Depth:               0,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), mo.None[string]()).Return(actor, nil)
 		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
@@ -197,11 +204,14 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 		svc := New(cat, orchs, statusSvc, wfs)
 
 		actor := delegation.Identity{
-			Agent:          config.Orchestrator,
-			Origin:         delegation.Origin{},
-			SessionID:      mo.None[string](),
-			OrchestratorID: mo.None[string](),
-			Depth:          0,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               config.Orchestrator,
+			Origin:              delegation.Origin{},
+			SessionID:           mo.None[string](),
+			OrchestratorID:      mo.None[string](),
+			Depth:               0,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), mo.None[string]()).Return(actor, nil)
 		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
@@ -239,11 +249,14 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 
 		sid := mo.Some("sf-aaaaaaaaaaaaaaaaaaaaaaaaaa")
 		actor := delegation.Identity{
-			Agent:          "analyst",
-			Origin:         delegation.Origin{},
-			SessionID:      sid,
-			OrchestratorID: mo.None[string](),
-			Depth:          1,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               "analyst",
+			Origin:              delegation.Origin{},
+			SessionID:           sid,
+			OrchestratorID:      mo.None[string](),
+			Depth:               1,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
 		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
@@ -290,11 +303,14 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 
 		sid := mo.Some("sf-bbbbbbbbbbbbbbbbbbbbbbbbbb")
 		actor := delegation.Identity{
-			Agent:          "wf-only",
-			Origin:         delegation.Origin{},
-			SessionID:      sid,
-			OrchestratorID: mo.None[string](),
-			Depth:          1,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               "wf-only",
+			Origin:              delegation.Origin{},
+			SessionID:           sid,
+			OrchestratorID:      mo.None[string](),
+			Depth:               1,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
 		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
@@ -328,11 +344,14 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 
 		sid := mo.Some("sf-cccccccccccccccccccccccccc")
 		actor := delegation.Identity{
-			Agent:          "initial-only",
-			Origin:         delegation.Origin{},
-			SessionID:      sid,
-			OrchestratorID: mo.None[string](),
-			Depth:          1,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               "initial-only",
+			Origin:              delegation.Origin{},
+			SessionID:           sid,
+			OrchestratorID:      mo.None[string](),
+			Depth:               1,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
 		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
@@ -372,11 +391,14 @@ func TestSessionStartPermissionsAndErrors(t *testing.T) {
 
 		// Arrange failing ListSubagents.
 		actor := delegation.Identity{
-			Agent:          config.Orchestrator,
-			Origin:         delegation.Origin{},
-			SessionID:      mo.None[string](),
-			OrchestratorID: mo.None[string](),
-			Depth:          0,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               config.Orchestrator,
+			Origin:              delegation.Origin{},
+			SessionID:           mo.None[string](),
+			OrchestratorID:      mo.None[string](),
+			Depth:               0,
 		}
 		listErr := errors.New("list failed")
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), mo.None[string]()).Return(actor, nil)
@@ -479,11 +501,14 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Token:     "sfo_valid",
 		}
 		actor := delegation.Identity{
-			Agent:          config.Orchestrator,
-			Origin:         delegation.Origin{},
-			SessionID:      mo.None[string](),
-			OrchestratorID: mo.Some("orch-1"),
-			Depth:          0,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               config.Orchestrator,
+			Origin:              delegation.Origin{},
+			SessionID:           mo.None[string](),
+			OrchestratorID:      mo.Some("orch-1"),
+			Depth:               0,
 		}
 		orchs.EXPECT().VerifyOrchestrator(gomock.Any(), creds).Return(actor, nil)
 		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
@@ -623,11 +648,14 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Token:     "sfo_idle",
 		}
 		actor := delegation.Identity{
-			Agent:          config.Orchestrator,
-			Origin:         delegation.Origin{},
-			SessionID:      mo.None[string](),
-			OrchestratorID: mo.Some("orch-idle"),
-			Depth:          0,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               config.Orchestrator,
+			Origin:              delegation.Origin{},
+			SessionID:           mo.None[string](),
+			OrchestratorID:      mo.Some("orch-idle"),
+			Depth:               0,
 		}
 		orchs.EXPECT().VerifyOrchestrator(gomock.Any(), creds).Return(actor, nil)
 		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
@@ -672,11 +700,14 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 
 			sid := mo.Some("sf-eeeeeeeeeeeeeeeeeeeeeeeeee")
 			actor := delegation.Identity{
-				Agent:          "analyst",
-				Origin:         delegation.Origin{},
-				SessionID:      sid,
-				OrchestratorID: mo.None[string](),
-				Depth:          1,
+				ManagedRootID:       mo.None[string](),
+				RootProjectKey:      "",
+				RootProjectExcluded: false,
+				Agent:               "analyst",
+				Origin:              delegation.Origin{},
+				SessionID:           sid,
+				OrchestratorID:      mo.None[string](),
+				Depth:               1,
 			}
 			orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
 			cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
@@ -797,11 +828,14 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 
 		sid := mo.Some("sf-ffffffffffffffffffffffffff")
 		actor := delegation.Identity{
-			Agent:          "extractor",
-			Origin:         delegation.Origin{},
-			SessionID:      sid,
-			OrchestratorID: mo.None[string](),
-			Depth:          1,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               "extractor",
+			Origin:              delegation.Origin{},
+			SessionID:           sid,
+			OrchestratorID:      mo.None[string](),
+			Depth:               1,
 		}
 		orchs.EXPECT().IdentifyForDiscovery(gomock.Any(), sid).Return(actor, nil)
 		cat.EXPECT().StartupCatalog(gomock.Any(), actor).Return(CatalogSnapshot{
@@ -840,11 +874,14 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			Token:     "sfo_err",
 		}
 		actor := delegation.Identity{
-			Agent:          config.Orchestrator,
-			Origin:         delegation.Origin{},
-			SessionID:      mo.None[string](),
-			OrchestratorID: mo.Some("orch-err"),
-			Depth:          0,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Agent:               config.Orchestrator,
+			Origin:              delegation.Origin{},
+			SessionID:           mo.None[string](),
+			OrchestratorID:      mo.Some("orch-err"),
+			Depth:               0,
 		}
 		listErr := errors.New("subagent catalog failed")
 		orchs.EXPECT().VerifyOrchestrator(gomock.Any(), creds).Return(actor, nil)

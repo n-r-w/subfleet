@@ -95,11 +95,14 @@ orchestrator:
 
 	// Act as the managed root using the current delegation policy.
 	root := delegation.Identity{
-		Agent:          config.Orchestrator,
-		SessionID:      mo.None[string](),
-		OrchestratorID: mo.Some("root"),
-		Depth:          0,
-		Origin:         delegation.Origin{},
+		ManagedRootID:       mo.None[string](),
+		RootProjectKey:      "",
+		RootProjectExcluded: false,
+		Agent:               config.Orchestrator,
+		SessionID:           mo.None[string](),
+		OrchestratorID:      mo.Some("root"),
+		Depth:               0,
+		Origin:              delegation.Origin{},
 	}
 	child, _, err := service.SelectLaunch(root, "review")
 
@@ -287,11 +290,14 @@ agents:
 	// Arrange a launch from the loaded generation before workflows are disabled.
 	agents := catalog.New(cfg, nil)
 	host := delegation.Identity{
-		Agent:          "orchestrator",
-		SessionID:      mo.None[string](),
-		OrchestratorID: mo.None[string](),
-		Depth:          0,
-		Origin:         delegation.Origin{},
+		ManagedRootID:       mo.None[string](),
+		RootProjectKey:      "",
+		RootProjectExcluded: false,
+		Agent:               "orchestrator",
+		SessionID:           mo.None[string](),
+		OrchestratorID:      mo.None[string](),
+		Depth:               0,
+		Origin:              delegation.Origin{},
 	}
 	launch, initial, err := agents.SelectLaunch(host, "review")
 	require.NoError(t, err)

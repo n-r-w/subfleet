@@ -55,7 +55,8 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 // startupConfig provides fixed settings and an initial threshold distinct from reload candidates.
 func startupConfig() config.Config {
 	return config.Config{
-		Port: 0,
+		Memory: config.MemoryConfig{},
+		Port:   0,
 		Web: config.WebConfig{
 			Host: config.Loopback,
 			Port: mo.Some(7338),

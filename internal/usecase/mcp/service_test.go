@@ -10,6 +10,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -90,6 +91,7 @@ func testWorkflowCatalog(enabled bool) config.WorkflowCatalog {
 		},
 		Agents: map[string]config.Agent{
 			"worker": {
+				MemoryScope:    memory.ScopeNone,
 				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents: config.Grants{
@@ -117,20 +119,26 @@ func testWorkflowCatalog(enabled bool) config.WorkflowCatalog {
 
 func testStandaloneActor() delegation.Identity {
 	return delegation.Identity{
-		SessionID:      mo.None[string](),
-		OrchestratorID: mo.Some("orch-1"),
-		Agent:          config.Orchestrator,
-		Depth:          0,
-		Origin:         delegation.Origin{},
+		ManagedRootID:       mo.None[string](),
+		RootProjectKey:      "",
+		RootProjectExcluded: false,
+		SessionID:           mo.None[string](),
+		OrchestratorID:      mo.Some("orch-1"),
+		Agent:               config.Orchestrator,
+		Depth:               0,
+		Origin:              delegation.Origin{},
 	}
 }
 
 func testDelegatedActor() delegation.Identity {
 	return delegation.Identity{
-		SessionID:      mo.Some("sess-1"),
-		OrchestratorID: mo.Some("orch-delegated"),
-		Agent:          "worker",
-		Depth:          1,
-		Origin:         delegation.Origin{},
+		ManagedRootID:       mo.None[string](),
+		RootProjectKey:      "",
+		RootProjectExcluded: false,
+		SessionID:           mo.Some("sess-1"),
+		OrchestratorID:      mo.Some("orch-delegated"),
+		Agent:               "worker",
+		Depth:               1,
+		Origin:              delegation.Origin{},
 	}
 }

@@ -26,14 +26,15 @@ func registry(t *testing.T) (*store.Service, *sqlite.Service, workspace.Project)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	p := workspace.Project{
-		Key:          projectid.Key("/repo/.git", "/repo"),
-		Name:         "repo",
-		RootPath:     "/repo",
-		GitCommonDir: mo.Some("/repo/.git"),
-		Explicit:     false,
-		SetupScript:  mo.None[string](),
-		CreatedAtMs:  100,
-		UpdatedAtMs:  100,
+		MemoryExcluded: false,
+		Key:            projectid.Key("/repo/.git", "/repo"),
+		Name:           "repo",
+		RootPath:       "/repo",
+		GitCommonDir:   mo.Some("/repo/.git"),
+		Explicit:       false,
+		SetupScript:    mo.None[string](),
+		CreatedAtMs:    100,
+		UpdatedAtMs:    100,
 	}
 	return store.New(db, execution.New(db, nil)), db, p
 }
@@ -156,6 +157,14 @@ func TestRegistryBackfillAndForget(t *testing.T) {
 	require.NoError(t, repo.BackfillProjects(ctx, []wsuc.BackfillProject{{Project: p, ResolvedMain: false}}))
 	saved, err := repo.UpdateSetupScript(ctx, p, mo.Some("echo setup"))
 	require.NoError(t, err)
+	excluded, err := repo.UpdateMemoryExclusion(ctx, p, true)
+	require.NoError(t, err)
+	// Assert updating only the memory policy preserves existing explicit registration and settings.
+	require.True(t, excluded.MemoryExcluded)
+	require.True(t, excluded.Explicit)
+	require.Equal(t, saved.SetupScript, excluded.SetupScript)
+	require.Equal(t, saved.CreatedAtMs, excluded.CreatedAtMs)
+	saved = excluded
 
 	// Act by replaying a fallback, then recovering a verified main checkout.
 	main := p
@@ -187,6 +196,8 @@ func TestRegistryBackfillAndForget(t *testing.T) {
 	_, err = repo.UpsertExplicitProject(ctx, p)
 	require.ErrorIs(t, err, workspace.ErrProjectDeleting)
 	_, err = repo.UpdateSetupScript(ctx, p, mo.None[string]())
+	require.ErrorIs(t, err, workspace.ErrProjectDeleting)
+	_, err = repo.UpdateMemoryExclusion(ctx, p, true)
 	require.ErrorIs(t, err, workspace.ErrProjectDeleting)
 	require.ErrorIs(
 		t,

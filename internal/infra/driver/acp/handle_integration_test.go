@@ -21,6 +21,7 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
@@ -581,6 +582,7 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 // workerRole supplies the common generic role for the process fixtures.
 func workerRole() policy.Agent {
 	return policy.Agent{
+		MemoryScope:      memory.ScopeNone,
 		MaxWaitSeconds:   mo.None[int](),
 		Permissions:      policy.Permissions{},
 		InitialWorkflow:  mo.None[string](),

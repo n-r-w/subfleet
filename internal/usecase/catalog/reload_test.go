@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
@@ -46,11 +47,14 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		// Act by publishing during the first discovery call and listing again after its probe completes.
 		go func() {
 			agents, err := service.ListSubagents(t.Context(), delegation.Identity{
-				Origin:         delegation.Origin{},
-				Agent:          "orchestrator",
-				SessionID:      mo.None[string](),
-				OrchestratorID: mo.None[string](),
-				Depth:          0,
+				ManagedRootID:       mo.None[string](),
+				RootProjectKey:      "",
+				RootProjectExcluded: false,
+				Origin:              delegation.Origin{},
+				Agent:               "orchestrator",
+				SessionID:           mo.None[string](),
+				OrchestratorID:      mo.None[string](),
+				Depth:               0,
 			})
 			listed <- agents
 			failures <- err
@@ -61,11 +65,14 @@ func TestDiscoveryKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		initialResult := <-listed
 		require.NoError(t, <-failures)
 		current, err := service.ListSubagents(t.Context(), delegation.Identity{
-			Origin:         delegation.Origin{},
-			Agent:          "orchestrator",
-			SessionID:      mo.None[string](),
-			OrchestratorID: mo.None[string](),
-			Depth:          0,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Origin:              delegation.Origin{},
+			Agent:               "orchestrator",
+			SessionID:           mo.None[string](),
+			OrchestratorID:      mo.None[string](),
+			Depth:               0,
 		})
 
 		// Assert each snapshot and discovery belongs to its own publication.
@@ -100,11 +107,14 @@ func TestInitCatalogKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		)
 		service := New(initial, map[driver.Kind]AvailabilityChecker{driver.PiRPC: checker})
 		actor := delegation.Identity{
-			Origin:         delegation.Origin{},
-			Agent:          config.Orchestrator,
-			SessionID:      mo.None[string](),
-			OrchestratorID: mo.None[string](),
-			Depth:          0,
+			ManagedRootID:       mo.None[string](),
+			RootProjectKey:      "",
+			RootProjectExcluded: false,
+			Origin:              delegation.Origin{},
+			Agent:               config.Orchestrator,
+			SessionID:           mo.None[string](),
+			OrchestratorID:      mo.None[string](),
+			Depth:               0,
 		}
 		snapshots := make(chan mcpuc.CatalogSnapshot, 1)
 		failures := make(chan error, 1)
@@ -151,6 +161,7 @@ func TestInitCatalogKeepsOneSnapshotAcrossPublication(t *testing.T) {
 // discoveryConfig uses one role and a separately named installation in each policy.
 func discoveryConfig(installation string) config.Config {
 	return config.Config{
+		Memory:                   config.MemoryConfig{},
 		Port:                     0,
 		Web:                      config.WebConfig{},
 		StateDir:                 "",
@@ -186,6 +197,7 @@ func discoveryConfig(installation string) config.Config {
 		},
 		Agents: map[string]config.Agent{
 			"worker": {
+				MemoryScope:      memory.ScopeNone,
 				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      config.Permissions{},
 				InitialWorkflow:  mo.None[string](),

@@ -23,6 +23,12 @@ func ValidID(id string) bool {
 
 // Identity attributes work to the external orchestrator or a particular delegated session.
 type Identity struct {
+	// ManagedRootID identifies the enclosing managed chat, if any.
+	ManagedRootID mo.Option[string]
+	// RootProjectKey is the canonical project of the enclosing task.
+	RootProjectKey string
+	// RootProjectExcluded records the durable memory policy of the enclosing project.
+	RootProjectExcluded bool
 	// Agent is the configured role name, or orchestrator for external callers.
 	Agent string
 	// SessionID holds the global session ID when acting as a delegated session.

@@ -542,11 +542,14 @@ func activate(
 	require.NoError(t, err)
 	service := workflows.New(runs, observations, nil, nil, workflows.ActivationText{})
 	actor := delegation.Identity{
-		Agent:          config.Orchestrator,
-		SessionID:      mo.Some(id),
-		OrchestratorID: mo.None[string](),
-		Depth:          1,
-		Origin:         delegation.Origin{},
+		ManagedRootID:       mo.None[string](),
+		RootProjectKey:      "",
+		RootProjectExcluded: false,
+		Agent:               config.Orchestrator,
+		SessionID:           mo.Some(id),
+		OrchestratorID:      mo.None[string](),
+		Depth:               1,
+		Origin:              delegation.Origin{},
 	}
 	change, err := service.Activate(
 		t.Context(),

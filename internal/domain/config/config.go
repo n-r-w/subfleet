@@ -10,6 +10,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -78,6 +79,8 @@ var ErrReloadClosed = errors.New("configuration reload admission is closed")
 
 // Config contains validated startup settings and the active catalog.
 type Config struct {
+	// Memory configures retrieval and background indexing.
+	Memory MemoryConfig
 	// OrchestratorInstructions holds the resolved shared instructions for the orchestrator.
 	OrchestratorInstructions string
 	// Port is the primary daemon loopback TCP port.
@@ -156,6 +159,8 @@ type Backend struct {
 
 // Agent describes a launchable role and its own grants.
 type Agent struct {
+	// MemoryScope caps this role's session history access.
+	MemoryScope memory.Scope
 	// Permissions holds this role's delegation and workflow grants.
 	Permissions
 	// InitialWorkflow optionally assigns a workflow automatically at session start.

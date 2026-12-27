@@ -33,6 +33,7 @@ func TestProtectedPaths(t *testing.T) {
 	other := backend
 	other.Driver = driver.PiRPC
 	cfg := config.Config{
+		Memory:                   config.MemoryConfig{},
 		Port:                     0,
 		Web:                      config.WebConfig{},
 		StateDir:                 "",

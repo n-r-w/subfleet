@@ -23,6 +23,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -217,6 +218,7 @@ func (f *fakeTmuxFixture) launchSettings(extraArgs []string) executionuc.LaunchS
 		ServerSettings: f.serverSettingsBytes,
 		ManagedAgent:   "",
 		Role: config.Agent{
+			MemoryScope:      memory.ScopeNone,
 			MaxWaitSeconds:   mo.None[int](),
 			Permissions:      config.Permissions{},
 			InitialWorkflow:  mo.None[string](),

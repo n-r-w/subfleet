@@ -10,7 +10,7 @@ import (
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
-	"github.com/n-r-w/subfleet/internal/usecase/transcript"
+	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
 
 // fileLinks resolves candidate file targets and issues origin-scoped grants for allowed paths.

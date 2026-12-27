@@ -91,6 +91,22 @@ func (mr *MockRepositoryMockRecorder) ReadIdentity(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadIdentity", reflect.TypeOf((*MockRepository)(nil).ReadIdentity), ctx, id)
 }
 
+// ReadManagedRoot mocks base method.
+func (m *MockRepository) ReadManagedRoot(ctx context.Context, ownerID string) (string, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadManagedRoot", ctx, ownerID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ReadManagedRoot indicates an expected call of ReadManagedRoot.
+func (mr *MockRepositoryMockRecorder) ReadManagedRoot(ctx, ownerID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadManagedRoot", reflect.TypeOf((*MockRepository)(nil).ReadManagedRoot), ctx, ownerID)
+}
+
 // VerifyRegistration mocks base method.
 func (m *MockRepository) VerifyRegistration(ctx context.Context, tokenHash string, parentSessionID mo.Option[string]) (Registration, error) {
 	m.ctrl.T.Helper()
