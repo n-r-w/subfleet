@@ -29,10 +29,12 @@ await call(1,'initialize',{protocolVersion:'2025-11-25',capabilities:{},clientIn
 bridge.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
 const listed = (await call(2,'tools/list',{})).tools;
 const privateWait = listed.some(t=>t.name==='subagent_wait');
-const tools = listed.filter(t=>t.name!=='subagent_wait').map(t=>'mcp__subfleet__'+t.name);
+const isMemory = name => name.startsWith('memory_');
+const tools = listed.filter(t=>t.name!=='subagent_wait' && !isMemory(t.name)).map(t=>'mcp__subfleet__'+t.name);
+const deferred = listed.filter(t=>isMemory(t.name)).map(t=>'mcp__subfleet__'+t.name);
 const line = obj => console.log(JSON.stringify(obj));
 line({type:'extension_ui_request',method:'notify',id:'ready',notifyType:'info',
-  message:JSON.stringify({nonce:config.nonce,type:'readiness',tools,private_wait:privateWait,wake_command:config.wakeCommand})});
+  message:JSON.stringify({nonce:config.nonce,type:'readiness',tools,deferred,private_wait:privateWait,wake_command:config.wakeCommand})});
 const sessionId = process.argv[process.argv.indexOf('--session-id')+1];
 const attachments = existsSync('workbench-attachments');
 const model = {contextWindow:32000,provider:'local',id:'fixture',input:['text','image'],

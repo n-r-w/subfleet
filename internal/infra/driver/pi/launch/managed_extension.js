@@ -83,17 +83,27 @@ async function mcpConfigLoader() {
         return {...state, servers};
     }
 
-    function activeManagedTools(pi) {
+    function managedTools(pi) {
         const active = pi.getActiveTools();
         if (!pi.getAllTools) {
-            return active.filter(name => name.startsWith(reserved + '__') &&
-                !otherPrefixes.some(prefix => name.startsWith(prefix)));
+            return {
+                tools: active.filter(name => name.startsWith(reserved + '__') &&
+                    !otherPrefixes.some(prefix => name.startsWith(prefix))),
+                deferred: [],
+            };
         }
         // Pi shortens long tool names, but retains the full namespace in metadata.
-        const managed = new Set(pi.getAllTools().filter(tool => tool.namespace?.name === reserved).map(tool => tool.name));
-        return active.filter(name => managed.has(name));
+        const activeSet = new Set(active);
+        const tools = [];
+        const deferred = [];
+        for (const tool of pi.getAllTools()) {
+            if (tool.namespace?.name !== reserved) continue;
+            if (activeSet.has(tool.name)) tools.push(tool.name);
+            else if (tool.exposure === 'deferred') deferred.push(tool.name);
+        }
+        return { tools, deferred };
     }
-    return {loadConfig, activeManagedTools, reserved, maxBytes: MCP_OUTPUT_MAX_BYTES};
+    return {loadConfig, managedTools, reserved, maxBytes: MCP_OUTPUT_MAX_BYTES};
 }
 
 // Config dictionaries cannot be null or arrays.
@@ -167,9 +177,10 @@ export default async function (pi) {
         env: { [config.proofEnv]: proof },
         timeout: config.timeout,
         exposure: 'direct',
+        toolExposure: { 'memory_*': 'deferred' },
     });
 
-    const {loadConfig, activeManagedTools, reserved, maxBytes} = await mcpConfigLoader();
+    const {loadConfig, managedTools, reserved, maxBytes} = await mcpConfigLoader();
     let reportReady;
     let readinessQueued = false;
     const delegation = managedDelegation(pi, coordinator.attach('subagent'), reserved, maxBytes, () => {
@@ -200,10 +211,10 @@ export default async function (pi) {
         // An empty startup report qualifies only if the first bound tools/list
         // confirms zero tools. A later registration supplies the final partition.
         reportReady = () => {
-            const tools = activeManagedTools(pi);
+            const { tools, deferred } = managedTools(pi);
             const privateWait = delegation.hasPrivateWait();
-            if (tools.length || privateWait) reportReady = undefined;
-            notify(readiness, { tools, private_wait: privateWait, wake_command: wakeName, selection });
+            if (tools.length || deferred.length || privateWait) reportReady = undefined;
+            notify(readiness, { tools, deferred, private_wait: privateWait, wake_command: wakeName, selection });
         };
         reportReady();
     });

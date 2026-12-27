@@ -228,33 +228,131 @@ func TestManagedWakeInventory(t *testing.T) {
 	}
 }
 
-// TestManagedReadinessPartitionsTools checks private wait and visible tool admission.
+// TestManagedReadinessPartitionsTools checks private wait, deferred memory, and visible tool admission.
 func TestManagedReadinessPartitionsTools(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		listed    []string
 		visible   []string
+		deferred  []string
 		wait      bool
+		resumed   bool
 		wantError bool
 	}{
-		{"empty grants", nil, nil, false, false},
-		{"workflow only", []string{"workflow_find"}, []string{"mcp__subfleet__workflow_find"}, false, false},
-		{"start", []string{"subagent_start", "subagent_wait"}, []string{"mcp__subfleet__subagent_start"}, true, false},
-		{"continuation", []string{"subagent_send", "subagent_wait"}, []string{"mcp__subfleet__subagent_send"}, true, false},
-		{"start missing wait", []string{"subagent_start"}, []string{"mcp__subfleet__subagent_start"}, false, true},
-		{"continuation missing wait", []string{"subagent_send"}, []string{"mcp__subfleet__subagent_send"}, false, true},
-		{"wait exposed", []string{"subagent_wait"}, []string{"mcp__subfleet__subagent_wait"}, true, true},
-		{"wait not granted", nil, nil, true, true},
+		{"empty grants", nil, nil, nil, false, false, false},
+		{"workflow only", []string{"workflow_find"}, []string{"mcp__subfleet__workflow_find"}, nil, false, false, false},
+		{
+			"start",
+			[]string{"subagent_start", "subagent_wait"},
+			[]string{"mcp__subfleet__subagent_start"},
+			nil,
+			true,
+			false,
+			false,
+		},
+		{
+			"continuation",
+			[]string{"subagent_send", "subagent_wait"},
+			[]string{"mcp__subfleet__subagent_send"},
+			nil,
+			true,
+			false,
+			false,
+		},
+		{
+			"start missing wait",
+			[]string{"subagent_start"},
+			[]string{"mcp__subfleet__subagent_start"},
+			nil,
+			false,
+			false,
+			true,
+		},
+		{
+			"continuation missing wait",
+			[]string{"subagent_send"},
+			[]string{"mcp__subfleet__subagent_send"},
+			nil,
+			false,
+			false,
+			true,
+		},
+		{"wait exposed", []string{"subagent_wait"}, []string{"mcp__subfleet__subagent_wait"}, nil, true, false, true},
+		{"wait deferred", []string{"subagent_wait"}, nil, []string{"mcp__subfleet__subagent_wait"}, true, false, true},
+		{"wait not granted", nil, nil, nil, true, false, true},
+		{
+			"fresh deferred memory",
+			[]string{"init", "memory_recall", "memory_get"},
+			[]string{"mcp__subfleet__init"},
+			[]string{"mcp__subfleet__memory_recall", "mcp__subfleet__memory_get"},
+			false,
+			false,
+			false,
+		},
+		{
+			"fresh eager memory rejected",
+			[]string{"init", "memory_recall"},
+			[]string{"mcp__subfleet__init", "mcp__subfleet__memory_recall"},
+			nil,
+			false,
+			false,
+			true,
+		},
+		{
+			"non-memory deferred rejected",
+			[]string{"workflow_find"},
+			nil,
+			[]string{"mcp__subfleet__workflow_find"},
+			false,
+			false,
+			true,
+		},
+		{
+			"missing deferred memory rejected",
+			[]string{"init", "memory_recall"},
+			[]string{"mcp__subfleet__init"},
+			nil,
+			false,
+			false,
+			true,
+		},
+		{
+			"duplicate memory in visible and deferred rejected",
+			[]string{"init", "memory_recall"},
+			[]string{"mcp__subfleet__init", "mcp__subfleet__memory_recall"},
+			[]string{"mcp__subfleet__memory_recall"},
+			false,
+			true,
+			true,
+		},
+		{
+			"unexpected unlisted deferred tool rejected",
+			[]string{"init"},
+			[]string{"mcp__subfleet__init"},
+			[]string{"mcp__subfleet__memory_recall"},
+			false,
+			false,
+			true,
+		},
+		{
+			"resumed allows previously loaded memory tool in visible set",
+			[]string{"init", "memory_recall", "memory_get"},
+			[]string{"mcp__subfleet__init", "mcp__subfleet__memory_recall"},
+			[]string{"mcp__subfleet__memory_get"},
+			false,
+			true,
+			false,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			// Arrange the first bound listing and extension inventory.
 			var report readiness
-			report.Tools, report.PrivateWait = tc.visible, tc.wait
+			report.Tools, report.Deferred, report.PrivateWait = tc.visible, tc.deferred, tc.wait
 
 			// Act by checking the inventory partition.
-			err := report.checkTools(tc.listed)
+			err := report.checkTools(tc.listed, tc.resumed)
 
 			// Assert qualification reflects the actual grant set.
 			if tc.wantError {

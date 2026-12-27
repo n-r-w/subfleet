@@ -56,9 +56,11 @@ type ManagedCompactor interface {
 	Compact(context.Context) error
 }
 
-// BindingIssuer supplies one launch-scoped bridge proof for a managed open.
+// BindingIssuer supplies launch-scoped bridge proofs and caller identity lookups for execution.
 type BindingIssuer interface {
 	IssueBinding() ManagedProof
+	ResolveManagedRoot(ctx context.Context, ownerID string) (projectKey string, excluded bool, err error)
+	IdentifyForDiscovery(ctx context.Context, sessionID mo.Option[string]) (delegation.Identity, error)
 }
 
 // ManagedProof stays with the handle. Persist only Verifier; retire on every exit path.

@@ -25,6 +25,13 @@ func (a *chatActor) guidance(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	memoryHint, err := a.manager.managedMemoryGuidance(ctx, a.id)
+	if err != nil {
+		return "", err
+	}
+	if memoryHint != "" {
+		return managedInstructions + memoryHint + "\n" + guidance, nil
+	}
 	return managedInstructions + guidance, nil
 }
 

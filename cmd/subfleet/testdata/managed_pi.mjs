@@ -114,6 +114,7 @@ async function emit(name, event, ctx) {
 let server;
 let registerBoundTool;
 const tools = [];
+const registeredTools = [];
 const context = { mode: 'rpc', cwd: process.cwd(), isProjectTrusted: () => trusted, sessionManager: {
     getBranch: () => [
         {type:'model_change', provider:'local', modelId:'fixture'},
@@ -132,7 +133,10 @@ await (await import(extension)).default({
         emit(name, payload) { for (const fn of bus.get(name) ?? []) fn(payload); },
     },
     registerCommand(name, command) { commands.set(name, command); },
-    registerTool(tool) { tools.push(tool.name); },
+    registerTool(tool) {
+        registeredTools.push(tool);
+        if (tool.exposure !== 'deferred') tools.push(tool.name);
+    },
     registerMcpServer(name, config) {
         assert.equal(process.env.SUBFLEET_MANAGED_PROOF, '');
         assert.equal(name, 'subfleet');
@@ -166,10 +170,13 @@ await (await import(extension)).default({
             context.ui.notify('fixture runtime failed: '+proof, 'error');
         }
     },
-    getAllTools: ['shortened', 'extra-tool'].includes(scenario) ? () => [
-        {name:foreign, namespace:{name:'mcp__subfleet__production_observability_platform_us_east_1_primary'}},
-        ...[...tools, 'mcp__subfleet__inactive'].map(name => ({name, namespace:{name:'mcp__subfleet'}})),
-    ] : undefined,
+    getAllTools() {
+        const extra = ['shortened', 'extra-tool'].includes(scenario) ? [
+            {name:foreign, namespace:{name:'mcp__subfleet__production_observability_platform_us_east_1_primary'}},
+            {name:'mcp__subfleet__inactive', namespace:{name:'mcp__subfleet'}},
+        ] : [];
+        return [...extra, ...registeredTools];
+    },
     getActiveTools() {
         if (scenario === 'shortened') {
             firstPoll.resolve();
@@ -180,6 +187,7 @@ await (await import(extension)).default({
     },
 });
 assert.equal(server.exposure, 'direct');
+assert.deepEqual(server.toolExposure, {'memory_*': 'deferred'});
 assert.deepEqual(server.args.slice(0, 2), ['mcp', '--url']);
 assert.equal(server.env.SUBFLEET_MANAGED_PROOF, proof);
 assert(!process.env.SUBFLEET_MANAGED_PROOF);
@@ -226,10 +234,14 @@ assert(boundTools.some(tool => tool.name === 'workflow_find'));
 // Register in one synchronous batch so the real bootstrap reports the completed partition.
 for (const {name} of boundTools) {
     if (scenario === 'inventory' && name === 'workflow_find') continue;
+    const exposure = name.startsWith('memory_') ? (server.toolExposure?.['memory_*'] ?? server.exposure) : server.exposure;
     registerBoundTool({name:'mcp__subfleet__'+name, namespace:{name:'mcp__subfleet'},
-        label:'subfleet/'+name, exposure:'direct', execute:() => assert.fail('unexpected model call')});
+        label:'subfleet/'+name, exposure, execute:() => assert.fail('unexpected model call')});
 }
-if (scenario === 'extra-tool') tools.push('mcp__subfleet__extra__init');
+if (scenario === 'extra-tool') {
+    tools.push('mcp__subfleet__extra__init');
+    registeredTools.push({name:'mcp__subfleet__extra__init', namespace:{name:'mcp__subfleet'}, exposure:'direct'});
+}
 if (scenario === 'extension-error') line({type:'extension_error',event:'session_start',error:'bootstrap failed'});
 if (scenario === 'question') line({type:'extension_ui_request', method:'confirm', id:'q'});
 async function discover() {

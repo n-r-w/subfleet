@@ -287,8 +287,20 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 		a.turnKind = turnKindSend
 	}
 	workflows, attemptID := a.manager.workflows, a.view.Version.AttemptID
+	delegatedMemory := a.manager.delegatedMemoryGuidance
 	jobs <- func() workerResult {
-		return submitWork(handleCtx, submitCtx, handle, adapter, saved, cmd, attemptID, workflows, events)
+		return submitWork(
+			handleCtx,
+			submitCtx,
+			handle,
+			adapter,
+			saved,
+			cmd,
+			attemptID,
+			workflows,
+			delegatedMemory,
+			events,
+		)
 	}
 }
 

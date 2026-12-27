@@ -24,6 +24,7 @@ func TestPlanMCPInstallAndUninstall(t *testing.T) {
 		Command:        "/usr/local/bin/subfleet",
 		Args:           []string{"mcp", "--managed-by-hooks"},
 		Exposure:       "direct",
+		ToolExposure:   map[string]string{"memory_*": "deferred"},
 		TimeoutSeconds: 3600,
 	}
 
@@ -47,6 +48,7 @@ func TestPlanMCPInstallAndUninstall(t *testing.T) {
 		require.True(t, ok)
 		require.Equal(t, spec.Command, entry.Command)
 		require.Equal(t, "direct", entry.Exposure)
+		require.Equal(t, map[string]string{"memory_*": "deferred"}, entry.ToolExposure)
 		require.Equal(t, 3600, entry.TimeoutSeconds)
 
 		// Arrange: write planned file to disk and plan again.

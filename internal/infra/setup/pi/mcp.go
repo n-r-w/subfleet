@@ -28,6 +28,8 @@ type mcpServerEntry struct {
 	Args []string `json:"args"`
 	// Exposure controls how Pi exposes the server's tools (for example, "direct").
 	Exposure string `json:"exposure"`
+	// ToolExposure overrides per-tool or pattern exposures for the server.
+	ToolExposure map[string]string `json:"toolExposure,omitempty"`
 	// TimeoutSeconds sets Pi's per-call timeout in seconds.
 	TimeoutSeconds int `json:"timeout"`
 }
@@ -55,6 +57,7 @@ func (*Store) PlanMCPInstall(path string, spec piuc.MCPServerSpec) (piuc.Planned
 		Command:        spec.Command,
 		Args:           spec.Args,
 		Exposure:       spec.Exposure,
+		ToolExposure:   spec.ToolExposure,
 		TimeoutSeconds: spec.TimeoutSeconds,
 	}, json.Deterministic(true))
 	if err != nil {

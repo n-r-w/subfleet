@@ -32,6 +32,12 @@ const (
 	// mcpExposureDirect exposes Subfleet tools directly in Pi's tool catalog.
 	mcpExposureDirect = "direct"
 
+	// mcpExposureDeferred defers tool declarations until loaded via tool_search or codemode.
+	mcpExposureDeferred = "deferred"
+
+	// mcpMemoryToolsPattern matches Subfleet's memory retrieval tools in Pi's toolExposure map.
+	mcpMemoryToolsPattern = "memory_*"
+
 	// mcpTimeoutSeconds sets a one-hour timeout for long-running subagent waits in Pi.
 	mcpTimeoutSeconds = 3600
 
@@ -138,6 +144,7 @@ func (s *Service) runInstall(configDir string, opts setupuc.Options) ([]setupuc.
 		Command:        binaryPath,
 		Args:           []string{mcpCommandArg, managedByHooksFlag},
 		Exposure:       mcpExposureDirect,
+		ToolExposure:   map[string]string{mcpMemoryToolsPattern: mcpExposureDeferred},
 		TimeoutSeconds: mcpTimeoutSeconds,
 	})
 	if err != nil {

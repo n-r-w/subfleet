@@ -100,6 +100,8 @@ func TestSetupPiFilesystemLifecycle(t *testing.T) {
 		servers := parsed["mcpServers"].(map[string]any)
 		require.Contains(t, servers, "other")
 		require.Contains(t, servers, "subfleet")
+		subfleetEntry := servers["subfleet"].(map[string]any)
+		require.Equal(t, map[string]any{"memory_*": "deferred"}, subfleetEntry["toolExposure"])
 
 		gotExt, err := os.ReadFile(extPath)
 		require.NoError(t, err)

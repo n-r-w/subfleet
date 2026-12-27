@@ -93,6 +93,18 @@ func WriteScriptedChildMCP(dir, binary, endpoint string) error {
 // InstallScripted configures the production daemon to launch isolated Pi without provider credentials.
 func InstallScripted(t *testing.T, dir string, paired, reverse bool) Scripted {
 	t.Helper()
+	return installScripted(t, dir, paired, reverse, false)
+}
+
+// InstallScriptedMemory configures the production daemon with session memory enabled for managed and delegated Pi.
+func InstallScriptedMemory(t *testing.T, dir string) Scripted {
+	t.Helper()
+	return installScripted(t, dir, false, false, true)
+}
+
+// installScripted writes the scripted Pi configuration, provider extension, and callback server.
+func installScripted(t *testing.T, dir string, paired, reverse, memoryEnabled bool) Scripted {
+	t.Helper()
 	cli := os.Getenv("SUBFLEET_TEST_PI_CLI")
 	if cli == "" {
 		var err error
@@ -180,7 +192,7 @@ func InstallScripted(t *testing.T, dir string, paired, reverse bool) Scripted {
 		binary = filepath.Join(dir, "reverse-extensions.mjs")
 		require.NoError(t, os.WriteFile(binary, reverseExtensions, 0o700))
 	}
-	const config = `server: {port: 0, state_dir: state}
+	const baseConfig = `server: {port: 0, state_dir: state}
 backends:
   root:
     type: pi
@@ -200,7 +212,32 @@ orchestrator:
   agents: [worker]
   managed: {coding: {backend: root, model: scripted, max_wait_seconds: 1}}
 `
-	require.NoError(t, harness.WriteConfig(dir, fmt.Sprintf(config, binary, extensions, cli, provider)))
+	const memoryConfig = `server: {port: 0, state_dir: state}
+memory: {enabled: true}
+backends:
+  root:
+    type: pi
+    bin: %q
+    session_dir: native
+    managed_extensions: %s
+    extra_args: [--provider, subfleet-fixture]
+  child:
+    type: pi
+    bin: %q
+    session_dir: child-native
+    extra_args: [--provider, subfleet-fixture, --no-extensions, --extension, %q]
+agents:
+  worker: {backend: child, model: scripted, description: Scripted worker, memory_scope: current}
+  helper: {backend: child, model: scripted, description: Scripted helper}
+orchestrator:
+  agents: [worker, helper]
+  managed: {coding: {backend: root, model: scripted, max_wait_seconds: 1}}
+`
+	cfgTemplate := baseConfig
+	if memoryEnabled {
+		cfgTemplate = memoryConfig
+	}
+	require.NoError(t, harness.WriteConfig(dir, fmt.Sprintf(cfgTemplate, binary, extensions, cli, provider)))
 	spill := filepath.Join(dir, "spill")
 	require.NoError(t, os.Mkdir(spill, 0o700))
 	agentDir := filepath.Join(dir, "agent")

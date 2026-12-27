@@ -16,11 +16,12 @@ type Settings struct {
 
 // MCPServerSpec describes the desired Subfleet MCP server registration in Pi's mcp.json.
 type MCPServerSpec struct {
-	ServerKey      string   // ServerKey is the map key under mcpServers.
-	Command        string   // Command is the executable path invoked for the MCP bridge.
-	Args           []string // Args are command-line arguments passed to Command.
-	Exposure       string   // Exposure selects how Pi exposes the server's tools.
-	TimeoutSeconds int      // TimeoutSeconds configures Pi's MCP call timeout.
+	ServerKey      string            // ServerKey is the map key under mcpServers.
+	Command        string            // Command is the executable path invoked for the MCP bridge.
+	Args           []string          // Args are command-line arguments passed to Command.
+	Exposure       string            // Exposure selects how Pi exposes the server's tools.
+	ToolExposure   map[string]string // ToolExposure overrides exposure for individual tools or glob patterns.
+	TimeoutSeconds int               // TimeoutSeconds configures Pi's MCP call timeout.
 }
 
 // ExtensionSpec describes the managed Pi TypeScript extension to render.

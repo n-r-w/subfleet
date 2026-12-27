@@ -18,6 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -43,38 +44,79 @@ type readiness struct {
 	Type        string                 `json:"type"`         // Distinguishes typed readiness reports.
 	Nonce       string                 `json:"nonce"`        // Launch-scoped nonce authenticating the report.
 	Tools       []string               `json:"tools"`        // Active Subfleet tool names exposed by Pi.
+	Deferred    []string               `json:"deferred"`     // Deferred Subfleet tool names available via tool_search.
 	PrivateWait bool                   `json:"private_wait"` // Whether the bridge retained the wait executor.
 	WakeCommand string                 `json:"wake_command"` // Reserved invocation registered by the bridge.
 	Selection   mo.Option[nativeState] `json:"selection"`    // Saved branch selection for inline-key restores.
 }
 
 // checkTools confirms the extension exposed the exact Subfleet tool inventory listed by the bridge.
-func (r readiness) checkTools(listed []string) error {
-	remaining := make(map[string]bool, len(r.Tools))
-	for _, tool := range r.Tools {
-		if remaining[tool] || tool == subfleetPrefix+subagentWait {
-			return fmt.Errorf("unexpected visible managed Pi tool %s", tool)
-		}
-		remaining[tool] = true
+func (r readiness) checkTools(listed []string, resumed bool) error {
+	visible, deferred, err := r.partitionTools()
+	if err != nil {
+		return err
 	}
 	for _, name := range listed {
-		switch name {
-		case subagentWait:
-			continue
-		case subagentStart, subagentSend:
-			if !r.PrivateWait {
-				return fmt.Errorf("managed Pi tool %s requires private wait", name)
-			}
+		if matchErr := r.matchListedTool(name, visible, deferred, resumed); matchErr != nil {
+			return matchErr
 		}
-		visible := subfleetPrefix + name
-		if !remaining[visible] {
-			return fmt.Errorf("missing managed Pi tool %s", name)
+	}
+	if len(visible) != 0 || len(deferred) != 0 || r.PrivateWait != slices.Contains(listed, subagentWait) {
+		return fmt.Errorf(
+			"unexpected Pi Subfleet inventory: tools=%v deferred=%v private_wait=%t",
+			r.Tools,
+			r.Deferred,
+			r.PrivateWait,
+		)
+	}
+	return nil
+}
+
+// partitionTools validates uniqueness, disjointness, and private-wait exclusion across reported tools.
+func (r readiness) partitionTools() (visible, deferred map[string]bool, err error) {
+	visible = make(map[string]bool, len(r.Tools))
+	for _, tool := range r.Tools {
+		if visible[tool] || tool == subfleetPrefix+subagentWait {
+			return nil, nil, fmt.Errorf("unexpected visible managed Pi tool %s", tool)
 		}
-		delete(remaining, visible)
+		visible[tool] = true
 	}
-	if len(remaining) != 0 || r.PrivateWait != slices.Contains(listed, subagentWait) {
-		return fmt.Errorf("unexpected Pi Subfleet inventory: tools=%v private_wait=%t", r.Tools, r.PrivateWait)
+	deferred = make(map[string]bool, len(r.Deferred))
+	for _, tool := range r.Deferred {
+		if deferred[tool] || visible[tool] || tool == subfleetPrefix+subagentWait {
+			return nil, nil, fmt.Errorf("unexpected deferred managed Pi tool %s", tool)
+		}
+		deferred[tool] = true
 	}
+	return visible, deferred, nil
+}
+
+// matchListedTool consumes one listed bridge tool from the expected visible or deferred partition.
+func (r readiness) matchListedTool(name string, visible, deferred map[string]bool, resumed bool) error {
+	switch name {
+	case subagentWait:
+		return nil
+	case subagentStart, subagentSend:
+		if !r.PrivateWait {
+			return fmt.Errorf("managed Pi tool %s requires private wait", name)
+		}
+	}
+	qualified := subfleetPrefix + name
+	if subfleetmcp.IsMemoryTool(name) {
+		switch {
+		case deferred[qualified]:
+			delete(deferred, qualified)
+		case resumed && visible[qualified]:
+			delete(visible, qualified)
+		default:
+			return fmt.Errorf("managed Pi memory tool %s is not deferred", name)
+		}
+		return nil
+	}
+	if !visible[qualified] {
+		return fmt.Errorf("missing managed Pi tool %s", name)
+	}
+	delete(visible, qualified)
 	return nil
 }
 
@@ -219,14 +261,15 @@ func (t *Transport) awaitReadiness(ctx context.Context, open uc.ManagedOpen) (re
 		return readiness{}, fmt.Errorf("verify bound Pi bridge: %w", err)
 	}
 	// The first report can be empty while MCP registers authorized tools asynchronously.
-	if len(listed) != 0 && len(report.Tools) == 0 && !report.PrivateWait {
+	resumed := open.Request.BackendID != ""
+	if len(listed) != 0 && len(report.Tools) == 0 && len(report.Deferred) == 0 && !report.PrivateWait {
 		next, readErr := t.readinessReport(ctx)
 		if readErr != nil {
-			return readiness{}, errors.Join(report.checkTools(listed), readErr)
+			return readiness{}, errors.Join(report.checkTools(listed, resumed), readErr)
 		}
 		report = next
 	}
-	if inventoryErr := report.checkTools(listed); inventoryErr != nil {
+	if inventoryErr := report.checkTools(listed, resumed); inventoryErr != nil {
 		return readiness{}, inventoryErr
 	}
 	if report.WakeCommand == "" || report.WakeCommand != t.managed.extension.WakeCommand {

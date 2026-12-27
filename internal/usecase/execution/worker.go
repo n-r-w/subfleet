@@ -33,6 +33,7 @@ func submitWork(
 	cmd command,
 	attemptID int64,
 	workflows WorkflowSupport,
+	delegatedMemory func(context.Context, string) (string, error),
 	events chan<- DriverEvent,
 ) workerResult {
 	result := workerResult{
@@ -44,23 +45,13 @@ func submitWork(
 		err:       nil,
 		closeErr:  nil,
 	}
-	input := Input{
-		Trailing:  nil,
-		AttemptID: attemptID,
-		Images:    nil,
-		Text:      cmd.prompt,
-		Context:   "",
-	}
-	if cmd.kind == sendCommand || cmd.assignment.IsSome() {
-		guidance, err := workflows.Guidance(submitCtx, saved.Request.ID, saved.origin(), cmd.assignment)
-		if err != nil {
-			result.err = RefusalError{Cause: fmt.Errorf("read workflow guidance: %w", err)}
-			return result
-		}
-		input.Context = guidance
-	}
-	if err := submitCtx.Err(); err != nil {
+	input, err := buildSubmissionInput(submitCtx, saved, cmd, attemptID, workflows, delegatedMemory)
+	if err != nil {
 		result.err = err
+		return result
+	}
+	if ctxErr := submitCtx.Err(); ctxErr != nil {
+		result.err = ctxErr
 		return result
 	}
 	if handle != nil {
@@ -87,6 +78,41 @@ func submitWork(
 		result.err = result.handle.Submit(submitCtx, input, false)
 	}
 	return result
+}
+
+// buildSubmissionInput assembles the prompt and any workflow or initial memory guidance for one turn.
+func buildSubmissionInput(
+	ctx context.Context,
+	saved SavedLaunch,
+	cmd command,
+	attemptID int64,
+	workflows WorkflowSupport,
+	delegatedMemory func(context.Context, string) (string, error),
+) (Input, error) {
+	input := Input{
+		Trailing:  nil,
+		AttemptID: attemptID,
+		Images:    nil,
+		Text:      cmd.prompt,
+		Context:   "",
+	}
+	if cmd.kind == sendCommand || cmd.assignment.IsSome() {
+		guidance, err := workflows.Guidance(ctx, saved.Request.ID, saved.origin(), cmd.assignment)
+		if err != nil {
+			return Input{}, RefusalError{Cause: fmt.Errorf("read workflow guidance: %w", err)}
+		}
+		input.Context = guidance
+	}
+	if cmd.kind == startCommand && delegatedMemory != nil {
+		memoryHint, err := delegatedMemory(ctx, saved.Request.ID)
+		if err != nil {
+			return Input{}, RefusalError{Cause: fmt.Errorf("read memory guidance: %w", err)}
+		}
+		if memoryHint != "" {
+			input.Context = memoryHint + "\n\n" + input.Context
+		}
+	}
+	return input, nil
 }
 
 // prepareContinuation durably binds a resumed installation before any launch.

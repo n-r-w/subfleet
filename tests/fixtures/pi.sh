@@ -163,6 +163,7 @@ if [ -n "$action" ]; then
                 case "$command" in *' | probe:'*) message=${command##* | }; message=${message%%\"*} ;; esac ;;
               *' | no-ack"'*) message=no-ack ;;
               *' | refuse"'*) message=refuse ;;
+              *'\n\nhold"'*) message=hold ;;
             esac
             if [ "$action" = control-gated ]; then
               IFS= read -r signal < gate && [ "$signal" = accept ] || exit 18

@@ -74,6 +74,7 @@ func TestServiceInstall(t *testing.T) {
 			Command:        binaryPath,
 			Args:           []string{mcpCommandArg, managedByHooksFlag},
 			Exposure:       mcpExposureDirect,
+			ToolExposure:   map[string]string{mcpMemoryToolsPattern: mcpExposureDeferred},
 			TimeoutSeconds: mcpTimeoutSeconds,
 		}).Return(PlannedWrite{
 			Action:  setupuc.ActionCreate,

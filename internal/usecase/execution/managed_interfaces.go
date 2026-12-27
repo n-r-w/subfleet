@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
@@ -65,10 +66,13 @@ type ManagedSettings struct {
 	IdleTTLSeconds int                        // Idle handle lifetime in seconds; zero disables eviction.
 }
 
-// ManagedCatalog selects one reviewed launch and optional permitted definition.
+//go:generate go tool mockgen -destination=managed_mock_test.go -package=execution -build_constraint=!integration . BindingIssuer,ManagedCatalog,ManagedWorkflow
+
+// ManagedCatalog selects one reviewed launch, optional permitted definition, and live memory access.
 type ManagedCatalog interface {
 	ManagedDefinition(string, string) (workflow.Definition, error)
 	ManagedLaunch(string, string, string) (ManagedSettings, mo.Option[workflow.Definition], error)
+	MemoryAccess(actor delegation.Identity) memory.Scope
 }
 
 // ManagedWorkflow prepares an initial standalone run and reloads current guidance.
