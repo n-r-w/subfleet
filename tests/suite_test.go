@@ -81,6 +81,9 @@ var defaultAwaitRetry = itestkit.WithDefaultAwaitRetry(itestkit.AwaitRetry{
 // clientBinary keeps a single lazy build alive for all test consumers.
 var clientBinary func(context.Context) (harness.ClientExecutable, error)
 
+// memoryStateSeed avoids migrating the same empty databases in parallel daemon cases.
+var memoryStateSeed sqliteseed.Shared
+
 // TestMain owns the shared client directory and registers fixture dependencies before tests run.
 func TestMain(m *testing.M) {
 	flag.Parse()
@@ -97,7 +100,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	clientBinary = harness.ClientBinary(dir, *harness.BuiltDaemon)
-	code := m.Run()
+	code := memoryStateSeed.Run(m)
 	if err := os.RemoveAll(dir); err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "remove client fixture directory: %v\n", err)
 		code = 1

@@ -1,0 +1,378 @@
+//go:build integration
+
+package tests
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
+)
+
+// The lexical fixture distinguishes literal metacharacters, the opening line, and the editable title.
+const (
+	memoryRegexLiteral = "err[42]: foo.*bar"
+	memoryOpening      = "🚀 first diagnostic"
+	memoryOpeningQuery = "first diagnostic"
+	memoryGetTool      = "memory_get"
+	memoryScanTool     = "memory_scan"
+	memorySessionsTool = "memory_sessions"
+	memorySketchTool   = "memory_sketch"
+	memoryOn           = "memory:\n  enabled: true\n"
+	memoryOff          = "memory:\n  enabled: false\n"
+)
+
+// TestMemoryPreCompaction verifies lexical-only recall, paging within a turn, and literal self-scan after compaction.
+func TestMemoryPreCompaction(t *testing.T) {
+	t.Parallel()
+	// Arrange long opening and closing turns with no configured outbound providers.
+	h := newMemoryDaemon(t, "")
+	require.NoError(t, os.WriteFile(filepath.Join(h.dir, "manual-compact"), nil, 0o600))
+	startMemoryDaemon(t, h)
+	task := launchMemoryChat(t, h, h.dir, "launch")
+	// Place the literal across the preferred split near rune 1200 and keep the block above the chunk cap.
+	opening := memoryOpening + " " + strings.Repeat("boundary prose ", 78) + memoryRegexLiteral +
+		strings.Repeat(" tail", 110)
+	sendMemoryTurn(t, h, task, "opening", opening)
+	sendMemoryTurn(t, h, task, "middle", "Independent mid-conversation observation")
+	before := sendMemoryTurn(t, h, task, "closing", "Conclusion "+strings.Repeat("closing prose ", 100))
+	awaitMemoryStatus(t, h, memoryReady)
+	client := connectMemoryMCP(t, h, true)
+	path := memoryTasks + "/" + task
+	const editedTitle = "Retitled diagnostic record"
+	scriptedHTTP[operator.WebReceipt](t, h, http.MethodPatch, path, http.StatusAccepted,
+		operator.WebTitle{
+			OperationId: "rename",
+			Title:       editedTitle,
+		})
+	pollMemory(t, func() bool {
+		view := scriptedHTTP[operator.WebTaskResponse](t, h, http.MethodGet, path, http.StatusOK, nil)
+		return view.Task.Title == editedTitle
+	})
+	require.NotNil(t, before.Chat.Controls)
+	require.True(t, before.Chat.Controls.CanCompact)
+
+	// Act by using the native compaction route before asking each of the five memory tools for history.
+	scriptedHTTP[operator.WebReceipt](t, h, http.MethodPost, path+"/compact", http.StatusAccepted,
+		map[string]any{
+			"operation_id": "compact", "epoch": before.Chat.Epoch,
+			"capability_revision": before.Chat.Controls.CapabilityRevision,
+		})
+	pollMemory(t, func() bool {
+		state := scriptedHTTP[map[string]any](
+			t,
+			h,
+			http.MethodGet,
+			"/api/v1/web/operations/compact",
+			http.StatusOK,
+			nil,
+		)
+		return state["disposition"] == "completed"
+	})
+
+	// Assert the scan finds the exact pre-compaction text, not a regex interpretation.
+	scan := callMemory(t, client, memoryScanTool, map[string]any{"query": memoryRegexLiteral}, false)
+	require.Contains(t, string(scan), memoryRegexLiteral)
+	require.Contains(t, string(scan), `"total_matches":1`)
+	require.Contains(t, string(scan), `"get_from":1`)
+	scan = callMemory(t, client, memoryScanTool, map[string]any{"query": "err4: fooZbar"}, false)
+	require.Contains(t, string(scan), `"total_matches":0`)
+
+	// Assert Get continues inside the first turn and reassembles its complete original prompt.
+	var replay strings.Builder
+	args := map[string]any{"from": 1, "to": 1, "max_chars": 600}
+	for range 6 {
+		raw := callMemory(t, client, memoryGetTool, args, false)
+		var page struct {
+			NextCursor string `json:"next_cursor"`
+			Turns      []struct {
+				Turn   int64 `json:"turn"`
+				Blocks []struct {
+					BlockType string `json:"block_type"`
+					Text      string `json:"text"`
+				} `json:"blocks"`
+			} `json:"turns"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &page))
+		require.Len(t, page.Turns, 1)
+		require.EqualValues(t, 1, page.Turns[0].Turn)
+		for _, block := range page.Turns[0].Blocks {
+			if block.BlockType == "user" {
+				replay.WriteString(block.Text)
+			}
+		}
+		if page.NextCursor == "" {
+			break
+		}
+		args = map[string]any{"cursor": page.NextCursor, "max_chars": 600}
+	}
+	require.Equal(t, opening, replay.String())
+	require.Contains(t, args, "cursor")
+
+	// Assert the overview preserves both ends within one budget and other lexical tools work.
+	sketch := callMemory(t, client, memorySketchTool, map[string]any{"max_chars": 400}, false)
+	require.Contains(t, string(sketch), `"mode":"structural"`)
+	require.Contains(t, string(sketch), memoryOpening)
+	require.Contains(t, string(sketch), "ordinary reply")
+	sessions := callMemory(t, client, memorySessionsTool, nil, false)
+	require.Contains(t, string(sessions), `"opening_prompt":"`+memoryOpening)
+	require.Contains(t, string(sessions), `"title":"`+editedTitle+`"`)
+	recall := callMemory(t, client, memoryRecallTool, map[string]any{"query": memoryOpeningQuery}, false)
+	require.Contains(t, string(recall), `"mode":"full_text"`)
+	require.Contains(t, string(recall), memoryOpeningQuery)
+}
+
+// TestMemoryFindAndProjectPolicy checks local Find independently of the global index and caller tool discovery.
+func TestMemoryFindAndProjectPolicy(t *testing.T) {
+	t.Parallel()
+	for _, git := range []bool{false, true} {
+		name := "directory"
+		if git {
+			name = "git"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a real non-Git or Git project and a managed chat with an older searchable entry.
+			h := newMemoryDaemon(t, memoryOn)
+			if git {
+				_, err := harness.GitOutput(t.Context(), h.dir, "init")
+				require.NoError(t, err)
+			}
+			startMemoryDaemon(t, h)
+			task := launchMemoryChat(t, h, h.dir, "launch")
+			sendMemoryTurn(t, h, task, "opening", memoryOpening)
+			view := sendMemoryTurn(t, h, task, "latest", "a later turn")
+			key := view.Task.Project.Key
+			projectPath := memoryProjects + "/" + url.PathEscape(key)
+			client := connectMemoryMCP(t, h, true)
+			awaitMemoryStatus(t, h, memoryReady)
+			tools, err := client.ListTools(t.Context(), nil)
+			require.NoError(t, err)
+			count := 0
+			for _, tool := range tools.Tools {
+				if strings.HasPrefix(tool.Name, "memory_") {
+					count++
+				}
+			}
+			require.Equal(t, 5, count)
+
+			// Act by finding the old entry in an active chat.
+			query := url.Values{"task_id": {task}, "q": {memoryOpeningQuery}}
+			findPath := memoryFindPath + "?" + query.Encode()
+			found := scriptedHTTP[webapi.WebConversationFindResponse](
+				t,
+				h,
+				http.MethodGet,
+				findPath,
+				http.StatusOK,
+				nil,
+			)
+			require.Equal(t, 1, found.TotalEntries)
+			require.Len(t, found.Matches, 1)
+			require.Equal(t, []webapi.WebMemoryMatchRange{{Start: 3, End: 19}}, found.Matches[0].MatchRanges)
+
+			// Act by excluding the project while deliberately retaining the authenticated connection.
+			before := scriptedHTTP[[]webapi.WebProject](t, h, http.MethodGet, memoryProjects, http.StatusOK, nil)
+			require.Len(t, before, 1)
+			receipt := scriptedHTTP[webapi.WebProjectMemoryReceipt](t, h, http.MethodPut, projectPath+"/memory",
+				http.StatusOK, map[string]bool{"excluded": true})
+			require.True(t, receipt.Excluded)
+
+			// Assert every public readback agrees and derived global search and tools stop exposing it.
+			listed := scriptedHTTP[[]webapi.WebProject](t, h, http.MethodGet, memoryProjects, http.StatusOK, nil)
+			require.Len(t, listed, 1)
+			require.Equal(t, key, listed[0].Key)
+			require.Equal(t, git, listed[0].IsGit)
+			require.True(t, listed[0].MemoryExcluded)
+			current := scriptedHTTP[operator.WebTaskResponse](
+				t,
+				h,
+				http.MethodGet,
+				memoryTasks+"/"+task,
+				http.StatusOK,
+				nil,
+			)
+			require.True(t, current.Task.Project.MemoryExcluded)
+			summary := scriptedHTTP[webapi.WebProjectSummary](
+				t,
+				h,
+				http.MethodGet,
+				projectPath+"/summary",
+				http.StatusOK,
+				nil,
+			)
+			require.True(t, summary.Project.MemoryExcluded)
+			require.Equal(t, before[0].Explicit, listed[0].Explicit)
+			status := scriptedHTTP[webapi.WebMemoryStatusResponse](t, h, http.MethodGet,
+				memoryStatusPath+"?"+url.Values{"project_key": {key}}.Encode(), http.StatusOK, nil)
+			require.NotNil(t, status.Project)
+			require.Zero(t, status.Project.ChunksCount)
+			out := searchMemory(t, h, memoryOpeningQuery, nil)
+			require.Empty(t, out.Hits)
+			require.True(t, out.ExcludedProjectsOmitted)
+			tools, err = client.ListTools(t.Context(), nil)
+			require.NoError(t, err)
+			for _, tool := range tools.Tools {
+				require.False(t, strings.HasPrefix(tool.Name, "memory_"))
+			}
+			callMemory(t, client, memorySessionsTool, nil, true)
+			callMemory(t, client, memoryRecallTool, map[string]any{"query": 23}, true)
+			require.Equal(
+				t,
+				found,
+				scriptedHTTP[webapi.WebConversationFindResponse](t, h, http.MethodGet, findPath, http.StatusOK, nil),
+			)
+
+			// Act by disabling the global service. Assert Find still returns identical cursors and ranges.
+			replaceMemoryConfig(t, h, memoryOn, memoryOff)
+			scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
+			require.Equal(
+				t,
+				found,
+				scriptedHTTP[webapi.WebConversationFindResponse](t, h, http.MethodGet, findPath, http.StatusOK, nil),
+			)
+
+			// Act by re-enabling both policies. Assert durable history is backfilled without any new chat turn.
+			receipt = scriptedHTTP[webapi.WebProjectMemoryReceipt](t, h, http.MethodPut, projectPath+"/memory",
+				http.StatusOK, map[string]bool{"excluded": false})
+			require.False(t, receipt.Excluded)
+			replaceMemoryConfig(t, h, memoryOff, memoryOn)
+			scriptedHTTP[jsontext.Value](t, h, http.MethodPost, memoryReloadPath, http.StatusOK, nil)
+			awaitMemoryStatus(t, h, memoryReady)
+			require.NotEmpty(t, searchMemory(t, h, memoryOpeningQuery, nil).Hits)
+		})
+	}
+}
+
+// TestMemoryArchiveDeletion verifies an exact unloaded archived cursor and the three permanent delete routes.
+//
+//nolint:paralleltest,tparallel // Emptying the shared daemon's archive must not race the other deletion routes.
+func TestMemoryArchiveDeletion(t *testing.T) {
+	t.Parallel()
+	// Arrange one observer outside the projects under deletion. Run the destructive archive-wide operation serially.
+	h := newMemoryDaemon(t, "")
+	startMemoryDaemon(t, h)
+	observerDir := filepath.Join(h.dir, "observer")
+	require.NoError(t, os.Mkdir(observerDir, 0o700))
+	launchMemoryChat(t, h, observerDir, "observer")
+	observer := connectMemoryMCP(t, h, true)
+	require.NoError(t, os.WriteFile(filepath.Join(h.dir, "manual-compact"), nil, 0o600))
+	for _, route := range []string{"task", "project", "archive"} {
+		t.Run(route, func(t *testing.T) {
+			// Arrange a settled managed chat whose first match is absent from the latest one-entry window.
+			cwd := filepath.Join(h.dir, route)
+			require.NoError(t, os.Mkdir(cwd, 0o700))
+			task := launchMemoryChat(t, h, cwd, "launch-"+route)
+			path := memoryTasks + "/" + task
+			sendMemoryTurn(t, h, task, "opening-"+route, memoryDecision)
+			beginHeldMemoryTurn(t, h, task)
+			parent := connectMemoryMCP(t, h, true)
+			const childMarker = "archivedchildbeacon"
+			_, child := startMemoryChild(t, h, parent, "managed", "worker", childMarker)
+			callMemory(t, parent, "subagent_wait", map[string]any{
+				"orchestrator_token": "managed", "session_ids": []string{child}, "timeout_seconds": 3,
+			}, false)
+			finishHeldMemoryTurn(t, h, task)
+			view := scriptedHTTP[operator.WebTaskResponse](t, h, http.MethodGet, path, http.StatusOK, nil)
+			var childAddress string
+			pollMemory(t, func() bool {
+				for _, hit := range searchMemory(t, h, childMarker, nil).Hits {
+					if hit.SessionId != nil {
+						childAddress = *hit.SessionId
+						return true
+					}
+				}
+				return false
+			})
+			childRef := memoryTarget(t, observer, childMarker)
+			require.Contains(
+				t,
+				string(callMemory(t, observer, memoryGetTool, map[string]any{"target_id": childRef}, false)),
+				childMarker,
+			)
+			search := searchMemory(t, h, memoryLiteral, nil)
+			require.Len(t, search.Hits, 1)
+			cursor := search.Hits[0].AnchorCursor
+
+			// Act by archiving; assert search retains the hit and the exact cursor is addressable.
+			scriptedHTTP[webapi.WebTaskLifecycleResult](t, h, http.MethodPost, path+"/archive", http.StatusOK,
+				map[string]bool{"stop_active": false})
+			archived := searchMemory(t, h, memoryLiteral, nil)
+			require.Len(t, archived.Hits, 1)
+			require.True(t, archived.Hits[0].Archived)
+			require.Equal(t, cursor, archived.Hits[0].AnchorCursor)
+			archivedChild := callMemory(
+				t,
+				observer,
+				memoryRecallTool,
+				map[string]any{"query": childMarker, "scope": "all"},
+				false,
+			)
+			require.Contains(t, string(archivedChild), childRef)
+			require.Empty(t, searchMemory(t, h, memoryLiteral, url.Values{"include_archived": {"false"}}).Hits)
+			latest := scriptedHTTP[operator.WebTaskResponse](t, h, http.MethodGet, path+"?limit=1", http.StatusOK, nil)
+			require.NotEqual(t, cursor, latest.Timeline[0].Cursor)
+			landed := scriptedHTTP[operator.WebTaskResponse](t, h, http.MethodGet,
+				path+"?limit=1&around_cursor="+strconv.FormatInt(cursor, 10), http.StatusOK, nil)
+			require.True(t, slices.ContainsFunc(landed.Timeline, func(row operator.WebTaskActivity) bool {
+				return row.Cursor == cursor && row.Chat != nil && row.Chat.Text != nil &&
+					*row.Chat.Text == memoryDecision
+			}))
+			scriptedHTTP[jsontext.Value](t, h, http.MethodGet,
+				path+"?around_cursor="+strconv.FormatInt(view.Cursor+1000, 10), http.StatusNotFound, nil)
+
+			// Act by restoring then re-archiving, ensuring retention is not coupled to one archive transition.
+			scriptedHTTP[webapi.WebTaskLifecycleResult](t, h, http.MethodPost, path+"/restore", http.StatusOK, nil)
+			restored := searchMemory(t, h, memoryLiteral, nil)
+			require.Len(t, restored.Hits, 1)
+			require.False(t, restored.Hits[0].Archived)
+			scriptedHTTP[webapi.WebTaskLifecycleResult](t, h, http.MethodPost, path+"/archive", http.StatusOK,
+				map[string]bool{"stop_active": false})
+
+			// Act by deleting at the chosen public boundary. Assert both history and global hits disappear.
+			deletePath := path
+			switch route {
+			case "project":
+				deletePath = memoryProjects + "/" + url.PathEscape(view.Task.Project.Key)
+			case "archive":
+				deletePath = "/api/v1/web/archive"
+			}
+			deleted := scriptedHTTP[webapi.WebTaskDeleteResult](t, h, http.MethodDelete, deletePath, http.StatusOK, nil)
+			require.Equal(t, []string{task}, deleted.DeletedIds)
+			require.Empty(t, searchMemory(t, h, memoryLiteral, nil).Hits)
+			require.Empty(t, searchMemory(t, h, childMarker, nil).Hits)
+			purged := callMemory(
+				t,
+				observer,
+				memoryRecallTool,
+				map[string]any{"query": childMarker, "scope": "all"},
+				false,
+			)
+			require.NotContains(t, string(purged), childMarker)
+			callMemory(t, observer, memoryGetTool, map[string]any{"target_id": childRef}, true)
+			scriptedHTTP[jsontext.Value](
+				t,
+				h,
+				http.MethodGet,
+				"/api/v1/sessions/"+childAddress,
+				http.StatusNotFound,
+				nil,
+			)
+			scriptedHTTP[jsontext.Value](t, h, http.MethodGet, path, http.StatusNotFound, nil)
+			// The archived peer has closed its FIFO; the next chat creates its own gate at this path.
+			require.NoError(t, os.Remove(filepath.Join(h.dir, "finish")))
+		})
+	}
+}

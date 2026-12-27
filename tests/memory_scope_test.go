@@ -1,0 +1,306 @@
+//go:build integration
+
+package tests
+
+import (
+	"encoding/json/v2"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/tests/internal/harness"
+	mcptest "github.com/n-r-w/subfleet/tests/internal/mcp"
+)
+
+// Memory roles use the same test backend but have distinct authorized scopes.
+const memoryRoles = `  agents: [worker, reviewer, auditor]
+agents:
+  worker: {backend: pi, description: Current worker, memory_scope: current, agents: [reviewer]}
+  reviewer: {backend: pi, description: Workspace reviewer, memory_scope: workspace}
+  auditor: {backend: pi, description: All auditor, memory_scope: all}
+`
+
+// TestMemoryScopesAcrossWorktrees exercises managed and delegated eligibility under a real linked Git checkout.
+func TestMemoryScopesAcrossWorktrees(t *testing.T) {
+	t.Parallel()
+	// Arrange two linked checkouts and a separate repository, plus three delegated grants.
+	h := newMemoryDaemon(t, "")
+	replaceMemoryConfig(
+		t,
+		h,
+		"  agents: [worker]\nagents: {worker: {backend: pi, description: Test worker}}\n",
+		memoryRoles,
+	)
+	main := filepath.Join(h.dir, "main")
+	other := filepath.Join(h.dir, "other")
+	linked := filepath.Join(h.dir, "linked")
+	for _, dir := range []string{main, other} {
+		require.NoError(t, os.Mkdir(dir, 0o700))
+		memoryGit(t, dir, "init")
+		memoryGit(
+			t,
+			dir,
+			"-c",
+			"user.name=Memory Test",
+			"-c",
+			"user.email=memory@example.test",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"seed",
+		)
+	}
+	memoryGit(t, main, "worktree", "add", "--detach", linked, "HEAD")
+	startMemoryDaemon(t, h)
+	prior := launchMemoryChat(t, h, main, "prior")
+	sendMemoryTurn(t, h, prior, "seed-main", "scopebeacon prior checkout")
+	const recentPrompt = "scopebeacon recent prior passage"
+	recent := sendMemoryTurn(t, h, prior, "recent-main", recentPrompt)
+	var since time.Time
+	for _, row := range recent.Timeline {
+		if row.Chat != nil && row.Chat.Text != nil && *row.Chat.Text == recentPrompt {
+			since = row.CreatedAt
+			break
+		}
+	}
+	require.False(t, since.IsZero())
+	require.True(t, since.After(recent.Task.CreatedAt))
+	scriptedHTTP[webapi.WebTaskLifecycleResult](t, h, http.MethodPost, memoryTasks+"/"+prior+"/archive", http.StatusOK,
+		map[string]bool{"stop_active": false})
+	stranger := launchMemoryChat(t, h, other, "other")
+	otherView := sendMemoryTurn(t, h, stranger, "seed-other", "scopebeacon separate repo")
+	require.NoError(t, os.WriteFile(filepath.Join(h.dir, "manual-compact"), nil, 0o600))
+	current := launchMemoryChat(t, h, linked, "current")
+	sendMemoryTurn(t, h, current, "seed-linked", "scopebeacon linked checkout")
+	mainClient := connectMemoryMCP(t, h, true)
+	pollMemory(t, func() bool { return len(searchMemory(t, h, "scopebeacon", nil).Hits) == 4 })
+
+	// Act by querying with default, current and all scopes. Assert root-project Git grouping and archive retention.
+	defaultScope := string(callMemory(t, mainClient, memoryRecallTool, map[string]any{"query": "scopebeacon"}, false))
+	require.Contains(t, defaultScope, "scopebeacon prior checkout")
+	require.Contains(t, defaultScope, "scopebeacon linked checkout")
+	require.NotContains(t, defaultScope, "scopebeacon separate repo")
+	raw := callMemory(t, mainClient, memoryRecallTool, map[string]any{
+		"query": "scopebeacon", "since": since,
+	}, false)
+	var filtered struct {
+		Hits []struct {
+			Snippet string `json:"snippet"`
+		} `json:"hits"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &filtered))
+	var recentFound bool
+	for _, hit := range filtered.Hits {
+		recentFound = recentFound || strings.Contains(hit.Snippet, recentPrompt)
+		require.NotContains(t, hit.Snippet, "scopebeacon prior checkout")
+	}
+	require.True(t, recentFound)
+	currentScope := string(
+		callMemory(t, mainClient, memoryRecallTool, map[string]any{"query": "scopebeacon", "scope": "current"}, false),
+	)
+	require.Contains(t, currentScope, "scopebeacon linked checkout")
+	require.NotContains(t, currentScope, "scopebeacon prior checkout")
+	allScope := string(
+		callMemory(t, mainClient, memoryRecallTool, map[string]any{"query": "scopebeacon", "scope": "all"}, false),
+	)
+	require.Contains(t, allScope, "scopebeacon separate repo")
+	priorRef := memoryTarget(t, mainClient, "scopebeacon prior checkout")
+	strangerRef := memoryTarget(t, mainClient, "scopebeacon separate repo")
+
+	// Act during a native turn, delegating outside the root's checkout and then launching a nested reviewer.
+	beginHeldMemoryTurn(t, h, current)
+	worker, workerID := startMemoryChild(t, h, mainClient, "managed", "worker", "rootowned current child")
+	firstOwner := registerMemoryCaller(t, worker, nil)
+	reviewer, firstID := startMemoryChild(t, h, worker, firstOwner, "reviewer", "rootowned nested child")
+	secondOwner := registerMemoryCaller(t, worker, nil)
+	require.NotEqual(t, firstOwner, secondOwner)
+	_, secondID := startMemoryChild(t, h, worker, secondOwner, "reviewer", "second nested registration")
+	require.Equal(t, firstID, secondID)
+	for _, token := range []string{firstOwner, secondOwner} {
+		callMemory(t, worker, "subagent_wait", map[string]any{
+			"orchestrator_token": token, "session_ids": []string{firstID}, "timeout_seconds": 3,
+		}, false)
+	}
+	auditor, _ := startMemoryChild(t, h, mainClient, "managed", "auditor", "rootowned all child")
+
+	// Assert advertised schema narrowing and rejection of references borrowed from a broader grant.
+	assertMemoryScope(t, worker, nil)
+	assertMemoryScope(t, reviewer, []any{"current", "workspace"})
+	assertMemoryScope(t, auditor, []any{"current", "workspace", "all"})
+	callMemory(t, worker, memoryRecallTool, map[string]any{"query": "scopebeacon", "scope": []int{1}}, true)
+	for _, denied := range []struct {
+		client *mcp.ClientSession
+		ref    string
+	}{{worker, priorRef}, {reviewer, strangerRef}} {
+		for _, tool := range []string{memoryGetTool, memoryScanTool, memorySketchTool} {
+			args := map[string]any{"target_id": denied.ref}
+			if tool == memoryScanTool {
+				args["query"] = "scopebeacon"
+			}
+			callMemory(t, denied.client, tool, args, true)
+		}
+	}
+	callMemory(t, auditor, memoryGetTool, map[string]any{"target_id": strangerRef}, false)
+
+	// Act by excluding the borrowed target's project after the opaque reference was distributed.
+	otherProject := memoryProjects + "/" + url.PathEscape(otherView.Task.Project.Key)
+	scriptedHTTP[webapi.WebProjectMemoryReceipt](t, h, http.MethodPut, otherProject+"/memory", http.StatusOK,
+		map[string]bool{"excluded": true})
+	// Assert even callers granted all cannot read an excluded reference, on the same connection.
+	for _, client := range []*mcp.ClientSession{mainClient, auditor} {
+		callMemory(t, client, memoryGetTool, map[string]any{"target_id": strangerRef}, true)
+		callMemory(t, client, memoryScanTool, map[string]any{"target_id": strangerRef, "query": "scopebeacon"}, true)
+		callMemory(t, client, memorySketchTool, map[string]any{"target_id": strangerRef}, true)
+	}
+	// Assert the colliding local ID is rejected and each opaque reference resolves the correct child.
+	ambiguous := callMemory(t, worker, memoryGetTool, map[string]any{"target_id": firstID}, true)
+	require.Contains(t, string(ambiguous), memorySessionsTool)
+	nested := callMemory(t, worker, memorySessionsTool, nil, false)
+	var children struct {
+		Sessions []struct {
+			Subagents []struct {
+				SessionID string `json:"session_id"`
+				TargetID  string `json:"target_id"`
+				Opening   string `json:"opening_prompt"`
+			} `json:"subagents"`
+		} `json:"sessions"`
+	}
+	require.NoError(t, json.Unmarshal(nested, &children))
+	require.Len(t, children.Sessions, 1)
+	require.Len(t, children.Sessions[0].Subagents, 2)
+	refs := make(map[string]string)
+	for _, child := range children.Sessions[0].Subagents {
+		require.Equal(t, firstID, child.SessionID)
+		require.NotEmpty(t, child.TargetID)
+		refs[child.Opening] = child.TargetID
+	}
+	require.Contains(t, refs, "rootowned nested child")
+	require.Contains(t, refs, "second nested registration")
+	require.NotEqual(t, refs["rootowned nested child"], refs["second nested registration"])
+	for prompt, ref := range refs {
+		recovered := callMemory(t, worker, memoryGetTool, map[string]any{"target_id": ref}, false)
+		require.Contains(t, string(recovered), prompt)
+	}
+
+	// Assert settled descendants are searchable under the managed root, not their execution directory.
+	pollMemory(t, func() bool {
+		hits := searchMemory(t, h, "rootowned", nil).Hits
+		var nestedFound bool
+		for _, hit := range hits {
+			if hit.SessionId == nil || !strings.Contains(hit.Snippet, "rootowned nested child") {
+				continue
+			}
+			require.Equal(t, current, hit.TaskId)
+			nestedFound = true
+		}
+		return nestedFound
+	})
+	finishHeldMemoryTurn(t, h, current)
+	get := string(callMemory(t, mainClient, memoryGetTool, nil, false))
+	require.Contains(t, get, `"subagent_ref"`)
+	get = string(callMemory(t, mainClient, memoryGetTool, map[string]any{"target_id": workerID, "tail": 1}, false))
+	require.Contains(t, get, "rootowned current child")
+
+	// Act by settling a subagent under a standalone registration in an included checkout.
+	standalone := connectMemoryMCP(t, h, false)
+	standaloneToken := registerMemoryCaller(t, standalone, map[string]any{"cwd": linked})
+	outside, outsideID := startMemoryChild(t, h, standalone, standaloneToken, "auditor", "standalonebeacon")
+	callMemory(t, standalone, "subagent_wait", map[string]any{
+		"orchestrator_token": standaloneToken, "session_ids": []string{outsideID}, "timeout_seconds": 3,
+	}, false)
+
+	// Assert neither the standalone connection nor its child can access memory and global Exact omits it.
+	callMemory(t, standalone, memorySessionsTool, nil, true)
+	callMemory(t, outside, memorySessionsTool, nil, true)
+	require.Empty(t, searchMemory(t, h, "standalonebeacon", url.Values{"exact": {"true"}}).Hits)
+}
+
+// registerMemoryCaller obtains a fresh public registration for the bound caller.
+func registerMemoryCaller(t *testing.T, client *mcp.ClientSession, args map[string]any) string {
+	t.Helper()
+	var reply struct {
+		Token string `json:"orchestrator_token"`
+	}
+	require.NoError(t, json.Unmarshal(callMemory(t, client, "init", args, false), &reply))
+	require.NotEmpty(t, reply.Token)
+	return reply.Token
+}
+
+// memoryGit runs Git only against a case-owned checkout.
+func memoryGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	_, err := harness.GitOutput(t.Context(), dir, args...)
+	require.NoError(t, err)
+}
+
+// memoryTarget discovers a usable opaque reference through recall, not from an internal identifier.
+func memoryTarget(t *testing.T, client *mcp.ClientSession, query string) string {
+	t.Helper()
+	var result struct {
+		Hits []struct {
+			TargetID string `json:"target_id"`
+		} `json:"hits"`
+	}
+	raw := callMemory(t, client, memoryRecallTool, map[string]any{"query": query, "scope": "all"}, false)
+	require.NoError(t, json.Unmarshal(raw, &result))
+	require.NotEmpty(t, result.Hits)
+	return result.Hits[0].TargetID
+}
+
+// startMemoryChild returns a client bound to the exact session supplied to the controlled native worker.
+func startMemoryChild(
+	t *testing.T,
+	h *runtimeCase,
+	parent *mcp.ClientSession,
+	token, role, prompt string,
+) (*mcp.ClientSession, string) {
+	t.Helper()
+	gate, err := h.pi.Gate(t.Context(), struct {
+		BeforeAck string `json:"before_ack"`
+	}{BeforeAck: "control"})
+	require.NoError(t, err)
+	cwd := gate.(map[string]any)["cwd"].(string)
+	raw := callMemory(t, parent, "subagent_start", map[string]any{
+		"subagent": role, "orchestrator_token": token, "description": role, "cwd": cwd, "prompt": prompt,
+	}, false)
+	var reply struct {
+		SessionID string `json:"session_id"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &reply))
+	require.NotEmpty(t, reply.SessionID)
+	id, err := os.ReadFile(filepath.Join(cwd, "session-id"))
+	require.NoError(t, err)
+	child := mcptest.ConnectHTTP(t, h.daemon.Endpoint(), mcptest.HTTPBinding{
+		Proof:     "",
+		Delegated: string(id),
+	})
+	return child, reply.SessionID
+}
+
+// assertMemoryScope inspects argument schema only, never tool descriptions or wording.
+func assertMemoryScope(t *testing.T, client *mcp.ClientSession, values []any) {
+	t.Helper()
+	tools, err := client.ListTools(t.Context(), nil)
+	require.NoError(t, err)
+	for _, tool := range tools.Tools {
+		if tool.Name == memoryRecallTool {
+			schema := tool.InputSchema.(map[string]any)
+			properties := schema["properties"].(map[string]any)
+			if values == nil {
+				require.NotContains(t, properties, "scope")
+			} else {
+				require.Equal(t, values, properties["scope"].(map[string]any)["enum"])
+			}
+			return
+		}
+	}
+	t.Fatal("memory recall tool not advertised")
+}

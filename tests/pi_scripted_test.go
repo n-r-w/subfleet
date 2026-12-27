@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"slices"
@@ -181,11 +182,13 @@ func scriptedHTTP[T any](t *testing.T, h *runtimeCase, method, path string, stat
 	res, err := client.Do(req)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, res.Body.Close()) }()
-	var raw jsontext.Value
-	require.NoError(t, json.UnmarshalRead(res.Body, &raw))
+	raw, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
 	require.Equal(t, status, res.StatusCode, "%s %s: %s", method, path, raw)
 	var result T
-	require.NoError(t, json.Unmarshal(raw, &result))
+	if len(raw) != 0 {
+		require.NoError(t, json.Unmarshal(raw, &result))
+	}
 	return result
 }
 

@@ -25,6 +25,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
+	mcptest "github.com/n-r-w/subfleet/tests/internal/mcp"
 )
 
 // managedPIDFile records the managed app-server process in the private fixture directory.
@@ -168,6 +169,7 @@ func RunManagedPeer(t *testing.T) {
 	_, traceErr := os.Stat(filepath.Join(home, managedLifecycleFile))
 	trace := traceErr == nil
 	compactGate := openCompactionGate(t, home)
+	settleMemoryTurns := compactionFileExists(t, home, managedMemoryRepliesFile)
 	require.True(t, trace || errors.Is(traceErr, os.ErrNotExist), "inspect lifecycle marker: %v", traceErr)
 	var turn, prompt, answer string
 	turns := 0
@@ -201,14 +203,23 @@ func RunManagedPeer(t *testing.T) {
 			} else if checkManagedReplacement(t) {
 				thread = managedFreshThread
 			}
-			var err error
-			client, err = sdk.Connect(
-				t.Context(),
-				&mcp.CommandTransport{Command: cmd, TerminateDuration: 0, MaxLineLength: 0},
-				nil,
-			)
-			require.NoError(t, err)
-			t.Cleanup(func() { _ = client.Close() })
+			if settleMemoryTurns {
+				// These cases test the daemon's HTTP MCP contract, not the stdio bridge process.
+				require.Len(t, args, 3)
+				client = mcptest.ConnectHTTP(t, args[2], mcptest.HTTPBinding{
+					Proof:     os.Getenv(configenv.ManagedProofEnv),
+					Delegated: "",
+				})
+			} else {
+				var err error
+				client, err = sdk.Connect(
+					t.Context(),
+					&mcp.CommandTransport{Command: cmd, TerminateDuration: 0, MaxLineLength: 0},
+					nil,
+				)
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = client.Close() })
+			}
 			reply(map[string]any{
 				"thread": map[string]any{
 					"id":     thread,
@@ -249,7 +260,17 @@ func RunManagedPeer(t *testing.T) {
 			managedUserItem(t, thread, turn, p)
 			prompt = p["input"].([]any)[0].(map[string]any)["text"].(string)
 			if compactGate != nil {
+				if settleMemoryTurns && prompt == compactionHoldInput {
+					managedMemoryStream(t, thread, turn)
+				}
 				managedCompactionAnswer(t, compactGate, thread, turn, prompt)
+				continue
+			}
+			if settleMemoryTurns {
+				if prompt == managedMemoryNoise {
+					managedMemoryToolOutputs(t, thread, turn, home)
+				}
+				managedCompleteTurn(t, thread, turn, "ordinary reply")
 				continue
 			}
 			switch prompt {
@@ -301,12 +322,14 @@ func RunManagedPeer(t *testing.T) {
 
 // Managed fixture commands and settings methods drive the lifecycle without external models.
 const (
-	managedComplete         = "complete"
-	managedHoldImages       = "hold-images"
-	managedUpdateSettings   = "thread/settings/update"
-	managedSettingsUpdated  = "thread/settings/updated"
-	managedFailInterrupt    = "fail-interrupt"
-	managedInterruptRefused = "interrupt refused"
+	managedMemoryRepliesFile = "memory-replies"
+	managedMemoryNoise       = "emit memory noise corpus"
+	managedComplete          = "complete"
+	managedHoldImages        = "hold-images"
+	managedUpdateSettings    = "thread/settings/update"
+	managedSettingsUpdated   = "thread/settings/updated"
+	managedFailInterrupt     = "fail-interrupt"
+	managedInterruptRefused  = "interrupt refused"
 )
 
 // Provisional probe controls are local to the fixture and never record the raw bridge proof.
@@ -388,6 +411,32 @@ func managedSelection(p map[string]any) string {
 		}
 	}
 	return fmt.Sprintf(readback, p["model"], p["effort"], images)
+}
+
+// managedMemoryStream emits a blank-start answer with two deltas before settlement is released.
+func managedMemoryStream(t *testing.T, thread, turn string) {
+	t.Helper()
+	const item, phase = "answer", "final_answer"
+	codexItem(t, framing.ItemStarted, thread, turn, codexMessage(item, "", phase))
+	for _, chunk := range []string{"ordinary ", "reply"} {
+		codexFrame(t, map[string]any{"method": "item/agentMessage/delta", "params": map[string]string{
+			"threadId": thread, "turnId": turn, "itemId": item, "delta": chunk,
+		}})
+	}
+}
+
+// managedMemoryToolOutputs provides enough settled tool passages to saturate the ranked candidate pool.
+func managedMemoryToolOutputs(t *testing.T, thread, turn, cwd string) {
+	t.Helper()
+	const outputs, repeats = 20, 110
+	for i := range outputs {
+		item := watchCommand(cwd)
+		item["id"] = fmt.Sprintf("memory-command-%d", i)
+		codexItem(t, framing.ItemStarted, thread, turn, item)
+		item["exitCode"], item["status"] = 0, "completed"
+		item["aggregatedOutput"] = strings.Repeat("log diagnostic очередь recorded; ", repeats)
+		codexItem(t, framing.ItemCompleted, thread, turn, item)
+	}
 }
 
 // managedCompleteTurn emits an authoritative answer followed by a successful terminal observation.

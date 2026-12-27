@@ -379,9 +379,46 @@ func runAgyManagedTools(t *testing.T, send func(any), id jsontext.Value, bridge 
 	call("workflow_exit", map[string]any{
 		"orchestrator_token": token, "run_id": run["run_id"], "revision": run["revision"], "reason": "done",
 	})
+	sendAgyMemoryObservations(send)
 	sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "managed tools done")
 	sendUsageUpdate(send, "agy-sess-1")
 	sendEndTurn(send, id, submission.StopReasonEndTurn)
+}
+
+// sendAgyMemoryObservations emits representative native spellings with unique result canaries.
+func sendAgyMemoryObservations(send func(any)) {
+	for _, call := range []struct {
+		id, title, result string
+		input             map[string]any
+	}{
+		{
+			id: "memory-recall", title: "mcp_subfleet_memory_recall", result: "EAGER_MEMORY_RESULT_CANARY",
+			input: map[string]any{"query": "eagermarker"},
+		},
+		{
+			id: "memory-scan", title: "MCP Tool memory_scan", result: "ALIAS_MEMORY_RESULT_CANARY",
+			input: map[string]any{
+				"ServerName": agyManagedAlias, "ToolName": "mcp_" + agyManagedAlias + "_memory_scan",
+				"Arguments": map[string]any{"query": "aliasmarker"},
+			},
+		},
+		{
+			id: "memory-get", title: "MCP Tool memory_get", result: "CANONICAL_MEMORY_RESULT_CANARY",
+			input: map[string]any{
+				"ServerName": "subfleet", "ToolName": "memory_get",
+				"Arguments": map[string]any{"target_id": "canonicalmarker"},
+			},
+		},
+	} {
+		agyManagedToolUpdate(send, map[string]any{
+			"sessionUpdate": "tool_call", "toolCallId": call.id, "title": call.title,
+			"kind": "execute", "status": "in_progress", "rawInput": call.input,
+		})
+		agyManagedToolUpdate(send, map[string]any{
+			"sessionUpdate": "tool_call_update", "toolCallId": call.id, "status": "completed",
+			"rawOutput": map[string]any{"content": []map[string]string{{"type": "text", "text": call.result}}},
+		})
+	}
 }
 
 // agyManagedToolUpdate sends a tool observation for the managed fixture session.
