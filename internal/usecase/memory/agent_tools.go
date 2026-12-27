@@ -294,7 +294,7 @@ func sessionEntry(session *SessionSummary, children []ChildConversation) mcp.Ses
 	r := &session.Root
 	out := mcp.SessionEntry{
 		TargetID:      encodeRef(r.RootID, false),
-		Title:         r.Title,
+		Title:         sanitize(r.Title),
 		OpeningPrompt: sanitize(session.OpeningPrompt),
 		Project:       r.ProjectName,
 		WorkStage:     r.WorkStage,

@@ -49,6 +49,8 @@ func (s *Service) Recall(
 	if err != nil {
 		return mcp.RecallResponse{}, err
 	}
+	ctx, cancel := generationContext(ctx, g)
+	defer cancel()
 	eligible, err := s.history.ResolveEligibleConversations(ctx, HistoryFilter{
 		Scope:            scope,
 		RootID:           caller.RootID,
@@ -75,19 +77,34 @@ func (s *Service) Recall(
 	if g.cfg.Reranker.IsSome() && s.reranker != nil && len(matches) != 0 {
 		matches = s.rerank(ctx, g, req.Query, matches)
 	}
+	return s.formatCurrentRecall(ctx, g, req, eligible, matches, blocks, pool.mode, limit)
+}
+
+// formatCurrentRecall keeps provider fallback, but discards a result invalidated by exclusion.
+func (s *Service) formatCurrentRecall(
+	ctx context.Context, g generation, req mcp.RecallRequest, eligible EligibleConversations,
+	matches []rankedMatch, blocks memory.BlockFilter, mode memory.RetrievalMode, limit int,
+) (mcp.RecallResponse, error) {
+	if canceled := firstError(ctx.Err(), g.ctx.Err()); canceled != nil {
+		return mcp.RecallResponse{}, canceled
+	}
 	total := len(matches)
-	if pool.mode != memory.ModeExact {
+	if mode != memory.ModeExact {
 		matches = balancedMatches(matches, blocks, limit)
 	} else {
 		matches = matches[:min(limit, len(matches))]
 	}
 	out := mcp.RecallResponse{
-		Mode:    pool.mode,
+		Mode:    mode,
 		Total:   total,
 		HasMore: total > len(matches),
 		Hits:    make([]mcp.RecallHit, 0, len(matches)),
 	}
-	return s.formatRecall(ctx, req, eligible, matches, out)
+	out, err := s.formatRecall(ctx, req, eligible, matches, out)
+	if canceled := firstError(ctx.Err(), g.ctx.Err()); canceled != nil {
+		return mcp.RecallResponse{}, canceled
+	}
+	return out, err
 }
 
 // formatRecall maps durable turn ordinals and bounded exchange excerpts onto ranked passages.
@@ -130,7 +147,7 @@ func (s *Service) formatRecall(
 		}
 		item := mcp.RecallHit{
 			TargetID:      encodeRef(c.Key, c.ParentID.IsSome()),
-			Title:         root.Title,
+			Title:         sanitize(root.Title),
 			Role:          c.Role,
 			Archived:      root.Archived,
 			BlockType:     chunk.Kind,

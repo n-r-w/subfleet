@@ -195,6 +195,12 @@ func TestIncompatibleQueryDimensionsDegrade(t *testing.T) {
 	}).Return([][]float32{{1, 0}}, nil)
 	store.EXPECT().ScanVectors(gomock.Any(), filter, g.fingerprint, gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ ChunkFilter, _ string, visit func(VectorChunk) error) error {
+			if err := visit(VectorChunk{
+				Chunk:  rankChunk(2, 2, memory.BlockAssistant, "unrelated"),
+				Vector: []float32{1, 0},
+			}); err != nil {
+				return err
+			}
 			return visit(VectorChunk{
 				Chunk:  chunk,
 				Vector: []float32{1, 0, 0},
@@ -202,12 +208,21 @@ func TestIncompatibleQueryDimensionsDegrade(t *testing.T) {
 		})
 	// Act by running hybrid retrieval with incompatible document and query dimensions.
 	pool, err := service.rankedPool(t.Context(), g, "needle", conversations, filter, 1)
-	// Assert the response truthfully falls back to lexical retrieval with a diagnostic.
+	store.EXPECT().StatusCounts(gomock.Any(), mo.None[string](), g.fingerprint).Return(IndexCounts{}, nil)
+	store.EXPECT().StorageError().Return(nil)
+	status, statusErr := service.Status(t.Context(), false, mo.None[string]())
+	// Assert the response and operator status truthfully describe the lexical fallback.
 	require.NoError(t, err)
 	require.Error(t, pool.diagnostic)
 	require.Equal(t, memory.ModeFullTextFallback, pool.mode)
 	require.Len(t, pool.matches, 1)
 	require.False(t, pool.matches[0].vector)
+	require.Equal(t, chunk.ID, pool.matches[0].chunk.ID)
+	require.NoError(t, statusErr)
+	require.Equal(t, memory.ModeFullTextFallback, status.InteractiveMode)
+	require.Equal(t, memory.ProviderUnavailable, status.Embeddings.Status)
+	require.Contains(t, status.Embeddings.Error.OrEmpty(), "dimensions")
+	require.True(t, status.Index.StorageError.IsNone())
 }
 
 // rankChunk creates a complete ranking passage with distinct durable identity.

@@ -70,7 +70,11 @@ func (s *Service) StorageError() error {
 func (s *Service) Recreate(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.storageErr = s.recreate(ctx)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Once replacement starts, complete it even if the generation is invalidated.
+	s.storageErr = s.recreate(context.WithoutCancel(ctx))
 	return s.storageErr
 }
 

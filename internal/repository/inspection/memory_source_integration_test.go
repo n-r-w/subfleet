@@ -11,10 +11,13 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	policy "github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 )
 
@@ -188,7 +191,11 @@ func TestMemorySourceEligibility(t *testing.T) {
 	require.True(t, external.IsNone())
 	counts, err := source.ResolveProjectCounts(ctx, key)
 	require.NoError(t, err)
-	require.Equal(t, memory.ProjectMemoryCounts{Excluded: false, ChatsCount: 2, ArchivedChatsCount: 1}, counts)
+	require.Equal(t, memory.ProjectMemoryCounts{
+		Excluded:           false,
+		ChatsCount:         2,
+		ArchivedChatsCount: 1,
+	}, counts)
 	// Act and assert: duplicate notifications don't duplicate candidates; a full scan sees archived chats too.
 	dirty, err := source.ListDirtyCandidates(
 		ctx,
@@ -214,8 +221,12 @@ func TestMemorySourceBoundsAndPolicyError(t *testing.T) {
 	ctx := t.Context()
 	memoryExec(t, db, `DELETE FROM projects WHERE name='Main project'`)
 	filter := memory.HistoryFilter{
-		Scope: policy.ScopeCurrent, RootID: "orch-1", ProjectKey: "", ConversationKey: mo.None[string](),
-		IncludeArchived: true, IncludeDelegated: false,
+		Scope:            policy.ScopeCurrent,
+		RootID:           "orch-1",
+		ProjectKey:       "",
+		ConversationKey:  mo.None[string](),
+		IncludeArchived:  true,
+		IncludeDelegated: false,
 	}
 	// Act and assert: registry absence does not exclude the root and its name falls back to the navigation origin.
 	eligible, err := source.ResolveEligibleConversations(ctx, filter)
@@ -230,7 +241,11 @@ func TestMemorySourceBoundsAndPolicyError(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, none.Conversations)
 	query := memory.SessionsQuery{
-		Filter: noScope, Limit: 1, Offset: 0, Since: mo.None[time.Time](), Until: mo.None[time.Time](),
+		Filter: noScope,
+		Limit:  1,
+		Offset: 0,
+		Since:  mo.None[time.Time](),
+		Until:  mo.None[time.Time](),
 	}
 	page, err := source.ListSessionsPage(ctx, query)
 	require.NoError(t, err)
@@ -270,11 +285,15 @@ func TestMemorySourceBoundsAndPolicyError(t *testing.T) {
 	_, err = source.ResolveConversationIdentity(ctx, "sf-1")
 	require.Error(t, err)
 	_, err = source.ReadManagedConversation(ctx, memory.ConversationRead{
-		Key: "orch-1", After: memory.Watermark{}, SettledOnly: true,
+		Key:         "orch-1",
+		After:       memory.Watermark{},
+		SettledOnly: true,
 	})
 	require.Error(t, err)
 	_, err = source.ReadDelegatedConversation(ctx, memory.ConversationRead{
-		Key: "sf-1", After: memory.Watermark{}, SettledOnly: true,
+		Key:         "sf-1",
+		After:       memory.Watermark{},
+		SettledOnly: true,
 	})
 	require.Error(t, err)
 }
@@ -288,7 +307,11 @@ func TestMemorySourceReads(t *testing.T) {
 	// Act and assert: the incremental managed source returns complete affected turns and no image metadata.
 	managed, err := source.ReadManagedConversation(
 		ctx,
-		memory.ConversationRead{Key: "orch-1", After: memory.Watermark{}, SettledOnly: true},
+		memory.ConversationRead{
+			Key:         "orch-1",
+			After:       memory.Watermark{},
+			SettledOnly: true,
+		},
 	)
 	require.NoError(t, err)
 	require.Len(t, managed.Attempts, 1)
@@ -303,13 +326,21 @@ func TestMemorySourceReads(t *testing.T) {
 	require.True(t, attempt.Items[2].Workflow.IsSome())
 	again, err := source.ReadManagedConversation(
 		ctx,
-		memory.ConversationRead{Key: "orch-1", After: managed.Watermark, SettledOnly: true},
+		memory.ConversationRead{
+			Key:         "orch-1",
+			After:       managed.Watermark,
+			SettledOnly: true,
+		},
 	)
 	require.NoError(t, err)
 	require.Empty(t, again.Attempts)
 	open, err := source.ReadManagedConversation(
 		ctx,
-		memory.ConversationRead{Key: "orch-1", After: memory.Watermark{}, SettledOnly: false},
+		memory.ConversationRead{
+			Key:         "orch-1",
+			After:       memory.Watermark{},
+			SettledOnly: false,
+		},
 	)
 	require.NoError(t, err)
 	require.Len(t, open.Attempts, 2)
@@ -318,7 +349,9 @@ func TestMemorySourceReads(t *testing.T) {
 	memoryExec(t, db, `INSERT INTO session_activity(task_id,caller_id,call_id,phase,created_at_ms)
  VALUES ('orch-1','orch-1','spawn','tool_result',101)`)
 	updated, err := source.ReadManagedConversation(ctx, memory.ConversationRead{
-		Key: "orch-1", After: managed.Watermark, SettledOnly: true,
+		Key:         "orch-1",
+		After:       managed.Watermark,
+		SettledOnly: true,
 	})
 	// Assert the whole attempt is returned and uses the original invocation anchor.
 	require.NoError(t, err)
@@ -329,19 +362,28 @@ func TestMemorySourceReads(t *testing.T) {
 	// Act and assert: settled replay has the journal call and nested terminal point but not open text.
 	native, err := source.ReadDelegatedConversation(
 		ctx,
-		memory.ConversationRead{Key: "sf-1", After: memory.Watermark{}, SettledOnly: true},
+		memory.ConversationRead{
+			Key:         "sf-1",
+			After:       memory.Watermark{},
+			SettledOnly: true,
+		},
 	)
 	require.NoError(t, err)
 	require.Len(t, native.Events, 3)
 	require.Len(t, native.Positions, 3)
 	require.Len(t, native.Actions, 1)
 	require.Len(t, native.Points, 2)
-	require.Empty(t, native.Settlements[memory.ChildPointKey{SessionID: "sf-2", Seq: 2}].Response.MustGet())
+	require.Empty(t, native.Settlements[memory.ChildPointKey{
+		SessionID: "sf-2",
+		Seq:       2,
+	}].Response.MustGet())
 	require.Equal(t, int64(3), native.Watermark.EventSeq)
 
 	// Act and assert: local Find also gets the committed text of the still-open prompt.
 	local, err := source.ReadDelegatedConversation(ctx, memory.ConversationRead{
-		Key: "sf-1", After: memory.Watermark{}, SettledOnly: false,
+		Key:         "sf-1",
+		After:       memory.Watermark{},
+		SettledOnly: false,
 	})
 	require.NoError(t, err)
 	require.Len(t, local.Events, 5)
@@ -349,34 +391,96 @@ func TestMemorySourceReads(t *testing.T) {
 
 	// Act and assert: an unchanged settled source does not return the open prompt or old points again.
 	unchanged, err := source.ReadDelegatedConversation(ctx, memory.ConversationRead{
-		Key: "sf-1", After: native.Watermark, SettledOnly: true,
+		Key:         "sf-1",
+		After:       native.Watermark,
+		SettledOnly: true,
 	})
 	require.NoError(t, err)
 	require.Empty(t, unchanged.Events)
 	require.Empty(t, unchanged.Points)
 	require.Equal(t, native.Watermark, unchanged.Watermark)
 
-	// Act and assert: a newly recorded result covers the complete formerly open prompt.
-	memoryExec(t, db, `INSERT INTO session_events VALUES ('sf-1',6,2,'turn_finished','{"outcome":"completed"}',102);
- INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','orch-1','sf-1',6);
- UPDATE sessions SET last_event_seq=6 WHERE id='sf-1';
+	// Arrange delivered steering followed by late output from the predecessor and a final child result.
+	memoryExec(t, db, `INSERT INTO session_events VALUES
+ ('sf-1',6,3,'input_queued','{"prompt":"follow-up"}',102),
+ ('sf-1',7,3,'turn_steered','{"prompt":"follow-up"}',103),
+ ('sf-1',8,2,'output','{"kind":"text","text":"late predecessor evidence"}',104),
+ ('sf-1',9,3,'turn_finished','{"outcome":"completed"}',105);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES
+ ('orch-1','orch-1','sf-1',6),('orch-1','orch-1','sf-1',7),('orch-1','orch-1','sf-1',8),('orch-1','orch-1','sf-1',9);
+ UPDATE sessions SET last_event_seq=9,prompt_number=3 WHERE id='sf-1';
  INSERT INTO turn_results(session_id,prompt_number,outcome,response,completed_at_ms,duration_ms)
- VALUES ('sf-1',2,'completed','open answer',102,28)`)
+ VALUES ('sf-1',3,'completed','child verdict',105,28)`)
+	// Act by replaying the settled chain incrementally and from the beginning.
 	settled, err := source.ReadDelegatedConversation(ctx, memory.ConversationRead{
-		Key: "sf-1", After: native.Watermark, SettledOnly: true,
+		Key:         "sf-1",
+		After:       native.Watermark,
+		SettledOnly: true,
 	})
 	require.NoError(t, err)
-	require.Len(t, settled.Events, 3)
-	require.Len(t, settled.Positions, 3)
-	require.Equal(t, int64(4), settled.Events[0].Seq)
-	require.Equal(t, int64(6), settled.Watermark.EventSeq)
+	full, err := source.ReadDelegatedConversation(ctx, memory.ConversationRead{
+		Key:         "sf-1",
+		After:       memory.Watermark{},
+		SettledOnly: true,
+	})
+	// Assert the settled replay includes the original prompt, its late output, and the final prompt.
+	require.NoError(t, err)
+	require.Len(t, settled.Events, 6)
+	require.Equal(t, full.Events[3:], settled.Events)
+	require.Equal(t, full.Watermark, settled.Watermark)
+	require.EqualValues(t, 2, settled.Events[0].PromptNumber)
+	require.EqualValues(t, 2, settled.Events[4].PromptNumber)
+	require.EqualValues(t, 9, settled.Watermark.EventSeq)
+	// Act using the agent Scan path and local parent Find with memory disabled.
+	root, err := source.ResolveRootEligibility(ctx, "orch-1")
+	require.NoError(t, err)
+	var cfg config.MemoryConfig
+	cfg.Enabled = true
+	agent := memory.New(nil, source, nil, nil, nil, cfg)
+	var caller mcp.CallerContext
+	caller.RootID, caller.RootProjectKey, caller.ConversationKey = "orch-1", root.MustGet().ProjectKey, "sf-1"
+	caller.MaxScope = policy.ScopeCurrent
+	scan, scanErr := agent.Scan(ctx, caller, mcp.ScanRequest{
+		Query:    "open answer",
+		TargetID: mo.None[string](),
+		Limit:    1,
+	})
+	localOnly := memory.New(nil, source, nil, nil, nil, config.MemoryConfig{})
+	found, findErr := localOnly.FindInConversation(ctx, web.FindRequest{
+		TaskID:    mo.Some("orch-1"),
+		SessionID: mo.None[string](),
+		Query:     "child verdict",
+		Offset:    0,
+		Limit:     10,
+	})
+	// Assert pre-steer evidence remains searchable and the parent match uses the child's independent anchor.
+	require.NoError(t, scanErr)
+	require.Equal(t, 1, scan.TotalMatches)
+	require.NoError(t, findErr)
+	require.Equal(t, 1, found.TotalEntries)
+	require.Len(t, found.Matches, 1)
+	require.Equal(t, full.Positions[9].Cursor, found.Matches[0].AnchorCursor)
+	require.Zero(t, found.Matches[0].AnchorSlot)
+	settledParent, err := source.ReadManagedConversation(ctx, memory.ConversationRead{
+		Key:         "orch-1",
+		After:       memory.Watermark{},
+		SettledOnly: true,
+	})
+	require.NoError(t, err)
+	require.Empty(t, settledParent.ChildSettlements)
 	_, err = source.ReadDelegatedConversation(
 		ctx,
-		memory.ConversationRead{Key: "external-child", After: memory.Watermark{}, SettledOnly: false},
+		memory.ConversationRead{
+			Key:         "external-child",
+			After:       memory.Watermark{},
+			SettledOnly: false,
+		},
 	)
 	require.ErrorIs(t, err, policy.ErrTargetNotFound)
 	_, err = source.ReadManagedConversation(ctx, memory.ConversationRead{
-		Key: "sf-1", After: memory.Watermark{}, SettledOnly: false,
+		Key:         "sf-1",
+		After:       memory.Watermark{},
+		SettledOnly: false,
 	})
 	require.ErrorIs(t, err, policy.ErrTargetNotFound)
 }

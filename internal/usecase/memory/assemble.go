@@ -126,6 +126,15 @@ func assembleManaged(history ManagedConversation, settled bool) assembledHistory
 			blocks: managedBlocks(attempt, settled),
 		})
 	}
+	if !settled && len(history.ChildSettlements) != 0 {
+		// These timeline rows belong to the child, not to any managed turn.
+		var independent historyTurn
+		for i := range history.ChildSettlements {
+			child := &history.ChildSettlements[i]
+			independent.blocks = append(independent.blocks, child.Result.block(child.Cursor, 0, child.CreatedAt))
+		}
+		out.turns = append(out.turns, independent)
+	}
 	return out
 }
 

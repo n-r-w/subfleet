@@ -1,0 +1,33 @@
+{
+  "name": "Session memory preserves settled steering and local child outcomes",
+  "steps": [
+    // Arrange a managed chat backed by controlled Codex and Pi peers.
+    {"id":"peer","kind":"prepare","handler":"PrepareManagedCodex","request":{"with_worker":true}},
+    {"id":"worker","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"start","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenSSE","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"ready","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"ready"}}},"timeout_ms":20000}},
+    {"id":"connect","kind":"prepare","handler":"ConnectManagedCodexMCP","request":{"client":"managed"}},
+    // Act by sending the first prompt and allowing the app-server to keep the turn open.
+    {"id":"send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","path_params":{"task":"{{steps.create.response.body.task_id}}"},"body":{"operation_id":"turn","text":"Explain sfo_title_canary\ndata:image/png;base64,AAAA==\nImportant conclusion; config_revision=123"}},"images":[],"image_width":1}},
+    {"id":"working","kind":"verify","handler":"WaitForHTTPState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"event":"fleet_changed","expect":{"status":200,"body":{"chat":{"status":"working","delivery":"acknowledged"}}},"timeout_ms":20000}},
+    // Assert the agent title is filtered but the Operator title and local caption remain available.
+    {"id":"title","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"memory_sessions","arguments":{"scope":"current"}},"expect_mode":"partial","expect":{"is_error":false,"structured":{"sessions":[{"title":"Explain [protocol field omitted]","opening_prompt":{"$contains":"Important conclusion"}}]}}},
+    {"id":"operator-title","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT title FROM managed_chats","format":"column"},"expect":{"values":["Explain sfo_title_canary"]}},
+    {"id":"caption","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/memory/find","query":{"task_id":["{{steps.create.response.body.task_id}}"],"q":["Important conclusion; config_revision=123"]}},"expect_mode":"partial","expect":{"status":200,"body":{"total_entries":1}}},
+    // Arrange a running direct child, then steer it to a new result without a native wait echo.
+    {"id":"gate","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"child","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_start","arguments":{"orchestrator_token":"managed","subagent":"worker","cwd":"{{steps.gate.response.cwd}}","description":"Child investigator","prompt":"hold"}}},
+    {"id":"steer","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_send","arguments":{"orchestrator_token":"managed","session_id":"{{steps.child.response.structured.session_id}}","message":"settlement verdict"}}},
+    // Assert the result commits, then read the earlier segment through the agent API.
+    {"id":"settled","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT r.prompt_number, r.response, a.cursor FROM turn_results r JOIN session_events e ON e.session_id=r.session_id AND e.prompt_number=r.prompt_number AND e.kind='turn_finished' JOIN session_activity a ON a.session_id=e.session_id AND a.execution_seq=e.seq WHERE r.session_id='sf-1'"},"expect":{"rows":[{"prompt_number":2,"response":"settlement verdict","cursor":{"$present":true}}]}},
+    {"id":"prior","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"memory_scan","arguments":{"target_id":"{{steps.child.response.structured.session_id}}","query":"previous answer"}},"expect_mode":"partial","expect":{"is_error":false,"structured":{"total_matches":1}}},
+    // Assert Exact does not duplicate child text into the parent before excluding its project.
+    {"id":"parent-exact","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/memory/search","raw_query":"scope=current&task_id={{steps.create.response.body.task_id}}&exact=true&include_subagents=false&q=verdict"},"expect_mode":"partial","expect":{"status":200,"body":{"hits":[]}}},
+    {"id":"exclude","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/projects/{project}/memory","path_params":{"project":"{{steps.working.response.body.task.project.key}}"},"body":{"excluded":true},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":200,"body":{"excluded":true}}},
+    // Assert local Find still matches the independent child settlement at the actual timeline cursor.
+    {"id":"find-child","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/memory/find","raw_query":"task_id={{steps.create.response.body.task_id}}&q=verdict"},"expect_mode":"partial","expect":{"status":200,"body":{"total_entries":1,"matches":[{"anchor_cursor":"{{steps.settled.response.rows.0.cursor}}","anchor_slot":0,"snippet":{"$contains":"settlement verdict"}}]}}}
+  ]
+}

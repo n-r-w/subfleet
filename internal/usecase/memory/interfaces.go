@@ -251,9 +251,17 @@ type ConversationRead struct {
 
 // ManagedConversation carries chronological, text-only records for managed turn assembly.
 type ManagedConversation struct {
-	Conversation Conversation     // Canonical history identity.
-	Watermark    Watermark        // Latest source position covered by the read.
-	Attempts     []ManagedAttempt // Affected attempts in chronological order.
+	Conversation     Conversation             // Canonical history identity.
+	Watermark        Watermark                // Latest source position covered by the read.
+	Attempts         []ManagedAttempt         // Affected attempts in chronological order.
+	ChildSettlements []ManagedChildSettlement // Independent direct child rows, for local Find only.
+}
+
+// ManagedChildSettlement locates a direct child outcome on its parent's timeline.
+type ManagedChildSettlement struct {
+	Cursor    int64           // Activity cursor of the settlement.
+	CreatedAt time.Time       // Time of the terminal event.
+	Result    ChildSettlement // Visible outcome, response, and diagnostic.
 }
 
 // ManagedAttempt groups the complete visible history evidence of one affected attempt.
@@ -305,6 +313,12 @@ type ChildSettlement struct {
 	StoppedBy mo.Option[string] // Known stop attribution.
 	Response  mo.Option[string] // Durable response, including an explicit empty response.
 	Error     mo.Option[string] // Original terminal diagnostic, when present.
+}
+
+// block projects the visible text at the settlement's own timeline position.
+func (s ChildSettlement) block(cursor int64, slot int, stamp time.Time) historyBlock {
+	text := joinText(string(s.Outcome), s.Response.OrEmpty(), s.Error.OrEmpty())
+	return makeBlock(memory.BlockOutcome, text, cursor, slot, stamp)
 }
 
 // DelegatedConversation carries native replay evidence and independent points for one child.

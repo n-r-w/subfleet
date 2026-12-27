@@ -96,9 +96,15 @@ func (s *Service) vectorCandidates(
 ) ([]vectorMatch, error) {
 	var prose, tools vectorHeap
 	proseLimit, toolLimit := candidateLimits(filter.Blocks)
+	var dimensionErr error
 	err := s.store.ScanVectors(ctx, filter, g.fingerprint, func(row VectorChunk) error {
 		if len(row.Vector) != len(query) {
-			return fmt.Errorf("query vector has %d dimensions, indexed vector has %d", len(query), len(row.Vector))
+			dimensionErr = fmt.Errorf(
+				"query vector has %d dimensions, indexed vector has %d",
+				len(query),
+				len(row.Vector),
+			)
+			return dimensionErr
 		}
 		value := vectorMatch{
 			chunk: row.Chunk,
@@ -114,7 +120,18 @@ func (s *Service) vectorCandidates(
 		}
 		return ctx.Err()
 	})
+	if err != nil {
+		// A failed scan cannot contribute a partial semantic ranking.
+		if ctx.Err() == nil && g.ctx.Err() == nil {
+			if dimensionErr != nil {
+				s.recordProvider(ctx, g, true, err)
+			} else {
+				s.recordStorage(ctx, err)
+			}
+		}
+		return nil, err
+	}
 	all := slices.Concat(prose, tools)
 	slices.SortFunc(all, compareVector)
-	return all, err
+	return all, nil
 }

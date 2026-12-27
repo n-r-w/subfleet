@@ -90,7 +90,8 @@ func TestIndexConversationSkipsRemovedAndExcludedRows(t *testing.T) {
 			SourceCursor: 2,
 			EventSeq:     0,
 		},
-		Attempts: []ManagedAttempt{testAttempt(1)},
+		ChildSettlements: nil,
+		Attempts:         []ManagedAttempt{testAttempt(1)},
 	}, nil)
 	source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil)
 	// Act and assert neither read advances an index position or produces a stale chunk write.

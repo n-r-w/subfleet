@@ -99,14 +99,15 @@ func readSessionCursors(
 // Native prompt grouping also covers non-turn events at prompt zero.
 const (
 	nativePrompt     = `coalesce(x.prompt_number,a.prompt_number,0)`
-	promptSpanSelect = `SELECT ` + nativePrompt + `,min(a.seq),max(a.seq),min(a.cursor),max(a.cursor)
- FROM session_activity a LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq`
+	promptSpanSelect = `SELECT ` + nativePrompt + `,min(a.seq),max(a.seq),min(a.cursor),max(a.cursor)`
+	promptSpanSource = ` FROM session_activity a
+ LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq`
 	promptSpanOrder = ` GROUP BY 1 ORDER BY min(a.seq)`
 )
 
 // readPromptSpans groups native event positions for the ordinary transcript.
 func readPromptSpans(ctx context.Context, tx *sql.Tx, id string, upper int64) ([]webmonitor.PromptSpan, error) {
-	const statement = promptSpanSelect + sessionNativeScope + promptSpanOrder
+	const statement = promptSpanSelect + promptSpanSource + sessionNativeScope + promptSpanOrder
 	return readCheckoutRows(ctx, tx, statement, scanPromptSpan, id, upper)
 }
 

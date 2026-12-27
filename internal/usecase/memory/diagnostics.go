@@ -147,20 +147,22 @@ func (s *Service) recordStorage(ctx context.Context, err error) {
 	slog.ErrorContext(ctx, "memory index operation failed", "error", err)
 }
 
-// recordProvider publishes results only from the active provider and fence generation.
-func (s *Service) recordProvider(ctx context.Context, g generation, embedding bool, err error) {
+// recordProvider publishes current-generation results and reports recovery from an earlier failure.
+func (s *Service) recordProvider(ctx context.Context, g generation, embedding bool, err error) bool {
 	s.fenceMu.Lock()
 	if s.current.epoch != g.epoch || s.current.revision != g.revision || g.ctx.Err() != nil {
 		s.fenceMu.Unlock()
-		return
+		return false
 	}
+	var previous error
 	if embedding {
-		s.diagnostics.embeddingErr = err
+		previous, s.diagnostics.embeddingErr = s.diagnostics.embeddingErr, err
 	} else {
-		s.diagnostics.rerankerErr = err
+		previous, s.diagnostics.rerankerErr = s.diagnostics.rerankerErr, err
 	}
 	s.fenceMu.Unlock()
 	if err != nil {
 		slog.WarnContext(ctx, "memory provider request failed", "embeddings", embedding, "error", err)
 	}
+	return err == nil && previous != nil
 }

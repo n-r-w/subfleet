@@ -317,8 +317,9 @@ func TestIndexRetriesTransientWrite(t *testing.T) {
 	}
 	dirty := map[string]struct{}{identity.Key: {}}
 	batch := ManagedConversation{
-		Conversation: identity,
-		Watermark:    newer,
+		Conversation:     identity,
+		Watermark:        newer,
+		ChildSettlements: nil,
 		Attempts: []ManagedAttempt{
 			testAttempt(2, testItem(20, execution.EventKind(execution.Text), "answer", "latest")),
 		},

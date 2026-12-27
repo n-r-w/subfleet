@@ -28,7 +28,8 @@ import (
 const (
 	settlementKinds = `('` + string(execution.TurnFinished) + `','` +
 		string(execution.SteeringFailed) + `','` + string(execution.SubmissionFailed) + `')`
-	settlementOutcome = `CASE WHEN x.kind IN ` + settlementKinds + ` THEN
+	directChildSettlement = `cs.id IS NOT NULL AND x.kind IN ` + settlementKinds
+	settlementOutcome     = `CASE WHEN x.kind IN ` + settlementKinds + ` THEN
  CASE WHEN x.kind='` + string(execution.TurnFinished) + `' THEN json_extract(x.payload_json,'$.outcome')
  WHEN json_extract(x.payload_json,'$.outcome')='` + string(execution.Stopped) + `'
  THEN '` + string(execution.Stopped) + `'
@@ -182,7 +183,7 @@ func taskCandidateFilter() string {
  AND a.diagnostic IS NOT NULL AND a.diagnostic!='' AND NOT EXISTS (
  SELECT 1 FROM session_activity effect WHERE effect.call_id=a.call_id AND effect.phase='tool_effect'))
  OR m.id IS NOT NULL OR (a.run_id IS NOT NULL AND a.session_id IS NULL)
- OR (cs.id IS NOT NULL AND x.kind IN ` + settlementKinds + `)
+ OR (` + directChildSettlement + `)
  OR (cs.id IS NOT NULL AND x.kind IN ('` + string(execution.SessionCreated) + `',
  '` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `') AND NOT EXISTS (
  SELECT 1 FROM managed_calls c JOIN execution_attempts p

@@ -48,13 +48,21 @@ func TestProviderRoundTrip(t *testing.T) {
 		switch r.URL.Path {
 		case "/v1/embeddings":
 			assert.Equal(t, request{
-				Model: "embed", Input: []string{"prefix one", "prefix two"}, Query: "", Documents: nil, TopN: 0,
+				Model:     "embed",
+				Input:     []string{"prefix one", "prefix two"},
+				Query:     "",
+				Documents: nil,
+				TopN:      0,
 			}, got)
 			w.WriteHeader(http.StatusCreated)
 			_, _ = io.WriteString(w, `{"data":[{"index":1,"embedding":[3,4]},{"index":0,"embedding":[0,-2]}]}`)
 		case "/v1/rerank":
 			assert.Equal(t, request{
-				Model: "rank", Input: nil, Query: "question", Documents: []string{"one", "two"}, TopN: 2,
+				Model:     "rank",
+				Input:     nil,
+				Query:     "question",
+				Documents: []string{"one", "two"},
+				TopN:      2,
 			}, got)
 			_, _ = io.WriteString(w, `{"results":[{"index":1,"relevance_score":0.875}]}`)
 		default:
@@ -70,7 +78,10 @@ func TestProviderRoundTrip(t *testing.T) {
 	vectors, embedErr := svc.Embed(t.Context(), embedRequest(base, mo.None[string](), time.Second))
 	scores, rankErr := svc.Rerank(t.Context(), memory.RerankRequest{
 		Provider: config.MemoryRerankerConfig{
-			BaseURL: base, Model: "rank", APIKeyEnv: mo.None[string](), Timeout: time.Second,
+			BaseURL:   base,
+			Model:     "rank",
+			APIKeyEnv: mo.None[string](),
+			Timeout:   time.Second,
 		},
 		Query:    "question",
 		Passages: []string{"one", "two"},
@@ -98,7 +109,10 @@ func TestProviderCredentialErrors(t *testing.T) {
 		requests.Add(1)
 		assert.Equal(t, "Bearer "+secret, r.Header.Get("Authorization"))
 		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = io.WriteString(w, "provider denied "+secret+"; account suspended: "+secret)
+		_, _ = io.WriteString(
+			w,
+			"provider denied "+secret+"; "+strings.Repeat("x", 5000)+"; account suspended: "+secret,
+		)
 	}))
 	t.Cleanup(srv.Close)
 	svc := New()
@@ -144,7 +158,7 @@ func TestProviderBadResponses(t *testing.T) {
 		},
 		{
 			name: "bounded server error", status: http.StatusBadGateway,
-			body: strings.Repeat("x", 8192), want: "502 Bad Gateway",
+			body: strings.Repeat("x", 70<<10), want: "502 Bad Gateway",
 		},
 		{name: "broken JSON", status: http.StatusOK, body: `{"data":`, want: ""},
 		{name: "missing embedding", status: http.StatusOK, body: `{"data":[{"index":0,"embedding":[1]}]}`, want: ""},
@@ -178,7 +192,42 @@ func TestProviderBadResponses(t *testing.T) {
 			if tc.want != "" {
 				require.ErrorContains(t, err, tc.want)
 				require.ErrorContains(t, err, tc.body[:min(len(tc.body), 4096)])
-				require.Less(t, len(err.Error()), 8192)
+				if len(tc.body) > 64<<10 {
+					require.ErrorContains(t, err, "[response truncated]")
+					require.Less(t, len(err.Error()), 65<<10)
+				} else {
+					require.NotContains(t, err.Error(), "[response truncated]")
+				}
+			}
+		})
+	}
+}
+
+// TestProviderEmbeddingCoordinates distinguishes a malformed null from a genuine zero.
+func TestProviderEmbeddingCoordinates(t *testing.T) {
+	t.Parallel()
+	for _, coordinate := range []string{"null", "0"} {
+		t.Run(coordinate, func(t *testing.T) {
+			t.Parallel()
+			// Arrange two vectors for the two requested texts.
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(
+					w,
+					`{"data":[{"index":0,"embedding":[`+coordinate+`,1]},{"index":1,"embedding":[1,0]}]}`,
+				)
+			}))
+			t.Cleanup(srv.Close)
+			svc := New()
+			t.Cleanup(svc.CloseIdleConnections)
+			// Act by decoding the provider response.
+			got, err := svc.Embed(t.Context(), embedRequest(srv.URL, mo.None[string](), 0))
+			// Assert only numeric coordinates are accepted.
+			if coordinate == "null" {
+				require.Error(t, err)
+				require.Nil(t, got)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, [][]float32{{0, 1}, {1, 0}}, got)
 			}
 		})
 	}
@@ -254,7 +303,12 @@ func TestProviderInterruptedError(t *testing.T) {
 func embedRequest(base string, key mo.Option[string], timeout time.Duration) memory.EmbedRequest {
 	return memory.EmbedRequest{
 		Provider: config.MemoryEmbeddingsConfig{
-			BaseURL: base, Model: "embed", APIKeyEnv: key, QueryPrefix: "", DocumentPrefix: "", Timeout: timeout,
+			BaseURL:        base,
+			Model:          "embed",
+			APIKeyEnv:      key,
+			QueryPrefix:    "",
+			DocumentPrefix: "",
+			Timeout:        timeout,
 		},
 		Texts: []string{"prefix one", "prefix two"},
 	}

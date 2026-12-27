@@ -41,8 +41,9 @@ func TestManagedAssembly(t *testing.T) {
 		WorkflowCalls: nil,
 	}
 	source := ManagedConversation{
-		Conversation: testConversation("orch-1", "work"),
-		Watermark:    Watermark{},
+		Conversation:     testConversation("orch-1", "work"),
+		Watermark:        Watermark{},
+		ChildSettlements: nil,
 		Attempts: []ManagedAttempt{
 			testAttempt(1, blank, first, erase, replacement, following, steer, settle), open,
 		},

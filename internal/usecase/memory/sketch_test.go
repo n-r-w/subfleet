@@ -38,9 +38,10 @@ func TestSketchStaysAvailableWithoutStoredVectors(t *testing.T) {
 		SettledOnly: true,
 	}).Return(
 		ManagedConversation{
-			Conversation: identity,
-			Watermark:    Watermark{},
-			Attempts:     nil,
+			Conversation:     identity,
+			Watermark:        Watermark{},
+			ChildSettlements: nil,
+			Attempts:         nil,
 		}, nil)
 	store.EXPECT().LoadConversationVectors(gomock.Any(), identity.Key, documentFingerprint(cfg)).Return(nil, storeErr)
 	// Act by sketching without any usable index data.
@@ -84,9 +85,10 @@ func TestSketchUsesStoredNovelty(t *testing.T) {
 		SettledOnly: true,
 	}).
 		Return(ManagedConversation{
-			Conversation: c,
-			Watermark:    Watermark{},
-			Attempts:     attempts,
+			Conversation:     c,
+			Watermark:        Watermark{},
+			ChildSettlements: nil,
+			Attempts:         attempts,
 		}, nil).Times(2)
 	opening, novel, closing := rankChunk(
 		1,

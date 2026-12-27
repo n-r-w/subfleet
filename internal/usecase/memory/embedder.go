@@ -23,47 +23,66 @@ const (
 
 // embedLoop processes one root-sized batch at a time until the current backlog is exhausted.
 func (s *Service) embedLoop(ctx context.Context) {
+	var timer *time.Timer
+	var retry <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.embedWake:
-			g := s.snapshot()
-			if g.fingerprint == "" || s.embedder == nil {
-				continue
-			}
-			s.drainEmbeddings(ctx, g)
+		case <-retry:
 		}
+		if timer != nil {
+			timer.Stop()
+			retry = nil
+		}
+		g := s.snapshot()
+		if g.fingerprint == "" || s.embedder == nil || !s.drainEmbeddings(ctx, g) {
+			continue
+		}
+		// A quiet backlog gets another pass without revisiting poison chunks in the same drain.
+		if timer == nil {
+			timer = time.NewTimer(embeddingRetryMax)
+		} else {
+			timer.Reset(embeddingRetryMax)
+		}
+		retry = timer.C
 	}
 }
 
-// drainEmbeddings retries transient failures and skips repeatedly failing passages for this configuration.
-func (s *Service) drainEmbeddings(ctx context.Context, g generation) {
+// drainEmbeddings skips repeatedly failing passages for this pass and reports unfinished retryable work.
+func (s *Service) drainEmbeddings(ctx context.Context, g generation) bool {
 	retry := backoff.NewExponentialBackOff()
 	retry.InitialInterval, retry.MaxInterval, retry.RandomizationFactor = embeddingRetryInitial, embeddingRetryMax, 0
 	ctx, cancel := generationContext(ctx, g)
 	defer cancel()
 	failures := make(map[int64]int)
 	var skipped []int64
+	retrySkipped := false
 	for ctx.Err() == nil {
 		if s.snapshot().revision != g.revision {
-			return
+			return false
 		}
 		active, err := s.store.ActiveEmbeddingFingerprint(ctx)
 		if err != nil {
 			s.recordStorage(ctx, err)
-			return
+			return false
 		}
 		if active != g.fingerprint {
-			return
+			return false
 		}
 		batch, err := s.store.NextUnembeddedBatch(ctx, g.fingerprint, skipped, embeddingBatch)
 		if err != nil {
 			s.recordStorage(ctx, err)
-			return
+			return false
 		}
 		if len(batch) == 0 {
-			return
+			return retrySkipped
 		}
 		err = s.embedBatch(ctx, g, batch)
 		switch {
@@ -72,12 +91,13 @@ func (s *Service) drainEmbeddings(ctx context.Context, g generation) {
 				skipped = append(skipped, batch[i].ID)
 			}
 		case ctx.Err() != nil:
-			return
+			return false
 		case err != nil:
 			for i := range batch {
 				chunk := &batch[i]
 				failures[chunk.ID]++
 				if failures[chunk.ID] >= embeddingFailures {
+					retrySkipped = true
 					skipped = append(skipped, chunk.ID)
 					slog.WarnContext(
 						ctx,
@@ -90,7 +110,7 @@ func (s *Service) drainEmbeddings(ctx context.Context, g generation) {
 				}
 			}
 			if !waitFor(ctx, retry.NextBackOff()) {
-				return
+				return false
 			}
 		default:
 			retry.Reset()
@@ -99,6 +119,7 @@ func (s *Service) drainEmbeddings(ctx context.Context, g generation) {
 			}
 		}
 	}
+	return false
 }
 
 // embedBatch verifies durable eligibility immediately before dispatch and fences all persisted vectors.

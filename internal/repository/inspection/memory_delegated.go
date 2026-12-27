@@ -78,7 +78,7 @@ func (s *readSnapshot) readDelegatedMemory(
 			continue
 		}
 		selectedPrompts[span.Prompt] = true
-		if readErr := s.appendDelegatedSpan(ctx, read.Key, span, out); readErr != nil {
+		if readErr := s.appendDelegatedSpan(ctx, read.Key, span.PromptSpan, out); readErr != nil {
 			return readErr
 		}
 	}
@@ -97,25 +97,57 @@ func (s *readSnapshot) readDelegatedMemory(
 	return s.appendDelegatedPoints(ctx, points, first, keepCalls, out)
 }
 
+// memoryPromptSpan pairs the native interval with any later event that made it eligible for settled reads.
+type memoryPromptSpan struct {
+	webmonitor.PromptSpan       // Native interval for replay.
+	readyCursor           int64 // Settlement cursor for a delivered predecessor; zero for other spans.
+}
+
+// scanMemoryPromptSpan separates native coordinates from settlement eligibility.
+func scanMemoryPromptSpan(row *sql.Rows) (memoryPromptSpan, error) {
+	var span memoryPromptSpan
+	err := row.Scan(&span.Prompt, &span.First, &span.Last, &span.Cursor.First, &span.Cursor.Last, &span.readyCursor)
+	return span, err
+}
+
 // memoryPromptSpans limits indexed text to settled prompts, including legacy failed or refused attempts.
 func memoryPromptSpans(
 	ctx context.Context,
 	tx *sql.Tx,
 	read memory.ConversationRead,
 	upper int64,
-) ([]webmonitor.PromptSpan, error) {
+) ([]memoryPromptSpan, error) {
 	if !read.SettledOnly {
-		return readPromptSpans(ctx, tx, read.Key, upper)
+		const open = promptSpanSelect + `,0` + promptSpanSource + sessionNativeScope + promptSpanOrder
+		return readCheckoutRows(ctx, tx, open, scanMemoryPromptSpan, read.Key, upper)
 	}
-	// Without a result, a terminal event covers only the prefix through that event.
-	// A later retry can reuse the same prompt number.
-	const settled = `WITH terminal AS (
-  SELECT prompt_number,max(seq) AS seq FROM session_events WHERE session_id=?1 AND kind IN ` + settlementKinds + `
-  GROUP BY prompt_number
- ) ` + promptSpanSelect + ` LEFT JOIN terminal t ON t.prompt_number=` + nativePrompt +
-		` ` + sessionNativeScope + ` AND (` + nativePrompt + `=0 OR a.seq<=t.seq OR EXISTS (
+	// Walk backward from an admitted settlement across delivered steers only. The final
+	// settlement's activity cursor makes earlier segments replay on the incremental pass.
+	const settled = `WITH RECURSIVE terminals AS (
+  SELECT seq,prompt_number FROM session_events WHERE session_id=?1 AND kind IN ` + settlementKinds + `
+ ), terminal AS (
+  SELECT prompt_number,max(seq) AS seq FROM terminals GROUP BY prompt_number
+ ), admissions AS (
+  SELECT seq,prompt_number,kind,lag(seq) OVER (ORDER BY seq) AS previous
+  FROM session_events WHERE session_id=?1 AND kind IN ('` + string(execution.TurnAccepted) + `','` +
+		string(execution.TurnSteered) + `')
+ ), chain(seq, ready, predecessor) AS (
+  SELECT d.seq,max(a.cursor),0 FROM admissions d JOIN terminal t ON t.prompt_number=d.prompt_number AND t.seq>=d.seq
+  JOIN session_activity a ON a.session_id=?1 AND a.execution_seq=t.seq GROUP BY d.seq
+  UNION ALL
+  SELECT p.seq,c.ready,1 FROM chain c JOIN admissions d ON d.seq=c.seq JOIN admissions p ON p.seq=d.previous
+  WHERE d.kind='` + string(execution.TurnSteered) + `' AND NOT EXISTS (
+   SELECT 1 FROM terminals t WHERE t.prompt_number=p.prompt_number AND t.seq>=p.seq AND t.seq<d.seq
+  )
+ ), predecessors AS (
+  SELECT d.prompt_number,min(d.seq) AS seq,max(c.ready) AS ready FROM chain c JOIN admissions d ON d.seq=c.seq
+  WHERE c.predecessor GROUP BY d.prompt_number
+ ) ` + promptSpanSelect + `,coalesce(max(p.ready),0)` + promptSpanSource + `
+ LEFT JOIN terminal t ON t.prompt_number=` + nativePrompt + `
+ LEFT JOIN predecessors p ON p.prompt_number=` + nativePrompt +
+		` ` + sessionNativeScope + ` AND (` + nativePrompt + `=0 OR a.seq<=t.seq OR a.seq>=p.seq OR EXISTS (
  SELECT 1 FROM turn_results r WHERE r.session_id=?1 AND r.prompt_number=` + nativePrompt + `))` + promptSpanOrder
-	return readCheckoutRows(ctx, tx, settled, scanPromptSpan, read.Key, upper)
+	return readCheckoutRows(ctx, tx, settled, scanMemoryPromptSpan, read.Key, upper)
 }
 
 // latestActionCursor includes later phases that can change an older invocation's displayed result.
@@ -126,7 +158,7 @@ func latestActionCursor(action *delegation.Action) int64 {
 // delegatedReplayStart backs up to a complete affected prompt or a changed independent point.
 func delegatedReplayStart(
 	after memory.Watermark,
-	spans []webmonitor.PromptSpan,
+	spans []memoryPromptSpan,
 	points []webmonitor.SessionPoint,
 	actions []delegation.Action,
 ) int64 {
@@ -145,7 +177,8 @@ func delegatedReplayStart(
 		}
 	}
 	for _, span := range spans {
-		if span.Last > after.EventSeq || span.Cursor.Last > after.SourceCursor || changedPrompts[span.Prompt] {
+		if span.Last > after.EventSeq || max(span.Cursor.Last, span.readyCursor) > after.SourceCursor ||
+			changedPrompts[span.Prompt] {
 			start = min(start, span.Cursor.First)
 		}
 	}
@@ -167,7 +200,12 @@ func (s *readSnapshot) appendDelegatedSpan(
 	for after := span.First - 1; after < span.Last; {
 		events, readErr := s.ReadWebEventPage(
 			ctx,
-			webmonitor.WebEventQuery{ID: id, After: after, Upper: span.Last, Limit: pageSize},
+			webmonitor.WebEventQuery{
+				ID:    id,
+				After: after,
+				Upper: span.Last,
+				Limit: pageSize,
+			},
 		)
 		if readErr != nil {
 			return readErr
@@ -217,13 +255,10 @@ func (s *readSnapshot) appendDelegatedPoints(
 			if err != nil {
 				return err
 			}
-			out.Settlements[memory.ChildPointKey{SessionID: point.ID, Seq: point.Seq}] = memory.ChildSettlement{
-				Prompt:    result.PromptNumber,
-				Outcome:   result.Outcome,
-				StoppedBy: result.StoppedBy,
-				Response:  result.Response,
-				Error:     result.Error,
-			}
+			out.Settlements[memory.ChildPointKey{
+				SessionID: point.ID,
+				Seq:       point.Seq,
+			}] = memoryChildSettlement(result)
 		}
 		out.Points = append(out.Points, point)
 		out.Watermark.SourceCursor = max(out.Watermark.SourceCursor, point.Cursor)

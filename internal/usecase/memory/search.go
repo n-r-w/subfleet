@@ -45,6 +45,8 @@ func (s *Service) SearchHistory(ctx context.Context, req web.SearchRequest) (web
 	if err != nil {
 		return web.SearchResponse{}, err
 	}
+	ctx, cancel := generationContext(ctx, g)
+	defer cancel()
 	eligible, chunks, err := s.webSelection(ctx, req)
 	if err != nil {
 		return web.SearchResponse{}, err
@@ -75,6 +77,9 @@ func (s *Service) SearchHistory(ctx context.Context, req web.SearchRequest) (web
 			out.Hits,
 			webHit(match, req.Query, conversations[match.chunk.ConversationKey], eligible.Roots[match.chunk.RootID]),
 		)
+	}
+	if canceled := firstError(ctx.Err(), g.ctx.Err()); canceled != nil {
+		return web.SearchResponse{}, canceled
 	}
 	return out, nil
 }
@@ -305,7 +310,9 @@ func (s *Service) queryVector(ctx context.Context, g generation, query string) (
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	s.recordProvider(ctx, g, true, err)
+	if s.recordProvider(ctx, g, true, err) {
+		wake(s.embedWake)
+	}
 	return vector, err
 }
 
@@ -441,34 +448,33 @@ func findMatches(turns []historyTurn, query string, offset, limit int) web.FindR
 		Matches:      make([]web.FindMatch, 0, limit),
 	}
 	seen := make(map[blockKey]bool)
-	for _, turn := range turns {
-		for _, block := range turn.blocks {
-			key := blockKey{
-				conversation: "",
-				cursor:       block.cursor,
-				slot:         block.slot,
-				kind:         "",
-			}
-			if seen[key] {
-				continue
-			}
-			snippet, ranges := literalSnippet(block.text, query)
-			if len(ranges) == 0 {
-				continue
-			}
-			seen[key] = true
-			out.TotalEntries++
-			if out.TotalEntries > offset && len(out.Matches) < limit {
-				out.Matches = append(out.Matches, web.FindMatch{
-					AnchorCursor: block.cursor,
-					AnchorSlot:   block.slot,
-					TurnOrdinal:  turn.number,
-					BlockKind:    block.kind,
-					CreatedAt:    block.stamp,
-					Snippet:      snippet,
-					MatchRanges:  ranges,
-				})
-			}
+	for _, entry := range orderedFindBlocks(turns) {
+		block := entry.block
+		key := blockKey{
+			conversation: "",
+			cursor:       block.cursor,
+			slot:         block.slot,
+			kind:         "",
+		}
+		if seen[key] {
+			continue
+		}
+		snippet, ranges := literalSnippet(block.text, query)
+		if len(ranges) == 0 {
+			continue
+		}
+		seen[key] = true
+		out.TotalEntries++
+		if out.TotalEntries > offset && len(out.Matches) < limit {
+			out.Matches = append(out.Matches, web.FindMatch{
+				AnchorCursor: block.cursor,
+				AnchorSlot:   block.slot,
+				TurnOrdinal:  entry.turn,
+				BlockKind:    block.kind,
+				CreatedAt:    block.stamp,
+				Snippet:      snippet,
+				MatchRanges:  ranges,
+			})
 		}
 	}
 	out.HasMore = out.TotalEntries-offset > len(out.Matches)

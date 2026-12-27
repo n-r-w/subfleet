@@ -21,11 +21,12 @@ import (
 
 // Limits and wire values shared by both provider operations.
 const (
-	maxErrorBytes    = 4 << 10
+	maxErrorBytes    = 64 << 10
 	maxResponseBytes = 16 << 20
 	jsonContentType  = "application/json"
 	bearerPrefix     = "Bearer "
 	redactedKey      = "[redacted]"
+	truncatedBody    = " [response truncated]"
 )
 
 // Service sends embeddings and reranking requests through a shared HTTP connection pool.
@@ -110,7 +111,7 @@ func (s *Service) postJSON(ctx context.Context, target endpoint, payload, result
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return redactError(responseError(resp), key)
+		return redactError(responseError(resp, key), key)
 	}
 	body := http.MaxBytesReader(nil, resp.Body, maxResponseBytes)
 	if decodeErr := json.UnmarshalRead(body, result); decodeErr != nil {
@@ -142,12 +143,24 @@ func (e endpoint) newRequest(ctx context.Context, payload any, key string) (*htt
 }
 
 // responseError preserves the provider status and the bounded diagnostic body.
-func responseError(resp *http.Response) error {
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-	if err != nil {
-		return fmt.Errorf("memory provider returned HTTP %s: %s (read response: %w)", resp.Status, body, err)
+func responseError(resp *http.Response, key string) error {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes+1))
+	text := string(body)
+	if len(body) > maxErrorBytes {
+		text = string(body[:maxErrorBytes])
+		// The cap may split an echoed credential; do not retain its visible prefix.
+		for size := min(len(key)-1, len(text)); size > 0; size-- {
+			if body[maxErrorBytes] == key[size] && strings.HasSuffix(text, key[:size]) {
+				text = text[:len(text)-size] + redactedKey
+				break
+			}
+		}
+		text += truncatedBody
 	}
-	return fmt.Errorf("memory provider returned HTTP %s: %s", resp.Status, body)
+	if err != nil {
+		return fmt.Errorf("memory provider returned HTTP %s: %s (read response: %w)", resp.Status, text, err)
+	}
+	return fmt.Errorf("memory provider returned HTTP %s: %s", resp.Status, text)
 }
 
 // redactError removes echoed credentials without retaining a secret-bearing wrapped cause.

@@ -211,9 +211,10 @@ func TestExactProjectDates(t *testing.T) {
 		SettledOnly: true,
 	}).Return(
 		ManagedConversation{
-			Conversation: identity,
-			Watermark:    Watermark{},
-			Attempts:     []ManagedAttempt{testAttempt(1, older), testAttempt(2, newer)},
+			Conversation:     identity,
+			Watermark:        Watermark{},
+			ChildSettlements: nil,
+			Attempts:         []ManagedAttempt{testAttempt(1, older), testAttempt(2, newer)},
 		}, nil,
 	).Times(2)
 	// Act and assert the recent query matches only the newer passage, even though its chat is old.

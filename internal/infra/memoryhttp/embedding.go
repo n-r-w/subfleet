@@ -2,6 +2,8 @@ package memoryhttp
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"math"
 
@@ -24,8 +26,43 @@ type embeddingResponse struct {
 
 // embeddingItem is a provider vector with its original input position.
 type embeddingItem struct {
-	Index     *int      `json:"index"`     // Zero-based input position; nil if missing or null.
-	Embedding []float32 `json:"embedding"` // Raw vector components.
+	Index     *int                `json:"index"`     // Zero-based input position; nil if missing or null.
+	Embedding embeddingComponents `json:"embedding"` // Raw vector components.
+}
+
+// embeddingComponents decodes numeric coordinates without treating null as zero.
+type embeddingComponents []float32
+
+// UnmarshalJSONFrom reads the vector directly into a contiguous scalar slice.
+func (v *embeddingComponents) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	start, startErr := dec.ReadToken()
+	if startErr != nil {
+		return startErr
+	}
+	if start.Kind() != '[' {
+		return errors.New("embedding must be a JSON array")
+	}
+	*v = (*v)[:0]
+	for dec.PeekKind() != ']' {
+		token, err := dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		if token.Kind() != '0' {
+			return fmt.Errorf("embedding component %d must be a JSON number", len(*v))
+		}
+		value, err := token.Float()
+		if err != nil {
+			return fmt.Errorf("decode embedding component %d: %w", len(*v), err)
+		}
+		coordinate := float32(value)
+		if math.IsInf(float64(coordinate), 0) {
+			return fmt.Errorf("embedding component %d is out of float32 range", len(*v))
+		}
+		*v = append(*v, coordinate)
+	}
+	_, err := dec.ReadToken()
+	return err
 }
 
 // alignEmbeddings validates and normalizes vectors for a non-empty input batch.
@@ -71,9 +108,17 @@ func (s *Service) Embed(ctx context.Context, req memory.EmbedRequest) ([][]float
 		return nil, nil
 	}
 	p := req.Provider
-	target := endpoint{baseURL: p.BaseURL, route: embeddingsRoute, apiKeyEnv: p.APIKeyEnv, timeout: p.Timeout}
+	target := endpoint{
+		baseURL:   p.BaseURL,
+		route:     embeddingsRoute,
+		apiKeyEnv: p.APIKeyEnv,
+		timeout:   p.Timeout,
+	}
 	var response embeddingResponse
-	if err := s.postJSON(ctx, target, embeddingPayload{Model: p.Model, Input: req.Texts}, &response); err != nil {
+	if err := s.postJSON(ctx, target, embeddingPayload{
+		Model: p.Model,
+		Input: req.Texts,
+	}, &response); err != nil {
 		return nil, err
 	}
 	return alignEmbeddings(response.Data, len(req.Texts))

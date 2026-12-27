@@ -32,6 +32,15 @@ func (s *Service) ReadManagedConversation(
 		}
 		out.Conversation = rootMemoryConversation(root.OrEmpty())
 		out.Watermark.SourceCursor = read.After.SourceCursor
+		if !read.SettledOnly {
+			out.ChildSettlements, err = snapshot.readManagedChildSettlements(ctx, read)
+			if err != nil {
+				return err
+			}
+			for i := range out.ChildSettlements {
+				out.Watermark.SourceCursor = max(out.Watermark.SourceCursor, out.ChildSettlements[i].Cursor)
+			}
+		}
 		positions, err := snapshot.affectedManagedAttempts(ctx, read)
 		if err != nil {
 			return err
@@ -54,6 +63,31 @@ func (s *Service) ReadManagedConversation(
 		return nil
 	})
 	return out, err
+}
+
+// readManagedChildSettlements reads the same direct-child terminal rows as the task timeline.
+func (s *readSnapshot) readManagedChildSettlements(
+	ctx context.Context, read memory.ConversationRead,
+) ([]memory.ManagedChildSettlement, error) {
+	const query = `SELECT a.cursor,x.created_at_ms,` + childSettlementColumns + taskCandidateSource +
+		childSettlementResult + ` WHERE a.task_id=? AND a.cursor>? AND ` + directChildSettlement + ` ORDER BY a.cursor`
+	return readCheckoutRows(ctx, s.tx, query, scanManagedChildSettlement, read.Key, read.After.SourceCursor)
+}
+
+// scanManagedChildSettlement retains its own cursor even when no native tool echoes the result.
+func scanManagedChildSettlement(row *sql.Rows) (memory.ManagedChildSettlement, error) {
+	var located memory.ManagedChildSettlement
+	var ms int64
+	var child childSettlementRow
+	if err := row.Scan(&located.Cursor, &ms,
+		&child.ID, &child.Agent, &child.Description, &child.Prompt, &child.Outcome, &child.Payload, &child.Response,
+	); err != nil {
+		return located, err
+	}
+	result, err := decodeChildSettlement(&child)
+	located.CreatedAt = time.UnixMilli(ms).UTC()
+	located.Result = memoryChildSettlement(result)
+	return located, err
 }
 
 // managedMemoryPosition identifies an affected attempt and its latest recorded change.
@@ -116,7 +150,10 @@ func (s *readSnapshot) readManagedAttempts(
 	for j := range actions {
 		action := &actions[j]
 		i := indices[action.CallerAttempt.OrEmpty()]
-		attempts[i].Calls = append(attempts[i].Calls, memory.ManagedCall{Cursor: action.Invoked, Action: *action})
+		attempts[i].Calls = append(attempts[i].Calls, memory.ManagedCall{
+			Cursor: action.Invoked,
+			Action: *action,
+		})
 	}
 	err = readJournalAttempts(ctx, s.tx, id, string(encoded), func(id int64, call memory.ManagedWorkflowCall) {
 		if subfleetmcp.WorkflowMutationOp(client.SubfleetServerKey, call.Tool) == "" {

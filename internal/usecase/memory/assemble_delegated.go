@@ -103,8 +103,7 @@ func delegatedPoint(
 		SessionID: point.ID,
 		Seq:       point.Seq,
 	}]; ok {
-		text := joinText(string(result.Outcome), result.Response.OrEmpty(), result.Error.OrEmpty())
-		return last, makeBlock(memory.BlockOutcome, text, row.Cursor, row.Slot, row.CreatedAt), true
+		return last, result.block(row.Cursor, row.Slot, row.CreatedAt), true
 	}
 	return 0, historyBlock{}, false
 }
@@ -188,7 +187,7 @@ func delegatedTool(entry *transcript.Entry, settled bool) (text, result string) 
 	}
 	if entry.SoleResult ||
 		entry.ToolState == transcript.ToolPending && entry.Subject == "" && len(entry.ToolArgs) == 0 {
-		return text, entry.Detail
+		return text, sanitizeToolBody(entry.ToolServer, entry.ToolName, entry.Detail)
 	}
-	return text, entry.Result
+	return text, sanitizeToolBody(entry.ToolServer, entry.ToolName, entry.Result)
 }

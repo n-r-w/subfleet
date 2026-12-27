@@ -20,25 +20,62 @@ const (
 	protocolOmitted = "[protocol field omitted]"
 )
 
+// protocolValue matches a quoted or bare protocol field value.
+const protocolValue = `(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;}\]]+)`
+
 // Patterns recognize binary transport encodings and protocol coordinates in free-form text.
 var (
-	dataURI   = regexp.MustCompile(`(?i)data:[a-z0-9/+.-]+(?:;[a-z0-9=._-]+)*;base64,[a-z0-9+/=\r\n]+`)
-	binaryRun = regexp.MustCompile(
+	dataURI    = regexp.MustCompile(`(?i)data:[a-z0-9/+.-]+(?:;[a-z0-9=._-]+)*;base64,[a-z0-9+/]+={0,2}`)
+	base64Line = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
+	binaryRun  = regexp.MustCompile(
 		`(?:[A-Za-z0-9+/]{24,}={0,2}\r?\n)+[A-Za-z0-9+/]{24,}={0,2}|[A-Za-z0-9+/]{512,}={0,2}`,
 	)
-	protocolField = regexp.MustCompile(
-		`(?i)"?(?:orchestrator_token|run_id|revision)"?[\t ]*[:=][\t ]*` +
-			`(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;}\]]+)`,
-	)
-	protocolToken = regexp.MustCompile(`\bsfo_[A-Za-z0-9_-]+\b`)
+	tokenField         = regexp.MustCompile(`(?i)"?\borchestrator_token\b"?[\t ]*[:=][\t ]*` + protocolValue)
+	workflowCoordinate = regexp.MustCompile(`"(?:run_id|revision)"\s*:\s*` + protocolValue)
+	protocolToken      = regexp.MustCompile(`\bsfo_[A-Za-z0-9_-]+\b`)
 )
 
 // sanitize removes transport payloads and private protocol coordinates without rewriting other text.
 func sanitize(text string) string {
-	text = dataURI.ReplaceAllString(text, binaryOmitted)
+	text = stripDataURIs(text)
 	text = stripBinaryRuns(text)
-	text = protocolField.ReplaceAllString(text, protocolOmitted)
+	text = stripWorkflowJSON(text)
+	text = tokenField.ReplaceAllString(text, protocolOmitted)
 	return protocolToken.ReplaceAllString(text, protocolOmitted)
+}
+
+// stripDataURIs redacts inline payloads without treating the start of the next caption as base64.
+func stripDataURIs(text string) string {
+	var clean strings.Builder
+	var copied int
+	for _, span := range dataURI.FindAllStringIndex(text, -1) {
+		clean.WriteString(text[copied:span[0]])
+		clean.WriteString(binaryOmitted)
+		copied = dataURIEnd(text, span[1])
+	}
+	if copied == 0 {
+		return text
+	}
+	clean.WriteString(text[copied:])
+	return clean.String()
+}
+
+// dataURIEnd admits complete, plausible wrapped lines only until the payload's first padding.
+func dataURIEnd(text string, end int) int {
+	for end < len(text) && text[end-1] != '=' {
+		tail := strings.TrimPrefix(text[end:], "\r")
+		remainder, newline := strings.CutPrefix(tail, "\n")
+		if !newline {
+			break
+		}
+		line, _, _ := strings.Cut(remainder, "\n")
+		line = strings.TrimSuffix(line, "\r")
+		if !base64Line.MatchString(line) || !looksBinary(line) {
+			break
+		}
+		end = len(text) - len(remainder) + len(line)
+	}
+	return end
 }
 
 // stripBinaryRuns redacts complete standalone encodings, not fragments within identifiers.
@@ -109,6 +146,7 @@ func toolContent(
 	marker = name
 	cleanArgs := subfleetmcp.DisplayToolArgs(server, name, args)
 	if len(cleanArgs) != 0 {
+		sanitizeArgument(cleanArgs)
 		if encoded, err := json.Marshal(cleanArgs, json.Deterministic(true)); err == nil {
 			marker = joinText(marker, string(encoded))
 		}
@@ -123,7 +161,49 @@ func toolContent(
 	if call, ok := transcript.ParseSubagentCall(server, name, transcript.SubagentCallState(state), args, payload); ok {
 		return sanitize(marker), subagentResult(call)
 	}
-	return sanitize(marker), sanitize(subfleetmcp.DisplayToolResult(server, name, output, text, state))
+	return sanitize(
+			marker,
+		), sanitizeToolBody(
+			server,
+			name,
+			subfleetmcp.DisplayToolResult(server, name, output, text, state),
+		)
+}
+
+// sanitizeToolBody uses verified workflow identity when a reply omits its workflow ID.
+func sanitizeToolBody(server, name, text string) string {
+	if subfleetmcp.WorkflowMutationOp(server, name) != "" {
+		text = workflowCoordinate.ReplaceAllString(text, protocolOmitted)
+	}
+	return sanitize(text)
+}
+
+// sanitizeArgument cleans values in the detached display tree before JSON escapes line breaks.
+func sanitizeArgument(value any) any {
+	switch arg := value.(type) {
+	case map[string]any:
+		for key, child := range arg {
+			arg[key] = sanitizeArgument(child)
+		}
+	case []any:
+		for i, child := range arg {
+			arg[i] = sanitizeArgument(child)
+		}
+	case []map[string]any:
+		for _, child := range arg {
+			sanitizeArgument(child)
+		}
+	case []string:
+		// The display copier only detaches containers that it traverses.
+		clean := make([]string, len(arg))
+		for i, child := range arg {
+			clean[i] = sanitize(child)
+		}
+		return clean
+	case string:
+		return sanitize(arg)
+	}
+	return value
 }
 
 // workflowReadText keeps authored workflow details but never serializes run coordinates.

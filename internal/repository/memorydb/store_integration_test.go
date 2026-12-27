@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -415,12 +416,29 @@ func TestRecreate(t *testing.T) {
 		require.ErrorIs(t, operationErr, original)
 	}
 	require.ErrorIs(t, recreateErr, context.Canceled)
-	require.ErrorIs(t, s.StorageError(), recreateErr)
+	require.ErrorIs(t, s.StorageError(), original)
 	// Act by recreating again and writing and reading real chunks on the same Service.
 	require.NoError(t, s.Recreate(t.Context()))
 	c := indexed("orch-1", "orch-1", "p")
 	upsert(t, s, c, 1, passage(c, 1, 1, domain.BlockUser, "recovered"))
 	// Assert state is no longer degraded and the recreated schema is queryable.
+	require.NoError(t, s.StorageError())
+	require.Len(t, search(t, s, filterFor(c.Conversation.Key), 1, 1, "recovered"), 1)
+	// Act by canceling recreation while a reader holds the pool lock.
+	blocked, abort := context.WithCancel(t.Context())
+	defer abort()
+	finished := make(chan error, 1)
+	s.mu.RLock()
+	go func() { finished <- s.Recreate(blocked) }()
+	// TryRLock starts failing only after recreation has queued its exclusive lock.
+	for s.mu.TryRLock() {
+		s.mu.RUnlock()
+		runtime.Gosched()
+	}
+	abort()
+	s.mu.RUnlock()
+	// Assert the canceled rebuild leaves the live pools and existing index intact.
+	require.ErrorIs(t, <-finished, context.Canceled)
 	require.NoError(t, s.StorageError())
 	require.Len(t, search(t, s, filterFor(c.Conversation.Key), 1, 1, "recovered"), 1)
 	// Act by recreating again with live pools and a separate durable file beside the index.

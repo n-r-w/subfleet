@@ -6,6 +6,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -55,6 +56,17 @@ func decodeChildSettlement(row *childSettlementRow) (webmonitor.ChildSettlement,
 		Response:     response,
 		Error:        message,
 	}, nil
+}
+
+// memoryChildSettlement retains the text and outcome shared by managed and delegated Find.
+func memoryChildSettlement(result webmonitor.ChildSettlement) memory.ChildSettlement {
+	return memory.ChildSettlement{
+		Prompt:    result.PromptNumber,
+		Outcome:   result.Outcome,
+		StoppedBy: result.StoppedBy,
+		Response:  result.Response,
+		Error:     result.Error,
+	}
 }
 
 // ReadChildSettlement hydrates a selected immutable terminal event inside the pinned snapshot.

@@ -108,7 +108,7 @@ func (s *Service) Get(ctx context.Context, caller mcp.CallerContext, req mcp.Get
 	}
 	out := mcp.GetResponse{
 		TargetID:   encodeRef(c.Key, c.ParentID.IsSome()),
-		Title:      root.Title,
+		Title:      sanitize(root.Title),
 		Role:       c.Role,
 		TotalTurns: len(turns),
 		Turns:      nil,

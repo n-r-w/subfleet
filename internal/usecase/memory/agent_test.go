@@ -37,9 +37,10 @@ func TestGetResumesInsideOneRenderedBlock(t *testing.T) {
 	item := testItem(11, execution.EventKind(execution.ToolResult), "tool", body)
 	item.Item.Tool, item.Item.ToolID = "shell", "invocation"
 	source := ManagedConversation{
-		Conversation: identity,
-		Watermark:    Watermark{},
-		Attempts:     []ManagedAttempt{testAttempt(1, item)},
+		Conversation:     identity,
+		Watermark:        Watermark{},
+		ChildSettlements: nil,
+		Attempts:         []ManagedAttempt{testAttempt(1, item)},
 	}
 	history.EXPECT().ResolveConversationIdentity(gomock.Any(), identity.Key).Return(mo.Some(identity), nil).Times(5)
 	history.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).Times(5)
@@ -149,9 +150,10 @@ func TestFindUsesVisiblePolicy(t *testing.T) {
 		WorkflowCalls: nil,
 	}
 	source := ManagedConversation{
-		Conversation: c,
-		Watermark:    Watermark{},
-		Attempts:     []ManagedAttempt{attempt},
+		Conversation:     c,
+		Watermark:        Watermark{},
+		ChildSettlements: nil,
+		Attempts:         []ManagedAttempt{attempt},
 	}
 	history.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
 		Key:         c.Key,
@@ -333,9 +335,10 @@ func TestGetTailAndValidatedBlockSelection(t *testing.T) {
 		SettledOnly: true,
 	}).Return(
 		ManagedConversation{
-			Conversation: identity,
-			Watermark:    Watermark{},
-			Attempts:     []ManagedAttempt{older, latter},
+			Conversation:     identity,
+			Watermark:        Watermark{},
+			ChildSettlements: nil,
+			Attempts:         []ManagedAttempt{older, latter},
 		}, nil).Times(2)
 	// Act and assert tail selects the latest chronological turn and returns an inline child locator.
 	var tail mcp.GetRequest

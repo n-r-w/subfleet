@@ -110,6 +110,11 @@ func TestHygiene(t *testing.T) {
 	text := strings.Join([]string{
 		"data:image/png;charset=UTF-8;name=image.1;base64,AAAA==", "!! " + binary, wrapped, ordinary,
 		`{"orchestrator_token":"canary","run_id":"opaque","revision":99}`, "auth sfo_example only",
+		"data:image/png;base64,AAAA==\nImportant conclusion", "config_revision=123; git revision: abcdef",
+		`{"revision":99,"config_revision":123}`,
+		`{"run_id":"nested-private","workflow_id":"flow","stage":{"id":"done","revision":321},"revision":17}`,
+		"data:image/png;base64," + binary[:76] + "\n" + binary[76:128] + "\nWrapped caption",
+		"data:image/png;base64," + binary[:76] + "\nABCDEFGHIJKLMNOPQRSTUVWXYZ caption",
 	}, "\n.\n")
 	// Act by sanitizing unstructured prose, then by projecting a structured init call.
 	clean := sanitize(text)
@@ -123,7 +128,17 @@ func TestHygiene(t *testing.T) {
 		subfleetmcp.Succeeded,
 	)
 	// Assert encodings, tokens, and raw init output are omitted but ordinary source text is unchanged.
-	require.Equal(t, 3, strings.Count(clean, binaryOmitted))
+	require.Equal(t, 6, strings.Count(clean, binaryOmitted))
+	require.Contains(t, clean, "ABCDEFGHIJKLMNOPQRSTUVWXYZ caption")
+	require.Contains(t, clean, "Wrapped caption")
+	require.NotContains(t, clean, binary[76:128])
+	require.NotContains(t, clean, "nested-private")
+	require.NotContains(t, clean, `"revision":17`)
+	require.Contains(t, clean, `"stage":{"id":"done","revision":321}`)
+	require.Contains(t, clean, "Important conclusion")
+	require.Contains(t, clean, "config_revision=123; git revision: abcdef")
+	require.Contains(t, clean, `{"revision":99,"config_revision":123}`)
+	require.NotContains(t, clean, `"revision":99}`)
 	require.Contains(t, clean, ordinary)
 	require.NotContains(t, clean, "opaque")
 	require.NotContains(t, clean, "canary")
