@@ -19,6 +19,7 @@ import (
 	branch "github.com/n-r-w/subfleet/internal/domain/branch"
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
 	review "github.com/n-r-w/subfleet/internal/domain/review"
+	settings "github.com/n-r-w/subfleet/internal/domain/settings"
 	workspace "github.com/n-r-w/subfleet/internal/domain/workspace"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
@@ -860,6 +861,120 @@ func (m *MockMemoryUsecase) Status(arg0 context.Context, arg1 bool, arg2 mo.Opti
 func (mr *MockMemoryUsecaseMockRecorder) Status(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Status", reflect.TypeOf((*MockMemoryUsecase)(nil).Status), arg0, arg1, arg2)
+}
+
+// MockSettingsUsecase is a mock of SettingsUsecase interface.
+type MockSettingsUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockSettingsUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockSettingsUsecaseMockRecorder is the mock recorder for MockSettingsUsecase.
+type MockSettingsUsecaseMockRecorder struct {
+	mock *MockSettingsUsecase
+}
+
+// NewMockSettingsUsecase creates a new mock instance.
+func NewMockSettingsUsecase(ctrl *gomock.Controller) *MockSettingsUsecase {
+	mock := &MockSettingsUsecase{ctrl: ctrl}
+	mock.recorder = &MockSettingsUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockSettingsUsecase) EXPECT() *MockSettingsUsecaseMockRecorder {
+	return m.recorder
+}
+
+// ListGlobal mocks base method.
+func (m *MockSettingsUsecase) ListGlobal(ctx context.Context, namespace mo.Option[settings.Namespace]) ([]settings.ResolvedNamespace, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListGlobal", ctx, namespace)
+	ret0, _ := ret[0].([]settings.ResolvedNamespace)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListGlobal indicates an expected call of ListGlobal.
+func (mr *MockSettingsUsecaseMockRecorder) ListGlobal(ctx, namespace any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListGlobal", reflect.TypeOf((*MockSettingsUsecase)(nil).ListGlobal), ctx, namespace)
+}
+
+// ListProject mocks base method.
+func (m *MockSettingsUsecase) ListProject(ctx context.Context, projectKey string, namespace mo.Option[settings.Namespace]) ([]settings.ResolvedNamespace, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListProject", ctx, projectKey, namespace)
+	ret0, _ := ret[0].([]settings.ResolvedNamespace)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListProject indicates an expected call of ListProject.
+func (mr *MockSettingsUsecaseMockRecorder) ListProject(ctx, projectKey, namespace any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProject", reflect.TypeOf((*MockSettingsUsecase)(nil).ListProject), ctx, projectKey, namespace)
+}
+
+// ResetGlobal mocks base method.
+func (m *MockSettingsUsecase) ResetGlobal(ctx context.Context, namespace settings.Namespace) (settings.ResolvedNamespace, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResetGlobal", ctx, namespace)
+	ret0, _ := ret[0].(settings.ResolvedNamespace)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResetGlobal indicates an expected call of ResetGlobal.
+func (mr *MockSettingsUsecaseMockRecorder) ResetGlobal(ctx, namespace any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResetGlobal", reflect.TypeOf((*MockSettingsUsecase)(nil).ResetGlobal), ctx, namespace)
+}
+
+// ResetProject mocks base method.
+func (m *MockSettingsUsecase) ResetProject(ctx context.Context, projectKey string, namespace settings.Namespace) (settings.ResolvedNamespace, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResetProject", ctx, projectKey, namespace)
+	ret0, _ := ret[0].(settings.ResolvedNamespace)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResetProject indicates an expected call of ResetProject.
+func (mr *MockSettingsUsecaseMockRecorder) ResetProject(ctx, projectKey, namespace any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResetProject", reflect.TypeOf((*MockSettingsUsecase)(nil).ResetProject), ctx, projectKey, namespace)
+}
+
+// UpdateGlobal mocks base method.
+func (m *MockSettingsUsecase) UpdateGlobal(ctx context.Context, namespace settings.Namespace, patch settings.Patch) (settings.ResolvedNamespace, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateGlobal", ctx, namespace, patch)
+	ret0, _ := ret[0].(settings.ResolvedNamespace)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateGlobal indicates an expected call of UpdateGlobal.
+func (mr *MockSettingsUsecaseMockRecorder) UpdateGlobal(ctx, namespace, patch any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateGlobal", reflect.TypeOf((*MockSettingsUsecase)(nil).UpdateGlobal), ctx, namespace, patch)
+}
+
+// UpdateProject mocks base method.
+func (m *MockSettingsUsecase) UpdateProject(ctx context.Context, projectKey string, namespace settings.Namespace, patch settings.Patch) (settings.ResolvedNamespace, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateProject", ctx, projectKey, namespace, patch)
+	ret0, _ := ret[0].(settings.ResolvedNamespace)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateProject indicates an expected call of UpdateProject.
+func (mr *MockSettingsUsecaseMockRecorder) UpdateProject(ctx, projectKey, namespace, patch any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProject", reflect.TypeOf((*MockSettingsUsecase)(nil).UpdateProject), ctx, projectKey, namespace, patch)
 }
 
 // MockReviewUsecase is a mock of ReviewUsecase interface.

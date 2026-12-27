@@ -39,6 +39,7 @@ import (
 	lifecyclerepo "github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	"github.com/n-r-w/subfleet/internal/repository/memorydb"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
+	settingsrepo "github.com/n-r-w/subfleet/internal/repository/settings"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
 	workspacerepo "github.com/n-r-w/subfleet/internal/repository/workspace"
@@ -54,6 +55,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	settingsuc "github.com/n-r-w/subfleet/internal/usecase/settings"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
@@ -269,6 +271,7 @@ func New(
 		workstageuc.New(workstagerepo.New(db), observations),
 		fileBrowser,
 		memSvc,
+		settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{}),
 	)
 	var webHandler http.Handler
 	if webListener != nil {

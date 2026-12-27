@@ -1645,6 +1645,117 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebProjectRestoreRequest'
+  /api/v1/web/projects/{projectKey}/settings:
+    get:
+      operationId: GetWebProjectSettings
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: namespace
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsListResponse'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+      tags:
+        - web
+  /api/v1/web/projects/{projectKey}/settings/{namespace}:
+    patch:
+      operationId: PatchWebProjectSettings
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebResolvedSettingsNamespace'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsValidationError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebSettingsPatchRequest'
+    delete:
+      operationId: DeleteWebProjectSettings
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebResolvedSettingsNamespace'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+      tags:
+        - web
   /api/v1/web/projects/{projectKey}/setup-script:
     put:
       operationId: UpdateProjectSetupScript
@@ -1983,6 +2094,90 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+  /api/v1/web/settings:
+    get:
+      operationId: GetWebSettings
+      parameters:
+        - name: namespace
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsListResponse'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+      tags:
+        - web
+  /api/v1/web/settings/{namespace}:
+    patch:
+      operationId: PatchWebSettings
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebResolvedSettingsNamespace'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsValidationError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebSettingsPatchRequest'
+    delete:
+      operationId: DeleteWebSettings
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebResolvedSettingsNamespace'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
       tags:
         - web
   /api/v1/web/stops:
@@ -6863,6 +7058,58 @@ components:
             type: string
       allOf:
         - $ref: '#/components/schemas/WebWorkspace'
+    WebResolvedSettingField:
+      type: object
+      required:
+        - key
+        - kind
+        - value
+        - source
+        - explicit
+        - inherited_value
+        - default_value
+        - allow_project_override
+        - allow_empty
+      properties:
+        key:
+          type: string
+        kind:
+          $ref: '#/components/schemas/WebSettingValueKind'
+        value:
+          $ref: '#/components/schemas/WebSettingValue'
+        source:
+          $ref: '#/components/schemas/WebSettingSource'
+        explicit:
+          type: boolean
+        inherited_value:
+          $ref: '#/components/schemas/WebSettingValue'
+        default_value:
+          $ref: '#/components/schemas/WebSettingValue'
+        allow_project_override:
+          type: boolean
+        allow_empty:
+          type: boolean
+      description: A preference as resolved for the requested scope.
+    WebResolvedSettingsNamespace:
+      type: object
+      required:
+        - namespace
+        - scope
+        - fields
+      properties:
+        namespace:
+          type: string
+        scope:
+          type: string
+          enum:
+            - global
+            - project
+        project_key:
+          type: string
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebResolvedSettingField'
     WebResumeQueue:
       type: object
       required:
@@ -7190,6 +7437,39 @@ components:
         stage_id:
           type: string
       description: Assignment of a stage; omit stage_id or send an empty string to clear it.
+    WebSettingFieldError:
+      type: object
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+    WebSettingSource:
+      type: string
+      enum:
+        - default
+        - global
+        - project
+    WebSettingValue:
+      type: object
+      required:
+        - kind
+      properties:
+        kind:
+          $ref: '#/components/schemas/WebSettingValueKind'
+        string_value:
+          type: string
+        bool_value:
+          type: boolean
+      description: A typed preference. Exactly the value arm matching kind must be supplied.
+    WebSettingValueKind:
+      type: string
+      enum:
+        - string
+        - bool
     WebSettings:
       type: object
       required:
@@ -7214,6 +7494,58 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebIntent'
+    WebSettingsError:
+      type: object
+      required:
+        - error
+        - code
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum:
+            - unknown_namespace
+            - project_not_found
+            - project_deleting
+    WebSettingsListResponse:
+      type: object
+      required:
+        - namespaces
+      properties:
+        namespaces:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebResolvedSettingsNamespace'
+    WebSettingsPatchRequest:
+      type: object
+      properties:
+        values:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/WebSettingValue'
+        reset:
+          type: array
+          items:
+            type: string
+      description: Sets or resets individual fields atomically.
+    WebSettingsValidationError:
+      type: object
+      required:
+        - error
+        - code
+        - field_errors
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum:
+            - validation_failed
+        field_errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSettingFieldError'
     WebStop:
       type: object
       required:

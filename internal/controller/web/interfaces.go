@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -362,6 +363,39 @@ type MemoryUsecase interface {
 	FindInConversation(context.Context, FindRequest) (FindResponse, error)
 	Status(context.Context, bool, mo.Option[string]) (StatusSnapshot, error)
 	Rebuild(context.Context) error
+}
+
+// SettingsUsecase resolves and edits registered settings namespaces.
+type SettingsUsecase interface {
+	// ListGlobal resolves global settings, optionally limited to one namespace.
+	ListGlobal(ctx context.Context, namespace mo.Option[settings.Namespace]) ([]settings.ResolvedNamespace, error)
+	// UpdateGlobal patches explicit global values.
+	UpdateGlobal(
+		ctx context.Context,
+		namespace settings.Namespace,
+		patch settings.Patch,
+	) (settings.ResolvedNamespace, error)
+	// ResetGlobal removes all known global overrides for the namespace.
+	ResetGlobal(ctx context.Context, namespace settings.Namespace) (settings.ResolvedNamespace, error)
+	// ListProject resolves settings for a registered project.
+	ListProject(
+		ctx context.Context,
+		projectKey string,
+		namespace mo.Option[settings.Namespace],
+	) ([]settings.ResolvedNamespace, error)
+	// UpdateProject patches explicit values for a registered project.
+	UpdateProject(
+		ctx context.Context,
+		projectKey string,
+		namespace settings.Namespace,
+		patch settings.Patch,
+	) (settings.ResolvedNamespace, error)
+	// ResetProject removes all known overrides in the project's namespace.
+	ResetProject(
+		ctx context.Context,
+		projectKey string,
+		namespace settings.Namespace,
+	) (settings.ResolvedNamespace, error)
 }
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=web -build_constraint=!integration

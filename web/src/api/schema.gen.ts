@@ -550,6 +550,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/projects/{projectKey}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetWebProjectSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/settings/{namespace}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["DeleteWebProjectSettings"];
+        options?: never;
+        head?: never;
+        patch: operations["PatchWebProjectSettings"];
+        trace?: never;
+    };
     "/api/v1/web/projects/{projectKey}/setup-script": {
         parameters: {
             query?: never;
@@ -660,6 +692,38 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetWebSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/settings/{namespace}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["DeleteWebSettings"];
+        options?: never;
+        head?: never;
+        patch: operations["PatchWebSettings"];
         trace?: never;
     };
     "/api/v1/web/stops": {
@@ -2480,6 +2544,25 @@ export interface components {
             physical_cwd: string;
             workflows: string[];
         } & components["schemas"]["WebWorkspace"];
+        /** @description A preference as resolved for the requested scope. */
+        WebResolvedSettingField: {
+            key: string;
+            kind: components["schemas"]["WebSettingValueKind"];
+            value: components["schemas"]["WebSettingValue"];
+            source: components["schemas"]["WebSettingSource"];
+            explicit: boolean;
+            inherited_value: components["schemas"]["WebSettingValue"];
+            default_value: components["schemas"]["WebSettingValue"];
+            allow_project_override: boolean;
+            allow_empty: boolean;
+        };
+        WebResolvedSettingsNamespace: {
+            namespace: string;
+            /** @enum {string} */
+            scope: "global" | "project";
+            project_key?: string;
+            fields: components["schemas"]["WebResolvedSettingField"][];
+        };
         WebResumeQueue: {
             /** Format: int64 */
             revision: number;
@@ -2630,6 +2713,20 @@ export interface components {
         WebSetTaskWorkStage: {
             stage_id?: string;
         };
+        WebSettingFieldError: {
+            field: string;
+            message: string;
+        };
+        /** @enum {string} */
+        WebSettingSource: "default" | "global" | "project";
+        /** @description A typed preference. Exactly the value arm matching kind must be supplied. */
+        WebSettingValue: {
+            kind: components["schemas"]["WebSettingValueKind"];
+            string_value?: string;
+            bool_value?: boolean;
+        };
+        /** @enum {string} */
+        WebSettingValueKind: "string" | "bool";
         WebSettings: {
             /** Format: int64 */
             epoch: number;
@@ -2640,6 +2737,27 @@ export interface components {
             model: string;
             thinking: string;
         } & components["schemas"]["WebIntent"];
+        WebSettingsError: {
+            error: string;
+            /** @enum {string} */
+            code: "unknown_namespace" | "project_not_found" | "project_deleting";
+        };
+        WebSettingsListResponse: {
+            namespaces: components["schemas"]["WebResolvedSettingsNamespace"][];
+        };
+        /** @description Sets or resets individual fields atomically. */
+        WebSettingsPatchRequest: {
+            values?: {
+                [key: string]: components["schemas"]["WebSettingValue"];
+            };
+            reset?: string[];
+        };
+        WebSettingsValidationError: {
+            error: string;
+            /** @enum {string} */
+            code: "validation_failed";
+            field_errors: components["schemas"]["WebSettingFieldError"][];
+        };
         WebStop: {
             task_id: string;
             session_id?: string;
@@ -5065,6 +5183,134 @@ export interface operations {
             };
         };
     };
+    GetWebProjectSettings: {
+        parameters: {
+            query?: {
+                namespace?: string;
+            };
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsListResponse"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsError"];
+                };
+            };
+        };
+    };
+    DeleteWebProjectSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+                namespace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebResolvedSettingsNamespace"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsError"];
+                };
+            };
+        };
+    };
+    PatchWebProjectSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+                namespace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSettingsPatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebResolvedSettingsNamespace"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsValidationError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsError"];
+                };
+            };
+        };
+    };
     UpdateProjectSetupScript: {
         parameters: {
             query?: never;
@@ -5483,6 +5729,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+        };
+    };
+    GetWebSettings: {
+        parameters: {
+            query?: {
+                namespace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsListResponse"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsError"];
+                };
+            };
+        };
+    };
+    DeleteWebSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                namespace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebResolvedSettingsNamespace"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsError"];
+                };
+            };
+        };
+    };
+    PatchWebSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                namespace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSettingsPatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebResolvedSettingsNamespace"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsValidationError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSettingsError"];
                 };
             };
         };

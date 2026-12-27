@@ -876,6 +876,24 @@ func (e WebPromptBindingKind) Valid() bool {
 	}
 }
 
+// Defines values for WebResolvedSettingsNamespaceScope.
+const (
+	WebResolvedSettingsNamespaceScopeGlobal  WebResolvedSettingsNamespaceScope = "global"
+	WebResolvedSettingsNamespaceScopeProject WebResolvedSettingsNamespaceScope = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebResolvedSettingsNamespaceScope enum.
+func (e WebResolvedSettingsNamespaceScope) Valid() bool {
+	switch e {
+	case WebResolvedSettingsNamespaceScopeGlobal:
+		return true
+	case WebResolvedSettingsNamespaceScopeProject:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebReviewErrorCode.
 const (
 	WebReviewErrorCodeGitUnavailable   WebReviewErrorCode = "git_unavailable"
@@ -996,6 +1014,81 @@ func (e WebSessionStatus) Valid() bool {
 	case WebSessionStatusStarting:
 		return true
 	case WebSessionStatusSuspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSettingSource.
+const (
+	WebSettingSourceDefault WebSettingSource = "default"
+	WebSettingSourceGlobal  WebSettingSource = "global"
+	WebSettingSourceProject WebSettingSource = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingSource enum.
+func (e WebSettingSource) Valid() bool {
+	switch e {
+	case WebSettingSourceDefault:
+		return true
+	case WebSettingSourceGlobal:
+		return true
+	case WebSettingSourceProject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSettingValueKind.
+const (
+	Bool   WebSettingValueKind = "bool"
+	String WebSettingValueKind = "string"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingValueKind enum.
+func (e WebSettingValueKind) Valid() bool {
+	switch e {
+	case Bool:
+		return true
+	case String:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSettingsErrorCode.
+const (
+	ProjectDeleting  WebSettingsErrorCode = "project_deleting"
+	ProjectNotFound  WebSettingsErrorCode = "project_not_found"
+	UnknownNamespace WebSettingsErrorCode = "unknown_namespace"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingsErrorCode enum.
+func (e WebSettingsErrorCode) Valid() bool {
+	switch e {
+	case ProjectDeleting:
+		return true
+	case ProjectNotFound:
+		return true
+	case UnknownNamespace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSettingsValidationErrorCode.
+const (
+	ValidationFailed WebSettingsValidationErrorCode = "validation_failed"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingsValidationErrorCode enum.
+func (e WebSettingsValidationErrorCode) Valid() bool {
+	switch e {
+	case ValidationFailed:
 		return true
 	default:
 		return false
@@ -2811,6 +2904,36 @@ type WebResolution struct {
 	WorktreeId    *string  `json:"worktree_id,omitempty"`
 }
 
+// WebResolvedSettingField A preference as resolved for the requested scope.
+type WebResolvedSettingField struct {
+	AllowEmpty           bool `json:"allow_empty"`
+	AllowProjectOverride bool `json:"allow_project_override"`
+
+	// DefaultValue A typed preference. Exactly the value arm matching kind must be supplied.
+	DefaultValue WebSettingValue `json:"default_value"`
+	Explicit     bool            `json:"explicit"`
+
+	// InheritedValue A typed preference. Exactly the value arm matching kind must be supplied.
+	InheritedValue WebSettingValue     `json:"inherited_value"`
+	Key            string              `json:"key"`
+	Kind           WebSettingValueKind `json:"kind"`
+	Source         WebSettingSource    `json:"source"`
+
+	// Value A typed preference. Exactly the value arm matching kind must be supplied.
+	Value WebSettingValue `json:"value"`
+}
+
+// WebResolvedSettingsNamespace defines model for WebResolvedSettingsNamespace.
+type WebResolvedSettingsNamespace struct {
+	Fields     []WebResolvedSettingField         `json:"fields"`
+	Namespace  string                            `json:"namespace"`
+	ProjectKey *string                           `json:"project_key,omitempty"`
+	Scope      WebResolvedSettingsNamespaceScope `json:"scope"`
+}
+
+// WebResolvedSettingsNamespaceScope defines model for WebResolvedSettingsNamespace.Scope.
+type WebResolvedSettingsNamespaceScope string
+
 // WebResumeQueue defines model for WebResumeQueue.
 type WebResumeQueue struct {
 	OperationId string `json:"operation_id"`
@@ -2983,6 +3106,25 @@ type WebSetTaskWorkStage struct {
 	StageId *string `json:"stage_id,omitempty"`
 }
 
+// WebSettingFieldError defines model for WebSettingFieldError.
+type WebSettingFieldError struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
+}
+
+// WebSettingSource defines model for WebSettingSource.
+type WebSettingSource string
+
+// WebSettingValue A typed preference. Exactly the value arm matching kind must be supplied.
+type WebSettingValue struct {
+	BoolValue   *bool               `json:"bool_value,omitempty"`
+	Kind        WebSettingValueKind `json:"kind"`
+	StringValue *string             `json:"string_value,omitempty"`
+}
+
+// WebSettingValueKind defines model for WebSettingValueKind.
+type WebSettingValueKind string
+
 // WebSettings defines model for WebSettings.
 type WebSettings struct {
 	CapabilityRevision int64  `json:"capability_revision"`
@@ -2992,6 +3134,36 @@ type WebSettings struct {
 	Revision           int64  `json:"revision"`
 	Thinking           string `json:"thinking"`
 }
+
+// WebSettingsError defines model for WebSettingsError.
+type WebSettingsError struct {
+	Code  WebSettingsErrorCode `json:"code"`
+	Error string               `json:"error"`
+}
+
+// WebSettingsErrorCode defines model for WebSettingsError.Code.
+type WebSettingsErrorCode string
+
+// WebSettingsListResponse defines model for WebSettingsListResponse.
+type WebSettingsListResponse struct {
+	Namespaces []WebResolvedSettingsNamespace `json:"namespaces"`
+}
+
+// WebSettingsPatchRequest Sets or resets individual fields atomically.
+type WebSettingsPatchRequest struct {
+	Reset  *[]string                   `json:"reset,omitempty"`
+	Values *map[string]WebSettingValue `json:"values,omitempty"`
+}
+
+// WebSettingsValidationError defines model for WebSettingsValidationError.
+type WebSettingsValidationError struct {
+	Code        WebSettingsValidationErrorCode `json:"code"`
+	Error       string                         `json:"error"`
+	FieldErrors []WebSettingFieldError         `json:"field_errors"`
+}
+
+// WebSettingsValidationErrorCode defines model for WebSettingsValidationError.Code.
+type WebSettingsValidationErrorCode string
 
 // WebStop defines model for WebStop.
 type WebStop struct {
@@ -3744,6 +3916,11 @@ type DeleteProject409JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// GetWebProjectSettingsParams defines parameters for GetWebProjectSettings.
+type GetWebProjectSettingsParams struct {
+	Namespace *string `form:"namespace,omitempty" json:"namespace,omitempty"`
+}
+
 // GetProjectWorktreesParams defines parameters for GetProjectWorktrees.
 type GetProjectWorktreesParams struct {
 	IncludeStatus *bool `form:"include_status,omitempty" json:"include_status,omitempty"`
@@ -3754,6 +3931,11 @@ type RemoveManagedWorktreeParams struct {
 	ForceDiscardUncommitted *bool   `form:"force_discard_uncommitted,omitempty" json:"force_discard_uncommitted,omitempty"`
 	DeleteBranchName        *string `form:"delete_branch_name,omitempty" json:"delete_branch_name,omitempty"`
 	ExpectedBranchOid       *string `form:"expected_branch_oid,omitempty" json:"expected_branch_oid,omitempty"`
+}
+
+// GetWebSettingsParams defines parameters for GetWebSettings.
+type GetWebSettingsParams struct {
+	Namespace *string `form:"namespace,omitempty" json:"namespace,omitempty"`
 }
 
 // GetTasksParams defines parameters for GetTasks.
@@ -3931,11 +4113,17 @@ type UpdateProjectMemoryJSONRequestBody = WebProjectMemoryUpdate
 // RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
 type RestoreProjectJSONRequestBody = WebProjectRestoreRequest
 
+// PatchWebProjectSettingsJSONRequestBody defines body for PatchWebProjectSettings for application/json ContentType.
+type PatchWebProjectSettingsJSONRequestBody = WebSettingsPatchRequest
+
 // UpdateProjectSetupScriptJSONRequestBody defines body for UpdateProjectSetupScript for application/json ContentType.
 type UpdateProjectSetupScriptJSONRequestBody = WebProjectSetupScript
 
 // ImportExternalWorktreeJSONRequestBody defines body for ImportExternalWorktree for application/json ContentType.
 type ImportExternalWorktreeJSONRequestBody = WebProjectPath
+
+// PatchWebSettingsJSONRequestBody defines body for PatchWebSettings for application/json ContentType.
+type PatchWebSettingsJSONRequestBody = WebSettingsPatchRequest
 
 // StopWorkJSONRequestBody defines body for StopWork for application/json ContentType.
 type StopWorkJSONRequestBody = WebStop
@@ -4828,6 +5016,15 @@ type ServerInterface interface {
 	// (POST /api/v1/web/projects/{projectKey}/restore)
 	RestoreProject(w http.ResponseWriter, r *http.Request, projectKey string)
 
+	// (GET /api/v1/web/projects/{projectKey}/settings)
+	GetWebProjectSettings(w http.ResponseWriter, r *http.Request, projectKey string, params GetWebProjectSettingsParams)
+
+	// (DELETE /api/v1/web/projects/{projectKey}/settings/{namespace})
+	DeleteWebProjectSettings(w http.ResponseWriter, r *http.Request, projectKey string, namespace string)
+
+	// (PATCH /api/v1/web/projects/{projectKey}/settings/{namespace})
+	PatchWebProjectSettings(w http.ResponseWriter, r *http.Request, projectKey string, namespace string)
+
 	// (PUT /api/v1/web/projects/{projectKey}/setup-script)
 	UpdateProjectSetupScript(w http.ResponseWriter, r *http.Request, projectKey string)
 
@@ -4848,6 +5045,15 @@ type ServerInterface interface {
 
 	// (POST /api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget)
 	ForgetExternalWorktree(w http.ResponseWriter, r *http.Request, projectKey string, worktreeId string)
+
+	// (GET /api/v1/web/settings)
+	GetWebSettings(w http.ResponseWriter, r *http.Request, params GetWebSettingsParams)
+
+	// (DELETE /api/v1/web/settings/{namespace})
+	DeleteWebSettings(w http.ResponseWriter, r *http.Request, namespace string)
+
+	// (PATCH /api/v1/web/settings/{namespace})
+	PatchWebSettings(w http.ResponseWriter, r *http.Request, namespace string)
 
 	// (POST /api/v1/web/stops)
 	StopWork(w http.ResponseWriter, r *http.Request)
@@ -6066,6 +6272,118 @@ func (siw *ServerInterfaceWrapper) RestoreProject(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetWebProjectSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetWebProjectSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetWebProjectSettingsParams
+
+	// ------------- Optional query parameter "namespace" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "namespace", r.URL.Query(), &params.Namespace, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "namespace"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "namespace", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWebProjectSettings(w, r, projectKey, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWebProjectSettings operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWebProjectSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "namespace" -------------
+	var namespace string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "namespace", r.PathValue("namespace"), &namespace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "namespace", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWebProjectSettings(w, r, projectKey, namespace)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchWebProjectSettings operation middleware
+func (siw *ServerInterfaceWrapper) PatchWebProjectSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "namespace" -------------
+	var namespace string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "namespace", r.PathValue("namespace"), &namespace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "namespace", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchWebProjectSettings(w, r, projectKey, namespace)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // UpdateProjectSetupScript operation middleware
 func (siw *ServerInterfaceWrapper) UpdateProjectSetupScript(w http.ResponseWriter, r *http.Request) {
 
@@ -6315,6 +6633,91 @@ func (siw *ServerInterfaceWrapper) ForgetExternalWorktree(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ForgetExternalWorktree(w, r, projectKey, worktreeId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWebSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetWebSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetWebSettingsParams
+
+	// ------------- Optional query parameter "namespace" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "namespace", r.URL.Query(), &params.Namespace, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "namespace"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "namespace", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWebSettings(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWebSettings operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWebSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "namespace" -------------
+	var namespace string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "namespace", r.PathValue("namespace"), &namespace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "namespace", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWebSettings(w, r, namespace)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchWebSettings operation middleware
+func (siw *ServerInterfaceWrapper) PatchWebSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "namespace" -------------
+	var namespace string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "namespace", r.PathValue("namespace"), &namespace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "namespace", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchWebSettings(w, r, namespace)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7803,6 +8206,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git-refs", wrapper.GetProjectGitRefs)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/memory", wrapper.UpdateProjectMemory)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/restore", wrapper.RestoreProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/settings", wrapper.GetWebProjectSettings)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/settings/{namespace}", wrapper.DeleteWebProjectSettings)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/settings/{namespace}", wrapper.PatchWebProjectSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/setup-script", wrapper.UpdateProjectSetupScript)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/summary", wrapper.GetProjectSummary)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees", wrapper.GetProjectWorktrees)
@@ -7810,6 +8216,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/import", wrapper.ImportExternalWorktree)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}", wrapper.RemoveManagedWorktree)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget", wrapper.ForgetExternalWorktree)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/settings", wrapper.GetWebSettings)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/settings/{namespace}", wrapper.DeleteWebSettings)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/settings/{namespace}", wrapper.PatchWebSettings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/stops", wrapper.StopWork)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.GetTasks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.CreateTask)
@@ -9681,6 +10090,160 @@ func (response RestoreProject500JSONResponse) VisitRestoreProjectResponse(w http
 	return err
 }
 
+type GetWebProjectSettingsRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Params     GetWebProjectSettingsParams
+}
+
+type GetWebProjectSettingsResponseObject interface {
+	VisitGetWebProjectSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetWebProjectSettings200JSONResponse WebSettingsListResponse
+
+func (response GetWebProjectSettings200JSONResponse) VisitGetWebProjectSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebProjectSettings404JSONResponse WebSettingsError
+
+func (response GetWebProjectSettings404JSONResponse) VisitGetWebProjectSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWebProjectSettingsRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Namespace  string `json:"namespace"`
+}
+
+type DeleteWebProjectSettingsResponseObject interface {
+	VisitDeleteWebProjectSettingsResponse(w http.ResponseWriter) error
+}
+
+type DeleteWebProjectSettings200JSONResponse WebResolvedSettingsNamespace
+
+func (response DeleteWebProjectSettings200JSONResponse) VisitDeleteWebProjectSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWebProjectSettings404JSONResponse WebSettingsError
+
+func (response DeleteWebProjectSettings404JSONResponse) VisitDeleteWebProjectSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWebProjectSettings409JSONResponse WebSettingsError
+
+func (response DeleteWebProjectSettings409JSONResponse) VisitDeleteWebProjectSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWebProjectSettingsRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Namespace  string `json:"namespace"`
+	Body       *PatchWebProjectSettingsJSONRequestBody
+}
+
+type PatchWebProjectSettingsResponseObject interface {
+	VisitPatchWebProjectSettingsResponse(w http.ResponseWriter) error
+}
+
+type PatchWebProjectSettings200JSONResponse WebResolvedSettingsNamespace
+
+func (response PatchWebProjectSettings200JSONResponse) VisitPatchWebProjectSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWebProjectSettings400JSONResponse WebSettingsValidationError
+
+func (response PatchWebProjectSettings400JSONResponse) VisitPatchWebProjectSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWebProjectSettings404JSONResponse WebSettingsError
+
+func (response PatchWebProjectSettings404JSONResponse) VisitPatchWebProjectSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWebProjectSettings409JSONResponse WebSettingsError
+
+func (response PatchWebProjectSettings409JSONResponse) VisitPatchWebProjectSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdateProjectSetupScriptRequestObject struct {
 	ProjectKey string `json:"projectKey"`
 	Body       *UpdateProjectSetupScriptJSONRequestBody
@@ -10229,6 +10792,129 @@ func (response ForgetExternalWorktree500JSONResponse) VisitForgetExternalWorktre
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebSettingsRequestObject struct {
+	Params GetWebSettingsParams
+}
+
+type GetWebSettingsResponseObject interface {
+	VisitGetWebSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetWebSettings200JSONResponse WebSettingsListResponse
+
+func (response GetWebSettings200JSONResponse) VisitGetWebSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebSettings404JSONResponse WebSettingsError
+
+func (response GetWebSettings404JSONResponse) VisitGetWebSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWebSettingsRequestObject struct {
+	Namespace string `json:"namespace"`
+}
+
+type DeleteWebSettingsResponseObject interface {
+	VisitDeleteWebSettingsResponse(w http.ResponseWriter) error
+}
+
+type DeleteWebSettings200JSONResponse WebResolvedSettingsNamespace
+
+func (response DeleteWebSettings200JSONResponse) VisitDeleteWebSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWebSettings404JSONResponse WebSettingsError
+
+func (response DeleteWebSettings404JSONResponse) VisitDeleteWebSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWebSettingsRequestObject struct {
+	Namespace string `json:"namespace"`
+	Body      *PatchWebSettingsJSONRequestBody
+}
+
+type PatchWebSettingsResponseObject interface {
+	VisitPatchWebSettingsResponse(w http.ResponseWriter) error
+}
+
+type PatchWebSettings200JSONResponse WebResolvedSettingsNamespace
+
+func (response PatchWebSettings200JSONResponse) VisitPatchWebSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWebSettings400JSONResponse WebSettingsValidationError
+
+func (response PatchWebSettings400JSONResponse) VisitPatchWebSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWebSettings404JSONResponse WebSettingsError
+
+func (response PatchWebSettings404JSONResponse) VisitPatchWebSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -12955,6 +13641,15 @@ type StrictServerInterface interface {
 	// (POST /api/v1/web/projects/{projectKey}/restore)
 	RestoreProject(ctx context.Context, request RestoreProjectRequestObject) (RestoreProjectResponseObject, error)
 
+	// (GET /api/v1/web/projects/{projectKey}/settings)
+	GetWebProjectSettings(ctx context.Context, request GetWebProjectSettingsRequestObject) (GetWebProjectSettingsResponseObject, error)
+
+	// (DELETE /api/v1/web/projects/{projectKey}/settings/{namespace})
+	DeleteWebProjectSettings(ctx context.Context, request DeleteWebProjectSettingsRequestObject) (DeleteWebProjectSettingsResponseObject, error)
+
+	// (PATCH /api/v1/web/projects/{projectKey}/settings/{namespace})
+	PatchWebProjectSettings(ctx context.Context, request PatchWebProjectSettingsRequestObject) (PatchWebProjectSettingsResponseObject, error)
+
 	// (PUT /api/v1/web/projects/{projectKey}/setup-script)
 	UpdateProjectSetupScript(ctx context.Context, request UpdateProjectSetupScriptRequestObject) (UpdateProjectSetupScriptResponseObject, error)
 
@@ -12975,6 +13670,15 @@ type StrictServerInterface interface {
 
 	// (POST /api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget)
 	ForgetExternalWorktree(ctx context.Context, request ForgetExternalWorktreeRequestObject) (ForgetExternalWorktreeResponseObject, error)
+
+	// (GET /api/v1/web/settings)
+	GetWebSettings(ctx context.Context, request GetWebSettingsRequestObject) (GetWebSettingsResponseObject, error)
+
+	// (DELETE /api/v1/web/settings/{namespace})
+	DeleteWebSettings(ctx context.Context, request DeleteWebSettingsRequestObject) (DeleteWebSettingsResponseObject, error)
+
+	// (PATCH /api/v1/web/settings/{namespace})
+	PatchWebSettings(ctx context.Context, request PatchWebSettingsRequestObject) (PatchWebSettingsResponseObject, error)
 
 	// (POST /api/v1/web/stops)
 	StopWork(ctx context.Context, request StopWorkRequestObject) (StopWorkResponseObject, error)
@@ -13911,6 +14615,94 @@ func (sh *strictHandler) RestoreProject(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// GetWebProjectSettings operation middleware
+func (sh *strictHandler) GetWebProjectSettings(w http.ResponseWriter, r *http.Request, projectKey string, params GetWebProjectSettingsParams) {
+	var request GetWebProjectSettingsRequestObject
+
+	request.ProjectKey = projectKey
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWebProjectSettings(ctx, request.(GetWebProjectSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWebProjectSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWebProjectSettingsResponseObject); ok {
+		if err := validResponse.VisitGetWebProjectSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteWebProjectSettings operation middleware
+func (sh *strictHandler) DeleteWebProjectSettings(w http.ResponseWriter, r *http.Request, projectKey string, namespace string) {
+	var request DeleteWebProjectSettingsRequestObject
+
+	request.ProjectKey = projectKey
+	request.Namespace = namespace
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteWebProjectSettings(ctx, request.(DeleteWebProjectSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWebProjectSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWebProjectSettingsResponseObject); ok {
+		if err := validResponse.VisitDeleteWebProjectSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchWebProjectSettings operation middleware
+func (sh *strictHandler) PatchWebProjectSettings(w http.ResponseWriter, r *http.Request, projectKey string, namespace string) {
+	var request PatchWebProjectSettingsRequestObject
+
+	request.ProjectKey = projectKey
+	request.Namespace = namespace
+
+	var body PatchWebProjectSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchWebProjectSettings(ctx, request.(PatchWebProjectSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchWebProjectSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchWebProjectSettingsResponseObject); ok {
+		if err := validResponse.VisitPatchWebProjectSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // UpdateProjectSetupScript operation middleware
 func (sh *strictHandler) UpdateProjectSetupScript(w http.ResponseWriter, r *http.Request, projectKey string) {
 	var request UpdateProjectSetupScriptRequestObject
@@ -14104,6 +14896,91 @@ func (sh *strictHandler) ForgetExternalWorktree(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ForgetExternalWorktreeResponseObject); ok {
 		if err := validResponse.VisitForgetExternalWorktreeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWebSettings operation middleware
+func (sh *strictHandler) GetWebSettings(w http.ResponseWriter, r *http.Request, params GetWebSettingsParams) {
+	var request GetWebSettingsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWebSettings(ctx, request.(GetWebSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWebSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWebSettingsResponseObject); ok {
+		if err := validResponse.VisitGetWebSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteWebSettings operation middleware
+func (sh *strictHandler) DeleteWebSettings(w http.ResponseWriter, r *http.Request, namespace string) {
+	var request DeleteWebSettingsRequestObject
+
+	request.Namespace = namespace
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteWebSettings(ctx, request.(DeleteWebSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWebSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWebSettingsResponseObject); ok {
+		if err := validResponse.VisitDeleteWebSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchWebSettings operation middleware
+func (sh *strictHandler) PatchWebSettings(w http.ResponseWriter, r *http.Request, namespace string) {
+	var request PatchWebSettingsRequestObject
+
+	request.Namespace = namespace
+
+	var body PatchWebSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchWebSettings(ctx, request.(PatchWebSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchWebSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchWebSettingsResponseObject); ok {
+		if err := validResponse.VisitPatchWebSettingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

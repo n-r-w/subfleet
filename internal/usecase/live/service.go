@@ -18,6 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	settingsuc "github.com/n-r-w/subfleet/internal/usecase/settings"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
@@ -62,6 +63,7 @@ var (
 	_ executionuc.ChatSignals        = (*Service)(nil)
 	_ workflow.LivePublisher         = (*Service)(nil)
 	_ workspace.LiveNotifier         = (*Service)(nil)
+	_ settingsuc.LiveNotifier        = (*Service)(nil)
 	_ executionuc.LivePublisher      = (*Service)(nil)
 	_ operator.SessionSource         = (*Service)(nil)
 	_ orchestrator.Observations      = (*Service)(nil)

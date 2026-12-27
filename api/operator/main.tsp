@@ -2168,6 +2168,106 @@ model WebBoardResponse {
   has_more_lanes: boolean;
 }
 
+enum WebSettingSource { `default`, global, project }
+enum WebSettingValueKind { string, bool }
+
+/** A typed preference. Exactly the value arm matching kind must be supplied. */
+model WebSettingValue {
+  kind: WebSettingValueKind;
+  string_value?: string;
+  bool_value?: boolean;
+}
+
+/** A preference as resolved for the requested scope. */
+model WebResolvedSettingField {
+  key: string;
+  kind: WebSettingValueKind;
+  value: WebSettingValue;
+  source: WebSettingSource;
+  explicit: boolean;
+  inherited_value: WebSettingValue;
+  default_value: WebSettingValue;
+  allow_project_override: boolean;
+  allow_empty: boolean;
+}
+
+model WebResolvedSettingsNamespace {
+  `namespace`: string;
+  scope: "global" | "project";
+  project_key?: string;
+  fields: WebResolvedSettingField[];
+}
+
+model WebSettingsListResponse {
+  namespaces: WebResolvedSettingsNamespace[];
+}
+
+/** Sets or resets individual fields atomically. */
+model WebSettingsPatchRequest {
+  values?: Record<WebSettingValue>;
+  reset?: string[];
+}
+
+model WebSettingFieldError {
+  field: string;
+  message: string;
+}
+
+model WebSettingsValidationError {
+  error: string;
+  code: "validation_failed";
+  field_errors: WebSettingFieldError[];
+}
+
+model WebSettingsError {
+  error: string;
+  code: "unknown_namespace" | "project_not_found" | "project_deleting";
+}
+
+alias WebSettingsInvalid = { @statusCode status: 400; @body detail: WebSettingsValidationError; };
+alias WebSettingsNotFound = { @statusCode status: 404; @body detail: WebSettingsError; };
+alias WebSettingsConflict = { @statusCode status: 409; @body detail: WebSettingsError; };
+
+@get
+@route("/api/v1/web/settings")
+@operationId("GetWebSettings")
+@tag("web")
+op getWebSettings(@query `namespace`?: string): WebSettingsListResponse | WebSettingsNotFound;
+
+@patch
+@route("/api/v1/web/settings/{namespace}")
+@operationId("PatchWebSettings")
+@tag("web")
+op patchWebSettings(@path `namespace`: string, @body patch: WebSettingsPatchRequest):
+  WebResolvedSettingsNamespace | WebSettingsInvalid | WebSettingsNotFound;
+
+@delete
+@route("/api/v1/web/settings/{namespace}")
+@operationId("DeleteWebSettings")
+@tag("web")
+op deleteWebSettings(@path `namespace`: string): WebResolvedSettingsNamespace | WebSettingsNotFound;
+
+@get
+@route("/api/v1/web/projects/{projectKey}/settings")
+@operationId("GetWebProjectSettings")
+@tag("web")
+op getWebProjectSettings(@path projectKey: string, @query `namespace`?: string):
+  WebSettingsListResponse | WebSettingsNotFound;
+
+@patch
+@route("/api/v1/web/projects/{projectKey}/settings/{namespace}")
+@operationId("PatchWebProjectSettings")
+@tag("web")
+op patchWebProjectSettings(@path projectKey: string, @path `namespace`: string, @body patch: WebSettingsPatchRequest):
+  WebResolvedSettingsNamespace | WebSettingsInvalid | WebSettingsNotFound | WebSettingsConflict;
+
+@delete
+@route("/api/v1/web/projects/{projectKey}/settings/{namespace}")
+@operationId("DeleteWebProjectSettings")
+@tag("web")
+op deleteWebProjectSettings(@path projectKey: string, @path `namespace`: string):
+  WebResolvedSettingsNamespace | WebSettingsNotFound | WebSettingsConflict;
+
 @get
 @route("/api/v1/web/work-stages")
 @operationId("GetWorkStages")

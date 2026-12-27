@@ -134,7 +134,7 @@ func CheckProjectWorktreesTx(ctx context.Context, tx *sql.Tx, projectKey string)
 	return nil
 }
 
-// DeleteProjectRegistryTx deletes a project and its worktree registry when no active managed worktree remains.
+// DeleteProjectRegistryTx removes the project, checkouts, and settings if no active managed worktree remains.
 func DeleteProjectRegistryTx(ctx context.Context, tx *sql.Tx, projectKey string) (bool, error) {
 	if err := CheckProjectWorktreesTx(ctx, tx, projectKey); err != nil {
 		return false, err
@@ -143,6 +143,10 @@ func DeleteProjectRegistryTx(ctx context.Context, tx *sql.Tx, projectKey string)
 	const deleteWorktrees = `DELETE FROM worktrees WHERE project_key = ?`
 	if _, err := tx.ExecContext(ctx, deleteWorktrees, projectKey); err != nil {
 		return false, fmt.Errorf("delete worktrees for project %q: %w", projectKey, err)
+	}
+	const deleteSettings = `DELETE FROM shared_settings WHERE scope = 'project' AND project_key = ?`
+	if _, err := tx.ExecContext(ctx, deleteSettings, projectKey); err != nil {
+		return false, fmt.Errorf("delete settings for project %q: %w", projectKey, err)
 	}
 	const deleteProject = `DELETE FROM projects WHERE key = ?`
 	result, err := tx.ExecContext(ctx, deleteProject, projectKey)

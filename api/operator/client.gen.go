@@ -287,6 +287,20 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	RestoreProject(ctx context.Context, projectKey string, body RestoreProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetWebProjectSettings performs a GET /api/v1/web/projects/{projectKey}/settings (the `GetWebProjectSettings` operationId) request.
+	GetWebProjectSettings(ctx context.Context, projectKey string, params *GetWebProjectSettingsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteWebProjectSettings performs a DELETE /api/v1/web/projects/{projectKey}/settings/{namespace} (the `DeleteWebProjectSettings` operationId) request.
+	DeleteWebProjectSettings(ctx context.Context, projectKey string, namespace string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PatchWebProjectSettingsWithBody performs a PATCH /api/v1/web/projects/{projectKey}/settings/{namespace} (the `PatchWebProjectSettings` operationId) request,
+	// with any type of body and a specified content type.
+	PatchWebProjectSettingsWithBody(ctx context.Context, projectKey string, namespace string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PatchWebProjectSettings performs a PATCH /api/v1/web/projects/{projectKey}/settings/{namespace} (the `PatchWebProjectSettings` operationId) request.
+	// Takes a body of the `application/json` content type.
+	PatchWebProjectSettings(ctx context.Context, projectKey string, namespace string, body PatchWebProjectSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// UpdateProjectSetupScriptWithBody performs a PUT /api/v1/web/projects/{projectKey}/setup-script (the `UpdateProjectSetupScript` operationId) request,
 	// with any type of body and a specified content type.
 	UpdateProjectSetupScriptWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -317,6 +331,20 @@ type ClientInterface interface {
 
 	// ForgetExternalWorktree performs a POST /api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget (the `ForgetExternalWorktree` operationId) request.
 	ForgetExternalWorktree(ctx context.Context, projectKey string, worktreeId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWebSettings performs a GET /api/v1/web/settings (the `GetWebSettings` operationId) request.
+	GetWebSettings(ctx context.Context, params *GetWebSettingsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteWebSettings performs a DELETE /api/v1/web/settings/{namespace} (the `DeleteWebSettings` operationId) request.
+	DeleteWebSettings(ctx context.Context, namespace string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PatchWebSettingsWithBody performs a PATCH /api/v1/web/settings/{namespace} (the `PatchWebSettings` operationId) request,
+	// with any type of body and a specified content type.
+	PatchWebSettingsWithBody(ctx context.Context, namespace string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PatchWebSettings performs a PATCH /api/v1/web/settings/{namespace} (the `PatchWebSettings` operationId) request.
+	// Takes a body of the `application/json` content type.
+	PatchWebSettings(ctx context.Context, namespace string, body PatchWebSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// StopWorkWithBody performs a POST /api/v1/web/stops (the `StopWork` operationId) request,
 	// with any type of body and a specified content type.
@@ -1217,6 +1245,60 @@ func (c *Client) RestoreProject(ctx context.Context, projectKey string, body Res
 	return c.Client.Do(req)
 }
 
+// GetWebProjectSettings performs a GET /api/v1/web/projects/{projectKey}/settings (the `GetWebProjectSettings` operationId) request.
+func (c *Client) GetWebProjectSettings(ctx context.Context, projectKey string, params *GetWebProjectSettingsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWebProjectSettingsRequest(c.Server, projectKey, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteWebProjectSettings performs a DELETE /api/v1/web/projects/{projectKey}/settings/{namespace} (the `DeleteWebProjectSettings` operationId) request.
+func (c *Client) DeleteWebProjectSettings(ctx context.Context, projectKey string, namespace string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteWebProjectSettingsRequest(c.Server, projectKey, namespace)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PatchWebProjectSettingsWithBody performs a PATCH /api/v1/web/projects/{projectKey}/settings/{namespace} (the `PatchWebProjectSettings` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) PatchWebProjectSettingsWithBody(ctx context.Context, projectKey string, namespace string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPatchWebProjectSettingsRequestWithBody(c.Server, projectKey, namespace, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PatchWebProjectSettings performs a PATCH /api/v1/web/projects/{projectKey}/settings/{namespace} (the `PatchWebProjectSettings` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) PatchWebProjectSettings(ctx context.Context, projectKey string, namespace string, body PatchWebProjectSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPatchWebProjectSettingsRequest(c.Server, projectKey, namespace, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // UpdateProjectSetupScriptWithBody performs a PUT /api/v1/web/projects/{projectKey}/setup-script (the `UpdateProjectSetupScript` operationId) request,
 // with any type of body and a specified content type.
 func (c *Client) UpdateProjectSetupScriptWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1328,6 +1410,60 @@ func (c *Client) RemoveManagedWorktree(ctx context.Context, projectKey string, w
 // ForgetExternalWorktree performs a POST /api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget (the `ForgetExternalWorktree` operationId) request.
 func (c *Client) ForgetExternalWorktree(ctx context.Context, projectKey string, worktreeId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewForgetExternalWorktreeRequest(c.Server, projectKey, worktreeId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWebSettings performs a GET /api/v1/web/settings (the `GetWebSettings` operationId) request.
+func (c *Client) GetWebSettings(ctx context.Context, params *GetWebSettingsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWebSettingsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteWebSettings performs a DELETE /api/v1/web/settings/{namespace} (the `DeleteWebSettings` operationId) request.
+func (c *Client) DeleteWebSettings(ctx context.Context, namespace string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteWebSettingsRequest(c.Server, namespace)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PatchWebSettingsWithBody performs a PATCH /api/v1/web/settings/{namespace} (the `PatchWebSettings` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) PatchWebSettingsWithBody(ctx context.Context, namespace string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPatchWebSettingsRequestWithBody(c.Server, namespace, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PatchWebSettings performs a PATCH /api/v1/web/settings/{namespace} (the `PatchWebSettings` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) PatchWebSettings(ctx context.Context, namespace string, body PatchWebSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPatchWebSettingsRequest(c.Server, namespace, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4130,6 +4266,162 @@ func NewRestoreProjectRequestWithBody(server string, projectKey string, contentT
 	return req, nil
 }
 
+// NewGetWebProjectSettingsRequest constructs an http.Request for the GetWebProjectSettings method
+func NewGetWebProjectSettingsRequest(server string, projectKey string, params *GetWebProjectSettingsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/settings"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Namespace != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "namespace", *params.Namespace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteWebProjectSettingsRequest constructs an http.Request for the DeleteWebProjectSettings method
+func NewDeleteWebProjectSettingsRequest(server string, projectKey string, namespace string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "namespace", namespace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/settings/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPatchWebProjectSettingsRequest calls the generic PatchWebProjectSettings builder with application/json body
+func NewPatchWebProjectSettingsRequest(server string, projectKey string, namespace string, body PatchWebProjectSettingsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPatchWebProjectSettingsRequestWithBody(server, projectKey, namespace, "application/json", bodyReader)
+}
+
+// NewPatchWebProjectSettingsRequestWithBody constructs an http.Request for the PatchWebProjectSettings method, with any body, and a specified content type
+func NewPatchWebProjectSettingsRequestWithBody(server string, projectKey string, namespace string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "namespace", namespace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/settings/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewUpdateProjectSetupScriptRequest calls the generic UpdateProjectSetupScript builder with application/json body
 func NewUpdateProjectSetupScriptRequest(server string, projectKey string, body UpdateProjectSetupScriptJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -4482,6 +4774,141 @@ func NewForgetExternalWorktreeRequest(server string, projectKey string, worktree
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewGetWebSettingsRequest constructs an http.Request for the GetWebSettings method
+func NewGetWebSettingsRequest(server string, params *GetWebSettingsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/settings"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Namespace != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "namespace", *params.Namespace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteWebSettingsRequest constructs an http.Request for the DeleteWebSettings method
+func NewDeleteWebSettingsRequest(server string, namespace string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "namespace", namespace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/settings/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPatchWebSettingsRequest calls the generic PatchWebSettings builder with application/json body
+func NewPatchWebSettingsRequest(server string, namespace string, body PatchWebSettingsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPatchWebSettingsRequestWithBody(server, namespace, "application/json", bodyReader)
+}
+
+// NewPatchWebSettingsRequestWithBody constructs an http.Request for the PatchWebSettings method, with any body, and a specified content type
+func NewPatchWebSettingsRequestWithBody(server string, namespace string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "namespace", namespace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/settings/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -7085,6 +7512,26 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	RestoreProjectWithResponse(ctx context.Context, projectKey string, body RestoreProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*RestoreProjectResponse, error)
 
+	// GetWebProjectSettingsWithResponse performs a GET /api/v1/web/projects/{projectKey}/settings (the `GetWebProjectSettings` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWebProjectSettingsWithResponse(ctx context.Context, projectKey string, params *GetWebProjectSettingsParams, reqEditors ...RequestEditorFn) (*GetWebProjectSettingsResponse, error)
+
+	// DeleteWebProjectSettingsWithResponse performs a DELETE /api/v1/web/projects/{projectKey}/settings/{namespace} (the `DeleteWebProjectSettings` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteWebProjectSettingsWithResponse(ctx context.Context, projectKey string, namespace string, reqEditors ...RequestEditorFn) (*DeleteWebProjectSettingsResponse, error)
+
+	// PatchWebProjectSettingsWithBodyWithResponse performs a PATCH /api/v1/web/projects/{projectKey}/settings/{namespace} (the `PatchWebProjectSettings` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PatchWebProjectSettingsWithBodyWithResponse(ctx context.Context, projectKey string, namespace string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchWebProjectSettingsResponse, error)
+
+	// PatchWebProjectSettingsWithResponse performs a PATCH /api/v1/web/projects/{projectKey}/settings/{namespace} (the `PatchWebProjectSettings` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	PatchWebProjectSettingsWithResponse(ctx context.Context, projectKey string, namespace string, body PatchWebProjectSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchWebProjectSettingsResponse, error)
+
 	// UpdateProjectSetupScriptWithBodyWithResponse performs a PUT /api/v1/web/projects/{projectKey}/setup-script (the `UpdateProjectSetupScript` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -7129,6 +7576,26 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ForgetExternalWorktreeWithResponse(ctx context.Context, projectKey string, worktreeId string, reqEditors ...RequestEditorFn) (*ForgetExternalWorktreeResponse, error)
+
+	// GetWebSettingsWithResponse performs a GET /api/v1/web/settings (the `GetWebSettings` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWebSettingsWithResponse(ctx context.Context, params *GetWebSettingsParams, reqEditors ...RequestEditorFn) (*GetWebSettingsResponse, error)
+
+	// DeleteWebSettingsWithResponse performs a DELETE /api/v1/web/settings/{namespace} (the `DeleteWebSettings` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteWebSettingsWithResponse(ctx context.Context, namespace string, reqEditors ...RequestEditorFn) (*DeleteWebSettingsResponse, error)
+
+	// PatchWebSettingsWithBodyWithResponse performs a PATCH /api/v1/web/settings/{namespace} (the `PatchWebSettings` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PatchWebSettingsWithBodyWithResponse(ctx context.Context, namespace string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchWebSettingsResponse, error)
+
+	// PatchWebSettingsWithResponse performs a PATCH /api/v1/web/settings/{namespace} (the `PatchWebSettings` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	PatchWebSettingsWithResponse(ctx context.Context, namespace string, body PatchWebSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchWebSettingsResponse, error)
 
 	// StopWorkWithBodyWithResponse performs a POST /api/v1/web/stops (the `StopWork` operationId) request,
 	// with any type of body and a specified content type.
@@ -9644,6 +10111,171 @@ func (r RestoreProjectResponse) ContentType() string {
 	return ""
 }
 
+type GetWebProjectSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebSettingsListResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebSettingsError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWebProjectSettingsResponse) GetJSON200() *WebSettingsListResponse {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWebProjectSettingsResponse) GetJSON404() *WebSettingsError {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWebProjectSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWebProjectSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWebProjectSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWebProjectSettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteWebProjectSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebResolvedSettingsNamespace
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebSettingsError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebSettingsError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteWebProjectSettingsResponse) GetJSON200() *WebResolvedSettingsNamespace {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteWebProjectSettingsResponse) GetJSON404() *WebSettingsError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeleteWebProjectSettingsResponse) GetJSON409() *WebSettingsError {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteWebProjectSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteWebProjectSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteWebProjectSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteWebProjectSettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PatchWebProjectSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebResolvedSettingsNamespace
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebSettingsValidationError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebSettingsError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebSettingsError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PatchWebProjectSettingsResponse) GetJSON200() *WebResolvedSettingsNamespace {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PatchWebProjectSettingsResponse) GetJSON400() *WebSettingsValidationError {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PatchWebProjectSettingsResponse) GetJSON404() *WebSettingsError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r PatchWebProjectSettingsResponse) GetJSON409() *WebSettingsError {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r PatchWebProjectSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PatchWebProjectSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PatchWebProjectSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PatchWebProjectSettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type UpdateProjectSetupScriptResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -10121,6 +10753,157 @@ func (r ForgetExternalWorktreeResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ForgetExternalWorktreeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWebSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebSettingsListResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebSettingsError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWebSettingsResponse) GetJSON200() *WebSettingsListResponse {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWebSettingsResponse) GetJSON404() *WebSettingsError {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWebSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWebSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWebSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWebSettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteWebSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebResolvedSettingsNamespace
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebSettingsError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteWebSettingsResponse) GetJSON200() *WebResolvedSettingsNamespace {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteWebSettingsResponse) GetJSON404() *WebSettingsError {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteWebSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteWebSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteWebSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteWebSettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PatchWebSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebResolvedSettingsNamespace
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebSettingsValidationError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebSettingsError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PatchWebSettingsResponse) GetJSON200() *WebResolvedSettingsNamespace {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PatchWebSettingsResponse) GetJSON400() *WebSettingsValidationError {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PatchWebSettingsResponse) GetJSON404() *WebSettingsError {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r PatchWebSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PatchWebSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PatchWebSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PatchWebSettingsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13372,6 +14155,50 @@ func (c *ClientWithResponses) RestoreProjectWithResponse(ctx context.Context, pr
 	return ParseRestoreProjectResponse(rsp)
 }
 
+// GetWebProjectSettingsWithResponse performs a GET /api/v1/web/projects/{projectKey}/settings (the `GetWebProjectSettings` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWebProjectSettingsWithResponse(ctx context.Context, projectKey string, params *GetWebProjectSettingsParams, reqEditors ...RequestEditorFn) (*GetWebProjectSettingsResponse, error) {
+	rsp, err := c.GetWebProjectSettings(ctx, projectKey, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWebProjectSettingsResponse(rsp)
+}
+
+// DeleteWebProjectSettingsWithResponse performs a DELETE /api/v1/web/projects/{projectKey}/settings/{namespace} (the `DeleteWebProjectSettings` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteWebProjectSettingsWithResponse(ctx context.Context, projectKey string, namespace string, reqEditors ...RequestEditorFn) (*DeleteWebProjectSettingsResponse, error) {
+	rsp, err := c.DeleteWebProjectSettings(ctx, projectKey, namespace, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteWebProjectSettingsResponse(rsp)
+}
+
+// PatchWebProjectSettingsWithBodyWithResponse performs a PATCH /api/v1/web/projects/{projectKey}/settings/{namespace} (the `PatchWebProjectSettings` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PatchWebProjectSettingsWithBodyWithResponse(ctx context.Context, projectKey string, namespace string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchWebProjectSettingsResponse, error) {
+	rsp, err := c.PatchWebProjectSettingsWithBody(ctx, projectKey, namespace, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePatchWebProjectSettingsResponse(rsp)
+}
+
+// PatchWebProjectSettingsWithResponse performs a PATCH /api/v1/web/projects/{projectKey}/settings/{namespace} (the `PatchWebProjectSettings` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PatchWebProjectSettingsWithResponse(ctx context.Context, projectKey string, namespace string, body PatchWebProjectSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchWebProjectSettingsResponse, error) {
+	rsp, err := c.PatchWebProjectSettings(ctx, projectKey, namespace, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePatchWebProjectSettingsResponse(rsp)
+}
+
 // UpdateProjectSetupScriptWithBodyWithResponse performs a PUT /api/v1/web/projects/{projectKey}/setup-script (the `UpdateProjectSetupScript` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -13469,6 +14296,50 @@ func (c *ClientWithResponses) ForgetExternalWorktreeWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseForgetExternalWorktreeResponse(rsp)
+}
+
+// GetWebSettingsWithResponse performs a GET /api/v1/web/settings (the `GetWebSettings` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWebSettingsWithResponse(ctx context.Context, params *GetWebSettingsParams, reqEditors ...RequestEditorFn) (*GetWebSettingsResponse, error) {
+	rsp, err := c.GetWebSettings(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWebSettingsResponse(rsp)
+}
+
+// DeleteWebSettingsWithResponse performs a DELETE /api/v1/web/settings/{namespace} (the `DeleteWebSettings` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteWebSettingsWithResponse(ctx context.Context, namespace string, reqEditors ...RequestEditorFn) (*DeleteWebSettingsResponse, error) {
+	rsp, err := c.DeleteWebSettings(ctx, namespace, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteWebSettingsResponse(rsp)
+}
+
+// PatchWebSettingsWithBodyWithResponse performs a PATCH /api/v1/web/settings/{namespace} (the `PatchWebSettings` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PatchWebSettingsWithBodyWithResponse(ctx context.Context, namespace string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchWebSettingsResponse, error) {
+	rsp, err := c.PatchWebSettingsWithBody(ctx, namespace, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePatchWebSettingsResponse(rsp)
+}
+
+// PatchWebSettingsWithResponse performs a PATCH /api/v1/web/settings/{namespace} (the `PatchWebSettings` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PatchWebSettingsWithResponse(ctx context.Context, namespace string, body PatchWebSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchWebSettingsResponse, error) {
+	rsp, err := c.PatchWebSettings(ctx, namespace, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePatchWebSettingsResponse(rsp)
 }
 
 // StopWorkWithBodyWithResponse performs a POST /api/v1/web/stops (the `StopWork` operationId) request,
@@ -15822,6 +16693,126 @@ func ParseRestoreProjectResponse(rsp *http.Response) (*RestoreProjectResponse, e
 	return response, nil
 }
 
+// ParseGetWebProjectSettingsResponse parses an HTTP response from a GetWebProjectSettingsWithResponse call
+func ParseGetWebProjectSettingsResponse(rsp *http.Response) (*GetWebProjectSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWebProjectSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebSettingsListResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebSettingsError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteWebProjectSettingsResponse parses an HTTP response from a DeleteWebProjectSettingsWithResponse call
+func ParseDeleteWebProjectSettingsResponse(rsp *http.Response) (*DeleteWebProjectSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteWebProjectSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebResolvedSettingsNamespace
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebSettingsError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebSettingsError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePatchWebProjectSettingsResponse parses an HTTP response from a PatchWebProjectSettingsWithResponse call
+func ParsePatchWebProjectSettingsResponse(rsp *http.Response) (*PatchWebProjectSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PatchWebProjectSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebResolvedSettingsNamespace
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebSettingsValidationError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebSettingsError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebSettingsError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseUpdateProjectSetupScriptResponse parses an HTTP response from a UpdateProjectSetupScriptWithResponse call
 func ParseUpdateProjectSetupScriptResponse(rsp *http.Response) (*UpdateProjectSetupScriptResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -16194,6 +17185,112 @@ func ParseForgetExternalWorktreeResponse(rsp *http.Response) (*ForgetExternalWor
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWebSettingsResponse parses an HTTP response from a GetWebSettingsWithResponse call
+func ParseGetWebSettingsResponse(rsp *http.Response) (*GetWebSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWebSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebSettingsListResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebSettingsError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteWebSettingsResponse parses an HTTP response from a DeleteWebSettingsWithResponse call
+func ParseDeleteWebSettingsResponse(rsp *http.Response) (*DeleteWebSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteWebSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebResolvedSettingsNamespace
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebSettingsError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePatchWebSettingsResponse parses an HTTP response from a PatchWebSettingsWithResponse call
+func ParsePatchWebSettingsResponse(rsp *http.Response) (*PatchWebSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PatchWebSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebResolvedSettingsNamespace
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebSettingsValidationError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebSettingsError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	}
 

@@ -867,6 +867,24 @@ func (e WebPromptBindingKind) Valid() bool {
 	}
 }
 
+// Defines values for WebResolvedSettingsNamespaceScope.
+const (
+	WebResolvedSettingsNamespaceScopeGlobal  WebResolvedSettingsNamespaceScope = "global"
+	WebResolvedSettingsNamespaceScopeProject WebResolvedSettingsNamespaceScope = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebResolvedSettingsNamespaceScope enum.
+func (e WebResolvedSettingsNamespaceScope) Valid() bool {
+	switch e {
+	case WebResolvedSettingsNamespaceScopeGlobal:
+		return true
+	case WebResolvedSettingsNamespaceScopeProject:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebReviewErrorCode.
 const (
 	WebReviewErrorCodeGitUnavailable   WebReviewErrorCode = "git_unavailable"
@@ -987,6 +1005,81 @@ func (e WebSessionStatus) Valid() bool {
 	case WebSessionStatusStarting:
 		return true
 	case WebSessionStatusSuspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSettingSource.
+const (
+	WebSettingSourceDefault WebSettingSource = "default"
+	WebSettingSourceGlobal  WebSettingSource = "global"
+	WebSettingSourceProject WebSettingSource = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingSource enum.
+func (e WebSettingSource) Valid() bool {
+	switch e {
+	case WebSettingSourceDefault:
+		return true
+	case WebSettingSourceGlobal:
+		return true
+	case WebSettingSourceProject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSettingValueKind.
+const (
+	Bool   WebSettingValueKind = "bool"
+	String WebSettingValueKind = "string"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingValueKind enum.
+func (e WebSettingValueKind) Valid() bool {
+	switch e {
+	case Bool:
+		return true
+	case String:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSettingsErrorCode.
+const (
+	ProjectDeleting  WebSettingsErrorCode = "project_deleting"
+	ProjectNotFound  WebSettingsErrorCode = "project_not_found"
+	UnknownNamespace WebSettingsErrorCode = "unknown_namespace"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingsErrorCode enum.
+func (e WebSettingsErrorCode) Valid() bool {
+	switch e {
+	case ProjectDeleting:
+		return true
+	case ProjectNotFound:
+		return true
+	case UnknownNamespace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSettingsValidationErrorCode.
+const (
+	ValidationFailed WebSettingsValidationErrorCode = "validation_failed"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingsValidationErrorCode enum.
+func (e WebSettingsValidationErrorCode) Valid() bool {
+	switch e {
+	case ValidationFailed:
 		return true
 	default:
 		return false
@@ -2802,6 +2895,36 @@ type WebResolution struct {
 	WorktreeId    *string  `json:"worktree_id,omitempty"`
 }
 
+// WebResolvedSettingField A preference as resolved for the requested scope.
+type WebResolvedSettingField struct {
+	AllowEmpty           bool `json:"allow_empty"`
+	AllowProjectOverride bool `json:"allow_project_override"`
+
+	// DefaultValue A typed preference. Exactly the value arm matching kind must be supplied.
+	DefaultValue WebSettingValue `json:"default_value"`
+	Explicit     bool            `json:"explicit"`
+
+	// InheritedValue A typed preference. Exactly the value arm matching kind must be supplied.
+	InheritedValue WebSettingValue     `json:"inherited_value"`
+	Key            string              `json:"key"`
+	Kind           WebSettingValueKind `json:"kind"`
+	Source         WebSettingSource    `json:"source"`
+
+	// Value A typed preference. Exactly the value arm matching kind must be supplied.
+	Value WebSettingValue `json:"value"`
+}
+
+// WebResolvedSettingsNamespace defines model for WebResolvedSettingsNamespace.
+type WebResolvedSettingsNamespace struct {
+	Fields     []WebResolvedSettingField         `json:"fields"`
+	Namespace  string                            `json:"namespace"`
+	ProjectKey *string                           `json:"project_key,omitempty"`
+	Scope      WebResolvedSettingsNamespaceScope `json:"scope"`
+}
+
+// WebResolvedSettingsNamespaceScope defines model for WebResolvedSettingsNamespace.Scope.
+type WebResolvedSettingsNamespaceScope string
+
 // WebResumeQueue defines model for WebResumeQueue.
 type WebResumeQueue struct {
 	OperationId string `json:"operation_id"`
@@ -2974,6 +3097,25 @@ type WebSetTaskWorkStage struct {
 	StageId *string `json:"stage_id,omitempty"`
 }
 
+// WebSettingFieldError defines model for WebSettingFieldError.
+type WebSettingFieldError struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
+}
+
+// WebSettingSource defines model for WebSettingSource.
+type WebSettingSource string
+
+// WebSettingValue A typed preference. Exactly the value arm matching kind must be supplied.
+type WebSettingValue struct {
+	BoolValue   *bool               `json:"bool_value,omitempty"`
+	Kind        WebSettingValueKind `json:"kind"`
+	StringValue *string             `json:"string_value,omitempty"`
+}
+
+// WebSettingValueKind defines model for WebSettingValueKind.
+type WebSettingValueKind string
+
 // WebSettings defines model for WebSettings.
 type WebSettings struct {
 	CapabilityRevision int64  `json:"capability_revision"`
@@ -2983,6 +3125,36 @@ type WebSettings struct {
 	Revision           int64  `json:"revision"`
 	Thinking           string `json:"thinking"`
 }
+
+// WebSettingsError defines model for WebSettingsError.
+type WebSettingsError struct {
+	Code  WebSettingsErrorCode `json:"code"`
+	Error string               `json:"error"`
+}
+
+// WebSettingsErrorCode defines model for WebSettingsError.Code.
+type WebSettingsErrorCode string
+
+// WebSettingsListResponse defines model for WebSettingsListResponse.
+type WebSettingsListResponse struct {
+	Namespaces []WebResolvedSettingsNamespace `json:"namespaces"`
+}
+
+// WebSettingsPatchRequest Sets or resets individual fields atomically.
+type WebSettingsPatchRequest struct {
+	Reset  *[]string                   `json:"reset,omitempty"`
+	Values *map[string]WebSettingValue `json:"values,omitempty"`
+}
+
+// WebSettingsValidationError defines model for WebSettingsValidationError.
+type WebSettingsValidationError struct {
+	Code        WebSettingsValidationErrorCode `json:"code"`
+	Error       string                         `json:"error"`
+	FieldErrors []WebSettingFieldError         `json:"field_errors"`
+}
+
+// WebSettingsValidationErrorCode defines model for WebSettingsValidationError.Code.
+type WebSettingsValidationErrorCode string
 
 // WebStop defines model for WebStop.
 type WebStop struct {
@@ -3762,6 +3934,11 @@ type DeleteProject409JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// GetWebProjectSettingsParams defines parameters for GetWebProjectSettings.
+type GetWebProjectSettingsParams struct {
+	Namespace *string `form:"namespace,omitempty" json:"namespace,omitempty"`
+}
+
 // GetProjectWorktreesParams defines parameters for GetProjectWorktrees.
 type GetProjectWorktreesParams struct {
 	IncludeStatus *bool `form:"include_status,omitempty" json:"include_status,omitempty"`
@@ -3772,6 +3949,11 @@ type RemoveManagedWorktreeParams struct {
 	ForceDiscardUncommitted *bool   `form:"force_discard_uncommitted,omitempty" json:"force_discard_uncommitted,omitempty"`
 	DeleteBranchName        *string `form:"delete_branch_name,omitempty" json:"delete_branch_name,omitempty"`
 	ExpectedBranchOid       *string `form:"expected_branch_oid,omitempty" json:"expected_branch_oid,omitempty"`
+}
+
+// GetWebSettingsParams defines parameters for GetWebSettings.
+type GetWebSettingsParams struct {
+	Namespace *string `form:"namespace,omitempty" json:"namespace,omitempty"`
 }
 
 // GetWebStreamParams defines parameters for GetWebStream.
@@ -3979,11 +4161,17 @@ type UpdateProjectMemoryJSONRequestBody = WebProjectMemoryUpdate
 // RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
 type RestoreProjectJSONRequestBody = WebProjectRestoreRequest
 
+// PatchWebProjectSettingsJSONRequestBody defines body for PatchWebProjectSettings for application/json ContentType.
+type PatchWebProjectSettingsJSONRequestBody = WebSettingsPatchRequest
+
 // UpdateProjectSetupScriptJSONRequestBody defines body for UpdateProjectSetupScript for application/json ContentType.
 type UpdateProjectSetupScriptJSONRequestBody = WebProjectSetupScript
 
 // ImportExternalWorktreeJSONRequestBody defines body for ImportExternalWorktree for application/json ContentType.
 type ImportExternalWorktreeJSONRequestBody = WebProjectPath
+
+// PatchWebSettingsJSONRequestBody defines body for PatchWebSettings for application/json ContentType.
+type PatchWebSettingsJSONRequestBody = WebSettingsPatchRequest
 
 // StopWorkJSONRequestBody defines body for StopWork for application/json ContentType.
 type StopWorkJSONRequestBody = WebStop
