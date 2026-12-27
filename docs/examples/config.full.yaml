@@ -135,6 +135,23 @@ backends:
 # To disable workflows, omit this setting and remove named grants and initial_workflow selections.
 workflows_dir: workflows
 
+# Optional. Local full-text session memory is enabled by default for managed chats and Web search.
+# Configure embeddings and reranker independently for hybrid semantic search and agent reranking.
+# memory:
+#   enabled: true
+#   embeddings:
+#     base_url: http://127.0.0.1:11435/v1
+#     model: bge-m3
+#     # api_key_env: OPENROUTER_API_KEY
+#     # query_prefix: ""
+#     # document_prefix: ""
+#     # timeout: 30s
+#   reranker:
+#     base_url: http://127.0.0.1:11435/v1
+#     model: bge-reranker-v2-m3
+#     # api_key_env: OPENROUTER_API_KEY
+#     # timeout: 15s
+
 # Omitted top-level grants permit all targets in their category. Use [] for none.
 # Optional shared orchestrator profile settings and client-specific subsections are used by
 # `subfleet setup antigravity`, `subfleet setup claude`, `subfleet setup codex`, and `subfleet setup pi`.
@@ -242,6 +259,8 @@ agents:
     idle_ttl_seconds: 600
     # Optional positive integer seconds per subagent_wait call made by this role.
     # max_wait_seconds: 240
+    # Optional session memory scope for delegated sessions: none (default), current, workspace, or all.
+    # memory_scope: none
     # Optional on all roles. Catalog labels only, not permissions. Default: [].
     tags: [review]
   coder:

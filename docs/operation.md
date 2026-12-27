@@ -97,6 +97,33 @@ Changes affect new discovery and launches. Removing a role prevents its accepted
 
 Set `agents.<name>.max_wait_seconds` to an optional positive integer number of seconds to cap each `subagent_wait` call **made by** that role. The default is 1800 seconds, shortened if the ceiling is lower. A successful reload changes the policy for running sessions. Removing the setting lifts the ceiling; deleting the role also lifts it for direct waits on owned children without restoring the role's tool discovery. External MCP callers are unaffected.
 
+### Session memory
+
+Session memory indexes managed chats and their delegated subagents (including archived work) for on-demand agent recall (`memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, `memory_sketch`) and Web Workbench history search (`Ctrl+K` / `Cmd+K`). Local full-text search works out of the box with zero external services; optional OpenAI-compatible embeddings and Cohere/Jina-compatible reranking providers can be configured independently under top-level `memory:` and reloaded live without restarting the daemon:
+
+```yaml
+memory:
+  enabled: true
+  # Optional semantic embeddings endpoint (local or remote).
+  embeddings:
+    base_url: http://127.0.0.1:11435/v1
+    model: bge-m3
+    # api_key_env: OPENROUTER_API_KEY
+    # query_prefix: ""
+    # document_prefix: ""
+    # timeout: 30s
+  # Optional cross-encoder reranker used for agent memory_recall (never Web search).
+  reranker:
+    base_url: http://127.0.0.1:11435/v1
+    model: bge-reranker-v2-m3
+    # api_key_env: OPENROUTER_API_KEY
+    # timeout: 15s
+```
+
+- Managed main chats receive all five `memory_*` tools by default (up to `all` scope, defaulting queries to `workspace`), except inside projects excluded from memory. Delegated subagents default to `memory_scope: none` and can be granted `current`, `workspace`, or `all` per role under `agents.<name>.memory_scope`. External standalone sessions do not receive memory tools.
+- Open **Settings → Memory & Search** in Web Workbench to check active search mode, independent provider diagnostics, pending embeddings, or run **Rebuild index** (which rebuilds the derived `memory.db` index from `subfleet.db` without changing saved chats).
+- Open **Project settings → Memory** on any Git repository or directory project to exclude it from indexing and external providers (purging existing derived entries while keeping chat history intact) or re-include it. Full-history **Find in conversation** (`Ctrl+F` / `Cmd+F`) reads local durable history directly and stays available inside excluded projects and when `memory.enabled: false`.
+
 #### Orchestrator profile and client settings
 
 In addition to `agents` and `workflows` grants, `orchestrator:` accepts shared orchestrator profile settings and strictly validated client-specific subsections under `orchestrator.clients.<client>`:
