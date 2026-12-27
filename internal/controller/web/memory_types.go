@@ -104,12 +104,14 @@ type ProviderStatus struct {
 
 // IndexStatus records derived index health and progress.
 type IndexStatus struct {
-	ChunksTotal       int               // Total passages in the index.
-	EmbeddingsPending int               // Passages missing active embeddings.
-	Rebuilding        bool              // Whether rebuild is pending or running.
-	RebuildDone       int               // Number of conversations rebuilt.
-	RebuildTotal      int               // Number of conversations selected for rebuild.
-	StorageError      mo.Option[string] // Complete diagnostic for the most recent storage failure.
+	ChunksTotal          int               // Total passages in the index.
+	EmbeddingsPending    int               // Passages missing active embeddings.
+	Rebuilding           bool              // Whether rebuild is pending or running.
+	RebuildDone          int               // Number of conversations rebuilt.
+	RebuildTotal         int               // Number of conversations selected for rebuild.
+	RebuildETASeconds    mo.Option[int64]  // Approximate remaining rebuild duration in seconds when stable.
+	EmbeddingsETASeconds mo.Option[int64]  // Approximate remaining embedding duration in seconds when stable.
+	StorageError         mo.Option[string] // Complete diagnostic for the most recent storage failure.
 }
 
 // ProjectStatus reports authoritative counts alongside derived coverage.

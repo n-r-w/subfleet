@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { fetchTasks } from '../../api/client';
 import type { ProjectSort, TaskCard, TaskFilters, TaskSort } from '../../api/types';
 import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
@@ -37,7 +37,11 @@ function toggle(keys: string[], key: string) {
 }
 
 // Owns list filters, disclosure, and the exact row order shared with lifecycle navigation.
-export function useChatList(selected?: string) {
+export function useChatList(selected?: string, routeTarget?: string) {
+  const routeTargetRef = useRef(routeTarget);
+  routeTargetRef.current = routeTarget;
+  // Tracks explicit user sidebar toggles so late task confirmations for the same route cannot override them.
+  const manualTargetRef = useRef<string | undefined>(undefined);
   const [projectSort, setProjectSort] = usePreference<ProjectSort>(
     projectSortPreference,
     latestChatSort,
@@ -219,18 +223,50 @@ export function useChatList(selected?: string) {
   // Render and choose lifecycle neighbors from the same press-stable row order.
   const { value: sections, onPointerDown } = useFrozenWhilePressed(projectedSections, true);
 
-  function openArchive(preserveSearch = false) {
+  function openArchive(preserveSearch = false, project?: string) {
+    manualTargetRef.current = routeTargetRef.current;
     if (!preserveSearch) setSearch('');
     setFilters({
       archived: true,
       q: preserveSearch ? search.trim() || undefined : undefined,
     });
+    if (project) {
+      setArchiveCollapsed((keys) =>
+        keys.includes(project) ? keys.filter((key) => key !== project) : keys,
+      );
+    }
   }
 
   function activeWorkspace(project?: string) {
+    manualTargetRef.current = routeTargetRef.current;
     setSearch('');
     setFilters({});
-    if (project) setCollapsed(collapsed.filter((key) => key !== project));
+    if (project && collapsed.includes(project)) {
+      setCollapsed(collapsed.filter((key) => key !== project));
+    }
+  }
+
+  // Synchronizes Active/Archive sidebar mode with navigated task state unless overridden manually for this route.
+  function syncView(targetArchived: boolean, project?: string, forceReveal = false) {
+    if (
+      manualTargetRef.current !== undefined &&
+      manualTargetRef.current === routeTargetRef.current
+    ) {
+      return;
+    }
+    manualTargetRef.current = undefined;
+    const modeMismatch = targetArchived !== archived;
+    if (!modeMismatch && !forceReveal) return;
+    setSearch('');
+    setFilters(targetArchived ? { archived: true } : {});
+    if (!project) return;
+    if (targetArchived) {
+      setArchiveCollapsed((keys) =>
+        keys.includes(project) ? keys.filter((key) => key !== project) : keys,
+      );
+    } else if (collapsed.includes(project)) {
+      setCollapsed(collapsed.filter((key) => key !== project));
+    }
   }
 
   // Explicit Add project reveals a new zero-chat section even from a filtered view.
@@ -283,6 +319,7 @@ export function useChatList(selected?: string) {
     homePath: first?.home_path,
     openArchive,
     activeWorkspace,
+    syncView,
     revealProject,
     clearSearch,
     clearFilters,

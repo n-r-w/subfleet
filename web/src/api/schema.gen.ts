@@ -2201,6 +2201,10 @@ export interface components {
             rebuilding: boolean;
             rebuild_done?: number;
             rebuild_total?: number;
+            /** Format: int64 */
+            rebuild_eta_seconds?: number;
+            /** Format: int64 */
+            embeddings_eta_seconds?: number;
             storage_error?: string;
         };
         /** @enum {string} */

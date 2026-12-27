@@ -244,7 +244,7 @@ export function TaskHeader({
         )
       }
       tools={
-        findControl || canRecover || stopAction ? (
+        canRecover || stopAction ? (
           <>
             {canRecover && (
               <Button
@@ -258,14 +258,14 @@ export function TaskHeader({
               </Button>
             )}
             {stopAction}
-            {findControl}
           </>
         ) : undefined
       }
       lifecycle={
-        confirmed ? (
+        findControl || confirmed ? (
           <>
-            {preset && (
+            {findControl}
+            {confirmed && preset && (
               <IconButton
                 icon={<PlusOutlined />}
                 label={checkoutLaunchLabel(preset)}
@@ -274,7 +274,9 @@ export function TaskHeader({
                 onClick={() => work.setLaunchPreset(preset)}
               />
             )}
-            <HeaderLifecycle task={task} lifecycle={lifecycle} workflowButton={workflowButton} />
+            {confirmed && (
+              <HeaderLifecycle task={task} lifecycle={lifecycle} workflowButton={workflowButton} />
+            )}
           </>
         ) : undefined
       }

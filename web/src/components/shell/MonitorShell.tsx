@@ -1,4 +1,3 @@
-import { SearchOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
 import {
@@ -46,6 +45,7 @@ import { Inspector, Timeline } from '../task/TaskActivity';
 import type { HistoryPositions } from '../transcript/History';
 import { type TranscriptPosition, TranscriptView } from '../transcript/TranscriptView';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
+import { FindInConversationIcon } from '../ui/SearchIcons';
 import { IconButton } from '../ui/ViewHeader';
 import { BoardHeader, WORKSPACE_BOARD } from './BoardHeader';
 import { Panel } from './Panel';
@@ -128,7 +128,8 @@ export interface MonitorShellProps {
 
 export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { taskId, sessionId } = useParams();
-  const locationKey = useLocation().key;
+  const location = useLocation();
+  const locationKey = location.key;
   const [leavingDeleted, setLeavingDeleted] = useState<string>();
   const [projectDialog, setProjectDialog] = useState<OpenProjectDialog>();
   const panels = usePanels();
@@ -148,12 +149,15 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { sessionDetail, detailNotFound, sessionDetailQuery } = detail;
   const owner = sessionDetail?.session.root_orchestrator_id;
   const id = taskId || owner;
+  const memoryJumpToken = (location.state as { memoryJump?: { token?: number } } | null)?.memoryJump
+    ?.token;
+  const sidebarRouteTarget = id ? `${id}:${sessionId ?? ''}:${memoryJumpToken ?? ''}` : undefined;
   const fileBrowser = useFileBrowser(id);
   const [loadedPreviewPath, setLoadedPreviewPath] = useState<string>();
   const reportPreviewPath = useCallback((path?: string) => {
     setLoadedPreviewPath(path);
   }, []);
-  const chatList = useChatList(id);
+  const chatList = useChatList(id, sidebarRouteTarget);
   const { homePath } = chatList;
   const {
     query: task,
@@ -176,6 +180,36 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     onReconnect,
   } = useTask(leavingDeleted === locationKey ? undefined : id, !sessionId);
   const snapshot = task.data;
+  const syncedSidebar = useRef<{ target: string; archived: boolean } | undefined>(undefined);
+  const confirmedTask =
+    confirmed && snapshot && snapshot.task.id === id ? snapshot.task : undefined;
+  const confirmedArchived = confirmedTask ? Boolean(confirmedTask.archived) : undefined;
+  const confirmedProject = confirmedTask?.project.key;
+  // Sync sidebar Active/Archive mode when navigating to a conversation in the opposite view or on
+  // in-place restore, while leaving manual Archive/Chats browsing and active-archive redirects alone.
+  const syncSidebar = useEffectEvent(
+    (
+      target: string | undefined,
+      isArchived: boolean | undefined,
+      projectKey: string | undefined,
+      jumpToken: number | undefined,
+    ) => {
+      if (!target) {
+        syncedSidebar.current = undefined;
+        return;
+      }
+      if (isArchived === undefined) return;
+      const prev = syncedSidebar.current;
+      const routeChanged = prev?.target !== target;
+      const restoredInPlace = !routeChanged && prev?.archived === true && !isArchived;
+      syncedSidebar.current = { target, archived: isArchived };
+      if (!routeChanged && !restoredInPlace) return;
+      chatList.syncView(isArchived, projectKey, routeChanged && jumpToken !== undefined);
+    },
+  );
+  useLayoutEffect(() => {
+    syncSidebar(sidebarRouteTarget, confirmedArchived, confirmedProject, memoryJumpToken);
+  }, [sidebarRouteTarget, confirmedArchived, confirmedProject, memoryJumpToken]);
   const registeredBase =
     snapshot?.task.origin === 'registered' ? snapshot.task.physical_cwd : undefined;
   const [historyPositions] = useState<HistoryPositions>(() => new Map());
@@ -327,7 +361,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       label={findLabel}
       title={findTitle}
       aria-pressed={memory.findOpen}
-      icon={<SearchOutlined />}
+      icon={<FindInConversationIcon />}
       onClick={(event) => {
         if (memory.findOpen) {
           findField.current?.focus({ preventScroll: true });

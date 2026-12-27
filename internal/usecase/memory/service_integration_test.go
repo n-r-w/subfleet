@@ -235,6 +235,7 @@ func providerConfig(url, model string) config.MemoryConfig {
 			QueryPrefix:    "query: ",
 			DocumentPrefix: "document: ",
 			Timeout:        2 * time.Second,
+			MinScore:       config.DefaultMemoryMinScore,
 		}),
 		Reranker: mo.Some(config.MemoryRerankerConfig{
 			BaseURL:   url,

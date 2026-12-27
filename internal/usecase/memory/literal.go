@@ -114,6 +114,50 @@ func literalRanges(source []rune, needle string, length, offset int) []web.Match
 	}
 }
 
+// unmatchedSnippet builds a clean excerpt when a ranked passage has no literal query span.
+func unmatchedSnippet(chunk *Chunk, limit int) string {
+	if chunk.Index <= 0 {
+		source := []rune(clip(chunk.Text, limit+1))
+		snippet, _ := snippetExcerpt(source, 0, min(len(source), limit), "", 0)
+		return snippet
+	}
+	source := []rune(clip(chunk.Text, limit+snippetWordLookback*2+1))
+	start := continuationStart(source)
+	to := min(len(source), start+limit)
+	end := to
+	if to < len(source) {
+		end = snippetBoundary(source, to, -1)
+		for end > start && to-end < snippetWordLookback && unicode.IsSpace(source[end-1]) {
+			end--
+		}
+	}
+	if to == len(source) {
+		return snippetEllipsis + string(source[start:end])
+	}
+	return snippetEllipsis + string(source[start:end]) + snippetEllipsis
+}
+
+// continuationStart advances past a potentially mid-word prefix and leading whitespace on continuation chunks.
+func continuationStart(source []rune) int {
+	start := 0
+	if len(source) > 0 && snippetWordRune(source[0]) {
+		pos := 0
+		for pos < len(source) && pos < snippetWordLookback && snippetWordRune(source[pos]) {
+			pos++
+		}
+		if pos < len(source) && !snippetWordRune(source[pos]) {
+			start = pos
+		}
+	}
+	for start < len(source) && unicode.IsSpace(source[start]) {
+		start++
+	}
+	if start >= len(source) {
+		return 0
+	}
+	return start
+}
+
 // foldRune selects a canonical scalar from the Unicode simple case-folding cycle.
 func foldRune(r rune) rune {
 	first := r

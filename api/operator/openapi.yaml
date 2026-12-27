@@ -6193,6 +6193,12 @@ components:
           type: integer
         rebuild_total:
           type: integer
+        rebuild_eta_seconds:
+          type: integer
+          format: int64
+        embeddings_eta_seconds:
+          type: integer
+          format: int64
         storage_error:
           type: string
     WebMemoryInteractiveMode:

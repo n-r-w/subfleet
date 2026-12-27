@@ -309,6 +309,7 @@ func embedRequest(base string, key mo.Option[string], timeout time.Duration) mem
 			QueryPrefix:    "",
 			DocumentPrefix: "",
 			Timeout:        timeout,
+			MinScore:       0,
 		},
 		Texts: []string{"prefix one", "prefix two"},
 	}

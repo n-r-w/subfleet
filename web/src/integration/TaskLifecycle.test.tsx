@@ -500,8 +500,8 @@ it('keeps the inspected chat when restoring a project from Archive', async () =>
     { ...beta, archived: true },
   ]);
   browse(`/tasks/${beta.id}`);
-  fireEvent.click(await screen.findByRole('button', { name: /^Archive/ }));
-  // Assert Archive still presents project actions and shows creation time only on its chat cards.
+  // Assert opening an archived chat automatically switches the sidebar to Archive with its project actions and creation time.
+  expect(await screen.findByRole('textbox', { name: 'Search archive' })).toBeVisible();
   expect(await screen.findByRole('button', { name: 'New chat in alpha-repo' })).toBeVisible();
   const archivedCard = screen.getByRole('button', { name: /^(?!Actions for).*Neighbor/ });
   const timestamp = within(archivedCard).getByText(formatDateTime(beta.created_at));

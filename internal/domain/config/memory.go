@@ -16,6 +16,9 @@ type MemoryConfig struct {
 	Reranker mo.Option[MemoryRerankerConfig]
 }
 
+// DefaultMemoryMinScore is the default cosine similarity floor for semantic retrieval.
+const DefaultMemoryMinScore = 0.55
+
 // MemoryEmbeddingsConfig configures document and query vector generation.
 type MemoryEmbeddingsConfig struct {
 	// BaseURL is the provider endpoint prefix.
@@ -30,6 +33,8 @@ type MemoryEmbeddingsConfig struct {
 	DocumentPrefix string
 	// Timeout is the provider request deadline before any interactive cap.
 	Timeout time.Duration
+	// MinScore is the minimum cosine similarity required for semantic vector matches.
+	MinScore float64
 }
 
 // MemoryRerankerConfig configures ranked candidate rescoring.

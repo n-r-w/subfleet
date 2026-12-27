@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
 	"time"
@@ -78,7 +79,7 @@ func readMemoryProvider[T any](
 	return mo.Some(cfg), nil
 }
 
-// readEmbeddings decodes embedding settings, including the independent text prefixes.
+// readEmbeddings decodes embedding settings, including prefixes and optional cosine similarity floor.
 func readEmbeddings(f fields.Fields) (policy.MemoryEmbeddingsConfig, error) {
 	common, err := readProviderSettings(f, defaultEmbeddingsTimeout)
 	if err != nil {
@@ -91,6 +92,17 @@ func readEmbeddings(f fields.Fields) (policy.MemoryEmbeddingsConfig, error) {
 	if readErr := f.Read("document_prefix", &document); readErr != nil {
 		return policy.MemoryEmbeddingsConfig{}, readErr
 	}
+	minScore := policy.DefaultMemoryMinScore
+	const minScoreField = "min_score"
+	if f.Has(minScoreField) {
+		minScore = 0
+		if readErr := f.Read(minScoreField, &minScore); readErr != nil {
+			return policy.MemoryEmbeddingsConfig{}, readErr
+		}
+		if math.IsNaN(minScore) || math.IsInf(minScore, 0) || minScore <= 0 || minScore >= 1 {
+			return policy.MemoryEmbeddingsConfig{}, errors.New("min_score must be between 0 and 1 exclusive")
+		}
+	}
 	return policy.MemoryEmbeddingsConfig{
 		BaseURL:        common.BaseURL,
 		Model:          common.Model,
@@ -98,6 +110,7 @@ func readEmbeddings(f fields.Fields) (policy.MemoryEmbeddingsConfig, error) {
 		Timeout:        common.Timeout,
 		QueryPrefix:    query,
 		DocumentPrefix: document,
+		MinScore:       minScore,
 	}, nil
 }
 

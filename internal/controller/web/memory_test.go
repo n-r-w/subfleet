@@ -91,3 +91,89 @@ func TestMemoryHTTPFailures(t *testing.T) {
 	require.Equal(t, http.StatusOK, summary.Code)
 	require.JSONEq(t, `{"enabled":true}`, summary.Body.String())
 }
+
+// TestMemoryStatusETA verifies rebuild and embedding ETA fields respect phase separation on the wire.
+func TestMemoryStatusETA(t *testing.T) {
+	t.Parallel()
+	// Arrange a status response during rebuild and a follow-up response during embedding catch-up.
+	ctrl := gomock.NewController(t)
+	mem := NewMockMemoryUsecase(ctrl)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, mem)
+	ctx := gomock.Any()
+	snapshot := func(index IndexStatus) StatusSnapshot {
+		return StatusSnapshot{
+			Enabled:         true,
+			InteractiveMode: memory.ModeHybrid,
+			Embeddings: ProviderStatus{
+				Status: memory.ProviderHealthy,
+				Model:  mo.Some("bge-m3"),
+				Error:  mo.None[string](),
+			},
+			Reranker: ProviderStatus{
+				Status: memory.ProviderDisabled,
+				Model:  mo.None[string](),
+				Error:  mo.None[string](),
+			},
+			Index:   index,
+			Project: mo.None[ProjectStatus](),
+		}
+	}
+	gomock.InOrder(
+		mem.EXPECT().Status(ctx, false, mo.None[string]()).Return(snapshot(IndexStatus{
+			ChunksTotal:          1200,
+			EmbeddingsPending:    300,
+			Rebuilding:           true,
+			RebuildDone:          40,
+			RebuildTotal:         100,
+			RebuildETASeconds:    mo.Some(int64(25)),
+			EmbeddingsETASeconds: mo.Some(int64(999)),
+			StorageError:         mo.None[string](),
+		}), nil),
+		mem.EXPECT().Status(ctx, false, mo.None[string]()).Return(snapshot(IndexStatus{
+			ChunksTotal:          2000,
+			EmbeddingsPending:    500,
+			Rebuilding:           false,
+			RebuildDone:          100,
+			RebuildTotal:         100,
+			RebuildETASeconds:    mo.Some(int64(25)),
+			EmbeddingsETASeconds: mo.Some(int64(180)),
+			StorageError:         mo.None[string](),
+		}), nil),
+	)
+
+	// Act by fetching status while rebuilding.
+	rebuilding := workspaceHTTP(t, svc, http.MethodGet, "/api/v1/web/memory/status", "")
+	// Assert rebuild_eta_seconds is exposed and embeddings_eta_seconds is omitted during rebuild.
+	require.Equal(t, http.StatusOK, rebuilding.Code)
+	require.JSONEq(t, `{
+		"enabled": true,
+		"interactive_mode": "hybrid",
+		"embeddings": {"status": "healthy", "model": "bge-m3"},
+		"reranker": {"status": "disabled"},
+		"index": {
+			"chunks_total": 1200,
+			"embeddings_pending": 300,
+			"rebuilding": true,
+			"rebuild_done": 40,
+			"rebuild_total": 100,
+			"rebuild_eta_seconds": 25
+		}
+	}`, rebuilding.Body.String())
+
+	// Act by fetching status once rebuild finishes and embeddings drain.
+	embedding := workspaceHTTP(t, svc, http.MethodGet, "/api/v1/web/memory/status", "")
+	// Assert embeddings_eta_seconds is exposed and rebuild progress/ETA are omitted.
+	require.Equal(t, http.StatusOK, embedding.Code)
+	require.JSONEq(t, `{
+		"enabled": true,
+		"interactive_mode": "hybrid",
+		"embeddings": {"status": "healthy", "model": "bge-m3"},
+		"reranker": {"status": "disabled"},
+		"index": {
+			"chunks_total": 2000,
+			"embeddings_pending": 500,
+			"rebuilding": false,
+			"embeddings_eta_seconds": 180
+		}
+	}`, embedding.Body.String())
+}

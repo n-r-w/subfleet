@@ -567,3 +567,203 @@ func awaitSignal(t *testing.T, signal <-chan struct{}) {
 		t.Fatal("background operation did not signal")
 	}
 }
+
+// TestStatusRebuildETA verifies rebuild ETA warmup, calculation, and phase separation from embedding ETA.
+func TestStatusRebuildETA(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a 20-conversation rebuild where each conversation takes 400ms of virtual time.
+		ctl := gomock.NewController(t)
+		store, source := NewMockIndexStore(ctl), NewMockHistorySource(ctl)
+		cfg := enabledMemory()
+		cfg.Embeddings = mo.Some(testEmbedding("embed"))
+		service := New(store, source, nil, nil, nil, cfg)
+		conversations := make([]Conversation, 20)
+		for i := range conversations {
+			id := fmt.Sprintf("orch-%02d", i)
+			conversations[i] = Conversation{
+				Key:            id,
+				RootID:         id,
+				ParentID:       mo.None[string](),
+				LocalSessionID: mo.None[string](),
+				Role:           mo.None[string](),
+				ProjectKey:     "work",
+			}
+		}
+		atWarmup := make(chan struct{})
+		resumeWarmup := make(chan struct{})
+		atHalf := make(chan struct{})
+		resumeHalf := make(chan struct{})
+		allRead := make(chan struct{})
+		t.Cleanup(func() {
+			for _, ch := range []chan struct{}{resumeWarmup, resumeHalf} {
+				select {
+				case <-ch:
+				default:
+					close(ch)
+				}
+			}
+		})
+		store.EXPECT().Recreate(gomock.Any()).Return(nil)
+		store.EXPECT().ActiveEmbeddingFingerprint(gomock.Any()).Return(service.snapshot().fingerprint, nil)
+		source.EXPECT().ListDirtyCandidates(gomock.Any(), nil, true).Return(conversations, nil)
+		processed := 0
+		source.EXPECT().ReadManagedConversation(
+			gomock.Any(), gomock.Any(),
+		).DoAndReturn(func(_ context.Context, _ ConversationRead) (ManagedConversation, error) {
+			switch processed {
+			case 5:
+				close(atWarmup)
+				<-resumeWarmup
+			case 10:
+				close(atHalf)
+				<-resumeHalf
+			}
+			time.Sleep(400 * time.Millisecond)
+			processed++
+			if processed == len(conversations) {
+				close(allRead)
+			}
+			return ManagedConversation{}, nil
+		}).Times(len(conversations))
+		store.EXPECT().StatusCounts(gomock.Any(), mo.None[string](), service.snapshot().fingerprint).Return(
+			IndexCounts{Chunks: 200, EmbeddingsPending: 150},
+			nil,
+		).AnyTimes()
+		store.EXPECT().StorageError().Return(nil).AnyTimes()
+
+		// Act by admitting rebuild and pausing during warmup (5 done, 2s elapsed).
+		require.NoError(t, service.Rebuild(t.Context()))
+		<-atWarmup
+		early, err := service.Status(t.Context(), false, mo.None[string]())
+		// Assert rebuild ETA stays hidden before warmup thresholds are met.
+		require.NoError(t, err)
+		require.True(t, early.Index.Rebuilding)
+		require.Equal(t, 5, early.Index.RebuildDone)
+		require.True(t, early.Index.RebuildETASeconds.IsNone())
+		require.True(t, early.Index.EmbeddingsETASeconds.IsNone())
+
+		// Act by resuming until 10 completed conversations (4s elapsed, 10 remaining).
+		close(resumeWarmup)
+		<-atHalf
+		mid, err := service.Status(t.Context(), false, mo.None[string]())
+		// Assert rebuild ETA is exposed (~4s) while embeddings ETA stays suppressed during rebuild.
+		require.NoError(t, err)
+		require.True(t, mid.Index.Rebuilding)
+		require.Equal(t, 10, mid.Index.RebuildDone)
+		require.Equal(t, 20, mid.Index.RebuildTotal)
+		require.Equal(t, mo.Some(int64(4)), mid.Index.RebuildETASeconds)
+		require.True(t, mid.Index.EmbeddingsETASeconds.IsNone())
+
+		// Act by resuming rebuild to completion and checking final status.
+		close(resumeHalf)
+		<-allRead
+		synctest.Wait()
+		done, err := service.Status(t.Context(), false, mo.None[string]())
+		// Assert rebuild ETA disappears once rebuilding finishes.
+		require.NoError(t, err)
+		require.False(t, done.Index.Rebuilding)
+		require.True(t, done.Index.RebuildETASeconds.IsNone())
+		require.NoError(t, service.Close(t.Context()))
+	})
+}
+
+// TestStatusEmbeddingsETA verifies EWMA throughput estimation, warmup suppression, and resets on error or reload.
+func TestStatusEmbeddingsETA(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange a service with two deterministic embedding batches (2s and 1s for 16 chunks each).
+		ctl := gomock.NewController(t)
+		store, source, provider := NewMockIndexStore(ctl), NewMockHistorySource(ctl), NewMockEmbedder(ctl)
+		cfg := enabledMemory()
+		cfg.Embeddings = mo.Some(testEmbedding("embed-a"))
+		service := New(store, source, nil, provider, nil, cfg)
+		g := service.snapshot()
+		root := testRoot("orch-1", "work")
+		batch := make([]Chunk, 16)
+		vecs := make([][]float32, 16)
+		for i := range batch {
+			batch[i] = rankChunk(int64(i+1), int64(i+1), memory.BlockAssistant, fmt.Sprintf("passage-%d", i))
+			vecs[i] = []float32{1, 0}
+		}
+		store.EXPECT().ActiveEmbeddingFingerprint(gomock.Any()).Return(g.fingerprint, nil)
+		source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).Times(2)
+		store.EXPECT().SaveEmbeddings(gomock.Any(), g.fingerprint, gomock.Any()).Return(nil).Times(2)
+		store.EXPECT().StorageError().Return(nil).AnyTimes()
+		afterFirst := make(chan struct{})
+		resumeSecond := make(chan struct{})
+		batchNum := 0
+		gomock.InOrder(
+			store.EXPECT().NextUnembeddedBatch(gomock.Any(), g.fingerprint, nil, embeddingBatch).Return(batch, nil),
+			store.EXPECT().NextUnembeddedBatch(gomock.Any(), g.fingerprint, nil, embeddingBatch).DoAndReturn(
+				func(_ context.Context, _ string, _ []int64, _ int) ([]Chunk, error) {
+					close(afterFirst)
+					<-resumeSecond
+					return batch, nil
+				},
+			),
+			store.EXPECT().NextUnembeddedBatch(gomock.Any(), g.fingerprint, nil, embeddingBatch).Return(nil, nil),
+		)
+		provider.EXPECT().Embed(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, _ EmbedRequest) ([][]float32, error) {
+				batchNum++
+				if batchNum == 1 {
+					time.Sleep(2 * time.Second)
+				} else {
+					time.Sleep(1 * time.Second)
+				}
+				return vecs, nil
+			},
+		).Times(2)
+		store.EXPECT().StatusCounts(gomock.Any(), mo.None[string](), gomock.Any()).Return(
+			IndexCounts{Chunks: 200, EmbeddingsPending: 104},
+			nil,
+		).AnyTimes()
+
+		// Act by running drainEmbeddings and inspecting status after only 1 batch.
+		drained := make(chan bool, 1)
+		go func() { drained <- service.drainEmbeddings(t.Context(), g) }()
+		<-afterFirst
+		firstStatus, err := service.Status(t.Context(), false, mo.None[string]())
+		// Assert a single batch is not enough to publish an ETA.
+		require.NoError(t, err)
+		require.True(t, firstStatus.Index.EmbeddingsETASeconds.IsNone())
+
+		// Act by letting the second batch finish (EWMA = 0.3*16 + 0.7*8 = 10.4 chunks/s -> 104 / 10.4 = 10s).
+		close(resumeSecond)
+		require.False(t, <-drained)
+		secondStatus, err := service.Status(t.Context(), false, mo.None[string]())
+		// Assert the smoothed ETA is exposed.
+		require.NoError(t, err)
+		require.Equal(t, mo.Some(int64(10)), secondStatus.Index.EmbeddingsETASeconds)
+
+		// Act by recording a provider error and inspecting status.
+		service.recordProvider(t.Context(), g, true, errors.New("provider offline"))
+		errStatus, err := service.Status(t.Context(), false, mo.None[string]())
+		// Assert provider failure hides and resets embedding ETA.
+		require.NoError(t, err)
+		require.True(t, errStatus.Index.EmbeddingsETASeconds.IsNone())
+
+		// Act by restoring throughput samples, tuning min_score (keeps ETA), then switching model via ApplyConfig.
+		service.recordProvider(t.Context(), g, true, nil)
+		service.recordEmbeddingBatch(g, 16, time.Second)
+		service.recordEmbeddingBatch(g, 16, time.Second)
+		recovered, err := service.Status(t.Context(), false, mo.None[string]())
+		require.NoError(t, err)
+		require.True(t, recovered.Index.EmbeddingsETASeconds.IsSome())
+		tuned := cfg.Embeddings.MustGet()
+		tuned.MinScore = 0.55
+		cfg.Embeddings = mo.Some(tuned)
+		service.ApplyConfig(cfg)
+		afterMinScore, err := service.Status(t.Context(), false, mo.None[string]())
+		require.NoError(t, err)
+		require.True(t, afterMinScore.Index.EmbeddingsETASeconds.IsSome())
+		cfg.Embeddings = mo.Some(testEmbedding("embed-b"))
+		service.ApplyConfig(cfg)
+		reloaded, err := service.Status(t.Context(), false, mo.None[string]())
+		// Assert changing the embedding model resets the previous model's throughput estimate.
+		require.NoError(t, err)
+		require.True(t, reloaded.Index.EmbeddingsETASeconds.IsNone())
+		require.NoError(t, service.Close(t.Context()))
+	})
+}

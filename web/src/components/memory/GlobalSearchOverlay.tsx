@@ -33,14 +33,16 @@ const scopes = {
   project: 'Current project',
   all: 'All projects',
 } as const;
-const categories: Record<WebMemoryBlockKind, string> = {
-  user: 'Conversation',
-  assistant: 'Conversation',
-  thinking: 'Thinking',
-  tool_call: 'Tool call',
-  tool_output: 'Tool output',
-  outcome: 'Outcome',
+/** Non-default content badges and tooltips; ordinary user/assistant messages carry no badge. */
+const categoryBadges: Partial<Record<WebMemoryBlockKind, { label: string; title: string }>> = {
+  thinking: { label: 'Thinking', title: 'Matched in model reasoning' },
+  tool_call: { label: 'Tool call', title: 'Matched in a tool invocation' },
+  tool_output: { label: 'Tool output', title: 'Matched in tool output' },
+  outcome: { label: 'Outcome', title: 'Matched in a subagent outcome' },
 };
+/** Explanatory tooltips for status and retrieval provenance badges. */
+const archivedBadgeTitle = 'Archived conversation';
+const semanticBadgeTitle = 'Matched by meaning (no exact phrase match)';
 const modes = {
   full_text: 'Full-text',
   hybrid: 'Hybrid',
@@ -343,7 +345,19 @@ export default function GlobalSearchOverlay({
           hits.map((hit, index) => {
             const stamp = formatDateTime(hit.created_at);
             const fullStamp = formatFullDateTime(hit.created_at);
-            const turn = `Turn ${hit.turn_ordinal}`;
+            const categoryBadge = categoryBadges[hit.block_kind];
+            const hasMeta = Boolean(
+              hit.role || hit.archived || categoryBadge || hit.semantic_only || scope === 'all',
+            );
+            const reference = [
+              hit.title,
+              hit.role,
+              categoryBadge?.label,
+              scope === 'all' ? hit.project_name : undefined,
+              stamp,
+            ]
+              .filter(Boolean)
+              .join(' · ');
             return (
               <article className="sf-search-hit" key={hit.id} data-active={index === activeHit}>
                 <button
@@ -362,16 +376,29 @@ export default function GlobalSearchOverlay({
                       <EntityIcon kind={hit.session_id ? 'subagent' : 'chat'} />
                       <strong title={hit.title}>{hit.title}</strong>
                     </span>
-                    <span className="sf-search-meta">
-                      {hit.role && <span>{hit.role}</span>}
-                      {hit.archived && <span>Archived</span>}
-                      <span data-kind={hit.block_kind}>{categories[hit.block_kind]}</span>
-                      {hit.semantic_only && <span>Semantic</span>}
-                      <small title={scope === 'all' ? hit.project_name : undefined}>
-                        {turn}
-                        {scope === 'all' && ` · ${hit.project_name}`}
-                      </small>
-                    </span>
+                    {hasMeta && (
+                      <span className="sf-search-meta">
+                        {scope === 'all' && (
+                          <span
+                            className="sf-search-project"
+                            title={`Project: ${hit.project_name}`}
+                          >
+                            <EntityIcon kind="project" size={12} />
+                            <span>{hit.project_name}</span>
+                          </span>
+                        )}
+                        {hit.role && (
+                          <span title={`Delegated subagent role: ${hit.role}`}>{hit.role}</span>
+                        )}
+                        {hit.archived && <span title={archivedBadgeTitle}>Archived</span>}
+                        {categoryBadge && (
+                          <span data-kind={hit.block_kind} title={categoryBadge.title}>
+                            {categoryBadge.label}
+                          </span>
+                        )}
+                        {hit.semantic_only && <span title={semanticBadgeTitle}>Semantic</span>}
+                      </span>
+                    )}
                   </span>
                   <span className="sf-search-snippet">
                     <Snippet
@@ -389,12 +416,7 @@ export default function GlobalSearchOverlay({
                     disabled={stale}
                     onClick={async () => {
                       if (stale) return;
-                      if (
-                        await copy(
-                          `${hit.title} · ${hit.role ? `${hit.role} · ` : ''}${categories[hit.block_kind]} · ${turn} · ${stamp}\n${hit.snippet}`,
-                        )
-                      )
-                        setCopied(hit.id);
+                      if (await copy(`${reference}\n${hit.snippet}`)) setCopied(hit.id);
                     }}
                   />
                   <time dateTime={hit.created_at} title={fullStamp}>

@@ -521,3 +521,107 @@ it.each([false, true])('navigates to a cold archived hit (stale: %s)', async (st
     vi.unstubAllGlobals();
   }
 });
+
+// Navigating between active and archived chats keeps the left sidebar synchronized without overriding manual browsing.
+it('synchronizes the left sidebar between Active and Archive on search navigation without breaking manual browsing', async () => {
+  // Arrange one active chat and one archived chat served separately according to the sidebar archived query.
+  vi.stubGlobal('EventSource', StubEventSource);
+  const fetch = vi.fn(async (input) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/memory/status')) return Response.json({ enabled: true });
+    if (url.pathname.endsWith('/memory/search')) {
+      const q = url.searchParams.get('q') ?? '';
+      const target = q.includes('archived') ? archived : task;
+      return Response.json({
+        mode: 'full_text',
+        hits: [
+          {
+            ...match(10, q.includes('archived') ? 'archived note' : 'active note'),
+            block_kind: 'assistant',
+            id: `hit-${target.id}`,
+            task_id: target.id,
+            title: target.title,
+            archived: Boolean(target.archived),
+            project_key: target.project.key,
+            project_name: target.project.name,
+            semantic_only: false,
+          },
+        ],
+      });
+    }
+    if (url.pathname.endsWith('/tasks/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
+    if (url.pathname.endsWith(`/tasks/${archived.id}`)) {
+      return Response.json({
+        ...detail,
+        task: archived,
+        timeline: [activity(10, 'text', 'archived note')],
+      });
+    }
+    if (url.pathname.endsWith(`/tasks/${task.id}`)) {
+      return Response.json({
+        ...detail,
+        task,
+        timeline: [activity(10, 'text', 'active note')],
+      });
+    }
+    if (url.pathname.endsWith('/tasks')) {
+      const isArchived = url.searchParams.get('archived') === 'true';
+      const item = isArchived ? archived : task;
+      return Response.json({
+        ...page,
+        archived_count: 1,
+        groups: [{ key: item.project.key, count: 1, waiting_count: 0, on_hold_count: 0 }],
+        tasks: [{ group_key: item.project.key, task: item }],
+      });
+    }
+    return Response.json(page);
+  });
+  vi.stubGlobal('fetch', fetch);
+  try {
+    // Act by opening an active chat, then jumping to an archived chat via Global Search.
+    browse(`/tasks/${task.id}`);
+    expect(await screen.findByRole('textbox', { name: 'Search chats' })).toBeVisible();
+    const search = await screen.findByRole('button', { name: 'Search' });
+    fireEvent.click(search);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Search query' }), {
+      target: { value: 'archived' },
+    });
+    fireEvent.click(await screen.findByRole('option', { name: /Archived findings/ }));
+
+    // Assert the left sidebar switches to Archive and selects the opened archived chat.
+    expect(await screen.findByRole('textbox', { name: 'Search archive' })).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /^(?!Actions for).*Archived findings/ }),
+      ).toHaveAttribute('aria-current', 'page'),
+    );
+
+    // Act by manually returning to active chats while keeping the archived chat open.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to chats' }));
+    expect(await screen.findByRole('textbox', { name: 'Search chats' })).toBeVisible();
+
+    // Act by entering Archive manually, then jumping back to the active chat via Global Search.
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive 1' }));
+    expect(await screen.findByRole('textbox', { name: 'Search archive' })).toBeVisible();
+    fireEvent.click(search);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Search query' }), {
+      target: { value: 'active' },
+    });
+    fireEvent.click(await screen.findByRole('option', { name: new RegExp(task.title, 'i') }));
+
+    // Assert the left sidebar switches back to Active chats and selects the opened active chat.
+    expect(await screen.findByRole('textbox', { name: 'Search chats' })).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: new RegExp(`^(?!Actions for).*${task.title}`) }),
+      ).toHaveAttribute('aria-current', 'page'),
+    );
+
+    // Act by manually opening Archive while viewing the active chat; sidebar must stay in Archive.
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive 1' }));
+    expect(await screen.findByRole('textbox', { name: 'Search archive' })).toBeVisible();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

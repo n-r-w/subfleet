@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/client"
+	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
@@ -226,4 +228,51 @@ func TestStructuredBinaryImageHygiene(t *testing.T) {
 	bareMarker, _ := toolContent("tools", "upload", "", bareArgs, "", "", subfleetmcp.Succeeded)
 	require.Contains(t, bareMarker, binaryOmitted)
 	require.NotContains(t, bareMarker, "ARGBASE64")
+}
+
+// TestUnmatchedSnippetWordBoundary verifies continuation chunks drop partial leading words and prefix an ellipsis.
+func TestUnmatchedSnippetWordBoundary(t *testing.T) {
+	t.Parallel()
+	// Arrange first-chunk prose and continuation chunks with Latin, Cyrillic, whitespace, and long unbroken prefixes.
+	makeChunk := func(index int, text string) Chunk {
+		return Chunk{
+			ID:              1,
+			ConversationKey: "orch-1",
+			RootID:          "orch-1",
+			ProjectKey:      "work",
+			Turn:            1,
+			Index:           index,
+			AnchorCursor:    10,
+			AnchorSlot:      0,
+			Kind:            memory.BlockAssistant,
+			CreatedAt:       time.Time{},
+			Text:            text,
+			ContentHash:     "",
+		}
+	}
+	first := makeChunk(0, "Window truncation destroys prefix caching.")
+	latinCont := makeChunk(1, "indow truncation destroys prefix caching.")
+	cyrillicCont := makeChunk(2, "ой и светлой темах на 1280x800.")
+	spaceCont := makeChunk(1, "   clean continuation boundary")
+	unbrokenCont := makeChunk(1, "abcdefghijklmnopqrstuvwxyz0123456789 trailing")
+	onlyFragment := makeChunk(1, "indow")
+	longCont := makeChunk(1, "indow alpha beta gamma delta epsilon")
+
+	// Act by formatting unmatched snippets for each chunk.
+	gotFirst := unmatchedSnippet(&first, 240)
+	gotLatin := unmatchedSnippet(&latinCont, 240)
+	gotCyrillic := unmatchedSnippet(&cyrillicCont, 240)
+	gotSpace := unmatchedSnippet(&spaceCont, 240)
+	gotUnbroken := unmatchedSnippet(&unbrokenCont, 240)
+	gotFragment := unmatchedSnippet(&onlyFragment, 240)
+	gotLong := unmatchedSnippet(&longCont, 18)
+
+	// Assert first chunks stay intact while continuation chunks align to a word start with a leading ellipsis.
+	require.Equal(t, "Window truncation destroys prefix caching.", gotFirst)
+	require.Equal(t, "…truncation destroys prefix caching.", gotLatin)
+	require.Equal(t, "…и светлой темах на 1280x800.", gotCyrillic)
+	require.Equal(t, "…clean continuation boundary", gotSpace)
+	require.Equal(t, "…abcdefghijklmnopqrstuvwxyz0123456789 trailing", gotUnbroken)
+	require.Equal(t, "…indow", gotFragment)
+	require.Equal(t, "…alpha beta gamma…", gotLong)
 }

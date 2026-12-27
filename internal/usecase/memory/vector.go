@@ -7,7 +7,15 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/n-r-w/subfleet/internal/domain/config"
 )
+
+// minSemanticRunes excludes ultra-short fragments (e.g. slash commands or two-word thought headers)
+// that cluster near embedding space hubs; they remain searchable via full-text and Exact.
+const minSemanticRunes = 24
 
 // normalized validates and normalizes a provider or mean vector without mutating its input.
 func normalized(vector []float32) ([]float32, bool) {
@@ -85,6 +93,14 @@ func compareVector(a, b vectorMatch) int {
 	return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.chunk.ID, b.chunk.ID))
 }
 
+// semanticMinScore returns a valid configured cosine floor or falls back to the default.
+func semanticMinScore(value float64) float64 {
+	if math.IsNaN(value) || math.IsInf(value, 0) || value <= 0 || value >= 1 {
+		return config.DefaultMemoryMinScore
+	}
+	return value
+}
+
 // vectorCandidates retains the highest-scoring prose vectors while streaming the durable scan.
 func (s *Service) vectorCandidates(
 	ctx context.Context,
@@ -94,6 +110,7 @@ func (s *Service) vectorCandidates(
 ) ([]vectorMatch, error) {
 	var prose vectorHeap
 	proseLimit, _ := candidateLimits(filter.Blocks)
+	minScore := semanticMinScore(g.cfg.Embeddings.OrEmpty().MinScore)
 	var dimensionErr error
 	err := s.store.ScanVectors(ctx, filter, g.fingerprint, func(row VectorChunk) error {
 		if !row.Chunk.Kind.IsProse() {
@@ -107,6 +124,9 @@ func (s *Service) vectorCandidates(
 			)
 			return dimensionErr
 		}
+		if utf8.RuneCountInString(strings.TrimSpace(row.Chunk.Text)) < minSemanticRunes {
+			return ctx.Err()
+		}
 		value := vectorMatch{
 			chunk: row.Chunk,
 			score: cosine(query, row.Vector),
@@ -114,8 +134,8 @@ func (s *Service) vectorCandidates(
 		if math.IsNaN(value.score) || math.IsInf(value.score, 0) {
 			return fmt.Errorf("non-finite cosine score for chunk %d", row.Chunk.ID)
 		}
-		// Non-positive similarity is not semantic evidence and must not contribute to fusion.
-		if value.score <= 0 {
+		// Weak cosine similarity is semantic noise and must not contribute to fusion.
+		if value.score < minScore {
 			return ctx.Err()
 		}
 		prose.keep(value, proseLimit)

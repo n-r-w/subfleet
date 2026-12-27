@@ -141,7 +141,7 @@ func (s *Service) formatRecall(
 		}
 		snippet, ranges := literalSnippet(chunk.Text, req.Query)
 		if len(ranges) == 0 {
-			snippet = clip(chunk.Text, recallSnippetLimit)
+			snippet = unmatchedSnippet(chunk, recallSnippetLimit)
 		}
 		item := mcp.RecallHit{
 			TargetID:      encodeRef(c.Key, c.ParentID.IsSome()),

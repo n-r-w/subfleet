@@ -168,8 +168,12 @@ func (s *Service) GetMemoryStatus(
 func mapMemoryStatus(status StatusSnapshot) webapi.WebMemoryStatusResponse {
 	index := status.Index
 	var done, total *int
+	var rebuildETA, embeddingsETA *int64
 	if index.Rebuilding {
 		done, total = new(index.RebuildDone), new(index.RebuildTotal)
+		rebuildETA = index.RebuildETASeconds.ToPointer()
+	} else {
+		embeddingsETA = index.EmbeddingsETASeconds.ToPointer()
 	}
 	var project *webapi.WebMemoryProjectStatus
 	if value, ok := status.Project.Get(); ok {
@@ -187,12 +191,14 @@ func mapMemoryStatus(status StatusSnapshot) webapi.WebMemoryStatusResponse {
 		Embeddings:      new(mapMemoryProvider(status.Embeddings)),
 		Reranker:        new(mapMemoryProvider(status.Reranker)),
 		Index: &webapi.WebMemoryIndexStatus{
-			ChunksTotal:       index.ChunksTotal,
-			EmbeddingsPending: index.EmbeddingsPending,
-			Rebuilding:        index.Rebuilding,
-			RebuildDone:       done,
-			RebuildTotal:      total,
-			StorageError:      index.StorageError.ToPointer(),
+			ChunksTotal:          index.ChunksTotal,
+			EmbeddingsPending:    index.EmbeddingsPending,
+			Rebuilding:           index.Rebuilding,
+			RebuildDone:          done,
+			RebuildTotal:         total,
+			RebuildEtaSeconds:    rebuildETA,
+			EmbeddingsEtaSeconds: embeddingsETA,
+			StorageError:         index.StorageError.ToPointer(),
 		},
 		Project: project,
 	}

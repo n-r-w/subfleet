@@ -80,6 +80,7 @@ func (s *Service) drainEmbeddings(ctx context.Context, g generation) bool {
 		if len(batch) == 0 {
 			return retrySkipped
 		}
+		started := time.Now()
 		err := s.embedBatch(ctx, g, batch)
 		switch {
 		case errors.Is(err, memory.ErrScopeDenied):
@@ -112,6 +113,7 @@ func (s *Service) drainEmbeddings(ctx context.Context, g generation) bool {
 				return false
 			}
 		default:
+			s.recordEmbeddingBatch(g, len(batch), time.Since(started))
 			retry.Reset()
 			batchFailures = 0
 		}

@@ -3,6 +3,8 @@ package memory
 import (
 	"context"
 	"log/slog"
+	"math"
+	"time"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 
@@ -11,14 +13,26 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/memory"
 )
 
+// ETA thresholds suppress noisy estimates during cold startup, rebuilds, or stalled runs.
+const (
+	rebuildETAMinDone    = 10
+	rebuildETAMinElapsed = 3 * time.Second
+	embedETAMinSamples   = 2
+	embedETASmoothing    = 0.3
+	maxETASeconds        = 365 * 24 * 3600
+)
+
 // diagnostics contains mutable operational status protected by fenceMu.
 type diagnostics struct {
-	embeddingErr error // Latest embeddings error for the active configuration.
-	rerankerErr  error // Latest reranking error for the active configuration.
-	storageErr   error // Most recent derived-store failure.
-	rebuilding   bool  // Whether a rebuild has been admitted.
-	done         int   // Conversations processed by the active or last rebuild.
-	total        int   // Conversations selected for rebuild.
+	embeddingErr   error     // Latest embeddings error for the active configuration.
+	rerankerErr    error     // Latest reranking error for the active configuration.
+	storageErr     error     // Most recent derived-store failure.
+	rebuilding     bool      // Whether a rebuild has been admitted.
+	done           int       // Conversations processed by the active or last rebuild.
+	total          int       // Conversations selected for rebuild.
+	rebuildStarted time.Time // When the active rebuild began processing conversations.
+	embedRate      float64   // Smoothed passages-per-second throughput for background embedding.
+	embedSamples   int       // Successful embedding batches observed since the last reset.
 }
 
 // Status returns availability without storage access in summary mode.
@@ -48,13 +62,16 @@ func (s *Service) Status(
 	)
 	reranker := providerStatus(g.cfg.Enabled && g.cfg.Reranker.IsSome(), g.cfg.Reranker.OrEmpty().Model, d.rerankerErr)
 	count, err := s.store.StatusCounts(ctx, mo.None[string](), g.fingerprint)
+	now := time.Now()
 	index := web.IndexStatus{
-		ChunksTotal:       count.Chunks,
-		EmbeddingsPending: count.EmbeddingsPending,
-		Rebuilding:        d.rebuilding,
-		RebuildDone:       d.done,
-		RebuildTotal:      d.total,
-		StorageError:      errorText(firstError(err, s.store.StorageError(), d.storageErr)),
+		ChunksTotal:          count.Chunks,
+		EmbeddingsPending:    count.EmbeddingsPending,
+		Rebuilding:           d.rebuilding,
+		RebuildDone:          d.done,
+		RebuildTotal:         d.total,
+		RebuildETASeconds:    rebuildETASeconds(d, now),
+		EmbeddingsETASeconds: embeddingsETASeconds(d, count.EmbeddingsPending),
+		StorageError:         errorText(firstError(err, s.store.StorageError(), d.storageErr)),
 	}
 	out := web.StatusSnapshot{
 		Enabled:         g.cfg.Enabled,
@@ -156,6 +173,10 @@ func (s *Service) recordProvider(ctx context.Context, g generation, embedding bo
 	}
 	if embedding {
 		s.diagnostics.embeddingErr = err
+		if err != nil {
+			s.diagnostics.embedRate = 0
+			s.diagnostics.embedSamples = 0
+		}
 	} else {
 		s.diagnostics.rerankerErr = err
 	}
@@ -163,4 +184,60 @@ func (s *Service) recordProvider(ctx context.Context, g generation, embedding bo
 	if err != nil {
 		slog.WarnContext(ctx, "memory provider request failed", "embeddings", embedding, "error", err)
 	}
+}
+
+// recordEmbeddingBatch updates smoothed background embedding throughput for the active generation.
+func (s *Service) recordEmbeddingBatch(g generation, count int, elapsed time.Duration) {
+	if count <= 0 || elapsed <= 0 {
+		return
+	}
+	rate := float64(count) / elapsed.Seconds()
+	if math.IsNaN(rate) || math.IsInf(rate, 0) || rate <= 0 {
+		return
+	}
+	s.fenceMu.Lock()
+	defer s.fenceMu.Unlock()
+	if s.current.epoch != g.epoch || s.current.revision != g.revision || g.ctx.Err() != nil ||
+		s.diagnostics.rebuilding {
+		return
+	}
+	if s.diagnostics.embedSamples == 0 {
+		s.diagnostics.embedRate = rate
+	} else {
+		s.diagnostics.embedRate = embedETASmoothing*rate + (1-embedETASmoothing)*s.diagnostics.embedRate
+	}
+	s.diagnostics.embedSamples++
+}
+
+// rebuildETASeconds estimates remaining rebuild time once enough conversations and elapsed time have accrued.
+func rebuildETASeconds(d diagnostics, now time.Time) mo.Option[int64] {
+	if !d.rebuilding || d.done < rebuildETAMinDone || d.total <= d.done || d.rebuildStarted.IsZero() {
+		return mo.None[int64]()
+	}
+	elapsed := now.Sub(d.rebuildStarted)
+	if elapsed < rebuildETAMinElapsed {
+		return mo.None[int64]()
+	}
+	return etaSeconds(float64(d.total-d.done), float64(d.done)/elapsed.Seconds())
+}
+
+// embeddingsETASeconds estimates remaining background embedding time only after rebuild settles.
+func embeddingsETASeconds(d diagnostics, pending int) mo.Option[int64] {
+	if d.rebuilding || pending <= 0 || d.embeddingErr != nil ||
+		d.embedSamples < embedETAMinSamples || d.embedRate <= 0 {
+		return mo.None[int64]()
+	}
+	return etaSeconds(float64(pending), d.embedRate)
+}
+
+// etaSeconds converts remaining work and positive throughput into a bounded whole-second estimate.
+func etaSeconds(remaining, rate float64) mo.Option[int64] {
+	if remaining <= 0 || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+		return mo.None[int64]()
+	}
+	seconds := math.Round(remaining / rate)
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds > maxETASeconds {
+		return mo.None[int64]()
+	}
+	return mo.Some(max(int64(1), int64(seconds)))
 }

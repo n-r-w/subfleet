@@ -1119,6 +1119,8 @@ model WebMemoryIndexStatus {
   rebuilding: boolean;
   rebuild_done?: integer;
   rebuild_total?: integer;
+  rebuild_eta_seconds?: int64;
+  embeddings_eta_seconds?: int64;
   storage_error?: string;
 }
 

@@ -2424,12 +2424,14 @@ type WebMemoryBlockKind string
 
 // WebMemoryIndexStatus defines model for WebMemoryIndexStatus.
 type WebMemoryIndexStatus struct {
-	ChunksTotal       int     `json:"chunks_total"`
-	EmbeddingsPending int     `json:"embeddings_pending"`
-	RebuildDone       *int    `json:"rebuild_done,omitempty"`
-	RebuildTotal      *int    `json:"rebuild_total,omitempty"`
-	Rebuilding        bool    `json:"rebuilding"`
-	StorageError      *string `json:"storage_error,omitempty"`
+	ChunksTotal          int     `json:"chunks_total"`
+	EmbeddingsEtaSeconds *int64  `json:"embeddings_eta_seconds,omitempty"`
+	EmbeddingsPending    int     `json:"embeddings_pending"`
+	RebuildDone          *int    `json:"rebuild_done,omitempty"`
+	RebuildEtaSeconds    *int64  `json:"rebuild_eta_seconds,omitempty"`
+	RebuildTotal         *int    `json:"rebuild_total,omitempty"`
+	Rebuilding           bool    `json:"rebuilding"`
+	StorageError         *string `json:"storage_error,omitempty"`
 }
 
 // WebMemoryInteractiveMode defines model for WebMemoryInteractiveMode.

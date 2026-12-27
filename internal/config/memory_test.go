@@ -33,6 +33,15 @@ func TestMemoryYAML(t *testing.T) {
 		"memory: {embeddings: {base_url: 'https://host', model: example, document_prefix: true}}",
 		"memory: {embeddings: {base_url: 'https://host', model: example, api_key_env: true}}",
 		"memory: {embeddings: {base_url: 'https://host', model: example, timeout: 1}}",
+		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: 0}}",
+		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: 1}}",
+		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: -0.1}}",
+		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: 1.2}}",
+		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: .nan}}",
+		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: .inf}}",
+		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: '0.5'}}",
+		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: null}}",
+		"memory: {embeddings: {base_url: 'https://host', model: example, min_score: true}}",
 		"memory: {reranker: null}",
 	} {
 		// Act through the same YAML document validation used by Load.
@@ -55,6 +64,7 @@ func TestMemoryYAML(t *testing.T) {
 			provider := cfg.Memory.Embeddings.MustGet()
 			require.Equal(t, 30*time.Second, provider.Timeout)
 			require.True(t, provider.APIKeyEnv.IsNone())
+			require.InDelta(t, 0.55, provider.MinScore, 1e-9)
 		default:
 			require.Error(t, err, "%s", input)
 		}
@@ -73,6 +83,7 @@ func TestMemoryYAMLProviderOverrides(t *testing.T) {
     query_prefix: 'query: '
     document_prefix: 'doc: '
     timeout: 2s
+    min_score: 0.62
   reranker: {base_url: 'https://localhost/rank', model: rank, api_key_env: _KEY}
 `
 	doc := defaultDocument()
@@ -91,6 +102,7 @@ func TestMemoryYAMLProviderOverrides(t *testing.T) {
 	require.Equal(t, "query: ", embed.QueryPrefix)
 	require.Equal(t, "doc: ", embed.DocumentPrefix)
 	require.Equal(t, 2*time.Second, embed.Timeout)
+	require.InDelta(t, 0.62, embed.MinScore, 1e-9)
 	rerank := cfg.Memory.Reranker.MustGet()
 	require.Equal(t, "https://localhost/rank", rerank.BaseURL)
 	require.Equal(t, "rank", rerank.Model)

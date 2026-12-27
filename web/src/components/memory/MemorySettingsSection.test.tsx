@@ -25,6 +25,7 @@ it('polls the active embedding queue and stops when the section unmounts', async
     // Act by consuming the initial request then advancing one poll interval.
     await act(() => vi.advanceTimersByTimeAsync(20));
     expect(screen.getByText('Hybrid')).toBeVisible();
+    expect(screen.getByText('Reranker')).toHaveAttribute('title');
     expect(screen.getByText('reranker-model')).toBeVisible();
     await act(() => vi.advanceTimersByTimeAsync(2000));
     // Assert a second status request fired, but not after closing the section.
@@ -78,6 +79,91 @@ it('shows fallback diagnostics and only starts a rebuild after confirmation', as
         expect.objectContaining({ method: 'POST' }),
       ),
     );
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+// Settings formats rebuild, embedding ETA, and idle status in a stable two-line Index block.
+it('renders approximate remaining time for rebuild, pending embeddings, and idle state cleanly', async () => {
+  // Arrange rebuilding, post-rebuild embedding catch-up, and idle responses.
+  let call = 0;
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    call++;
+    if (call === 1) {
+      return Response.json({
+        enabled: true,
+        interactive_mode: 'hybrid',
+        embeddings: { status: 'healthy', model: 'bge-m3' },
+        reranker: { status: 'disabled' },
+        index: {
+          chunks_total: 65123,
+          embeddings_pending: 5401,
+          rebuilding: true,
+          rebuild_done: 118,
+          rebuild_total: 536,
+          rebuild_eta_seconds: 95,
+          embeddings_eta_seconds: 720,
+        },
+      });
+    }
+    if (call === 2) {
+      return Response.json({
+        enabled: true,
+        interactive_mode: 'hybrid',
+        embeddings: { status: 'healthy', model: 'bge-m3' },
+        reranker: { status: 'disabled' },
+        index: {
+          chunks_total: 65123,
+          embeddings_pending: 5401,
+          rebuilding: false,
+          embeddings_eta_seconds: 720,
+        },
+      });
+    }
+    return Response.json({
+      enabled: true,
+      interactive_mode: 'hybrid',
+      embeddings: { status: 'healthy', model: 'bge-m3' },
+      reranker: { status: 'disabled' },
+      index: {
+        chunks_total: 65123,
+        embeddings_pending: 0,
+        rebuilding: false,
+      },
+    });
+  });
+  try {
+    // Act by rendering during rebuild.
+    const first = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemorySettingsSection />
+      </QueryClientProvider>,
+    );
+    // Assert rebuild ETA appears on line two of Index while pending embeddings ETA is suppressed.
+    expect(await screen.findByRole('status')).toHaveTextContent('Rebuilding 118 / 536 · ~1m left');
+    expect(screen.queryByText(/pending/)).toBeNull();
+    first.unmount();
+
+    // Act by rendering post-rebuild embedding catch-up.
+    const second = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemorySettingsSection />
+      </QueryClientProvider>,
+    );
+    // Assert pending embeddings and ETA appear on line two without trailing dots.
+    expect(await screen.findByText('5401 pending · ~12m left')).toBeVisible();
+    expect(screen.getByText('65123 chunks')).toBeVisible();
+    second.unmount();
+
+    // Act by rendering the idle state once embedding finishes.
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemorySettingsSection />
+      </QueryClientProvider>,
+    );
+    // Assert line two stays populated as Up to date so layout height stays constant.
+    expect(await screen.findByText('Up to date')).toBeVisible();
   } finally {
     fetch.mockRestore();
   }

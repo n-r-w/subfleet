@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -113,7 +114,7 @@ func TestNonPositiveVectorsDoNotBoostLexicalNoise(t *testing.T) {
 	g := service.snapshot()
 	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, memory.BlockFilterAll,
 		mo.None[time.Time](), mo.None[time.Time]())
-	strong := rankChunk(1, 1, memory.BlockAssistant, "cross-lingual decision")
+	strong := rankChunk(1, 1, memory.BlockAssistant, "cross-lingual architecture decision")
 	orthogonal := rankChunk(2, 2, memory.BlockToolOutput, "noise")
 	opposite := rankChunk(3, 3, memory.BlockToolOutput, "other noise")
 	store.EXPECT().ScanVectors(gomock.Any(), filter, g.fingerprint, gomock.Any()).DoAndReturn(
@@ -168,7 +169,7 @@ func TestVectorCandidateQuotas(t *testing.T) {
 					kind, vector = memory.BlockAssistant, []float32{.6, .8}
 				}
 				if err := visit(VectorChunk{
-					Chunk:  rankChunk(int64(i), int64(i), kind, "passage"),
+					Chunk:  rankChunk(int64(i), int64(i), kind, "substantive prose passage for quota test"),
 					Vector: vector,
 				}); err != nil {
 					return err
@@ -243,7 +244,7 @@ func TestFilteredVectorPool(t *testing.T) {
 		func(_ context.Context, _ ChunkFilter, _ string, visit func(VectorChunk) error) error {
 			for i := range 70 {
 				vector, _ := normalized([]float32{float32(i + 1), 1})
-				c := rankChunk(int64(i), int64(i), memory.BlockAssistant, "result")
+				c := rankChunk(int64(i), int64(i), memory.BlockAssistant, "substantive prose result for pool test")
 				if err := visit(VectorChunk{
 					Chunk:  c,
 					Vector: vector,
@@ -403,5 +404,75 @@ func testEmbedding(model string) config.MemoryEmbeddingsConfig {
 		QueryPrefix:    "query: ",
 		DocumentPrefix: "document: ",
 		Timeout:        time.Minute,
+		MinScore:       config.DefaultMemoryMinScore,
 	}
+}
+
+// TestVectorCandidatesMinScore verifies weak scores and ultra-short hub fragments are excluded.
+func TestVectorCandidatesMinScore(t *testing.T) {
+	t.Parallel()
+	// Arrange normalized prose vectors spanning ultra-short hub noise, weak similarity (0.48), and strong matches.
+	ctl := gomock.NewController(t)
+	store := NewMockIndexStore(ctl)
+	cfg := enabledMemory()
+	embed := testEmbedding("bge-m3")
+	cfg.Embeddings = mo.Some(embed)
+	service := New(store, nil, nil, nil, nil, cfg)
+	unit := func(score float64) []float32 {
+		return []float32{float32(score), float32(math.Sqrt(1 - score*score))}
+	}
+	rows := []VectorChunk{
+		{Chunk: rankChunk(1, 1, memory.BlockUser, "/handoff"), Vector: unit(0.95)},
+		{
+			Chunk:  rankChunk(2, 2, memory.BlockAssistant, "Weak semantic candidate below the default threshold."),
+			Vector: unit(0.48),
+		},
+		{
+			Chunk:  rankChunk(3, 3, memory.BlockAssistant, "Moderate semantic match above the default floor."),
+			Vector: unit(0.62),
+		},
+		{
+			Chunk:  rankChunk(4, 4, memory.BlockAssistant, "Strong semantic match well above the strict threshold."),
+			Vector: unit(0.85),
+		},
+	}
+	filter := ChunkFilter{
+		ConversationKeys: []string{"orch-1"},
+		Blocks:           memory.BlockFilterAll,
+		Since:            mo.None[time.Time](),
+		Until:            mo.None[time.Time](),
+	}
+	store.EXPECT().ScanVectors(gomock.Any(), filter, gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ ChunkFilter, _ string, visit func(VectorChunk) error) error {
+			for _, row := range rows {
+				if err := visit(row); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	).Times(2)
+
+	// Act with default min_score (0.55).
+	defaultHits, err := service.vectorCandidates(t.Context(), service.snapshot(), filter, []float32{1, 0})
+	// Assert ultra-short /handoff and 0.48 noise are filtered out while 0.85 and 0.62 are retained in score order.
+	require.NoError(t, err)
+	require.Len(t, defaultHits, 2)
+	require.Equal(t, int64(4), defaultHits[0].chunk.ID)
+	require.Equal(t, int64(3), defaultHits[1].chunk.ID)
+
+	// Act after hot-reloading a stricter min_score (0.70) without changing model or document prefix.
+	before := service.snapshot()
+	embed.MinScore = 0.70
+	cfg.Embeddings = mo.Some(embed)
+	require.True(t, service.ApplyConfig(cfg))
+	after := service.snapshot()
+	// Assert fingerprint and write epoch stay unchanged (no vector invalidation) and 0.62 is now filtered out.
+	require.Equal(t, before.fingerprint, after.fingerprint)
+	require.Equal(t, before.epoch, after.epoch)
+	strictHits, err := service.vectorCandidates(t.Context(), after, filter, []float32{1, 0})
+	require.NoError(t, err)
+	require.Len(t, strictHits, 1)
+	require.Equal(t, int64(4), strictHits[0].chunk.ID)
+	require.NoError(t, service.Close(t.Context()))
 }

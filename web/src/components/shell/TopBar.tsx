@@ -1,10 +1,4 @@
-import {
-  MoonOutlined,
-  ReloadOutlined,
-  SearchOutlined,
-  SettingOutlined,
-  SunOutlined,
-} from '@ant-design/icons';
+import { MoonOutlined, ReloadOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
 import { Alert, Button, Popover, Tag } from 'antd';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -15,6 +9,7 @@ import type { usePanels } from '../../state/usePanels';
 import type { StreamConnectionState } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
+import { SearchIcon } from '../ui/SearchIcons';
 import { IconButton } from '../ui/ViewHeader';
 import { BoardIcon, CLOSE_WORKSPACE_BOARD, WORKSPACE_BOARD } from './BoardHeader';
 
@@ -299,7 +294,7 @@ export function TopBar({
             <IconButton
               label={searchLabel}
               title={searchTitle}
-              icon={<SearchOutlined />}
+              icon={<SearchIcon />}
               onClick={(event) => onSearch(event.currentTarget)}
             />
           )}

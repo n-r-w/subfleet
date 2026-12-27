@@ -206,6 +206,7 @@ func TestInvalidRequestFailsLocally(t *testing.T) {
 					QueryPrefix:    "",
 					DocumentPrefix: "",
 					Timeout:        0,
+					MinScore:       0,
 				},
 				Texts: []string{tc.text},
 			}

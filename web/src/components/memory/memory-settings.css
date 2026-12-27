@@ -3,24 +3,33 @@
   margin-top: 10px;
   padding-top: 10px;
 }
-.sf-memory-settings h3 {
+.sf-memory-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin: 0 0 8px;
+}
+.sf-memory-head h3 {
+  margin: 0;
   font-size: inherit;
 }
 .sf-memory-settings dl {
-  margin: 0 0 12px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 14px;
+  align-items: baseline;
+  margin: 0;
 }
 .sf-memory-settings :where(dl) > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  gap: 3px 8px;
-  margin: 4px 0;
+  display: contents;
 }
 .sf-memory-settings dt {
   color: var(--sf-text-muted);
 }
 .sf-memory-settings dd {
   margin: 0;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 :where(.sf-memory-settings) .sf-memory-error {
@@ -30,9 +39,18 @@
   color: var(--sf-hl-keyword);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  margin: 6px 0 0;
 }
-.sf-memory-pending {
+.sf-memory-index-status {
+  display: block;
+  color: var(--sf-text-muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-memory-index-status[data-active="true"] {
+  color: var(--sf-text);
 }
 .sf-project-slot.sf-project-memory {
   display: block;
