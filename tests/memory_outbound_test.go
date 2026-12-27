@@ -48,8 +48,10 @@ func TestMemoryOutboundIsolation(t *testing.T) {
 		next           = "Next"
 		code           = "alpha+beta+2"
 		thirdPartyJSON = `{"workflow_id":"build","run_id":"job7","revision":4}`
+		jsonImageBlob  = "iVBORw0KGgoAAAANSUhEUgJSONIMAGEBLOBDATA"
 	)
 	sendMemoryTurn(t, h, included, "image", memoryCaption+"\ndata:image/png;base64,"+memoryBlob+
+		"\n"+`{"type":"image","data":"`+jsonImageBlob+`","mimeType":"image/png"}`+
 		"\n"+code+"\n"+caption+"\ndata:image/png;base64,"+memoryBlob+"\n"+next+
 		"\n"+thirdPartyJSON+
 		"\norchestrator_token="+memoryProtocolCanary)
@@ -75,6 +77,7 @@ func TestMemoryOutboundIsolation(t *testing.T) {
 	require.Contains(t, hits[0].Snippet, "[binary omitted]")
 	require.NotContains(t, hits[0].Snippet, memoryProtocolCanary)
 	require.NotContains(t, hits[0].Snippet, memoryBlob)
+	require.NotContains(t, hits[0].Snippet, jsonImageBlob)
 
 	// Arrange a second project and exclude it before its first settlement.
 	excluded := launchMemoryChat(t, h, excludedDir, "excluded")
@@ -105,6 +108,7 @@ func TestMemoryOutboundIsolation(t *testing.T) {
 			require.True(t, req.Authorized)
 			require.NotContains(t, req.Body, memoryExcludedCanary, "%s contained excluded content", route)
 			require.NotContains(t, req.Body, memoryBlob, "%s contained inline binary", route)
+			require.NotContains(t, req.Body, jsonImageBlob, "%s contained structured JSON image binary", route)
 			require.NotContains(t, req.Body, memoryProtocolCanary, "%s contained the history token", route)
 		}
 	}

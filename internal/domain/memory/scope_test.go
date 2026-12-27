@@ -65,4 +65,17 @@ func TestBlockFilters(t *testing.T) {
 	_, err := ParseBlockFilter("outcome")
 	require.ErrorIs(t, err, ErrInvalidQuery)
 	require.False(t, BlockFilter("unknown").Matches(BlockUser))
+
+	// Act and assert prose eligibility distinguishes conversation prose from tool traffic.
+	for _, kind := range kinds {
+		expectedProse := kind != BlockToolCall && kind != BlockToolOutput
+		require.Equal(t, expectedProse, kind.IsProse())
+	}
+	require.False(t, BlockKind("unknown").IsProse())
+	require.True(t, BlockFilterAll.HasProse())
+	require.True(t, BlockFilterConversation.HasProse())
+	require.True(t, BlockFilterThinking.HasProse())
+	require.False(t, BlockFilterToolCall.HasProse())
+	require.False(t, BlockFilterToolOutput.HasProse())
+	require.False(t, BlockFilter("unknown").HasProse())
 }

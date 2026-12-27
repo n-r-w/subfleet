@@ -130,6 +130,21 @@ func (mr *MockIndexStoreMockRecorder) LoadConversationVectors(ctx, conversationK
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LoadConversationVectors", reflect.TypeOf((*MockIndexStore)(nil).LoadConversationVectors), ctx, conversationKey, fingerprint)
 }
 
+// LookupEmbeddingsByHash mocks base method.
+func (m *MockIndexStore) LookupEmbeddingsByHash(ctx context.Context, fingerprint string, hashes []string) (map[string][]float32, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LookupEmbeddingsByHash", ctx, fingerprint, hashes)
+	ret0, _ := ret[0].(map[string][]float32)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LookupEmbeddingsByHash indicates an expected call of LookupEmbeddingsByHash.
+func (mr *MockIndexStoreMockRecorder) LookupEmbeddingsByHash(ctx, fingerprint, hashes any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LookupEmbeddingsByHash", reflect.TypeOf((*MockIndexStore)(nil).LookupEmbeddingsByHash), ctx, fingerprint, hashes)
+}
+
 // NextUnembeddedBatch mocks base method.
 func (m *MockIndexStore) NextUnembeddedBatch(ctx context.Context, fingerprint string, skipIDs []int64, limit int) ([]Chunk, error) {
 	m.ctrl.T.Helper()

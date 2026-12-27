@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-
-	"github.com/n-r-w/subfleet/internal/domain/memory"
 )
 
 // normalized validates and normalizes a provider or mean vector without mutating its input.
@@ -87,17 +85,20 @@ func compareVector(a, b vectorMatch) int {
 	return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.chunk.ID, b.chunk.ID))
 }
 
-// vectorCandidates applies separate bounded heaps while streaming the durable vector scan.
+// vectorCandidates retains the highest-scoring prose vectors while streaming the durable scan.
 func (s *Service) vectorCandidates(
 	ctx context.Context,
 	g generation,
 	filter ChunkFilter,
 	query []float32,
 ) ([]vectorMatch, error) {
-	var prose, tools vectorHeap
-	proseLimit, toolLimit := candidateLimits(filter.Blocks)
+	var prose vectorHeap
+	proseLimit, _ := candidateLimits(filter.Blocks)
 	var dimensionErr error
 	err := s.store.ScanVectors(ctx, filter, g.fingerprint, func(row VectorChunk) error {
+		if !row.Chunk.Kind.IsProse() {
+			return ctx.Err()
+		}
 		if len(row.Vector) != len(query) {
 			dimensionErr = fmt.Errorf(
 				"query vector has %d dimensions, indexed vector has %d",
@@ -117,11 +118,7 @@ func (s *Service) vectorCandidates(
 		if value.score <= 0 {
 			return ctx.Err()
 		}
-		if toolLimit > 0 && (row.Chunk.Kind == memory.BlockToolCall || row.Chunk.Kind == memory.BlockToolOutput) {
-			tools.keep(value, toolLimit)
-		} else {
-			prose.keep(value, proseLimit)
-		}
+		prose.keep(value, proseLimit)
 		return ctx.Err()
 	})
 	if err != nil {
@@ -135,7 +132,6 @@ func (s *Service) vectorCandidates(
 		}
 		return nil, err
 	}
-	all := slices.Concat(prose, tools)
-	slices.SortFunc(all, compareVector)
-	return all, nil
+	slices.SortFunc(prose, compareVector)
+	return prose, nil
 }

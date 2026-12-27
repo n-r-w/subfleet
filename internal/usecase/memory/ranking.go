@@ -152,18 +152,6 @@ func mergeRanks(lexical []LexicalMatch, vectors []vectorMatch, termCount int) []
 	return out
 }
 
-// isProseKind reports whether kind represents authored conversation prose rather than tool traffic.
-func isProseKind(kind memory.BlockKind) bool {
-	switch kind {
-	case memory.BlockUser, memory.BlockAssistant, memory.BlockThinking, memory.BlockOutcome:
-		return true
-	case memory.BlockToolCall, memory.BlockToolOutput:
-		return false
-	default:
-		return false
-	}
-}
-
 // balancedMatches reserves prose slots when unfiltered results have limit > 1 without underfilling.
 func balancedMatches(items []rankedMatch, filter memory.BlockFilter, limit int) []rankedMatch {
 	if filter != memory.BlockFilterAll || limit <= 1 || len(items) == 0 {
@@ -171,7 +159,7 @@ func balancedMatches(items []rankedMatch, filter memory.BlockFilter, limit int) 
 	}
 	var prose int
 	for i := range items {
-		if isProseKind(items[i].chunk.Kind) {
+		if items[i].chunk.Kind.IsProse() {
 			prose++
 		}
 	}
@@ -184,7 +172,7 @@ func balancedMatches(items []rankedMatch, filter memory.BlockFilter, limit int) 
 	takenProse := 0
 	for i := range items {
 		item := &items[i]
-		if isProseKind(item.chunk.Kind) {
+		if item.chunk.Kind.IsProse() {
 			takenProse++
 			out = append(out, *item)
 		} else if len(out)+max(0, needProse-takenProse) < limit {

@@ -22,11 +22,12 @@ const (
 	scopedChunks = `c.conversation_key IN (SELECT value FROM json_each(:keys))
  AND (:since IS NULL OR c.created_at_ms >= :since) AND (:until IS NULL OR c.created_at_ms <= :until)`
 	kindClause        = `c.block_kind IN (SELECT value FROM json_each(:kinds))`
+	proseKindClause   = `c.block_kind IN ('user', 'assistant', 'thinking', 'outcome')`
 	conversationOrder = `c.turn_ordinal, c.anchor_cursor, c.anchor_slot, c.chunk_index, c.id`
 	chunkColumnCount  = 12
 )
 
-// proseKinds lists the passage kinds assigned to the lexical prose quota.
+// proseKinds lists the passage kinds assigned to the lexical prose quota and semantic embeddings.
 func proseKinds() []domain.BlockKind {
 	return []domain.BlockKind{domain.BlockUser, domain.BlockAssistant, domain.BlockThinking, domain.BlockOutcome}
 }
@@ -44,6 +45,17 @@ func selectedKinds(filter domain.BlockFilter) []domain.BlockKind {
 			if filter.Matches(kind) {
 				kinds = append(kinds, kind)
 			}
+		}
+	}
+	return kinds
+}
+
+// selectedProseKinds returns the embeddable prose kinds admitted by filter.
+func selectedProseKinds(filter domain.BlockFilter) []domain.BlockKind {
+	var kinds []domain.BlockKind
+	for _, kind := range proseKinds() {
+		if filter.Matches(kind) {
+			kinds = append(kinds, kind)
 		}
 	}
 	return kinds
@@ -111,7 +123,7 @@ func (s *Service) ListIndexedConversations(ctx context.Context) (_ []memory.Inde
 	return result, nil
 }
 
-// StatusCounts counts all chunks and those still missing an embedding for the configured fingerprint.
+// StatusCounts counts all indexed chunks and embeddable prose chunks missing an active vector.
 func (s *Service) StatusCounts(
 	ctx context.Context,
 	projectKey mo.Option[string],
@@ -122,7 +134,7 @@ func (s *Service) StatusCounts(
 	if err := s.poolError(); err != nil {
 		return memory.IndexCounts{}, err
 	}
-	const query = `SELECT count(*), count(*) FILTER (WHERE :fp != '' AND e.chunk_id IS NULL)
+	const query = `SELECT count(*), count(*) FILTER (WHERE :fp != '' AND e.chunk_id IS NULL AND ` + proseKindClause + `)
  FROM memory_chunks c LEFT JOIN memory_embeddings e ON e.chunk_id = c.id AND e.fingerprint = :fp
  WHERE (:project IS NULL OR c.project_key = :project)`
 	var counts memory.IndexCounts
@@ -149,7 +161,7 @@ func (s *Service) ActiveEmbeddingFingerprint(ctx context.Context) (string, error
 	return fingerprint, nil
 }
 
-// NextUnembeddedBatch picks the first eligible root in index order and reads only its pending chunks.
+// NextUnembeddedBatch picks the newest pending prose root and reads only its pending prose chunks.
 func (s *Service) NextUnembeddedBatch(
 	ctx context.Context,
 	fingerprint string,
@@ -168,13 +180,13 @@ func (s *Service) NextUnembeddedBatch(
 	if err != nil {
 		return nil, fmt.Errorf("encode skipped embedding chunk IDs: %w", err)
 	}
-	// Let SQLite apply the root restriction before scanning the backlog for the outer query.
+	// Walk the partial prose recency index to pick the newest pending root before reading its batch.
 	const query = `WITH pending AS NOT MATERIALIZED (
  SELECT c.* FROM memory_chunks c
  LEFT JOIN memory_embeddings e ON e.chunk_id = c.id AND e.fingerprint = :fp
- WHERE e.chunk_id IS NULL AND c.id NOT IN (SELECT value FROM json_each(:skip))
+ WHERE ` + proseKindClause + ` AND e.chunk_id IS NULL AND c.id NOT IN (SELECT value FROM json_each(:skip))
  ) SELECT ` + chunkColumns + ` FROM pending c
- WHERE c.root_task_id = (SELECT root_task_id FROM pending ORDER BY root_task_id LIMIT 1)
+ WHERE c.root_task_id = (SELECT root_task_id FROM pending ORDER BY created_at_ms DESC, id DESC LIMIT 1)
  ORDER BY c.conversation_key, ` + conversationOrder + ` LIMIT :limit`
 	rows, err := s.reader.QueryContext(
 		ctx,

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
@@ -167,6 +167,93 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
     expect(fetch.mock.calls.every(([url]) => !String(url).includes('/memory/status'))).toBe(true);
   } finally {
     vi.unstubAllGlobals();
+    fetch.mockRestore();
+  }
+});
+
+// Slow searches show delayed loading feedback without flashing on fast responses or collapsing prior hits.
+it('shows delayed searching feedback while waiting and keeps prior results visible during refinement', async () => {
+  // Arrange controlled search responses so fast, slow initial, and slow refinement states are observable.
+  vi.useFakeTimers();
+  let resolveSearch: ((response: Response) => void) | undefined;
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(
+    () =>
+      new Promise<Response>((resolve) => {
+        resolveSearch = resolve;
+      }),
+  );
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={vi.fn()} onSelect={vi.fn()} />
+          </ConfigProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const query = screen.getByRole('textbox', { name: 'Search query' });
+
+    // Act by typing 1 and 2 characters and asserting no request fires while guidance updates.
+    fireEvent.change(query, { target: { value: 't' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Type 2 more characters to search.');
+    fireEvent.change(query, { target: { value: 'tr' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Type 1 more character to search.');
+
+    // Act by typing a 3+ character query and checking immediately before the indicator delay elapses.
+    fireEvent.change(query, { target: { value: 'trace' } });
+    expect(screen.queryByText('Searching…')).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+
+    // Act by advancing past debounce and indicator delay while the initial search is still in flight.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(220);
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Searching…');
+    expect(screen.getByRole('region', { name: 'Search results' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+
+    // Act by resolving the initial search and asserting hits appear immediately.
+    await act(async () => {
+      resolveSearch?.(Response.json({ hits: [hit], mode: 'hybrid' }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText(hit.title)).toBeVisible();
+    expect(screen.queryByText('Searching…')).toBeNull();
+
+    // Act by refining the query while the follow-up request stays pending.
+    fireEvent.change(query, { target: { value: 'trace history' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(220);
+    });
+    // Assert previous results stay visible while updating and the footer reports ongoing search.
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(hit.title)).toBeVisible();
+    expect(screen.getByRole('listbox', { name: 'Search results' })).toHaveAttribute(
+      'data-updating',
+      'true',
+    );
+    expect(screen.getByText(/Searching…/)).toBeVisible();
+
+    // Act by resolving the refined query as empty and clearing the updating marker.
+    await act(async () => {
+      resolveSearch?.(Response.json({ hits: [], mode: 'hybrid' }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText(/No matching passages/)).toBeVisible();
+  } finally {
+    vi.useRealTimers();
     fetch.mockRestore();
   }
 });

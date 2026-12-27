@@ -236,10 +236,12 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value`
 	})
 }
 
-// ClearMismatchedEmbeddings removes vectors from other models or document settings.
+// ClearMismatchedEmbeddings removes vectors from other models, settings, or non-prose passages.
 func (s *Service) ClearMismatchedEmbeddings(ctx context.Context, fingerprint string) error {
 	return s.transact(ctx, func(tx *sql.Tx) error {
-		const query = `DELETE FROM memory_embeddings WHERE fingerprint != ?`
+		const query = `DELETE FROM memory_embeddings
+ WHERE fingerprint != ?
+ OR chunk_id IN (SELECT id FROM memory_chunks WHERE block_kind NOT IN ('user', 'assistant', 'thinking', 'outcome'))`
 		if _, err := tx.ExecContext(ctx, query, fingerprint); err != nil {
 			return fmt.Errorf("clear incompatible embeddings: %w", err)
 		}

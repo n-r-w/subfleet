@@ -146,10 +146,10 @@ func TestNonPositiveVectorsDoNotBoostLexicalNoise(t *testing.T) {
 	}
 }
 
-// TestVectorCandidateQuotas checks pre-truncation quotas under a tool-output flood.
+// TestVectorCandidateQuotas checks that unfiltered vector scans retain only bounded prose hits.
 func TestVectorCandidateQuotas(t *testing.T) {
 	t.Parallel()
-	// Arrange more high-ranked tool hits than the entire candidate pool can hold.
+	// Arrange non-prose rows alongside more prose vectors than the unfiltered prose quota.
 	store := NewMockIndexStore(gomock.NewController(t))
 	service := New(store, nil, nil, nil, nil, enabledMemory())
 	g := service.snapshot()
@@ -163,7 +163,7 @@ func TestVectorCandidateQuotas(t *testing.T) {
 		func(_ context.Context, _ ChunkFilter, _ string, visit func(VectorChunk) error) error {
 			for i := range 90 {
 				kind, vector := memory.BlockToolOutput, []float32{1, 0}
-				if i >= 50 {
+				if i >= 45 {
 					kind, vector = memory.BlockAssistant, []float32{.6, .8}
 				}
 				if err := visit(VectorChunk{
@@ -175,20 +175,16 @@ func TestVectorCandidateQuotas(t *testing.T) {
 			}
 			return nil
 		})
-	// Act by streaming and then balancing the results after fusion.
+	// Act by streaming and ranking the candidate set.
 	matches, err := service.vectorCandidates(t.Context(), g, filter, []float32{1, 0})
 	require.NoError(t, err)
 	final := balancedMatches(mergeRanks(nil, matches, 1), filter.Blocks, 10)
-	// Assert that the tool flood did not evict prose and the final balance caps tool outputs.
-	require.Len(t, matches, 60)
+	// Assert non-prose vectors are excluded and prose candidates cap at the unfiltered prose quota.
+	require.Len(t, matches, proseCandidates)
 	require.Len(t, final, 10)
-	var tool int
-	for i := range final {
-		if final[i].chunk.Kind == memory.BlockToolOutput {
-			tool++
-		}
+	for i := range matches {
+		require.True(t, matches[i].chunk.Kind.IsProse())
 	}
-	require.Equal(t, 5, tool)
 }
 
 // TestQueryFailureDegrades checks that query embedding gets a capped deadline and sanitized payload.
@@ -233,20 +229,20 @@ func TestQueryFailureDegrades(t *testing.T) {
 	require.ErrorIs(t, service.diagnostics.embeddingErr, providerErr)
 }
 
-// TestFilteredVectorPool keeps the highest-scoring sixty chunks without splitting a filtered pool.
+// TestFilteredVectorPool keeps the highest-scoring sixty prose chunks for an explicit prose filter.
 func TestFilteredVectorPool(t *testing.T) {
 	t.Parallel()
-	// Arrange an increasing stream of tool output vectors to force replacement at the heap boundary.
+	// Arrange an increasing stream of prose vectors to force replacement at the heap boundary.
 	store := NewMockIndexStore(gomock.NewController(t))
 	service := New(store, nil, nil, nil, nil, enabledMemory())
 	g := service.snapshot()
-	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, memory.BlockFilterToolOutput,
+	filter := chunkFilter([]Conversation{testConversation("orch-1", "work")}, memory.BlockFilterConversation,
 		mo.None[time.Time](), mo.None[time.Time]())
 	store.EXPECT().ScanVectors(gomock.Any(), filter, g.fingerprint, gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ ChunkFilter, _ string, visit func(VectorChunk) error) error {
 			for i := range 70 {
 				vector, _ := normalized([]float32{float32(i + 1), 1})
-				c := rankChunk(int64(i), int64(i), memory.BlockToolOutput, "result")
+				c := rankChunk(int64(i), int64(i), memory.BlockAssistant, "result")
 				if err := visit(VectorChunk{
 					Chunk:  c,
 					Vector: vector,
@@ -264,6 +260,33 @@ func TestFilteredVectorPool(t *testing.T) {
 	require.EqualValues(t, 69, hits[0].chunk.ID)
 	require.EqualValues(t, 10, hits[len(hits)-1].chunk.ID)
 	require.Len(t, balancedMatches(mergeRanks(nil, hits, 1), filter.Blocks, 1), 1)
+}
+
+// TestToolOnlyFilterSkipsQueryEmbedding runs lexical retrieval without contacting the embeddings provider.
+func TestToolOnlyFilterSkipsQueryEmbedding(t *testing.T) {
+	t.Parallel()
+	// Arrange configured embeddings and a tool_output-only filter; provider must never be called.
+	control := gomock.NewController(t)
+	store, provider := NewMockIndexStore(control), NewMockEmbedder(control)
+	cfg := enabledMemory()
+	cfg.Embeddings = mo.Some(testEmbedding("model"))
+	service := New(store, nil, nil, provider, nil, cfg)
+	g := service.snapshot()
+	conversations := []Conversation{testConversation("orch-1", "work")}
+	filter := chunkFilter(conversations, memory.BlockFilterToolOutput, mo.None[time.Time](), mo.None[time.Time]())
+	lexical := LexicalMatch{
+		Chunk:        rankChunk(1, 1, memory.BlockToolOutput, "exit code 127"),
+		MatchedTerms: 2,
+	}
+	store.EXPECT().SearchFTS(gomock.Any(), gomock.Any()).Return([]LexicalMatch{lexical}, nil)
+	// Act by running ranked retrieval on the tool-only category.
+	pool, err := service.rankedPool(t.Context(), g, "exit code", conversations, filter, 5)
+	// Assert lexical results return directly in full-text mode without invoking the embedder.
+	require.NoError(t, err)
+	require.Equal(t, memory.ModeFullText, pool.mode)
+	require.NoError(t, pool.diagnostic)
+	require.Len(t, pool.matches, 1)
+	require.Equal(t, lexical.Chunk.ID, pool.matches[0].chunk.ID)
 }
 
 // TestIncompatibleQueryDimensionsDegrade checks that a mismatched model response does not imply semantic success.

@@ -51,3 +51,27 @@ func (f BlockFilter) Matches(kind BlockKind) bool {
 		return false
 	}
 }
+
+// IsProse reports whether k represents authored conversation prose eligible for semantic embeddings.
+func (k BlockKind) IsProse() bool {
+	switch k {
+	case BlockUser, BlockAssistant, BlockThinking, BlockOutcome:
+		return true
+	case BlockToolCall, BlockToolOutput:
+		return false
+	default:
+		return false
+	}
+}
+
+// HasProse reports whether f admits any embeddable prose block kind.
+func (f BlockFilter) HasProse() bool {
+	switch f {
+	case BlockFilterAll, BlockFilterConversation, BlockFilterThinking:
+		return true
+	case BlockFilterToolCall, BlockFilterToolOutput:
+		return false
+	default:
+		return false
+	}
+}

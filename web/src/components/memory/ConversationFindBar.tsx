@@ -1,16 +1,23 @@
+import { LoadingOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { findInConversation } from '../../api/client';
 import type { WebConversationFindMatch } from '../../api/types';
 import { type MemoryJump, memoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { nextReadSequence } from '../../state/readSequence';
+import { useDelayedValue } from '../../state/useDelayedValue';
 import { historyPlacementAttribute } from '../stream/useHistorySeek';
 import { IconButton } from '../ui/ViewHeader';
 import './conversation-find.css';
 
 /** The find endpoint caps each page to this many matching entries. */
 const pageSize = 200;
+/** Minimum characters, typing debounce, and transient loading indicator timings for find. */
+const minFindChars = 3;
+const findDebounceMs = 180;
+const findIndicatorDelayMs = 200;
+const findIndicatorHoldMs = 300;
 
 /** Reveals the range in one scrollport, allowing for pixel rounding or a range taller than the viewport. */
 function revealRange(range: Range, scroller: HTMLElement, clearance = 0) {
@@ -125,26 +132,48 @@ export default function ConversationFindBar({
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selected, setSelected] = useState<number>();
+  const trimmedLength = Array.from(query.trim()).length;
+  const hasMinQuery = trimmedLength >= minFindChars;
+  const tooShort = trimmedLength > 0 && !hasMinQuery;
+  useEffect(() => {
+    if (!hasMinQuery) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedQuery(query), findDebounceMs);
+    return () => clearTimeout(timer);
+  }, [hasMinQuery, query]);
   const target = sessionId ? { session_id: sessionId } : { task_id: taskId };
-  const baseKey = [...memoryKey, 'find', target, query];
+  const baseKey = [...memoryKey, 'find', target, debouncedQuery];
   const initial = useQuery({
     queryKey: baseKey,
-    queryFn: ({ signal }) => findInConversation({ ...target, q: query }, signal),
-    enabled: !!query.trim(),
+    queryFn: ({ signal }) => findInConversation({ ...target, q: debouncedQuery }, signal),
+    enabled: Array.from(debouncedQuery.trim()).length >= minFindChars,
     retry: false,
   });
-  const total = initial.data?.total_entries ?? 0;
+  const settled = hasMinQuery && query === debouncedQuery;
+  const total = settled ? (initial.data?.total_entries ?? 0) : 0;
   const index = Math.min(selected ?? total - 1, total - 1);
-  const firstMatch = initial.data?.matches[index];
+  const firstMatch = settled ? initial.data?.matches[index] : undefined;
   const offset = Math.floor(index / pageSize) * pageSize;
   const page = useQuery({
     queryKey: [...baseKey, offset],
-    queryFn: ({ signal }) => findInConversation({ ...target, q: query, offset }, signal),
-    enabled: index >= 0 && !firstMatch,
+    queryFn: ({ signal }) => findInConversation({ ...target, q: debouncedQuery, offset }, signal),
+    enabled: settled && index >= 0 && !firstMatch,
     retry: false,
   });
-  const match = firstMatch ?? page.data?.matches[index - offset];
+  const match = firstMatch ?? (settled ? page.data?.matches[index - offset] : undefined);
+  const error = initial.error ?? page.error;
+  const pending =
+    hasMinQuery && (query !== debouncedQuery || initial.isFetching || page.isFetching);
+  const showSearching =
+    useDelayedValue(pending ? true : undefined, {
+      showDelayMs: findIndicatorDelayMs,
+      minVisibleMs: findIndicatorHoldMs,
+      immediateHide: !!error || !hasMinQuery,
+    }) ?? false;
   useVisibleFindText(field, landing);
   const sent = useRef<WebConversationFindMatch | undefined>(undefined);
   useLayoutEffect(() => {
@@ -153,20 +182,21 @@ export default function ConversationFindBar({
   useLayoutEffect(() => {
     if (!match || sent.current === match) return;
     sent.current = match;
-    onMatch(memoryJump(match, nextReadSequence(), query));
-  }, [match, onMatch, query]);
+    onMatch(memoryJump(match, nextReadSequence(), debouncedQuery));
+  }, [match, onMatch, debouncedQuery]);
   function step(delta: number) {
     if (total <= 1) return;
     onMatch();
     setSelected((index + delta + total) % total);
   }
+  const showingSpinner = showSearching && pending && !total;
   return (
     // biome-ignore lint/a11y/useSemanticElements: keep the landmark available in browsers without the search element.
-    <div className="sf-findbar" role="search" aria-label="Find in conversation">
+    <div className="sf-findbar" role="search" aria-label="Find in conversation" aria-busy={pending}>
       <input
         ref={field}
         aria-label="Find in full history"
-        placeholder="Find in full history…"
+        placeholder="Find in history (3+ chars)…"
         value={query}
         onChange={(event) => {
           onMatch();
@@ -181,19 +211,40 @@ export default function ConversationFindBar({
           }
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
             event.preventDefault();
+            if (hasMinQuery && query !== debouncedQuery) {
+              setDebouncedQuery(query);
+              return;
+            }
             step(event.shiftKey ? -1 : 1);
           }
         }}
       />
-      <span role="status" className="sf-find-count">
-        {total ? index + 1 : 0} / {total}
+      <span
+        role="status"
+        className="sf-find-count"
+        title={tooShort ? `Enter at least ${minFindChars} characters to search` : undefined}
+        aria-label={
+          tooShort
+            ? `Enter at least ${minFindChars} characters to search`
+            : showingSpinner
+              ? 'Searching'
+              : undefined
+        }
+      >
+        {tooShort ? (
+          `min ${minFindChars}`
+        ) : showingSpinner ? (
+          <LoadingOutlined spin aria-hidden="true" />
+        ) : (
+          `${total ? index + 1 : 0} / ${total}`
+        )}
       </span>
       <IconButton label="Previous match" icon="‹" disabled={!total} onClick={() => step(-1)} />
       <IconButton label="Next match" icon="›" disabled={!total} onClick={() => step(1)} />
       <IconButton label="Close find" icon="×" onClick={onClose} />
-      {(initial.error ?? page.error) && (
+      {error && (
         <span className="sf-find-error" role="alert">
-          {(initial.error ?? page.error)?.message}
+          {error.message}
         </span>
       )}
     </div>

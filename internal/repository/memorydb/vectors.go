@@ -41,6 +41,63 @@ func decodeVector(blob []byte, dims int) ([]float32, error) {
 	return vector, nil
 }
 
+// LookupEmbeddingsByHash returns one stored active-fingerprint vector per matching passage hash.
+func (s *Service) LookupEmbeddingsByHash(
+	ctx context.Context,
+	fingerprint string,
+	hashes []string,
+) (_ map[string][]float32, err error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if poolErr := s.poolError(); poolErr != nil {
+		return nil, poolErr
+	}
+	if fingerprint == "" || len(hashes) == 0 {
+		return map[string][]float32{}, nil
+	}
+	encodedHashes, err := json.Marshal(hashes)
+	if err != nil {
+		return nil, fmt.Errorf("encode embedding lookup hashes: %w", err)
+	}
+	// Drive from the small batch hash list through the covering hash index to primary-key vector lookups.
+	const query = `SELECT c.content_hash, e.dims, e.vector
+ FROM json_each(:hashes) h
+ CROSS JOIN memory_chunks c ON c.content_hash = h.value
+ CROSS JOIN memory_embeddings e ON e.chunk_id = c.id
+ WHERE e.fingerprint = :fp`
+	rows, err := s.reader.QueryContext(
+		ctx,
+		query,
+		sql.Named("hashes", string(encodedHashes)),
+		sql.Named("fp", fingerprint),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("lookup reusable embeddings by hash: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	found := make(map[string][]float32, len(hashes))
+	for rows.Next() {
+		var hash string
+		var dims int
+		var blob []byte
+		if scanErr := rows.Scan(&hash, &dims, &blob); scanErr != nil {
+			return nil, fmt.Errorf("scan reusable embedding: %w", scanErr)
+		}
+		if _, exists := found[hash]; exists {
+			continue
+		}
+		vector, decodeErr := decodeVector(blob, dims)
+		if decodeErr != nil {
+			return nil, fmt.Errorf("decode reusable vector for hash %q: %w", hash, decodeErr)
+		}
+		found[hash] = vector
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate reusable embeddings: %w", err)
+	}
+	return found, nil
+}
+
 // SaveEmbeddings stores only vectors whose target still has the content sent for embedding.
 func (s *Service) SaveEmbeddings(ctx context.Context, fingerprint string, vectors []memory.ChunkEmbedding) error {
 	return s.transact(ctx, func(tx *sql.Tx) error {
@@ -75,11 +132,15 @@ func (s *Service) ScanVectors(
 	if len(filter.ConversationKeys) == 0 {
 		return ctx.Err()
 	}
+	prose := selectedProseKinds(filter.Blocks)
+	if len(prose) == 0 {
+		return ctx.Err()
+	}
 	args, err := scopeArgs(filter)
 	if err != nil {
 		return err
 	}
-	kinds, err := json.Marshal(selectedKinds(filter.Blocks))
+	kinds, err := json.Marshal(prose)
 	if err != nil {
 		return fmt.Errorf("encode vector scan categories: %w", err)
 	}

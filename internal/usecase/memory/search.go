@@ -256,19 +256,16 @@ func (s *Service) rankedPool(
 		}
 	}
 	if g.fingerprint != "" {
-		queryVector, err := s.queryVector(ctx, g, query)
-		if err == nil {
-			vector, err = s.vectorCandidates(ctx, g, filter, queryVector)
-		}
-		if err != nil {
-			mode = memory.ModeFullTextFallback
-			degraded = firstError(degraded, err)
+		if !filter.Blocks.HasProse() {
+			mode = memory.ModeFullText
+		} else {
+			vector, mode, degraded = s.semanticStage(ctx, g, query, filter, mode, degraded)
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return searchPool{}, err
 	}
-	if len(terms) == 0 && (g.fingerprint == "" || mode == memory.ModeFullTextFallback) {
+	if len(terms) == 0 && mode != memory.ModeHybrid {
 		pool, err := s.literalPool(ctx, query, conversations, filter, limit)
 		if degraded != nil {
 			pool.mode, pool.diagnostic = mode, degraded
@@ -280,6 +277,26 @@ func (s *Service) rankedPool(
 		mode:       mode,
 		diagnostic: degraded,
 	}, nil
+}
+
+// semanticStage embeds the query and scans eligible prose vectors, degrading cleanly on error.
+func (s *Service) semanticStage(
+	ctx context.Context,
+	g generation,
+	query string,
+	filter ChunkFilter,
+	mode memory.RetrievalMode,
+	degraded error,
+) ([]vectorMatch, memory.RetrievalMode, error) {
+	queryVector, err := s.queryVector(ctx, g, query)
+	if err == nil {
+		var vector []vectorMatch
+		vector, err = s.vectorCandidates(ctx, g, filter, queryVector)
+		if err == nil {
+			return vector, mode, degraded
+		}
+	}
+	return nil, memory.ModeFullTextFallback, firstError(degraded, err)
 }
 
 // queryVector embeds an interactive query once under the caller's generation-bound context and deadline.

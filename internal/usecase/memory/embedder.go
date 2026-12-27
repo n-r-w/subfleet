@@ -9,6 +9,7 @@ import (
 
 	"github.com/cenkalti/backoff/v7"
 
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/memory"
 )
 
@@ -138,47 +139,145 @@ func (s *Service) recordLiveStorage(ctx context.Context, err error) {
 	}
 }
 
-// embedBatch verifies durable eligibility immediately before dispatch and fences all persisted vectors.
+// embedBatch verifies durable eligibility, reuses cached hash vectors, and fences persisted embeddings.
 func (s *Service) embedBatch(ctx context.Context, g generation, batch []Chunk) error {
-	provider := g.cfg.Embeddings.OrEmpty()
-	provider.Timeout = positiveTimeout(provider.Timeout, documentTimeout)
-	req := EmbedRequest{
-		Provider: provider,
-		Texts:    make([]string, 0, len(batch)),
-	}
-	for i := range batch {
-		req.Texts = append(req.Texts, sanitize(provider.DocumentPrefix+batch[i].Text))
-	}
 	if err := s.checkRoot(ctx, g, batch[0].RootID); err != nil {
 		return err
 	}
-	call, cancel := context.WithTimeout(ctx, provider.Timeout)
-	defer cancel()
-	vectors, err := s.embedder.Embed(call, req)
-	if err == nil && len(vectors) != len(batch) {
-		err = fmt.Errorf("embedding response contains %d vectors for %d passages", len(vectors), len(batch))
-	}
-	var rows []ChunkEmbedding
-	if err == nil {
-		rows = make([]ChunkEmbedding, 0, len(batch))
-		for i := range batch {
-			chunk := &batch[i]
-			rows = append(rows, ChunkEmbedding{
-				ChunkID:     chunk.ID,
-				ContentHash: chunk.ContentHash,
-				Vector:      vectors[i],
-			})
-		}
-	}
-	s.recordProvider(ctx, g, true, err)
+	provider := g.cfg.Embeddings.OrEmpty()
+	provider.Timeout = positiveTimeout(provider.Timeout, documentTimeout)
+	cached, err := s.cachedEmbeddings(ctx, g.fingerprint, batch)
 	if err != nil {
 		return err
 	}
+	missingTexts, missingSlot := planMissingEmbeddings(batch, cached, provider.DocumentPrefix)
+	vectors, err := s.computeMissingEmbeddings(ctx, g, provider, missingTexts)
+	if err != nil {
+		return err
+	}
+	rows := buildEmbeddingRows(batch, cached, vectors, missingSlot)
 	err = s.indexWrite(g, func() error { return s.store.SaveEmbeddings(ctx, g.fingerprint, rows) })
 	if err != nil && !errors.Is(err, context.Canceled) {
 		s.recordStorage(ctx, err)
 	}
 	return err
+}
+
+// cachedEmbeddings loads reusable active-fingerprint vectors for distinct non-empty hashes in batch.
+func (s *Service) cachedEmbeddings(
+	ctx context.Context,
+	fingerprint string,
+	batch []Chunk,
+) (map[string][]float32, error) {
+	hashes := uniqueContentHashes(batch)
+	if len(hashes) == 0 {
+		return map[string][]float32{}, nil
+	}
+	cached, err := s.store.LookupEmbeddingsByHash(ctx, fingerprint, hashes)
+	if err != nil {
+		s.recordLiveStorage(ctx, err)
+		return nil, err
+	}
+	return cached, nil
+}
+
+// planMissingEmbeddings deduplicates uncached non-empty hashes and maps each batch row to a provider slot.
+func planMissingEmbeddings(
+	batch []Chunk,
+	cached map[string][]float32,
+	prefix string,
+) (texts []string, slots []int) {
+	texts = make([]string, 0, len(batch))
+	slots = make([]int, len(batch))
+	byHash := make(map[string]int, len(batch))
+	for i := range batch {
+		chunk := &batch[i]
+		if chunk.ContentHash != "" {
+			if _, ok := cached[chunk.ContentHash]; ok {
+				slots[i] = -1
+				continue
+			}
+			if slot, seen := byHash[chunk.ContentHash]; seen {
+				slots[i] = slot
+				continue
+			}
+			slot := len(texts)
+			byHash[chunk.ContentHash] = slot
+			slots[i] = slot
+		} else {
+			slots[i] = len(texts)
+		}
+		texts = append(texts, sanitize(prefix+chunk.Text))
+	}
+	return texts, slots
+}
+
+// computeMissingEmbeddings dispatches uncached unique passages once and updates provider diagnostics.
+func (s *Service) computeMissingEmbeddings(
+	ctx context.Context,
+	g generation,
+	provider config.MemoryEmbeddingsConfig,
+	texts []string,
+) ([][]float32, error) {
+	if len(texts) == 0 {
+		return nil, nil
+	}
+	call, cancel := context.WithTimeout(ctx, provider.Timeout)
+	defer cancel()
+	vectors, err := s.embedder.Embed(call, EmbedRequest{
+		Provider: provider,
+		Texts:    texts,
+	})
+	if err == nil && len(vectors) != len(texts) {
+		err = fmt.Errorf(
+			"embedding response contains %d vectors for %d passages",
+			len(vectors),
+			len(texts),
+		)
+	}
+	s.recordProvider(ctx, g, true, err)
+	return vectors, err
+}
+
+// buildEmbeddingRows combines cached and freshly computed vectors in batch order.
+func buildEmbeddingRows(
+	batch []Chunk,
+	cached map[string][]float32,
+	vectors [][]float32,
+	slots []int,
+) []ChunkEmbedding {
+	rows := make([]ChunkEmbedding, 0, len(batch))
+	for i := range batch {
+		chunk := &batch[i]
+		vec := cached[chunk.ContentHash]
+		if slot := slots[i]; slot >= 0 {
+			vec = vectors[slot]
+		}
+		rows = append(rows, ChunkEmbedding{
+			ChunkID:     chunk.ID,
+			ContentHash: chunk.ContentHash,
+			Vector:      vec,
+		})
+	}
+	return rows
+}
+
+// uniqueContentHashes collects distinct non-empty passage hashes in batch order.
+func uniqueContentHashes(batch []Chunk) []string {
+	var hashes []string
+	seen := make(map[string]struct{}, len(batch))
+	for i := range batch {
+		hash := batch[i].ContentHash
+		if hash == "" {
+			continue
+		}
+		if _, ok := seen[hash]; ok {
+			continue
+		}
+		seen[hash] = struct{}{}
+		hashes = append(hashes, hash)
+	}
+	return hashes
 }
 
 // checkRoot performs the last durable eligibility read prior to outbound or derived writes.

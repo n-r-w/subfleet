@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { expect, it, vi } from 'vitest';
 import type { HistoryTarget } from '../stream/historyCoordinates';
@@ -119,5 +119,82 @@ it('reveals a tool output match in the payload and the transcript once per landi
   } finally {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  }
+});
+
+// Slow in-conversation searches replace the stale 0 / 0 counter with a delayed loading indicator.
+it('shows delayed searching indicator in the find counter while a query is pending', async () => {
+  // Arrange a pending find request for a typed query.
+  vi.useFakeTimers();
+  let resolveFind: ((response: Response) => void) | undefined;
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(
+    () =>
+      new Promise<Response>((resolve) => {
+        resolveFind = resolve;
+      }),
+  );
+  try {
+    const field = createRef<HTMLInputElement>();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ConversationFindBar field={field} taskId="chat" onMatch={vi.fn()} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const input = screen.getByRole('textbox', { name: 'Find in full history' });
+    // Act by typing fewer than 3 characters and asserting no request fires while guidance appears.
+    fireEvent.change(input, { target: { value: 'ne' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('min 3');
+    expect(screen.getByRole('status')).toHaveAttribute(
+      'aria-label',
+      'Enter at least 3 characters to search',
+    );
+    // Act by entering a 3+ character query and waiting past debounce and indicator delay.
+    fireEvent.change(input, { target: { value: 'needle' } });
+    expect(fetch).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(220);
+    });
+    // Assert the status slot reports searching instead of 0 / 0.
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'Searching');
+    expect(screen.getByRole('search')).toHaveAttribute('aria-busy', 'true');
+    // Act by resolving with two matches and asserting the live match counter returns.
+    await act(async () => {
+      resolveFind?.(
+        Response.json({
+          total_entries: 2,
+          has_more: false,
+          matches: [
+            {
+              anchor_cursor: 10,
+              anchor_slot: 0,
+              turn_ordinal: 1,
+              block_kind: 'assistant',
+              created_at: '2026-12-10T14:22:05Z',
+              snippet: 'first needle',
+              match_ranges: [{ start: 6, end: 12 }],
+            },
+            {
+              anchor_cursor: 20,
+              anchor_slot: 0,
+              turn_ordinal: 2,
+              block_kind: 'assistant',
+              created_at: '2026-12-10T14:23:05Z',
+              snippet: 'second needle',
+              match_ranges: [{ start: 7, end: 13 }],
+            },
+          ],
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('2 / 2');
+  } finally {
+    vi.useRealTimers();
+    fetch.mockRestore();
   }
 });

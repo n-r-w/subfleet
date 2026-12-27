@@ -29,8 +29,9 @@ type IndexStore interface {
 	SearchFTS(ctx context.Context, query FTSQuery) ([]LexicalMatch, error)
 	ScanVectors(ctx context.Context, filter ChunkFilter, fingerprint string, visit func(VectorChunk) error) error
 	LoadConversationVectors(ctx context.Context, conversationKey, fingerprint string) ([]VectorChunk, error)
-	// NextUnembeddedBatch returns up to limit unembedded chunks belonging to a single managed root.
+	// NextUnembeddedBatch returns up to limit unembedded prose chunks belonging to the newest pending managed root.
 	NextUnembeddedBatch(ctx context.Context, fingerprint string, skipIDs []int64, limit int) ([]Chunk, error)
+	LookupEmbeddingsByHash(ctx context.Context, fingerprint string, hashes []string) (map[string][]float32, error)
 	SaveEmbeddings(ctx context.Context, fingerprint string, vectors []ChunkEmbedding) error
 	ClearMismatchedEmbeddings(ctx context.Context, fingerprint string) error
 	ActiveEmbeddingFingerprint(ctx context.Context) (string, error)

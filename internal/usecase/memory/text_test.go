@@ -169,3 +169,46 @@ func TestHygiene(t *testing.T) {
 	require.NotContains(t, marker, "argument")
 	require.Empty(t, result)
 }
+
+// TestStructuredBinaryImageHygiene strips structured JSON media payloads without altering prose or code.
+func TestStructuredBinaryImageHygiene(t *testing.T) {
+	t.Parallel()
+	// Arrange standalone, nested, multi-line, Anthropic, audio, argument, and prose samples.
+	pngPayload := strings.Repeat("iVBORw0KGgoAAAANSUhEUg", 8)
+	jpegPayload := strings.Repeat("/9j/4AAQSkZJRgABAQAAAQ", 8)
+	standalone := `{"type":"image","data":"` + pngPayload + `","mimeType":"image/png"}`
+	nested := `{"role":"toolResult","content":[{"type":"text","text":"PI_SUCCESS"},{"type":"image","data":"` +
+		jpegPayload + `","mimeType":"image/jpeg"},{"type":"audio","data":"AUDIOBYTES","mimeType":"audio/wav"}]}`
+	anthropic := `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"CLAUDEBYTES"}}`
+	multiline := "Captured screenshot successfully\n" + standalone + "\nDone"
+	prose := `Discussion note: {"type":"image","data":"` + pngPayload + `"} should be ignored in prose.`
+	args := map[string]any{
+		"attachment": map[string]any{"type": "image", "data": pngPayload, "mimeType": "image/png"},
+		"note":       "keep me",
+	}
+
+	// Act by sanitizing each structured payload, tool argument map, and prose string.
+	cleanStandalone := sanitize(standalone)
+	cleanNested := sanitize(nested)
+	cleanAnthropic := sanitize(anthropic)
+	cleanMultiline := sanitize(multiline)
+	cleanProse := sanitize(prose)
+	marker, _ := toolContent("tools", "screenshot", "", args, "", "", subfleetmcp.Succeeded)
+
+	// Assert binary data fields are replaced with binaryOmitted while surrounding text and prose stay intact.
+	for _, cleaned := range []string{cleanStandalone, cleanNested, cleanAnthropic, cleanMultiline, marker} {
+		require.Contains(t, cleaned, binaryOmitted)
+	}
+	require.NotContains(t, cleanStandalone, pngPayload)
+	require.Contains(t, cleanStandalone, `"mimeType":"image/png"`)
+	require.NotContains(t, cleanNested, jpegPayload)
+	require.NotContains(t, cleanNested, "AUDIOBYTES")
+	require.Contains(t, cleanNested, "PI_SUCCESS")
+	require.NotContains(t, cleanAnthropic, "CLAUDEBYTES")
+	require.Contains(t, cleanMultiline, "Captured screenshot successfully")
+	require.Contains(t, cleanMultiline, "\nDone")
+	require.NotContains(t, cleanMultiline, pngPayload)
+	require.NotContains(t, marker, pngPayload)
+	require.Contains(t, marker, "keep me")
+	require.Equal(t, prose, cleanProse)
+}

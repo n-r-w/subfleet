@@ -152,21 +152,24 @@ func TestFTS(t *testing.T) {
 // TestReconciliation checks rollback, stable chunk identity and stale embedding prevention.
 func TestReconciliation(t *testing.T) {
 	t.Parallel()
-	// Arrange older, unchanged, replaced and obsolete passages with embeddings.
+	// Arrange older, unchanged, replaced, obsolete prose passages and a non-embedded tool output.
 	s := openTestStore(t, t.TempDir())
 	c := indexed("sf-8", "orch-1", "p")
 	older := passage(c, 1, 1, domain.BlockUser, "older")
 	stable := passage(c, 2, 2, domain.BlockAssistant, "stable")
-	changed := passage(c, 2, 3, domain.BlockToolOutput, "previous")
+	changed := passage(c, 2, 3, domain.BlockThinking, "previous")
 	obsolete := passage(c, 3, 4, domain.BlockOutcome, "obsolete")
-	upsert(t, s, c, 1, older, stable, changed, obsolete)
+	toolOnly := passage(c, 2, 5, domain.BlockToolOutput, "toolonly")
+	upsert(t, s, c, 1, older, stable, changed, obsolete, toolOnly)
 	f := filterFor(c.Conversation.Key)
 	old := search(t, s, f, 4, 4, "previous")
 	require.Len(t, old, 1)
+	require.Len(t, search(t, s, f, 4, 4, "toolonly"), 1)
 	pending, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, nil, 10)
 	require.NoError(t, err)
 	require.Len(t, pending, 4)
 	for _, chunk := range pending {
+		require.True(t, chunk.Kind.IsProse())
 		require.NoError(t, s.SaveEmbeddings(t.Context(), testFingerprint, []memory.ChunkEmbedding{embedding(chunk)}))
 	}
 	// Act with a valid change followed by a row violating the schema.
@@ -213,10 +216,10 @@ func TestReconciliation(t *testing.T) {
 	require.Equal(t, []memory.IndexedConversation{next}, listed)
 }
 
-// TestEmbeddingBacklog checks root-local batches, skip lists, fingerprints and cascading purges.
+// TestEmbeddingBacklog checks newest-first prose batches, hash reuse, fingerprints, and cascading purges.
 func TestEmbeddingBacklog(t *testing.T) {
 	t.Parallel()
-	// Arrange two conversation IDs from one root and an independent root.
+	// Arrange an older root (with child + tool chunks) and a newer independent root.
 	s := openTestStore(t, t.TempDir())
 	a, b, child := indexed(
 		"orch-1",
@@ -231,64 +234,83 @@ func TestEmbeddingBacklog(t *testing.T) {
 		"orch-1",
 		"alpha",
 	)
-	upsert(t, s, a, 1, passage(a, 1, 1, domain.BlockUser, "alpha"))
-	upsert(t, s, b, 1, passage(b, 1, 1, domain.BlockUser, "beta"))
-	upsert(t, s, child, 1, passage(child, 1, 1, domain.BlockUser, "gamma"))
-	// Act by selecting the backlog and then skipping its first root.
+	upsert(
+		t,
+		s,
+		a,
+		1,
+		passage(a, 1, 1, domain.BlockUser, "alpha"),
+		passage(a, 1, 2, domain.BlockToolCall, "call alpha"),
+		passage(a, 1, 3, domain.BlockToolOutput, "output alpha"),
+	)
+	upsert(t, s, b, 1, passage(b, 1, 10, domain.BlockUser, "beta"))
+	upsert(t, s, child, 1, passage(child, 1, 4, domain.BlockUser, "gamma"))
+	// Act by selecting the backlog and then skipping the newest root.
 	first, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, nil, 10)
 	require.NoError(t, err)
-	require.Len(t, first, 2)
-	second, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, []int64{first[0].ID, first[1].ID}, 1)
-	// Assert no mixed roots, even though first-root inserts surround the other root's insert.
+	require.Len(t, first, 1)
+	second, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, []int64{first[0].ID}, 10)
+	// Assert newest root comes first, older root groups its conversations, and tool chunks stay excluded.
 	require.NoError(t, err)
-	require.Equal(t, a.Conversation.RootID, first[0].RootID)
-	require.Equal(t, a.Conversation.RootID, first[1].RootID)
-	require.Len(t, second, 1)
-	require.Equal(t, b.Conversation.RootID, second[0].RootID)
-	// Act by asking for no work, and by skipping every queued passage.
+	require.Equal(t, b.Conversation.RootID, first[0].RootID)
+	require.Len(t, second, 2)
+	require.Equal(t, a.Conversation.RootID, second[0].RootID)
+	require.Equal(t, a.Conversation.RootID, second[1].RootID)
+	for _, chunk := range second {
+		require.True(t, chunk.Kind.IsProse())
+	}
+	// Act by asking for no work, and by skipping every queued prose passage.
 	zero, err := s.NextUnembeddedBatch(t.Context(), testFingerprint, nil, 0)
 	require.NoError(t, err)
 	skipped, err := s.NextUnembeddedBatch(
 		t.Context(),
 		testFingerprint,
-		[]int64{first[0].ID, first[1].ID, second[0].ID},
+		[]int64{first[0].ID, second[0].ID, second[1].ID},
 		10,
 	)
 	// Assert neither request schedules work.
 	require.NoError(t, err)
 	require.Empty(t, zero)
 	require.Empty(t, skipped)
-	// Act by setting the active fingerprint and writing vectors from two fingerprints.
+	// Act by setting the active fingerprint, saving vectors, and looking up reusable vectors by hash.
 	fp, err := s.ActiveEmbeddingFingerprint(t.Context())
 	require.NoError(t, err)
 	require.Empty(t, fp)
 	require.NoError(t, s.SetActiveEmbeddingFingerprint(t.Context(), testFingerprint))
 	require.NoError(t, s.SaveEmbeddings(t.Context(), testFingerprint, []memory.ChunkEmbedding{embedding(first[0])}))
 	require.NoError(t, s.SaveEmbeddings(t.Context(), "old", []memory.ChunkEmbedding{embedding(second[0])}))
+	cached, err := s.LookupEmbeddingsByHash(
+		t.Context(),
+		testFingerprint,
+		[]string{first[0].ContentHash, second[0].ContentHash, "hash:missing"},
+	)
+	require.NoError(t, err)
+	require.Len(t, cached, 1)
+	require.Equal(t, embedding(first[0]).Vector, cached[first[0].ContentHash])
 	require.NoError(t, s.ClearMismatchedEmbeddings(t.Context(), testFingerprint))
-	// Assert fingerprint persistence, removal of incompatible vectors, and status semantics.
+	// Assert fingerprint persistence, removal of incompatible vectors, and prose-only pending counts.
 	fp, err = s.ActiveEmbeddingFingerprint(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, testFingerprint, fp)
-	beta, err := s.LoadConversationVectors(t.Context(), b.Conversation.Key, "old")
+	alphaVecs, err := s.LoadConversationVectors(t.Context(), a.Conversation.Key, "old")
 	require.NoError(t, err)
-	require.Empty(t, beta)
+	require.Empty(t, alphaVecs)
 	counts, err := s.StatusCounts(t.Context(), mo.Some("alpha"), testFingerprint)
 	require.NoError(t, err)
 	require.Equal(t, memory.IndexCounts{
-		Chunks:            2,
-		EmbeddingsPending: 1,
+		Chunks:            4,
+		EmbeddingsPending: 2,
 	}, counts)
 	counts, err = s.StatusCounts(t.Context(), mo.None[string](), testFingerprint)
 	require.NoError(t, err)
 	require.Equal(t, memory.IndexCounts{
-		Chunks:            3,
+		Chunks:            5,
 		EmbeddingsPending: 2,
 	}, counts)
 	counts, err = s.StatusCounts(t.Context(), mo.None[string](), "")
 	require.NoError(t, err)
 	require.Equal(t, memory.IndexCounts{
-		Chunks:            3,
+		Chunks:            5,
 		EmbeddingsPending: 0,
 	}, counts)
 	// Act with root and project purges.
@@ -362,14 +384,21 @@ func TestVectorScan(t *testing.T) {
 	require.Len(t, got, 1)
 	require.Equal(t, chosen.Text, got[0].Chunk.Text)
 	require.Equal(t, embedding(chosen).Vector, got[0].Vector)
-	// Act with no eligible conversations.
+	// Act with no eligible conversations or a tool-only filter.
 	got = nil
 	err := s.ScanVectors(t.Context(), filterFor(), testFingerprint, func(v memory.VectorChunk) error {
 		got = append(got, v)
 		return nil
 	})
-	// Assert that an empty eligibility set does not expand to the full corpus.
+	toolOnly := filterFor(a.Conversation.Key)
+	toolOnly.Blocks = domain.BlockFilterToolCall
+	toolErr := s.ScanVectors(t.Context(), toolOnly, testFingerprint, func(v memory.VectorChunk) error {
+		got = append(got, v)
+		return nil
+	})
+	// Assert neither an empty eligibility set nor a tool-only category scans vectors.
 	require.NoError(t, err)
+	require.NoError(t, toolErr)
 	require.Empty(t, got)
 	// Act once with a callback error and once with cancellation during a callback.
 	stop := errors.New("stop scan")
@@ -405,6 +434,7 @@ func TestRecreate(t *testing.T) {
 	_, listErr := s.ListIndexedConversations(t.Context())
 	_, fingerprintErr := s.ActiveEmbeddingFingerprint(t.Context())
 	_, nextErr := s.NextUnembeddedBatch(t.Context(), testFingerprint, nil, 1)
+	_, lookupErr := s.LookupEmbeddingsByHash(t.Context(), testFingerprint, []string{"hash:a"})
 	_, loadErr := s.LoadConversationVectors(t.Context(), "orch-1", testFingerprint)
 	scanErr := s.ScanVectors(t.Context(), filterFor(), testFingerprint, func(memory.VectorChunk) error { return nil })
 	ctx, cancel := context.WithCancel(t.Context())
@@ -413,7 +443,7 @@ func TestRecreate(t *testing.T) {
 	// Assert diagnostics reach callers, including a no-op query, and track the latest failure.
 	require.Error(t, original)
 	require.ErrorIs(t, statusErr, original)
-	for _, operationErr := range []error{queryErr, listErr, fingerprintErr, nextErr, loadErr, scanErr} {
+	for _, operationErr := range []error{queryErr, listErr, fingerprintErr, nextErr, lookupErr, loadErr, scanErr} {
 		require.ErrorIs(t, operationErr, original)
 	}
 	require.ErrorIs(t, recreateErr, context.Canceled)

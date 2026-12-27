@@ -1,7 +1,7 @@
-import { CopyOutlined, SearchOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { CopyOutlined, LoadingOutlined, SearchOutlined } from '@ant-design/icons';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Modal } from 'antd';
-import { type KeyboardEvent, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { searchMemoryHistory } from '../../api/client';
 import type {
@@ -13,11 +13,18 @@ import type {
 import { memoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { nextReadSequence } from '../../state/readSequence';
+import { useDelayedValue } from '../../state/useDelayedValue';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import { EntityIcon } from '../ui/EntityIcon';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton } from '../ui/ViewHeader';
 import './global-search.css';
+
+/** Minimum characters, typing debounce, and transient indicator timings for interactive search. */
+const minSearchChars = 3;
+const searchDebounceMs = 180;
+const searchIndicatorDelayMs = 200;
+const searchIndicatorHoldMs = 300;
 
 /** Scope and category labels used by the search controls and result rows. */
 const scopes = {
@@ -114,6 +121,7 @@ export default function GlobalSearchOverlay({
   const results = useRef<HTMLElement>(null);
   const [active, setActive] = useState(0);
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [scope, setScope] = useState<MemorySearchQuery['scope']>(projectKey ? 'project' : 'all');
   const [archived, setArchived] = useState(true);
   const [subagents, setSubagents] = useState(true);
@@ -122,8 +130,19 @@ export default function GlobalSearchOverlay({
   const [period, setPeriod] = useState<MemorySearchQuery['period']>('all');
   const [copied, setCopied] = useState<string>();
   const { copy, manualDialog } = useCopyText();
+  const trimmedLength = Array.from(query.trim()).length;
+  const hasMinQuery = trimmedLength >= minSearchChars;
+  const hasDebouncedMinQuery = Array.from(debouncedQuery.trim()).length >= minSearchChars;
+  useEffect(() => {
+    if (!hasMinQuery) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedQuery(query), searchDebounceMs);
+    return () => clearTimeout(timer);
+  }, [hasMinQuery, query]);
   const params: MemorySearchQuery = {
-    q: query,
+    q: debouncedQuery,
     scope,
     include_archived: archived,
     include_subagents: subagents,
@@ -136,11 +155,21 @@ export default function GlobalSearchOverlay({
   const result = useQuery({
     queryKey: [...memoryKey, 'search', params],
     queryFn: ({ signal }) => searchMemoryHistory(params, signal),
-    enabled: !!query.trim(),
+    enabled: hasDebouncedMinQuery,
+    placeholderData: hasDebouncedMinQuery ? keepPreviousData : undefined,
     retry: false,
   });
-  const hits = result.data?.hits ?? [];
+  const pending = hasMinQuery && (query !== debouncedQuery || result.isFetching);
+  const showSearching =
+    useDelayedValue(pending ? true : undefined, {
+      showDelayMs: searchIndicatorDelayMs,
+      minVisibleMs: searchIndicatorHoldMs,
+      immediateHide: !!result.error || !hasMinQuery,
+    }) ?? false;
+  const updating = pending && showSearching;
+  const hits = hasMinQuery ? (result.data?.hits ?? []) : [];
   const activeHit = Math.min(active, Math.max(hits.length - 1, 0));
+  const remainingChars = minSearchChars - trimmedLength;
   return (
     <Modal
       open
@@ -163,25 +192,32 @@ export default function GlobalSearchOverlay({
       }}
     >
       <div className="sf-search-top">
-        <SearchOutlined />
+        <span className="sf-search-icon" aria-hidden="true">
+          {showSearching ? <LoadingOutlined spin /> : <SearchOutlined />}
+        </span>
         <input
           ref={input}
           aria-label="Search query"
-          placeholder="Search chats, archives, and subagents…"
+          placeholder="Search chats, archives, and subagents (min 3 chars)…"
           value={query}
           onChange={(e) => {
             setActive(0);
             setQuery(e.target.value);
           }}
           onKeyDown={(event) => {
-            if (!hits.length || event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing) return;
             if (event.key === 'Enter') {
-              const chosen = hits[activeHit];
+              if (hasMinQuery && query !== debouncedQuery) {
+                event.preventDefault();
+                setDebouncedQuery(query);
+                return;
+              }
+              const chosen = !result.isPlaceholderData ? hits[activeHit] : undefined;
               if (chosen) {
                 event.preventDefault();
                 onHit(chosen);
               }
-            } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            } else if (hits.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
               event.preventDefault();
               const index =
                 (activeHit + (event.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length;
@@ -272,27 +308,21 @@ export default function GlobalSearchOverlay({
         className="sf-search-hits"
         role={hits.length ? 'listbox' : undefined}
         aria-label="Search results"
-        aria-busy={result.isFetching}
+        aria-busy={pending}
+        data-updating={updating && hits.length > 0 ? 'true' : undefined}
       >
-        {!query.trim() ? (
-          <p className="sf-search-empty">Enter a query to search conversation history.</p>
+        {trimmedLength === 0 ? (
+          <p className="sf-search-empty">
+            Enter at least {minSearchChars} characters to search conversation history.
+          </p>
+        ) : !hasMinQuery ? (
+          <p className="sf-search-empty" role="status">
+            Type {remainingChars} more {remainingChars === 1 ? 'character' : 'characters'} to
+            search.
+          </p>
         ) : result.error ? (
           <p role="alert">{result.error.message}</p>
-        ) : result.data && !hits.length ? (
-          <div className="sf-search-empty">
-            <p>No matching passages in {scopes[scope]}.</p>
-            {scope !== 'all' && (
-              <button type="button" className="sf-search-chip" onClick={() => setScope('all')}>
-                Search all projects
-              </button>
-            )}
-            {exact && (
-              <button type="button" className="sf-search-chip" onClick={() => setExact(false)}>
-                Turn off Exact
-              </button>
-            )}
-          </div>
-        ) : (
+        ) : hits.length > 0 ? (
           hits.map((hit, index) => {
             const stamp = formatDateTime(hit.created_at);
             const fullStamp = formatFullDateTime(hit.created_at);
@@ -352,11 +382,34 @@ export default function GlobalSearchOverlay({
               </article>
             );
           })
-        )}
+        ) : pending ? (
+          showSearching ? (
+            <p className="sf-search-empty sf-search-loading" role="status">
+              <LoadingOutlined spin aria-hidden="true" /> Searching…
+            </p>
+          ) : null
+        ) : result.data ? (
+          <div className="sf-search-empty">
+            <p>No matching passages in {scopes[scope]}.</p>
+            {scope !== 'all' && (
+              <button type="button" className="sf-search-chip" onClick={() => setScope('all')}>
+                Search all projects
+              </button>
+            )}
+            {exact && (
+              <button type="button" className="sf-search-chip" onClick={() => setExact(false)}>
+                Turn off Exact
+              </button>
+            )}
+          </div>
+        ) : null}
       </section>
-      {result.data && query.trim() && (
+      {result.data && hasMinQuery && (
         <footer className="sf-search-summary">
-          {hits.length} {hits.length === 1 ? 'match' : 'matches'} · {modes[result.data.mode]}
+          <span>
+            {hits.length} {hits.length === 1 ? 'match' : 'matches'} · {modes[result.data.mode]}
+            {updating && ' · Searching…'}
+          </span>
           {result.data.excluded_projects_omitted && <span>Excluded projects omitted</span>}
         </footer>
       )}

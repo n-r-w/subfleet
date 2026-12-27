@@ -213,6 +213,14 @@ func TestMemoryProviderFallback(t *testing.T) {
 	require.NotEmpty(t, seen)
 	require.Len(t, provider.Requests(""), initial+1)
 	require.Empty(t, provider.Requests(memoryprovider.Rerank))
+	// Assert tool outputs stay out of document embeddings and tool-only searches skip query embedding.
+	for _, req := range provider.Requests(memoryprovider.Embeddings) {
+		require.NotContains(t, req.Body, "log diagnostic очередь recorded")
+	}
+	toolOnly := searchMemory(t, h, "очередь", url.Values{"block_kind": {"tool_output"}})
+	require.Equal(t, webapi.WebMemorySearchFullText, toolOnly.Mode)
+	require.NotEmpty(t, toolOnly.Hits)
+	require.Len(t, provider.Requests(""), initial+1)
 	require.NotEmpty(t, searchMemory(t, h, memoryLiteral, url.Values{"exact": {"true"}}).Hits)
 	require.Len(t, provider.Requests(""), initial+1)
 	agent := callMemory(t, client, memoryRecallTool, map[string]any{"query": memoryRussianNoise}, false)

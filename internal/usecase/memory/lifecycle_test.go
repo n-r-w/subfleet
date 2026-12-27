@@ -391,6 +391,63 @@ func TestEmbeddingSkipsExcludedRoots(t *testing.T) {
 	require.NoError(t, service.Close(t.Context()))
 }
 
+// TestEmbedBatchReusesCachedAndDeduplicatesWithinBatch skips provider work for identical hashes.
+func TestEmbedBatchReusesCachedAndDeduplicatesWithinBatch(t *testing.T) {
+	t.Parallel()
+	// Arrange one cached chunk, two chunks sharing a new hash, and one distinct chunk, plus a fully cached batch.
+	control := gomock.NewController(t)
+	store, history, provider := NewMockIndexStore(control), NewMockHistorySource(control), NewMockEmbedder(control)
+	cfg := enabledMemory()
+	model := testEmbedding("model")
+	cfg.Embeddings = mo.Some(model)
+	service := New(store, history, nil, provider, nil, cfg)
+	g := service.snapshot()
+	root := testRoot("orch-1", "work")
+	cachedChunk := rankChunk(1, 1, memory.BlockAssistant, "shared cached")
+	cachedChunk.ContentHash = "hash-cached"
+	dupA := rankChunk(2, 2, memory.BlockAssistant, "repeated new")
+	dupA.ContentHash = "hash-dup"
+	dupB := rankChunk(3, 3, memory.BlockAssistant, "repeated new")
+	dupB.ContentHash = "hash-dup"
+	unique := rankChunk(4, 4, memory.BlockUser, "distinct new")
+	unique.ContentHash = "hash-unique"
+	cachedVec := []float32{1, 0}
+	dupVec := []float32{0, 1}
+	uniqueVec := []float32{.6, .8}
+	history.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).Times(2)
+	store.EXPECT().
+		LookupEmbeddingsByHash(
+			gomock.Any(),
+			g.fingerprint,
+			[]string{cachedChunk.ContentHash, dupA.ContentHash, unique.ContentHash},
+		).
+		Return(map[string][]float32{cachedChunk.ContentHash: cachedVec}, nil)
+	provider.EXPECT().Embed(gomock.Any(), EmbedRequest{
+		Provider: model,
+		Texts:    []string{"document: repeated new", "document: distinct new"},
+	}).Return([][]float32{dupVec, uniqueVec}, nil)
+	store.EXPECT().SaveEmbeddings(gomock.Any(), g.fingerprint, []ChunkEmbedding{
+		{ChunkID: cachedChunk.ID, ContentHash: cachedChunk.ContentHash, Vector: cachedVec},
+		{ChunkID: dupA.ID, ContentHash: dupA.ContentHash, Vector: dupVec},
+		{ChunkID: dupB.ID, ContentHash: dupB.ContentHash, Vector: dupVec},
+		{ChunkID: unique.ID, ContentHash: unique.ContentHash, Vector: uniqueVec},
+	}).Return(nil)
+	// Act by embedding the mixed batch.
+	require.NoError(t, service.embedBatch(t.Context(), g, []Chunk{cachedChunk, dupA, dupB, unique}))
+
+	// Arrange and act on a batch whose hashes are already cached; provider must not be called.
+	store.EXPECT().
+		LookupEmbeddingsByHash(gomock.Any(), g.fingerprint, []string{cachedChunk.ContentHash}).
+		Return(map[string][]float32{cachedChunk.ContentHash: cachedVec}, nil)
+	store.EXPECT().SaveEmbeddings(gomock.Any(), g.fingerprint, []ChunkEmbedding{
+		{ChunkID: cachedChunk.ID, ContentHash: cachedChunk.ContentHash, Vector: cachedVec},
+	}).Return(nil)
+	require.NoError(t, service.embedBatch(t.Context(), g, []Chunk{cachedChunk}))
+	// Assert no errors were recorded.
+	require.NoError(t, service.diagnostics.embeddingErr)
+	require.NoError(t, service.Close(t.Context()))
+}
+
 // TestWorkerStartsPausedAndCatchesUp separates admission cancellation from worker lifetime.
 func TestWorkerStartsPausedAndCatchesUp(t *testing.T) {
 	t.Parallel()

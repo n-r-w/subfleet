@@ -17,6 +17,16 @@ const (
 	protocolOmitted = "[protocol field omitted]"
 )
 
+// Structured media JSON keys identify binary payloads returned by tool and attachment schemas.
+const (
+	mediaTypeKey      = "type"
+	mediaDataKey      = "data"
+	mediaMimeFieldKey = "media_type"
+	mediaTypeImage    = "image"
+	mediaTypeAudio    = "audio"
+	mediaTypeBase64   = "base64"
+)
+
 // protocolValue matches a quoted or bare protocol field value.
 const protocolValue = `(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;}\]]+)`
 
@@ -30,9 +40,115 @@ var (
 
 // sanitize removes transport payloads and explicit protocol tokens without rewriting other text.
 func sanitize(text string) string {
+	text = redactStructuredBinary(text)
 	text = dataURI.ReplaceAllString(text, binaryOmitted)
 	text = tokenField.ReplaceAllString(text, protocolOmitted)
 	return protocolToken.ReplaceAllString(text, protocolOmitted)
+}
+
+// redactStructuredBinary scrubs structured JSON media data fields in full documents or standalone JSON lines.
+func redactStructuredBinary(text string) string {
+	if !strings.Contains(text, `"`+mediaDataKey+`"`) ||
+		(!strings.Contains(text, `"`+mediaTypeImage+`"`) &&
+			!strings.Contains(text, `"`+mediaTypeAudio+`"`) &&
+			!strings.Contains(text, `"`+mediaTypeBase64+`"`)) {
+		return text
+	}
+	if redacted, ok := redactJSONBinary(text); ok {
+		return redacted
+	}
+	if !strings.ContainsRune(text, '\n') {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	changed := false
+	for i, line := range lines {
+		trimmed, hasCR := strings.CutSuffix(line, "\r")
+		if redacted, ok := redactJSONBinary(trimmed); ok {
+			if hasCR {
+				lines[i] = redacted + "\r"
+			} else {
+				lines[i] = redacted
+			}
+			changed = true
+		}
+	}
+	if !changed {
+		return text
+	}
+	return strings.Join(lines, "\n")
+}
+
+// redactJSONBinary decodes one standalone JSON object or array and replaces structured media data fields.
+func redactJSONBinary(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) < 2 || (trimmed[0] != '{' && trimmed[0] != '[') {
+		return raw, false
+	}
+	var decoded any
+	if err := json.Unmarshal([]byte(trimmed), &decoded); err != nil {
+		return raw, false
+	}
+	if !redactBinaryValue(decoded) {
+		return raw, false
+	}
+	encoded, err := json.Marshal(decoded, json.Deterministic(true))
+	if err != nil {
+		return raw, false
+	}
+	return string(encoded), true
+}
+
+// redactBinaryValue walks a decoded JSON tree and replaces binary media data values in place.
+func redactBinaryValue(value any) bool {
+	switch node := value.(type) {
+	case map[string]any:
+		changed := redactBinaryObject(node)
+		for _, child := range node {
+			if redactBinaryValue(child) {
+				changed = true
+			}
+		}
+		return changed
+	case []any:
+		changed := false
+		for _, child := range node {
+			if redactBinaryValue(child) {
+				changed = true
+			}
+		}
+		return changed
+	case []map[string]any:
+		changed := false
+		for _, child := range node {
+			if redactBinaryValue(child) {
+				changed = true
+			}
+		}
+		return changed
+	default:
+		return false
+	}
+}
+
+// redactBinaryObject replaces a non-empty inline data payload on a recognized media object.
+func redactBinaryObject(obj map[string]any) bool {
+	if !isBinaryMediaObject(obj) {
+		return false
+	}
+	data, ok := obj[mediaDataKey].(string)
+	if !ok || data == "" || data == binaryOmitted {
+		return false
+	}
+	obj[mediaDataKey] = binaryOmitted
+	return true
+}
+
+// isBinaryMediaObject reports whether obj follows a recognized image, audio, or base64 media envelope.
+func isBinaryMediaObject(obj map[string]any) bool {
+	kind, _ := obj[mediaTypeKey].(string)
+	return kind == mediaTypeImage || kind == mediaTypeAudio ||
+		(kind == mediaTypeBase64 && obj[mediaMimeFieldKey] != nil)
 }
 
 // toolContent reads structured Subfleet tools before generic payload display.
@@ -86,6 +202,7 @@ func sanitizeArguments(args map[string]any) {
 func sanitizeArgument(value any) any {
 	switch arg := value.(type) {
 	case map[string]any:
+		redactBinaryObject(arg)
 		for key, child := range arg {
 			arg[key] = sanitizeArgument(child)
 		}
