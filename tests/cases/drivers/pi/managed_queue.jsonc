@@ -7,11 +7,11 @@
     {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},"expect_mode":"partial","expect":{"status":200}},
     {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},
       "expect_mode":"partial","expect":{"status":202}},
-    {"id":"ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["ready"]}},
+    {"id":"ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"expect":{"values":["ready"]}},
     // Assert the initial context before the first turn.
     {"id":"usage","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"chat":{"context_usage":{"used_tokens":12,"limit_tokens":32000}}}}},
     {"id":"send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"A","text":"start"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
-    {"id":"active","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["acknowledged"]}},
+    {"id":"active","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts","format":"column"},"expect":{"values":["acknowledged"]}},
     {"id":"first","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue","body":{"operation_id":"B","text":""},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":["png"],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
     {"id":"second","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue","body":{"operation_id":"C","text":"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":["png"],"image_width":1},
       "expect_mode":"partial","expect":{"status":202}},
@@ -25,7 +25,7 @@
     {"id":"reused","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue/pause","body":{"operation_id":"edit","edit_owner":"two","item_id":2,"revision":1},"headers":{"Content-Type":"application/json"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},
       "expect_mode":"partial","expect":{"status":409}},
     {"id":"release","kind":"publish","handler":"WriteReloadFile","request":{"path":"finish","content":"go"}},
-    {"id":"settled","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["completed"]}},
+    {"id":"settled","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","format":"column"},"expect":{"values":["completed"]}},
     // Assert idle cancellation holds the entire group before a second attempt can start.
     {"id":"cancel","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue/cancel-edit","body":{"operation_id":"cancel","edit_owner":"one","item_id":2,"revision":1},"headers":{"Content-Type":"application/json"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},
       "expect_mode":"partial","expect":{"status":202}},
@@ -39,7 +39,7 @@
     {"id":"fixed","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200}},
     {"id":"resume","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue/resume","body":{"operation_id":"resume","revision":"{{steps.fixed.response.body.chat.controls.queue_revision}}"},"headers":{"Content-Type":"application/json"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},
       "expect_mode":"partial","expect":{"status":202}},
-    {"id":"rejected","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["acknowledged","refused"]}},
+    {"id":"rejected","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","format":"column"},"expect":{"values":["acknowledged","refused"]}},
     {"id":"driver","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},
       "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"controls":{"paused":true,"can_resume":false,"overflow":{"$not_empty":true},"queue":[{"id":2,"revision":2},{"id":3,"revision":3}]}}}}},
     {"id":"blocked","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue/resume","body":{"operation_id":"blocked","revision":"{{steps.driver.response.body.chat.controls.queue_revision}}"},"headers":{"Content-Type":"application/json"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},
@@ -52,7 +52,7 @@
     {"id":"eligible","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200}},
     {"id":"recover","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue/resume","body":{"operation_id":"recover","revision":"{{steps.eligible.response.body.chat.controls.queue_revision}}"},"headers":{"Content-Type":"application/json"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},
       "expect_mode":"partial","expect":{"status":202}},
-    {"id":"accepted","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["acknowledged","refused","acknowledged"]}},
+    {"id":"accepted","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","format":"column"},"expect":{"values":["acknowledged","refused","acknowledged"]}},
     // Assert one native group with the image-only first member, then Stop during a new edit.
     {"id":"writes","kind":"verify","handler":"QueueWrites","request":{},"expect":[{"text":"start","images":0},{"text":{"$matches":"1-1[\\s\\S]*last"},"images":1}]},
     {"id":"queued","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue","body":{"operation_id":"D","text":"held"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
@@ -61,7 +61,7 @@
     {"id":"scope","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200}},
     {"id":"stop","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/stops","body":{"operation_id":"stop","task_id":"{{steps.create.response.body.task_id}}","scope_token":"{{steps.scope.response.body.scope_token}}"},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":202}},
     // Wait for stop cleanup too: release alone does not clear the send exclusion.
-    {"id":"released","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations WHERE NOT EXISTS (SELECT 1 FROM stop_exclusions)","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["released"]}},
+    {"id":"released","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations WHERE NOT EXISTS (SELECT 1 FROM stop_exclusions)","format":"column"},"expect":{"values":["released"]}},
     {"id":"stale","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue/cancel-edit","body":{"operation_id":"stale","edit_owner":"one","item_id":4,"revision":1},"headers":{"Content-Type":"application/json"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},
       "expect_mode":"partial","expect":{"status":409}},
     {"id":"final","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"chat":{"context_usage":{"used_tokens":456,"limit_tokens":32000},"controls":{"paused":true,"can_resume":true,"queue":[{"id":4}]}}}}},
@@ -69,17 +69,17 @@
     {"id":"bound","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"bound","text":"/skill:review check","binding":{"epoch":"{{steps.final.response.body.chat.epoch}}","capability_revision":"{{steps.final.response.body.chat.controls.capability_revision}}","token":"/skill:review","kind":"prompt_bound"}},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},
       // Assert the reopened peer receives the skill once.
       "expect_mode":"partial","expect":{"status":202}},
-    {"id":"delivered","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["acknowledged","refused","acknowledged","acknowledged"]}},
+    {"id":"delivered","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","format":"column"},"expect":{"values":["acknowledged","refused","acknowledged","acknowledged"]}},
     {"id":"skill-write","kind":"verify","handler":"QueueWrites","request":{},"expect":[{"text":"/skill:review check","images":0}]},
     // Arrange another release to exercise ordinary Send independently.
     {"id":"scope2","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","path_params":{"task":"{{steps.create.response.body.task_id}}"}},"expect_mode":"partial","expect":{"status":200}},
     {"id":"stop2","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/stops","body":{"operation_id":"stop2","task_id":"{{steps.create.response.body.task_id}}","scope_token":"{{steps.scope2.response.body.scope_token}}"},"headers":{"Content-Type":"application/json"}},"expect_mode":"partial","expect":{"status":202}},
-    {"id":"released2","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations WHERE NOT EXISTS (SELECT 1 FROM stop_exclusions)","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["released"]}},
+    {"id":"released2","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations WHERE NOT EXISTS (SELECT 1 FROM stop_exclusions)","format":"column"},"expect":{"values":["released"]}},
     // Act: ordinary Send may still reopen directly.
     {"id":"ordinary","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"ordinary","text":"continue"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},
       // Assert the new handle acknowledges the next attempt.
       "expect_mode":"partial","expect":{"status":202}},
-    {"id":"reopened","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts WHERE id=5","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["acknowledged"]}},
+    {"id":"reopened","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts WHERE id=5","format":"column"},"expect":{"values":["acknowledged"]}},
     // Assert durable FIFO, revisions, attachment counts, and one input row per member.
     {"id":"members","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT m.id||':'||m.revision||':'||json_array_length(m.images)||':'||m.pending FROM managed_members g JOIN managed_messages m ON m.id=g.message_id AND m.owner=g.owner JOIN managed_events e ON e.owner=g.owner AND e.attempt_id=g.attempt_id AND e.item_id=g.item_id AND e.kind='input_sent' WHERE g.attempt_id=3 ORDER BY g.position","format":"column"}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}}

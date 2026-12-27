@@ -37,7 +37,7 @@
     {"id":"allow-exit","kind":"prepare","handler":"ExecSQL","request":{"sql":"DROP TRIGGER reject_exit"}},
     // Act by delegating from the linked checkout and finding the child assignment.
     {"id":"delegate","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"Orchestrator","cwd":"{{steps.linked.response.cwd}}","description":"Tracked","prompt":"probe:JOURNAL"}}},
-    {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
+    {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     {"id":"peer","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.linked.response.cwd}}","inspect_session":true}},
     {"id":"connect-child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"{{steps.peer.response.session_id}}"}},
     {"id":"assigned","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_find","arguments":{}}},
@@ -78,7 +78,7 @@
     {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"workflow_transition","arguments":{"run_id":"{{steps.nested-run.response.structured.runs.0.run_id}}","revision":1,"to":"done","basis":"try"},"private":["nested workflow write refused","SQLITE"]},"expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     {"id":"restore-save","kind":"prepare","handler":"ExecSQL","request":{"sql":"DROP TRIGGER reject_update"}},
     // Arrange a live stream for the grandchild at the last committed event before removing both roles.
-    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.parent.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.parent.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"probe:other"}]}}},
     {"id":"tail","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(last_event_seq AS TEXT) FROM sessions WHERE id='sf-2'","format":"column"}},
     {"id":"follow","kind":"action","handler":"OpenSSE","request":{"name":"deep","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.tail.response.values.0}}"},"query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["Orchestrator"],"project":["{{steps.root.response.cwd}}"]}}}},
@@ -111,7 +111,7 @@
       "expect_mode":"partial","expect":{"status":200,"media_type":"application/x-ndjson","headers":{"Mcp-Session-Id":[]}}},
     {"id":"other-git-history","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","query":{"git_common_dir":["{{steps.root.response.cwd}}"],"agent":["Orchestrator"],"project":["{{steps.root.response.cwd}}"]},"capture_headers":["Mcp-Session-Id"]},
       "expect":{"status":404,"media_type":"application/json","body":{"error":{"$not_empty":true}},"headers":{"Mcp-Session-Id":[]}}},
-    {"id":"nested-result","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.parent.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"nested-result","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.parent.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"NESTED_REPLY"}]}}},
     // Assert the same scoped journal is available as a finite snapshot after both roles have been removed.
     {"id":"snapshot","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["Orchestrator"],"project":["{{steps.root.response.cwd}}"],"after_seq":["{{steps.live.response.0.id}}"]},"capture_headers":["Mcp-Session-Id"]},
@@ -144,7 +144,7 @@
       "expect":{"is_error":false,"structured":{}}},
 
     // Assert the follow-up settles before interrupting inspection storage.
-    {"id":"follow-result","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"follow-result","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-VISIBLE_AGAIN"}]}}},
 
     // Arrange a temporary workflow storage failure.

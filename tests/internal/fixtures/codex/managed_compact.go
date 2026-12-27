@@ -16,7 +16,6 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
-	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
 // Compaction controls belong to the opted-in, case-local peer.
@@ -57,7 +56,10 @@ func hasCompactionGuidance(t *testing.T, params map[string]any) bool {
 func managedCompactionAnswer(t *testing.T, gate *os.File, thread, turn, prompt string) {
 	t.Helper()
 	if prompt == compactionHoldInput {
-		require.NoError(t, gate.SetReadDeadline(time.Now().Add(harness.Timeout)))
+		// The parent runs an entire multi-session scenario before releasing this turn.
+		// Bound orphan lifetime, not the duration of a single MCP request.
+		const releaseWatchdog = 2 * time.Minute
+		require.NoError(t, gate.SetReadDeadline(time.Now().Add(releaseWatchdog)))
 		var signal [1]byte
 		_, err := io.ReadFull(gate, signal[:])
 		require.NoError(t, err)

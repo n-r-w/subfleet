@@ -7,7 +7,7 @@
     {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},"expect_mode":"partial","expect":{"status":200}},
     {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},
       "expect_mode":"partial","expect":{"status":202}},
-    {"id":"ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["ready"]}},
+    {"id":"ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"expect":{"values":["ready"]}},
     {"id":"catalog","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","path_params":{"task":"{{steps.create.response.body.task_id}}"}},
       "expect_mode":"partial","expect":{"status":200,"body":{"chat":{"controls":{"commands":[{"name":"/fixture","kind":"standalone","description":"Run fixture"},{"name":"/skill:review","kind":"prompt_bound","description":"Review changes"}]}}}}},
     // Act with a forced native command, then a selected skill and a targeted skill steer.
@@ -15,15 +15,15 @@
       "expect_mode":"partial","expect":{"status":409}},
     {"id":"direct","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"direct","text":"/skill:review start","binding":{"epoch":"{{steps.catalog.response.body.chat.epoch}}","capability_revision":"{{steps.catalog.response.body.chat.controls.capability_revision}}","token":"/skill:review","kind":"prompt_bound"}},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":["png"],"image_width":1},
       "expect_mode":"partial","expect":{"status":202}},
-    {"id":"active","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["acknowledged"]}},
+    {"id":"active","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts","format":"column"},"expect":{"values":["acknowledged"]}},
     // Act with a narrow byte budget but a width beyond Pi's resize threshold.
     {"id":"wide","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"wide","text":"","steer_attempt":1,"epoch":"{{steps.catalog.response.body.chat.epoch}}","capability_revision":"{{steps.catalog.response.body.chat.controls.capability_revision}}"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":["wide.png"],"image_width":2001},
       // Assert a definite refusal, not an uncertain delivery, before the next valid steer.
       "expect_mode":"partial","expect":{"status":202}},
-    {"id":"wide-refused","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT disposition FROM managed_operations WHERE id='wide'","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["failed"]}},
+    {"id":"wide-refused","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT disposition FROM managed_operations WHERE id='wide'","format":"column"},"expect":{"values":["failed"]}},
     {"id":"guide","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"guide","text":"/skill:review guide","steer_attempt":1,"epoch":"{{steps.catalog.response.body.chat.epoch}}","capability_revision":"{{steps.catalog.response.body.chat.controls.capability_revision}}","binding":{"epoch":"{{steps.catalog.response.body.chat.epoch}}","capability_revision":"{{steps.catalog.response.body.chat.controls.capability_revision}}","token":"/skill:review","kind":"prompt_bound"}},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":["png"],"image_width":1},
       "expect_mode":"partial","expect":{"status":202}},
-    {"id":"guided","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT disposition FROM managed_operations WHERE id='guide'","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["completed"]}},
+    {"id":"guided","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT disposition FROM managed_operations WHERE id='guide'","format":"column"},"expect":{"values":["completed"]}},
     // Act with ordinary, manually typed skill, ordinary and a skill removed before dispatch.
     {"id":"one","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue","body":{"operation_id":"one","text":"A"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
     {"id":"skill","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue","body":{"operation_id":"skill","text":"/skill:review queued"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
@@ -46,7 +46,7 @@
     {"id":"stale","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue","body":{"operation_id":"stale","text":"/skill:review stale"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1},"expect_mode":"partial","expect":{"status":202}},
     {"id":"release","kind":"publish","handler":"WriteReloadFile","request":{"path":"finish","content":"go"}},
     // Assert actual native order, no stale write and one persisted member per successful attempt.
-    {"id":"refused","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["acknowledged","acknowledged","acknowledged","acknowledged","acknowledged","acknowledged","acknowledged","refused"]}},
+    {"id":"refused","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","format":"column"},"expect":{"values":["acknowledged","acknowledged","acknowledged","acknowledged","acknowledged","acknowledged","acknowledged","refused"]}},
     {"id":"diagnostic","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT diagnostic FROM managed_conversations WHERE attempt_id=8","format":"column"},"expect":{"values":[{"$matches":"skill"}]}},
     {"id":"writes","kind":"verify","handler":"QueueWrites","request":{},"expect":[{"text":"/skill:review start","images":1},{"text":"A","images":0},{"text":"/skill:review queued","images":0},{"text":"B","images":0},{"text":"/skill:review first","images":0},{"text":"/skill:review second","images":0},{"text":"C","images":0}]},
     // Assert the removed invocation is held for recovery without a storage fault.
@@ -63,7 +63,7 @@
     {"id":"resume","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue/resume","body":{"operation_id":"resume","revision":"{{steps.fixed.response.body.chat.controls.queue_revision}}"},"headers":{"Content-Type":"application/json"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},
       "expect_mode":"partial","expect":{"status":202}},
     // Assert one acknowledged recovery attempt for the corrected item.
-    {"id":"accepted","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts WHERE id>=7 ORDER BY id","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["acknowledged","refused","acknowledged"]}},
+    {"id":"accepted","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT delivery FROM managed_attempts WHERE id>=7 ORDER BY id","format":"column"},"expect":{"values":["acknowledged","refused","acknowledged"]}},
     {"id":"members","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT g.attempt_id||':'||m.id||':'||coalesce(json_extract(m.binding,'$.Token'),'-') FROM managed_members g JOIN managed_messages m ON m.id=g.message_id AND m.owner=g.owner WHERE g.attempt_id<8 ORDER BY g.attempt_id,g.position","format":"column"}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}}
   ],

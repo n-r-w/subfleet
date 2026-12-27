@@ -15,7 +15,7 @@
     {"id":"owner-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"init","arguments":{}}},
     {"id":"start-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.workspace-a.response.cwd}}","description":"resumable","prompt":"first answer"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"wait-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"wait-1","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first answer"}]}}},
     // Arrange a delegated bridge using the first task's global ID.
     {"id":"before","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_session":true}},
@@ -31,13 +31,13 @@
     {"id":"status-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       // Assert that the recovered bridge reads the stored suspended session.
       "expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"resumable","status":"suspended","outcome":"completed"}]}}},
-    {"id":"wait-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"wait-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"wait-after-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"first answer"}]}},
     // Act by resuming the suspended session with send over the same stdio bridge.
     {"id":"send-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resumed follow-up"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"wait-resumed","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"wait-resumed","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that send continued the conversation exactly once.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"resumed follow-up"}]}}},
     {"id":"peer-after-send","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.workspace-a.response.cwd}}","inspect_commands":true,"inspect_session":true},"expect_mode":"partial","expect":{"submissions":2,"launches":2,"session_id":"{{steps.before.response.session_id}}"}},

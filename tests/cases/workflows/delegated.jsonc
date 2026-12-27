@@ -18,12 +18,12 @@
     {"id":"two","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-missing"}},
     {"id":"start-two","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.two.response.cwd}}","description":"two","prompt":"hold"}},"expect":{"is_error":false,"structured":{"session_id":"sf-2"}}},
     {"id":"peer-two","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.two.response.cwd}}","inspect_session":true}},
-    {"id":"wait-initial","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"wait-initial","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed"}]}}},
     // Act before durable first acceptance, then stop the pending launch.
     {"id":"pending","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"attempt","kind":"action","handler":"BeginMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.pending.response.cwd}}","description":"pending","prompt":"no-ack"}}},
-    {"id":"early","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.pending.response.cwd}}","expect_submissions":1,"inspect_session":true},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"early","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.pending.response.cwd}}","expect_submissions":1,"inspect_session":true}},
     {"id":"connect-pending","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"pending","session_id":"{{steps.early.response.session_id}}"}},
     {"id":"pending-session","kind":"action","handler":"CallMCP","request":{"client":"pending","tool":"workflow_activate","arguments":{"workflow_id":"small"}},"expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     {"id":"terminate","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-3"}}},
@@ -56,12 +56,12 @@
     {"id":"saved","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT w.initiator, s.agent, w.status AS workflow_status, (w.physical_cwd=s.physical_cwd) AS same_physical_dir FROM workflow_runs w JOIN sessions s ON s.id=w.session_id ORDER BY w.rowid"},"expect":{"rows":[{"initiator":"orchestrator","agent":"worker","workflow_status":"replaced","same_physical_dir":1},{"initiator":"orchestrator","agent":"worker","workflow_status":"active","same_physical_dir":1}]}},
     // Act and assert the live follow-up contains a run reference but native arguments remain intact.
     {"id":"live","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"session_id":"sf-1","orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","message":"continue"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"wait-live","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"wait-live","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed"}]}}},
     {"id":"observe-live","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.one.response.cwd}}","inspect_input":true,"inspect_session":true},
       "expect_mode":"partial","expect":{"session_id":"{{steps.peer-one.response.session_id}}","input":{"$matches":"continue$"},"submissions":2,"run_id":"{{steps.replace.response.structured.run_id}}"}},
     {"id":"native","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"session_id":"sf-1","orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","message":"/fixture sample"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"wait-native","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"wait-native","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed"}]}}},
     {"id":"observe-native","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.one.response.cwd}}","inspect_input":true,"inspect_session":true},"expect_mode":"partial","expect":{"session_id":"{{steps.peer-one.response.session_id}}","input":"/fixture sample","submissions":3,"run_id":{"$absent":true}}},
     // Arrange broken run lookup and assert no submission, scoped causes and successful ordinary disabled operation.
@@ -79,7 +79,7 @@
     {"id":"steer","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-2","message":"adjust"}},"expect":{"is_error":false,"structured":{}}},
     {"id":"observe-steer","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.two.response.cwd}}","inspect_input":true,"inspect_session":true,"check_no_steering":true},"expect_mode":"partial","expect":{"session_id":"{{steps.peer-two.response.session_id}}","has_steering":true,"input":{"$matches":"adjust$"}}},
     {"id":"ordinary","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"session_id":"sf-1","orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","message":"while disabled"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"wait-ordinary","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"wait-ordinary","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed"}]}}},
     {"id":"observe-ordinary","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.one.response.cwd}}","inspect_input":true,"inspect_session":true},"expect_mode":"partial","expect":{"session_id":"{{steps.peer-one.response.session_id}}","input":"while disabled","submissions":4,"run_id":{"$absent":true}}},
     // Act after restart with an unfinished run and lookup still offline.
@@ -100,7 +100,7 @@
     {"id":"external-only","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_inspect","arguments":{"run_id":"{{steps.standalone.response.structured.run_id}}"},"private":["\"goal\"","\"transitions\""]},"expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     // Act and assert the live session retains its replaced run on resume.
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"host2","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resume"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"wait-resume","kind":"action","handler":"CallMCP","request":{"client":"host2","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},"expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"outcome":"completed"}]}}},
+    {"id":"wait-resume","kind":"action","handler":"CallMCP","request":{"client":"host2","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},"expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"outcome":"completed"}]}}},
     {"id":"observe-resume","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.one.response.cwd}}","inspect_input":true,"inspect_session":true},
       "expect_mode":"partial","expect":{"session_id":"{{steps.peer-one.response.session_id}}","input":{"$matches":"resume$"},"submissions":5,"run_id":"{{steps.replace.response.structured.run_id}}"}},
     // Assert the same session recovers and closes only its replacement across daemon and bridge recovery.
@@ -155,7 +155,7 @@
     {"id":"reconnect","kind":"action","handler":"OpenSSE","request":{"name":"restored","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.cursor.response.values.0}}"}}}},
     {"id":"reconnected","kind":"action","handler":"ReadSSE","request":{"name":"restored","count":1,"timeout_ms":20000},"expect":[{"event":"message","id":{"$not_empty":true},"data":"{{steps.replay.response.body.0}}"}]},
     // Act by reading the sibling's settled steering result before attempting a cold follow-up.
-    {"id":"deliver-steer","kind":"action","handler":"CallMCP","request":{"client":"host2","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-2"],"timeout_seconds":2}},
+    {"id":"deliver-steer","kind":"action","handler":"CallMCP","request":{"client":"host2","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-2"]}},
       // Assert the result remained unread across restart.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"adjust"}]}}},
     // Act by attempting a cold follow-up on the sibling whose native conversation is missing.

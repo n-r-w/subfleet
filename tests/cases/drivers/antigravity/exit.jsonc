@@ -14,7 +14,7 @@
     // Act by running the native-failure turn and reading the Operator session list.
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"failure"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that MCP reports failure without details while Operator shows the original multiline diagnostic.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}},
     // The operator sees the original multiline failure, not the deliberately minimal MCP result.
@@ -22,7 +22,7 @@
       "expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"worker","backend_agent":"subfleet-manual-deadbeef","model":"fixture-model","thinking":"high","outcome":"failed","failure":{"message":"Native error: punctuation!\nsecond detail"}}]}}},
     // Act by sending the follow-up that exits the pane.
     {"id":"exit","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"exit"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"exited","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"exited","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that the second turn fails, the pane is released, and the exit code and screen are saved separately from the first failure.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}},
     {"id":"gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true,"remove_definition":false}},

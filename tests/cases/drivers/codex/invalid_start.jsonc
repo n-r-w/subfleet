@@ -13,7 +13,7 @@
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"malformed-start"}},
       // Assert that launch fails without returning a session ID.
       "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"},"expect":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start"]}},
     // Assert that input intent is recorded but acceptance is absent, and the saved diagnosis classifies the malformed turn ID as uncertain.

@@ -13,7 +13,7 @@
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"init","arguments":{}}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"cold","cwd":"{{steps.workspace.response.cwd}}","prompt":"probe:previous"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"probe:previous"}]}}},
     // Arrange a deterministic cold start: shutdown drains the first peer and removes the actor.
     {"id":"stop","kind":"action","handler":"Stop","request":{}},
@@ -45,7 +45,7 @@
     // Act by allowing the same actor to commit the next execution write and finish the turn.
     {"id":"release","kind":"action","handler":"ReleasePi","request":{"cwd":"{{steps.workspace.response.cwd}}","command":"accept"}},
     {"id":"sent","kind":"action","handler":"FinishMCP","request":{"client":"host"},"expect":{"is_error":false,"structured":{}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert successful settlement, no live fault and exactly one visible transition.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"probe:next"}]}}},
     {"id":"operator","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"},"expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","status":"idle","prompt_number":2,"outcome":"completed","response":"probe:next","write_fault":{"$absent":true},"failure":{"$absent":true}}]}}},

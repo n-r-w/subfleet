@@ -29,7 +29,7 @@
     // Act by restarting and waiting with the original token on a fresh connection.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "reconnect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "new"}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "new", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "new", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}}},
     {"id": "release", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true},
       // Assert that the peer is gone after two submissions without an abort or relaunch.
       "expect": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}

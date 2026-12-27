@@ -15,7 +15,7 @@
     {"id": "send", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "undelivered"}},
       // Assert that send succeeds before delivery is confirmed.
       "expect": {"is_error": false, "structured": {}}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}}},
     // Act by stopping after the original turn settles and the queued input remains undelivered.
     {"id": "release", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
       // Assert that stop succeeds with a failed outcome. The prior turn keeps its answer, and the queued input has an unconfirmed-delivery failure without an answer.
@@ -26,7 +26,7 @@
     {"id": "peer-released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}, "expect": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}},
     // Act by sending fresh input after the original peer has been released.
     {"id": "explicit-next", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "next"}}, "expect": {"is_error": false, "structured": {}}},
-    {"id": "next-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}},
+    {"id": "next-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}},
       // Assert that the new turn completes and the relaunched peer does not receive a replay of the queued candidate.
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "next"}]}}},
     {"id": "not-replayed", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "inspect_commands": true}, "expect": {"gone": false, "submissions": 3, "aborts": 0, "launches": 2}}

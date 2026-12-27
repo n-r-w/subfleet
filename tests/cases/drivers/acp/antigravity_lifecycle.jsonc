@@ -47,7 +47,7 @@
 
     // Act: Run instructed role (native _meta.antigravity.systemPrompt.append, normalized tool call, idle noise ignored).
     {"id":"start-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-life.response.cwd}}","description":"life","prompt":"hello agy"}}},
-    {"id":"wait-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-life.response.structured.session_id}}"],"timeout_seconds":5}},
+    {"id":"wait-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-life.response.structured.session_id}}"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: hello agy"}]}}},
 
     // Assert normalized tool_call subject (CommandLine -> command), normalized structured tool_result, coalesced progress, and zero idle noise persisted.
@@ -77,28 +77,28 @@
 
     // Act: Run restricted role (tools -> managed subfleet-acp-restricted-*.md, no _meta double-delivery).
     {"id":"start-restrict","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"restricted","cwd":"{{steps.wd-restrict.response.cwd}}","description":"restrict","prompt":"check tools"}}},
-    {"id":"wait-restrict","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-restrict.response.structured.session_id}}"],"timeout_seconds":5}},
+    {"id":"wait-restrict","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-restrict.response.structured.session_id}}"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"agy: check tools"}]}}},
 
     // Act: Pass native /compact unchanged to native_agent (use_agent: reviewer) and override_env role (AGY_CLI_DISABLE_AUTO_UPDATE=false).
     {"id":"start-native","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"native_agent","cwd":"{{steps.wd-native.response.cwd}}","description":"native","prompt":"/compact"}}},
-    {"id":"wait-native","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-native.response.structured.session_id}}"],"timeout_seconds":5}},
+    {"id":"wait-native","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-native.response.structured.session_id}}"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"agy: /compact"}]}}},
 
     {"id":"start-override","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"override_env","cwd":"{{steps.wd-override.response.cwd}}","description":"override","prompt":"env check"}}},
-    {"id":"wait-override","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-override.response.structured.session_id}}"],"timeout_seconds":5}},
+    {"id":"wait-override","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-override.response.structured.session_id}}"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-4","outcome":"completed","response":"agy: env check"}]}}},
 
     // Act: Test concurrent steering via usage_update step boundary.
     {"id":"start-steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-steer.response.cwd}}","description":"steer","prompt":"first"}}},
-    {"id":"await-steer-prompt","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-steer.response.cwd}}","await_method":"session/prompt"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"await-steer-prompt","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-steer.response.cwd}}","await_method":"session/prompt"}},
     {"id":"send-steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-steer.response.structured.session_id}}","message":"steer now"}}},
-    {"id":"wait-steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-steer.response.structured.session_id}}"],"timeout_seconds":5}},
+    {"id":"wait-steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-steer.response.structured.session_id}}"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-5","outcome":"completed","response":"steered: steer now"}]}}},
 
     // Act: Test Interrupt stop on an active Antigravity ACP turn.
     {"id":"start-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-cancel.response.cwd}}","description":"cancel","prompt":"hold"}}},
-    {"id":"await-cancel-prompt","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-cancel.response.cwd}}","await_method":"session/prompt"},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"await-cancel-prompt","kind":"await","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-cancel.response.cwd}}","await_method":"session/prompt"}},
     {"id":"stop-cancel","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-cancel.response.structured.session_id}}"}},"expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
 
     // Act: Restart daemon and cold-resume sf-1; verify session/resume omits _meta and re-applies model, thinking, and mode.
@@ -106,7 +106,7 @@
     {"id":"restart-daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"resume-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"after resume"}}},
-    {"id":"wait-resume-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":5}},
+    {"id":"wait-resume-life","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: after resume"}]}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
 

@@ -14,7 +14,7 @@
     {"id":"refused","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"do not replay"}},
       // Assert that send reports refusal rather than uncertain delivery.
       "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
-    {"id":"prior","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"prior","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Act by stopping after the original turn settles.
     {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       // Assert that stop returns completion and releases the peer. History records the refused steer separately from the original output and result.

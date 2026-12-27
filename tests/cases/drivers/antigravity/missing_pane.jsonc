@@ -14,7 +14,7 @@
     {"id":"remove","kind":"prepare","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"remove"}},
     // Assert that the original pane is missing and only the original prompt was sent to the peer.
     {"id":"verify-missing","kind":"await","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"verify-missing"}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":1}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1}},
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["hold"],"id":{"$not_empty":true}}}}
   ],

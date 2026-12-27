@@ -13,7 +13,7 @@
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"project","prompt":"hold"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
     {"id":"second","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.other-token.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.other.response.cwd}}","description":"other","prompt":"other answer"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"other-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.other-token.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"other-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.other-token.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"other answer"}]}}},
     // Act by waiting briefly on the held session and reading its status.
     {"id":"timeout","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.1}},
@@ -27,7 +27,7 @@
       "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     // Act by submitting a normal follow-up to the active session.
     {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"warm answer"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"warm-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"warm-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that the follow-up completes with its own answer.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"warm answer"}]}}},
     // Act by stopping the completed first session.
@@ -36,7 +36,7 @@
       "expect":{"is_error":false,"structured":{"outcome":"completed"}}},
     {"id":"first-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":2,"gone":true,"remove_definition":true}},
     {"id":"other-alive","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.other.response.cwd}}","sessions":2,"gone":false,"remove_definition":false}},
-    {"id":"other-preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.other-token.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"other-preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.other-token.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"other-preserved-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-2'"},"expect":{"rows":[{"outcome":"completed","response":"other answer"}]}},
@@ -48,7 +48,7 @@
     {"id":"active-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       // Assert that stop settles the turn as stopped and releases the pane, signaling its child.
       "expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
-    {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},"expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
+    {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},"expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"stopped-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}},

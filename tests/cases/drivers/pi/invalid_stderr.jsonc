@@ -13,12 +13,12 @@
     {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"private":["backend detail","exit status 24"],"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "invalid-stderr", "prompt": "fixture prompt"}},
       // Assert that launch fails without exposing stderr and wait reports failure.
       "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
-    {"id": "wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}, "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}},
+    {"id": "wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}}, "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}},
     {"id": "committed", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT outcome || ':' || coalesce(response, '<null>') || ':' || json_extract(failure_json, '$.code') || ':' || json_extract(failure_json, '$.message') FROM turn_results WHERE session_id='sf-1'","format":"column"},
       // Assert that history has no acceptance and that the stored exit diagnostic escapes the bad byte while preserving valid text.
       "expect": {"values": ["failed:<null>:backend_exited:backend Pi RPC process exited: exit status 24\nbackend detail: \\xff and valid café �\nsecond line.\n"]}},
     {"id": "history", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT kind FROM session_events WHERE session_id='sf-1' ORDER BY seq","format":"column"}, "expect": {"values": ["session_created", "backend_session_bound", "input_sent", "turn_finished"]}},
-    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
+    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}},
     {"id": "check-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.process.response}}", "expected": {"gone": true, "submissions": 1}}},
     // The failed start's uncertainty does not describe this later, rejected send.
     // Act by attempting to send another message to the failed session.

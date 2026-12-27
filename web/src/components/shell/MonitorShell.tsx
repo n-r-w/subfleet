@@ -180,6 +180,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     onReconnect,
   } = useTask(leavingDeleted === locationKey ? undefined : id, !sessionId);
   const snapshot = task.data;
+  // Prefer the selected list entry over stale detail when reopening an archived chat.
+  const selectedTask = mounted ? snapshot?.task : (chatList.selectedCard ?? snapshot?.task);
   const syncedSidebar = useRef<{ target: string; archived: boolean } | undefined>(undefined);
   const confirmedTask =
     confirmed && snapshot && snapshot.task.id === id ? snapshot.task : undefined;
@@ -733,39 +735,38 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               <div className="sf-center-pad">
                 <Empty description="Choose a chat to inspect its activity" />
               </div>
+            ) : selectedTask && (snapshot || task.isLoading) ? (
+              <Timeline
+                task={selectedTask}
+                visible={!streamCovered && !viewingSession}
+                homePath={homePath}
+                snapshot={snapshot}
+                work={work}
+                lifecycle={lifecycle}
+                positions={historyPositions}
+                expandedMembers={taskGroupMembers}
+                onFile={openTranscriptFile}
+                current={confirmed}
+                mounted={mounted}
+                onSelect={handleSelectSession}
+                busy={loading}
+                loadOlder={loadOlder}
+                loadNewer={loadNewer}
+                jumpToTop={jumpToTop}
+                jumpToLatest={jumpToLatest}
+                historyPosition={historyPosition}
+                seekHistory={seekHistory}
+                historyTarget={historyTarget}
+                memoryLanding={sessionId ? undefined : memory.landing}
+                find={sessionId ? undefined : findBar}
+                notice={sessionId ? undefined : memory.notice}
+                findControl={sessionId ? undefined : findControl}
+                pagingError={olderError}
+                setVisibleEnd={setVisibleEnd}
+              />
             ) : task.isLoading ? (
               <Spin />
-            ) : (
-              snapshot && (
-                <Timeline
-                  visible={!streamCovered && !viewingSession}
-                  homePath={homePath}
-                  snapshot={snapshot}
-                  work={work}
-                  lifecycle={lifecycle}
-                  positions={historyPositions}
-                  expandedMembers={taskGroupMembers}
-                  onFile={openTranscriptFile}
-                  current={confirmed}
-                  mounted={mounted}
-                  onSelect={handleSelectSession}
-                  busy={loading}
-                  loadOlder={loadOlder}
-                  loadNewer={loadNewer}
-                  jumpToTop={jumpToTop}
-                  jumpToLatest={jumpToLatest}
-                  historyPosition={historyPosition}
-                  seekHistory={seekHistory}
-                  historyTarget={historyTarget}
-                  memoryLanding={sessionId ? undefined : memory.landing}
-                  find={sessionId ? undefined : findBar}
-                  notice={sessionId ? undefined : memory.notice}
-                  findControl={sessionId ? undefined : findControl}
-                  pagingError={olderError}
-                  setVisibleEnd={setVisibleEnd}
-                />
-              )
-            )}
+            ) : null}
           </section>
           {viewingSession && (
             <section aria-label="Session detail" ref={review} tabIndex={-1} className="sf-review">

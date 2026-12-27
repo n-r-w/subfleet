@@ -9,7 +9,7 @@
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","description":"fixture","prompt":"original"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}},
     // Act by sending the exit-before-acknowledgment follow-up.
     {"id":"candidate","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"exit before ack"}},
@@ -32,7 +32,7 @@
     // Assert the exact payload members of the production-written record.
     {"id":"check-pane-entry-wire","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pane-entry-read.response.0.data.payload}}","expected":{"failure":{"code":"submission_uncertain","message":"Antigravity pane exited (status 43, signal )","uncertain":true,"may_have_effects":false},"is_error":false,"pane_screen":"{{steps.saved-screen.response.values.0}}"}}},
     {"id":"accepted","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(prompt_number AS TEXT) FROM session_events WHERE kind='turn_accepted'","format":"column"},"expect":{"values":["1"]}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"result-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"original"}]}}
   ],

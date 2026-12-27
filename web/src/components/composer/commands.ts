@@ -115,14 +115,14 @@ export function hasCompactPrefix(text: string): boolean {
 export function commandIntent(
   draft: Draft,
   text: string,
-  chat: Chat,
+  chat: Chat | undefined,
   picked?: boolean,
 ): Draft['command'] {
   const command = leadingToken(text);
   if (!command) return;
   if (!picked && command === leadingToken(draft.text)) return draft.command;
-  const entry = chat.controls?.commands.find((c) => c.name === command);
-  if (!entry || !chat.controls) return;
+  const entry = chat?.controls?.commands.find((c) => c.name === command);
+  if (!entry || !chat?.controls) return;
   return {
     command,
     epoch: chat.epoch,

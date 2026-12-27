@@ -13,7 +13,7 @@
     {"id": "handled-error-start", "kind": "action", "handler": "CallMCP", "request": {"private":["original extension error!"],"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.handled-error-gate.response.cwd}}", "description": "handled-error", "prompt": "/fixture sample"}},
       // Assert that launch fails and the saved handled-input failure retains the extension's original diagnostic without an answer.
       "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
-    {"id": "handled-error-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}},
+    {"id": "handled-error-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}},
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}},
     {"id": "handled-error-status", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
       "expect": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "handled-error", "status": "error", "outcome": "failed"}]}}},
@@ -26,7 +26,7 @@
     {"id": "handled-start", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.handled-gate.response.cwd}}", "description": "handled", "prompt": "/fixture sample"}},
       // Assert that the second attempt also fails as handled input, with no answer and no fabricated diagnostic.
       "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
-    {"id": "handled-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-2"], "timeout_seconds": 2}},
+    {"id": "handled-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-2"]}},
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-2", "outcome": "failed"}]}}},
     {"id": "handled-status", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-2"}},
       "expect": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-2", "subagent": "worker", "description": "handled", "status": "error", "outcome": "failed"}]}}},

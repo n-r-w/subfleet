@@ -23,7 +23,7 @@
     // Act by writing the recovered answer and exposing an idle footer below model output quoting startup phrases.
     {"id":"answer","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
     {"id":"idle-screen","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"quoted-startup-idle"}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Assert that the session now settles as completed with the recovered answer.
     {"id":"settled-db","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT status, outcome FROM sessions WHERE id='sf-1'"},"expect":{"rows":[{"status":"idle","outcome":"completed"}]}}
   ],

@@ -11,7 +11,7 @@
     {"id":"a","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
     // Act by starting the failing turn and waiting for its result.
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.a.response.cwd}}","description":"a","prompt":"structured-error"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     {"id":"progress","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||json_extract(payload_json,'$.text') FROM session_events WHERE kind='output' ORDER BY seq","format":"column"},
       // Assert that progress, terminal history, and the saved result preserve the original error text and classification.
       "expect":{"values":["1:Retrying:  provider failed!\nsecond line. \n details. \n\ncodexErrorInfo: {\"httpConnectionFailed\":{\"httpStatusCode\":503}}"]}},

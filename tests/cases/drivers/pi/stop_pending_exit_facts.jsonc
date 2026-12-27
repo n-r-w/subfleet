@@ -13,7 +13,7 @@
       "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
     // Act by sending a follow-up and waiting for the peer to receive it without acknowledgment.
     {"id": "pending", "kind": "action", "handler": "BeginMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "no-ack-exit"}}},
-    {"id": "received", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "expect_submissions": 2}, "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}},
+    {"id": "received", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "expect_submissions": 2}},
     {"id": "connect-stopper", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "stopper"}},
     // Act by stopping from a second connection while the send is pending.
     {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "stopper", "tool": "subagent_stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
@@ -30,7 +30,7 @@
     {"id": "pending-diagnostic", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed' AND prompt_number=2 ORDER BY seq","format":"column"},
       "expect": {"values": ["submission_uncertain:1:wait for Pi prompt acknowledgment or drain: context canceled"]}},
     {"id": "release", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}, "expect": {"gone": true, "submissions": 2, "aborts": 1, "launches": 1}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "stopper", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}}
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "stopper", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}}}
   ],
   // Assert that wait reports failure for the active turn.
   "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}

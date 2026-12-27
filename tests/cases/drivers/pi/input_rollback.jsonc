@@ -15,12 +15,12 @@
     {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "input intent fault", "prompt": "must not reach stdin"}},
       // Assert that start returns an error and wait returns a failed turn. SQLite retains creation and binding but no input intent or turn result.
       "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
-    {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}},
+    {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}},
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}},
     {"id": "durable-session", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT status || ':' || last_event_seq || ':' || coalesce(outcome, '') || ':' || backend_session_id FROM sessions WHERE id='sf-1'","format":"column"}, "expect": {"values": [{"$matches": "^starting:2::[0-9a-f-]{36}$"}]}},
     {"id": "history", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT kind FROM session_events WHERE session_id='sf-1' ORDER BY seq","format":"column"}, "expect": {"values": ["session_created", "backend_session_bound"]}},
     {"id": "committed-results", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT outcome FROM turn_results","format":"column"}, "expect": {"values": []}},
-    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true, "require_input_eof": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
+    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true, "require_input_eof": true}},
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}}
   ],
   // Assert that the peer is released without receiving a submission.

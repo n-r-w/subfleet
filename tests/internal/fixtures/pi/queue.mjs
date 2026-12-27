@@ -71,39 +71,51 @@ function mcpStart(tool, args = {}, server = 'subfleet', toolCallId = tool) {
   };
 }
 
+// Arm the watcher before emitting the native events that let the test release it.
+function correlationGate(path) {
+  return new Promise(resolve => {
+    const gate = watch('.', (_, name) => {
+      if (name !== path) return;
+      gate.close();
+      resolve();
+    });
+  });
+}
+
 // Correlate native observations with real MCP workflow and delegation effects.
-function correlateTools() {
+async function correlateTools() {
+  const effects = correlationGate('commit-tools');
+  const delegation = correlationGate('start-child');
   const activate = {workflow_id:'sample'};
   const start = {subagent:'worker',cwd:process.cwd(),description:'correlation',prompt:'quick answer'};
   const activated = mcpStart('workflow_activate', activate);
   const started = mcpStart('subagent_start', start);
   mcpStart('subagent_start', start, 'other', 'foreign-start')({session_id:'elsewhere'}, false);
 
-  const release = watch('.', async (_, name) => {
-    if (name !== 'commit-tools') return;
-    release.close();
-    const invoke = (id, name, args) => call(id, 'tools/call', {name,arguments:args});
-    const init = await invoke(3,'init',{});
-    const orchestrator_token = init.structuredContent.orchestrator_token;
-    const run = await invoke(4,'workflow_activate',{...activate,orchestrator_token});
-    activated(run.structuredContent, run.isError);
-    const child = await invoke(5,'subagent_start',{...start,orchestrator_token});
-    started(child.structuredContent, child.isError);
-    const {run_id,revision} = run.structuredContent;
-    const transition = {run_id,revision,to:'missing',basis:'attempted move',orchestrator_token};
-    mcpStart('workflow_transition', transition, 'other', 'foreign-transition')({status:'kept'}, false);
-    const failed = mcpStart('workflow_transition', transition);
-    const rejected = await invoke(6,'workflow_transition',transition);
-    failed({error:'Native failure from Pi.\nTry a different stage.'}, true);
-    if (!rejected.isError) throw Error('missing workflow refusal');
-    await invoke(7,'workflow_transition',{...transition,to:'also-missing'});
-    for (const [index,tool] of ['workflow_inspect','workflow_find','workflow_list'].entries()) {
-      const args = tool === 'workflow_list' ? {} : {orchestrator_token,...(tool === 'workflow_inspect' ? {run_id} : {})};
-      const result = await invoke(8+index,tool,args);
-      mcpStart(tool)(result.structuredContent, result.isError);
-    }
-    settle();
-  });
+  await effects;
+  const invoke = (id, name, args) => call(id, 'tools/call', {name,arguments:args});
+  const init = await invoke(3,'init',{});
+  const orchestrator_token = init.structuredContent.orchestrator_token;
+  const run = await invoke(4,'workflow_activate',{...activate,orchestrator_token});
+  activated(run.structuredContent, run.isError);
+  // The page boundary requires the native activation result before the next MCP call.
+  await delegation;
+  const child = await invoke(5,'subagent_start',{...start,orchestrator_token});
+  started(child.structuredContent, child.isError);
+  const {run_id,revision} = run.structuredContent;
+  const transition = {run_id,revision,to:'missing',basis:'attempted move',orchestrator_token};
+  mcpStart('workflow_transition', transition, 'other', 'foreign-transition')({status:'kept'}, false);
+  const failed = mcpStart('workflow_transition', transition);
+  const rejected = await invoke(6,'workflow_transition',transition);
+  failed({error:'Native failure from Pi.\nTry a different stage.'}, true);
+  if (!rejected.isError) throw Error('missing workflow refusal');
+  await invoke(7,'workflow_transition',{...transition,to:'also-missing'});
+  for (const [index,tool] of ['workflow_inspect','workflow_find','workflow_list'].entries()) {
+    const args = tool === 'workflow_list' ? {} : {orchestrator_token,...(tool === 'workflow_inspect' ? {run_id} : {})};
+    const result = await invoke(8+index,tool,args);
+    mcpStart(tool)(result.structuredContent, result.isError);
+  }
+  settle();
 }
 // Use separate gates for a progress-only change and the terminal entries.
 function backgroundCommands() {

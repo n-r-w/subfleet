@@ -10,7 +10,7 @@
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"main","tool":"init","arguments":{}}},
     {"id":"gate","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"attempt","kind":"action","handler":"BeginMCP","request":{"client":"main","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.gate.response.cwd}}","description":"shutdown","prompt":"no-ack"}}},
-    {"id":"seen","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.gate.response.cwd}}","inspect_session":true,"expect_submissions":1},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"seen","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.gate.response.cwd}}","inspect_session":true,"expect_submissions":1}},
     // Act by removing the executor before its first acceptance.
     {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  worker: {backend: fixture, description: Test role}\norchestrator: {agents: [worker]}","to":"orchestrator: {agents: []}"}},
     {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200,"body":{"applied":true}}},

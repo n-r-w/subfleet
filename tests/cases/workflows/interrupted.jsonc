@@ -28,7 +28,7 @@
     {"id":"shutdown","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     // Act before first acknowledgment: stop. Assert a committed assignment exists but the session cannot act.
     {"id":"attempt-stop","kind":"action","handler":"BeginMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"stop","cwd":"{{steps.stop.response.cwd}}","prompt":"no-ack"}}},
-    {"id":"seen-stop","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.stop.response.cwd}}","expect_submissions":1,"inspect_session":true},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"seen-stop","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.stop.response.cwd}}","expect_submissions":1,"inspect_session":true}},
     {"id":"connect-stop","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"stop","session_id":"{{steps.seen-stop.response.session_id}}"}},
     {"id":"early-stop","kind":"action","handler":"CallMCP","request":{"client":"stop","tool":"workflow_find","arguments":{}},"expect_mode":"partial","expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     {"id":"pending-stop","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT s.status, (s.pending_run_id IS NULL) AS pending_run_cleared, (s.turn_started_at_ms IS NULL) AS turn_start_cleared, w.status AS workflow_status, w.revision AS workflow_revision FROM sessions s JOIN workflow_runs w ON w.session_id=s.id ORDER BY s.rowid LIMIT 1 OFFSET 1"},
@@ -38,7 +38,7 @@
     {"id":"invalid","kind":"action","handler":"CallMCP","request":{"client":"stop","tool":"workflow_find","arguments":{}},"expect_mode":"partial","expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     // Act before first acknowledgment: shutdown. Assert a committed assignment exists but the session cannot act.
     {"id":"attempt-shutdown","kind":"action","handler":"BeginMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"shutdown","cwd":"{{steps.shutdown.response.cwd}}","prompt":"no-ack"}}},
-    {"id":"seen-shutdown","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.shutdown.response.cwd}}","expect_submissions":1,"inspect_session":true},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"seen-shutdown","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.shutdown.response.cwd}}","expect_submissions":1,"inspect_session":true}},
     {"id":"connect-shutdown","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"shutdown","session_id":"{{steps.seen-shutdown.response.session_id}}"}},
     {"id":"early-shutdown","kind":"action","handler":"CallMCP","request":{"client":"shutdown","tool":"workflow_find","arguments":{}},"expect_mode":"partial","expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     {"id":"pending-shutdown","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT s.status, (s.pending_run_id IS NULL) AS pending_run_cleared, (s.turn_started_at_ms IS NULL) AS turn_start_cleared, w.status AS workflow_status, w.revision AS workflow_revision FROM sessions s JOIN workflow_runs w ON w.session_id=s.id ORDER BY s.rowid LIMIT 1 OFFSET 2"},

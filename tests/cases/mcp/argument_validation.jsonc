@@ -74,7 +74,7 @@
     {"id": "stop-id-missing", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_stop", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}}, "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
     {"id": "stop-id-blank", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_stop", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": " "}}, "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
     // Assert that a valid wait still retrieves the only submitted task.
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}},
       "expect": {"is_error": false, "structured": {"results": [{"session_id":"sf-1","outcome":"completed","response":"first"}]}}},
     {"id": "submissions", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.workspace.response.cwd}}", "expect_submissions": 1}},
     // Act by listing the original owner's sessions after the rejected starts.

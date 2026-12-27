@@ -29,7 +29,7 @@
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"wd-log","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"lifecycle"}},
     {"id":"start-log","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"acp_restricted","cwd":"{{steps.wd-log.response.cwd}}","description":"log","prompt":"hello"}}},
-    {"id":"wait-log","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-log.response.structured.session_id}}"],"timeout_seconds":5}},
+    {"id":"wait-log","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-log.response.structured.session_id}}"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: hello"}]}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
 

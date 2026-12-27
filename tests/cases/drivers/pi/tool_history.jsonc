@@ -13,10 +13,10 @@
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
     {"id":"recorded","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"RECORDED_QUESTION","description":"project session"}}},
     {"id":"foreign","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.outside.response.cwd}}","prompt":"FOREIGN_MARKER","description":"foreign session"}}},
-    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.recorded.response.structured.session_id}}"],"timeout_seconds":2}},
+    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.recorded.response.structured.session_id}}"]}},
       // Assert that both fixtures produced committed answers before reading history.
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"ARCHIVED_REPLY"}]}}},
-    {"id":"outside-settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.foreign.response.structured.session_id}}"],"timeout_seconds":2}},
+    {"id":"outside-settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.foreign.response.structured.session_id}}"]}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"FOREIGN_MARKER"}]}}},
     // Assert the stored JSON numbers directly because decoding the response into floats can hide rounding.
     {"id":"stored-options","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT (payload_json -> '$.tool_args.options.revision') || ':' || (payload_json -> '$.tool_args.options.tags[2]') FROM session_events WHERE session_id='sf-1' AND seq=6","format":"column"},"expect":{"values":["9007199254740993:0.1234567890123456789"]}},
@@ -43,7 +43,7 @@
     // Act by sending and settling a follow-up after the transcript inspection.
     {"id":"follow-up","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.recorded.response.structured.session_id}}","message":"LIVE_MARKER"}}},
     // Act by reading the live answer before sending another prompt to this session.
-    {"id":"deliver-live","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"deliver-live","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that the follow-up settled with its own answer.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-LIVE_MARKER"}]}}},
     // Act by replaying the committed follow-up starting at its first tool call.
@@ -58,7 +58,7 @@
       // Assert the reload applied, then wait on the existing session.
       "expect":{"status":200,"body":{"applied":true},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
     {"id":"again","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"POST_REMOVAL"}}},
-    {"id":"after-removal","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+    {"id":"after-removal","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}}
   ],
   // Assert the existing session can still complete new work after role removal.
   "assert":{"code":"OK","response_from_step":"after-removal","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-POST_REMOVAL"}]}}}

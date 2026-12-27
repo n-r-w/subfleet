@@ -1,4 +1,5 @@
 import { LoadingOutlined } from '@ant-design/icons';
+import { Spin } from 'antd';
 import type { ReactNode } from 'react';
 import { useLayoutEffect, useRef } from 'react';
 import type { FileRequest } from '../../state/sourceFiles';
@@ -156,6 +157,7 @@ export function Timeline({
   visible,
   homePath,
   snapshot,
+  task,
   onFile,
   onSelect,
   work,
@@ -178,8 +180,12 @@ export function Timeline({
   find,
   notice,
   findControl,
-}: ActivityProps &
+}: Omit<ActivityProps, 'snapshot'> &
   HistoryNavigation & {
+    /** Selected task identity and lifecycle, available from the sidebar. */
+    task: TaskState['task'];
+    /** History may still be loading on first selection. */
+    snapshot?: TaskState;
     work: Workbench;
     lifecycle: TaskLifecycle;
     positions: HistoryPositions;
@@ -204,8 +210,7 @@ export function Timeline({
     /** Context header trigger. */
     findControl?: ReactNode;
   }) {
-  const { task } = snapshot;
-  const chat = task.kind === 'managed' ? snapshot.chat : undefined;
+  const chat = task.kind === 'managed' ? snapshot?.chat : undefined;
   const removed = task.worktree?.removed;
   const activeChat = mounted && !task.archived && !removed ? chat : undefined;
   const stop = useStop(work, task.id, onSelect, current ? activeChat : undefined);
@@ -215,16 +220,40 @@ export function Timeline({
   useLayoutEffect(() => {
     if (current && !task.archived && task.kind === 'external') focus?.();
   }, [current, focus, task.archived, task.kind]);
-  const hasEvents = snapshot.history.rows.size > 0;
-  const pendingMessage = activeChat ? pendingSend(work, snapshot) : undefined;
+  const pendingMessage = activeChat && snapshot ? pendingSend(work, snapshot) : undefined;
   // A stop can be in flight while the chat still reports working.
   const stopping = Boolean(chat?.stopping);
-  const rawProgress = activeChat && !stopping ? chatProgress(snapshot) : undefined;
+  const rawProgress = activeChat && snapshot && !stopping ? chatProgress(snapshot) : undefined;
   const liveProgress = useDelayedValue(rawProgress, {
     resetKey: task.id,
     immediateHide:
       stopping || stoppedChat(chat) || chat?.status === 'failed' || Boolean(chat?.error),
   });
+  // Keep the same editor across the first history paint. Only confirmed controls can submit.
+  const composer = task.kind === 'managed' &&
+    !task.archived &&
+    !removed &&
+    (!mounted || activeChat) && (
+      <Composer
+        key={task.id}
+        id={task.id}
+        work={work}
+        chat={activeChat}
+        current={writable}
+        focusRestored={focus}
+        focusRecovery={() => recovery.current?.focus()}
+      />
+    );
+  if (!snapshot)
+    return (
+      <>
+        <div className="sf-center-pad">
+          <Spin />
+        </div>
+        {composer}
+      </>
+    );
+  const hasEvents = snapshot.history.rows.size > 0;
   const visibleProgress = task.archived || snapshot.has_after ? undefined : liveProgress;
   const liveMessage = snapshot.has_after ? undefined : pendingMessage;
   const hasLive = !!(liveMessage || visibleProgress);
@@ -304,16 +333,7 @@ export function Timeline({
                 onLaunch={work.live ? work.setLaunchPreset : undefined}
               />
             )
-          : activeChat && (
-              <Composer
-                snapshot={snapshot}
-                work={work}
-                chat={activeChat}
-                current={writable}
-                focusRestored={focus}
-                focusRecovery={() => recovery.current?.focus()}
-              />
-            )}
+          : composer}
     </>
   );
 }

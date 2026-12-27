@@ -15,7 +15,7 @@
 
     // Act: Start the standard session, whose completed tool update carries large vendor metadata.
     {"id":"start-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-std.response.cwd}}","description":"std","prompt":"hello acp"}}},
-    {"id":"wait-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-std.response.structured.session_id}}"],"timeout_seconds":5}},
+    {"id":"wait-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-std.response.structured.session_id}}"]}},
       // Assert completed response matches coalesced assistant text.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"reply: hello acp"}]}}},
 
@@ -46,7 +46,7 @@
 
     // Act: Start native-prompt session where peer advertises standard ACP sessionCapabilities.systemPrompt.
     {"id":"start-native","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"explicit_worker","cwd":"{{steps.wd-native.response.cwd}}","description":"native","prompt":"/fixture native turn"}}},
-    {"id":"wait-native","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-native.response.structured.session_id}}"],"timeout_seconds":5}},
+    {"id":"wait-native","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-native.response.structured.session_id}}"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"reply: /fixture native turn"}]}}},
 
     // Act: Start hold-and-cancel session, verify overlapping send returns RefusalError while active, then stop via Interrupt.
@@ -60,7 +60,7 @@
 
     // Act: Start load-replay session (supports only session/load), complete turn 1, stop daemon, restart, and send cold follow-up.
     {"id":"start-load","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.wd-load.response.cwd}}","description":"load","prompt":"turn1"}}},
-    {"id":"wait-load-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-load.response.structured.session_id}}"],"timeout_seconds":5}},
+    {"id":"wait-load-1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-load.response.structured.session_id}}"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-4","outcome":"completed","response":"reply: turn1"}]}}},
 
     // Restart daemon to test cold session/resume (sf-1) and cold session/load with replay suppression (sf-4).
@@ -70,12 +70,12 @@
 
     // Act: Cold follow-up on sf-1 uses session/resume.
     {"id":"resume-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"after resume"}}},
-    {"id":"wait-resume-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":5}},
+    {"id":"wait-resume-std","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"reply: after resume"}]}}},
 
     // Act: Cold follow-up on sf-4 uses session/load and must suppress REPLAYED_HISTORY_MUST_NOT_APPEAR.
     {"id":"resume-load","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-4","message":"after load"}}},
-    {"id":"wait-resume-load","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-4"],"timeout_seconds":5}},
+    {"id":"wait-resume-load","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-4"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-4","outcome":"completed","response":"reply: after load"}]}}},
 
     {"id":"sql-replayed","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(COUNT(*) AS TEXT) FROM session_events WHERE session_id='sf-4' AND payload_json LIKE '%REPLAYED_HISTORY_MUST_NOT_APPEAR%'","format":"column"},

@@ -21,7 +21,7 @@
     // Act by producing and delivering one text answer, then producing an empty answer on a sibling.
     {"id":"text-project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"text","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.text-project.response.cwd}}","description":"text child","prompt":"original response"}}},
-    {"id":"text-result","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"text-result","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original response"}]}}},
     {"id":"empty-project","kind":"prepare","handler":"PiGate","request":{}},
     {"id":"empty","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.empty-project.response.cwd}}","description":"empty child","prompt":"ignored"}}},
@@ -30,7 +30,7 @@
     {"id":"before","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(last_event_seq AS TEXT) FROM sessions WHERE id='sf-1'","format":"column"}},
     {"id":"open-live","kind":"action","handler":"OpenSSE","request":{"name":"live","request":{"method":"GET","path":"/api/v1/web/stream","raw_query":"session=sf-1","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.before.response.values.0}}"}}}},
     // Act by delivering the empty result alongside the inactive target.
-    {"id":"empty-result","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"],"timeout_seconds":3}},
+    {"id":"empty-result","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":""}],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     {"id":"empty-live","kind":"action","handler":"ReadSSE","request":{"name":"live","count":1,"event":"transcript_patches","match":{"actions":[{"tool":"subagent_wait","any":{"$absent":true},"targets":[{"local_id":"sf-1","inactive":true,"response":{"$absent":true},"outcome":{"$absent":true}},{"local_id":"sf-2","outcome":"completed","response":"","inactive":{"$absent":true}}]}]},"timeout_ms":20000}},
     {"id":"wait-edges","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(a.cursor-1 AS TEXT) FROM session_activity a JOIN managed_calls c ON c.id=a.call_id WHERE a.phase='tool_call' AND c.caller_session='sf-1' AND c.tool='subagent_wait' ORDER BY a.cursor","format":"column"}},
@@ -48,7 +48,7 @@
     {"id":"disconnect","kind":"action","handler":"CloseSSE","request":{"name":"live"}},
     // Act by changing the text child's current response, then reconnecting to the same parent session.
     {"id":"change-text","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"later response"}}},
-    {"id":"later-text","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"later-text","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"later response"}]}}},
     {"id":"new-snapshot","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1","query":{"after":["{{steps.wait-edges.response.values.0}}"],"limit":["1"]}}},
     {"id":"new-empty-snapshot","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1","query":{"after":["{{steps.wait-edges.response.values.1}}"],"limit":["1"]}}},
@@ -73,11 +73,11 @@
       "expect_mode":"partial","expect":{"is_error":true}},
     {"id":"stop-remains-unread","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT attempt_id, (delivered_at_ms IS NULL) AS unread FROM execution_attempts WHERE session_id='sf-4' ORDER BY attempt_id"},"expect":{"rows":[{"attempt_id":1,"unread":1}]}},
     // Act by reading the stopped result through the nested MCP owner.
-    {"id":"user-stopped","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":3}},
+    {"id":"user-stopped","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-3"]}},
       // Assert the first wait delivers the original user-attributed stop.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"stopped","stopped_by":"user"}]}}},
     // Act by waiting again after delivery.
-    {"id":"user-inactive","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":3}},
+    {"id":"user-inactive","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-3"]}},
       // Assert the second wait reports inactivity and the original stop is marked delivered.
       "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-3"],"notice":{"$not_empty":true}}}},
     {"id":"stored-stop","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.stopped_by, (a.delivered_at_ms IS NOT NULL) AS delivered FROM turn_results r JOIN execution_attempts a ON a.session_id=r.session_id AND a.prompt_number=r.prompt_number WHERE r.session_id='sf-4'"},"expect":{"rows":[{"outcome":"stopped","stopped_by":"user","delivered":1}]}},
@@ -90,7 +90,7 @@
     {"id":"send-after-stop-read","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_id":"sf-3","message":"resumed after user stop"}},
       // Assert the resumed child accepts the new input and returns its answer.
       "expect":{"is_error":false,"structured":{}}},
-    {"id":"resumed-stop-result","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":3}},
+    {"id":"resumed-stop-result","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-3"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"resumed after user stop"}]}}},
     // Act by stopping the already settled child through its nested owner.
     {"id":"nested-stop","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_id":"sf-3"}},"expect":{"is_error":false,"structured":{"outcome":"completed"}}},

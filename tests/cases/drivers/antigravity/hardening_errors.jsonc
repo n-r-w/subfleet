@@ -17,7 +17,7 @@
     {"id":"partial1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"partial-answer-step"}},
     {"id":"db-err1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"terminal-db-error-step2"}},
     {"id":"idle1","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"idle"}},
-    {"id":"wait1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"wait1","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert Turn 1 settles as failed without returning partial text over MCP while remaining resumable.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}},
     {"id":"op1","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"},"expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","status":"idle","outcome":"failed","failure":{"code":"turn_failed","message":"RESOURCE_EXHAUSTED: quota exceeded after partial text"}}]}}},
@@ -29,7 +29,7 @@
     {"id":"accepted2","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
     {"id":"db-err2","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"validation-db-error-step4"}},
     {"id":"idle2","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"idle"}},
-    {"id":"wait2","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"wait2","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert MCP omits internal diagnostics while Operator API preserves VALIDATION_REQUIRED and the verification URL.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}},
     {"id":"op2","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"},
@@ -42,14 +42,14 @@
     {"id":"accepted3","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
     {"id":"poison3","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"poisoned-error-step6"}},
     {"id":"idle3","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer1.response.id}}","action":"idle"}},
-    {"id":"wait3","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"wait3","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert poisoned settlement transitions to error with session_corrupted, releases the pane, keeps MCP clean, and rejects send.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"}]}}},
     {"id":"mcp-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       "expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"errors","status":"error","outcome":"failed"}]}}},
     {"id":"op3","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"},
       "expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","status":"error","outcome":"failed","failure":{"code":"session_corrupted","message":{"$matches":"INVALID_THINKING_SIGNATURE[\\s\\S]*cannot be resumed"}}}]}}},
-    {"id":"pane-released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"pane-released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true}},
     {"id":"rejected-send","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"retry poisoned"}}}
   ],
   "assert":{"code":"OK","response_from_step":"rejected-send","response":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}

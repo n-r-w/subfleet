@@ -13,7 +13,7 @@
     // Act by writing invalid planner content and reporting native idle.
     {"id":"bad","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"invalid-planner"}},
     {"id":"idle","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"idle"}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     {"id":"failure","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT (response IS NULL)||':'||json_extract(failure_json,'$.message') FROM turn_results","format":"column"},
       // Assert that the saved failure identifies the planner content and no response is stored.
       "expect":{"values":[{"$matches":"^1:.*planner.*content"}]}}

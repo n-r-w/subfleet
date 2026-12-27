@@ -12,7 +12,7 @@
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     // Act by submitting and waiting for the first turn.
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Review history","prompt":"FIRST_QUESTION"}}},
-    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that the first turn completed before the idle stop.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-FIRST_QUESTION"}]}}},
     // Act by stopping the idle session.
@@ -39,7 +39,7 @@
       "expect_mode":"partial","expect":{"body":[{"prompt_number":2,"kind":"turn_finished","payload":{"outcome":"stopped"}},{"prompt_number":3,"kind":"turn_finished","payload":{"outcome":"stopped"}}]}},
     // Act by continuing the session after the stop.
     {"id":"continued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"NEXT_QUESTION"}}},
-    {"id":"continued-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"continued-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that the native peer was interrupted only when active and the journal retains the original event facts.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-NEXT_QUESTION"}]}}},
     {"id":"native","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.project.response.cwd}}","inspect_commands":true},"expect":{"gone":false,"submissions":4,"aborts":1,"launches":3}},

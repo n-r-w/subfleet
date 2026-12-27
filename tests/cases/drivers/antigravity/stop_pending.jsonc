@@ -9,7 +9,7 @@
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}},
     {"id":"controller","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"controller"}},
     // Act by starting a follow-up that reaches the terminal without acknowledgment.
@@ -20,7 +20,7 @@
       // Assert that stop returns the pending attempt’s disposition and the pending send reports uncertain delivery.
       "expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
     {"id":"unconfirmed","kind":"action","handler":"FinishMCP","request":{"client":"conn"},"expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
-    {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"preserved-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},

@@ -9,7 +9,7 @@
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","description":"fixture","prompt":"original"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}},
     {"id":"spawn-audit","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.cwd.response.cwd}}"},"expect":{"attempts":1,"peer_started":true}},
     {"id":"before","kind":"prepare","handler":"AntigravityArtifacts","request":{"seed_unrelated":true},"expect":{"target":{"$matches":"^sf-[a-z2-7]+$"},"buffers":["fixture-unrelated"],"logs":["fixture-unrelated.log",{"$matches":"^sf-[a-z2-7]+[.]log$"}],"at_paste":[]}},
@@ -30,7 +30,7 @@
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["original"],"id":{"$not_empty":true}}}},
     {"id":"failure","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'","format":"column"},"expect":{"values":[{"$matches":"^1:.*Private paste failure: retained cause!"}]}},
     {"id":"events","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','submission_failed') ORDER BY seq"},"expect":{"rows":[{"prompt_number":1,"kind":"input_sent"},{"prompt_number":1,"kind":"turn_accepted"},{"prompt_number":2,"kind":"input_sent"},{"prompt_number":2,"kind":"submission_failed"}]}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"result-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"original"}]}}
   ],

@@ -81,7 +81,7 @@
     // Arrange a pending session with no initial assignment under the still-empty publication.
     {"id":"dir-child","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-before-input"}},
     {"id":"pending-launch","kind":"action","handler":"BeginMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.dir-child.response.cwd}}","description":"delegate","prompt":"/tmp/path investigate"}}},
-    {"id":"seen-child","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.dir-child.response.cwd}}","inspect_session":true,"expect_submissions":0},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"seen-child","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.dir-child.response.cwd}}","inspect_session":true,"expect_submissions":0}},
     {"id":"connect-child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"{{steps.seen-child.response.session_id}}"}},
     // Act by publishing valid additions and a delegated selection.
     {"id":"main-fix","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {workflows: '*', initial_workflow: beta","to":"orchestrator: {workflows: '*'"}},

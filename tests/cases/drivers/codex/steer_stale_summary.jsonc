@@ -14,7 +14,7 @@
     {"id":"steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"repeated input"}},
       // Assert that send succeeds.
       "expect":{"is_error":false,"structured":{}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"},"expect":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/steer"]}},
     // Assert that the old text remains progress of the prior prompt, not an answer for the correlated steer.

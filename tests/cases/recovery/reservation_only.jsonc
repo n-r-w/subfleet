@@ -11,8 +11,8 @@
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"hold-ready","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"not-ready"}},
     {"id":"first","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"gate","description":"fixture"}}},
-    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":0},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
-    {"id":"identity","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT (json_extract(runtime_json,'$.pane_identity') IS NOT NULL) AS has_pane, (SELECT count(*) FROM session_events WHERE kind='input_sent') AS sent_events FROM sessions"},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125},"expect":{"rows":[{"has_pane":1,"sent_events":0}]}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":0}},
+    {"id":"identity","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT (json_extract(runtime_json,'$.pane_identity') IS NOT NULL) AS has_pane, (SELECT count(*) FROM session_events WHERE kind='input_sent') AS sent_events FROM sessions"},"expect":{"rows":[{"has_pane":1,"sent_events":0}]}},
     // Act by killing the daemon before the start call finishes.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"lost-call","kind":"action","handler":"JoinMCP","request":{"client":"conn"},
@@ -28,14 +28,14 @@
     // Act by restarting and reading the reserved session's result.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Act by trying to stop the session whose pane ownership cannot be verified.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       // Assert that stop fails and the original pane is untouched, with no terminal command or input attempted during recovery or stop.
       "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
-    {"id":"survives","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"survives","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false}},
     {"id":"same-pane","kind":"verify","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"identity"},"expect":"{{steps.original-pane.response}}"},
-    {"id":"same-input","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":0},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"same-input","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":0}},
     {"id":"check-same-input","kind":"verify","handler":"Verify","request":{"actual":"{{steps.same-input.response}}","expected":{"inputs":[],"id":"{{steps.peer.response.id}}"}}},
     {"id":"audit-after","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.cwd.response.cwd}}","audit_commands":true},"expect":{"attempts":1,"peer_started":true,"commands":[]}},
     {"id":"cause","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results","format":"column"},

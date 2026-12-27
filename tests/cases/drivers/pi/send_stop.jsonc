@@ -14,7 +14,7 @@
     {"id": "b", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control"}},
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.alias.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
       "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
-    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}},
     {"id": "other", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.b.response.cwd}}", "description": "b", "prompt": "hold", "orchestrator_token": "{{steps.init-b.response.structured.orchestrator_token}}"}},
       "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
@@ -35,7 +35,7 @@
     {"id": "refused", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"session_id": "sf-1", "message": "refuse", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
       // Assert that refusal leaves the first result available unchanged.
       "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
-    {"id": "after-refusal", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+    {"id": "after-refusal", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
       "expect": {"is_error": false, "structured": {"results": [], "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"after-refusal-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"first"}]}},
@@ -43,7 +43,7 @@
     {"id": "warm", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"session_id": "sf-1", "message": "hold", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}, "expect": {"is_error": false, "structured": {}}},
     // Act by steering that turn before it settles.
     {"id": "steer", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"session_id": "sf-1", "message": "steered", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}, "expect": {"is_error": false, "structured": {}}},
-    {"id": "steered", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+    {"id": "steered", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
       // Assert that the steering input receives its own completed answer.
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "steered"}]}}},
     // Arrange a turn that can settle naturally while stop is draining it.
@@ -52,7 +52,7 @@
     {"id": "drain-completion", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
       // Assert that stop preserves the natural result and the original workspace's warm peer is released.
       "expect": {"is_error": false, "structured": {"outcome": "completed"}}},
-    {"id": "drained-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+    {"id": "drained-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "drained"}]}}},
     {"id": "warm-peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "inspect_commands": true, "await_release": true, "check_no_steering": true, "inspect_launch": true, "inspect_launch_settings": true},
       "expect": {"gone": true, "submissions": 5, "aborts": 1, "launches": 1, "has_steering": true, "launch_settings": {"model": "", "version_probes": 1, "native_probes": 0}, "launch": {"mode": "rpc", "session_id": {"$not_empty": true}, "private_session_dir": true, "caller": "worker", "depth": "1"}}},
@@ -64,7 +64,7 @@
     {"id": "interrupted", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
       // Assert that the resumed turn is stopped, not completed, using the original native identity.
       "expect": {"is_error": false, "structured": {"outcome": "stopped"}}},
-    {"id": "stopped-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+    {"id": "stopped-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
       "expect": {"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     // Assert the stopped turn remains visible with parent attribution.
     {"id":"stopped-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init-a.response.structured.orchestrator_token}}","session_id":"sf-1"}},
@@ -100,7 +100,7 @@
     // Act by restarting and waiting on the first owner's stopped session.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "reconnect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
-    {"id": "durable", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
+    {"id": "durable", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"durable-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init-a.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}},

@@ -32,7 +32,7 @@
     // Act by launching the still-published worker and waiting for its answer.
     {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"still usable","description":"reload fixture"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that the worker completes the turn with the requested answer.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"still usable"}]}}},
     // Arrange a role that leaves agent selection to the installation.

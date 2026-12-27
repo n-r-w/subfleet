@@ -13,7 +13,7 @@
     {"id":"split","kind":"prepare","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"split"}},
     // Act by sending a follow-up while the neighboring pane is selected.
     {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"warm"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"warm-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"warm-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that the original session returns the follow-up answer.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"warm"}]}}},
     // Arrange another held turn and change the selected window before stop.
@@ -26,7 +26,7 @@
     {"id":"verify","kind":"await","handler":"AntigravityLayout","request":{"cwd":"{{steps.cwd.response.cwd}}","action":"verify"}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":5}},
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"inputs":["hold child","<Escape>","warm","hold","<Escape>"],"id":{"$not_empty":true}}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"result-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}

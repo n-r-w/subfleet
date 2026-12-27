@@ -15,7 +15,7 @@
     {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
       // Assert that stop returns the failed outcome rather than claiming cancellation.
       "expect": {"is_error": false, "structured": {"outcome": "failed"}}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"result-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},"expect_mode":"partial","expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"failed"}]}}},
     {"id": "history", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT kind||':'||json_extract(payload_json,'$.text') FROM session_events WHERE json_extract(payload_json,'$.kind')='diagnostic' ORDER BY seq","format":"column"},

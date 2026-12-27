@@ -6,10 +6,10 @@
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
     {"id":"create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
-    {"id":"ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["ready"]}},
+    {"id":"ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"expect":{"values":["ready"]}},
     // Act by submitting a prompt through the Workbench API and waiting for durable settlement.
     {"id":"send","kind":"action","handler":"CallImageHTTP","request":{"request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","body":{"operation_id":"inspect","text":"inspect workflow results"},"path_params":{"task":"{{steps.create.response.body.task_id}}"}},"images":[],"image_width":1}},
-    {"id":"settled","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["completed"]}},
+    {"id":"settled","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","format":"column"},"expect":{"values":["completed"]}},
     // Assert one durable tool result per invocation, with distinct raw and normalized data.
     {"id":"stored","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT tool || ':' || tool_failed || ':' || (json_type(body, '$.structuredContent.content') = 'array') || ':' || tool_output FROM managed_events WHERE kind='tool_result' ORDER BY id","format":"column"},
       "expect":{"values":["workflow_find:0:1:{\"runs\":[]}","workflow_inspect:1:1:{\"error\":\"Run unavailable.\"}","workflow_inspect:0:1:{\"run_id\":\"opaque\",\"revision\":23,","workflow_inspect:0:1:See the revision notes."]}},

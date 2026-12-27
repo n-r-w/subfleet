@@ -3,11 +3,13 @@
 package harness
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // RewriteConfig replaces one exact literal fragment of the private daemon configuration.
@@ -23,12 +25,18 @@ func (h *Daemon) RewriteConfig(from, to string) error {
 	return WriteConfig(h.dir, strings.Replace(cfg, from, to, 1))
 }
 
-// WriteFile writes a case-relative file.
+// WriteFile replaces a case file or signals a FIFO whose reader must already be present.
 func WriteFile(dir, path, content string) error {
 	if !filepath.IsLocal(path) {
 		return fmt.Errorf("invalid reload fixture path %q", path)
 	}
-	return os.WriteFile(filepath.Join(dir, path), []byte(content), 0o600)
+	// A failed child can leave its FIFO behind. Never wait for another reader to appear.
+	file, err := os.OpenFile(filepath.Join(dir, path), os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NONBLOCK, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteString(content)
+	return errors.Join(err, file.Close())
 }
 
 // RenamePath moves an entry between case-relative paths.

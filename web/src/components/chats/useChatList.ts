@@ -292,6 +292,8 @@ export function useChatList(selected?: string, routeTarget?: string) {
 
   return {
     list,
+    // The selected card identifies a draft target before its history arrives.
+    selectedCard: selected ? cards.get(selected)?.task : undefined,
     filters,
     setFilters,
     archived,

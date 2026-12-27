@@ -19,7 +19,7 @@
     {"id": "read-diagnostic", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-1'","format":"column"},
       "expect": {"values": ["turn_failed:0:RPC pipe closed without a Pi exit status"]}},
     {"id": "peer-released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}, "expect": {"gone": true, "submissions": 1, "aborts": 1, "launches": 1}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}}
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}}}
   ],
   // Assert that wait reports failure.
   "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}

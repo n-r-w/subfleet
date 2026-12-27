@@ -31,14 +31,14 @@
       // Assert that both launches return the same owner-local ID but each owner receives its own answer.
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
     {"id":"second","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.other.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.b.response.cwd}}","description":"b","prompt":"beta"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"alpha","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},"expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"alpha"}]}}},
-    {"id":"beta","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.other.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},"expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"beta"}]}}},
+    {"id":"alpha","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},"expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"alpha"}]}}},
+    {"id":"beta","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.other.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},"expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"beta"}]}}},
     // Repoint only the authored alias before both warm and cold continuation.
     // Arrange a changed alias pointing to the second workspace.
     {"id":"retarget","kind":"prepare","handler":"LinkWorkspace","request":{"target":"{{steps.b.response.cwd}}"}},
     // Act by sending a warm follow-up to the first owner's session.
     {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"warm"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"warm-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"warm-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that the first session returns the warm answer.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"warm"}]}}},
     // Act by releasing the completed session before shutting down the daemon.
@@ -53,7 +53,7 @@
     // Act by restarting and waiting with the original owner token before sending new work.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that restart preserves the warm answer.
       "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
@@ -62,7 +62,7 @@
     {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cold"}},
       // Assert that the cold send is accepted.
       "expect":{"is_error":false,"structured":{}}},
-    {"id":"cold-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"cold-result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Operator sees the original owner, authored alias, and cold result in A, not B.
     // Act by listing sessions under both physical project filters.
     {"id":"scope-a","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.a.response.cwd}}"]}},

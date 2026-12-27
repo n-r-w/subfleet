@@ -11,7 +11,7 @@
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     // Act by launching the role, waiting for its answer, and reading the Operator session list.
     {"id":"turn","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"behavior-assessment","cwd":"{{steps.project.response.cwd}}","description":"Review behavior","prompt":"assess"}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.turn.response.structured.session_id}}"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.turn.response.structured.session_id}}"]}}},
     {"id":"live","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions"},
       // Assert that the live session records the selected Pi agent without a model override.
       "expect_mode":"partial","expect":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"behavior-assessment","backend_agent":"SubAgentAnalyst","model":{"$absent":true},"thinking":{"$absent":true},"status":"idle"}]}}},

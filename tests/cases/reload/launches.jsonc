@@ -41,7 +41,7 @@
     {"id":"warm","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"continued on old pane"}},
       // Assert that the session accepts the follow-up and completes with its answer.
       "expect":{"is_error":false,"structured":{}}},
-    {"id":"old-result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"old-result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"continued on old pane"}]}}},
     // Act by stopping the settled session before cold continuation.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
@@ -51,18 +51,18 @@
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resumed with saved definition"}},
       // Assert that cold send succeeds and the resumed session returns the follow-up answer.
       "expect":{"is_error":false,"structured":{}}},
-    {"id":"resumed","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"resumed","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"resumed with saved definition"}]}}},
     // Act by launching a new session in the second project and waiting for its answer.
     {"id":"future","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.next-project.response.cwd}}","prompt":"new configuration","description":"reload fixture"}},
       // Assert that the new session gets its own ID and completes under the reloaded configuration.
       "expect":{"is_error":false,"structured":{"session_id":"sf-2"}}},
-    {"id":"next-result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-2"],"timeout_seconds":2}},
+    {"id":"next-result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-2"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"new configuration"}]}}},
     // Act by launching the alternate role on the spare installation from the same MCP connection and waiting for its answer.
     {"id":"alternate","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"alternate","cwd":"{{steps.spare-project.response.cwd}}","prompt":"alternate installation","description":"reload fixture"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-3"}}},
-    {"id":"alternate-result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":2}}},
+    {"id":"alternate-result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-3"]}}},
     // Assert that the original session keeps its backend, pane width, and idle TTL, and each new session stores the settings for its selected installation.
     {"id":"saved","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT backend||':'||json_extract(driver_launch_json,'$.backend.tmux_cols')||':'||json_extract(launch_settings_json,'$.idle_ttl_seconds') FROM sessions ORDER BY id","format":"column"},"expect":{"values":["fixture:200:1800","renamed:220:900","spare:240:900"]}},
     // Assert that the original and new worker sessions use different saved definition names, and that the original still matches the captured filename.

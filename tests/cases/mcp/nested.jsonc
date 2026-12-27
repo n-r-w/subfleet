@@ -15,7 +15,7 @@
     {"id":"pending","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     // Act by sending ordinary absolute-path tasks to two siblings.
     {"id":"start-one","kind":"action","handler":"BeginMCP","request":{"client":"root","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.parent.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.one.response.cwd}}","description":"one","prompt":"/tmp/repo check"}}},
-    {"id":"startup","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.one.response.cwd}}","inspect_session":true,"inspect_input":true,"expect_submissions":1},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"startup","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.one.response.cwd}}","inspect_session":true,"inspect_input":true,"expect_submissions":1}},
     // Assert the original task reached the peer without extra input. No owner may act yet.
     {"id":"check-startup","kind":"verify","handler":"Verify","request":{"actual":"{{steps.startup.response}}","expected":{"gone":false,"submissions":1,"session_id":"sf-1","input":"/tmp/repo check"}}},
     {"id":"connect-named","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"named","session_id":"{{steps.startup.response.session_id}}"}},
@@ -85,21 +85,21 @@
     // Act by stopping the grandchild with the child's credentials.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"children","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_id":"sf-1"}},"expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
     // Assert grant removal does not change ownership of the stopped child.
-    {"id":"owned-wait","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"owned-wait","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"owned-wait-status","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}},
     // Act by resuming the child with the original delegated owner after grant removal.
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"children","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resume after revocation"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"answer","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"answer","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"resume after revocation"}]}}},
     // Assert the resumed task uses the same ID, excludes parent credentials and completes.
     {"id":"resumed-id","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.nested.response.cwd}}","inspect_session":true,"expect_submissions":2,"private":["{{steps.observe-one.response.session_id}}","{{steps.child.response.structured.orchestrator_token}}"]}},
     {"id":"unchanged","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed-id.response.session_id}}","expected":"{{steps.observe-nested.response.session_id}}"}},
     // Act during an unacknowledged first submission.
     {"id":"attempt","kind":"action","handler":"BeginMCP","request":{"client":"root","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.parent.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.pending.response.cwd}}","description":"pending","prompt":"no-ack"}}},
-    {"id":"early","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.pending.response.cwd}}","expect_submissions":1,"inspect_session":true},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    {"id":"early","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.pending.response.cwd}}","expect_submissions":1,"inspect_session":true}},
     {"id":"connect-starting","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"starting","session_id":"{{steps.early.response.session_id}}"}},
     {"id":"retry","kind":"action","handler":"CallMCP","request":{"client":"starting","tool":"init","arguments":{}},"expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     {"id":"stop-first","kind":"action","handler":"CallMCP","request":{"client":"root","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.parent.response.structured.orchestrator_token}}","session_id":"sf-3"}},"expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
@@ -118,7 +118,7 @@
     {"id":"remove-worker","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  worker: {backend: pi, description: Worker, agents: []}\n","to":""}},
     {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
     // Assert the recovered bridge sees its own child as inactive but cannot discover or launch work.
-    {"id":"recovered","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"recovered","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     // Assert the text of the final answer is still in the persisted turn.
     {"id":"recovered-answer","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.response FROM turn_results r JOIN sessions s ON s.id=r.session_id AND s.prompt_number=r.prompt_number WHERE s.id='sf-3'","format":"column"},"expect":{"values":["resume after revocation"]}},
@@ -136,7 +136,7 @@
     {"id":"reconnect","kind":"action","handler":"ConnectStdioMCP","request":{"client":"fixed","session_id":"{{steps.observe-one.response.session_id}}"}},
     // Assert a fresh stdio bridge retains child control without borrowing top-level grants.
     {"id":"fixed-send","kind":"action","handler":"CallMCP","request":{"client":"fixed","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_id":"sf-1","message":"still owned"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"fixed-wait","kind":"action","handler":"CallMCP","request":{"client":"fixed","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"fixed-wait","kind":"action","handler":"CallMCP","request":{"client":"fixed","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"still owned"}]}}},
     // Assert the post-restart delivery also preserves the nested launch ID and excludes parent credentials.
     {"id":"fixed-id","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.nested.response.cwd}}","inspect_session":true,"expect_submissions":3,"private":["{{steps.observe-one.response.session_id}}","{{steps.child.response.structured.orchestrator_token}}"]},

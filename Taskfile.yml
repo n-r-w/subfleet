@@ -156,8 +156,8 @@ tasks:
     desc: "Run unit and integration tests with race detection and check combined coverage"
     vars:
       COVERAGE_MIN: '{{default "90" .COVERAGE_MIN}}'
-      # INTEGRATION_TEST_FLAGS lets constrained runners (such as CI) pass extra go test flags like "-p 2 -parallel 2".
-      INTEGRATION_TEST_FLAGS: '{{default "" .INTEGRATION_TEST_FLAGS}}'
+      # Bound concurrent daemon scenarios even on many-core hosts; CI uses a smaller budget.
+      INTEGRATION_TEST_FLAGS: '{{default "-parallel 8" .INTEGRATION_TEST_FLAGS}}'
     cmds:
       - task: ensure-web-dist
       - |

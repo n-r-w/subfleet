@@ -15,7 +15,7 @@
     {"id": "overlap", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"session_id": "sf-1", "message": "overlap", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
       // Assert that the overlapping send reports uncertain delivery.
       "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
-    {"id": "outcome", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
+    {"id": "outcome", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}},
     // Act by stopping after the overlap has failed.
     {"id": "suspended", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_stop", "arguments": {"session_id": "sf-1", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
       // Assert that stop preserves failure and the peer is gone after two submissions, with a failed result for each turn and uncertainty only on the follow-up.
@@ -28,7 +28,7 @@
     {"id": "closed-peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}, "expect": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}},
     // Act by explicitly resuming the session with new input.
     {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"session_id": "sf-1", "message": "recovered", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}}, "expect": {"is_error": false, "structured": {}}},
-    {"id": "done", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
+    {"id": "done", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
       // Assert that the recovered session completes the new turn with its own answer.
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "recovered"}]}}}
   ],

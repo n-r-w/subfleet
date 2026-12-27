@@ -12,7 +12,7 @@
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Wait history","prompt":"Inspect wait outcomes"}}},
     {"id":"native-waits","kind":"action","handler":"ReleasePi","request":{"cwd":"{{steps.project.response.cwd}}","command":"wait-history"}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.start.response.structured.session_id}}"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.start.response.structured.session_id}}"]}}},
     // Act by reading the persisted turn through the session detail API.
     {"id":"detail","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
     // Assert the wait results retain stop attribution and completed/inactive identity regardless of JSON key order.

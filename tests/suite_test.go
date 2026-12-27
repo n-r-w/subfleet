@@ -71,11 +71,11 @@ const caseParallelism = 8
 // builtDaemonLabel marks cases that require a separate daemon process.
 const builtDaemonLabel = "requires-built-daemon"
 
-// defaultAwaitRetry covers the usual short-lived API and persistence observations.
+// defaultAwaitRetry bounds state observations by elapsed time, not by a competing attempt count.
 var defaultAwaitRetry = itestkit.WithDefaultAwaitRetry(itestkit.AwaitRetry{
-	TimeoutMS:   2000,
+	TimeoutMS:   int(harness.Timeout / time.Millisecond),
 	IntervalMS:  20,
-	MaxAttempts: 100,
+	MaxAttempts: 0,
 })
 
 // clientBinary keeps a single lazy build alive for all test consumers.

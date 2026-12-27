@@ -10,11 +10,11 @@
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"original","description":"fixture"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
-    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}},
     {"id":"send","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"uncertain"}}},
-    {"id":"pending-input","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"pending-input","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2}},
     // Act by killing the daemon while the follow-up call is pending.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"lost-call","kind":"action","handler":"JoinMCP","request":{"client":"conn"},
@@ -26,11 +26,11 @@
     // Act by restarting and waiting for the saved result.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Assert that recovery records the inspection error and retains the pane's runtime binding.
     {"id":"saved-fault","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT status||':'||(runtime_json IS NOT NULL)||':'||json_extract(payload_json,'$.failure.message') FROM sessions JOIN session_events ON session_id=id WHERE kind='submission_failed'","format":"column"},
       "expect":{"values":[{"$matches":"^error:1:[\\s\\S]*Private pane inspection refused!"}]}},
-    {"id":"survives","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"survives","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false}},
     // Act by trying to continue before releasing the unverifiable pane.
     {"id":"still-owned","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"must not enter"}},
       // Assert that the session rejects continuation.
@@ -43,7 +43,7 @@
       // Assert that stop fails without changing the saved state or releasing the pane.
       "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     {"id":"after-failed-stop","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT status||':'||coalesce(outcome,'')||':'||coalesce(runtime_json,'') FROM sessions","format":"column"},"expect":"{{steps.before-failed-stop.response}}"},
-    {"id":"still-retained","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"still-retained","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false}},
     // Arrange a different pane inspection failure.
     {"id":"second-release-fault","kind":"prepare","handler":"AntigravityTerminalFault","request":{"phase":"inspect"}},
     // Act by attempting cleanup again.
@@ -60,17 +60,17 @@
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       // Assert that stop returns the original outcome, releases the pane, and clears runtime ownership without typing another message.
       "expect":{"is_error":false,"structured":{"outcome":"completed"}}},
-    {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
-    {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":1,"gone":true}},
+    {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":2}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["original","uncertain"],"id":"{{steps.peer.response.id}}"}}},
     {"id":"resource","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(runtime_json IS NULL AS TEXT) FROM sessions","format":"column"},"expect":{"values":["1"]}},
     // Act by sending a new follow-up only after cleanup succeeds.
     {"id":"explicit-continue","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"new follow-up"}},
       // Assert that the follow-up is accepted and completes using the same native conversation, with no replay of the uncertain input.
       "expect":{"is_error":false,"structured":{}}},
-    {"id":"continued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"continued","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"new follow-up"}]}}},
-    {"id":"continued-inputs","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":3},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"continued-inputs","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":3}},
     {"id":"check-continued-inputs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.continued-inputs.response}}","expected":{"inputs":["original","uncertain","new follow-up"],"id":"{{steps.peer.response.id}}"}}},
     // Assert that only the original and new answers have persisted turn results.
     {"id":"all-results","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, response FROM turn_results ORDER BY prompt_number"},"expect":{"rows":[{"prompt_number":1,"response":"original"},{"prompt_number":2,"response":"new follow-up"}]}}

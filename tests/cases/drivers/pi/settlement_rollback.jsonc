@@ -14,7 +14,7 @@
       "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
     // Act by letting the peer complete while the settlement write is blocked.
     {"id": "release", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "command": "finish"}},
-    {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["{{steps.submit.response.structured.session_id}}"], "timeout_seconds": 2}},
+    {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["{{steps.submit.response.structured.session_id}}"]}},
       // Assert that MCP reports failure and the session enters an error state.
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}},
     {"id": "failed-session", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "{{steps.submit.response.structured.session_id}}"}},
@@ -31,7 +31,7 @@
     {"id": "committed-results", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT outcome FROM turn_results","format":"column"},
       // Assert that no turn result was committed.
       "expect": {"values": []}},
-    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
+    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}},
     // Assert the failed settlement rolled back without rolling back delivery of the live failure.
     {"id":"live-claimed","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT attempt_id, (delivered_at_ms IS NOT NULL) AS delivered FROM execution_attempts WHERE session_id='sf-1'"},"expect":{"rows":[{"attempt_id":1,"delivered":1}]}},
     // Act by removing the write fault and restarting against the same SQLite database.
@@ -39,7 +39,7 @@
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"b"}},
-    {"id":"read-after-restart","kind":"action","handler":"CallMCP","request":{"client":"b","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"read-after-restart","kind":"action","handler":"CallMCP","request":{"client":"b","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert recovery records a failure on the same attempt without making it deliverable again.
       "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     {"id":"recovered-claimed","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, a.attempt_id, (a.delivered_at_ms IS NOT NULL) AS delivered FROM execution_attempts a JOIN turn_results r ON r.session_id=a.session_id AND r.prompt_number=a.prompt_number WHERE a.session_id='sf-1'"},"expect":{"rows":[{"outcome":"failed","attempt_id":1,"delivered":1}]}}

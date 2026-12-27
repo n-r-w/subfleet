@@ -20,12 +20,12 @@
     {"id": "submit", "kind": "action", "handler": "CallMCP", "request": {"private":["fixture write fault!"],"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.gate.response.cwd}}", "description": "failure", "prompt": "failure"}},
       // Assert that start and the public turn fail, and no committed result survives even though the peer received one submission.
       "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
-    {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}},
+    {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}},
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}},
     {"id": "failed-session", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
       "expect": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "failure", "status": "error", "outcome": "failed"}]}}},
     {"id": "committed-results", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT outcome FROM turn_results","format":"column"}, "expect": {"values": []}},
-    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
+    {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}},
     {"id": "check-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.process.response}}", "expected": {"gone": true, "submissions": 1}}},
     // Assert the observed launch ID cannot authorize delegation after the acceptance write failed.
     {"id":"observed","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.gate.response.cwd}}","inspect_session":true}},
@@ -41,7 +41,7 @@
     {"id": "bind-submit", "kind": "action", "handler": "CallMCP", "request": {"private":["fixture bind fault!"],"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.bind-gate.response.cwd}}", "description": "bind fault", "prompt": "bind fault"}},
       // Assert that launch fails without advancing the session past creation or saving a native ID.
       "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
-    {"id": "bind-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-2"], "timeout_seconds": 2}},
+    {"id": "bind-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-2"]}},
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-2", "outcome": "failed"}]}}},
     {"id": "bind-persistence", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT status || ':' || coalesce(backend_session_id, '') || ':' || last_event_seq FROM sessions WHERE id='sf-2'","format":"column"}, "expect": {"values": ["starting::1"]}},
     {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},

@@ -21,8 +21,8 @@
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.active-owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"process","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.active-peer.response.cwd}}","await_release":true,"inspect_commands":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.active-owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
+    {"id":"process","kind":"await","handler":"ObservePi","request":{"cwd":"{{steps.active-peer.response.cwd}}","await_release":true,"inspect_commands":true}},
     // Assert that the peer is gone without abort or relaunch, and that recovery distinguishes the failed active turn from unconfirmed steering delivery.
     {"id":"check-process","kind":"verify","handler":"Verify","request":{"actual":"{{steps.process.response}}","expected":{"gone":true,"aborts":0,"submissions":2,"launches":1}}},
     {"id":"history","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number, kind FROM session_events WHERE kind IN ('input_sent','input_queued','turn_accepted','turn_steered','turn_finished','steering_failed') ORDER BY seq"},

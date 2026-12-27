@@ -15,7 +15,7 @@
     {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       // Assert that stop returns completion and releases the peer after one interrupt request.
       "expect":{"is_error":false,"structured":{"outcome":"completed"}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"},"expect":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/interrupt"]}},
     {"id":"diagnosis","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.detail') FROM session_events WHERE kind='turn_finished'","format":"column"},
       // Assert that history preserves the inactive-turn note and the stored result preserves the natural answer.

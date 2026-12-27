@@ -14,7 +14,7 @@
     {"id":"replace","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"replace"}},
     {"id":"answer","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
     {"id":"idle","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"idle"}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     {"id":"failure","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT coalesce(json_extract(failure_json,'$.message'),response) FROM turn_results","format":"column"},
       // Assert that the stored diagnosis identifies transcript replacement rather than using the new text as an answer.
       "expect":{"values":[{"$matches":"transcript was replaced"}]}}

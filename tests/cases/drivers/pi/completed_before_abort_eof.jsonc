@@ -19,7 +19,7 @@
     {"id": "diagnostic-history", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT kind||':'||json_extract(payload_json,'$.detail') FROM session_events WHERE kind IN ('process_exit','observation_lost','session_suspended') ORDER BY seq","format":"column"},
       "expect": {"values": ["observation_lost:RPC pipe closed without a Pi exit status", "session_suspended:stop"]}},
     {"id": "peer-released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}, "expect": {"gone": true, "submissions": 1, "aborts": 1, "launches": 1}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}}
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}}}
   ],
   // Assert that wait still returns the natural answer.
   "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "natural answer"}]}}}

@@ -15,7 +15,7 @@
     {"id":"release","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       // Assert that stop fails rather than treating an inactive reply as confirmation.
       "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"},"expect":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/interrupt"]}},
     {"id":"diagnosis","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(failure_json,'$.message') FROM turn_results","format":"column"},
       // Assert that the persisted failure retains both the refusal and the timeout, with no answer.

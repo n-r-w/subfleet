@@ -26,7 +26,7 @@
     // Act by launching the selected worker and waiting for its first answer.
     {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"native reference","description":"reload fixture"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that the initial turn completes with the requested answer.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"native reference"}]}}},
     // Act by stopping the session after the first turn completes.
@@ -42,7 +42,7 @@
     {"id":"cold-file","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"},"expect":{"files":["{{steps.definition.response.files.0}}"]}},
     // Act by sending a cold follow-up to the stopped session.
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cold native reference"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+    {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}}
   ],
   // Assert that the cold continuation returns the new answer.
   "assert": {"code":"OK","response_from_step":"cold","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"cold native reference"}]}}}

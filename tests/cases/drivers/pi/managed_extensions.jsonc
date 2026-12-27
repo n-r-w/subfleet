@@ -14,7 +14,7 @@
     {"id":"default-chat","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"default","configuration":"coding","cwd":"{{steps.workspace.response.cwd}}","physical_cwd":"{{steps.workspace.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}},
       // Assert a durable, ready chat with only Subfleet's normal extension set.
       "expect_mode":"partial","expect":{"status":202}},
-    {"id":"default-ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["ready"]}},
+    {"id":"default-ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations","format":"column"},"expect":{"values":["ready"]}},
     {"id":"default-extensions","kind":"verify","handler":"QueueExtensions","request":{},"expect":{"isolated":true,"extensions":["builtin:codemode","builtin:tool-search",{"$matches":"/subfleet-pi-[^/]+/subfleet\\.js$"}]}},
     // Act by reloading the same Pi backend with a list, then launching another chat.
     {"id":"configure","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    type: pi","to":"    type: pi\n    managed_extensions: [\"./custom compaction\", restore-skills]"}},
@@ -22,7 +22,7 @@
     {"id":"updated-options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
     {"id":"custom-chat","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"custom","configuration":"coding","cwd":"{{steps.workspace.response.cwd}}","physical_cwd":"{{steps.workspace.response.cwd}}","revision":"{{steps.updated-options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
     // Assert both chats qualified with the real Subfleet bridge, and only the second peer received extra paths.
-    {"id":"custom-ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations ORDER BY owner","format":"column"},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250},"expect":{"values":["ready","ready"]}},
+    {"id":"custom-ready","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT status FROM managed_conversations ORDER BY owner","format":"column"},"expect":{"values":["ready","ready"]}},
     {"id":"custom-extensions","kind":"verify","handler":"QueueExtensions","request":{},
       // Assert the exact configured paths beside the YAML, not their aliases or workspace-relative lookalikes.
       "expect":{"isolated":true,"extensions":["builtin:codemode","builtin:tool-search",{"$matches":"/subfleet-pi-[^/]+/subfleet\\.js$"},"{{steps.compact.response.cwd}}","{{steps.skills.response.cwd}}"]}}

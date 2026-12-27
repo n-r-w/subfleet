@@ -67,7 +67,7 @@
     {"id": "foreign-global-id", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-2"], "timeout_seconds": 1}}, "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
     // Observe real SDK progress before releasing beta, then observe settlement on that wait.
     // Act by starting a progress-enabled wait while beta is held.
-    {"id": "watch-beta", "kind": "action", "handler": "BeginMCP", "request": {"client": "a", "tool": "subagent_wait", "progress_token": "beta-wait", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}", "session_ids": ["{{steps.beta-started.response.structured.session_id}}"], "timeout_seconds": 5}}},
+    {"id": "watch-beta", "kind": "action", "handler": "BeginMCP", "request": {"client": "a", "tool": "subagent_wait", "progress_token": "beta-wait", "arguments": {"orchestrator_token": "{{steps.second.response.structured.orchestrator_token}}", "session_ids": ["{{steps.beta-started.response.structured.session_id}}"]}}},
     {"id": "beta-progress", "kind": "verify", "handler": "AwaitMCPProgress", "request": {"client": "a", "token": "beta-wait"},
       // Assert that the wait reports progress before release.
       "expect": {"progress": 1, "message": {"$not_empty":true}}},
@@ -81,7 +81,7 @@
       "expect": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "alpha", "status": "running"}]}}},
     // Act by releasing alpha and waiting for its answer.
     {"id": "finish-alpha", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.alpha-gate.response.cwd}}", "command": "finish"}},
-    {"id": "alpha-done", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 2}},
+    {"id": "alpha-done", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"]}},
       // Assert that alpha completes with its own answer.
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "The report mentions SQLite, exit status 24 and stderr."}]}}},
     {"id": "live-events", "kind": "action", "handler": "ReadSSE", "request": {"name": "live", "count": 3, "timeout_ms": 20000},
@@ -108,7 +108,7 @@
     // Act by restarting and waiting with alpha's original credential from a fresh connection.
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-b", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "b"}},
-    {"id": "persisted-alpha", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 2}}},
+    {"id": "persisted-alpha", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"]}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"persisted-alpha-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"The report mentions SQLite, exit status 24 and stderr."}]}},
     {"id": "alpha-after-restart", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.alpha-gate.response.cwd}}"},

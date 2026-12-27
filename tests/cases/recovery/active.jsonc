@@ -10,14 +10,14 @@
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"cwd","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.cwd.response.cwd}}","prompt":"hold","description":"fixture"}},"expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1}},
     {"id":"record-before","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
-    {"id":"checkpoint","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT json_extract(observation_json,'$.answer') FROM sessions","format":"column"},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125},"expect":{"values":["controlled answer"]}},
+    {"id":"checkpoint","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT json_extract(observation_json,'$.answer') FROM sessions","format":"column"},"expect":{"values":["controlled answer"]}},
     {"id":"binding","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"}},
     // Act by killing the daemon while the accepted turn is active.
     {"id":"crash","kind":"action","handler":"CrashDaemon","request":{}},
     // Assert that the original pane survives daemon death before adding the remaining outputs.
-    {"id":"survives","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"survives","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.cwd.response.cwd}}","sessions":2,"gone":false}},
     // Arrange the remaining native outputs and idle state while the daemon is down.
     {"id":"private","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"private-tool"}},
     {"id":"record-after","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"combined"}},
@@ -25,10 +25,10 @@
     // Act by restarting and waiting on the recovered turn.
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Assert that recovery keeps the binding, does not resend input, and records the seven outputs and one terminal event.
     {"id":"adopted","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT runtime_json||'|'||handler_id||'|'||installed_version||'|'||driver_launch_json FROM sessions"},"expect":"{{steps.binding.response}}"},
-    {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}},
+    {"id":"after","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.cwd.response.cwd}}","inputs":1}},
     {"id":"check-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.after.response}}","expected":{"inputs":["hold"],"id":"{{steps.peer.response.id}}"}}},
     // Assert the recovered tool exchange retains the original arguments and result in SQLite.
     {"id":"saved-tools","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT json_extract(payload_json,'$.kind')||':'||coalesce(json_extract(payload_json,'$.tool_args.orchestrator_token')||':'||json_extract(payload_json,'$.tool_args.nested[0].orchestrator_token')||':'||json_extract(payload_json,'$.tool_args.nested[0].detail')||':'||json_extract(payload_json,'$.tool_args.nested[0].keep'),json_extract(payload_json,'$.text'),'') FROM session_events WHERE kind='output' AND json_extract(payload_json,'$.kind') IN ('tool_call','tool_result') ORDER BY seq","format":"column"},

@@ -11,11 +11,11 @@
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.projects.response.upper}}","description":"first","prompt":"first workspace"}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"first-done","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"first-done","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first workspace"}]}}},
     {"id":"second","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.projects.response.lower}}","description":"second","prompt":"second workspace"}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"session_id":"sf-2"}}},
-    {"id":"second-done","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-2"],"timeout_seconds":2}},
+    {"id":"second-done","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-2"]}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"second workspace"}]}}},
     // Act by filtering the Operator list for each project in turn.
     {"id":"upper-list","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.projects.response.upper}}"]}},

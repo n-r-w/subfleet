@@ -13,7 +13,7 @@
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"steered tools","prompt":"watch-tools"}}},
     // Act by steering. The peer sends new tool calls, completes the old command and search, then finishes the new calls.
     {"id":"steer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"review changes"}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Assert recorded ownership directly: late command and search results belong to the old prompt.
     {"id":"ownership","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||json_extract(payload_json,'$.tool_id') FROM session_events WHERE json_extract(payload_json,'$.kind')='tool_result' ORDER BY seq","format":"column"},
       "expect":{"values":["1:watch-command","1:watch-search","2:watch-file","2:watch-mcp","2:watch-read","2:watch-label","2:watch-workflow","2:watch-workflow-failed"]}},

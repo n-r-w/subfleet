@@ -23,7 +23,7 @@
     // Act by starting two held peers and beginning a single wait without mode.
     {"id":"fast","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"pi-worker","cwd":"{{steps.fast-gate.response.cwd}}","description":"fast","prompt":"hold"}}},
     {"id":"slow","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"pi-worker","cwd":"{{steps.slow-gate.response.cwd}}","description":"slow","prompt":"hold"}}},
-    {"id":"begin-first","kind":"action","handler":"BeginMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"],"timeout_seconds":3},"progress_token":"both-running"}},
+    {"id":"begin-first","kind":"action","handler":"BeginMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"]},"progress_token":"both-running"}},
     {"id":"both-running","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"parent","token":"both-running"}},
     {"id":"steer-fast","kind":"action","handler":"CallMCP","request":{"client":"control","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"first answer"}},
       // Assert steering worked and the wait returned without waiting for the still-running sibling.
@@ -31,14 +31,14 @@
     {"id":"first","kind":"action","handler":"FinishMCP","request":{"client":"parent"},"expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first answer"}]}}},
     {"id":"slow-unclaimed","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT s.status, (a.delivered_at_ms IS NULL) AS unread FROM sessions s JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id WHERE s.id='sf-2'"},"expect":{"rows":[{"status":"running","unread":1}]}},
     // Act by waiting on the delivered session alone, then waiting on it with the held sibling.
-    {"id":"inactive","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"inactive","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert immediate inactivity and a mixed timeout without consuming the running attempt.
       "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     {"id":"timeout","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"],"timeout_seconds":0.05}},
       "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true},"timed_out":true}}},
     {"id":"timeout-not-claimed","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT CAST(count(*) AS TEXT) FROM execution_attempts WHERE session_id='sf-2' AND delivered_at_ms IS NOT NULL","format":"column"},"expect":{"values":["0"]}},
     // Act by starting a mixed wait, then steering the running sibling to completion.
-    {"id":"begin-mixed","kind":"action","handler":"BeginMCP","request":{"client":"mixed","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"],"timeout_seconds":3},"progress_token":"one-running"}},
+    {"id":"begin-mixed","kind":"action","handler":"BeginMCP","request":{"client":"mixed","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"]},"progress_token":"one-running"}},
     {"id":"one-running","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"mixed","token":"one-running"}},
     {"id":"steer-slow","kind":"action","handler":"CallMCP","request":{"client":"control","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-2","message":"second answer"}},
       // Assert the wait delivered the newly settled sibling and listed only the older inactive session.
@@ -56,12 +56,12 @@
     // Arrange a running sibling before requesting the already-settled answer.
     {"id":"hold-sibling","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-2","message":"hold"}},"expect":{"is_error":false,"structured":{}}},
     // Act by reading the already-settled turn and sending once it has been delivered.
-    {"id":"ready","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"],"timeout_seconds":3}},
+    {"id":"ready","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"follow-up answer"}]}}},
     {"id":"now-send","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"latest answer"}},"expect":{"is_error":false,"structured":{}}},
-    {"id":"latest","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"latest","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"latest answer"}]}}},
-    {"id":"read-once","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}},
+    {"id":"read-once","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}},
     // Arrange an unread failed turn, an active turn to abort, and an active turn that completes during stop.
     {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"pi-worker","cwd":"{{steps.failed-gate.response.cwd}}","description":"failed","prompt":"fail-on-abort"}}},
@@ -74,7 +74,7 @@
       // Assert parent stop consumes failed and stopped outcomes but leaves a natural answer readable once.
       "expect":{"is_error":false,"structured":{"outcome":"failed"}}},
     // Arrange a blocked wait on the running peer before aborting it from another connection.
-    {"id":"begin-stop-wait","kind":"action","handler":"BeginMCP","request":{"client":"control","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-4"],"timeout_seconds":3},"progress_token":"stop-wait"}},
+    {"id":"begin-stop-wait","kind":"action","handler":"BeginMCP","request":{"client":"control","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-4"]},"progress_token":"stop-wait"}},
     {"id":"stop-wait-ready","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"control","token":"stop-wait"}},
     {"id":"stop-running","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-4"}},"expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
     {"id":"stop-wait","kind":"action","handler":"FinishMCP","request":{"client":"control"},
@@ -83,14 +83,14 @@
     {"id":"parent-stopped","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.stopped_by, (a.delivered_at_ms IS NOT NULL) AS delivered FROM turn_results r JOIN execution_attempts a ON a.session_id=r.session_id AND a.prompt_number=r.prompt_number WHERE r.session_id='sf-4'"},
       "expect":{"rows":[{"outcome":"stopped","stopped_by":"parent","delivered":1}]}},
     {"id":"stop-natural","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-5"}},"expect":{"is_error":false,"structured":{"outcome":"completed"}}},
-    {"id":"after-stops","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-4","sf-5","sf-3"],"timeout_seconds":3}},
+    {"id":"after-stops","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-4","sf-5","sf-3"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-5","outcome":"completed","response":"drained"}],"inactive_session_ids":["sf-4","sf-3"],"notice":{"$not_empty":true}}}},
-    {"id":"after-completed","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-5"],"timeout_seconds":3}}},
+    {"id":"after-completed","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-5"]}}},
     // Arrange a held Pi turn using the same FIFO after the parent released the failed peer.
     {"id":"race-start","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"pi-worker","cwd":"{{steps.failed-gate.response.cwd}}","description":"competing waits","prompt":"race answer"}}},
     // Act by blocking two independent waits on the held turn, then releasing it once.
-    {"id":"begin-race-parent","kind":"action","handler":"BeginMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-6"],"timeout_seconds":3},"progress_token":"race-parent"}},
-    {"id":"begin-race-control","kind":"action","handler":"BeginMCP","request":{"client":"control","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-6"],"timeout_seconds":3},"progress_token":"race-control"}},
+    {"id":"begin-race-parent","kind":"action","handler":"BeginMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-6"]},"progress_token":"race-parent"}},
+    {"id":"begin-race-control","kind":"action","handler":"BeginMCP","request":{"client":"control","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-6"]},"progress_token":"race-control"}},
     {"id":"race-parent-blocked","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"parent","token":"race-parent","ignore_token":"both-running"}},
     {"id":"race-control-blocked","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"control","token":"race-control","ignore_token":"stop-wait"}},
     {"id":"release-race","kind":"action","handler":"ReleasePi","request":{"cwd":"{{steps.failed-gate.response.cwd}}","command":"complete"}},
@@ -108,11 +108,11 @@
       "expect_mode":"partial","expect":{"is_error":true}},
     {"id":"failure-remains-unread","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT attempt_id, (delivered_at_ms IS NULL) AS unread FROM execution_attempts WHERE session_id='sf-7' ORDER BY attempt_id"},"expect":{"rows":[{"attempt_id":1,"unread":1}]}},
     // Act by consuming the failed result, then sending a fresh turn.
-    {"id":"read-failure","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-7"],"timeout_seconds":3}},"expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-7","outcome":"failed"}]}}},
+    {"id":"read-failure","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-7"]}},"expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-7","outcome":"failed"}]}}},
     {"id":"send-after-failure-read","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-7","message":"resumed after failure"}},
       // Assert the peer accepts the follow-up and delivers its new answer.
       "expect":{"is_error":false,"structured":{}}},
-    {"id":"resumed-failed-result","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-7"],"timeout_seconds":3}},
+    {"id":"resumed-failed-result","kind":"action","handler":"CallMCP","request":{"client":"parent","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-7"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-7","outcome":"completed","response":"resumed after failure"}]}}}
   ],
   // Assert that the natural answer is now inactive too.

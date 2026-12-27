@@ -20,8 +20,12 @@
     {"id":"pending","kind":"action","handler":"ReadRawSSE","request":{"name":"task","count":2,"event":"task_activity","match":{"data":{"kind":"tool_call"}}},
       // Assert the two pending Subfleet calls are visible before their MCP effects.
       "expect_mode":"partial","expect":{"frames":[{"id":{"$present":true},"data":{"chat":{"tool_id":"workflow_activate","tool_server":"subfleet"},"hidden":{"$absent":true}}},{"id":{"$present":true},"data":{"chat":{"tool_id":"subagent_start","tool_server":"subfleet"},"hidden":{"$absent":true}}}]}},
-    // Act by releasing the peer, then consume corrections on the same connection.
+    // Arrange the foreign result before activation so it cannot split the workflow page.
+    {"id":"foreign-ready","kind":"action","handler":"ReadRawSSE","request":{"name":"task","count":1,"event":"task_activity","match":{"data":{"kind":"tool_result","chat":{"tool_id":"foreign-start"}}}}},
+    // Act by allowing each MCP effect only after the previous native result is durable.
     {"id":"release","kind":"publish","handler":"WriteReloadFile","request":{"path":"commit-tools","content":"go"}},
+    {"id":"activated","kind":"await","handler":"QuerySQL","request":{"sql":"SELECT tool_id FROM managed_events WHERE kind='tool_result' AND tool_id='workflow_activate'","format":"column"},"expect":{"values":["workflow_activate"]}},
+    {"id":"delegate","kind":"publish","handler":"WriteReloadFile","request":{"path":"start-child","content":"go"}},
     {"id":"corrections","kind":"action","handler":"ReadRawSSE","request":{"name":"task","count":2,"event":"task_activity","match":{"data":{"kind":"tool_call","hidden":true}}},
       // Assert live corrections target the original cursor without advancing the resumable SSE ID.
       "expect_mode":"partial","expect":{"frames":[{"id":{"$absent":true},"data":{"cursor":"{{steps.pending.response.frames.0.data.cursor}}","chat":{"tool_id":"workflow_activate"}}},{"id":{"$absent":true},"data":{"cursor":"{{steps.pending.response.frames.1.data.cursor}}","chat":{"tool_id":"subagent_start"}}}]}},

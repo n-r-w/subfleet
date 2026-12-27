@@ -14,7 +14,7 @@
     {"id":"wrong","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"do not replay"}},
       // Assert that send reports uncertain delivery.
       "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     // Assert that prior progress is retained and the failed candidate's cause includes both the exit and broken pipe, separately from the active turn's failure.
     {"id":"prior-output","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||json_extract(payload_json,'$.text') FROM session_events WHERE kind='output' ORDER BY seq","format":"column"},"expect":{"values":["1:prior progress before loss"]}},

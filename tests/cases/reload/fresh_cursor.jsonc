@@ -10,7 +10,7 @@
     {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
     {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"first answer","description":"reload fixture"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first answer"}]}}},
     // Act by opening a fresh SSE stream with the initiating agent and no cursor.
     {"id":"original","kind":"action","handler":"OpenSSE","request":{"name":"original","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=orchestrator","headers":{"Accept":"text/event-stream"}}}},

@@ -14,13 +14,13 @@
     {"id":"connect-stopper","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"stopper"}},
     // Act by starting a steer and waiting until the native RPC is acknowledged but delivery is still unconfirmed.
     {"id":"pending","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"session_id":"sf-1","message":"candidate input","orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
-    {"id":"acked","kind":"await","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}","await_steer_ack":true},"retry":{"timeout_ms":2500,"interval_ms":10,"max_attempts":250}},
+    {"id":"acked","kind":"await","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}","await_steer_ack":true}},
     // Act by stopping from the second connection before the matching user item arrives.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"stopper","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       // Assert that the active turn stops while the pending send reports uncertain delivery.
       "expect":{"is_error":false,"structured":{"outcome":"stopped"}}},
     {"id":"send-result","kind":"action","handler":"FinishMCP","request":{"client":"conn"},"expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"stopper","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"stopper","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"result-status","kind":"action","handler":"CallMCP","request":{"client":"stopper","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}},

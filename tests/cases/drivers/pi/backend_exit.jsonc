@@ -13,7 +13,7 @@
       "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
     // Act by releasing the accepted turn with a process exit.
     {"id": "release", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "command": "exit"}},
-    {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["{{steps.submit.response.structured.session_id}}"], "timeout_seconds": 2}},
+    {"id": "failed-turn", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["{{steps.submit.response.structured.session_id}}"]}},
       // Assert that the turn and session report failure, the peer is gone after one submission, and the original exit status and stderr are saved.
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}},
     {"id": "failed-session", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "{{steps.submit.response.structured.session_id}}"}},
@@ -42,7 +42,7 @@
       "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
     {"id": "refusal-diagnostic", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-3'","format":"column"},
       "expect": {"values": ["prompt_refused:0:refused!\noriginal condition."]}},
-    {"id": "refusal-process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.refusal-gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 600, "interval_ms": 10, "max_attempts": 60}},
+    {"id": "refusal-process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.refusal-gate.response.cwd}}", "await_release": true}},
     {"id": "check-refusal-process", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.refusal-process.response}}", "expected": {"gone": true, "submissions": 1}}},
     // The executable can disappear between the version probe and the actual RPC spawn.
     // Arrange an executable that disappears after the version probe.

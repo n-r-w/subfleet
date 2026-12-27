@@ -19,10 +19,10 @@
     {"id": "history", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT prompt_number, kind FROM session_events ORDER BY seq"}, "expect": {"rows":[{"prompt_number":1,"kind":"session_created"},{"prompt_number":1,"kind":"backend_session_bound"},{"prompt_number":1,"kind":"input_sent"},{"prompt_number":1,"kind":"turn_accepted"},{"prompt_number":2,"kind":"input_sent"}]}},
     {"id": "results", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT outcome FROM turn_results","format":"column"}, "expect": {"values": []}},
     {"id": "unchanged", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT status||':'||prompt_number||':'||last_event_seq||':'||coalesce(outcome,'-') FROM sessions","format":"column"}, "expect": {"values": ["running:1:5:-"]}},
-    {"id": "release", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}, "retry": {"timeout_ms": 2500, "interval_ms": 10, "max_attempts": 250}},
+    {"id": "release", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
     // Assert that the one peer is released after two submissions without abort or replay.
     {"id": "check-release", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.release.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}}
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}}}
   ],
   // Assert that wait returns a failed turn despite the rolled-back decision.
   "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}

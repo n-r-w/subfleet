@@ -16,7 +16,7 @@
     {"id":"plain","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects/create","body":{"operation_id":"plain","parent_path":"{{steps.parent.response.cwd}}","folder_name":"plain"},"headers":{"Content-Type":"application/json"}},
       // Assert admission and the identity returned by the completed operation.
       "expect_mode":"partial","expect":{"status":202,"body":{"operation_id":"plain"}}},
-    {"id":"done-plain","kind":"await","handler":"CallHTTP","retry":{"timeout_ms":4000,"interval_ms":10,"max_attempts":300},"request":{"method":"GET","path":"/api/v1/web/worktree-operations/{item}","path_params":{"item":"plain"},"capture_headers":["Mcp-Session-Id"]},"expect":{"body":{"status":"succeeded"}},"expect_mode":"partial"},
+    {"id":"done-plain","kind":"await","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/worktree-operations/{item}","path_params":{"item":"plain"},"capture_headers":["Mcp-Session-Id"]},"expect":{"body":{"status":"succeeded"}},"expect_mode":"partial"},
     {"id":"check-plain","kind":"verify","handler":"Verify","request":{"actual":"{{steps.done-plain.response}}","mode":"partial","expected":{"status":200,"body":{"project":{"explicit":true,"name":"plain","is_git":false,"root_path":{"$matches":"/projects/plain$"}}}}}},
     // Assert the project can be read independently of the retained operation.
     {"id":"get-plain","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}","path_params":{"project":"{{steps.done-plain.response.body.project.key}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"name":"plain","explicit":true,"is_git":false}}},
@@ -25,14 +25,14 @@
     {"id":"empty","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects/create","body":{"operation_id":"empty","parent_path":"{{steps.parent.response.cwd}}","folder_name":"empty","initialize_git":true},"headers":{"Content-Type":"application/json"}},
       // Assert admission and the identity returned by the completed operation.
       "expect_mode":"partial","expect":{"status":202,"body":{"operation_id":"empty"}}},
-    {"id":"done-empty","kind":"await","handler":"CallHTTP","retry":{"timeout_ms":4000,"interval_ms":10,"max_attempts":300},"request":{"method":"GET","path":"/api/v1/web/worktree-operations/{item}","path_params":{"item":"empty"},"capture_headers":["Mcp-Session-Id"]},"expect":{"body":{"status":"succeeded"}},"expect_mode":"partial"},
+    {"id":"done-empty","kind":"await","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/worktree-operations/{item}","path_params":{"item":"empty"},"capture_headers":["Mcp-Session-Id"]},"expect":{"body":{"status":"succeeded"}},"expect_mode":"partial"},
     {"id":"check-empty","kind":"verify","handler":"Verify","request":{"actual":"{{steps.done-empty.response}}","mode":"partial","expected":{"status":200,"body":{"project":{"explicit":true,"name":"empty","is_git":true,"root_path":{"$matches":"/projects/empty$"}}}}}},
     // Assert the project can be read independently of the retained operation.
     {"id":"get-empty","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}","path_params":{"project":"{{steps.done-empty.response.body.project.key}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"name":"empty","explicit":true,"is_git":true}}},
 
     // Act on a remote that is not a repository.
     {"id":"bad","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects/create","body":{"operation_id":"bad","parent_path":"{{steps.parent.response.cwd}}","folder_name":"copy","repository_url":"https://example.invalid/bad.git"},"headers":{"Content-Type":"application/json"}}},
-    {"id":"failed","kind":"await","handler":"CallHTTP","retry":{"timeout_ms":4000,"interval_ms":10,"max_attempts":300},"request":{"method":"GET","path":"/api/v1/web/worktree-operations/{item}","path_params":{"item":"bad"},"capture_headers":["Mcp-Session-Id"]},"expect":{"body":{"status":"failed"}},"expect_mode":"partial"},
+    {"id":"failed","kind":"await","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/worktree-operations/{item}","path_params":{"item":"bad"},"capture_headers":["Mcp-Session-Id"]},"expect":{"body":{"status":"failed"}},"expect_mode":"partial"},
     // Assert a real Git diagnostic is retained, no third project exists and the destination is reusable.
     {"id":"failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed.response}}","mode":"partial","expected":{"status":200,"body":{"error":{"$matches":"git clone:.*"},"project":{"$absent":true}}}}},
     {"id":"registered","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/projects"},"expect_mode":"partial","expect":{"status":200,"body":[{"explicit":true},{"explicit":true}]}},
@@ -41,7 +41,7 @@
     {"id":"copy","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects/create","body":{"operation_id":"copy","parent_path":"{{steps.parent.response.cwd}}","folder_name":"copy","repository_url":"https://example.invalid/source.git"},"headers":{"Content-Type":"application/json"}},
       // Assert admission and the identity returned by the completed operation.
       "expect_mode":"partial","expect":{"status":202,"body":{"operation_id":"copy"}}},
-    {"id":"done-copy","kind":"await","handler":"CallHTTP","retry":{"timeout_ms":4000,"interval_ms":10,"max_attempts":300},"request":{"method":"GET","path":"/api/v1/web/worktree-operations/{item}","path_params":{"item":"copy"},"capture_headers":["Mcp-Session-Id"]},"expect":{"body":{"status":"succeeded"}},"expect_mode":"partial"},
+    {"id":"done-copy","kind":"await","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/worktree-operations/{item}","path_params":{"item":"copy"},"capture_headers":["Mcp-Session-Id"]},"expect":{"body":{"status":"succeeded"}},"expect_mode":"partial"},
     {"id":"check-copy","kind":"verify","handler":"Verify","request":{"actual":"{{steps.done-copy.response}}","mode":"partial","expected":{"status":200,"body":{"project":{"explicit":true,"name":"copy","is_git":true,"root_path":{"$matches":"/projects/copy$"}}}}}},
     // Assert the project can be read independently of the retained operation.
     {"id":"get-copy","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}","path_params":{"project":"{{steps.done-copy.response.body.project.key}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"name":"copy","explicit":true,"is_git":true}}},

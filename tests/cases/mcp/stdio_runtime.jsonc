@@ -123,7 +123,7 @@
       // Assert that the follow-up is accepted in the existing session.
       "expect":{"is_error":false,"structured":{}}},
     // Act by waiting again for alpha's own answer.
-    {"id":"alpha-done","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"alpha-done","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       // Assert that the new wait returns the follow-up answer under the original local ID.
       "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"alpha follow-up"}]}}},
     // Act by stopping beta using the other owner's credential and the same local ID.
@@ -133,7 +133,7 @@
     // Act by closing the bridge, reconnecting, and reading beta with its original credential.
     {"id":"close","kind":"action","handler":"CloseMCP","request":{"client":"stdio"}},
     {"id":"reconnect","kind":"action","handler":"ConnectStdioMCP","request":{"client":"new"}},
-    {"id":"beta-done","kind":"action","handler":"CallMCP","request":{"client":"new","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-b.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"beta-done","kind":"action","handler":"CallMCP","request":{"client":"new","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-b.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"beta-done-status","kind":"action","handler":"CallMCP","request":{"client":"new","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.owner-b.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}

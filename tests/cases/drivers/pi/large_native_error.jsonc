@@ -13,7 +13,7 @@
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.peer.response.cwd}}", "description": "large record", "prompt": "large-native-error", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
       "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
     // Assert the failed outcome and its exact native diagnostic, without delivery uncertainty.
-    {"id": "failed", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 5}},
+    {"id": "failed", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}},
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}},
     {"id": "native-diagnostic", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT json_extract(failure_json,'$.code')||':'||json_extract(failure_json,'$.uncertain')||':'||json_extract(failure_json,'$.message') FROM turn_results WHERE session_id='sf-1' AND prompt_number=1", "format": "column"},
       "expect": {"values": ["turn_failed:0:provider failed"]}},
@@ -21,7 +21,7 @@
     {"id": "send", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1", "message": "large-retry"}},
       "expect": {"is_error": false, "structured": {}}},
     // Assert the retry completes the same turn and only the recovered answer is persisted as its result.
-    {"id": "completed", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 5}},
+    {"id": "completed", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}},
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "recovered answer"}]}}},
     {"id": "stored-answer", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT outcome||':'||response FROM turn_results WHERE session_id='sf-1' AND prompt_number=2", "format": "column"},
       "expect": {"values": ["completed:recovered answer"]}},

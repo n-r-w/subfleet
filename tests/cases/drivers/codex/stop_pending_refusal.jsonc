@@ -14,13 +14,13 @@
     {"id":"connect-stopper","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"stopper"}},
     // Act by starting a steer and waiting for its native acknowledgment without delivery confirmation.
     {"id":"pending","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"session_id":"sf-1","message":"candidate input","orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}},
-    {"id":"acked","kind":"await","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}","await_steer_ack":true},"retry":{"timeout_ms":2500,"interval_ms":10,"max_attempts":250}},
+    {"id":"acked","kind":"await","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}","await_steer_ack":true}},
     // Act by requesting stop from the second connection while delivery is pending.
     {"id":"stop","kind":"action","handler":"CallMCP","request":{"client":"stopper","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}},
       // Assert that stop fails independently of the unconfirmed send.
       "expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
     {"id":"send-result","kind":"action","handler":"FinishMCP","request":{"client":"conn"},"expect":{"is_error":true,"structured":{"error":{"$not_empty":true}}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"stopper","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"stopper","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"},"expect":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","turn/steer","turn/interrupt"]}},
     {"id":"history","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT prompt_number||':'||kind||':'||coalesce(json_extract(payload_json,'$.text'),'') FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_steered','turn_finished') ORDER BY seq","format":"column"},
       // Assert that the canceled candidate has no steering acceptance, the original answer is retained, and suspension records the interrupt fault separately.

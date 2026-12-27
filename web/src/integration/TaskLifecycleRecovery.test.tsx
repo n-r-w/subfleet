@@ -1,3 +1,4 @@
+import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { get, set } from 'idb-keyval';
 import { expect, it } from 'vitest';
@@ -5,6 +6,55 @@ import type { Local, Operation } from '../state/workbenchJournal';
 import { action, alpha, beta, fleet, project } from '../test/lifecycle';
 import { browse, page, StubEventSource } from '../test/shell';
 import { connect, managed, typeText } from '../test/workbench';
+
+// A sidebar selection allows local typing before either a first read or a cached refresh finishes.
+it.each(['first', 'cached'])('keeps the draft editable during a %s chat read', async (visit) => {
+  // Arrange a pending detail read for the selected chat.
+  const detail = `tasks/${alpha.id}`;
+  let resolve!: (response: Response) => void;
+  const pending = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  let defer = false;
+  const { calls } = fleet([alpha, beta], {
+    intercept: (path) => (defer && path === detail ? pending.then((r) => r.clone()) : undefined),
+  });
+  browse(`/tasks/${visit === 'cached' ? alpha.id : beta.id}`);
+  await connect();
+  if (visit === 'cached') {
+    await screen.findByText(alpha.title, { selector: '.sf-task-head strong' });
+    fireEvent.click(await screen.findByRole('button', { name: /^(?!Actions for).*Neighbor/ }));
+  }
+  await screen.findByText(beta.title, { selector: '.sf-task-head strong' });
+  defer = true;
+  const reads = calls.filter(([path]) => path === detail).length;
+
+  // Act by switching chats and trying Enter while the server is still silent.
+  fireEvent.click(await screen.findByRole('button', { name: /^(?!Actions for).*Plan migration/ }));
+  await waitFor(() =>
+    expect(calls.filter(([path]) => path === detail).length).toBeGreaterThan(reads),
+  );
+  const field = screen.getByRole('textbox', { name: 'Instruction' });
+  field.focus();
+  typeText(field, 'early draft');
+  const editor = EditorView.findFromDOM(field);
+  act(() => editor?.dispatch({ selection: { anchor: 3 } }));
+  fireEvent.keyDown(field, { key: 'Enter' });
+  const send = () => screen.getByRole('button', { name: 'Send ↵' });
+
+  // Assert submission stays unavailable while editing is local.
+  expect(send()).toBeDisabled();
+  expect(calls.some(([path]) => path.endsWith('/messages'))).toBe(false);
+
+  // Act by completing the detail read.
+  await act(async () => resolve(Response.json(managed)));
+
+  // Assert the editor keeps the text, focus and caret as delivery becomes available.
+  await waitFor(() => expect(send()).toBeEnabled());
+  expect(field).toHaveFocus();
+  expect(field).toHaveTextContent('early draft');
+  expect(editor?.state.selection.main.head).toBe(3);
+});
 
 // Holds a fixture's HTTP response until the test releases that request.
 function responseGate() {

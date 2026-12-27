@@ -11,7 +11,7 @@
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
     {"id":"first","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.projects.response.lower}}","description":"first","prompt":"first workspace"}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
-    {"id":"first-done","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}},
+    {"id":"first-done","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
       "expect_mode":"partial","expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first workspace"}]}}},
     // Act by filtering the session list with each spelling of the project path.
     {"id":"upper-list","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.projects.response.upper}}"]}},

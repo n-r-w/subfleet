@@ -11,9 +11,9 @@
     {"id": "a", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control-reprobe"}},
     {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.a.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
       "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
-    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "timeout_seconds": 2, "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
+    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}"}},
       "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}},
-    {"id": "cold", "kind": "await", "handler": "CallMCP", "retry": {"timeout_ms": 4000, "interval_ms": 10, "max_attempts": 250}, "request": {"client": "conn", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
+    {"id": "cold", "kind": "await", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
       "expect": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}},
     {"id": "binding-before", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT handler_id||':'||installed_version||':'||status||':'||prompt_number||':'||last_event_seq FROM sessions","format":"column"}, "expect": {"values": ["agent-settled-rpc:1.7.0:suspended:1:7"]}},
     // Arrange a trigger that refuses binding the new installed version.
@@ -27,7 +27,7 @@
     {"id": "results", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT prompt_number, outcome, response FROM turn_results"}, "expect": {"rows":[{"prompt_number":1,"outcome":"completed","response":"first"}]}},
     {"id": "peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "await_release": true, "inspect_commands": true, "inspect_launch_settings": true},
       "expect": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1, "launch_settings": {"model": "fixture-model", "native_probes": 0, "version_probes": 2}}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"]}}},
     // Assert the wait did not replay the result and the stored outcome remains available.
     {"id":"result-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"first"}]}}
   ],

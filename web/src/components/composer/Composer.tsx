@@ -3,7 +3,6 @@ import type { EditorView } from '@codemirror/view';
 import { Dropdown } from 'antd';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Chat, Intent } from '../../api/types';
-import type { TaskState } from '../../state/taskHistory';
 import type { Draft, Workbench } from '../../state/useWorkbench';
 import { IntentButton } from '../ui/IntentButton';
 import { IconButton } from '../ui/ViewHeader';
@@ -48,23 +47,24 @@ interface Action {
 /** Hosts the managed chat's main draft, delivery controls, and independent queue editor. */
 export function Composer({
   work,
-  snapshot,
+  id,
   chat,
   current,
   focusRestored,
   focusRecovery,
 }: {
   work: Workbench;
-  snapshot: TaskState;
-  chat: Chat;
+  /** Local draft owner, independent of history loading. */
+  id: string;
+  /** Delivery capabilities are unavailable during the initial read. */
+  chat?: Chat;
   current: boolean;
   /** Present only for the selected restored chat until focus is handled. */
   focusRestored?: () => void;
   /** Focuses the explicit recovery action when available. */
   focusRecovery?: () => void;
 }) {
-  const { id } = snapshot.task;
-  const { controls, epoch, attempt_id, can_send } = chat;
+  const { controls, epoch, attempt_id, can_send } = chat ?? {};
   const draft = work.local.drafts[id] ?? empty;
   const { text, command } = draft;
   const editor = useRef<EditorView>(null);
@@ -78,7 +78,7 @@ export function Composer({
   );
   const images = useImages(id, draft.images, (next) => work.draft(id, { ...draft, images: next }));
   const working = !!controls?.can_queue;
-  const disabled = !current || !work.enabled || !!work.pending(id);
+  const disabled = !chat || !current || !work.enabled || !!work.pending(id);
   // Restore is a one-time selection, not permission to follow future catalog changes.
   useLayoutEffect(() => {
     if (disabled || (!can_send && !working) || !command?.restoring || !promptBinding(draft)) return;
@@ -86,7 +86,7 @@ export function Composer({
     if (selected?.kind === 'prompt_bound') work.draft(id, { ...draft, command: selected });
   }, [disabled, can_send, working, command, draft, text, chat, work, id]);
   const canCompact = !disabled && !!controls?.can_compact;
-  const failed = chat.status === 'failed' && !can_send && !working;
+  const failed = chat?.status === 'failed' && !can_send && !working;
   useLayoutEffect(() => {
     if (!focusRestored || !current || !work.ready || !editor.current) return;
     if (failed) focusRecovery?.();
@@ -107,17 +107,18 @@ export function Composer({
 
   // Both entry points submit the same guards; only slash submission owns the draft.
   function compact(fromDraft: boolean) {
-    if (!controls || !canCompact) return;
+    if (!chat || !controls || !canCompact) return;
     void work.run({
       kind: 'compact',
       task: id,
-      body: { epoch, capability_revision: controls.capability_revision },
+      body: { epoch: chat.epoch, capability_revision: controls.capability_revision },
       fromDraft,
     });
   }
 
   // Compaction is a local action, never a backend prompt or native catalog command.
   function primary(): Action {
+    if (!chat) return { label: 'Send', intent: 'loading', disabled: true, run: () => {} };
     if (hasCompactPrefix(text)) {
       const issue = !compactSupported
         ? compactUnsupported
@@ -172,7 +173,7 @@ export function Composer({
             ? submit('steer', {
                 binding,
                 text,
-                epoch,
+                epoch: chat.epoch,
                 capability_revision: controls.capability_revision,
                 steer_attempt: attempt_id,
               })
@@ -197,9 +198,9 @@ export function Composer({
   return (
     <section className="sf-composer">
       <div className="sf-composer-status">
-        <OperationStatus work={work} id={id} chat={chat} current={current} />
+        {chat && <OperationStatus work={work} id={id} chat={chat} current={current} />}
       </div>
-      {controls && (
+      {chat && controls && (
         <Queue chat={chat} work={work} id={id} controls={controls} disabled={disabled} />
       )}
       <div className="sf-composer-box">
@@ -273,19 +274,19 @@ export function Composer({
           >
             <IconButton disabled={!work.ready || failed} label="Add" icon={<PlusOutlined />} />
           </Dropdown>
-          {controls && (
+          {chat && controls && (
             <Settings
               choosing={choosing?.model}
               setChoosing={(model) => setChoosing(model ? { key: settingsKey, model } : undefined)}
               id={id}
               work={work}
-              epoch={epoch}
+              epoch={chat.epoch}
               controls={controls}
               disabled={disabled || (!can_send && !working)}
             />
           )}
           <div className="sf-submit">
-            {chat.context_usage && (
+            {chat?.context_usage && (
               <ContextUsageRing
                 usage={chat.context_usage}
                 compactSupported={compactSupported}
