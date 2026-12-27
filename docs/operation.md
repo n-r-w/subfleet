@@ -99,20 +99,36 @@ Set `agents.<name>.max_wait_seconds` to an optional positive integer number of s
 
 ### Session memory
 
-Session memory indexes managed chats and their delegated subagents (including archived work) for on-demand agent recall (`memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, `memory_sketch`) and Web Workbench history search (`Ctrl+K` / `Cmd+K`). Local full-text search works out of the box with zero external services; optional OpenAI-compatible embeddings and Cohere/Jina-compatible reranking providers can be configured independently under top-level `memory:` and reloaded live without restarting the daemon:
+Session memory gives managed agents pull-on-demand access to past conversations (`memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, `memory_sketch`) and powers full-history search in Web Workbench (`Ctrl+K` / `Cmd+K` globally and `Ctrl+F` / `Cmd+F` inside any open chat or subagent).
+
+#### How it works out of the box
+
+- **Managed-only verbatim indexing:** Subfleet automatically indexes completed turns of all managed chats launched from Web Workbench and all delegated subagents spawned under them, including archived conversations. External standalone CLI sessions launched outside Web Workbench are neither indexed nor granted memory tools.
+- **Pull-only and rebuildable:** Subfleet does not inject memory into every prompt and does not summarize or overwrite transcripts. Durable history stays in `<state_dir>/subfleet.db`; the search index lives in a separate rebuildable `<state_dir>/memory.db` (SQLite WAL + FTS5 with Russian/English normalization). Archiving a chat keeps it searchable; deleting a chat, project, or archive permanently purges both history and index.
+- **Two-stage warm-up after startup or upgrade:** Starting or restarting `subfleet serve` never blocks on indexing:
+  1. Direct-history features work immediately (even while `memory.db` is empty): **Find in conversation** (`Ctrl+F`), global search with **Exact** enabled, and agent `memory_sessions`, `memory_get`, `memory_scan`, and structural `memory_sketch`.
+  2. A background indexer backfills the local FTS5 index from newest conversations to oldest (typically a few seconds). Each chat becomes searchable as soon as it is written; after warm-up, only newly settled turns are indexed incrementally.
+  3. When `memory.embeddings` is configured, a single sequential background worker computes vectors in 16-chunk batches (one project at a time) without starving active chats. Already-embedded chunks join hybrid search immediately while remaining chunks stay searchable via full-text; progress survives restarts.
+- **Data hygiene:** Pasted image attachments, explicit `data:...;base64,` URIs, Subfleet internal protocol fields (`orchestrator_token`, `sfo_*` tokens, internal workflow/subagent run coordinates, raw `init` output), and previous `memory_*` tool-result bodies are omitted from the index and outbound provider calls while original chat records in `subfleet.db` remain untouched.
+
+#### Configure optional semantic embeddings and reranking
+
+Local full-text search is enabled by default (`memory.enabled: true`) with zero external dependencies. To enable hybrid semantic search (exact terms plus cross-lingual Russian/English meaning) and optional cross-encoder reranking for agent recall, configure `memory.embeddings` and `memory.reranker` independently in `config.yaml`:
 
 ```yaml
 memory:
   enabled: true
-  # Optional semantic embeddings endpoint (local or remote).
+  # Optional OpenAI-compatible POST /embeddings endpoint (local or remote).
+  # Used for Web global search, agent memory_recall, and semantic memory_sketch.
   embeddings:
     base_url: http://127.0.0.1:11435/v1
     model: bge-m3
-    # api_key_env: OPENROUTER_API_KEY
-    # query_prefix: ""
-    # document_prefix: ""
-    # timeout: 30s
-  # Optional cross-encoder reranker used for agent memory_recall (never Web search).
+    # api_key_env: OPENROUTER_API_KEY # Optional env var holding Bearer token (never put secrets in YAML).
+    # query_prefix: ""                # Optional prefix for models that require it (for example "query: " on e5).
+    # document_prefix: ""             # Optional prefix for stored passages (for example "passage: " on e5).
+    # timeout: 30s                    # Background batch timeout; interactive query embedding caps at 5s.
+  # Optional Cohere/Jina-compatible POST /rerank endpoint.
+  # Used only for agent memory_recall; Web Workbench search skips reranking to stay fast.
   reranker:
     base_url: http://127.0.0.1:11435/v1
     model: bge-reranker-v2-m3
@@ -120,9 +136,31 @@ memory:
     # timeout: 15s
 ```
 
-- Managed main chats receive all five `memory_*` tools by default (up to `all` scope, defaulting queries to `workspace`), except inside projects excluded from memory. Delegated subagents default to `memory_scope: none` and can be granted `current`, `workspace`, or `all` per role under `agents.<name>.memory_scope`. External standalone sessions do not receive memory tools.
-- Open **Settings → Memory & Search** in Web Workbench to check active search mode, independent provider diagnostics (preserving status and error bodies up to 64 KiB with API keys redacted), pending embeddings, or run **Rebuild index** (which rebuilds the derived `memory.db` index from `subfleet.db` without changing saved chats).
-- Open **Project settings → Memory** on any Git repository or directory project to exclude it from indexing and external providers (stopping new dispatches, canceling active requests, and purging existing derived entries while keeping chat history intact; the project stays excluded until re-included, reconciliation or rebuild removes any leftover derived rows if purge fails, and Settings retains the last storage error until rebuild or restart) or re-include it. Full-history **Find in conversation** (`Ctrl+F` / `Cmd+F`) reads local durable history directly and stays available inside excluded projects and when `memory.enabled: false`.
+Provider configuration notes:
+
+- **Local servers (Ollama, `llama.cpp`, TEI, vLLM):** point `base_url` at the server's loopback OpenAI-compatible base URL (for example `http://127.0.0.1:11434/v1` for Ollama or `http://127.0.0.1:11435/v1` for `llama-server`) and omit `api_key_env`.
+- **Remote APIs (OpenAI, OpenRouter, Cohere, Jina, Voyage, etc.):** set `api_key_env` to the name of an environment variable exported to `subfleet serve` (for example in your shell, `systemd` `EnvironmentFile`, or `launchd` `EnvironmentVariables`). Subfleet sends `Authorization: Bearer <value>` and redacts the secret from logs and diagnostics.
+- **Safe first-time rollout with remote embedding APIs:** Existing projects default to included after upgrading. If you have sensitive projects that must never be sent to a remote provider, start `subfleet serve` first **without** `memory.embeddings`, exclude those projects in **Project settings → Memory**, then add `memory.embeddings` to `config.yaml` and click **Reload config**.
+- **Live reload without restarting:** Click **Reload config** in Web Workbench (or call `POST /api/v1/reload`). Changing `embeddings.model` or `embeddings.document_prefix` invalidates incompatible vectors and recomputes them in the background while full-text search continues uninterrupted. Changing only `query_prefix` or `api_key_env` applies immediately without re-embedding. Setting `memory.enabled: false` hides global Search (`Ctrl+K`) and disables `memory_*` tools while keeping local `Ctrl+F` available.
+- **Graceful fallback:** If either provider is unreachable, misconfigured, or returns an error, active chats and recall calls never fail; search degrades cleanly to the available stages (down to local full-text) and records the original provider error (body capped at 64 KiB with API keys redacted) in logs and **Settings → Memory & Search**.
+
+#### Agent access and role scopes
+
+No separate MCP setup is required: permitted managed chats and subagents automatically discover the five `memory_*` tools over Subfleet's built-in `/mcp` connection.
+
+- **Managed main chats:** Receive all five tools by default (maximum scope `all`, defaulting queries to `workspace`, which groups linked Git worktrees of the same repository), except inside projects excluded from memory.
+- **Delegated subagents:** Default to `memory_scope: none` (no `memory_*` tools advertised or permitted) to keep focused roles free of unrelated history. Grant access per role in `config.yaml` and reload live:
+  ```yaml
+  agents:
+    analyst:
+      backend: pi
+      description: Investigates codebase history and architecture.
+      memory_scope: workspace   # none (default) | current | workspace | all
+  ```
+  - `current`: only the active task and its delegated subagent tree (useful for post-compaction self-recall or inspecting sibling/child runs).
+  - `workspace`: all non-excluded managed history in the same project (including linked Git worktrees).
+  - `all`: all non-excluded projects.
+- **Using memory with agents:** You do not need special prompt boilerplate; agents see `memory_recall`, `memory_get`, `memory_scan`, `memory_sessions`, and `memory_sketch` directly in `tools/list` (see [MCP tool contract](mcp-contract.md#memory-tools)). Simply ask in natural language, for example: *"recall why we chose approach X in earlier chats"*, *"check the exact test failure before compaction"*, or *"inspect what subagent `sf-2` found"*.
 
 #### Orchestrator profile and client settings
 
@@ -467,6 +505,13 @@ In **Files**, browse read-only project or host files without leaving the chat or
 - In plain text/source views and **Raw** Markdown or HTML views, click a line number, Shift-click for an inclusive range, or select source text to build a `#L12` or `#L31-L36` reference. Use **Insert into chat** to insert the reference at your draft caret without sending, or **Copy** to put it on the clipboard. With a working folder, you can choose **Relative path** or **Absolute path**; references default to relative inside that folder and absolute outside it. Without a working folder, only absolute paths are available. Row `⋮` menus also copy or insert file and folder paths without opening a preview; read-only chats omit **Insert into chat** while keeping **Copy**.
 - In the composer, type `@` to search workspace files or navigate directories directly with `@internal/`, `@./`, `@../`, `@~/`, and `@/`. Press **Enter** or **Tab** to insert the highlighted file or folder path. To browse into a folder, click `›` or highlight a folder showing `›` and press **Right arrow** (`→`).
 
+#### Search history and manage memory
+
+- **Global history search (`Ctrl+K` / `Cmd+K` or the Search button in the top bar):** Search across active chats, archived chats, and delegated subagent transcripts. Filter by scope (**Current chat**, **Current project**, **All projects**), toggle **Archived** or **Subagents**, narrow by content category (**Conversation**, **Thinking**, **Tool call**, **Tool output**) or time window (**Last 7d**, **Last 30d**), or switch on **Exact** for literal case-insensitive substring matching (bypassing FTS5 and embeddings). Semantic-only results carry a **Semantic** badge instead of invented highlights. Selecting a hit opens the target chat or subagent (including archived items), loads the matching page, and highlights the entry; **Copy** copies a compact reference without hiding the timestamp.
+- **Full-history find inside an open conversation (`Ctrl+F` / `Cmd+F` or the Find button in the chat/subagent header):** Searches the complete recorded history of the open chat or subagent, including unloaded pages and turns before `/compact`. Step through matches with `Enter` / `Shift+Enter` or `‹` / `›` to jump directly across paginated history and auto-scroll long tool blocks. Press `Ctrl+F` / `Cmd+F` a second time while the find bar is open to fall through to native browser find. Because Find reads local `subfleet.db` history directly, it stays available in excluded projects and when `memory.enabled: false`.
+- **Monitor status and rebuild the index (**Settings → Memory & Search**):** Inspect the active interactive search mode (**Full-text** or **Hybrid**), agent reranker status, configured model names, indexed passage count, pending background embeddings, and independent per-provider error diagnostics (status and response body up to 64 KiB with API keys redacted). Click **Rebuild index** and confirm to recreate the derived `memory.db` from `subfleet.db` without interrupting chats or altering saved history.
+- **Exclude or re-include a project (**Project settings → Memory**):** Open **⋯ → Project settings** on any Git repository or directory project (non-Git projects open directly to the **Memory** tab). Excluding a project stops new dispatches, cancels active requests, hides `memory_*` tools for chats in that project, purges its entries from `memory.db`, and displays a compact crossed-memory icon in the sidebar while keeping chat history intact. The project stays excluded until you re-include it; if purging `memory.db` fails, reconciliation or rebuild cleans any leftover derived rows and Settings retains the last storage error until rebuild or restart.
+
 #### Archive or delete work
 
 - Use **⋯ → Archive** on a managed chat or external session to remove it from the active list without losing its history. For idle items, **Undo** restores the item you just archived. New activity from an external client automatically returns its session to the active list.
@@ -617,3 +662,6 @@ The provided templates start Subfleet at login; they do not automatically restar
 - **A role is available, but tasks still fail:** Availability checks verify the CLI binary and version, not sign-in or model access. Run the backend CLI directly in your terminal to confirm authentication and model configuration.
 - **A delegated task failed or stopped unexpectedly:** Open the session in Web Workbench to inspect its transcript and failure details, and check `<state_dir>/subfleet.log` (or service logs) for backend startup or runtime errors.
 - **A delegated agent cannot access its children:** Use the original `orchestrator_token` from the same delegated session. If acceptance is pending, wait briefly and retry the call.
+- **Global search runs in `Full-text` fallback or shows a provider error:** Open **Settings → Memory & Search** to read the full provider status and response detail (up to 64 KiB). Common causes: the local embeddings/reranker server is not running on `base_url`, the environment variable named in `api_key_env` is unset or empty in the daemon's environment (especially under `systemd` or `launchd`), or a model switch changed vector dimensions. Fix the server or environment variable and click **Reload config**; background embedding resumes automatically.
+- **`memory.db` reports a storage error or corrupt index:** Click **Rebuild index** in **Settings → Memory & Search**. Subfleet recreates `<state_dir>/memory.db` from durable `<state_dir>/subfleet.db` history without modifying or losing saved chats.
+- **An agent does not see `memory_*` tools:** Managed main chats receive them automatically unless `memory.enabled: false` or the chat's root project is excluded in **Project settings → Memory**. Delegated subagents default to `memory_scope: none` and must be granted `current`, `workspace`, or `all` under `agents.<name>.memory_scope` (then **Reload config**). External standalone CLI sessions launched outside Web Workbench do not receive memory tools.

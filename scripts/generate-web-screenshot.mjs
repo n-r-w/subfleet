@@ -5,7 +5,7 @@
  * synthetic Operator API fixtures and headless Chrome/Chromium.
  *
  * Usage:
- *   node scripts/generate-web-screenshot.mjs [--view all|main|board|files|changes|subagent|new-worktree|worktrees] [--theme dark|light]
+ *   node scripts/generate-web-screenshot.mjs [--view all|main|board|files|changes|subagent|new-worktree|worktrees|search|find|memory-settings] [--theme dark|light]
  *   node scripts/generate-web-screenshot.mjs [--out-dir docs/assets] [--width 1520] [--height 880] [--scale 1]
  *
  * Environment variables:
@@ -47,6 +47,9 @@ const VALID_VIEWS = new Set([
   'subagent',
   'new-worktree',
   'worktrees',
+  'search',
+  'find',
+  'memory-settings',
 ]);
 
 function parseArgs(argv) {
@@ -127,24 +130,28 @@ function buildFixtures() {
     name: 'checkout-service',
     path: checkoutRoot,
     is_git: true,
+    memory_excluded: false,
   };
   const projectGateway = {
     key: 'git:/home/dev/workspace/edge-gateway',
     name: 'edge-gateway',
     path: gatewayRoot,
     is_git: true,
+    memory_excluded: false,
   };
   const projectDocs = {
     key: 'git:/home/dev/workspace/docs-portal',
     name: 'docs-portal',
     path: docsRoot,
     is_git: true,
+    memory_excluded: false,
   };
   const projectPayments = {
     key: 'git:/home/dev/workspace/payments-api',
     name: 'payments-api',
     path: paymentsRoot,
     is_git: true,
+    memory_excluded: true,
   };
 
   const workStages = [
@@ -700,6 +707,10 @@ function buildFixtures() {
     cursor: 24,
     project_key: projectCheckout.key,
     last_event_seq: 24,
+    count_before: 0,
+    count_within: 0,
+    count_after: 0,
+    history_indices: [],
     has_before: false,
     has_after: false,
     active_turn: 1,
@@ -1185,6 +1196,7 @@ function buildFixtures() {
       has_setup_script: true,
       setup_script: 'go mod download && task generate',
       worktree_count: 3,
+      memory_excluded: false,
     },
     {
       key: projectGateway.key,
@@ -1193,6 +1205,7 @@ function buildFixtures() {
       is_git: true,
       has_setup_script: false,
       worktree_count: 1,
+      memory_excluded: false,
     },
     {
       key: projectDocs.key,
@@ -1201,6 +1214,7 @@ function buildFixtures() {
       is_git: true,
       has_setup_script: false,
       worktree_count: 0,
+      memory_excluded: false,
     },
     {
       key: projectPayments.key,
@@ -1209,6 +1223,7 @@ function buildFixtures() {
       is_git: true,
       has_setup_script: false,
       worktree_count: 0,
+      memory_excluded: true,
     },
   ];
 
@@ -1319,12 +1334,20 @@ function buildFixtures() {
         sessions,
         workflows: [mainWorkflow, reviewerWorkflow],
         timeline,
+        count_before: 0,
+        count_within: timeline.length,
+        count_after: 0,
+        history_indices: timeline.map((_, i) => i),
         has_before: false,
         has_after: false,
       },
     },
     sessionDetails: {
-      [reviewerSessionId]: reviewerDetail,
+      [reviewerSessionId]: {
+        ...reviewerDetail,
+        count_within: reviewerDetail.history.length,
+        history_indices: reviewerDetail.history.map((_, i) => i),
+      },
     },
     changes,
     diffsByPath,
@@ -1412,6 +1435,202 @@ function startMockServer(fixtures, theme) {
     if (pathname === '/api/v1/web/board') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(fixtures.boardResponse));
+      return;
+    }
+
+    if (pathname === '/api/v1/web/memory/status') {
+      const summary = url.searchParams.get('summary');
+      if (summary === '1' || summary === 'true') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ enabled: true }));
+        return;
+      }
+      const projectKey = url.searchParams.get('project_key');
+      const proj = projectKey
+        ? fixtures.registeredProjects.find((p) => p.key === projectKey)
+        : undefined;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          enabled: true,
+          interactive_mode: 'hybrid',
+          embeddings: { status: 'healthy', model: 'bge-m3' },
+          reranker: { status: 'healthy', model: 'bge-reranker-v2-m3' },
+          index: {
+            chunks_total: 4280,
+            embeddings_pending: 0,
+            rebuilding: false,
+          },
+          ...(proj
+            ? {
+                project: {
+                  excluded: Boolean(proj.memory_excluded),
+                  indexing_queued: false,
+                  chunks_count: proj.memory_excluded ? 0 : 1420,
+                  chats_count: proj.key === fixtures.projectCheckout.key ? 12 : 4,
+                  archived_chats_count: proj.key === fixtures.projectCheckout.key ? 8 : 2,
+                },
+              }
+            : {}),
+        }),
+      );
+      return;
+    }
+
+    if (pathname === '/api/v1/web/memory/search') {
+      const q = (url.searchParams.get('q') || '').trim();
+      const scope = url.searchParams.get('scope') || 'project';
+      const exact = url.searchParams.get('exact') === 'true';
+      const rangesFor = (text, terms) =>
+        terms
+          .map((term) => {
+            const start = text.toLowerCase().indexOf(term.toLowerCase());
+            return start >= 0 ? { start, end: start + term.length } : null;
+          })
+          .filter(Boolean)
+          .sort((a, b) => a.start - b.start);
+      const snippet1 =
+        'Implemented the retry queue with bounded exponential backoff, deterministic jitter, and Idempotency-Key header plus atomic FOR UPDATE SKIP LOCKED claiming.';
+      const snippet2 =
+        '=== RUN TestRetrySchedulerIdempotentClaiming\n--- PASS: TestRetrySchedulerIdempotentClaiming (0.04s)\nok  internal/webhook (14/14 passed with -race)';
+      const snippet3 =
+        'Decision: enforce UNIQUE (event_id, endpoint_id) on outbox_deliveries so every retry worker attempt stays idempotent across failovers.';
+      const hits = q
+        ? [
+            {
+              id: 'hit-1',
+              task_id: fixtures.mainTaskId,
+              title: 'Add idempotent retry queue for webhooks',
+              project_key: fixtures.projectCheckout.key,
+              project_name: fixtures.projectCheckout.name,
+              archived: false,
+              semantic_only: false,
+              anchor_cursor: 11,
+              anchor_slot: 0,
+              turn_ordinal: 1,
+              block_kind: 'assistant',
+              created_at: secondsAgoIso(3 * 60 + 40),
+              snippet: snippet1,
+              match_ranges: rangesFor(snippet1, ['retry', 'Idempotency']),
+            },
+            {
+              id: 'hit-2',
+              task_id: fixtures.mainTaskId,
+              session_id: 'sf-102',
+              role: 'coder',
+              title: 'Add idempotent retry queue for webhooks',
+              project_key: fixtures.projectCheckout.key,
+              project_name: fixtures.projectCheckout.name,
+              archived: false,
+              semantic_only: false,
+              anchor_cursor: 9,
+              anchor_slot: 0,
+              turn_ordinal: 1,
+              block_kind: 'tool_output',
+              created_at: secondsAgoIso(4 * 60 + 20),
+              snippet: snippet2,
+              match_ranges: rangesFor(snippet2, ['Retry', 'Idempotent']),
+            },
+            {
+              id: 'hit-3',
+              task_id: 'task-archived-outbox',
+              title: 'Migrate webhook outbox to SKIP LOCKED',
+              project_key: fixtures.projectCheckout.key,
+              project_name: fixtures.projectCheckout.name,
+              archived: true,
+              semantic_only: false,
+              anchor_cursor: 18,
+              anchor_slot: 0,
+              turn_ordinal: 6,
+              block_kind: 'assistant',
+              created_at: secondsAgoIso(5 * 24 * 3600 + 1400),
+              snippet: snippet3,
+              match_ranges: rangesFor(snippet3, ['retry', 'idempotent']),
+            },
+            ...(scope === 'all' && !exact
+              ? [
+                  {
+                    id: 'hit-4',
+                    task_id: 'task-gateway-rl',
+                    title: 'Prevent duplicate downstream calls on gateway timeout',
+                    project_key: fixtures.projectGateway.key,
+                    project_name: fixtures.projectGateway.name,
+                    archived: false,
+                    semantic_only: true,
+                    anchor_cursor: 7,
+                    anchor_slot: 0,
+                    turn_ordinal: 3,
+                    block_kind: 'assistant',
+                    created_at: secondsAgoIso(2 * 24 * 3600 + 3600),
+                    snippet:
+                      'Clients reuse one deduplication token across upstream 504 replays so re-sending after transient timeouts never triggers a second side effect.',
+                    match_ranges: [],
+                  },
+                ]
+              : []),
+          ]
+        : [];
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          mode: exact ? 'exact' : 'hybrid',
+          excluded_projects_omitted: scope === 'all',
+          hits,
+        }),
+      );
+      return;
+    }
+
+    if (pathname === '/api/v1/web/memory/find') {
+      const q = (url.searchParams.get('q') || '').trim();
+      const matches = q
+        ? [
+            {
+              anchor_cursor: 1,
+              anchor_slot: 0,
+              turn_ordinal: 1,
+              block_kind: 'user',
+              created_at: secondsAgoIso(17 * 60 + 50),
+              snippet: 'Add idempotent exponential-backoff retries for outbound webhooks',
+              match_ranges: [{ start: 35, end: 40 }],
+            },
+            {
+              anchor_cursor: 9,
+              anchor_slot: 0,
+              turn_ordinal: 1,
+              block_kind: 'outcome',
+              created_at: secondsAgoIso(4 * 60 + 20),
+              snippet: 'Implemented RetryScheduler with deterministic jittered backoff',
+              match_ranges: [{ start: 12, end: 17 }],
+            },
+            {
+              anchor_cursor: 10,
+              anchor_slot: 0,
+              turn_ordinal: 1,
+              block_kind: 'assistant',
+              created_at: secondsAgoIso(3 * 60 + 55),
+              snippet: 'Retry scheduler implemented and race suite passed',
+              match_ranges: [{ start: 0, end: 5 }],
+            },
+            {
+              anchor_cursor: 11,
+              anchor_slot: 0,
+              turn_ordinal: 1,
+              block_kind: 'assistant',
+              created_at: secondsAgoIso(3 * 60 + 40),
+              snippet: 'coder (Antigravity) implemented the retry queue and passed all 14 -race tests.',
+              match_ranges: [{ start: 36, end: 41 }],
+            },
+          ]
+        : [];
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          total_entries: matches.length,
+          has_more: false,
+          matches,
+        }),
+      );
       return;
     }
 
@@ -2064,6 +2283,117 @@ async function main() {
           }
         };
         waitMenu();
+      })`,
+    },
+    {
+      name: 'search',
+      url: `${baseUrl}/tasks/${encodeURIComponent(fixtures.mainTaskId)}`,
+      out: path.join(opts.outDir, 'workbench-search.png'),
+      readyExpr: `(() => {
+        const text = document.body.innerText;
+        return text.includes('Live') && !!document.querySelector('button[aria-label="Search"]');
+      })()`,
+      prepareExpr: `new Promise((resolve) => {
+        const btn = document.querySelector('button[aria-label="Search"]');
+        if (btn) btn.click();
+        const deadline = Date.now() + 5000;
+        const waitDialog = () => {
+          const input = document.querySelector('input[aria-label="Search query"]');
+          const allBtn = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'All projects');
+          if (input && allBtn) {
+            allBtn.click();
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+            setter.call(input, 'idempotent retry');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            const waitHits = () => {
+              const text = document.body.innerText;
+              if (text.includes('Migrate webhook outbox') && text.includes('Semantic')) {
+                input.focus();
+                input.setSelectionRange(input.value.length, input.value.length);
+                setTimeout(resolve, 400);
+              } else if (Date.now() < deadline) {
+                setTimeout(waitHits, 100);
+              } else {
+                resolve();
+              }
+            };
+            waitHits();
+          } else if (Date.now() < deadline) {
+            setTimeout(waitDialog, 100);
+          } else {
+            resolve();
+          }
+        };
+        waitDialog();
+      })`,
+    },
+    {
+      name: 'find',
+      url: `${baseUrl}/tasks/${encodeURIComponent(fixtures.mainTaskId)}`,
+      out: path.join(opts.outDir, 'workbench-find.png'),
+      readyExpr: `(() => {
+        const text = document.body.innerText;
+        return text.includes('Live') &&
+          text.includes('implemented the retry queue') &&
+          !!document.querySelector('button[aria-label="Find in conversation"]');
+      })()`,
+      prepareExpr: `new Promise((resolve) => {
+        const scroller = document.querySelector('.sf-timeline');
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        const btn = document.querySelector('button[aria-label="Find in conversation"]');
+        if (btn) btn.click();
+        const deadline = Date.now() + 5000;
+        const waitFind = () => {
+          const input = document.querySelector('input[aria-label="Find in full history"]');
+          if (input) {
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+            setter.call(input, 'retry');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            const waitCount = () => {
+              const status = document.querySelector('.sf-find-count');
+              if (status && status.textContent?.includes('4 / 4')) {
+                setTimeout(resolve, 450);
+              } else if (Date.now() < deadline) {
+                setTimeout(waitCount, 100);
+              } else {
+                resolve();
+              }
+            };
+            waitCount();
+          } else if (Date.now() < deadline) {
+            setTimeout(waitFind, 100);
+          } else {
+            resolve();
+          }
+        };
+        waitFind();
+      })`,
+    },
+    {
+      name: 'memory-settings',
+      url: `${baseUrl}/tasks/${encodeURIComponent(fixtures.mainTaskId)}`,
+      out: path.join(opts.outDir, 'workbench-memory-settings.png'),
+      readyExpr: `(() => {
+        const text = document.body.innerText;
+        return text.includes('Live') && !!document.querySelector('button[aria-label="Settings"]');
+      })()`,
+      prepareExpr: `new Promise((resolve) => {
+        const scroller = document.querySelector('.sf-timeline');
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        const btn = document.querySelector('button[aria-label="Settings"]');
+        if (btn) btn.click();
+        const deadline = Date.now() + 5000;
+        const waitSettings = () => {
+          const text = document.body.innerText;
+          if (text.includes('Memory & Search') && text.includes('bge-m3') && text.includes('Rebuild index')) {
+            setTimeout(resolve, 400);
+          } else if (Date.now() < deadline) {
+            setTimeout(waitSettings, 100);
+          } else {
+            resolve();
+          }
+        };
+        waitSettings();
       })`,
     },
   ];

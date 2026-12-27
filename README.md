@@ -14,7 +14,7 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
 </p>
 
 <details>
-<summary><strong>More Web Workbench views: Workspace board, Git worktrees, files, diffs, and subagents</strong></summary>
+<summary><strong>More Web Workbench views: Workspace board, history search, in-chat find, memory settings, Git worktrees, files, diffs, and subagents</strong></summary>
 
 <br />
 
@@ -24,16 +24,34 @@ Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi
   <img src="docs/assets/workbench-board.png" alt="Subfleet Workspace board organizing chats across checkout-service, edge-gateway, and docs-portal by Research, Active, Waiting, and On hold stages" />
 </p>
 
+**Search across active chats, archives, and delegated subagents** with `Ctrl+K` (`Cmd+K`), combining out-of-the-box local full-text search with optional semantic embeddings, exact literal mode, and direct jumps to the matching turn:
+
+<p align="center">
+  <img src="docs/assets/workbench-search.png" alt="Subfleet Web Workbench global history search modal showing hybrid matches across active chats, archived history, delegated coder tool output, and a cross-project semantic match" />
+</p>
+
+**Find matches across the full recorded history of any open chat or subagent** with `Ctrl+F` (`Cmd+F`), jumping across unloaded paginated pages and turns before context compaction:
+
+<p align="center">
+  <img src="docs/assets/workbench-find.png" alt="Subfleet Web Workbench in-conversation floating find bar highlighting all four retry matches in the open chat transcript" />
+</p>
+
+**Monitor indexing progress, active search mode, and provider diagnostics** in **Settings → Memory & Search** (with one-click **Rebuild index** and per-project exclusion in **Project settings → Memory**):
+
+<p align="center">
+  <img src="docs/assets/workbench-memory-settings.png" alt="Subfleet Web Workbench Settings popover displaying Memory & Search status in Hybrid mode with bge-m3 embeddings, bge-reranker-v2-m3 agent reranker, indexed chunk count, and Rebuild index button" />
+</p>
+
 **Launch parallel tasks in isolated Git worktrees** straight from **New chat**, with automatic base-branch refresh and optional project setup scripts:
 
 <p align="center">
   <img src="docs/assets/workbench-new-worktree.png" alt="New chat in checkout-service with New worktree selected, origin/main as the base, and the project setup script enabled" />
 </p>
 
-**Inspect, import, and clean up worktrees** (and configure per-project setup scripts) in **Project settings**:
+**Inspect, import, and clean up worktrees**, configure per-project setup scripts, or exclude a project from memory in **Project settings**:
 
 <p align="center">
-  <img src="docs/assets/workbench-worktrees.png" alt="Project settings listing the main checkout, managed worktrees, and an imported external worktree, with a Setup script tab" />
+  <img src="docs/assets/workbench-worktrees.png" alt="Project settings listing the main checkout, managed worktrees, and an imported external worktree, alongside Setup script and Memory tabs" />
 </p>
 
 **Browse project and host files and inspect code in the right-side drawer** with multi-line selection and one-click relative or absolute path copying:
@@ -70,7 +88,7 @@ Subfleet solves this by separating **how you interact** from **the agents and wo
 1. **Mix agents and modes freely:** launch managed orchestrator chats straight from **Web Workbench** (locally or over a trusted LAN), or work from **Claude Code, Codex CLI, Antigravity, Pi, or VS Code** while Subfleet observes them in the same workspace.
 2. **Compose a heterogeneous fleet:** assign each role its own backend (`pi`, `codex`, `acp` for Antigravity or any ACP-compatible CLI), model, thinking level, instructions, sandbox, and delegation grants, including multi-level nested delegation.
 3. **Enforce real engineering workflows:** define reusable YAML state machines that feed an agent one stage at a time, validate transitions and rework loops, attach automatically to subagent roles, and survive context compaction and daemon restarts.
-4. **Stay in full control from one cockpit:** watch live transcripts, track chats across projects and custom work stages on the **Workspace board**, monitor context usage and run compaction, queue or steer follow-ups while agents work, stop an entire run or a single delegated branch, run parallel chats in isolated Git worktrees, browse files and review diffs in a unified side drawer, and reload configuration without restarting.
+4. **Stay in full control from one cockpit:** watch live transcripts, track chats across projects and custom work stages on the **Workspace board**, search full chat and subagent history (`Ctrl+K` / `Ctrl+F`) with pull-on-demand agent memory, monitor context usage and run compaction, queue or steer follow-ups while agents work, stop an entire run or a single delegated branch, run parallel chats in isolated Git worktrees, browse files and review diffs in a unified side drawer, and reload configuration without restarting.
 
 ## How it works
 
@@ -263,11 +281,20 @@ Copy [docs/examples/workflows](docs/examples/workflows) next to your `config.yam
 
 In Web Workbench, you can also pick a workflow directly in **New chat** or type `/workflow` in an idle managed chat. To run a workflow automatically inside delegated roles, set `initial_workflow: review` on that role alongside its `workflows` grant.
 
+### Recall prior decisions with session memory
+
+Session memory is enabled out of the box for managed chats with local full-text search (no external server required). Press `Ctrl+K` (`Cmd+K`) to search across active chats, archives, and subagents, press `Ctrl+F` (`Cmd+F`) to search the full history of an open conversation, or simply ask a managed chat to pull past context on demand:
+
+> Recall why we chose `FOR UPDATE SKIP LOCKED` in earlier chats for this project, and check the exact error from before compaction.
+
+To add optional hybrid semantic embeddings, agent reranking, or per-role subagent memory scopes (`agents.<name>.memory_scope`), see [Session memory](docs/operation.md#session-memory).
+
 ## Next steps
 
 - [Configuration](docs/operation.md#configuration) - configure Pi, Codex, Antigravity, and generic ACP backends, read-only sandboxes, delegation grants, and `orchestrator.clients.*`
+- [Session memory](docs/operation.md#session-memory) - understand background index warm-up, connect optional local or remote embeddings and rerankers, grant subagent memory scopes, and exclude sensitive projects
 - [Workflows](docs/operation.md#workflows) - write reusable YAML workflows with stages, transitions, rework loops, and prompt fragments
-- [Web Workbench](docs/operation.md#web-workbench) - register projects, launch chats in Git worktrees, inspect activity and diffs, and configure trusted LAN access
+- [Web Workbench](docs/operation.md#web-workbench) - register projects, search history, launch chats in Git worktrees, inspect activity and diffs, and configure trusted LAN access
 - [Reload configuration and logs](docs/operation.md#reload-configuration-and-logs) - apply config changes live and inspect structured logs
 - [Run as a background service](docs/operation.md#run-as-a-background-service) - autostart Subfleet with `systemd` (Linux) or `launchd` (macOS)
 - [Troubleshooting](docs/operation.md#troubleshooting) - diagnose MCP bridges, Codex forwarding, role availability, and task failures
