@@ -1,5 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
+import { memoryKey } from './memoryQueries';
+
 /** Query families refreshed by each cursor-free Web Workbench signal. */
 const REFRESH_MATRIX = {
   fleet: ['tasks', 'task', 'outcomes', 'stopScope', 'worktreeCounts', 'board', 'workStages'],
@@ -16,6 +18,7 @@ const REFRESH_MATRIX = {
     'tasks',
     'task',
     'projectSummary',
+    memoryKey[0],
     'board',
     'workStages',
   ],

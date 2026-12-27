@@ -275,7 +275,7 @@ export function ProjectLifecycleMenu({
   /** Existing project lifecycle actions. */
   lifecycle: TaskLifecycle;
   /** Opens settings for the project. */
-  onOpenSettings?: (key: string) => void;
+  onOpenSettings?: (project: LifecycleProject) => void;
 }) {
   const { open, setOpen } = useRowMenu();
   const summary = useQuery({
@@ -288,7 +288,7 @@ export function ProjectLifecycleMenu({
   const managed = summary.data?.managed_worktrees_count ?? 0;
   const items: MenuProps['items'] = [];
   if (project.path) items.push(COPY_PATH);
-  if (project.is_git && onOpenSettings)
+  if (onOpenSettings)
     items.push({ key: 'settings', icon: <SettingOutlined aria-hidden />, label: PROJECT_SETTINGS });
   if (archived) {
     items.push(
@@ -344,7 +344,7 @@ export function ProjectLifecycleMenu({
           setOpen(false);
           if (key === COPY_PATH.key) {
             if (project.path) onCopyPath(project.path);
-          } else if (key === 'settings') onOpenSettings?.(project.key);
+          } else if (key === 'settings') onOpenSettings?.(project);
           else if (key === 'restore') void lifecycle.restore(project);
           else if (key === 'archive') void lifecycle.projectAction('archiveProject', project);
           else

@@ -1,7 +1,9 @@
+import { SearchOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
 import {
   lazy,
+  type ReactNode,
   Suspense,
   startTransition,
   useCallback,
@@ -16,6 +18,7 @@ import { useLocation, useParams } from 'react-router';
 import { ApiError, postReload } from '../../api/client';
 import type { Chat, SessionDetailCache, TasksDeleted } from '../../api/types';
 import { FileGrantEpoch } from '../../state/fileGrantEpoch';
+import { memoryKey } from '../../state/memoryQueries';
 import { visibleTranscriptEntries } from '../../state/sessionCache';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
@@ -43,13 +46,21 @@ import { Inspector, Timeline } from '../task/TaskActivity';
 import type { HistoryPositions } from '../transcript/History';
 import { type TranscriptPosition, TranscriptView } from '../transcript/TranscriptView';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
+import { IconButton } from '../ui/ViewHeader';
 import { BoardHeader, WORKSPACE_BOARD } from './BoardHeader';
 import { Panel } from './Panel';
 import { TopBar } from './TopBar';
+import { useWorkbenchMemory } from './useWorkbenchMemory';
 
 /** The board and its CSS stay outside the cold workspace entry. */
 const WorkspaceBoardOverlay = lazy(() => import('../workstages/WorkspaceBoardOverlay'));
 const BOARD_LOAD_ERROR = 'The workspace board could not be loaded.';
+
+/** History search and find are only loaded when explicitly requested. */
+const GlobalSearchOverlay = lazy(() => import('../memory/GlobalSearchOverlay'));
+const ConversationFindBar = lazy(() => import('../memory/ConversationFindBar'));
+const findLabel = 'Find in conversation';
+const dismissLabel = 'Close';
 
 /** Labels for the three inspector destinations. */
 const inspectorTabs = {
@@ -71,6 +82,7 @@ function BranchHeader({
   work,
   onSelect,
   onBack,
+  findControl,
 }: {
   sessionId: string;
   task: string;
@@ -84,6 +96,8 @@ function BranchHeader({
   work: Workbench;
   onSelect: (id: string) => void;
   onBack: () => void;
+  /** Full-history find for the managed branch. */
+  findControl?: ReactNode;
 }) {
   const stop = useStop(work, task, onSelect, chat, sessionId, current);
   const session = detail?.session;
@@ -100,6 +114,7 @@ function BranchHeader({
       onSelectSession={onSelect}
       onBack={onBack}
       actions={chat && stop.button}
+      findControl={findControl}
     />
   );
 }
@@ -143,6 +158,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     loading,
     loadOlder,
     loadNewer,
+    loadAround,
     jumpToTop,
     jumpToLatest,
     historyPosition,
@@ -286,6 +302,47 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const viewingSession = !!sessionId;
   const drawerOpen = route.files.length > 0 || fileBrowser.previewStack.length > 0 || !!route.path;
   const streamCovered = boardOpen || !!overlay || drawerOpen;
+  const managedTask = snapshot?.task.kind === 'managed';
+  const managedView =
+    !!managedTask &&
+    (!sessionId || (sessionDetail?.session.id === sessionId && owner === snapshot?.task.id));
+  const memory = useWorkbenchMemory({
+    managed: managedView,
+    ready: managedView && (sessionId ? !!sessionDetail : mounted),
+    covered: streamCovered || !!projectDialog,
+    contains: (jump) =>
+      sessionId
+        ? !!sessionDetail?.history.some(
+            (row) => row.cursor === jump.aroundCursor && row.slot === jump.anchorSlot,
+          )
+        : !!snapshot?.history.rows.some((row) => row.firstDisplayCursor === jump.aroundCursor),
+    around: sessionId ? detail.loadAround : loadAround,
+    latest: sessionId ? detail.jumpToLatest : jumpToLatest,
+  });
+  const findControl = memory.openFind && (
+    <IconButton
+      label={findLabel}
+      aria-pressed={memory.findOpen}
+      icon={<SearchOutlined />}
+      onClick={(event) => memory.openFind?.(event.currentTarget)}
+    />
+  );
+  const findBar = memory.findOpen && (
+    <ChunkErrorBoundary
+      errorTitle="Find could not be loaded."
+      navigation={<IconButton label={dismissLabel} icon="×" onClick={memory.closeFind} />}
+    >
+      <Suspense fallback={null}>
+        <ConversationFindBar
+          key={locationKey}
+          taskId={id}
+          sessionId={sessionId}
+          onMatch={memory.selectMatch}
+          onClose={memory.closeFind}
+        />
+      </Suspense>
+    </ChunkErrorBoundary>
+  );
   const previewPath =
     route.files.length > 0 || fileBrowser.previewStack.length > 0 ? loadedPreviewPath : undefined;
   const checkout = useCheckout(
@@ -448,6 +505,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           historyPosition={detail.historyPosition}
           seekHistory={detail.seekHistory}
           historyTarget={detail.historyTarget}
+          memoryLanding={memory.landing}
+          find={findBar}
+          notice={memory.notice}
           setViewport={detail.setViewport}
           sessions={snapshot?.sessions}
           subagentRoles={sessionDetail.subagent_roles}
@@ -461,11 +521,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       <LifecycleModal lifecycle={lifecycle} homePath={homePath} />
       <ProjectDialogs
         dialog={projectDialog}
-        projectName={
-          projectDialog?.kind === 'settings'
-            ? chatList.first?.projects.find(({ key }) => key === projectDialog.projectKey)?.name
-            : undefined
-        }
         homePath={homePath}
         onClose={() => setProjectDialog(undefined)}
         onAdded={(project) => {
@@ -479,7 +534,14 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         connectionState={connectionState}
         themeMode={themeMode}
         onToggleTheme={onToggleTheme}
-        onReloadConfig={postReload}
+        onReloadConfig={async () => {
+          const result = await postReload();
+          refreshWorkspace();
+          void queryClient.invalidateQueries({ queryKey: memoryKey });
+          return result;
+        }}
+        onSearch={memory.openSearch}
+        settings={memory.settings}
         onReconnect={reconnectNow}
         navigation={{
           chats,
@@ -494,6 +556,25 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         boardButtonRef={boardButtonRef}
         onToggleBoard={() => (boardOpen ? closeBoard() : setBoardOpen(true))}
       />
+      {memory.searchOpen && (
+        <ChunkErrorBoundary
+          errorTitle="Search could not be loaded."
+          navigation={
+            <IconButton label={dismissLabel} icon="×" onClick={() => memory.closeSearch()} />
+          }
+        >
+          <Suspense fallback={null}>
+            <GlobalSearchOverlay
+              taskId={managedTask ? id : undefined}
+              sessionId={managedView ? sessionId : undefined}
+              projectKey={snapshot?.task.project.key}
+              onSelect={() => memory.closeSearch(false)}
+              onClose={() => memory.closeSearch()}
+              onDiagnostics={memory.diagnostics}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
       <FileViewerDrawer
         review={route}
         taskId={id}
@@ -543,9 +624,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             onSelect={dismiss}
             onNewChat={work.live ? work.setLaunchPreset : undefined}
             onOpenAddProject={() => setProjectDialog({ kind: 'add' })}
-            onOpenProjectSettings={(projectKey) =>
-              setProjectDialog({ kind: 'settings', projectKey })
-            }
+            onOpenProjectSettings={(project) => setProjectDialog({ kind: 'settings', project })}
             unseen={unseen}
             error={error}
           />
@@ -594,6 +673,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   historyPosition={historyPosition}
                   seekHistory={seekHistory}
                   historyTarget={historyTarget}
+                  memoryLanding={sessionId ? undefined : memory.landing}
+                  find={sessionId ? undefined : findBar}
+                  notice={sessionId ? undefined : memory.notice}
+                  findControl={sessionId ? undefined : findControl}
                   pagingError={olderError}
                   setVisibleEnd={setVisibleEnd}
                 />
@@ -614,6 +697,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 work={work}
                 onSelect={handleSelectSession}
                 onBack={route.back}
+                findControl={findControl}
               />
               {renderDetailPane()}
             </section>

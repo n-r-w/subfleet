@@ -379,6 +379,7 @@ describe('useWebStream hook', () => {
       'tasks',
       'task',
       'projectSummary',
+      'memory',
       'board',
       'workStages',
     ];

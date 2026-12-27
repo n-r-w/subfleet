@@ -24,7 +24,7 @@ import {
 const PAGE_SIZE = 50;
 
 // Adjacent reads extend the current cut; explicit navigation replaces it.
-type TaskPageMode = 'older' | 'newer' | 'top' | 'latest' | 'seek';
+type TaskPageMode = 'older' | 'newer' | 'top' | 'latest' | 'seek' | 'around';
 
 // Keep task reads active even when the stream is hidden by a selected session.
 export function useTask(id?: string, historyActive = true) {
@@ -185,7 +185,7 @@ export function useTask(id?: string, historyActive = true) {
     },
   });
   // Explicit jumps supersede other page reads; adjacent reads must still match their original edge.
-  async function navigate(mode: TaskPageMode, index?: number) {
+  async function navigate(mode: TaskPageMode, index?: number, intent?: AbortSignal) {
     const started = current();
     if (!id || !started) return;
     const { firstCursor, lastCursor } = started.loadedBounds;
@@ -217,20 +217,23 @@ export function useTask(id?: string, historyActive = true) {
         queryFn: ({ signal }) =>
           fetchTask(
             id,
-            index !== undefined
-              ? { seek: index, limit: PAGE_SIZE }
-              : {
-                  before: older ? firstCursor : undefined,
-                  after: newer ? lastCursor : mode === 'top' ? 0 : undefined,
-                  limit: PAGE_SIZE,
-                },
-            signal,
+            mode === 'around' && index !== undefined
+              ? { around_cursor: index, limit: PAGE_SIZE }
+              : index !== undefined
+                ? { seek: index, limit: PAGE_SIZE }
+                : {
+                    before: older ? firstCursor : undefined,
+                    after: newer ? lastCursor : mode === 'top' ? 0 : undefined,
+                    limit: PAGE_SIZE,
+                  },
+            intent ? AbortSignal.any([signal, intent]) : signal,
           ),
         gcTime: 0,
       });
       let cached = current();
       if (
         !cached ||
+        intent?.aborted ||
         activePage.current !== ticket ||
         cached.windowGen !== gen ||
         (older && cached.loadedBounds.firstCursor !== firstCursor) ||
@@ -281,15 +284,17 @@ export function useTask(id?: string, historyActive = true) {
           handoff: undefined,
         });
       }
-      if (index !== undefined)
+      if (mode === 'seek' && index !== undefined)
         setLanding({ id, generation: gen + 1, target: { index, version: seq } });
       return true;
     } catch (error) {
-      if (activePage.current === ticket && current()?.windowGen === gen && !isCancelledError(error))
-        setFailure({ id, error: error as Error });
+      const applicable =
+        activePage.current === ticket && current()?.windowGen === gen && !isCancelledError(error);
+      if (applicable && mode !== 'around') setFailure({ id, error: error as Error });
       client.setQueryData<TaskState>(key, (cached) =>
         cached?.windowGen === gen ? { ...cached, handoff: undefined } : cached,
       );
+      if (applicable && mode === 'around') throw error;
     } finally {
       if (activePage.current === ticket) {
         activePage.current = undefined;
@@ -309,6 +314,7 @@ export function useTask(id?: string, historyActive = true) {
     jumpToTop: () => navigate('top'),
     jumpToLatest: () => navigate('latest'),
     seekHistory: async (index: number) => (await navigate('seek', index)) === true,
+    loadAround: (cursor: number, signal?: AbortSignal) => navigate('around', cursor, signal),
     historyPosition: query.data?.historyWindow.position ?? emptyHistoryPosition,
     historyTarget:
       landing && landing.id === id && landing.generation === query.data?.windowGen

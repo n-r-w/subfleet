@@ -149,7 +149,11 @@ export function useSessionDetail(sessionId?: string, savedFollowing?: boolean) {
   }, [checkViewport, isFetching, paging, sessionDetail]);
 
   // Explicit jumps supersede other page reads; adjacent reads must still match their original edge.
-  async function navigate(mode: 'older' | 'newer' | 'top' | 'latest' | 'seek', index?: number) {
+  async function navigate(
+    mode: 'older' | 'newer' | 'top' | 'latest' | 'seek' | 'around',
+    index?: number,
+    intent?: AbortSignal,
+  ) {
     const base = current();
     if (!sessionId || !base) return;
     const first = base.history[0]?.cursor;
@@ -177,20 +181,23 @@ export function useSessionDetail(sessionId?: string, savedFollowing?: boolean) {
         queryFn: ({ signal }) =>
           fetchSessionDetail(
             sessionId,
-            index !== undefined
-              ? { seek: index, limit: PAGE_SIZE }
-              : {
-                  before: older ? first : undefined,
-                  after: newer ? last : mode === 'top' ? 0 : undefined,
-                  limit: PAGE_SIZE,
-                },
-            signal,
+            mode === 'around' && index !== undefined
+              ? { around_cursor: index, limit: PAGE_SIZE }
+              : index !== undefined
+                ? { seek: index, limit: PAGE_SIZE }
+                : {
+                    before: older ? first : undefined,
+                    after: newer ? last : mode === 'top' ? 0 : undefined,
+                    limit: PAGE_SIZE,
+                  },
+            intent ? AbortSignal.any([signal, intent]) : signal,
           ),
         gcTime: 0,
       });
       const cached = current();
       if (
         !cached ||
+        intent?.aborted ||
         working.current !== ticket ||
         cached.windowGen !== gen ||
         (older && cached.history[0]?.cursor !== first) ||
@@ -257,12 +264,14 @@ export function useSessionDetail(sessionId?: string, savedFollowing?: boolean) {
           );
         } else queryClient.setQueryData(queryKey, state);
       }
-      if (index !== undefined)
+      if (mode === 'seek' && index !== undefined)
         setLanding({ id: sessionId, generation: gen + 1, target: { index, version: seq } });
       return true;
     } catch (error) {
-      if (working.current === ticket && current()?.windowGen === gen)
+      if (working.current === ticket && current()?.windowGen === gen) {
+        if (mode === 'around') throw error;
         setPagingError(error as Error);
+      }
     } finally {
       if (working.current === ticket) {
         working.current = undefined;
@@ -282,6 +291,7 @@ export function useSessionDetail(sessionId?: string, savedFollowing?: boolean) {
       sessionDetailQuery.error instanceof ApiError && sessionDetailQuery.error.status === 404,
     loadOlder: () => navigate('older'),
     loadNewer: () => navigate('newer'),
+    loadAround: (cursor: number, signal?: AbortSignal) => navigate('around', cursor, signal),
     jumpToTop: () => navigate('top'),
     jumpToLatest: () => navigate('latest'),
     seekHistory: async (index: number) => (await navigate('seek', index)) === true,

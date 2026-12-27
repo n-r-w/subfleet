@@ -154,6 +154,7 @@ export function TaskHeader({
   stop,
   lifecycle,
   recovery,
+  findControl,
 }: {
   homePath?: string;
   snapshot: TaskState;
@@ -163,6 +164,8 @@ export function TaskHeader({
   stop: ReactNode;
   lifecycle: TaskLifecycle;
   recovery: RefObject<HTMLButtonElement | null>;
+  /** Optional full-history find trigger in the context group. */
+  findControl?: ReactNode;
 }) {
   const { task, chat } = snapshot;
   const [workflowOpen, setWorkflowOpen] = useState(false);
@@ -241,7 +244,7 @@ export function TaskHeader({
         )
       }
       tools={
-        canRecover || stopAction ? (
+        findControl || canRecover || stopAction ? (
           <>
             {canRecover && (
               <Button
@@ -255,6 +258,7 @@ export function TaskHeader({
               </Button>
             )}
             {stopAction}
+            {findControl}
           </>
         ) : undefined
       }

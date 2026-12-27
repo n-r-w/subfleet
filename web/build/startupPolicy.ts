@@ -10,8 +10,20 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-swimlane',
     '.sf-board-card',
     '.sf-stage-manager-content',
+    '.sf-search-modal',
+    '.sf-findbar',
+    '.sf-memory-settings',
   ],
   deferredModules: [
+    {
+      label: 'Sending preferences',
+      pattern: /(^|\/)src\/components\/shell\/SendingPreferences\.tsx(\?|$)/,
+    },
+    {
+      label: 'Memory and search panels',
+      pattern:
+        /(^|\/)src\/components\/memory\/(GlobalSearchOverlay|ConversationFindBar|MemorySettingsSection|ProjectMemoryTab)\.tsx(\?|$)/,
+    },
     {
       label: 'Workspace board and stage manager',
       pattern:

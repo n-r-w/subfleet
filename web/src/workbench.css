@@ -118,6 +118,17 @@
   background: var(--sf-surface);
   font-size: 9px;
 }
+.sf-settings-content {
+  width: min(320px, calc(100vw - 42px));
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
+}
+
+.sf-project-memory-badge {
+  flex: none;
+  font-size: 10px;
+}
+
 .sf-sending {
   margin: 0;
   border: 0;

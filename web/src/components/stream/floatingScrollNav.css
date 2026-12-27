@@ -160,6 +160,38 @@
 .sf-float-top {
   top: 10px;
 }
+.sf-stream-has-find .sf-float-top {
+  top: 50px;
+}
+.sf-memory-jump-notice {
+  padding: 4px 10px;
+  color: var(--sf-text-muted);
+}
+.sf-memory-landed {
+  background: var(--sf-prompt-bg);
+  box-shadow: inset 2px 0 var(--sf-hl-warning);
+}
+
+.sf-memory-landed:not([data-find-match]) {
+  animation: sf-memory-landing-fade 2.7s both;
+}
+@keyframes sf-memory-landing-fade {
+  0%,
+  74% {
+    background: var(--sf-prompt-bg);
+    box-shadow: inset 2px 0 var(--sf-hl-warning);
+  }
+  100% {
+    background: transparent;
+    box-shadow: inset 2px 0 transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-memory-landed:not([data-find-match]) {
+    animation-timing-function: step-end;
+  }
+}
+
 .sf-float-bottom {
   bottom: 10px;
 }
@@ -180,6 +212,9 @@
 .sf-page-feedback-top {
   bottom: auto;
   top: 48px;
+}
+.sf-stream-has-find .sf-page-feedback-top {
+  top: 86px;
 }
 
 /* Put recovery above the viewport so the retained passage is never covered by the error. */

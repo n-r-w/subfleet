@@ -1,10 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import type { ReloadResult } from '../../api/types';
 import { TopBar } from './TopBar';
 
+/** Supplies the same controlled Settings state as the workbench shell. */
+function StatefulTopBar(props: Omit<Parameters<typeof TopBar>[0], 'settings'>) {
+  const settings = useState(false);
+  return <TopBar {...props} settings={settings} />;
+}
+
+/** Mounts the toolbar with mocked operator actions. */
 function renderTopBar(
   postReloadFn: () => Promise<ReloadResult>,
   overrides: Partial<Parameters<typeof TopBar>[0]> = {},
@@ -14,7 +22,7 @@ function renderTopBar(
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <TopBar
+      <StatefulTopBar
         connectionState="live"
         themeMode="dark"
         onToggleTheme={vi.fn()}

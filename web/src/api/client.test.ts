@@ -88,7 +88,7 @@ describe('Work-stage and board API', () => {
 });
 
 // Task and session snapshot reads pass a rank independently of cursor bounds.
-it('serializes an absolute history seek on each snapshot endpoint', async () => {
+it('serializes absolute history seeks and durable anchors on both snapshot endpoints', async () => {
   // Arrange a snapshot with the wire position metadata.
   const snapshot = { count_before: 0, count_within: 1, count_after: 7, history_indices: [0] };
   const fetch = vi
@@ -99,11 +99,15 @@ it('serializes an absolute history seek on each snapshot endpoint', async () => 
     // Act through both snapshot clients with a valid zero rank.
     const task = await workspace.fetchTask('task/a', { seek: 0, limit: 50 }, signal);
     const session = await workspace.fetchSessionDetail('session/a', { seek: 0, limit: 50 }, signal);
+    await workspace.fetchTask('task/a', { around_cursor: 123 }, signal);
+    await workspace.fetchSessionDetail('session/a', { around_cursor: 456 }, signal);
 
     // Assert a disjoint query and preservation of the snapshot's rank metadata.
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       '/api/v1/web/tasks/task%2Fa?seek=0&limit=50',
       '/api/v1/sessions/session%2Fa?seek=0&limit=50',
+      '/api/v1/web/tasks/task%2Fa?around_cursor=123',
+      '/api/v1/sessions/session%2Fa?around_cursor=456',
     ]);
     expect(task).toEqual(snapshot);
     expect(session).toEqual(snapshot);

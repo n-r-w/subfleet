@@ -1,13 +1,20 @@
-import { MoonOutlined, ReloadOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons';
+import {
+  MoonOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  SunOutlined,
+} from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
 import { Alert, Button, Popover, Tag } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ReloadResult } from '../../api/types';
 import type { ThemeMode } from '../../state/theme';
 import type { usePanels } from '../../state/usePanels';
 import type { StreamConnectionState } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
+import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { IconButton } from '../ui/ViewHeader';
 import { BoardIcon, CLOSE_WORKSPACE_BOARD, WORKSPACE_BOARD } from './BoardHeader';
 
@@ -15,6 +22,12 @@ import { BoardIcon, CLOSE_WORKSPACE_BOARD, WORKSPACE_BOARD } from './BoardHeader
 const reloadLabel = 'Reload config';
 const settingsLabel = 'Settings';
 const themeLabel = 'Toggle theme';
+const searchLabel = 'Search';
+const settingsLoadError = 'Settings could not be loaded.';
+
+/** Settings content stays out of the startup bundle. */
+const SendingPreferences = lazy(() => import('./SendingPreferences'));
+const MemorySettingsSection = lazy(() => import('../memory/MemorySettingsSection'));
 
 // Feedback for the last explicit configuration reload.
 interface ReloadBannerState {
@@ -95,8 +108,10 @@ function SidebarToggle({
 const inspectorSurfaces = 'Activity, Changes, and Files';
 
 // Opens the sending preference without leaving the toolbar.
-function SendingSettings({ sending: [mode, update] }: Pick<TopBarProps, 'sending'>) {
-  const [open, setOpen] = useState(false);
+function SendingSettings({
+  sending,
+  settings: [open, setOpen],
+}: Pick<TopBarProps, 'sending' | 'settings'>) {
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -108,29 +123,31 @@ function SendingSettings({ sending: [mode, update] }: Pick<TopBarProps, 'sending
     }
     window.addEventListener('keydown', close, true);
     return () => window.removeEventListener('keydown', close, true);
-  }, [open]);
+  }, [open, setOpen]);
   return (
     <Popover
       open={open}
       onOpenChange={setOpen}
       trigger="click"
       placement="bottomRight"
+      align={{ overflow: { shiftX: true, adjustY: true } }}
       content={
-        <fieldset className="sf-sending">
-          <legend>Sending while working</legend>
-          {(['queue', 'steer'] as const).map((value) => (
-            <label key={value}>
-              <input
-                type="radio"
-                name="sending"
-                checked={mode === value}
-                onChange={() => update(value)}
-              />
-              {value === 'queue' ? 'Queue' : 'Steer'}
-            </label>
-          ))}
-          <small>Steer guides the current reply when supported. Otherwise, messages queue.</small>
-        </fieldset>
+        <div className="sf-settings-content">
+          {open && (
+            <>
+              <ChunkErrorBoundary errorTitle={settingsLoadError}>
+                <Suspense fallback={null}>
+                  <SendingPreferences sending={sending} />
+                </Suspense>
+              </ChunkErrorBoundary>
+              <ChunkErrorBoundary errorTitle={settingsLoadError}>
+                <Suspense fallback={<ChunkLoading />}>
+                  <MemorySettingsSection />
+                </Suspense>
+              </ChunkErrorBoundary>
+            </>
+          )}
+        </div>
       }
     >
       <IconButton
@@ -170,6 +187,10 @@ export interface TopBarProps {
   onToggleBoard: () => void;
   /** Current submit operation, if any. */
   sending: Workbench['sending'];
+  /** Opens global search when available; absence hides the control. */
+  onSearch?: (invoker: HTMLElement) => void;
+  /** Controls Settings externally when search requests diagnostics. */
+  settings: [boolean, (open: boolean) => void];
   /** Active color theme. */
   themeMode: ThemeMode;
   /** Switches between light and dark themes. */
@@ -188,6 +209,8 @@ export function TopBar({
   boardButtonRef,
   onToggleBoard,
   sending,
+  settings,
+  onSearch,
   themeMode,
   onToggleTheme,
   onReloadConfig,
@@ -268,6 +291,13 @@ export function TopBar({
         </div>
 
         <div className="sf-topbar-right">
+          {onSearch && (
+            <IconButton
+              label={searchLabel}
+              icon={<SearchOutlined />}
+              onClick={(event) => onSearch(event.currentTarget)}
+            />
+          )}
           <IconButton
             ref={boardButtonRef}
             className="sf-board-toggle"
@@ -285,7 +315,7 @@ export function TopBar({
             disabled={reloadMutation.isPending || connectionState !== 'live'}
             onClick={handleReloadClick}
           />
-          <SendingSettings sending={sending} />
+          <SendingSettings sending={sending} settings={settings} />
           <IconButton
             icon={themeMode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
             onClick={onToggleTheme}

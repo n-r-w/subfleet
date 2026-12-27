@@ -28,6 +28,7 @@ import { DiagnosticRow } from '../stream/DiagnosticRow';
 import { FloatingScrollNav } from '../stream/FloatingScrollNav';
 import { displayCursors, type HistoryNavigation, historySpans } from '../stream/historyCoordinates';
 import { StepGroupRow } from '../stream/StepGroupRow';
+import { type MemoryLanding, useMemoryLanding } from '../stream/useMemoryLanding';
 import { useStepGroups } from '../stream/useStepGroups';
 import {
   readingRowIndex,
@@ -99,6 +100,7 @@ function ActivityItem({
   pending,
   now,
   openItems,
+  openOnLanding,
 }: Props & {
   row: HistoryRow;
   subagentRoles: Record<string, string>;
@@ -106,10 +108,12 @@ function ActivityItem({
   now: number;
   /** Shares step disclosure choices across row virtualization and reading restoration. */
   openItems: Set<string>;
+  /** Opens the tool when the exact landing mounts a replacement virtual list. */
+  openOnLanding: boolean;
 }) {
   const { chat, kind } = row;
   const key = itemKey(row);
-  const [expanded, setExpanded] = useState(() => openItems.has(key));
+  const [expanded, setExpanded] = useState(() => openItems.has(key) || openOnLanding);
   const disclosure = {
     open: expanded,
     onToggle: (event: React.ToggleEvent<HTMLDetailsElement>) => {
@@ -508,6 +512,9 @@ export function History({
   historyPosition,
   seekHistory,
   historyTarget,
+  memoryLanding,
+  find,
+  notice,
 }: Props &
   HistoryNavigation & {
     /** Live progress displayed below the scroller and beside its history rail. */
@@ -538,6 +545,12 @@ export function History({
     expandedMembers?: Set<string>;
     /** Whether paging controls may react to viewport input. */
     visible?: boolean;
+    /** Accepted search or find jump. */
+    memoryLanding?: MemoryLanding;
+    /** Floating conversation find controls. */
+    find?: ReactNode;
+    /** Feedback from a stale or failed search jump. */
+    notice?: string;
   }) {
   const id = snapshot.task.id;
   const viewportId = useId();
@@ -614,6 +627,9 @@ export function History({
     [isPending, subagentRoles],
   );
   const { rows: rendered, toggle } = useStepGroups(items, classify, expandedMembers);
+  const jump = memoryLanding?.jump;
+  const match = jump && items.find(({ row }) => row.firstDisplayCursor === jump.aroundCursor);
+  const target = useMemoryLanding(rendered, memoryLanding, match?.key, toggle);
   const spans = useMemo(
     () =>
       historyPosition
@@ -673,7 +689,7 @@ export function History({
       position: visible ? historyPosition : undefined,
       spans,
       seek: seekHistory,
-      target: historyTarget,
+      target: target ?? historyTarget,
     },
   );
   const { placement, virtualKey, seekIndex, listChanged, restoreOffset } = nav;
@@ -689,6 +705,8 @@ export function History({
       error={pagingError}
       viewportId={viewportId}
       footer={progress}
+      find={find}
+      notice={notice}
     >
       <Virtuoso
         key={virtualKey}
@@ -733,8 +751,17 @@ export function History({
               </div>
             );
           const { row } = item.item;
+          const landed = item.key === match?.key;
           return (
-            <div className={item.kind === 'group-child' ? 'sf-step-group-child' : undefined}>
+            <div
+              data-find-match={(landed && !!jump?.findQuery) || undefined}
+              className={[
+                item.kind === 'group-child' && 'sf-step-group-child',
+                landed && 'sf-memory-landed',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            >
               <ActivityItem
                 row={row}
                 snapshot={snapshot}
@@ -744,6 +771,7 @@ export function History({
                 pending={isPending(row)}
                 now={now}
                 openItems={openItems}
+                openOnLanding={landed && Boolean(jump?.expandTool || jump?.findQuery)}
               />
             </div>
           );

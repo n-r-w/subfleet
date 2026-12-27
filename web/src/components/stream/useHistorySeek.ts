@@ -34,12 +34,14 @@ export function useHistorySeek(
   }
   if (target && target.version !== previous.current.target) {
     previous.current.target = target.version;
-    const fraction = request.current?.index === target.index ? request.current.fraction : 0;
-    placement.current = {
-      version: target.version,
-      row: historyDestination(spans, target.index + fraction),
-      pending: true,
-    };
+    const row =
+      'displayIndex' in target
+        ? { index: target.displayIndex, fraction: 0 }
+        : historyDestination(
+            spans,
+            target.index + (request.current?.index === target.index ? request.current.fraction : 0),
+          );
+    placement.current = { version: target.version, row, pending: true };
   }
   const landing = placement.current;
   const arrive = useRef(onArrive);

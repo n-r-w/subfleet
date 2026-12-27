@@ -225,7 +225,7 @@ export function Chats({
   /** Opens the explicit project-registration dialog. */
   onOpenAddProject?: () => void;
   /** Opens settings for the chosen Git project. */
-  onOpenProjectSettings?: (key: string) => void;
+  onOpenProjectSettings?: (project: TaskCard['project']) => void;
   error: Error | null;
 }) {
   const navigate = useNavigate();
@@ -340,6 +340,14 @@ export function Chats({
                     <Chevron />
                     <EntityIcon kind="project" />
                     <span className="sf-group-name">{project.name}</span>{' '}
+                    {project.memory_excluded && (
+                      <span
+                        className="sf-pill sf-project-memory-badge"
+                        title="Excluded from session memory"
+                      >
+                        No memory
+                      </span>
+                    )}
                     {((archived && closed) || (totals.get(key) ?? 0) > 1) && (
                       <span className="sf-count">{totals.get(key) ?? hidden.length}</span>
                     )}

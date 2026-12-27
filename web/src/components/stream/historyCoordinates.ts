@@ -13,12 +13,13 @@ export interface HistoryPosition {
 }
 
 // A server-resolved navigation, distinct even when visiting the same rank twice.
-export interface HistoryTarget {
-  /** Requested ordinal (the server may return neighboring visible content). */
-  index: number;
+export type HistoryTarget = {
   /** Identity of the successful navigation. */
   version: number;
-}
+} & (
+  | { /** Requested ordinal (the server may return neighboring visible content). */ index: number }
+  | { /** Exact zero-based index in the rendered virtual list. */ displayIndex: number }
+);
 
 // Renderer inputs for history-wide navigation.
 export interface HistoryNavigation {

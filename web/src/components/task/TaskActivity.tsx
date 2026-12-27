@@ -1,4 +1,5 @@
 import { LoadingOutlined } from '@ant-design/icons';
+import type { ReactNode } from 'react';
 import { useLayoutEffect, useRef } from 'react';
 import type { FileRequest } from '../../state/sourceFiles';
 import type { TaskState } from '../../state/taskHistory';
@@ -9,6 +10,7 @@ import type { TaskLifecycle } from '../chats/useTaskLifecycle';
 import { Composer } from '../composer/Composer';
 import { SessionsPane } from '../sessions/SessionsPane';
 import type { HistoryNavigation } from '../stream/historyCoordinates';
+import type { MemoryLanding } from '../stream/useMemoryLanding';
 import {
   History,
   type HistoryPositions,
@@ -172,6 +174,10 @@ export function Timeline({
   historyPosition,
   seekHistory,
   historyTarget,
+  memoryLanding,
+  find,
+  notice,
+  findControl,
 }: ActivityProps &
   HistoryNavigation & {
     work: Workbench;
@@ -189,6 +195,14 @@ export function Timeline({
     pagingError?: Error;
     setVisibleEnd: (cursor: number) => void;
     busy: boolean;
+    /** Accepted exact transcript landing. */
+    memoryLanding?: MemoryLanding;
+    /** Floating conversation find controls. */
+    find?: ReactNode;
+    /** Non-blocking search jump feedback. */
+    notice?: string;
+    /** Context header trigger. */
+    findControl?: ReactNode;
   }) {
   const { task } = snapshot;
   const chat = task.kind === 'managed' ? snapshot.chat : undefined;
@@ -214,7 +228,15 @@ export function Timeline({
   const visibleProgress = task.archived || snapshot.has_after ? undefined : liveProgress;
   const liveMessage = snapshot.has_after ? undefined : pendingMessage;
   const hasLive = !!(liveMessage || visibleProgress);
-  const showHistory = hasEvents || pagingError || busy || snapshot.has_before || snapshot.has_after;
+  const showHistory =
+    hasEvents ||
+    pagingError ||
+    busy ||
+    snapshot.has_before ||
+    snapshot.has_after ||
+    find ||
+    notice ||
+    memoryLanding?.jump;
   const progress = visibleProgress && (
     <div className="sf-chat-progress" role="status">
       <LoadingOutlined spin />
@@ -232,12 +254,16 @@ export function Timeline({
         lifecycle={lifecycle}
         recovery={recovery}
         stop={mounted ? stop.button : undefined}
+        findControl={findControl}
       />
       {showHistory ? (
         <History
           historyPosition={historyPosition}
           seekHistory={seekHistory}
           historyTarget={historyTarget}
+          memoryLanding={memoryLanding}
+          find={find}
+          notice={notice}
           visible={visible}
           hasMore={snapshot.has_before}
           loadOlder={async () => {

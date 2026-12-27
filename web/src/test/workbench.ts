@@ -68,6 +68,7 @@ export function peer(
     if (path === 'launch-options') return Response.json(options);
     if (path.startsWith('directories')) return Response.json({ path: '/home', entries: [] });
     if (path === 'tasks/outcomes') return Response.json({ outcomes: [] });
+    if (path === 'memory/status?summary=1') return Response.json({ enabled: false });
     if (path.startsWith('tasks?')) return Response.json(page);
     if (path === 'tasks/orch-alpha') return Response.json(managed);
     throw new Error(`Unexpected ${path}`);

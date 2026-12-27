@@ -1,4 +1,34 @@
 import type { components, operations } from './schema.gen';
+
+/** Ranked history results and retrieval mode. */
+export type WebMemorySearchResponse = components['schemas']['WebMemorySearchResponse'];
+/** Search result with conversation provenance. */
+export type WebMemorySearchHit = components['schemas']['WebMemorySearchHit'];
+/** A page of matching conversation entries. */
+export type WebConversationFindResponse = components['schemas']['WebConversationFindResponse'];
+/** A matching entry and its exact anchor. */
+export type WebConversationFindMatch = components['schemas']['WebConversationFindMatch'];
+/** Availability and operator diagnostics. */
+export type WebMemoryStatusResponse = components['schemas']['WebMemoryStatusResponse'];
+/** Committed project memory policy and enqueue status. */
+export type WebProjectMemoryReceipt = components['schemas']['WebProjectMemoryReceipt'];
+/** Configuration and health for one retrieval provider. */
+export type WebMemoryProviderStatus = components['schemas']['WebMemoryProviderStatus'];
+/** Search content category. */
+export type WebMemoryBlockKind = components['schemas']['WebMemoryBlockKind'];
+/** A half-open UTF-16 range in a snippet. */
+export type WebMemoryMatchRange = components['schemas']['WebMemoryMatchRange'];
+/** Requested project inclusion policy. */
+export type WebProjectMemoryUpdate = components['schemas']['WebProjectMemoryUpdate'];
+/** Query parameters for operator history search. */
+export type MemorySearchQuery = operations['SearchMemoryHistory']['parameters']['query'];
+/** Query parameters for full-history conversation find. */
+export type ConversationFindQuery = operations['FindInConversation']['parameters']['query'];
+/** Query parameters for memory status. */
+export type MemoryStatusQuery = operations['GetMemoryStatus']['parameters']['query'];
+/** The rebuild endpoint acknowledges admission with an empty body. */
+export type WebMemoryRebuildResponse = undefined;
+
 /** Ordering of project sections in the task list. */
 export type ProjectSort = components['schemas']['WebProjectSort'];
 /** Query parameters for project-grouped chat navigation. */

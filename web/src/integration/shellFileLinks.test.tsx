@@ -97,6 +97,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const { pending, resolveRefresh } = pendingRefresh();
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes('/memory/status')) return Response.json({ enabled: false });
       if (url.includes('/file-availability?'))
         return expired && url.includes('token=old') ? Response.json([]) : availableResponse(url);
       if (url.endsWith('/other'))
@@ -284,6 +285,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     };
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes('/memory/status')) return Response.json({ enabled: false });
       if (url.includes('/file-availability?')) return availableResponse(url);
       if (url.endsWith('/sessions/sf-cached-1') && !requests.length)
         return Response.json({ ...snapshot, history: transcriptHistory([entry('old')]) });
@@ -328,6 +330,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const requests: string[] = [];
       globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.includes('/memory/status')) return Response.json({ enabled: false });
         if (url.includes('/file-availability?')) return availableResponse(url);
         requests.push(url);
         if (url.includes('/api/v1/sessions/')) {

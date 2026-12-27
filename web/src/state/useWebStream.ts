@@ -247,8 +247,10 @@ export function useWebStream({
         if (
           Array.isArray(payload?.task_ids) &&
           payload.task_ids.every((id) => typeof id === 'string')
-        )
+        ) {
           handleDeleted(payload);
+          fleetRefreshRef.current?.requestFamily('memory');
+        }
       };
 
       eventSource.addEventListener('tasks_deleted', onDeleted);

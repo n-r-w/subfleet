@@ -1,0 +1,137 @@
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useLocation } from 'react-router';
+import { fetchMemoryAvailability } from '../../api/client';
+import { type MemoryJump, staleMemoryEntry } from '../../state/memoryJump';
+import { memoryKey } from '../../state/memoryQueries';
+
+/** Current transcript navigation, whether opened directly or by a search hit. */
+interface MemoryView {
+  /** Whether the selected conversation participates in local history search. */
+  managed: boolean;
+  /** Whether the normal transcript has loaded and navigation is possible. */
+  ready: boolean;
+  /** Whether a workbench overlay is currently covering the transcript. */
+  covered: boolean;
+  /** Checks the exact target in the current window before requesting it. */
+  contains: (jump: MemoryJump) => boolean;
+  /** Fetches the target's centered window. */
+  around: (cursor: number, signal?: AbortSignal) => Promise<boolean | undefined>;
+  /** Restores the standard live/latest window after an unrenderable target. */
+  latest: () => Promise<boolean | undefined>;
+}
+
+/** Owns keyboard gestures, transient route intents, and the accepted transcript landing. */
+export function useWorkbenchMemory(view: MemoryView) {
+  const location = useLocation();
+  const [settings, setSettings] = useState(false);
+  const [search, setSearch] = useState(false);
+  const [findRoute, setFindRoute] = useState<string>();
+  const [findRequest, setFindRequest] = useState<MemoryJump>();
+  const [missing, setMissing] = useState<number>();
+  const [expired, setExpired] = useState<number>();
+  const searchInvoker = useRef<HTMLElement | null>(null);
+  const findInvoker = useRef<HTMLElement | null>(null);
+  const findOpen = findRoute === location.key && view.managed;
+  const routeRequest: MemoryJump | undefined = location.state?.memoryJump;
+  const jump = findOpen ? findRequest : routeRequest;
+  // Keep the intent pending until the normal archived chat or subagent window exists.
+  const arrival = useQuery({
+    queryKey: ['memoryLanding', jump?.token],
+    queryFn: async ({ signal }) => {
+      if (!jump) return null;
+      const { runMemoryJump } = await import('../../state/runMemoryJump');
+      return (await runMemoryJump(jump, view.contains, view.around, signal)) ?? null;
+    },
+    enabled: view.ready && !!jump && jump.token !== expired,
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const notice =
+    jump &&
+    (missing === jump.token ? staleMemoryEntry : (arrival.data?.message ?? arrival.error?.message));
+  const accepted = arrival.data && !notice && jump?.token !== expired ? jump : undefined;
+  const availability = useQuery({
+    queryKey: [...memoryKey, 'summary'],
+    queryFn: ({ signal }) => fetchMemoryAvailability(signal),
+    retry: false,
+  });
+  const enabled = availability.data?.enabled === true;
+  const openSearch = (source: HTMLElement | null) => {
+    searchInvoker.current = source;
+    setSettings(false);
+    setSearch(true);
+  };
+  const openFind = (source: HTMLElement | null) => {
+    findInvoker.current = source;
+    if (routeRequest) setExpired(routeRequest.token);
+    setFindRequest(undefined);
+    setFindRoute(location.key);
+  };
+  const closeSearch = (restore = true) => {
+    setSearch(false);
+    if (restore) requestAnimationFrame(() => searchInvoker.current?.focus({ preventScroll: true }));
+  };
+  const closeFind = () => {
+    setFindRequest(undefined);
+    setFindRoute(undefined);
+    findInvoker.current?.focus({ preventScroll: true });
+  };
+  const shortcuts = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.shiftKey ||
+      !(event.ctrlKey || event.metaKey)
+    )
+      return;
+    const modal = search || document.querySelector('[aria-modal="true"]');
+    const source = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (event.key.toLowerCase() === 'k' && enabled && !modal) {
+      event.preventDefault();
+      openSearch(source);
+    } else if (
+      event.key.toLowerCase() === 'f' &&
+      view.managed &&
+      !findOpen &&
+      !modal &&
+      !view.covered
+    ) {
+      event.preventDefault();
+      openFind(source);
+    }
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => shortcuts(event);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
+  useEffect(() => {
+    if (!enabled) setSearch(false);
+  }, [enabled]);
+  return {
+    settings: [settings, setSettings] as [boolean, (open: boolean) => void],
+    openSearch: enabled ? openSearch : undefined,
+    searchOpen: enabled && search,
+    closeSearch,
+    diagnostics: () => {
+      closeSearch(false);
+      setSettings(true);
+    },
+    findOpen,
+    openFind: view.managed ? openFind : undefined,
+    closeFind,
+    selectMatch: setFindRequest,
+    landing: {
+      jump: accepted,
+      onMissing: () => {
+        if (!accepted) return;
+        setMissing(accepted.token);
+        if (arrival.data?.centered) void view.latest();
+      },
+    },
+    notice,
+  };
+}

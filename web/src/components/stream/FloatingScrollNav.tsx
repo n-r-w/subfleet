@@ -20,6 +20,8 @@ export function FloatingScrollNav({
   className,
   children,
   footer,
+  find,
+  notice,
 }: {
   /** Visibility and navigation callbacks for this stream. */
   nav: ReturnType<typeof useStreamScroll>;
@@ -35,13 +37,22 @@ export function FloatingScrollNav({
   children: ReactNode;
   /** Optional live progress below the scroller and beside the rail. */
   footer?: ReactNode;
+  /** Optional non-modal find controls anchored inside the viewport. */
+  find?: ReactNode;
+  /** Non-blocking feedback when a search anchor disappeared. */
+  notice?: string;
 }) {
   const loading = useDelayedValue(busy ? LOADING : undefined, { immediateHide: !!error });
   const feedbackClass = nav.feedbackAtTop
     ? 'sf-page-feedback sf-page-feedback-top'
     : 'sf-page-feedback';
   return (
-    <div className={`sf-stream-viewport ${className}`}>
+    <div className={`sf-stream-viewport ${className}${find ? ' sf-stream-has-find' : ''}`}>
+      {notice && (
+        <div role="status" className="sf-memory-jump-notice">
+          {notice}
+        </div>
+      )}
       {error && (
         <div className="sf-page-error" role="alert">
           {error.message}{' '}
@@ -52,6 +63,7 @@ export function FloatingScrollNav({
       )}
       <div className="sf-stream-body">
         {children}
+        {find}
         {nav.showTop && (
           <button
             className="sf-float-nav sf-float-top"

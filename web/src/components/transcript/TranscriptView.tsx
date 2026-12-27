@@ -1,4 +1,5 @@
 import { Empty, Tag } from 'antd';
+import type { ReactNode } from 'react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../../api/types';
@@ -25,6 +26,7 @@ import { DiagnosticRow } from '../stream/DiagnosticRow';
 import { FloatingScrollNav } from '../stream/FloatingScrollNav';
 import { displayCursors, type HistoryNavigation, historySpans } from '../stream/historyCoordinates';
 import { StepGroupRow } from '../stream/StepGroupRow';
+import { type MemoryLanding, useMemoryLanding } from '../stream/useMemoryLanding';
 import { useStepGroups } from '../stream/useStepGroups';
 import {
   type SavedReadingPosition,
@@ -133,6 +135,12 @@ export interface TranscriptViewProps extends HistoryNavigation {
   activeTurn?: number;
   /** Full membership of the stream's expanded groups. */
   expandedMembers?: Set<string>;
+  /** Accepted search or find jump. */
+  memoryLanding?: MemoryLanding;
+  /** Floating conversation find controls. */
+  find?: ReactNode;
+  /** Feedback from a stale or failed search jump. */
+  notice?: string;
   /** Reports the visible cursor span and current follow intent. */
   setViewport?: (first: number, last: number, following: boolean) => void;
 }
@@ -157,6 +165,9 @@ export function TranscriptView({
   historyPosition,
   seekHistory,
   historyTarget,
+  memoryLanding,
+  find,
+  notice,
 }: TranscriptViewProps) {
   const viewportId = useId();
   const [saved] = useState(() => positions?.get(sessionId));
@@ -290,6 +301,20 @@ export function TranscriptView({
     [isPendingPanel, subagentRoles],
   );
   const { rows: rendered, toggle: toggleGroup } = useStepGroups(panels, classify, expandedMembers);
+  const jump = memoryLanding?.jump;
+  const match =
+    jump &&
+    panels.find(
+      ({ row, entry }) =>
+        (row?.cursor ?? entry?.index) === jump.aroundCursor &&
+        (row?.slot ?? entry?.slot ?? 0) === jump.anchorSlot,
+    );
+  const target = useMemoryLanding(rendered, memoryLanding, match?.key, toggleGroup);
+  const matchKey = match?.key;
+  const openToken = jump && (jump.expandTool || jump.findQuery) ? jump.token : undefined;
+  useLayoutEffect(() => {
+    if (openToken !== undefined && matchKey) setOverrides((old) => ({ ...old, [matchKey]: true }));
+  }, [openToken, matchKey]);
   const spans = useMemo(
     () =>
       historyPosition
@@ -343,7 +368,7 @@ export function TranscriptView({
       position: historyPosition,
       spans,
       seek: seekHistory,
-      target: historyTarget,
+      target: target ?? historyTarget,
     },
   );
   const { measure, listChanged, placement, virtualKey, seekIndex, isFollowing, restoreOffset } =
@@ -580,6 +605,8 @@ export function TranscriptView({
       busy={pages?.busy ?? false}
       error={pagingError}
       viewportId={viewportId}
+      find={find}
+      notice={notice}
     >
       <Virtuoso
         key={virtualKey}
@@ -620,11 +647,13 @@ export function TranscriptView({
             );
           const item = virtual.item;
           const expanded = active.has(item.key);
+          const landed = item.key === matchKey;
           const toggle = () => setOverrides((old) => ({ ...old, [item.key]: !expanded }));
           const { className, label, children } = panel(item, expanded, toggle);
           return (
             <article
-              className={`${className}${virtual.kind === 'group-child' ? ' sf-step-group-child' : ''}`}
+              data-find-match={(landed && !!jump?.findQuery) || undefined}
+              className={`${className}${virtual.kind === 'group-child' ? ' sf-step-group-child' : ''}${landed ? ' sf-memory-landed' : ''}`}
               data-member={item.key}
               data-cursor={item.row?.cursor ?? item.entry?.index}
             >

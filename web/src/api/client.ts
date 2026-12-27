@@ -4,6 +4,7 @@ import {
   type ParsedError,
   parseErrorDetail,
   requestJson,
+  requestResponse,
   webUrl,
 } from './transport';
 import type {
@@ -11,12 +12,15 @@ import type {
   BoardFilters,
   BoardResponse,
   Changes,
+  ConversationFindQuery,
   CreateWorkStageRequest,
   Diff,
   FileBrowserErrorCode,
   HostEntriesResponse,
   Intent,
   LaunchOptions,
+  MemorySearchQuery,
+  MemoryStatusQuery,
   Mentions,
   OpenFileRequest,
   PauseQueueBody,
@@ -35,8 +39,14 @@ import type {
   TaskSnapshot,
   TaskWorkStageResult,
   UpdateWorkStageRequest,
+  WebConversationFindResponse,
   WebFileErrorCode,
   WebFileResponse,
+  WebMemoryRebuildResponse,
+  WebMemorySearchResponse,
+  WebMemoryStatusResponse,
+  WebProjectMemoryReceipt,
+  WebProjectMemoryUpdate,
   WorkStage,
   WorkStageDeleteResult,
   WorkStagesResponse,
@@ -392,27 +402,104 @@ type TimelinePage = (
       after?: number;
       /** Ordinal addressing is separate from cursor paging. */
       seek?: never;
+      /** Exact durable anchors are separate from cursor paging. */
+      around_cursor?: never;
     }
   | {
       /** Zero-based source rank for a disjoint window. */
       seek: number;
+      /** Exact durable anchors are separate from ordinal addressing. */
+      around_cursor?: never;
       /** A seek cannot have an upper cursor boundary. */
       before?: never;
       /** A seek cannot have a lower cursor boundary. */
       after?: never;
+    }
+  | {
+      /** Durable activity cursor at which to center the window. */
+      around_cursor: number;
+      /** Centering cannot be combined with backward pagination. */
+      before?: never;
+      /** Centering cannot be combined with forward pagination. */
+      after?: never;
+      /** Centering cannot be combined with ordinal addressing. */
+      seek?: never;
     }
 ) & {
   /** Target number of visible items. */
   limit?: number;
 };
 
-// timelineQuery preserves zero as an explicit forward boundary.
-function timelineQuery(page: TimelinePage) {
+// queryString retains explicit false toggles and zero paging boundaries.
+function queryString(params: object) {
   const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(page)) {
+  for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) query.set(key, String(value));
   }
   return query.size ? `?${query}` : '';
+}
+
+/** The global memory routes share one URL prefix. */
+const memoryUrl = `${webUrl}/memory`;
+
+/** Availability and full diagnostics share the status route. */
+const memoryStatusUrl = `${memoryUrl}/status`;
+
+/** Queries ranked or literal history across the requested scope. */
+export function searchMemoryHistory(query: MemorySearchQuery, signal?: AbortSignal) {
+  return requestJson<WebMemorySearchResponse>(`${memoryUrl}/search${queryString(query)}`, {
+    signal,
+  });
+}
+
+/** Searches matching entries in the selected durable conversation. */
+export function findInConversation(query: ConversationFindQuery, signal?: AbortSignal) {
+  return requestJson<WebConversationFindResponse>(`${memoryUrl}/find${queryString(query)}`, {
+    signal,
+  });
+}
+
+/** Reads only the availability flag at startup. */
+export function fetchMemoryAvailability(signal: AbortSignal) {
+  return requestJson<Pick<WebMemoryStatusResponse, 'enabled'>>(`${memoryStatusUrl}?summary=1`, {
+    signal,
+  });
+}
+
+/** Reads global or project-scoped operator diagnostics. */
+export function fetchMemoryStatus(
+  query: Omit<NonNullable<MemoryStatusQuery>, 'summary'>,
+  signal?: AbortSignal,
+) {
+  return requestJson<WebMemoryStatusResponse>(`${memoryStatusUrl}${queryString(query)}`, {
+    signal,
+  });
+}
+
+/** Requests a rebuild without decoding the empty acceptance response. */
+export async function rebuildMemoryIndex(signal?: AbortSignal): Promise<WebMemoryRebuildResponse> {
+  await requestResponse(`${memoryUrl}/rebuild`, { method: 'POST', signal });
+  return undefined;
+}
+
+/** Commits the project's memory inclusion policy. */
+export function updateProjectMemory(
+  key: string,
+  value: WebProjectMemoryUpdate,
+  signal?: AbortSignal,
+) {
+  return requestJson<WebProjectMemoryReceipt>(
+    `${webUrl}/projects/${encodeURIComponent(key)}/memory`,
+    {
+      ...jsonBody(value, 'PUT'),
+      signal,
+    },
+  );
+}
+
+/** Serializes cursor windows and ordinal windows for both transcript endpoints. */
+function timelineQuery(page: TimelinePage) {
+  return queryString(page);
 }
 
 export function fetchTask(id: string, page: TimelinePage, signal: AbortSignal) {

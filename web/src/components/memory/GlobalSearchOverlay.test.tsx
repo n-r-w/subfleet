@@ -1,0 +1,151 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConfigProvider } from 'antd';
+import { MemoryRouter } from 'react-router';
+import { expect, it, vi } from 'vitest';
+import type { WebMemorySearchHit } from '../../api/types';
+import { formatDateTime, formatFullDateTime } from '../../utils/time';
+import GlobalSearchOverlay from './GlobalSearchOverlay';
+
+/** A result with a UTF-16 surrogate pair before the literal range. */
+const hit: WebMemorySearchHit = {
+  id: 'hit-1',
+  task_id: 'orch-1',
+  session_id: 'sf-1',
+  project_key: 'p',
+  project_name: 'Repo',
+  title: 'Search findings',
+  role: 'investigator',
+  archived: true,
+  block_kind: 'tool_output',
+  semantic_only: false,
+  anchor_cursor: 224,
+  anchor_slot: 1,
+  turn_ordinal: 8,
+  created_at: '2026-12-10T14:22:05Z',
+  snippet: '🔎 trace in history',
+  match_ranges: [{ start: 3, end: 8 }],
+};
+
+// Search scopes and recovery actions change only the requested filters, not the query.
+it('widens an empty query scope and turns off Exact without modifying what was typed', async () => {
+  // Arrange an empty result in every scope.
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(Response.json({ hits: [], mode: 'exact' }));
+  fetch.mockImplementation(async () => Response.json({ hits: [], mode: 'exact' }));
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <GlobalSearchOverlay
+              taskId="orch-1"
+              sessionId="sf-1"
+              projectKey="p"
+              onClose={vi.fn()}
+              onDiagnostics={vi.fn()}
+              onSelect={vi.fn()}
+            />
+          </ConfigProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const query = screen.getByRole('textbox', { name: 'Search query' });
+    // Act by selecting the delegated conversation and entering an exact query.
+    expect(screen.getByRole('button', { name: 'Current project' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Current chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+    fireEvent.change(query, { target: { value: 'trace' } });
+    // Assert the current scope uses the selected session.
+    await screen.findByRole('button', { name: 'Turn off Exact' });
+    const current = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
+    expect(current.searchParams.get('session_id')).toBe('sf-1');
+    expect(current.searchParams.get('exact')).toBe('true');
+    // Act to broaden across projects and then turn Exact off.
+    fireEvent.click(screen.getByRole('button', { name: 'Search all projects' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off Exact' }));
+    // Assert all-project searches omit widening and preserve the original query.
+    expect(query).toHaveValue('trace');
+    expect(screen.queryByRole('button', { name: 'Search all projects' })).toBeNull();
+    await waitFor(() => {
+      const widened = new URL(String(fetch.mock.calls.at(-1)?.[0]), location.origin);
+      expect(widened.searchParams.get('scope')).toBe('all');
+      expect(widened.searchParams.get('exact')).toBe('false');
+      expect(widened.searchParams.get('q')).toBe('trace');
+    });
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+// Search rows preserve provenance and timestamps without inventing literal highlights.
+it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnostics and selection', async () => {
+  // Arrange one literal result and one embedding-only result.
+  const second = {
+    ...hit,
+    id: 'hit-2',
+    title: 'Semantic finding',
+    semantic_only: true,
+    match_ranges: [],
+  };
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({
+      hits: [hit, second],
+      mode: 'full_text_fallback',
+      degraded_reason: 'Provider unavailable',
+    }),
+  );
+  const clipboard = vi.fn(async () => {});
+  vi.stubGlobal(
+    'navigator',
+    Object.create(navigator, { clipboard: { value: { writeText: clipboard } } }),
+  );
+  const onHit = vi.fn();
+  const diagnostics = vi.fn();
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={diagnostics} onSelect={onHit} />
+          </ConfigProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    // Act by editing the initial query.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search query' }), {
+      target: { value: 'trace' },
+    });
+    const literal = (await screen.findByText(hit.title)).closest('article');
+    const semantic = screen.getByText(second.title).closest('article');
+    if (!literal || !semantic) throw new Error('Expected two search result rows');
+    // Assert markup is sourced from the range and the semantic result has no literal mark.
+    expect(literal.querySelector('mark')).toHaveTextContent('trace');
+    expect(semantic.querySelector('mark')).toBeNull();
+    await waitFor(() => expect(within(semantic).getByText('Semantic')).toBeVisible());
+    const date = within(literal).getByText(formatDateTime(hit.created_at));
+    expect(date).toHaveAttribute('title', formatFullDateTime(hit.created_at));
+    // Act using the reference, diagnostics and navigation controls independently.
+    fireEvent.click(
+      within(literal).getByRole('button', { name: 'Copy reference for Search findings' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'View diagnostics' }));
+    fireEvent.click(within(literal).getByRole('button', { name: /Search findings.*Tool output/ }));
+    // Assert copying never displaced the date and callbacks retained the actual hit.
+    await waitFor(() =>
+      expect(clipboard).toHaveBeenCalledWith(
+        expect.stringContaining(formatDateTime(hit.created_at)),
+      ),
+    );
+    expect(date).toBeVisible();
+    expect(diagnostics).toHaveBeenCalledOnce();
+    expect(onHit).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+    fetch.mockRestore();
+  }
+});

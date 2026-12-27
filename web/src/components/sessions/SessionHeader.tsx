@@ -34,6 +34,7 @@ interface SessionInfoProps {
 export function SessionHeader({
   session,
   actions,
+  findControl,
   onBack,
   ...info
 }: Omit<SessionInfoProps, 'session'> & {
@@ -41,6 +42,8 @@ export function SessionHeader({
   session?: WebSessionDetail;
   /** Stop control supplied by the session's stop owner. */
   actions?: ReactNode;
+  /** Optional full-history find trigger for managed subagents. */
+  findControl?: ReactNode;
   /** Returns to the previously reviewed pane. */
   onBack?: () => void;
 }) {
@@ -59,6 +62,7 @@ export function SessionHeader({
         )
       }
       heading={title && <strong title={title}>{title}</strong>}
+      tools={findControl}
       lifecycle={actions}
       metadata={session && <SessionInfo {...info} session={session} />}
     />

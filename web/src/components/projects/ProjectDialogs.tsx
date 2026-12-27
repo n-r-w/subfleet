@@ -1,5 +1,5 @@
 import { lazy, type ReactNode, Suspense } from 'react';
-import type { Project } from '../../api/types';
+import type { Project, TaskCard } from '../../api/types';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { ProjectDialog } from './ProjectDialog';
 
@@ -12,7 +12,8 @@ const AddProjectModal = lazy(() => import('./AddProjectModal'));
 const ProjectSettingsModal = lazy(() => import('./ProjectSettingsModal'));
 
 /** Identifies the open project dialog and the project being edited, if any. */
-export type OpenProjectDialog = { kind: 'add' } | { kind: 'settings'; projectKey: string };
+export type OpenProjectDialog =
+  { kind: 'add' } | { kind: 'settings'; project: TaskCard['project'] };
 
 /** Keeps the normal close affordance during loading and chunk failure. */
 function ProjectDialogBoundary({
@@ -42,7 +43,6 @@ function ProjectDialogBoundary({
 /** Renders only the requested project dialog and keeps its chunk deferred until opened. */
 export function ProjectDialogs({
   dialog,
-  projectName,
   homePath,
   onClose,
   onAdded,
@@ -50,8 +50,6 @@ export function ProjectDialogs({
 }: {
   /** Currently open project dialog, if any. */
   dialog?: OpenProjectDialog;
-  /** Cached project name available before settings load. */
-  projectName?: string;
   /** Home directory used to abbreviate checkout paths. */
   homePath?: string;
   /** Dismisses the active project dialog. */
@@ -71,13 +69,15 @@ export function ProjectDialogs({
   }
   return (
     <ProjectDialogBoundary
-      key={`settings:${dialog.projectKey}`}
+      key={`settings:${dialog.project.key}`}
       title={settingsTitle}
       onClose={onClose}
     >
       <ProjectSettingsModal
-        projectKey={dialog.projectKey}
-        name={projectName}
+        projectKey={dialog.project.key}
+        name={dialog.project.name}
+        isGit={dialog.project.is_git}
+        memoryExcluded={dialog.project.memory_excluded}
         homePath={homePath}
         onClose={onClose}
         onWorkspaceChanged={onWorkspaceChanged}

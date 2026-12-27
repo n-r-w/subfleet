@@ -23,6 +23,7 @@ const clean: WorktreeGitStatus = {
 function mount(
   handler: (url: URL, init?: RequestInit) => Response | Promise<Response>,
   mainOid = 'def',
+  isGit = true,
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -42,6 +43,8 @@ function mount(
       <ConfigProvider theme={{ token: { motion: false } }}>
         <ProjectSettingsModal
           projectKey="p"
+          isGit={isGit}
+          memoryExcluded={false}
           onClose={vi.fn()}
           onWorkspaceChanged={() => {
             void client.invalidateQueries({ queryKey: ['worktrees'] });
@@ -60,6 +63,103 @@ function mount(
     },
   };
 }
+
+// Plain directory projects open directly to their only settings tab.
+it('opens a non-Git directory directly to its Memory tab', () => {
+  // Arrange and act by opening settings for a directory.
+  const view = mount(() => Response.json({ enabled: false }), 'def', false);
+  try {
+    // Assert a single selected tab.
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Memory']);
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Memory');
+  } finally {
+    view.close();
+  }
+});
+
+// Git tab navigation wraps from Worktrees to Memory and back without changing the add-project contract.
+it('moves across all three Git tabs with the keyboard', async () => {
+  // Arrange settings for a Git repository.
+  const view = mount((url) =>
+    url.pathname.includes('/memory/status')
+      ? Response.json({ enabled: false })
+      : Response.json(worktrees()),
+  );
+  try {
+    const worktreesTab = screen.getByRole('tab', { name: 'Worktrees' });
+    // Act by wrapping left and then moving to the first tab.
+    fireEvent.keyDown(worktreesTab, { key: 'ArrowLeft' });
+    const memory = screen.getByRole('tab', { name: 'Memory', selected: true });
+    // Assert the third tab is a genuine focus target and mounts its panel.
+    expect(memory).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Disabled in config')).toBeVisible());
+    // Act with Home and assert the former first tab remains reachable.
+    fireEvent.keyDown(memory, { key: 'Home' });
+    expect(worktreesTab).toHaveFocus();
+    expect(worktreesTab).toHaveAttribute('aria-selected', 'true');
+  } finally {
+    view.close();
+  }
+});
+
+// Exclusion and re-inclusion change the index policy, never the saved chats.
+it('confirms purge, restores the switch on cancel, and discloses providers before inclusion', async () => {
+  // Arrange memory status and a project-scoped mutation with an observable queue receipt.
+  let excluded = false;
+  let queued = false;
+  const mutations: boolean[] = [];
+  const view = mount(
+    (url, init) => {
+      if (init?.method === 'PUT') {
+        excluded = JSON.parse(String(init.body)).excluded;
+        queued = !excluded;
+        mutations.push(excluded);
+        return Response.json({ project_key: 'p', excluded, indexing_queued: queued });
+      }
+      expect(url.searchParams.get('project_key')).toBe('p');
+      return Response.json({
+        enabled: true,
+        embeddings: { status: 'healthy', model: 'bge-model' },
+        project: {
+          excluded,
+          indexing_queued: queued,
+          chunks_count: excluded || queued ? 0 : 42,
+          chats_count: 7,
+          archived_chats_count: 2,
+        },
+      });
+    },
+    'def',
+    false,
+  );
+  try {
+    const control = await screen.findByRole('switch', {
+      name: 'Include this project in session memory',
+    });
+    // Act by canceling one exclusion and then confirming a new one.
+    fireEvent.click(control);
+    await waitFor(() => expect(screen.getByText(/Saved chats remain intact/)).toBeVisible());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Assert no mutation occurred and keyboard focus returned to the switch.
+    await waitFor(() => expect(control).toHaveFocus());
+    expect(mutations).toEqual([]);
+    fireEvent.click(control);
+    fireEvent.click(screen.getByRole('button', { name: 'Exclude & purge index' }));
+    // Assert the committed receipt updates policy and count.
+    await waitFor(() => expect(control).toHaveAttribute('aria-checked', 'false'));
+    expect(screen.getByText('0 indexed chunks')).toBeVisible();
+    // Act by starting inclusion; assert disclosure precedes the write.
+    fireEvent.click(control);
+    expect(screen.getByText(/external providers \(bge-model\)/)).toBeVisible();
+    expect(mutations).toEqual([true]);
+    fireEvent.click(screen.getByRole('button', { name: 'Include project' }));
+    // Assert progress replaces the old indexed total.
+    expect(await screen.findByText(/Indexing queued/)).toBeVisible();
+    expect(mutations).toEqual([true, false]);
+  } finally {
+    view.close();
+  }
+});
 
 /** Holds a single status response until the test releases it. */
 function responseGate() {

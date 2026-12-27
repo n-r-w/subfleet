@@ -46,6 +46,15 @@ it('registers a selected folder and leaves the dialog open on a concurrent dupli
         </ConfigProvider>
       </QueryClientProvider>,
     );
+    // Act by visiting the other tab and returning with the shared keyboard navigation.
+    const browseTab = screen.getByRole('tab', { selected: true });
+    fireEvent.keyDown(browseTab, { key: 'End' });
+    // Assert the two-tab dialog remains a separate focus cycle.
+    const second = screen.getByRole('tab', { selected: true });
+    expect(second).not.toBe(browseTab);
+    expect(second).toHaveFocus();
+    fireEvent.keyDown(second, { key: 'Home' });
+    expect(browseTab).toHaveFocus();
     // Act by filtering beyond the visible window and navigating by absolute path.
     await screen.findByRole('button', { name: 'Browse Folder 0' });
     expect(screen.getAllByRole('button', { name: /^Browse Folder / })).toHaveLength(200);
