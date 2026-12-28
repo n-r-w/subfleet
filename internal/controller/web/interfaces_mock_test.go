@@ -1131,7 +1131,7 @@ func (mr *MockGitOpsUsecaseMockRecorder) DeleteUntracked(ctx, cmd any) *gomock.C
 }
 
 // Discard mocks base method.
-func (m *MockGitOpsUsecase) Discard(ctx context.Context, cmd GitDiscardCommand) error {
+func (m *MockGitOpsUsecase) Discard(ctx context.Context, cmd GitPathSelectionCommand) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Discard", ctx, cmd)
 	ret0, _ := ret[0].(error)
@@ -1235,7 +1235,7 @@ func (mr *MockGitOpsUsecaseMockRecorder) ReviewStatus(ctx, cmd any) *gomock.Call
 }
 
 // Stage mocks base method.
-func (m *MockGitOpsUsecase) Stage(ctx context.Context, cmd GitStageCommand) error {
+func (m *MockGitOpsUsecase) Stage(ctx context.Context, cmd GitPathSelectionCommand) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Stage", ctx, cmd)
 	ret0, _ := ret[0].(error)
@@ -1249,7 +1249,7 @@ func (mr *MockGitOpsUsecaseMockRecorder) Stage(ctx, cmd any) *gomock.Call {
 }
 
 // Unstage mocks base method.
-func (m *MockGitOpsUsecase) Unstage(ctx context.Context, cmd GitUnstageCommand) error {
+func (m *MockGitOpsUsecase) Unstage(ctx context.Context, cmd GitPathSelectionCommand) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Unstage", ctx, cmd)
 	ret0, _ := ret[0].(error)

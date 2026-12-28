@@ -46,6 +46,7 @@ export function reviewPairKey(pair: ReviewPair, status: GitSchemas['WebGitReview
   return JSON.stringify([
     pair.root,
     pair.remote,
+    status.host,
     status.repo,
     status.provider,
     pair.source_branch,

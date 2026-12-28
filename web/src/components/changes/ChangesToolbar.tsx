@@ -157,6 +157,13 @@ export function GitActionMenu({
   );
 }
 
+/** Frozen facts presented before confirming a Git action. */
+export interface ConfirmationDisplay {
+  /** Action being confirmed. */ action: GitAction;
+  /** Captured branch and remote destination shown together. */ destination: string;
+  /** Additional changes the confirmed action will send, if any. */ sending?: string;
+}
+
 /** One Git recommendation and the separate hosted review shortcut. */
 export function ChangesToolbar({
   primary,
@@ -180,11 +187,7 @@ export function ChangesToolbar({
   /** Base shown beside the dedicated shortcut. */ context?: string;
   /** Show the review shortcut under the primary Git command. */ shortcut: boolean;
   /** Handles primary, shortcut and alternate actions. */ onAction: (action: GitAction) => void;
-  /** Confirmation captured when the action was chosen. */ confirmation?: {
-    action: GitAction;
-    destination: string;
-    sending?: string;
-  };
+  /** Confirmation captured when the action was chosen. */ confirmation?: ConfirmationDisplay;
   /** Dismisses confirmation. */ cancel: () => void;
   /** Confirms the frozen destination and operation. */ confirm: () => void;
   /** Notices shown directly below commands. */ children?: ReactNode;

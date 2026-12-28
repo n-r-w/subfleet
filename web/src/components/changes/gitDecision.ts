@@ -87,13 +87,7 @@ export function gitDecision({
   const push = tracking && !detached && !unborn && ahead > 0 && !behind && !requiresFetch;
   const publish = remote && !upstream && !detached && !unborn && !requiresFetch;
   const pull = tracking && behind > 0 && !ahead;
-  const force =
-    tracking &&
-    !!upstream_oid &&
-    state.remotes.includes(state.upstream_remote ?? '') &&
-    ahead > 0 &&
-    !unborn &&
-    !detached;
+  const force = tracking && !!upstream_oid && ahead > 0 && !unborn && !detached;
   const reviewable =
     !!review &&
     (!!review.existing ||
@@ -112,9 +106,9 @@ export function gitDecision({
       (tracking && !behind && !detached && !unborn))
   )
     commands.push('commitPush');
-  if (push && remote) commands.push('push');
+  if (push) commands.push('push');
   if (publish) commands.push('publish');
-  if (pull && remote) commands.push('pull');
+  if (pull) commands.push('pull');
   if (remote) commands.push('fetch');
   if (force) commands.push('force');
   const choose = (primary: GitAction, disabled = false, notice?: string): Decision => ({
@@ -124,7 +118,7 @@ export function gitDecision({
     alternatives: commands.filter((command) => command !== primary),
     shortcut: reviewable && primary !== 'review' && (staged > 0 || unstaged > 0),
   });
-  const out = push && remote ? 'push' : publish ? 'publish' : undefined;
+  const out = push ? 'push' : publish ? 'publish' : undefined;
   if (staged) return choose('commit', !messageReady);
   if (requiresFetch) {
     return choose('fetch', !remote);
@@ -143,7 +137,7 @@ export function gitDecision({
   if (publish) return choose('publish');
   if (upstream_gone || upstream_unknown)
     return choose('fetch', !remote, 'Refresh tracking information with Fetch.');
-  if (pull && remote) return choose('pull');
+  if (pull) return choose('pull');
   if (out) return choose(out);
   if (reviewable) return choose('review');
   return choose('current', true);

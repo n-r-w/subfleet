@@ -3,6 +3,7 @@
 package gitops
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/samber/mo"
@@ -35,7 +36,9 @@ func TestPublishedBranchComparison(t *testing.T) {
 	require.NoError(t, err)
 	state, err := s.InspectState(t.Context(), root, mo.None[string](), mo.Some("origin/main"))
 	require.NoError(t, err)
-	count, err := s.CommitCountBetween(t.Context(), root, "origin/main", "feature")
+	baseOID := fixtureGit(t, root, "rev-parse", "origin/main")
+	tipOID := fixtureGit(t, root, "rev-parse", "feature")
+	count, err := s.CommitCountBetween(t.Context(), root, baseOID, tipOID)
 	// Assert the base is not silently replaced by the upstream, nor are staged files consumed.
 	require.NoError(t, err)
 	require.True(t, result.SetUpstream)
@@ -44,6 +47,13 @@ func TestPublishedBranchComparison(t *testing.T) {
 	require.Equal(t, "origin/feature", state.Upstream.OrEmpty())
 	require.Equal(t, stagedHash, state.IndexHash)
 	require.Empty(t, fixtureGit(t, remote, "ls-tree", "--name-only", "refs/heads/feature", "staged"))
+	// Act by passing a symbolic ref and a malformed object ID instead of the observed tips.
+	_, refErr := s.CommitCountBetween(t.Context(), root, "origin/main", tipOID)
+	_, malformedErr := s.CommitCountBetween(t.Context(), root, baseOID, strings.Repeat("z", len(tipOID)))
+	// Assert the range counter requires two full object IDs.
+	require.ErrorIs(t, refErr, gitops.ErrInvalidRef)
+	require.ErrorIs(t, malformedErr, gitops.ErrInvalidRef)
+
 	// Act by losing the remote-tracking ref and then removing its fetch mapping.
 	fixtureGit(t, root, "update-ref", "-d", "refs/remotes/origin/feature")
 	gone := observe(t, s, root)

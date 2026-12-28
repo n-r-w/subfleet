@@ -97,8 +97,10 @@ Implement selected-checkout Git inspection and safe write operations, hosted Git
 ### Programming Interfaces
 
 1. **`internal/usecase/gitops/interfaces.go`**:
-   - `CheckoutAuthorizer`: `AuthorizeCheckout(ctx context.Context, taskID string, sessionID mo.Option[string], expectedRoot string) (AuthorizedCheckout, error)` where `AuthorizedCheckout` contains `Root`, `GitCommonDir`, `ProjectKey mo.Option[string]`, `WorktreeBaseRef mo.Option[string]`, `TaskBackend mo.Option[string]`.
+   - `CheckoutAuthorizer`: `AuthorizeCheckout(ctx context.Context, taskID string, sessionID mo.Option[string], expectedRoot string) (AuthorizedCheckout, error)` where `AuthorizedCheckout` contains `Root`, `ProjectKey mo.Option[string]`, `WorktreeBaseRef mo.Option[string]`, `TaskBackend mo.Option[string]`.
    - `GitExecutor` (narrowed to methods `usecase/gitops` invokes): `InspectState`, `RemoteURL`, `ResolveRefOID`, `CommitCountBetween`, `Stage`, `Unstage`, `DiscardTracked`, `DeleteUntracked`, `Commit`, `Push`, `Fetch`, `PullFFOnly`, `CheckoutBranch`, `StagedDiffForDraft`, `ReviewDiffForDraft`.
+     - `CommitCountBetween` accepts only full, resolved commit OIDs (base and head). `ReviewDiffForDraft` resolves its branch pair and rejects zero commits using those same OIDs before extracting input.
+     - `StagedDiffForDraft` takes the expected index hash, rejects stale or empty snapshots before extraction, and returns the verified hash after checking that the index did not change during extraction.
    - `HostedReviewer`: `InspectReview(ctx, req ReviewInspectRequest) (gitops.ReviewStatus, error)`, `CreateReview(ctx, req ReviewCreateRequest) (gitops.CreateReviewResult, error)`.
    - `TextGenerator`:
      - `GenerateText(ctx context.Context, req GenerateTextRequest) (string, error)`
@@ -194,7 +196,8 @@ In `api/operator/main.tsp` (all routes tagged `@tag("web")`, with concrete reque
    - **Confirmed leaf lists for Delete Untracked**:
      - Bulk Delete Untracked confirmation modal freezes the exact list of untracked leaf paths shown to the user and submits those exact `paths: string[]` on confirm.
    - **Review caching & target isolation**:
-     - Query key includes `(task, session, root, remote, repo, branch, source, target, head_oid, upstream_oid, base_ref)`. Changing source/target cancels in-flight drafting via `AbortController`, switches to pair-keyed drafts (`root|repo|provider|source|target`), and re-queries status.
+     - Status lookups are keyed by request-known identity `(task, session, root, remote, branch, source, target, head_oid, upstream_oid, base_ref)`. A remote URL changed under the same alias is learned on refresh.
+     - Draft and submission state use `(root, remote, host, repo, provider, source, target)`, taking hosted identity and branch names from the resolved status. The remote alias also distinguishes remotes whose host or repository is unknown. Changing source or target cancels in-flight drafting via `AbortController`, switches drafts, and re-queries status.
 
 ## Performance and Resource Considerations
 

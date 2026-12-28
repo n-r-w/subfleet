@@ -117,7 +117,6 @@ func (s *Reviewer) AuthorizeCheckout(
 	}
 	return gitopsuc.AuthorizedCheckout{
 		Root:            root,
-		GitCommonDir:    info.GitCommonDir,
 		ProjectKey:      key,
 		WorktreeBaseRef: base,
 		TaskBackend:     origin.TaskBackend,
@@ -147,7 +146,7 @@ func (s *Reviewer) Diff(
 			return web.ReviewDiff{}, baseErr
 		}
 		file, patch, patchErr := s.git.CommittedPatch(ctx, root, ref, path)
-		// The pinned ref can also disappear between inspection and patch resolution.
+		// A missing pinned ref is stale; never fall back to another comparison.
 		if base.IsSome() && errors.Is(patchErr, gitops.ErrInvalidRef) {
 			patchErr = errors.Join(review.ErrStale, patchErr)
 		}
@@ -160,7 +159,7 @@ func (s *Reviewer) Diff(
 	}
 }
 
-// reviewBase reuses the same base selection as Changes.
+// reviewBase admits the checkout and reuses Changes base selection only for unpinned reads.
 func (s *Reviewer) reviewBase(ctx context.Context, root string, requested mo.Option[string]) (string, error) {
 	info, err := s.inspectReviewCheckout(ctx, root)
 	if err != nil {
@@ -170,16 +169,12 @@ func (s *Reviewer) reviewBase(ctx context.Context, root string, requested mo.Opt
 	if err != nil {
 		return "", err
 	}
-	state, err := s.git.InspectState(ctx, root, requested, base)
+	if ref, ok := requested.Get(); ok {
+		return ref, nil
+	}
+	state, err := s.git.InspectState(ctx, root, mo.None[string](), base)
 	if err != nil {
 		return "", err
-	}
-	// A list may fall back to another base, but a pinned diff may not.
-	if requested.IsSome() && requested != state.BaseRef {
-		if diagnostic, ok := state.HistoryError.Get(); ok {
-			return "", errors.Join(review.ErrStale, errors.New(diagnostic))
-		}
-		return "", review.ErrStale
 	}
 	if ref, ok := state.BaseRef.Get(); ok {
 		return ref, nil

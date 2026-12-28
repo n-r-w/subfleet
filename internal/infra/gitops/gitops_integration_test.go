@@ -75,7 +75,7 @@ func TestIndexDraftAndCommit(t *testing.T) {
 	require.Regexp(t, `^[a-f0-9]{64}$`, before)
 	// Act by adding a later unstaged edit and drafting from the index.
 	put(t, root, "app", "staged fix\nlater debug\n")
-	diff, hash, cut, err := s.StagedDiffForDraft(t.Context(), root, 4096)
+	diff, hash, cut, err := s.StagedDiffForDraft(t.Context(), root, before, 4096)
 	// Assert the draft and live state describe only the staged fix.
 	require.NoError(t, err)
 	require.False(t, cut)
@@ -84,7 +84,7 @@ func TestIndexDraftAndCommit(t *testing.T) {
 	require.Contains(t, diff, "+staged fix")
 	require.NotContains(t, diff, "later debug")
 	// Act with a limited draft budget and commit the same snapshot.
-	excerpt, limitedHash, cut, err := s.StagedDiffForDraft(t.Context(), root, 11)
+	excerpt, limitedHash, cut, err := s.StagedDiffForDraft(t.Context(), root, before, 11)
 	require.NoError(t, err)
 	fixtureGit(t, root, "config", "user.name", "Subfleet")
 	fixtureGit(t, root, "config", "user.email", "test@example.invalid")
@@ -98,6 +98,13 @@ func TestIndexDraftAndCommit(t *testing.T) {
 	require.Equal(t, "staged fix", fixtureGit(t, root, "show", "HEAD:app"))
 	require.Contains(t, fixtureGit(t, root, "diff"), "+later debug")
 	require.Empty(t, observe(t, s, root).IndexHash)
+	// Act by drafting an old snapshot, then the current empty index.
+	_, _, _, staleErr := s.StagedDiffForDraft(t.Context(), root, before, 4096)
+	_, _, _, emptyErr := s.StagedDiffForDraft(t.Context(), root, "", 4096)
+	// Assert stale takes precedence over empty, while a matching empty index cannot be drafted.
+	require.ErrorIs(t, staleErr, gitops.ErrStaleIndex)
+	require.ErrorIs(t, emptyErr, gitops.ErrNothingStaged)
+
 	// Act by adding an intent-to-add entry, then actually staging it.
 	put(t, root, "intent", "new\n")
 	fixtureGit(t, root, "add", "-N", "intent")
@@ -139,7 +146,7 @@ done
 	t.Setenv("TEST_DRAFT_CHECKOUT", root)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	// Act by reading the stat followed by a patch after the external staging.
-	text, _, _, err := s.StagedDiffForDraft(t.Context(), root, 4096)
+	text, _, _, err := s.StagedDiffForDraft(t.Context(), root, observe(t, s, root).IndexHash, 4096)
 	// Assert the adapter never attaches the old fingerprint to a mixed-version draft.
 	require.ErrorIs(t, err, gitops.ErrStaleIndex)
 	require.Empty(t, text)
@@ -258,7 +265,7 @@ func TestHistoryAndProtectedDrafts(t *testing.T) {
 	put(t, root, "binary", "bytes\x00data")
 	put(t, root, "large", strings.Repeat("a", (1<<20)+1))
 	fixtureGit(t, root, "add", "-A")
-	draft, _, _, err := s.StagedDiffForDraft(t.Context(), root, 4096)
+	draft, _, _, err := s.StagedDiffForDraft(t.Context(), root, observe(t, s, root).IndexHash, 4096)
 	require.NoError(t, err)
 	require.NotContains(t, draft, "formerly-private.txt")
 	fixtureGit(t, root, "commit", "-qm", "feature commit")
@@ -295,6 +302,12 @@ func TestHistoryAndProtectedDrafts(t *testing.T) {
 	require.Equal(t, 1, file.Added.OrEmpty())
 	require.Equal(t, review.Text, file.Preview)
 	require.Equal(t, patch, commitPatch)
+
+	// Act by drafting in the opposite direction, with no commits to propose.
+	empty, _, emptyErr := s.ReviewDiffForDraft(t.Context(), root, "main", "feature", 4096)
+	// Assert the adapter rejects the empty range rather than extracting draft input.
+	require.ErrorIs(t, emptyErr, gitops.ErrReviewNotReady)
+	require.Empty(t, empty)
 	require.Contains(t, text, "feature commit")
 	require.Contains(t, patch, "+feature only")
 	require.NotContains(t, text, "local edit only")

@@ -37,7 +37,7 @@ const (
 	noGitPromptEnv    = "GIT_TERMINAL_PROMPT=0"
 	noRemoteReason    = "No Git remote is configured for this review."
 	unsupportedReason = "This Git host is not supported. You can still generate and copy both fields."
-	recheckMessage    = "review creation may have succeeded; check for an open review before retrying"
+	recheckMessage    = "check for an open review before retrying"
 )
 
 // unauthenticatedCode matches a standalone HTTP status code in a CLI diagnostic.
@@ -120,12 +120,12 @@ func (*Service) CreateReview(ctx context.Context, req gitopsuc.ReviewCreateReque
 	if r.provider == gitops.ProviderGitLab {
 		args, marker = gitlabCreateArgs(req), gitlabReviewMarker
 	}
-	stdout, stderr, status, err := r.run(ctx, binary, args, req.Description)
+	stdout, stderr, err := r.run(ctx, binary, args, req.Description)
 	if err != nil {
-		if ambiguousCreate(err, stderr, status) {
-			err = fmt.Errorf("%s: %w", recheckMessage, err)
+		return gitops.CreateReviewResult{}, &gitops.CommandError{
+			Cause:  fmt.Errorf("%s: %w", recheckMessage, err),
+			Stderr: stderr,
 		}
-		return gitops.CreateReviewResult{}, &gitops.CommandError{Cause: err, Stderr: stderr}
 	}
 	number, webURL := createdReviewLink(stdout, marker)
 	if number > 0 {
@@ -217,7 +217,7 @@ func (r remote) run(
 	binary string,
 	args []string,
 	input string,
-) (stdout, stderr string, status int, err error) {
+) (stdout, stderr string, err error) {
 	env := []string{noPromptEnv, noGitPromptEnv}
 	if r.provider == gitops.ProviderGitHub {
 		env = append(env, githubNoPromptEnv)
@@ -236,7 +236,7 @@ func (r remote) lookup(
 	if r.provider == gitops.ProviderGitLab {
 		args = gitlabListArgs(req)
 	}
-	stdout, stderr, _, err := r.run(ctx, binary, args, "")
+	stdout, stderr, err := r.run(ctx, binary, args, "")
 	if err != nil {
 		return gitops.HostedReview{}, &gitops.CommandError{Cause: err, Stderr: stderr}
 	}
@@ -261,31 +261,6 @@ func authFailure(provider gitops.ReviewProvider, stderr string) bool {
 		return strings.Contains(diagnostic, gitlabLogin) || strings.Contains(diagnostic, gitlabNoToken)
 	case gitops.ProviderUnsupported, gitops.ProviderNone:
 		return false
-	}
-	return false
-}
-
-// ambiguousCreate recognizes errors that cannot establish whether the host accepted the submission.
-func ambiguousCreate(err error, stderr string, status int) bool {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
-		errors.Is(err, exec.ErrWaitDelay) {
-		return true
-	}
-	var exitErr *exec.ExitError
-	if status < 0 && errors.As(err, &exitErr) {
-		return true
-	}
-	diagnostic := strings.ToLower(strings.TrimSpace(stderr))
-	if strings.HasSuffix(diagnostic, ": eof") {
-		return true
-	}
-	for _, marker := range []string{
-		"timeout", "timed out", "connection reset", "connection closed",
-		"unexpected eof", "broken pipe", "http 500", "http 502", "http 503", "http 504",
-	} {
-		if strings.Contains(diagnostic, marker) {
-			return true
-		}
 	}
 	return false
 }

@@ -9,6 +9,7 @@ import type { CheckoutProps } from './Changes';
 import {
   BranchPicker,
   ChangesToolbar,
+  type ConfirmationDisplay,
   GitActionMenu,
   gitActionLabels,
   ScopeControls,
@@ -56,6 +57,12 @@ interface PanelProps extends CheckoutProps {
   /** Opens the hosted drawer without implicit Git mutations. */ openReview: (
     context: ReviewContext,
   ) => void;
+}
+
+/** Captures the operation and its branch guard when the confirmation opens. */
+interface GitConfirmation extends ConfirmationDisplay {
+  /** The checkout branch must still match when confirming. */ branch?: string;
+  /** Runs the captured operation once the guard passes. */ execute: () => void;
 }
 
 /** Restores only valid, branch-specific manual comparison bases. */
@@ -121,13 +128,7 @@ function CheckoutChanges({
   const root = data.root;
   const search = scope.search ?? '';
   const [branchOpen, setBranchOpen] = useState(false);
-  const [confirmation, setConfirmation] = useState<{
-    action: GitAction;
-    destination: string;
-    branch?: string;
-    sending?: string;
-    execute: () => void;
-  }>();
+  const [confirmation, setConfirmation] = useState<GitConfirmation>();
   const client = useQueryClient();
   const current = work.get(root) ?? { draft: { text: '' } };
   const update = (patch: Partial<CheckoutWork>) => updateWork(root, patch);

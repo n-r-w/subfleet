@@ -172,21 +172,21 @@ func TestGitOperationHTTP(t *testing.T) {
 	const prefix = "/api/v1/web/tasks/" + taskID + "/git/"
 	const target = `{"root":"/checkout"}`
 	const paths = `{"root":"/checkout","paths":["one.go"]}`
-	mock.EXPECT().Stage(gomock.Any(), GitStageCommand{
+	mock.EXPECT().Stage(gomock.Any(), GitPathSelectionCommand{
 		TaskID:    taskID,
 		SessionID: mo.None[string](),
 		Root:      root,
 		Paths:     nil,
 		All:       true,
 	}).Return(nil)
-	mock.EXPECT().Unstage(gomock.Any(), GitUnstageCommand{
+	mock.EXPECT().Unstage(gomock.Any(), GitPathSelectionCommand{
 		TaskID:    taskID,
 		SessionID: mo.None[string](),
 		Root:      root,
 		Paths:     []string{path},
 		All:       false,
 	}).Return(nil)
-	mock.EXPECT().Discard(gomock.Any(), GitDiscardCommand{
+	mock.EXPECT().Discard(gomock.Any(), GitPathSelectionCommand{
 		TaskID:    taskID,
 		SessionID: mo.None[string](),
 		Root:      root,

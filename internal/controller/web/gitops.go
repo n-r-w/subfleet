@@ -15,14 +15,7 @@ func (s *Service) GitStage(
 	ctx context.Context,
 	req webapi.GitStageRequestObject,
 ) (webapi.GitStageResponseObject, error) {
-	body := req.Body
-	if err := s.gitOps.Stage(ctx, GitStageCommand{
-		TaskID:    req.Id,
-		SessionID: mo.PointerToOption(body.SessionId),
-		Root:      body.Root,
-		Paths:     lo.FromPtr(body.Paths),
-		All:       lo.FromPtr(body.All),
-	}); err != nil {
+	if err := s.gitOps.Stage(ctx, gitPathSelection(req.Id, *req.Body)); err != nil {
 		return gitFailure(err, false), nil
 	}
 	return webapi.GitStage200JSONResponse{}, nil
@@ -33,14 +26,7 @@ func (s *Service) GitUnstage(
 	ctx context.Context,
 	req webapi.GitUnstageRequestObject,
 ) (webapi.GitUnstageResponseObject, error) {
-	body := req.Body
-	if err := s.gitOps.Unstage(ctx, GitUnstageCommand{
-		TaskID:    req.Id,
-		SessionID: mo.PointerToOption(body.SessionId),
-		Root:      body.Root,
-		Paths:     lo.FromPtr(body.Paths),
-		All:       lo.FromPtr(body.All),
-	}); err != nil {
+	if err := s.gitOps.Unstage(ctx, gitPathSelection(req.Id, *req.Body)); err != nil {
 		return gitFailure(err, false), nil
 	}
 	return webapi.GitUnstage200JSONResponse{}, nil
@@ -51,17 +37,21 @@ func (s *Service) GitDiscard(
 	ctx context.Context,
 	req webapi.GitDiscardRequestObject,
 ) (webapi.GitDiscardResponseObject, error) {
-	body := req.Body
-	if err := s.gitOps.Discard(ctx, GitDiscardCommand{
-		TaskID:    req.Id,
+	if err := s.gitOps.Discard(ctx, gitPathSelection(req.Id, *req.Body)); err != nil {
+		return gitFailure(err, false), nil
+	}
+	return webapi.GitDiscard200JSONResponse{}, nil
+}
+
+// gitPathSelection maps the shared stage, unstage and discard request body.
+func gitPathSelection(taskID string, body webapi.WebGitPathSelection) GitPathSelectionCommand {
+	return GitPathSelectionCommand{
+		TaskID:    taskID,
 		SessionID: mo.PointerToOption(body.SessionId),
 		Root:      body.Root,
 		Paths:     lo.FromPtr(body.Paths),
 		All:       lo.FromPtr(body.All),
-	}); err != nil {
-		return gitFailure(err, false), nil
 	}
-	return webapi.GitDiscard200JSONResponse{}, nil
 }
 
 // GitDeleteUntracked deletes exactly the requested confirmed untracked paths.

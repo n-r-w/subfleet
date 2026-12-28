@@ -29,7 +29,7 @@ func expectReviewTips(t *testing.T, f fixture, source, target string, count int)
 	ctx := t.Context()
 	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, source).Return("local-tip", nil)
 	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, target).Return("base-tip", nil)
-	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, target, source).Return(count, nil)
+	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, "base-tip", "local-tip").Return(count, nil)
 }
 
 // TestReviewStatus combines live branch readiness with hosted lookup outcomes without hiding diagnostics.
@@ -138,8 +138,7 @@ func TestReviewTargetRoundTrip(t *testing.T) {
 	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, sourceRef).Return("local-tip", nil).Times(2)
 	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, localBase).Return("local-base-tip", nil).AnyTimes()
 	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, targetRef).Return(trackingTip, nil).Times(2)
-	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, localBase, sourceRef).Return(3, nil).AnyTimes()
-	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, targetRef, sourceRef).Return(count, nil).Times(3)
+	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, trackingTip, "local-tip").Return(count, nil).Times(2)
 	f.git.EXPECT().RemoteURL(ctx, canonicalRoot, remote).Return(remoteURL, nil).Times(2)
 	f.reviews.EXPECT().InspectReview(ctx, ReviewInspectRequest{
 		RemoteURL:    remoteURL,
@@ -253,8 +252,8 @@ func TestReviewStatusSelectedSource(t *testing.T) {
 	expectState(t, f, state)
 	expectReviewTips(t, f, selectedSource, selectedTarget, 3)
 	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, selectedRemote).Return("remote-tip", nil)
-	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, selectedRemote, selectedSource).Return(2, nil)
-	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, selectedSource, selectedRemote).Return(1, nil)
+	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, "remote-tip", "local-tip").Return(2, nil)
+	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, "local-tip", "remote-tip").Return(1, nil)
 	f.git.EXPECT().RemoteURL(ctx, canonicalRoot, "team/mirror").Return(remoteURL, nil)
 	f.reviews.EXPECT().InspectReview(ctx, ReviewInspectRequest{
 		RemoteURL: remoteURL, SourceBranch: "topic/selected", TargetBranch: "stable",

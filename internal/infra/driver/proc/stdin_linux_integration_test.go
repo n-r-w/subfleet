@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -24,7 +25,7 @@ func TestRunWithStdinStdoutCapturesExit(t *testing.T) {
 	const script = `IFS= read -r line; printf 'seen:%s' "$line"; printf 'native failure\n' >&2; exit 7`
 
 	// Act by running it with a small stdout budget.
-	stdout, stderr, status, err := RunWithStdinStdout(
+	stdout, stderr, err := RunWithStdinStdout(
 		t.Context(), "probe", "/bin/sh", "", []string{"-c", script}, nil, "body\n", 7,
 	)
 
@@ -32,7 +33,9 @@ func TestRunWithStdinStdoutCapturesExit(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, "seen:bo", stdout)
 	require.Equal(t, "native failure\n", stderr)
-	require.Equal(t, 7, status)
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	require.Equal(t, 7, exitErr.ExitCode())
 }
 
 // TestRunWithStdinStdoutCancelsGroup checks in-flight cancellation reaches descendants.
@@ -53,7 +56,7 @@ func TestRunWithStdinStdoutCancelsGroup(t *testing.T) {
 
 	// Act after the child has started and the process group is blocked.
 	go func() {
-		_, _, _, runErr := RunWithStdinStdout(
+		_, _, runErr := RunWithStdinStdout(
 			ctx, "probe", "/bin/sh", "", []string{"-c", script, "probe", path}, nil, "", 128,
 		)
 		result <- runErr

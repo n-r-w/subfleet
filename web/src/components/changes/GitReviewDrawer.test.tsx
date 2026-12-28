@@ -42,6 +42,46 @@ function Harness({ context, open }: { context: ReviewContext; open: boolean }) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+// Retargeting the remote to another host does not reuse an old draft or retry gate.
+it('isolates drafts and submission state when only the host changes', async () => {
+  // Arrange two hosts for the same repository path and branch pair.
+  const client = new QueryClient();
+  let status = { ...reviewStatus, host: 'gitlab.first.example' };
+  const failedSubmission = 'Connection closed after submit';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_input, options) =>
+      options?.method === 'POST'
+        ? Response.json({ error: failedSubmission, code: 'command_failed' }, { status: 502 })
+        : Response.json(status),
+    ),
+  );
+  const show = openReview(status, client);
+
+  // Act by editing and attempting to submit to the first host.
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), {
+    target: { value: 'First host draft' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Create MR' }));
+
+  // Assert the first host retains its retry gate.
+  expect(await screen.findByText(failedSubmission)).toBeVisible();
+
+  // Act by reopening after retargeting the same remote alias.
+  show(false);
+  status = { ...status, host: 'gitlab.second.example' };
+  await client.resetQueries();
+  show(true);
+
+  // Assert the replacement host has a fresh draft and can submit independently.
+  const title = await screen.findByRole('textbox', { name: 'Title' });
+  await waitFor(() => expect(title).toBeEnabled());
+  expect(title).toHaveValue('');
+  expect(screen.queryByText(failedSubmission)).toBeNull();
+  fireEvent.change(title, { target: { value: 'Second host draft' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create MR' })).toBeEnabled());
+});
+
 // A known request replaces all creation fields.
 it('opens an existing MR instead of creating a duplicate', async () => {
   // Arrange

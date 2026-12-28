@@ -49,7 +49,7 @@ Implement an extensible namespace-based shared settings subsystem stored in `sub
    - `Scope`: `ScopeGlobal = "global"`, `ScopeProject = "project"`.
    - `Source`: `SourceDefault = "default"`, `SourceGlobal = "global"`, `SourceProject = "project"`.
    - `ValueKind`: `KindString = "string"`, `KindBool = "bool"` (extensible without schema changes).
-   - `Value`: tagged struct with `Kind ValueKind`, `String string`, `Bool bool`, plus constructors `StringValue(string)` and `BoolValue(bool)` and `Equal(other Value) bool`.
+   - `Value`: tagged struct with `Kind ValueKind`, `String string`, `Bool bool`, plus constructors `StringValue(string)` and `BoolValue(bool)`.
    - `FieldSpec`: `Key string`, `Kind ValueKind`, `Default Value`, `AllowProjectOverride bool`, `AllowEmpty bool`, `MaxLength int`.
    - `NamespaceSpec`: `Namespace Namespace`, `Fields []FieldSpec`.
    - `ResolvedField`: `Key`, `Kind`, `Value`, `Source`, `Explicit bool`, `InheritedValue Value`, `DefaultValue Value`, `AllowProjectOverride bool`, `AllowEmpty bool`.
@@ -67,14 +67,14 @@ Implement an extensible namespace-based shared settings subsystem stored in `sub
    - `ApplyPatch(ctx, mutation)` executes inside one `sqlite.Transact`:
      - For `scope == ScopeProject`: checks `taskroot.CheckProjectDeleting(ctx, tx, mutation.ProjectKey)` (`ErrProjectDeleting`); verifies `projects.key = ?` exists (`ErrProjectNotFound`).
      - Reads existing `payload_json` (if any) as `map[string]jsontext.Value` (preserving unknown keys untouched).
-     - Applies `mutation.Set` (encoding each `settings.Value` to JSON) and deletes `mutation.Reset` keys (or deletes all `mutation.KnownKeys` when `mutation.ResetAll == true`).
+     - Applies `mutation.Set` (encoding each `settings.Value` to JSON) and deletes the keys in `mutation.Reset`. For a whole-namespace reset, the use case supplies all registered field keys in `Reset`.
      - If the resulting map is empty, executes `DELETE FROM shared_settings WHERE scope = ? AND project_key = ? AND namespace = ?`; otherwise upserts `payload_json` and `updated_at_ms`.
    - Zero raw JSON bytes ever cross the `usecase/settings.Store` boundary.
 
 ### Programming Interfaces
 
 - `internal/usecase/settings/interfaces.go`:
-  - `PatchMutation`: `{ Scope settings.Scope; ProjectKey string; Namespace settings.Namespace; Set map[string]settings.Value; Reset []string; ResetAll bool; KnownKeys []string; UpdatedAtMs int64 }`.
+  - `PatchMutation`: `{ Scope settings.Scope; ProjectKey string; Namespace settings.Namespace; Set map[string]settings.Value; Reset []string; UpdatedAtMs int64 }`.
   - `Store`:
     - `ProjectExists(ctx context.Context, projectKey string) (bool, error)`
     - `Get(ctx context.Context, scope settings.Scope, projectKey string, namespace settings.Namespace, kinds map[string]settings.ValueKind) (map[string]settings.Value, error)`

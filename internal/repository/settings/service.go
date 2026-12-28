@@ -74,11 +74,7 @@ func (s *Service) ApplyPatch(ctx context.Context, mutation settingsuc.PatchMutat
 			}
 			payload[key] = raw
 		}
-		reset := mutation.Reset
-		if mutation.ResetAll {
-			reset = mutation.KnownKeys
-		}
-		for _, key := range reset {
+		for _, key := range mutation.Reset {
 			delete(payload, key)
 		}
 		return writePayload(ctx, tx, mutation, payload)

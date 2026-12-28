@@ -38,13 +38,25 @@ func TestPathMutations(t *testing.T) {
 				gomock.InOrder(authorized, f.git.EXPECT().Stage(ctx, canonicalRoot, paths, false).Return(nil), changed)
 				err = f.s.Stage(
 					ctx,
-					web.GitStageCommand{TaskID: taskID, SessionID: session, Root: root, Paths: paths, All: false},
+					web.GitPathSelectionCommand{
+						TaskID:    taskID,
+						SessionID: session,
+						Root:      root,
+						Paths:     paths,
+						All:       false,
+					},
 				)
 			case "unstage":
 				gomock.InOrder(authorized, f.git.EXPECT().Unstage(ctx, canonicalRoot, nil, true).Return(nil), changed)
 				err = f.s.Unstage(
 					ctx,
-					web.GitUnstageCommand{TaskID: taskID, SessionID: session, Root: root, Paths: nil, All: true},
+					web.GitPathSelectionCommand{
+						TaskID:    taskID,
+						SessionID: session,
+						Root:      root,
+						Paths:     nil,
+						All:       true,
+					},
 				)
 			case "discard":
 				gomock.InOrder(
@@ -54,7 +66,13 @@ func TestPathMutations(t *testing.T) {
 				)
 				err = f.s.Discard(
 					ctx,
-					web.GitDiscardCommand{TaskID: taskID, SessionID: session, Root: root, Paths: paths, All: false},
+					web.GitPathSelectionCommand{
+						TaskID:    taskID,
+						SessionID: session,
+						Root:      root,
+						Paths:     paths,
+						All:       false,
+					},
 				)
 			case "delete":
 				gomock.InOrder(
@@ -115,7 +133,13 @@ func TestUnauthorizedAndFailedMutations(t *testing.T) {
 			// Arrange the sole failure; neither path may notify a workspace change.
 			f := setup(t)
 			failure := errors.New("operation failed")
-			cmd := web.GitStageCommand{TaskID: taskID, SessionID: mo.None[string](), Root: root, Paths: nil, All: true}
+			cmd := web.GitPathSelectionCommand{
+				TaskID:    taskID,
+				SessionID: mo.None[string](),
+				Root:      root,
+				Paths:     nil,
+				All:       true,
+			}
 			if authorized {
 				expectAuthorization(t, f)
 				f.git.EXPECT().Stage(t.Context(), canonicalRoot, nil, true).Return(failure)

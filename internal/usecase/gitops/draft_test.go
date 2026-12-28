@@ -44,11 +44,12 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 			f := setup(t)
 			ctx := t.Context()
 			expectAuthorization(t, f)
-			expectState(t, f, checkoutState())
 			const diff = "staged stat and diff"
 			const globalStyle = "global style instruction"
 			const projectStyle = "project style instruction"
-			f.git.EXPECT().StagedDiffForDraft(ctx, canonicalRoot, draftBudget).Return(diff, indexHash, true, nil)
+			f.git.EXPECT().
+				StagedDiffForDraft(ctx, canonicalRoot, indexHash, draftBudget).
+				Return(diff, indexHash, true, nil)
 			global := map[string]settings.Value{
 				gitops.FieldInstructions: settings.StringValue(globalStyle),
 				gitops.FieldModel: settings.StringValue(
@@ -142,33 +143,28 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 	}
 }
 
-// TestDraftCommitIndexGuards rejects stale inputs before generation, including a change during diff extraction.
+// TestDraftCommitIndexGuards preserves snapshot and extraction failures without starting generation.
 func TestDraftCommitIndexGuards(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"stale", "raced", "empty", "diff-error"} {
+	for _, name := range []string{"stale", "empty", "diff-error"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// Arrange live and extracted snapshots with only the requested failure.
+			// Arrange a staged-input failure from the adapter handling the reviewed hash.
 			f := setup(t)
 			expectAuthorization(t, f)
-			state, cmd := checkoutState(), draftCommitCommand()
+			cmd := draftCommitCommand()
 			want := gitops.ErrStaleIndex
 			switch name {
-			case "stale":
-				state.IndexHash = "other"
 			case "empty":
-				state.IndexHash, cmd.ExpectedIndexHash, want = "", "", gitops.ErrNothingStaged
-			case "raced":
-				f.git.EXPECT().
-					StagedDiffForDraft(t.Context(), canonicalRoot, draftBudget).
-					Return("different diff", "other", false, nil)
+				cmd.ExpectedIndexHash, want = "", gitops.ErrNothingStaged
 			case "diff-error":
 				want = errors.New("could not read staged diff")
-				f.git.EXPECT().StagedDiffForDraft(t.Context(), canonicalRoot, draftBudget).Return("", "", false, want)
 			}
-			expectState(t, f, state)
+			f.git.EXPECT().
+				StagedDiffForDraft(t.Context(), canonicalRoot, cmd.ExpectedIndexHash, draftBudget).
+				Return("", "", false, want)
 
 			// Act by drafting the reviewed snapshot.
 			_, err := f.s.DraftCommit(t.Context(), cmd)
@@ -206,7 +202,6 @@ func TestDraftReviewSelectedPair(t *testing.T) {
 			expectState(t, f, state)
 			const committedInput = "committed log and diff"
 			const reviewStyle = "global review instructions"
-			f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, targetRef, "refs/heads/selected").Return(3, nil)
 			f.git.EXPECT().ReviewDiffForDraft(ctx, canonicalRoot, "refs/heads/selected", targetRef, draftBudget).
 				Return(committedInput, true, nil)
 			key := checkoutBinding().ProjectKey
@@ -263,10 +258,10 @@ func TestDraftReviewGuards(t *testing.T) {
 			case "same-branch":
 				cmd.TargetBranch, want = "origin/feature", gitops.ErrSameBranch
 			case "no-commits":
-				f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, targetRef, sourceRef).Return(0, nil)
+				f.git.EXPECT().ReviewDiffForDraft(ctx, canonicalRoot, sourceRef, targetRef, draftBudget).
+					Return("", false, want)
 			case "diff-error":
 				want = errors.New("failed to inspect comparison")
-				f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, targetRef, sourceRef).Return(1, nil)
 				f.git.EXPECT().
 					ReviewDiffForDraft(ctx, canonicalRoot, sourceRef, targetRef, draftBudget).
 					Return("", false, want)

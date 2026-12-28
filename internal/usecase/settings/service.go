@@ -191,8 +191,6 @@ func (s *Service) mutate(ctx context.Context, namespace settings.Namespace, proj
 		Namespace:   namespace,
 		Set:         fields.Values,
 		Reset:       fields.Reset,
-		ResetAll:    !patching,
-		KnownKeys:   nil,
 		UpdatedAtMs: time.Now().UnixMilli(),
 	}
 	if patching {
@@ -201,7 +199,7 @@ func (s *Service) mutate(ctx context.Context, namespace settings.Namespace, proj
 		}
 	} else {
 		// Whole-namespace reset lets operators recover from values that no longer pass feature validation.
-		mutation.KnownKeys = slices.Collect(maps.Keys(kinds))
+		mutation.Reset = slices.Collect(maps.Keys(kinds))
 	}
 	if applyErr := s.store.ApplyPatch(ctx, mutation); applyErr != nil {
 		return settings.ResolvedNamespace{}, applyErr

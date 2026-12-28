@@ -85,7 +85,7 @@ func TestSettingsPatchAndReset(t *testing.T) {
 		require.Equal(t, t.Context(), ctx)
 		require.Equal(t, settings.ScopeProject, scope)
 		validated++
-		if !effective["enabled"].Equal(settings.BoolValue(false)) {
+		if effective["enabled"] != settings.BoolValue(false) {
 			return []settings.FieldError{{Field: "enabled", Message: "feature requires disabling"}}
 		}
 		require.Equal(t, settings.BoolValue(false), explicit["enabled"])
@@ -102,7 +102,7 @@ func TestSettingsPatchAndReset(t *testing.T) {
 			Return(values, nil)
 	}
 	explicit := map[string]settings.Value{"enabled": settings.BoolValue(false)}
-	expectMutation := func(set map[string]settings.Value, resetAll bool) *gomock.Call {
+	expectMutation := func(set map[string]settings.Value, reset []string) *gomock.Call {
 		return store.EXPECT().
 			ApplyPatch(t.Context(), gomock.Any()).
 			DoAndReturn(func(_ context.Context, m PatchMutation) error {
@@ -110,11 +110,8 @@ func TestSettingsPatchAndReset(t *testing.T) {
 				require.Equal(t, "a", m.ProjectKey)
 				require.Equal(t, settings.Namespace("switches"), m.Namespace)
 				require.Equal(t, set, m.Set)
-				require.Equal(t, resetAll, m.ResetAll)
+				require.ElementsMatch(t, reset, m.Reset)
 				require.Positive(t, m.UpdatedAtMs)
-				if resetAll {
-					require.ElementsMatch(t, []string{"enabled", "banner"}, m.KnownKeys)
-				}
 				return nil
 			})
 	}
@@ -123,7 +120,7 @@ func TestSettingsPatchAndReset(t *testing.T) {
 	gomock.InOrder(
 		readGlobal(),
 		readProject(nil),
-		expectMutation(explicit, false),
+		expectMutation(explicit, nil),
 		readGlobal(),
 		readProject(explicit),
 		live.EXPECT().NotifyWorkspaceChanged(),
@@ -155,7 +152,7 @@ func TestSettingsPatchAndReset(t *testing.T) {
 	// Act twice with namespace reset, which bypasses contextual validation.
 	for range 2 {
 		gomock.InOrder(
-			expectMutation(nil, true),
+			expectMutation(nil, []string{"enabled", "banner"}),
 			readGlobal(),
 			readProject(nil),
 			live.EXPECT().NotifyWorkspaceChanged(),

@@ -116,18 +116,18 @@ func (mr *MockGitExecutorMockRecorder) Commit(ctx, root, message any) *gomock.Ca
 }
 
 // CommitCountBetween mocks base method.
-func (m *MockGitExecutor) CommitCountBetween(ctx context.Context, root, baseRef, headRef string) (int, error) {
+func (m *MockGitExecutor) CommitCountBetween(ctx context.Context, root, baseOID, headOID string) (int, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CommitCountBetween", ctx, root, baseRef, headRef)
+	ret := m.ctrl.Call(m, "CommitCountBetween", ctx, root, baseOID, headOID)
 	ret0, _ := ret[0].(int)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // CommitCountBetween indicates an expected call of CommitCountBetween.
-func (mr *MockGitExecutorMockRecorder) CommitCountBetween(ctx, root, baseRef, headRef any) *gomock.Call {
+func (mr *MockGitExecutorMockRecorder) CommitCountBetween(ctx, root, baseOID, headOID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CommitCountBetween", reflect.TypeOf((*MockGitExecutor)(nil).CommitCountBetween), ctx, root, baseRef, headRef)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CommitCountBetween", reflect.TypeOf((*MockGitExecutor)(nil).CommitCountBetween), ctx, root, baseOID, headOID)
 }
 
 // DeleteUntracked mocks base method.
@@ -280,9 +280,9 @@ func (mr *MockGitExecutorMockRecorder) Stage(ctx, root, paths, all any) *gomock.
 }
 
 // StagedDiffForDraft mocks base method.
-func (m *MockGitExecutor) StagedDiffForDraft(ctx context.Context, root string, maxBytes int) (string, string, bool, error) {
+func (m *MockGitExecutor) StagedDiffForDraft(ctx context.Context, root, expectedIndexHash string, maxBytes int) (string, string, bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "StagedDiffForDraft", ctx, root, maxBytes)
+	ret := m.ctrl.Call(m, "StagedDiffForDraft", ctx, root, expectedIndexHash, maxBytes)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(string)
 	ret2, _ := ret[2].(bool)
@@ -291,9 +291,9 @@ func (m *MockGitExecutor) StagedDiffForDraft(ctx context.Context, root string, m
 }
 
 // StagedDiffForDraft indicates an expected call of StagedDiffForDraft.
-func (mr *MockGitExecutorMockRecorder) StagedDiffForDraft(ctx, root, maxBytes any) *gomock.Call {
+func (mr *MockGitExecutorMockRecorder) StagedDiffForDraft(ctx, root, expectedIndexHash, maxBytes any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StagedDiffForDraft", reflect.TypeOf((*MockGitExecutor)(nil).StagedDiffForDraft), ctx, root, maxBytes)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StagedDiffForDraft", reflect.TypeOf((*MockGitExecutor)(nil).StagedDiffForDraft), ctx, root, expectedIndexHash, maxBytes)
 }
 
 // Unstage mocks base method.

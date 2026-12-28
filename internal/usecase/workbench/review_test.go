@@ -186,20 +186,47 @@ func TestChangesKeepsLocalStatusOnHistoryFailure(t *testing.T) {
 	require.Equal(t, []gitops.CommitSummary{detail.CommitSummary}, result.RecentCommits.MustGet())
 	require.Equal(t, detail, result.SelectedCommit.MustGet())
 
-	// Arrange a pinned base that disappeared; the ordinary Changes observation falls back to main.
+	// Arrange a pinned base that disappeared after the list was read.
 	missing := mo.Some("refs/heads/gone")
 	origins.EXPECT().ReviewDirectories(gomock.Any(), target.TaskID).Return([]ReviewOrigin{origin}, nil)
 	files.EXPECT().Worktree(gomock.Any(), origin.PhysicalCWD).Return(info.Root, nil)
 	reader.EXPECT().InspectCheckout(gomock.Any(), info.Root).Return(info, nil)
 	bindings.EXPECT().ResolveCheckoutBinding(gomock.Any(), info).Return(mo.Some("project"), base, nil)
-	git.EXPECT().InspectState(gomock.Any(), info.Root, missing, base).Return(state, nil)
-	git.EXPECT().CommittedPatch(gomock.Any(), info.Root, "main", "local.go").
-		Return(gitops.CommittedFile{}, "", nil).MaxTimes(1)
+	git.EXPECT().CommittedPatch(gomock.Any(), info.Root, missing.OrEmpty(), "local.go").
+		Return(gitops.CommittedFile{}, "", gitops.ErrInvalidRef)
 
 	// Act by reopening a committed diff explicitly pinned to the disappeared ref.
 	_, err = reviewer.Diff(t.Context(), target, info.Root, "local.go",
 		gitops.DiffLayerCommitted, missing, mo.None[string]())
 
-	// Assert the fallback is not returned as the pinned comparison.
+	// Assert the missing pin is stale and the original cause remains available.
 	require.ErrorIs(t, err, review.ErrStale)
+	require.ErrorIs(t, err, gitops.ErrInvalidRef)
+
+	for _, tc := range []struct {
+		requested mo.Option[string]
+		ref       string
+	}{
+		{requested: mo.Some("refs/heads/topic"), ref: "refs/heads/topic"},
+		{requested: mo.None[string](), ref: "main"},
+	} {
+		// Arrange the checkout and either a valid pin or a discovered default.
+		origins.EXPECT().ReviewDirectories(gomock.Any(), target.TaskID).Return([]ReviewOrigin{origin}, nil)
+		files.EXPECT().Worktree(gomock.Any(), origin.PhysicalCWD).Return(info.Root, nil)
+		reader.EXPECT().InspectCheckout(gomock.Any(), info.Root).Return(info, nil)
+		bindings.EXPECT().ResolveCheckoutBinding(gomock.Any(), info).Return(mo.Some("project"), base, nil)
+		if tc.requested.IsNone() {
+			git.EXPECT().InspectState(gomock.Any(), info.Root, tc.requested, base).Return(state, nil)
+		}
+		git.EXPECT().CommittedPatch(gomock.Any(), info.Root, tc.ref, "local.go").
+			Return(gitops.CommittedFile{}, tc.ref, nil)
+
+		// Act by opening the committed diff with the requested selection.
+		diff, diffErr := reviewer.Diff(t.Context(), target, info.Root, "local.go",
+			gitops.DiffLayerCommitted, tc.requested, mo.None[string]())
+
+		// Assert the patch came from the selected comparison.
+		require.NoError(t, diffErr)
+		require.Equal(t, mo.Some(tc.ref), diff.Committed)
+	}
 }

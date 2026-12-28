@@ -195,7 +195,7 @@ func (s *Service) reviewFacts(
 		result.TargetTipOID = mo.EmptyableToOption(oid)
 	}
 	if !result.SameBranch && result.SourceTipOID.IsSome() && result.TargetTipOID.IsSome() {
-		count, err := s.git.CommitCountBetween(ctx, root, pair.targetRef, pair.sourceRef)
+		count, err := s.git.CommitCountBetween(ctx, root, result.TargetTipOID.OrEmpty(), result.SourceTipOID.OrEmpty())
 		if err != nil {
 			return result, err
 		}
@@ -227,14 +227,15 @@ func (s *Service) observePublication(
 		return err
 	}
 	result.SourcePublished = true
-	if oid == result.SourceTipOID.OrEmpty() {
+	sourceOID := result.SourceTipOID.OrEmpty()
+	if oid == sourceOID {
 		return nil
 	}
-	result.SourceAhead, err = s.git.CommitCountBetween(ctx, root, ref, pair.sourceRef)
+	result.SourceAhead, err = s.git.CommitCountBetween(ctx, root, oid, sourceOID)
 	if err != nil {
 		return err
 	}
-	result.SourceBehind, err = s.git.CommitCountBetween(ctx, root, pair.sourceRef, ref)
+	result.SourceBehind, err = s.git.CommitCountBetween(ctx, root, sourceOID, oid)
 	return err
 }
 

@@ -16,7 +16,6 @@ import (
 // AuthorizedCheckout identifies the verified live checkout and its optional bindings.
 type AuthorizedCheckout struct {
 	Root            string            // Canonical, physical checkout root.
-	GitCommonDir    mo.Option[string] // Common directory identifying the Git repository.
 	ProjectKey      mo.Option[string] // Registry identity for project-scoped preferences.
 	WorktreeBaseRef mo.Option[string] // Base ref recorded for the matched worktree.
 	TaskBackend     mo.Option[string] // Configured backend used to launch the task, if known.
@@ -55,8 +54,8 @@ type GitExecutor interface {
 	RemoteURL(ctx context.Context, root, remote string) (string, error)
 	// ResolveRefOID resolves a ref to its current commit ID.
 	ResolveRefOID(ctx context.Context, root, ref string) (string, error)
-	// CommitCountBetween counts commits reachable from head but not base.
-	CommitCountBetween(ctx context.Context, root, baseRef, headRef string) (int, error)
+	// CommitCountBetween counts commits reachable from head but not base using full commit OIDs.
+	CommitCountBetween(ctx context.Context, root, baseOID, headOID string) (int, error)
 	// Stage adds the selected paths, or all changes, to the index.
 	Stage(ctx context.Context, root string, paths []string, all bool) error
 	// Unstage removes the selected changes from the index without changing working files.
@@ -75,13 +74,13 @@ type GitExecutor interface {
 	PullFFOnly(ctx context.Context, root string) (gitops.PullResult, error)
 	// CheckoutBranch creates or switches to a branch without discarding changes.
 	CheckoutBranch(ctx context.Context, root, branch string, create bool) (gitops.CheckoutResult, error)
-	// StagedDiffForDraft returns bounded staged input and the index hash it describes.
+	// StagedDiffForDraft returns bounded input and a verified hash for the expected staged snapshot.
 	StagedDiffForDraft(
 		ctx context.Context,
-		root string,
+		root, expectedIndexHash string,
 		maxBytes int,
 	) (diffText string, indexHash string, truncated bool, err error)
-	// ReviewDiffForDraft returns bounded committed input for exactly the selected branch pair.
+	// ReviewDiffForDraft returns bounded committed input for the selected pair, rejecting an empty range.
 	ReviewDiffForDraft(
 		ctx context.Context,
 		root, sourceRef, targetRef string,

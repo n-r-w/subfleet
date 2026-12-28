@@ -5,6 +5,7 @@ package hostreview
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -134,6 +135,19 @@ esac`)
 			var transportErr *gitops.CommandError
 			require.ErrorAs(t, err, &transportErr)
 			require.Equal(t, "Post request: EOF\n", transportErr.Stderr)
+
+			// Arrange a definite CLI rejection without transport diagnostic markers.
+			writeReviewCLI(t, binary, "printf 'title rejected\\n' >&2; exit 9")
+			// Act by attempting to create the review.
+			_, err = svc.CreateReview(t.Context(), create)
+			// Assert generic recovery guidance and the original CLI diagnostics and exit cause.
+			require.ErrorContains(t, err, "check for an open review before retrying")
+			var rejected *gitops.CommandError
+			require.ErrorAs(t, err, &rejected)
+			require.Equal(t, "title rejected\n", rejected.Stderr)
+			var exitErr *exec.ExitError
+			require.ErrorAs(t, err, &exitErr)
+			require.Equal(t, 9, exitErr.ExitCode())
 
 			// Arrange a live subprocess that cannot finish before the caller's deadline.
 			writeReviewCLI(t, binary, "printf 'request sent\\n' >&2; exec /bin/sleep 30")

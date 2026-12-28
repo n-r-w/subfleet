@@ -58,7 +58,7 @@ func pushArgs(params gituc.PushParams) ([]string, error) {
 	return append(args, endOptions, params.Remote, head+":"+ref), nil
 }
 
-// fullOID accepts object IDs, not symbolic revisions that Git would resolve at push time.
+// fullOID recognizes complete SHA-1 or SHA-256 object IDs, not symbolic revisions.
 func fullOID(oid string) bool {
 	const sha1Hex, sha256Hex = 40, 64
 	if len(oid) != sha1Hex && len(oid) != sha256Hex {

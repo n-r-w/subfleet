@@ -75,7 +75,8 @@ func TestResolveNamespace(t *testing.T) {
 	require.True(t, ok)
 	require.False(t, mode.Explicit)
 	require.Equal(t, SourceGlobal, mode.Source)
-	require.True(t, StringValue("fast").Equal(mode.Value))
+	isFast := StringValue("fast") == mode.Value
+	require.True(t, isFast, "resolved mode: %+v", mode.Value)
 	sharedText, ok := shared.String("text")
 	require.True(t, ok)
 	require.Equal(t, "team", sharedText)
@@ -87,7 +88,8 @@ func TestResolveNamespace(t *testing.T) {
 	require.False(t, ok)
 	_, ok = local.Bool("absent")
 	require.False(t, ok)
-	require.False(t, BoolValue(false).Equal(StringValue("")))
+	sameZeroValue := BoolValue(false) == StringValue("")
+	require.False(t, sameZeroValue, "canonical zero values of different kinds must be distinct")
 }
 
 // TestValidatePatch rejects invalid fields and accepts meaningful zero values.

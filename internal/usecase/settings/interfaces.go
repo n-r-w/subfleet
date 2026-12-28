@@ -42,10 +42,6 @@ type PatchMutation struct {
 	Set map[string]settings.Value
 	// Reset identifies explicit fields to remove.
 	Reset []string
-	// ResetAll removes every known field, preserving unrecognized keys.
-	ResetAll bool
-	// KnownKeys identifies the currently registered fields for ResetAll.
-	KnownKeys []string
 	// UpdatedAtMs is the write time in Unix milliseconds.
 	UpdatedAtMs int64
 }

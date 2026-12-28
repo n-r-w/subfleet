@@ -439,11 +439,11 @@ type ReviewUsecase interface {
 // GitOpsUsecase operates on a selected Workbench checkout.
 type GitOpsUsecase interface {
 	// Stage adds selected changes to the index.
-	Stage(ctx context.Context, cmd GitStageCommand) error
+	Stage(ctx context.Context, cmd GitPathSelectionCommand) error
 	// Unstage removes selected changes from the index without modifying working files.
-	Unstage(ctx context.Context, cmd GitUnstageCommand) error
+	Unstage(ctx context.Context, cmd GitPathSelectionCommand) error
 	// Discard restores selected tracked unstaged paths.
-	Discard(ctx context.Context, cmd GitDiscardCommand) error
+	Discard(ctx context.Context, cmd GitPathSelectionCommand) error
 	// DeleteUntracked deletes only the confirmed untracked leaf paths.
 	DeleteUntracked(ctx context.Context, cmd GitDeleteUntrackedCommand) (gitops.DeleteUntrackedResult, error)
 	// Commit records staged changes and optionally pushes after committing.
@@ -468,26 +468,8 @@ type GitOpsUsecase interface {
 	DraftReview(ctx context.Context, cmd GitDraftReviewCommand) (gitops.DraftReviewResult, error)
 }
 
-// GitStageCommand identifies the checkout and inputs for staging.
-type GitStageCommand struct {
-	TaskID    string            // Task owning the selected checkout.
-	SessionID mo.Option[string] // Selected session, absent for the task root.
-	Root      string            // Expected physical root of the selected checkout.
-	Paths     []string          // Checkout-relative paths selected for the operation.
-	All       bool              // Apply to the whole selected checkout instead of named paths.
-}
-
-// GitUnstageCommand identifies the checkout and inputs for unstaging.
-type GitUnstageCommand struct {
-	TaskID    string            // Task owning the selected checkout.
-	SessionID mo.Option[string] // Selected session, absent for the task root.
-	Root      string            // Expected physical root of the selected checkout.
-	Paths     []string          // Checkout-relative paths selected for the operation.
-	All       bool              // Apply to the whole selected checkout instead of named paths.
-}
-
-// GitDiscardCommand identifies the checkout and inputs for restoring tracked working files from the index.
-type GitDiscardCommand struct {
+// GitPathSelectionCommand selects named paths or the whole checkout for a tracked path operation.
+type GitPathSelectionCommand struct {
 	TaskID    string            // Task owning the selected checkout.
 	SessionID mo.Option[string] // Selected session, absent for the task root.
 	Root      string            // Expected physical root of the selected checkout.

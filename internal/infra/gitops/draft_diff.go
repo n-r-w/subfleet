@@ -14,15 +14,24 @@ const (
 	patchOption = "--patch"
 )
 
-// StagedDiffForDraft assembles bounded input from the index, never the working tree.
+// StagedDiffForDraft assembles bounded input from the expected index, never the working tree.
 func (s *Service) StagedDiffForDraft(
-	ctx context.Context, root string, maxBytes int,
+	ctx context.Context, root, expectedIndexHash string, maxBytes int,
 ) (text, indexHash string, truncated bool, err error) {
 	before, err := s.draftIndexHash(ctx, root)
 	if err != nil {
 		return "", "", false, err
 	}
-	result, cut, err := s.draftComparison(ctx, root, maxBytes, comparison{revision: "", kind: compareIndex}, "")
+	if before != expectedIndexHash {
+		return "", "", false, gitops.ErrStaleIndex
+	}
+	if before == "" {
+		return "", "", false, gitops.ErrNothingStaged
+	}
+	result, cut, err := s.draftComparison(ctx, root, maxBytes, comparison{
+		revision: "",
+		kind:     compareIndex,
+	}, "")
 	if err != nil {
 		return "", "", false, err
 	}
@@ -54,7 +63,17 @@ func (s *Service) ReviewDiffForDraft(
 	if err != nil {
 		return "", false, err
 	}
-	span := comparison{revision: target + threeDots + source, kind: compareTrees}
+	count, err := s.CommitCountBetween(ctx, root, target, source)
+	if err != nil {
+		return "", false, err
+	}
+	if count == 0 {
+		return "", false, gitops.ErrReviewNotReady
+	}
+	span := comparison{
+		revision: target + threeDots + source,
+		kind:     compareTrees,
+	}
 	return s.draftComparison(ctx, root, maxBytes, span, target+twoDots+source)
 }
 

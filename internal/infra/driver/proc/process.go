@@ -449,18 +449,22 @@ func RunWithStdinStdout(
 	args, env []string,
 	stdin string,
 	maxStdoutBytes int,
-) (stdout, stderr string, exitCode int, err error) {
+) (stdout, stderr string, err error) {
 	cmd, err := newCommand(ctx, binary, cwd, args, nil, env)
 	if err != nil {
-		return "", "", -1, fmt.Errorf("prepare %s: %w", name, errors.Join(err, ctx.Err()))
+		return "", "", fmt.Errorf("prepare %s: %w", name, errors.Join(err, ctx.Err()))
 	}
-	prefix := stdoutPrefix{data: nil, written: 0, limit: max(0, maxStdoutBytes)}
+	prefix := stdoutPrefix{
+		data:    nil,
+		written: 0,
+		limit:   max(0, maxStdoutBytes),
+	}
 	cmd.Stdin, cmd.Stdout = strings.NewReader(stdin), &prefix
-	stderr, exitCode, err = runOneShot(ctx, cmd)
+	stderr, err = runOneShot(ctx, cmd)
 	if err != nil {
 		err = fmt.Errorf("run %s: %w", name, err)
 	}
-	return string(prefix.data), stderr, exitCode, err
+	return string(prefix.data), stderr, err
 }
 
 // runCaptured owns the process and bounded stderr capture for non-interactive probes.
@@ -480,12 +484,11 @@ func runCaptured(
 		return "", errors.Join(err, ctx.Err())
 	}
 	cmd.Stdout = stdout
-	stderr, _, err := runOneShot(ctx, cmd)
-	return stderr, err
+	return runOneShot(ctx, cmd)
 }
 
 // runOneShot runs a configured command with bounded diagnostics and process-group teardown.
-func runOneShot(ctx context.Context, cmd *exec.Cmd) (diagnostics string, exitCode int, err error) {
+func runOneShot(ctx context.Context, cmd *exec.Cmd) (diagnostics string, err error) {
 	// A descendant may still own the command's pipes after the leader exits.
 	killProcessGroup := func() error {
 		killErr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
@@ -498,14 +501,10 @@ func runOneShot(ctx context.Context, cmd *exec.Cmd) (diagnostics string, exitCod
 	cmd.WaitDelay = pipeCloseTimeout
 	stderr, err := newDiagnosticTail()
 	if err != nil {
-		return "", -1, fmt.Errorf("prepare captured stderr: %w", err)
+		return "", fmt.Errorf("prepare captured stderr: %w", err)
 	}
 	cmd.Stderr = stderr
 	runErr := cmd.Run()
-	exitCode = -1
-	if cmd.ProcessState != nil {
-		exitCode = cmd.ProcessState.ExitCode()
-	}
 	if runErr != nil {
 		ctxErr := ctx.Err()
 		if cmd.Process != nil {
@@ -514,7 +513,7 @@ func runOneShot(ctx context.Context, cmd *exec.Cmd) (diagnostics string, exitCod
 				runErr = errors.Join(runErr, fmt.Errorf("kill one-shot process group: %w", killErr))
 			}
 		}
-		return stderrText(stderr), exitCode, errors.Join(runErr, ctxErr)
+		return stderrText(stderr), errors.Join(runErr, ctxErr)
 	}
-	return stderrText(stderr), exitCode, nil
+	return stderrText(stderr), nil
 }

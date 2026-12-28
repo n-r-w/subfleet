@@ -66,8 +66,10 @@ func setup(t *testing.T) fixture {
 
 func checkoutBinding() AuthorizedCheckout {
 	return AuthorizedCheckout{
-		Root: canonicalRoot, GitCommonDir: mo.Some("/repo/.git"), ProjectKey: mo.Some("project"),
-		WorktreeBaseRef: mo.Some(targetRef), TaskBackend: mo.Some("task-writer"),
+		Root:            canonicalRoot,
+		ProjectKey:      mo.Some("project"),
+		WorktreeBaseRef: mo.Some(targetRef),
+		TaskBackend:     mo.Some("task-writer"),
 	}
 }
 
@@ -158,8 +160,12 @@ func TestCheckoutMutationsSerializeByPhysicalRoot(t *testing.T) {
 	// Act by holding the first request while an alias and a separate checkout submit writes.
 	done := make(chan error, 3)
 	stage := func(requestedRoot string, paths []string) {
-		done <- f.s.Stage(ctx, web.GitStageCommand{
-			TaskID: taskID, SessionID: session, Root: requestedRoot, Paths: paths, All: false,
+		done <- f.s.Stage(ctx, web.GitPathSelectionCommand{
+			TaskID:    taskID,
+			SessionID: session,
+			Root:      requestedRoot,
+			Paths:     paths,
+			All:       false,
 		})
 	}
 	go stage(root, firstPaths)

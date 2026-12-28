@@ -167,6 +167,7 @@ function reviewMessage(code: string) {
   };
   return labels[code] ?? 'Could not read changes';
 }
+/** Shows a review read failure and exposes its original diagnostic. */
 export function Problem({ error }: { error: Error }) {
   const problem = error instanceof ApiError ? error.review : undefined;
   return (

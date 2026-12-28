@@ -72,7 +72,7 @@ func (*Service) GenerateText(ctx context.Context, req gitopsuc.GenerateTextReque
 	args = append(args, draftOutput, outFile, draftStdin)
 	env := proc.LaunchEnvironment(nil, overrides, nil)
 	input := req.SystemPrompt + draftPromptSeparator + req.Prompt
-	stdout, stderr, _, err := proc.RunWithStdinStdout(ctx, draftName, binary, dir, args, env, input, draftStdoutLimit)
+	stdout, stderr, err := proc.RunWithStdinStdout(ctx, draftName, binary, dir, args, env, input, draftStdoutLimit)
 	if err != nil {
 		return "", &gitops.CommandError{Cause: err, Stderr: stderr}
 	}

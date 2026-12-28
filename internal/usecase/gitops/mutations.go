@@ -16,27 +16,27 @@ import (
 const localUpstreamRemote = "."
 
 // Stage adds the selected paths or the whole checkout to the index.
-func (s *Service) Stage(ctx context.Context, cmd web.GitStageCommand) error {
-	return s.mutatePaths(ctx, cmd.TaskID, cmd.SessionID, cmd.Root, cmd.Paths, cmd.All, s.git.Stage)
+func (s *Service) Stage(ctx context.Context, cmd web.GitPathSelectionCommand) error {
+	return s.mutatePaths(ctx, cmd, s.git.Stage)
 }
 
 // Unstage removes selected changes from the index without modifying working files.
-func (s *Service) Unstage(ctx context.Context, cmd web.GitUnstageCommand) error {
-	return s.mutatePaths(ctx, cmd.TaskID, cmd.SessionID, cmd.Root, cmd.Paths, cmd.All, s.git.Unstage)
+func (s *Service) Unstage(ctx context.Context, cmd web.GitPathSelectionCommand) error {
+	return s.mutatePaths(ctx, cmd, s.git.Unstage)
 }
 
 // Discard restores tracked working files from the index without removing untracked files.
-func (s *Service) Discard(ctx context.Context, cmd web.GitDiscardCommand) error {
-	return s.mutatePaths(ctx, cmd.TaskID, cmd.SessionID, cmd.Root, cmd.Paths, cmd.All, s.git.DiscardTracked)
+func (s *Service) Discard(ctx context.Context, cmd web.GitPathSelectionCommand) error {
+	return s.mutatePaths(ctx, cmd, s.git.DiscardTracked)
 }
 
 // mutatePaths runs an index or tracked working-tree mutation on the authorized checkout.
 func (s *Service) mutatePaths(
-	ctx context.Context, taskID string, sessionID mo.Option[string], root string, paths []string, all bool,
+	ctx context.Context, cmd web.GitPathSelectionCommand,
 	run func(context.Context, string, []string, bool) error,
 ) error {
-	_, err := mutate(ctx, s, taskID, sessionID, root, func(root string) (struct{}, error) {
-		return struct{}{}, run(ctx, root, paths, all)
+	_, err := mutate(ctx, s, cmd.TaskID, cmd.SessionID, cmd.Root, func(root string) (struct{}, error) {
+		return struct{}{}, run(ctx, root, cmd.Paths, cmd.All)
 	})
 	return err
 }

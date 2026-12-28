@@ -73,21 +73,6 @@ func BoolValue(value bool) Value {
 	}
 }
 
-// Equal compares the kind and active value.
-func (v Value) Equal(other Value) bool {
-	if v.Kind != other.Kind {
-		return false
-	}
-	switch v.Kind {
-	case KindString:
-		return v.String == other.String
-	case KindBool:
-		return v.Bool == other.Bool
-	default:
-		return false
-	}
-}
-
 // FieldSpec defines a field's default and admissible overrides.
 type FieldSpec struct {
 	// Key identifies the field within its namespace.

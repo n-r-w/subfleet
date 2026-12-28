@@ -54,8 +54,6 @@ func TestSettingsSparseOverrides(t *testing.T) {
 		Namespace:   ns,
 		Set:         map[string]settings.Value{"text": settings.StringValue(""), "flag": settings.BoolValue(false)},
 		Reset:       nil,
-		ResetAll:    false,
-		KnownKeys:   nil,
 		UpdatedAtMs: 2,
 	}))
 	require.NoError(t, db.Close())
@@ -81,8 +79,6 @@ func TestSettingsSparseOverrides(t *testing.T) {
 		Namespace:   ns,
 		Set:         nil,
 		Reset:       []string{"text"},
-		ResetAll:    false,
-		KnownKeys:   nil,
 		UpdatedAtMs: 3,
 	}))
 	// Assert the remaining override and future key were not affected.
@@ -94,9 +90,7 @@ func TestSettingsSparseOverrides(t *testing.T) {
 		ProjectKey:  "",
 		Namespace:   ns,
 		Set:         nil,
-		Reset:       nil,
-		ResetAll:    true,
-		KnownKeys:   []string{"text", "flag"},
+		Reset:       []string{"text", "flag"},
 		UpdatedAtMs: 4,
 	}))
 	// Assert reset preserved the future key and no known values remain.
@@ -112,9 +106,7 @@ func TestSettingsSparseOverrides(t *testing.T) {
 		ProjectKey:  "",
 		Namespace:   ns,
 		Set:         nil,
-		Reset:       nil,
-		ResetAll:    true,
-		KnownKeys:   []string{"text", "flag", "future"},
+		Reset:       []string{"text", "flag", "future"},
 		UpdatedAtMs: 5,
 	}))
 	// Assert empty rows are not stored.
@@ -141,8 +133,6 @@ func TestSettingsProjectLifecycle(t *testing.T) {
 		Namespace:   "test",
 		Set:         map[string]settings.Value{"flag": settings.BoolValue(false)},
 		Reset:       nil,
-		ResetAll:    false,
-		KnownKeys:   nil,
 		UpdatedAtMs: 1,
 	}
 	// Act by targeting an unregistered project.
@@ -168,7 +158,7 @@ func TestSettingsProjectLifecycle(t *testing.T) {
 		return guardErr
 	}))
 	// Assert a reset is blocked while the deletion guard exists.
-	mutation.Set, mutation.ResetAll, mutation.KnownKeys = nil, true, []string{"flag"}
+	mutation.Set, mutation.Reset = nil, []string{"flag"}
 	require.ErrorIs(t, repo.ApplyPatch(t.Context(), mutation), workspace.ErrProjectDeleting)
 
 	// Act through the registry deletion transaction.

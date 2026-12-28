@@ -182,13 +182,12 @@ func (*Service) RemoteURL(ctx context.Context, root, remote string) (string, err
 	return gitLine(raw), err
 }
 
-// CommitCountBetween counts commits reachable from headRef but not baseRef.
-func (s *Service) CommitCountBetween(ctx context.Context, root, baseRef, headRef string) (int, error) {
-	base, tip, err := s.resolvePair(ctx, root, baseRef, headRef)
-	if err != nil {
-		return 0, err
+// CommitCountBetween counts commits reachable from headOID but not baseOID.
+func (*Service) CommitCountBetween(ctx context.Context, root, baseOID, headOID string) (int, error) {
+	if !fullOID(baseOID) || !fullOID(headOID) {
+		return 0, gitops.ErrInvalidRef
 	}
-	return countCommits(ctx, root, base, tip)
+	return countCommits(ctx, root, baseOID, headOID)
 }
 
 // resolvePair pins both revisions before passing them to a range-accepting command.

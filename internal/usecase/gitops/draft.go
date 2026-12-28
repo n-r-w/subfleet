@@ -31,23 +31,9 @@ func (s *Service) DraftCommit(ctx context.Context, cmd web.GitDraftCommitCommand
 	if err != nil {
 		return gitops.DraftCommitResult{}, err
 	}
-	state, err := s.inspectCheckout(ctx, auth)
+	diff, hash, truncated, err := s.git.StagedDiffForDraft(ctx, auth.Root, cmd.ExpectedIndexHash, maxDraftPromptBytes)
 	if err != nil {
 		return gitops.DraftCommitResult{}, err
-	}
-	if cmd.ExpectedIndexHash != state.IndexHash {
-		return gitops.DraftCommitResult{}, gitops.ErrStaleIndex
-	}
-	if state.IndexHash == "" {
-		return gitops.DraftCommitResult{}, gitops.ErrNothingStaged
-	}
-	diff, hash, truncated, err := s.git.StagedDiffForDraft(ctx, auth.Root, maxDraftPromptBytes)
-	if err != nil {
-		return gitops.DraftCommitResult{}, err
-	}
-	// The index can change between inspection and extraction, including outside Subfleet.
-	if hash != cmd.ExpectedIndexHash {
-		return gitops.DraftCommitResult{}, gitops.ErrStaleIndex
 	}
 	text, err := s.generate(ctx, auth, gitops.NamespaceCommit, commitOutput, diff)
 	if err != nil {
@@ -69,13 +55,6 @@ func (s *Service) DraftReview(ctx context.Context, cmd web.GitDraftReviewCommand
 	pair := selectReviewPair(state, cmd.Remote, mo.Some(cmd.SourceBranch), mo.Some(cmd.TargetBranch))
 	if guardErr := checkReviewPair(pair); guardErr != nil {
 		return gitops.DraftReviewResult{}, guardErr
-	}
-	count, err := s.git.CommitCountBetween(ctx, auth.Root, pair.targetRef, pair.sourceRef)
-	if err != nil {
-		return gitops.DraftReviewResult{}, err
-	}
-	if count == 0 {
-		return gitops.DraftReviewResult{}, gitops.ErrReviewNotReady
 	}
 	diff, truncated, err := s.git.ReviewDiffForDraft(
 		ctx,
