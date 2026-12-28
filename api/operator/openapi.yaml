@@ -1072,6 +1072,67 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - web
+  /api/v1/web/memory/references:
+    get:
+      operationId: GetBlockReferences
+      parameters:
+        - name: memory_ref
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: anchor_cursor
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          explode: false
+        - name: anchor_slot
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WebBlockReference'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
   /api/v1/web/memory/search:
     get:
       operationId: SearchMemoryHistory
@@ -8024,6 +8085,17 @@ components:
       properties:
         stop_active:
           type: boolean
+    WebBlockReference:
+      type: object
+      required:
+        - block_kind
+        - memory_ref
+      properties:
+        block_kind:
+          $ref: '#/components/schemas/WebMemoryBlockKind'
+        memory_ref:
+          type: string
+      description: A readable block in the requested stream row.
     WebBoardCategoryCounts:
       type: object
       required:

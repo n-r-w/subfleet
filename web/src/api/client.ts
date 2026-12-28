@@ -542,6 +542,17 @@ export function searchMemoryHistory(query: MemorySearchQuery, signal?: AbortSign
   });
 }
 
+/** Resolves the selected row on demand without transferring transcript text. */
+export function fetchBlockReferences(
+  query: operations['GetBlockReferences']['parameters']['query'],
+  signal: AbortSignal,
+) {
+  return requestJson<components['schemas']['WebBlockReference'][]>(
+    `${memoryUrl}/references${queryString(query)}`,
+    { signal },
+  );
+}
+
 /** Searches matching entries in the selected durable conversation. */
 export function findInConversation(query: ConversationFindQuery, signal?: AbortSignal) {
   return requestJson<WebConversationFindResponse>(`${memoryUrl}/find${queryString(query)}`, {

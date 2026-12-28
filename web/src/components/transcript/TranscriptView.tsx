@@ -111,6 +111,8 @@ export interface TranscriptViewProps extends HistoryNavigation {
   positions?: Map<string, TranscriptPosition>;
   /** Session that owns the transcript and its file grants. */
   sessionId: string;
+  /** Conversation token when memory is available for this session. */
+  memoryRef?: string;
   /** Whether native calls can still be running in this session. */
   sessionActive?: boolean;
   /** Known sessions used to label delegation targets. */
@@ -150,6 +152,7 @@ export function TranscriptView({
   positions,
   sessions,
   sessionId,
+  memoryRef,
   sessionActive = false,
   onOpenFile,
   entries,
@@ -397,7 +400,20 @@ export function TranscriptView({
     return map;
   }, [panels]);
   const resolveCopy = useCallback((target: string) => copyByTarget.get(target), [copyByTarget]);
-  const contextMenu = useStreamContextMenu(sessionId, scrollerRef, resolveCopy);
+  const contextMenu = useStreamContextMenu(sessionId, scrollerRef, resolveCopy, (key) => {
+    const panel = panels.find((item) => item.key === key);
+    const entry = panel?.entry;
+    const row = panel?.row;
+    const cursor = row?.cursor ?? entry?.index;
+    if (!memoryRef || !cursor) return;
+    return {
+      reference: memoryRef,
+      cursor,
+      slot: row?.slot ?? entry?.slot ?? 0,
+      tool: !!row?.action || entry?.kind === 'workflow' || (!!entry && isTimedEntry(entry)),
+      revision: `${sessionActive}:${activeTurn}`,
+    };
+  });
   const { origin, indices } = useStreamIndex(rendered, virtualKey);
   const initialTarget = useStreamInitialTarget(placement, indices, saved, restoreOffset, seekIndex);
   const latestOverrides = useRef(overrides);

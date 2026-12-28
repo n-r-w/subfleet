@@ -5,7 +5,99 @@ import { appendActivity, replaceTimeline, taskState } from '../../state/taskHist
 import baseStyles from '../../styles.css?inline';
 import { detail } from '../../test/fixtures';
 import styles from '../../workbench.css?inline';
+import { COPY_CALL_REFERENCE, COPY_RESULT_REFERENCE } from '../memory/referenceLabels';
 import { history } from './historyTestUtils';
+
+// Independent child settlements in the parent timeline are outside settled parent memory.
+it('keeps the original timing menu for a managed child settlement', async () => {
+  // Arrange a child outcome with no corresponding parent block.
+  const fetchRefs = vi.fn(async () => Response.json([]));
+  vi.stubGlobal('fetch', fetchRefs);
+  try {
+    history(
+      [
+        {
+          cursor: 76,
+          created_at: '2026-01-01T00:00:00Z',
+          kind: 'turn_finished',
+          child_settlement: {
+            session_id: 'sf-1',
+            agent: 'reviewer',
+            description: 'Review',
+            prompt_number: 1,
+            outcome: 'completed',
+            response: 'Review complete',
+          },
+        },
+      ],
+      undefined,
+      'mref_task',
+    );
+    // Act on the child outcome in the parent stream.
+    const article = await screen.findByText('reviewer');
+    fireEvent.contextMenu(article);
+    // Assert the local row keeps its timestamp without requesting an unavailable block.
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(1);
+    expect(fetchRefs).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// A completed tool stays unavailable for reference copying until its turn settles.
+it('keeps call and output reference actions visible through settlement', async () => {
+  // Arrange a tool with a result in an open turn.
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  const fetchRefs = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(
+      Response.json([
+        { block_kind: 'tool_call', memory_ref: 'mref_call' },
+        { block_kind: 'tool_output', memory_ref: 'mref_output' },
+      ]),
+    );
+  vi.stubGlobal('fetch', fetchRefs);
+  try {
+    const rows: Activity[] = [
+      {
+        cursor: 18,
+        kind: 'tool_result',
+        created_at: '2026-01-01T00:00:00Z',
+        chat: { attempt_id: 2, item_id: 'tool', tool: 'execute', text: 'done' },
+      },
+    ];
+    const view = history(rows, undefined, 'mref_task');
+    // Act by opening the context menu on the completed call.
+    fireEvent.contextMenu(await screen.findByText('execute'));
+    const call = await screen.findByRole('menuitem', { name: COPY_CALL_REFERENCE });
+    const output = screen.getByRole('menuitem', { name: COPY_RESULT_REFERENCE });
+    // Assert both actions remain visible but disabled.
+    expect(call).toHaveAttribute('aria-disabled', 'true');
+    expect(output).toHaveAttribute('aria-disabled', 'true');
+    expect(output).toHaveAttribute('title', expect.stringMatching(/\S/));
+    await waitFor(() => expect(fetchRefs).toHaveBeenCalled());
+    // Act by settling the turn with the menu open and copying the result.
+    view.update([
+      ...rows,
+      {
+        cursor: 19,
+        kind: 'turn_finished',
+        created_at: '2026-01-01T00:01:00Z',
+        outcome: 'completed',
+        chat: { attempt_id: 2, item_id: 'answer', text: 'ok' },
+      },
+    ]);
+    await waitFor(() => expect(output).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(output);
+    // Assert the result token is distinct from the invocation.
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('mref_output'));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 // Managed allowlisted arguments open the exact task source independent of display sorting.
 it('opens a tool argument grant from the timeline instead of inferring tool output paths', async () => {

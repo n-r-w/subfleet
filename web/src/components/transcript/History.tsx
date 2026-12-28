@@ -710,7 +710,17 @@ export function History({
     return map;
   }, [items]);
   const resolveCopy = useCallback((target: string) => copyByTarget.get(target), [copyByTarget]);
-  const contextMenu = useStreamContextMenu(id, scrollerRef, resolveCopy);
+  const contextMenu = useStreamContextMenu(id, scrollerRef, resolveCopy, (key) => {
+    const row = items.find((item) => item.key === key)?.row;
+    if (!task.memory_ref || !row || row.child_settlement || row.firstDisplayCursor <= 0) return;
+    return {
+      reference: task.memory_ref,
+      cursor: row.firstDisplayCursor,
+      slot: 0,
+      tool: !!activityCallState(row) || !!row.action || !!row.workflow,
+      revision: `${chat?.attempt_id}:${chat?.status ?? task.status}:${settledAttempts.size}`,
+    };
+  });
   const { origin: firstItemIndex, indices } = useStreamIndex(rendered, virtualKey);
   const initialTarget = useStreamInitialTarget(placement, indices, saved, restoreOffset, seekIndex);
   const at = (index: number) => rendered[index - firstItemIndex];

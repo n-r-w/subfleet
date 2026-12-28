@@ -54,6 +54,22 @@ func (s *Service) resolveTarget(
 	if err != nil {
 		return Conversation{}, RootEligibility{}, err
 	}
+	c, root, err := s.referenceOwner(ctx, key, wantsChild)
+	if err != nil {
+		return Conversation{}, RootEligibility{}, err
+	}
+	if !targetAllowed(caller, root) {
+		return Conversation{}, RootEligibility{}, memory.ErrScopeDenied
+	}
+	return c, root, nil
+}
+
+// referenceOwner checks the requested conversation kind and loads the durable root policy.
+func (s *Service) referenceOwner(
+	ctx context.Context,
+	key string,
+	wantsChild mo.Option[bool],
+) (Conversation, RootEligibility, error) {
 	identity, err := s.history.ResolveConversationIdentity(ctx, key)
 	if err != nil {
 		return Conversation{}, RootEligibility{}, err
@@ -69,9 +85,6 @@ func (s *Service) resolveTarget(
 	root, ok := record.Get()
 	if !ok {
 		return Conversation{}, RootEligibility{}, memory.ErrTargetNotFound
-	}
-	if !targetAllowed(caller, root) {
-		return Conversation{}, RootEligibility{}, memory.ErrScopeDenied
 	}
 	return c, root, nil
 }

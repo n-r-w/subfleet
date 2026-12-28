@@ -2355,6 +2355,12 @@ type WebArchiveRequest struct {
 	StopActive *bool `json:"stop_active,omitempty"`
 }
 
+// WebBlockReference A readable block in the requested stream row.
+type WebBlockReference struct {
+	BlockKind WebMemoryBlockKind `json:"block_kind"`
+	MemoryRef string             `json:"memory_ref"`
+}
+
 // WebBoardCategoryCounts Counts before hiding or slicing any board cells.
 type WebBoardCategoryCounts struct {
 	Active   int `json:"active"`
@@ -4692,6 +4698,13 @@ type FindInConversationParams struct {
 	Q         string  `form:"q" json:"q"`
 	Limit     *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset    *int    `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// GetBlockReferencesParams defines parameters for GetBlockReferences.
+type GetBlockReferencesParams struct {
+	MemoryRef    string `form:"memory_ref" json:"memory_ref"`
+	AnchorCursor int64  `form:"anchor_cursor" json:"anchor_cursor"`
+	AnchorSlot   int32  `form:"anchor_slot" json:"anchor_slot"`
 }
 
 // SearchMemoryHistoryParams defines parameters for SearchMemoryHistory.

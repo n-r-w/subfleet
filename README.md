@@ -315,6 +315,8 @@ Session memory is enabled out of the box for managed chats with local full-text 
 
 To hand off a specific conversation, choose **Copy reference** in the sidebar chat menu, beside **Find in conversation** in Subagent Detail, or on a global Search result. Paste the `mref_…` reference into an agent prompt. Copying is available when session memory is enabled and the managed chat's project is included. It does not change who can read the conversation.
 
+To point an agent to a single message, right-click the message and choose **Copy reference**. For a tool, choose **Copy call reference** or **Copy result reference**. The actions stay disabled until the turn finishes. Paste the copied token into a prompt.
+
 To add optional hybrid semantic embeddings, agent reranking, or per-role subagent memory scopes (`agents.<name>.memory_scope`), see [Session memory](docs/operation.md#session-memory).
 
 ## Next steps

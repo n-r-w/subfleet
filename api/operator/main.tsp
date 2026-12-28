@@ -1196,6 +1196,26 @@ op searchMemoryHistory(
   | { @statusCode status: 409; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
+/** A readable block in the requested stream row. */
+model WebBlockReference {
+  block_kind: WebMemoryBlockKind;
+  memory_ref: string;
+}
+
+@get
+@route("/api/v1/web/memory/references")
+@operationId("GetBlockReferences")
+@tag("web")
+op getBlockReferences(
+  @query memory_ref: string,
+  @query @minValue(1) anchor_cursor: int64,
+  @query @minValue(0) anchor_slot: int32,
+): WebBlockReference[]
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: ErrorDetail; }
+  | { @statusCode status: 409; @body detail: ErrorDetail; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
 @get
 @route("/api/v1/web/memory/find")
 @operationId("FindInConversation")

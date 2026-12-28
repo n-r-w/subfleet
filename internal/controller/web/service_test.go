@@ -434,9 +434,9 @@ func TestConversationReferences(t *testing.T) {
 	detail.Summary.MemoryEligible = true
 
 	// Act and assert: when enabled, both summary and detail expose the same subagent reference.
-	require.Equal(t, new("mref_YzpvcmNoLTE"), mapTask(&task, true).MemoryRef)
-	require.Equal(t, new("mref_czpzZi0x"), mapWebSessionSummary(&detail.Summary, true).MemoryRef)
-	require.Equal(t, new("mref_czpzZi0x"), mapWebSessionDetail(&detail, true).MemoryRef)
+	require.Equal(t, new("mref_EAEOXQ"), mapTask(&task, true).MemoryRef)
+	require.Equal(t, new("mref_GAGH9A"), mapWebSessionSummary(&detail.Summary, true).MemoryRef)
+	require.Equal(t, new("mref_GAGH9A"), mapWebSessionDetail(&detail, true).MemoryRef)
 
 	// Act and assert: disabled memory suppresses even otherwise eligible references.
 	require.Nil(t, mapTask(&task, false).MemoryRef)

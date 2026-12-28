@@ -865,6 +865,14 @@
 .ant-dropdown-menu .ant-dropdown-menu-submenu .ant-dropdown-menu-submenu-title,
 .ant-dropdown-menu .ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled) {
   color: var(--sf-text);
+}
+/* Preserve the same action geometry as a turn settles with the menu open. */
+.ant-dropdown-menu .sf-reference-action.ant-dropdown-menu-item-disabled {
+  color: var(--sf-text-muted);
+  opacity: 0.75;
+}
+.ant-dropdown-menu .ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled),
+.ant-dropdown-menu .sf-reference-action.ant-dropdown-menu-item-disabled {
   font-size: 12px;
   padding: 5px 8px;
   border-radius: 5px;

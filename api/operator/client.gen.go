@@ -213,6 +213,9 @@ type ClientInterface interface {
 	// RebuildMemoryIndex performs a POST /api/v1/web/memory/rebuild (the `RebuildMemoryIndex` operationId) request.
 	RebuildMemoryIndex(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetBlockReferences performs a GET /api/v1/web/memory/references (the `GetBlockReferences` operationId) request.
+	GetBlockReferences(ctx context.Context, params *GetBlockReferencesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// SearchMemoryHistory performs a GET /api/v1/web/memory/search (the `SearchMemoryHistory` operationId) request.
 	SearchMemoryHistory(ctx context.Context, params *SearchMemoryHistoryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1217,6 +1220,19 @@ func (c *Client) FindInConversation(ctx context.Context, params *FindInConversat
 // RebuildMemoryIndex performs a POST /api/v1/web/memory/rebuild (the `RebuildMemoryIndex` operationId) request.
 func (c *Client) RebuildMemoryIndex(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRebuildMemoryIndexRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetBlockReferences performs a GET /api/v1/web/memory/references (the `GetBlockReferences` operationId) request.
+func (c *Client) GetBlockReferences(ctx context.Context, params *GetBlockReferencesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetBlockReferencesRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -4694,6 +4710,72 @@ func NewRebuildMemoryIndexRequest(server string) (*http.Request, error) {
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetBlockReferencesRequest constructs an http.Request for the GetBlockReferences method
+func NewGetBlockReferencesRequest(server string, params *GetBlockReferencesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/memory/references"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "memory_ref", params.MemoryRef, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "anchor_cursor", params.AnchorCursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", false, "anchor_slot", params.AnchorSlot, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -10737,6 +10819,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	RebuildMemoryIndexWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RebuildMemoryIndexResponse, error)
 
+	// GetBlockReferencesWithResponse performs a GET /api/v1/web/memory/references (the `GetBlockReferences` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetBlockReferencesWithResponse(ctx context.Context, params *GetBlockReferencesParams, reqEditors ...RequestEditorFn) (*GetBlockReferencesResponse, error)
+
 	// SearchMemoryHistoryWithResponse performs a GET /api/v1/web/memory/search (the `SearchMemoryHistory` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -12977,6 +13064,75 @@ func (r RebuildMemoryIndexResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RebuildMemoryIndexResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetBlockReferencesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]WebBlockReference
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorDetail
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorDetail
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetBlockReferencesResponse) GetJSON200() *[]WebBlockReference {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetBlockReferencesResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetBlockReferencesResponse) GetJSON404() *ErrorDetail {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetBlockReferencesResponse) GetJSON409() *ErrorDetail {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetBlockReferencesResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetBlockReferencesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetBlockReferencesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetBlockReferencesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetBlockReferencesResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -21012,6 +21168,17 @@ func (c *ClientWithResponses) RebuildMemoryIndexWithResponse(ctx context.Context
 	return ParseRebuildMemoryIndexResponse(rsp)
 }
 
+// GetBlockReferencesWithResponse performs a GET /api/v1/web/memory/references (the `GetBlockReferences` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetBlockReferencesWithResponse(ctx context.Context, params *GetBlockReferencesParams, reqEditors ...RequestEditorFn) (*GetBlockReferencesResponse, error) {
+	rsp, err := c.GetBlockReferences(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetBlockReferencesResponse(rsp)
+}
+
 // SearchMemoryHistoryWithResponse performs a GET /api/v1/web/memory/search (the `SearchMemoryHistory` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -23882,6 +24049,60 @@ func ParseRebuildMemoryIndexResponse(rsp *http.Response) (*RebuildMemoryIndexRes
 	switch {
 	case rsp.StatusCode == 202:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetBlockReferencesResponse parses an HTTP response from a GetBlockReferencesWithResponse call
+func ParseGetBlockReferencesResponse(rsp *http.Response) (*GetBlockReferencesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetBlockReferencesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []WebBlockReference
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest ErrorDetail

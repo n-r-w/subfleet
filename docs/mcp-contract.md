@@ -194,7 +194,9 @@ Finds a nonblank `query` as a case-insensitive literal substring, not a regular 
 
 ### `memory_get`
 
-Reads verbatim turns from the selected conversation. Choose one selector: the inclusive `from`/`to` range (defaults to the first through the last turn), `tail` for recent turns, or `cursor` to continue a previous read. Turn numbers and `tail` are at least 1, and `to` must not precede `from`. Optional `block_type` is `all` (default), `conversation`, `thinking`, `tool_call`, or `tool_output`. `max_chars` is 1–16000 (default 8000).
+A block reference in `target_id` without `from`, `to` or `tail` starts a read of only that block, with its original turn number and block timestamp. An unavailable block returns an error, not nearby text. Use the same token with turn selectors, `memory_sketch`, `memory_scan` or `memory_recall` to address the containing conversation under the tool's normal scope. A continuation retains the original selection. Previously issued text-format references are invalid; copy a new one.
+
+For conversation reads, choose one selector: the inclusive `from`/`to` range (defaults to the first through the last turn), `tail` for recent turns, or `cursor` to continue a previous read. Turn numbers and `tail` are at least 1, and `to` must not precede `from`. Optional `block_type` is `all` (default), `conversation`, `thinking`, `tool_call`, or `tool_output`. `max_chars` is 1–16000 (default 8000).
 
 The result has `title`, `total_turns`, optional `subagent`, optional worktree provenance (`branch`, `other_worktree`), and `turns` with `turn`, `timestamp`, and `blocks`. Each block has `block_type` and `text`, and a verified subagent start can include its `subagent_target_id`. When the read is incomplete, pass `next_cursor` as `cursor` with the same `target_id` and omit `block_type` or repeat the original filter. If the cursor is invalid, start a new read without it.
 

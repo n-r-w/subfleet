@@ -26,12 +26,13 @@ const (
 
 // getCursor preserves the resolved conversation key, end bound, block filter, and passage position.
 type getCursor struct {
-	Target string             `json:"target"`      // Canonical resolved conversation key.
-	Turn   int64              `json:"turn"`        // Zero-based index of the next chronological turn.
-	Block  int                `json:"block_idx"`   // Zero-based block index within Turn.
-	Offset int                `json:"rune_offset"` // Rune offset within that block.
-	To     int64              `json:"to"`          // Selected one-based range end, fixed at first read.
-	Filter memory.BlockFilter `json:"block_type"`  // Original block filter.
+	Target string             `json:"target"`          // Conversation key or exact input block token.
+	Exact  bool               `json:"exact,omitempty"` // Continue one block rather than a turn selection.
+	Turn   int64              `json:"turn"`            // Zero-based index of the next chronological turn.
+	Block  int                `json:"block_idx"`       // Zero-based block index within Turn.
+	Offset int                `json:"rune_offset"`     // Rune offset within that block.
+	To     int64              `json:"to"`              // Selected one-based range end, fixed at first read.
+	Filter memory.BlockFilter `json:"block_type"`      // Original block filter.
 }
 
 // valid checks whether a decoded continuation can address its remaining selection.
@@ -69,6 +70,7 @@ func getPosition(req mcp.GetRequest, target string, total int) (getCursor, error
 	}
 	return getCursor{
 		Target: target,
+		Exact:  false,
 		Turn:   from - 1,
 		Block:  0,
 		Offset: 0,
@@ -131,7 +133,7 @@ func (s *Service) Get(ctx context.Context, caller mcp.CallerContext, req mcp.Get
 		return mcp.GetResponse{}, err
 	}
 	turns := readableTurns(history.turns)
-	cursor, err := getPosition(req, c.Key, len(turns))
+	cursor, err := selectRead(req, c.Key, turns)
 	if err != nil {
 		return mcp.GetResponse{}, err
 	}
@@ -150,6 +152,39 @@ func (s *Service) Get(ctx context.Context, caller mcp.CallerContext, req mcp.Get
 		NextCursor: mo.None[string](),
 	}
 	return getPage(turns, cursor, limit, out)
+}
+
+// selectRead binds continuations to their original target and limits exact reads to one block.
+func selectRead(req mcp.GetRequest, key string, turns []historyTurn) (getCursor, error) {
+	ref := req.TargetID.OrEmpty()
+	anchor, block := memory.DecodeAnchor(ref)
+	if block {
+		key = ref
+	}
+	p, err := getPosition(req, key, len(turns))
+	if err != nil {
+		return getCursor{}, err
+	}
+	if req.Cursor.IsNone() {
+		p.Exact = block && req.From.IsNone() && req.To.IsNone() && req.Tail.IsNone()
+	}
+	if !p.Exact {
+		return p, nil
+	}
+	if !block {
+		return getCursor{}, memory.NewQueryError(invalidCursorHint)
+	}
+	// Keep original turn numbering and use the selected block's own timestamp.
+	for i, turn := range turns {
+		for _, candidate := range turn.blocks {
+			if candidate.cursor == anchor.Cursor && candidate.slot == anchor.Slot && candidate.kind == anchor.Kind {
+				turns[i].blocks = []historyBlock{candidate}
+				p.Turn, p.To = int64(i), int64(i+1)
+				return p, nil
+			}
+		}
+	}
+	return getCursor{}, memory.ErrTargetNotFound
 }
 
 // getPage walks complete blocks and emits a continuation before the next unreturned rune.
@@ -194,6 +229,7 @@ func readGetTurn(
 	}
 	next := getCursor{
 		Target: "",
+		Exact:  false,
 		Turn:   0,
 		Block:  -1,
 		Offset: 0,

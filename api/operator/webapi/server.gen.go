@@ -2364,6 +2364,12 @@ type WebArchiveRequest struct {
 	StopActive *bool `json:"stop_active,omitempty"`
 }
 
+// WebBlockReference A readable block in the requested stream row.
+type WebBlockReference struct {
+	BlockKind WebMemoryBlockKind `json:"block_kind"`
+	MemoryRef string             `json:"memory_ref"`
+}
+
 // WebBoardCategoryCounts Counts before hiding or slicing any board cells.
 type WebBoardCategoryCounts struct {
 	Active   int `json:"active"`
@@ -4676,6 +4682,13 @@ type FindInConversationParams struct {
 	Offset    *int    `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// GetBlockReferencesParams defines parameters for GetBlockReferences.
+type GetBlockReferencesParams struct {
+	MemoryRef    string `form:"memory_ref" json:"memory_ref"`
+	AnchorCursor int64  `form:"anchor_cursor" json:"anchor_cursor"`
+	AnchorSlot   int32  `form:"anchor_slot" json:"anchor_slot"`
+}
+
 // SearchMemoryHistoryParams defines parameters for SearchMemoryHistory.
 type SearchMemoryHistoryParams struct {
 	Q                string                  `form:"q" json:"q"`
@@ -5930,6 +5943,9 @@ type ServerInterface interface {
 	// (POST /api/v1/web/memory/rebuild)
 	RebuildMemoryIndex(w http.ResponseWriter, r *http.Request)
 
+	// (GET /api/v1/web/memory/references)
+	GetBlockReferences(w http.ResponseWriter, r *http.Request, params GetBlockReferencesParams)
+
 	// (GET /api/v1/web/memory/search)
 	SearchMemoryHistory(w http.ResponseWriter, r *http.Request, params SearchMemoryHistoryParams)
 
@@ -6826,6 +6842,65 @@ func (siw *ServerInterfaceWrapper) RebuildMemoryIndex(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RebuildMemoryIndex(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBlockReferences operation middleware
+func (siw *ServerInterfaceWrapper) GetBlockReferences(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBlockReferencesParams
+
+	// ------------- Required query parameter "memory_ref" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "memory_ref", r.URL.Query(), &params.MemoryRef, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "memory_ref"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memory_ref", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "anchor_cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "anchor_cursor", r.URL.Query(), &params.AnchorCursor, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "anchor_cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "anchor_cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "anchor_slot" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "anchor_slot", r.URL.Query(), &params.AnchorSlot, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "anchor_slot"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "anchor_slot", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBlockReferences(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10647,6 +10722,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/launch-options", wrapper.GetLaunchOptions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/find", wrapper.FindInConversation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/memory/rebuild", wrapper.RebuildMemoryIndex)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/references", wrapper.GetBlockReferences)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/search", wrapper.SearchMemoryHistory)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/status", wrapper.GetMemoryStatus)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/operations/{operationId}", wrapper.GetOperation)
@@ -11775,6 +11851,84 @@ func (response RebuildMemoryIndex409JSONResponse) VisitRebuildMemoryIndexRespons
 type RebuildMemoryIndex500JSONResponse ErrorDetail
 
 func (response RebuildMemoryIndex500JSONResponse) VisitRebuildMemoryIndexResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlockReferencesRequestObject struct {
+	Params GetBlockReferencesParams
+}
+
+type GetBlockReferencesResponseObject interface {
+	VisitGetBlockReferencesResponse(w http.ResponseWriter) error
+}
+
+type GetBlockReferences200JSONResponse []WebBlockReference
+
+func (response GetBlockReferences200JSONResponse) VisitGetBlockReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlockReferences400JSONResponse ErrorDetail
+
+func (response GetBlockReferences400JSONResponse) VisitGetBlockReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlockReferences404JSONResponse ErrorDetail
+
+func (response GetBlockReferences404JSONResponse) VisitGetBlockReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlockReferences409JSONResponse ErrorDetail
+
+func (response GetBlockReferences409JSONResponse) VisitGetBlockReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlockReferences500JSONResponse ErrorDetail
+
+func (response GetBlockReferences500JSONResponse) VisitGetBlockReferencesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -20673,6 +20827,9 @@ type StrictServerInterface interface {
 	// (POST /api/v1/web/memory/rebuild)
 	RebuildMemoryIndex(ctx context.Context, request RebuildMemoryIndexRequestObject) (RebuildMemoryIndexResponseObject, error)
 
+	// (GET /api/v1/web/memory/references)
+	GetBlockReferences(ctx context.Context, request GetBlockReferencesRequestObject) (GetBlockReferencesResponseObject, error)
+
 	// (GET /api/v1/web/memory/search)
 	SearchMemoryHistory(ctx context.Context, request SearchMemoryHistoryRequestObject) (SearchMemoryHistoryResponseObject, error)
 
@@ -21408,6 +21565,32 @@ func (sh *strictHandler) RebuildMemoryIndex(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RebuildMemoryIndexResponseObject); ok {
 		if err := validResponse.VisitRebuildMemoryIndexResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBlockReferences operation middleware
+func (sh *strictHandler) GetBlockReferences(w http.ResponseWriter, r *http.Request, params GetBlockReferencesParams) {
+	var request GetBlockReferencesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBlockReferences(ctx, request.(GetBlockReferencesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBlockReferences")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBlockReferencesResponseObject); ok {
+		if err := validResponse.VisitGetBlockReferencesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

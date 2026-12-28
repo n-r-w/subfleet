@@ -113,6 +113,34 @@ func memoryMatchRange(r MatchRange, _ int) webapi.WebMemoryMatchRange {
 	}
 }
 
+// GetBlockReferences supplies the copy actions for one history row.
+func (s *Service) GetBlockReferences(
+	ctx context.Context,
+	req webapi.GetBlockReferencesRequestObject,
+) (webapi.GetBlockReferencesResponseObject, error) {
+	p := req.Params
+	refs, err := s.memory.BlockReferences(ctx, p.MemoryRef, p.AnchorCursor, int(p.AnchorSlot))
+	switch {
+	case err == nil:
+		out := make(webapi.GetBlockReferences200JSONResponse, len(refs))
+		for i, ref := range refs {
+			out[i] = webapi.WebBlockReference{
+				BlockKind: webapi.WebMemoryBlockKind(ref.Kind),
+				MemoryRef: ref.Reference,
+			}
+		}
+		return out, nil
+	case errors.Is(err, memory.ErrInvalidQuery):
+		return webapi.GetBlockReferences400JSONResponse{Error: err.Error()}, nil
+	case errors.Is(err, memory.ErrTargetNotFound):
+		return webapi.GetBlockReferences404JSONResponse{Error: err.Error()}, nil
+	case errors.Is(err, memory.ErrMemoryDisabled):
+		return webapi.GetBlockReferences409JSONResponse{Error: err.Error()}, nil
+	default:
+		return webapi.GetBlockReferences500JSONResponse{Error: err.Error()}, nil
+	}
+}
+
 // FindInConversation searches the local transcript of a single conversation.
 func (s *Service) FindInConversation(
 	ctx context.Context,

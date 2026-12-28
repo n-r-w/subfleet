@@ -588,6 +588,78 @@ func TestGetSelectorsRejectInvalidState(t *testing.T) {
 	}
 }
 
+// TestBlockReadSelection distinguishes exact and range pagination using one token.
+func TestBlockReadSelection(t *testing.T) {
+	t.Parallel()
+	// Arrange a settled turn with a long thought followed by an answer.
+	history := NewMockHistorySource(gomock.NewController(t))
+	service := New(nil, history, nil, nil, nil, enabledMemory())
+	root := testRoot("orch-1", "work")
+	identity := testConversation(root.RootID, root.ProjectKey)
+	caller := testCaller(root, memory.ScopeCurrent)
+	var source ManagedConversation
+	source.Conversation = identity
+	source.Attempts = []ManagedAttempt{
+		testAttempt(1, testItem(1, execution.EventKind(execution.Text), "first", "prior")),
+		testAttempt(
+			2,
+			testItem(2, execution.EventKind(execution.Thinking), "thought", "界😀abc"),
+			testItem(3, execution.EventKind(execution.Text), "last", "answer"),
+		),
+	}
+	history.EXPECT().ResolveConversationIdentity(gomock.Any(), identity.Key).Return(mo.Some(identity), nil).AnyTimes()
+	history.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).AnyTimes()
+	history.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
+		Key:         identity.Key,
+		After:       Watermark{},
+		SettledOnly: true,
+	}).Return(source, nil).AnyTimes()
+	anchor := memory.BlockAnchor{
+		Cursor: 2,
+		Slot:   0,
+		Kind:   memory.BlockThinking,
+	}
+	var req mcp.GetRequest
+	req.TargetID = mo.Some(anchor.Reference(identity.Key, false))
+	req.MaxChars = 2
+	// Act by reading the thought without turn selectors.
+	first, err := service.Get(t.Context(), caller, req)
+	// Assert the original turn and Unicode prefix.
+	require.NoError(t, err)
+	require.Len(t, first.Turns, 1)
+	require.EqualValues(t, 2, first.Turns[0].Turn)
+	require.Equal(t, "界😀", first.Turns[0].Blocks[0].Text)
+	// Act by continuing with a larger budget.
+	req.Cursor, req.MaxChars = first.NextCursor, 100
+	last, err := service.Get(t.Context(), caller, req)
+	// Assert the next block is never included.
+	require.NoError(t, err)
+	require.Len(t, last.Turns[0].Blocks, 1)
+	require.Equal(t, "abc", last.Turns[0].Blocks[0].Text)
+	require.True(t, last.NextCursor.IsNone())
+	// Act with a turn selector and continue the resulting conversation read.
+	req.Cursor, req.Tail, req.MaxChars = mo.None[string](), mo.Some(int64(1)), 5
+	page, err := service.Get(t.Context(), caller, req)
+	require.NoError(t, err)
+	req.Cursor, req.Tail, req.MaxChars = page.NextCursor, mo.None[int64](), 100
+	rest, err := service.Get(t.Context(), caller, req)
+	// Assert continuation still includes the answer.
+	require.NoError(t, err)
+	require.Equal(t, "answer", rest.Turns[0].Blocks[0].Text)
+	// Act with an unavailable anchor.
+	anchor.Cursor = 99
+	req.Cursor, req.TargetID = mo.None[string](), mo.Some(anchor.Reference(identity.Key, false))
+	_, err = service.Get(t.Context(), caller, req)
+	// Assert no fallback to another block.
+	require.ErrorIs(t, err, memory.ErrTargetNotFound)
+	// Act on the visible answer via the row menu.
+	refs, err := service.BlockReferences(t.Context(), memory.EncodeRef(identity.Key, false), 3, 0)
+	// Assert settled contents are eligible independently of the index.
+	require.NoError(t, err)
+	require.Len(t, refs, 1)
+	require.Equal(t, memory.BlockAssistant, refs[0].Kind)
+}
+
 // TestGetTailAndValidatedBlockSelection checks recent turn selection and skips unrequested content.
 func TestGetTailAndValidatedBlockSelection(t *testing.T) {
 	t.Parallel()

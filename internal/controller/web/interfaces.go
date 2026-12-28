@@ -364,6 +364,8 @@ type MemoryUsecase interface {
 	// Enabled reports whether session memory is enabled in the current configuration.
 	Enabled() bool
 	SearchHistory(context.Context, SearchRequest) (SearchResponse, error)
+	// BlockReferences returns settled blocks at a visible row, without transcript text.
+	BlockReferences(context.Context, string, int64, int) ([]BlockReference, error)
 	FindInConversation(context.Context, FindRequest) (FindResponse, error)
 	Status(context.Context, bool, mo.Option[string]) (StatusSnapshot, error)
 	Rebuild(context.Context) error

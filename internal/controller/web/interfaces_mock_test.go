@@ -804,6 +804,21 @@ func (m *MockMemoryUsecase) EXPECT() *MockMemoryUsecaseMockRecorder {
 	return m.recorder
 }
 
+// BlockReferences mocks base method.
+func (m *MockMemoryUsecase) BlockReferences(arg0 context.Context, arg1 string, arg2 int64, arg3 int) ([]BlockReference, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BlockReferences", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].([]BlockReference)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// BlockReferences indicates an expected call of BlockReferences.
+func (mr *MockMemoryUsecaseMockRecorder) BlockReferences(arg0, arg1, arg2, arg3 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BlockReferences", reflect.TypeOf((*MockMemoryUsecase)(nil).BlockReferences), arg0, arg1, arg2, arg3)
+}
+
 // Enabled mocks base method.
 func (m *MockMemoryUsecase) Enabled() bool {
 	m.ctrl.T.Helper()

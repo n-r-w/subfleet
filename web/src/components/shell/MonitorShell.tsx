@@ -655,6 +655,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           onSelect={handleSelectSession}
           history={sessionDetail.history}
           sessionId={sessionDetail.session.id}
+          memoryRef={sessionDetail.session.memory_ref}
           sessionActive={sessionDetail.session.status === 'running'}
           expandedMembers={sessionGroup?.members}
           entries={visibleEntries}

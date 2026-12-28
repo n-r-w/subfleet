@@ -1,6 +1,13 @@
-import { CopyOutlined } from '@ant-design/icons';
+import { CopyOutlined, LinkOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
 import { App as AntApp, type MenuProps } from 'antd';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { fetchBlockReferences } from '../../api/client';
+import {
+  COPY_CALL_REFERENCE,
+  COPY_REFERENCE,
+  COPY_RESULT_REFERENCE,
+} from '../memory/referenceLabels';
 import { PointDropdown, type PointMenuAnchor, useDismissPointMenuOnScroll } from '../ui/ActionRow';
 import { useCopyText } from '../ui/useCopyText';
 
@@ -23,10 +30,24 @@ export interface StreamRowCopy {
   label?: string;
 }
 
+// Explain the scope and availability of the row action without changing its size.
+const disabledReferenceHint = 'References are available for readable content after the turn ends.';
+const blockReferenceHint = 'Copy a reference to this specific block.';
+
+// Coordinates are the same ones used for search navigation in each stream.
+interface ReferenceRow {
+  reference: string; // Containing conversation.
+  cursor: number; // First displayed activity.
+  slot: number; // Position within a shared activity.
+  tool: boolean; // Reserve the call item during loading.
+  revision: string; // Refresh open menus at turn boundaries.
+}
+
 // Active context menu state scoped to a single stream view.
 interface StreamMenuState {
   /** Stream identifier (task ID or session ID) used to auto-reset on navigation. */
   scopeKey: string;
+  targetKey: string; // Resolve the current row even after live updates.
   /** Viewport coordinates and originating row element for PointDropdown. */
   anchor: PointMenuAnchor;
   /** Full-precision timestamp and optional duration shown as the menu header. */
@@ -56,15 +77,32 @@ export function useStreamContextMenu(
   scopeKey: string,
   forwardScrollerRef: ((node: HTMLElement | Window | null) => void) | undefined,
   resolveCopy: (targetKey: string) => StreamRowCopy | undefined,
+  resolveRow: (key: string) => ReferenceRow | undefined,
 ) {
   const scrollerNode = useRef<HTMLElement | null>(null);
-  const resolveCopyRef = useRef(resolveCopy);
-  resolveCopyRef.current = resolveCopy;
   const [menuState, setMenuState] = useState<StreamMenuState | null>(null);
   const activeMenu = menuState?.scopeKey === scopeKey ? menuState : null;
   const { message } = AntApp.useApp();
   const noticeKey = useId();
   const { copy, manualDialog } = useCopyText();
+
+  const row = activeMenu ? resolveRow(activeMenu.targetKey) : undefined;
+  // Resolve only the open row; a new turn revision enables copying without reopening the menu.
+  const { data: refs, error } = useQuery({
+    queryKey: ['block-references', row],
+    enabled: !!row,
+    gcTime: 0,
+    retry: false,
+    queryFn: ({ signal }) =>
+      row &&
+      fetchBlockReferences(
+        { memory_ref: row.reference, anchor_cursor: row.cursor, anchor_slot: row.slot },
+        signal,
+      ),
+  });
+  useEffect(() => {
+    if (error) void message.error(error.message);
+  }, [error, message]);
 
   const dismiss = useCallback(() => {
     setMenuState(null);
@@ -81,24 +119,22 @@ export function useStreamContextMenu(
   );
 
   // Open the context menu for a matched stream row host at the given viewport coordinates.
-  const openForHost = useCallback(
-    (host: HTMLElement, left: number, top: number) => {
-      const targetKey = host.getAttribute('data-timing-target');
-      if (!targetKey) return false;
-      const timingLabel =
-        host.querySelector('.sf-op-timing')?.getAttribute('data-timing-label') ?? undefined;
-      const rowCopy = resolveCopyRef.current(targetKey);
-      if (!timingLabel && !rowCopy) return false;
-      setMenuState({
-        scopeKey,
-        anchor: { left, top, origin: host },
-        timingLabel,
-        copy: rowCopy,
-      });
-      return true;
-    },
-    [scopeKey],
-  );
+  const openForHost = useEffectEvent((host: HTMLElement, left: number, top: number) => {
+    const targetKey = host.getAttribute('data-timing-target');
+    if (!targetKey) return false;
+    const timingLabel =
+      host.querySelector('.sf-op-timing')?.getAttribute('data-timing-label') ?? undefined;
+    const rowCopy = resolveCopy(targetKey);
+    if (!timingLabel && !rowCopy && !resolveRow(targetKey)) return false;
+    setMenuState({
+      targetKey,
+      scopeKey,
+      anchor: { left, top, origin: host },
+      timingLabel,
+      copy: rowCopy,
+    });
+    return true;
+  });
 
   // Bind desktop right-click, touch tap, and keyboard context-menu shortcuts inside the stream scroller.
   useEffect(() => {
@@ -144,7 +180,7 @@ export function useStreamContextMenu(
       document.removeEventListener('click', handleTouchTap);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [dismiss, openForHost]);
+  }, [dismiss]);
 
   const handleCopy = useCallback(
     async (text: string) => {
@@ -163,7 +199,7 @@ export function useStreamContextMenu(
       label: <span className="sf-context-timing">{activeMenu.timingLabel}</span>,
     });
   }
-  if (activeMenu?.timingLabel && activeMenu.copy) {
+  if (activeMenu?.timingLabel && (activeMenu.copy || row)) {
     items.push({ type: 'divider' });
   }
   if (activeMenu?.copy) {
@@ -177,6 +213,40 @@ export function useStreamContextMenu(
         void handleCopy(text);
       },
     });
+  }
+
+  if (row) {
+    const addReference = (label: string, token?: string) => {
+      items.push({
+        key: label,
+        icon: <LinkOutlined aria-hidden="true" />,
+        label,
+        className: 'sf-reference-action',
+        title: token ? blockReferenceHint : disabledReferenceHint,
+        disabled: !token,
+        onClick: () => {
+          if (!token) return;
+          dismiss();
+          void handleCopy(token);
+        },
+      });
+    };
+    // Reserve the same actions for live blocks, but only server-issued tokens can enable them.
+    if (refs?.length) {
+      for (const { block_kind: kind, memory_ref: token } of refs) {
+        const label =
+          kind === 'tool_call'
+            ? COPY_CALL_REFERENCE
+            : kind === 'tool_output'
+              ? COPY_RESULT_REFERENCE
+              : COPY_REFERENCE;
+        addReference(label, token);
+      }
+    } else if (row.tool) {
+      addReference(COPY_CALL_REFERENCE);
+      // A folded result may not have its own visible field on the call or workflow card.
+      addReference(COPY_RESULT_REFERENCE);
+    } else addReference(COPY_REFERENCE);
   }
 
   const menuPortal = (

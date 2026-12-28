@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Action, TranscriptEntry, WebSessionSummary } from '../../api/types';
 import styles from '../../styles.css?inline';
 import { renderStream as render } from '../../test/virtual';
+import {
+  COPY_CALL_REFERENCE,
+  COPY_REFERENCE,
+  COPY_RESULT_REFERENCE,
+} from '../memory/referenceLabels';
 import { type TranscriptPosition, TranscriptView } from './TranscriptView';
 import { makeEntry, mockScrollMetrics } from './transcriptTestUtils';
 
@@ -582,6 +587,102 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(screen.getByText('coder')).toBeInTheDocument();
     expect(screen.getByText('subagent-coding')).toBeInTheDocument();
     expect(screen.queryByText('SECRET_RAW_TOKEN_PAYLOAD')).not.toBeInTheDocument();
+  });
+
+  // A parsed workflow result is available as a separate action even without a raw result string.
+  it.each(['read', 'effect'])(
+    'reserves both actions for a workflow %s during a running turn',
+    async (mode) => {
+      // Arrange a structured result and an unsettled turn.
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => Response.json([])),
+      );
+      try {
+        const entry = makeEntry(
+          12,
+          mode === 'effect'
+            ? {
+                kind: 'workflow',
+                workflow: {
+                  kind: 'exit',
+                  workflow_id: 'coding',
+                  run_id: 'r1',
+                  revision: 2,
+                  created_at: '2026-01-01T00:00:00Z',
+                  reason: 'Finished',
+                },
+              }
+            : {
+                kind: 'workflow',
+                workflow_call: {
+                  op: 'workflow_inspect',
+                  state: 'succeeded',
+                  workflow_id: 'coding',
+                  stage_id: 'test',
+                  stage_summary: 'Check results.',
+                  run_status: 'replaced',
+                },
+              },
+        );
+        render(
+          <TranscriptView
+            sessionId="sf-2"
+            memoryRef="mref_child"
+            entries={[entry]}
+            subagentRoles={{}}
+            sessionActive
+            activeTurn={1}
+          />,
+        );
+        // Act on the completed call before the turn ends.
+        fireEvent.contextMenu(await screen.findByText(/coding/));
+        // Assert both actions are disabled, regardless of how the result is rendered.
+        const menu = await screen.findByRole('menu');
+        for (const name of [COPY_CALL_REFERENCE, COPY_RESULT_REFERENCE])
+          expect(within(menu).getByRole('menuitem', { name })).toHaveAttribute(
+            'aria-disabled',
+            'true',
+          );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  // A delegated message uses both its activity cursor and its slot.
+  it('copies the reference of a specific subagent entry', async () => {
+    // Arrange a session prompt in a shared activity position.
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const fetchRefs = vi
+      .fn()
+      .mockResolvedValue(Response.json([{ block_kind: 'user', memory_ref: 'mref_prompt' }]));
+    vi.stubGlobal('fetch', fetchRefs);
+    try {
+      const entry = makeEntry(42, { kind: 'prompt', text: 'Context prompt', slot: 1 });
+      render(
+        <TranscriptView
+          sessionId="sf-2"
+          memoryRef="mref_child"
+          entries={[entry]}
+          subagentRoles={{}}
+        />,
+      );
+      // Act on the prompt menu.
+      fireEvent.contextMenu(await screen.findByText('Context prompt'));
+      const action = await screen.findByRole('menuitem', { name: COPY_REFERENCE });
+      await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'));
+      fireEvent.click(action);
+      // Assert the copied token came from that slot.
+      const params = new URL(String(fetchRefs.mock.calls[0]?.[0]), location.origin).searchParams;
+      expect(params.get('memory_ref')).toBe('mref_child');
+      expect(params.get('anchor_cursor')).toBe('42');
+      expect(params.get('anchor_slot')).toBe('1');
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith('mref_prompt'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('opens the shared context menu on collapsed transcript messages to show timing and copy with manual fallback', async () => {

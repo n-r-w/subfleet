@@ -52,6 +52,12 @@ type SearchHit struct {
 	SemanticOnly bool              // Whether vector retrieval alone supplied this hit.
 }
 
+// BlockReference labels an opaque locator for a single readable block.
+type BlockReference struct {
+	Kind      memory.BlockKind // Content selected by this action.
+	Reference string           // Target accepted by the memory tools.
+}
+
 // FindRequest selects an exact query over one durable conversation including open content.
 type FindRequest struct {
 	TaskID    mo.Option[string] // Managed task, mutually exclusive with SessionID.

@@ -12,6 +12,7 @@ import { History, type HistoryPositions } from './History';
 function Timeline({
   positions,
   expandedMembers,
+  memoryRef,
   rows,
   sessions,
   visible,
@@ -19,6 +20,7 @@ function Timeline({
 }: {
   positions: HistoryPositions;
   expandedMembers: Set<string>;
+  memoryRef?: string;
   rows?: Activity[];
   sessions?: TaskSnapshot['sessions'];
   visible?: boolean;
@@ -46,6 +48,7 @@ function Timeline({
     }));
   const snapshot = taskState({
     ...detail,
+    task: { ...detail.task, memory_ref: memoryRef },
     count_within: timeline.length,
     history_indices: timeline.map((_, i) => i),
     sessions: sessions ?? detail.sessions,
@@ -68,7 +71,11 @@ function Timeline({
 }
 
 // Mount a measured task timeline and expose controls for updating its rows.
-export function history(rows?: Activity[], sessions?: TaskSnapshot['sessions']) {
+export function history(
+  rows?: Activity[],
+  sessions?: TaskSnapshot['sessions'],
+  memoryRef?: string,
+) {
   const positions: HistoryPositions = new Map();
   const expandedMembers = new Set<string>();
   const onFile = vi.fn();
@@ -80,6 +87,7 @@ export function history(rows?: Activity[], sessions?: TaskSnapshot['sessions']) 
           positions={positions}
           expandedMembers={expandedMembers}
           rows={activity}
+          memoryRef={memoryRef}
           sessions={sessions}
           visible={visible}
           onFile={onFile}

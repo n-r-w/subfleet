@@ -29,7 +29,8 @@ const (
 	toolMemoryGet        = subfleetmcp.MemoryGet
 	memoryGetDescription = "Reads verbatim 1-based inclusive turns of a user chat or subagent session " +
 		"(including earlier turns) when you need the exact record (such as user wording or tool output) " +
-		"rather than excerpts. One selection mode per call: from/to, tail, or cursor."
+		"rather than excerpts. A block reference alone reads just that block. " +
+		"Use from/to or tail with the same reference for surrounding turns, or cursor to continue the previous read."
 	toolMemoryScan        = subfleetmcp.MemoryScan
 	memoryScanDescription = "Finds exact case-insensitive substrings (not regex) in chronological order " +
 		"within one user chat or subagent session, including tool calls and outputs by default, " +
@@ -61,7 +62,7 @@ const (
 	memoryScopeTreeDescription      = "Scope: current (current user chat and all its subagents)"
 	memoryScopeWorkspaceDescription = "workspace (current project, default)"
 	memoryScopeAllDescription       = "all (all available projects)"
-	memoryTargetPrefix              = "Reference (mref_... from memory_recall, memory_sessions, " +
+	memoryTargetPrefix              = "Conversation or block reference (mref_... from memory_recall, memory_sessions, " +
 		"or current context"
 	memoryTargetSuffix           = ") to a user chat or subagent session. Omit for the current one."
 	memoryTargetDescription      = memoryTargetPrefix + memoryTargetSuffix
