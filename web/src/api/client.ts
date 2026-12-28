@@ -1,3 +1,4 @@
+import type { components } from './schema.gen';
 import {
   ApiError,
   jsonBody,
@@ -109,7 +110,7 @@ function reviewRead<T>(
   task: string,
   resource: string,
   params: Record<string, string>,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ) {
   const search = new URLSearchParams(params).toString();
   return requestJson<T>(
@@ -205,22 +206,62 @@ export function openWebFile(
   return readWebFile(`${webUrl}/files/open`, { ...jsonBody(request), signal, cache: 'no-store' });
 }
 
-export function fetchChanges(task: string, session: string | undefined, signal: AbortSignal) {
-  return reviewRead<Changes>(task, 'changes', session ? { session_id: session } : {}, signal);
+/** Optional historical comparison for checkout inspection. */
+export interface ChangesOptions {
+  /** Branch comparison base. */
+  base?: string;
+  /** Exact historical commit. */
+  commit?: string;
 }
 
+/** Selects a single patch layer within the requested comparison. */
+export interface DiffOptions extends ChangesOptions {
+  /** Defaults to the legacy combined local view. */
+  layer?: components['schemas']['WebGitDiffLayer'];
+}
+
+/** Reads the checkout and its requested historical scope. */
+export function fetchChanges(
+  task: string,
+  session: string | undefined,
+  options?: ChangesOptions | AbortSignal,
+  signal?: AbortSignal,
+) {
+  const scope = options instanceof AbortSignal ? undefined : options;
+  return reviewRead<Changes>(
+    task,
+    'changes',
+    {
+      ...(session ? { session_id: session } : {}),
+      ...(scope?.base ? { base: scope.base } : {}),
+      ...(scope?.commit ? { commit: scope.commit } : {}),
+    },
+    options instanceof AbortSignal ? options : signal,
+  );
+}
+
+/** Reads a single-file patch without changing the selected checkout. */
 export function fetchDiff(
   task: string,
   session: string | undefined,
   root: string,
   path: string,
-  signal: AbortSignal,
+  options?: DiffOptions | AbortSignal,
+  signal?: AbortSignal,
 ) {
+  const scope = options instanceof AbortSignal ? undefined : options;
   return reviewRead<Diff>(
     task,
     'diff',
-    { root, path, ...(session ? { session_id: session } : {}) },
-    signal,
+    {
+      root,
+      path,
+      ...(session ? { session_id: session } : {}),
+      ...(scope?.layer ? { layer: scope.layer } : {}),
+      ...(scope?.base ? { base: scope.base } : {}),
+      ...(scope?.commit ? { commit: scope.commit } : {}),
+    },
+    options instanceof AbortSignal ? options : signal,
   );
 }
 

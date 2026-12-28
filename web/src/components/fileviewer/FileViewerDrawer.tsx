@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Drawer, Spin } from 'antd';
+import type { ComponentProps } from 'react';
 import { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import { fetchWebFile, WebFileApiError } from '../../api/client';
 import {
@@ -12,6 +13,7 @@ import type { ThemeMode } from '../../state/theme';
 import type { BrowserPreviewEntry } from '../../state/useFileBrowser';
 import type { Review } from '../../state/useReview';
 import { DiffView, type useCheckout } from '../changes/Changes';
+import type GitReviewDrawerComponent from '../changes/GitReviewDrawer';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { ViewHeader } from '../ui/ViewHeader';
 
@@ -20,12 +22,17 @@ const FileViewer = lazy(() =>
   import('./FileViewer').then(({ FileViewer }) => ({ default: FileViewer })),
 );
 
+/** Hosted review loads separately from file and patch inspection. */
+const GitReviewDrawer = lazy(() => import('../changes/GitReviewDrawer'));
+
 // Title shown before the deferred viewer can read the target file.
 const viewerTitle = 'File viewer';
 
 // Drawer widths sized cleanly for file inspection versus unified git diffs.
 const fileDrawerWidth = 'min(780px, 94vw)';
 const diffDrawerWidth = 'min(920px, 94vw)';
+/** Compact width for the hosted review form. */
+const reviewDrawerWidth = 'min(640px, 94vw)';
 
 /** Transient browser-opened preview stack routed into the unified right drawer. */
 export interface BrowserDrawerProps {
@@ -55,6 +62,8 @@ export interface DiffDrawerProps {
   linkedRoot?: boolean;
   /** Active theme forwarded to syntax-highlighted diff rendering. */
   theme: ThemeMode;
+  /** Whether paging omits committed branch changes. */
+  uncommitted?: boolean;
 }
 
 // The URL carries row identity and raw destinations, never a bearer grant.
@@ -85,6 +94,7 @@ export function FileViewerDrawer({
   registeredBase,
   browser,
   diff,
+  hosted,
   onLoadedPath,
 }: {
   /** Query-backed drawer location and navigation. */
@@ -99,6 +109,8 @@ export function FileViewerDrawer({
   browser?: BrowserDrawerProps;
   /** Active checkout context for rendering git diffs inside this drawer. */
   diff?: DiffDrawerProps;
+  /** Optional independently hosted review form. */
+  hosted?: ComponentProps<typeof GitReviewDrawerComponent>;
   /** Reports the loaded absolute file path for active-row highlighting in Files. */
   onLoadedPath?: (path?: string) => void;
 }) {
@@ -138,15 +150,23 @@ export function FileViewerDrawer({
   });
 
   const browserEntry = browser?.stack.at(-1);
-  const mode: 'link' | 'browser' | 'diff' | undefined =
-    files.length > 0 ? 'link' : browserEntry ? 'browser' : review.path && diff ? 'diff' : undefined;
+  const mode = hosted
+    ? 'review'
+    : files.length > 0
+      ? 'link'
+      : browserEntry
+        ? 'browser'
+        : review.path && diff
+          ? 'diff'
+          : undefined;
 
   useLayoutEffect(() => {
     if (mode !== 'link' && mode !== 'browser') onLoadedPath?.(undefined);
   }, [mode, onLoadedPath]);
 
   const handleClose = () => {
-    if (mode === 'link') review.closeFiles();
+    if (mode === 'review') hosted?.close();
+    else if (mode === 'link') review.closeFiles();
     else if (mode === 'browser') browser?.onClose();
     else if (mode === 'diff') review.closeDiff();
   };
@@ -175,7 +195,9 @@ export function FileViewerDrawer({
     <Drawer
       open={mode !== undefined}
       placement="right"
-      size={mode === 'diff' ? diffDrawerWidth : fileDrawerWidth}
+      size={
+        mode === 'review' ? reviewDrawerWidth : mode === 'diff' ? diffDrawerWidth : fileDrawerWidth
+      }
       closable={false}
       onClose={handleClose}
       destroyOnHidden
@@ -250,15 +272,42 @@ export function FileViewerDrawer({
           </Suspense>
         </ChunkErrorBoundary>
       )}
+      {mode === 'review' && hosted && (
+        <ChunkErrorBoundary
+          navigation={
+            <ViewHeader heading={<strong>Hosted review</strong>} onClose={hosted.close} />
+          }
+        >
+          <Suspense
+            fallback={
+              <ChunkLoading
+                navigation={
+                  <ViewHeader heading={<strong>Hosted review</strong>} onClose={hosted.close} />
+                }
+              />
+            }
+          >
+            <GitReviewDrawer {...hosted} />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
       {mode === 'diff' && diff && (
         <DiffView
-          key={`${review.worktree ?? ''}:${review.path ?? ''}`}
+          key={JSON.stringify([
+            review.worktree,
+            review.root,
+            review.path,
+            review.diffLayer,
+            review.diffBase,
+            review.diffCommit,
+          ])}
           checkout={diff.checkout}
           task={diff.taskId}
           session={diff.session}
           linkedRoot={diff.linkedRoot}
           review={review}
           theme={diff.theme}
+          uncommitted={diff.uncommitted}
           registeredBase={registeredBase}
           onClose={review.closeDiff}
         />

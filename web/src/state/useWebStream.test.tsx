@@ -376,6 +376,8 @@ describe('useWebStream hook', () => {
       'launch-options',
       'gitRefs',
       'changes',
+      'gitReview',
+      'settings',
       'tasks',
       'task',
       'projectSummary',

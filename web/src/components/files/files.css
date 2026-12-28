@@ -144,7 +144,7 @@
 }
 
 @media (hover: hover) {
-  :is(.sf-files-row, .sf-changes-action-row) {
+  .sf-files-row {
     position: relative;
   }
 
@@ -155,7 +155,7 @@
     pointer-events: none;
   }
 
-  :is(.sf-files-row, .sf-changes-action-row):is(
+  .sf-files-row:is(
     :hover,
     :focus-visible,
     :has(:focus-visible, .sf-files-row-menu[data-open="true"])

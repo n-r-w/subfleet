@@ -1,0 +1,118 @@
+import type { DiffOptions } from '../../api/client';
+import type { Changes } from '../../api/types';
+
+/** A named Git layer supported by the file drawer. */
+export type Layer = NonNullable<DiffOptions['layer']>;
+
+/** One file and metadata for this layer, not a combination of index and worktree. */
+export interface Leaf {
+  /** Repository-relative path. */ path: string;
+  /** Status in this layer. */ status: string;
+  /** Lines added in this layer. */ added?: number;
+  /** Lines removed in this layer. */ removed?: number;
+  /** Original path before renaming. */ original?: string;
+  /** Combined index and worktree layers for legacy responses. */ local?: Changes['files'][number];
+  /** Alternate preview kind for non-text files. */ preview?: Changes['files'][number]['preview'];
+}
+
+/** File group used for both rendering and unfiltered paging. */
+interface FileGroup {
+  /** Human-readable group name. */ name: string;
+  /** Exact scope of individual file diffs. */ scope: DiffOptions & { layer: Layer };
+  /** Contents before applying the path filter. */ files: Leaf[];
+}
+
+/** Maps wire layers to the authoritative group order, keeping both halves of partially staged files. */
+export function fileGroups(data: Changes, uncommitted?: boolean, commit?: string): FileGroup[] {
+  if (commit)
+    return data.selected_commit
+      ? [
+          {
+            name: 'Committed files',
+            scope: { layer: 'commit', commit },
+            files: data.selected_commit.files.map((file) => ({ ...file, original: file.old_path })),
+          },
+        ]
+      : [];
+  if (!data.git_state)
+    return data.files.length
+      ? [
+          {
+            name: 'Changes',
+            scope: { layer: 'local' },
+            files: data.files.map((file) => ({
+              ...file,
+              local: file,
+              status: file.worktree.status || file.index.status,
+            })),
+          },
+        ]
+      : [];
+  const groups: FileGroup[] = [];
+  for (const [name, layer, key] of [
+    ['Staged', 'staged', 'index'],
+    ['Changes', 'unstaged', 'worktree'],
+  ] as const) {
+    const files = data.files.flatMap((file) =>
+      file[key].status
+        ? [
+            {
+              ...file[key].lines,
+              status: file[key].status,
+              path: file.path,
+              original: file.original,
+              preview: file.preview,
+            },
+          ]
+        : [],
+    );
+    if (files.length) groups.push({ name, scope: { layer }, files });
+  }
+  if (!uncommitted && data.committed?.files.length)
+    groups.push({
+      name: 'Committed',
+      scope: { layer: 'committed', base: data.committed.base_ref },
+      files: data.committed.files.map((file) => ({ ...file, original: file.old_path })),
+    });
+  return groups;
+}
+
+/** Splits immediate directories from their direct file siblings. */
+export function splitLevel(files: Leaf[], prefix: string) {
+  const directories = new Map<string, Leaf[]>();
+  const local: Leaf[] = [];
+  for (const file of files) {
+    const remainder = file.path.slice(prefix.length);
+    const slash = remainder.indexOf('/');
+    if (slash < 0) local.push(file);
+    else {
+      const dir = remainder.slice(0, slash + 1);
+      const entries = directories.get(dir) ?? [];
+      directories.set(dir, entries);
+      entries.push(file);
+    }
+  }
+  return { directories, local };
+}
+
+/** Keeps paging aligned with the tree even when groups are collapsed or filtered. */
+function treeOrder(files: Leaf[], prefix = ''): Leaf[] {
+  const { directories, local } = splitLevel(files, prefix);
+  return [
+    ...[...directories].flatMap(([dir, children]) => treeOrder(children, `${prefix}${dir}`)),
+    ...local,
+  ];
+}
+
+/** Returns all file identities in the active scope’s navigation order. */
+export function diffFiles(
+  data: Changes,
+  uncommitted?: boolean,
+  layer?: Layer,
+  commit?: string,
+): (DiffOptions & { path: string })[] {
+  if (layer === 'local') return data.files.map(({ path }) => ({ path, layer: 'local' }));
+  return fileGroups(data, uncommitted, commit).flatMap(({ files, scope }) =>
+    treeOrder(files).map(({ path }) => ({ ...scope, path })),
+  );
+}

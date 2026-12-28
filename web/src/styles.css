@@ -1377,37 +1377,6 @@ details[open] > summary > .sf-chevron,
 .sf-changes summary {
   font-weight: 600;
 }
-.sf-changes .sf-changes-directory {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--sf-text-muted);
-  font-weight: 400;
-}
-.sf-changes .sf-changes-directory > .sf-chevron {
-  margin-inline-end: 0;
-}
-.sf-changes-directory > .sf-files-row-menu {
-  margin-inline-start: auto;
-}
-.sf-changes-folder-open,
-.sf-changes-folder-closed {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-}
-.sf-changes details[open] > summary .sf-changes-folder-closed {
-  display: none;
-}
-.sf-changes details:not([open]) > summary .sf-changes-folder-open {
-  display: none;
-}
-.sf-changes-dir-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .sf-changes h4 {
   margin: 12px 0 3px;
 }
@@ -1425,12 +1394,6 @@ details[open] > summary > .sf-chevron,
   text-align: left;
   width: 100%;
   cursor: pointer;
-}
-.sf-changes-file {
-  display: flex;
-  align-items: center;
-  margin-inline-start: 14px;
-  border-bottom: 1px solid var(--sf-border);
 }
 .sf-file-row {
   display: flex;

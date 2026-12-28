@@ -1,0 +1,49 @@
+.sf-git-settings {
+  color: var(--sf-text);
+  display: grid;
+  gap: 8px;
+  padding-block: 8px;
+}
+.sf-git-settings h3 {
+  margin: 0;
+}
+.sf-git-settings-tabs,
+.sf-git-settings-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sf-git-settings fieldset {
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+  border: 0;
+}
+.sf-git-settings-form {
+  display: grid;
+  gap: 8px;
+}
+.sf-git-settings-field {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.sf-git-settings-label small,
+.sf-git-settings-inherited {
+  color: var(--sf-text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sf-git-settings-label small {
+  border-radius: 4px;
+  padding-inline: 5px;
+  background: var(--sf-surface-hover);
+}
+.sf-git-settings-label button {
+  margin-inline-start: auto;
+}
+.sf-git-settings [role="alert"] {
+  color: var(--sf-hl-keyword);
+  white-space: pre-wrap;
+}

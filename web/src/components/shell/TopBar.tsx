@@ -25,6 +25,8 @@ const settingsLoadError = 'Settings could not be loaded.';
 /** Settings content stays out of the startup bundle. */
 const SendingPreferences = lazy(() => import('./SendingPreferences'));
 const MemorySettingsSection = lazy(() => import('../memory/MemorySettingsSection'));
+/** Git writing preferences load only when Settings is opened. */
+const GitSettingsSection = lazy(() => import('../settings/GitSettingsSection'));
 
 // Feedback for the last explicit configuration reload.
 interface ReloadBannerState {
@@ -142,6 +144,11 @@ function SendingSettings({
               <ChunkErrorBoundary errorTitle={settingsLoadError}>
                 <Suspense fallback={<ChunkLoading />}>
                   <MemorySettingsSection />
+                </Suspense>
+              </ChunkErrorBoundary>
+              <ChunkErrorBoundary errorTitle={settingsLoadError}>
+                <Suspense fallback={<ChunkLoading />}>
+                  <GitSettingsSection />
                 </Suspense>
               </ChunkErrorBoundary>
             </>

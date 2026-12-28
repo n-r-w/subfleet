@@ -31,7 +31,10 @@ import { useTask } from '../../state/useTask';
 import { useWebStream } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
 import { useWorkbench } from '../../state/useWorkbench';
-import { ChangeList, useCheckout } from '../changes/Changes';
+import { useCheckout } from '../changes/Changes';
+import type { CheckoutWork } from '../changes/ChangesPanel';
+import type { TreeScope } from '../changes/ChangesToolbar';
+import type { ReviewContext, ReviewDraft } from '../changes/reviewPair';
 import { Chats } from '../chats/Chats';
 import { Launch } from '../chats/Launch';
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
@@ -54,6 +57,8 @@ import { TopBar } from './TopBar';
 import { useWorkbenchMemory } from './useWorkbenchMemory';
 
 /** The board and its CSS stay outside the cold workspace entry. */
+/** The Changes inspector is not part of the default Activity entry graph. */
+const ChangesPanel = lazy(() => import('../changes/ChangesPanel'));
 const WorkspaceBoardOverlay = lazy(() => import('../workstages/WorkspaceBoardOverlay'));
 const BOARD_LOAD_ERROR = 'The workspace board could not be loaded.';
 
@@ -392,11 +397,18 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   );
   const previewPath =
     route.files.length > 0 || fileBrowser.previewStack.length > 0 ? loadedPreviewPath : undefined;
+  const [fileScopes, setFileScopes] = useState<Record<string, TreeScope>>({});
+  const scopeKey = JSON.stringify([id, route.worktree]);
+  const scope = fileScopes[scopeKey] ?? {};
+  const [checkoutWork, setCheckoutWork] = useState(() => new Map<string, CheckoutWork>());
+  const [reviewDrafts] = useState(() => new Map<string, ReviewDraft>());
+  const [hostedReview, setHostedReview] = useState<ReviewContext>();
   const checkout = useCheckout(
     snapshot,
     route.worktree,
     (activity.visible && route.panel === 'changes') || !!route.path,
     outcomeCursor,
+    { base: route.diffBase ?? scope.base, commit: route.diffCommit ?? scope.commit },
   );
 
   function openBrowserFile(scope: 'project' | 'host', path: string, name: string) {
@@ -656,6 +668,17 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         sessionId={sessionId}
         registeredBase={registeredBase}
         onLoadedPath={reportPreviewPath}
+        hosted={
+          hostedReview?.task === id &&
+          hostedReview?.pair.session_id === route.worktree &&
+          hostedReview
+            ? {
+                context: hostedReview,
+                drafts: reviewDrafts,
+                close: () => setHostedReview(undefined),
+              }
+            : undefined
+        }
         browser={
           id && fileBrowser.previewStack.length > 0
             ? {
@@ -676,6 +699,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 session: route.worktree,
                 linkedRoot: snapshot?.task.worktree?.is_linked,
                 theme: themeMode,
+                uncommitted: scope.uncommitted,
               }
             : undefined
         }
@@ -836,24 +860,53 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               onOpen={openBrowserFile}
             />
           ) : snapshot && route.panel === 'changes' ? (
-            <ChangeList
-              homePath={homePath}
-              registeredBase={registeredBase}
-              checkout={checkout}
-              review={route}
-              session={route.worktree}
-              linkedRoot={snapshot.task.worktree?.is_linked}
-              open={(targetRoot, path) => {
-                fileBrowser.close();
-                dismiss();
-                if (!sessionId && route.root === targetRoot && route.path === path) {
-                  route.closeDiff();
-                  return;
-                }
-                route.diff(targetRoot, path);
-              }}
-              select={(target) => route.selectWorktree(target)}
-            />
+            <ChunkErrorBoundary errorTitle="Changes could not be loaded.">
+              <Suspense fallback={<ChunkLoading />}>
+                <ChangesPanel
+                  task={snapshot.task.id}
+                  homePath={homePath}
+                  registeredBase={registeredBase}
+                  checkout={checkout}
+                  review={route}
+                  session={route.worktree}
+                  linkedRoot={snapshot.task.worktree?.is_linked}
+                  scope={scope}
+                  setScope={(next) =>
+                    setFileScopes((previous) => ({ ...previous, [scopeKey]: next }))
+                  }
+                  work={checkoutWork}
+                  updateWork={(root, patch) =>
+                    setCheckoutWork((previous) =>
+                      new Map(previous).set(root, {
+                        ...(previous.get(root) ?? { draft: { text: '' } }),
+                        ...patch,
+                      }),
+                    )
+                  }
+                  openReview={(context) => {
+                    fileBrowser.close();
+                    setHostedReview(context);
+                  }}
+                  open={(targetRoot, path, options) => {
+                    fileBrowser.close();
+                    dismiss();
+                    if (
+                      !sessionId &&
+                      route.root === targetRoot &&
+                      route.path === path &&
+                      (route.diffLayer ?? 'local') === (options?.layer ?? 'local') &&
+                      route.diffBase === options?.base &&
+                      route.diffCommit === options?.commit
+                    ) {
+                      route.closeDiff();
+                      return;
+                    }
+                    route.diff(targetRoot, path, options);
+                  }}
+                  select={(target) => route.selectWorktree(target)}
+                />
+              </Suspense>
+            </ChunkErrorBoundary>
           ) : snapshot ? (
             <Inspector
               visible={activity.visible}

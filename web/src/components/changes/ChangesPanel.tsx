@@ -1,0 +1,436 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { Button } from 'antd';
+import { useEffect, useState } from 'react';
+import type { DiffOptions } from '../../api/client';
+import { GitApiError, type GitSchemas, git } from '../../api/git';
+import type { Changes } from '../../api/types';
+import { invalidateQueryFamily } from '../../state/fleetRefresh';
+import type { CheckoutProps } from './Changes';
+import {
+  BranchPicker,
+  ChangesToolbar,
+  GitActionMenu,
+  gitActionLabels,
+  ScopeControls,
+  type TreeScope,
+} from './ChangesToolbar';
+import { ChangesTree, type TreeAction } from './ChangesTree';
+import { CheckoutIdentity } from './CheckoutIdentity';
+import { CommitComposer, type CommitDraft } from './CommitComposer';
+import { type GitAction, gitDecision } from './gitDecision';
+import { type ReviewContext, useReviewStatus } from './reviewPair';
+import { useDraftRequest } from './useDraftRequest';
+import './changes.css';
+
+/** Transient work tied to its checkout rather than to the currently selected panel. */
+export interface CheckoutWork {
+  /** Commit editor text and its optional generated snapshot. */ draft: CommitDraft;
+  /** Current command label. */ running?: string;
+  /** Original operation error, preserved across tab changes. */ error?: string;
+  /** A consumed local commit with a failed follow-up push. */ partial?: {
+    /** Branch whose push failed. */ branch?: string;
+    /** Original outcome, including the successful commit and push failure. */ result: GitSchemas['WebGitCommitResult'];
+  };
+  /** Require a new checkout observation before more mutations. */ stale?: boolean;
+}
+
+/** Changes list and Git controls run only when the inspector opens Changes. */
+interface PanelProps extends CheckoutProps {
+  /** Managed task. */ task: string;
+  /** Operator home for display paths. */ homePath?: string;
+  /** Current file list scope. */ scope: TreeScope;
+  /** Changes the file scope without selecting another checkout. */ setScope: (
+    scope: TreeScope,
+  ) => void;
+  /** React-owned work per physical checkout. */ work: ReadonlyMap<string, CheckoutWork>;
+  /** Publishes updates to this checkout even after the inspector has closed. */
+  updateWork: (root: string, patch: Partial<CheckoutWork>) => void;
+  /** Opens or toggles the chosen file layer. */ open: (
+    root: string,
+    path: string,
+    scope?: DiffOptions,
+  ) => void;
+  /** Selects a worktree or returns to the chat checkout. */ select: (session?: string) => void;
+  /** Opens the hosted drawer without implicit Git mutations. */ openReview: (
+    context: ReviewContext,
+  ) => void;
+}
+
+/** Restores only valid, branch-specific manual comparison bases. */
+function rememberedBase(key: string) {
+  try {
+    return localStorage.getItem(key) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Keeps unavailable checkout recovery and legacy read-only review usable. */
+export default function ChangesPanel(props: PanelProps) {
+  const data = props.checkout.error ? undefined : props.checkout.data;
+  if (!data)
+    return (
+      <CheckoutIdentity {...props}>
+        {!props.checkout.isPending && (
+          <Button
+            type="primary"
+            loading={props.checkout.isFetching}
+            onClick={() => props.checkout.refetch()}
+          >
+            Refresh
+          </Button>
+        )}
+      </CheckoutIdentity>
+    );
+  return <CheckoutChanges key={data.root} {...props} data={data} />;
+}
+
+/** Git composition for one live physical checkout. */
+function CheckoutChanges({
+  data,
+  ...props
+}: PanelProps & { /** Latest checkout projection. */ data: Changes }) {
+  const {
+    task,
+    work,
+    updateWork,
+    checkout,
+    scope,
+    setScope,
+    openReview,
+    session,
+    review,
+    registeredBase,
+    open,
+  } = props;
+  const state = data.git_state;
+  const root = data.root;
+  const [search, setSearch] = useState('');
+  const [branchOpen, setBranchOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState<{
+    action: GitAction;
+    destination: string;
+    branch?: string;
+    sending?: string;
+    execute: () => void;
+  }>();
+  const client = useQueryClient();
+  const current = work.get(root) ?? { draft: { text: '' } };
+  const update = (patch: Partial<CheckoutWork>) => updateWork(root, patch);
+  const partial = current.partial?.branch === state?.branch ? current.partial?.result : undefined;
+  const scopedBase = data.committed?.base_ref ?? state?.base_ref ?? state?.default_base_ref;
+  const storedBaseKey = `subfleet.git.base:${JSON.stringify([root, state?.branch])}`;
+  const savedBase = state?.branch ? rememberedBase(storedBaseKey) : undefined;
+  useEffect(() => {
+    if (!state || checkout.isPlaceholderData || review.diffBase) return;
+    if (scope.base && scope.baseBranch === state.branch) return;
+    const base = savedBase && state.compare_refs.includes(savedBase) ? savedBase : undefined;
+    if (scope.base !== base) setScope({ ...scope, base, baseBranch: state.branch });
+  }, [checkout.isPlaceholderData, scope, review.diffBase, savedBase, setScope, state]);
+  const setFileScope = (next: TreeScope, remember?: boolean) => {
+    if (remember && next.base) {
+      try {
+        localStorage.setItem(storedBaseKey, next.base);
+      } catch {
+        /* Storage is optional. */
+      }
+    }
+    if (review.path) review.closeDiff();
+    setScope(remember ? { ...next, baseBranch: state?.branch } : next);
+  };
+  const request = useDraftRequest(JSON.stringify([root, state?.branch, session]));
+  const staged = data.files.filter((file) => file.index.status).length;
+  const unstaged = data.files.filter((file) => file.worktree.status).length;
+  const staleDraft = !!current.draft.hash && current.draft.hash !== state?.index_hash;
+  const verified = !!state && !checkout.isPlaceholderData && !current.stale;
+  const target = { root, session_id: session };
+  const context =
+    state?.branch &&
+    state.remotes.length &&
+    scopedBase &&
+    !state.unborn &&
+    !state.detached &&
+    !checkout.isPlaceholderData
+      ? ({
+          task,
+          state,
+          pair: {
+            ...target,
+            remote:
+              state.upstream_remote && state.upstream_remote !== '.'
+                ? state.upstream_remote
+                : state.remote,
+            source_branch: state.branch,
+            target_branch: scopedBase,
+          },
+        } satisfies ReviewContext)
+      : undefined;
+  const hosted = useReviewStatus(context);
+  const decision = gitDecision({
+    state: verified ? state : undefined,
+    staged,
+    unstaged,
+    messageReady: !!current.draft.text.trim() && !staleDraft && !request.busy,
+    running: !!current.running,
+    partial,
+    review: hosted.data,
+  });
+  const blocked = !!current.running || !verified || !!state?.has_conflicts;
+  const refresh = async () => {
+    const result = await checkout.refetch();
+    if (!result.error) update({ stale: false });
+  };
+  const execute = async (label: string, action: () => Promise<void>) => {
+    if (current.running) return;
+    if (request.busy) request.cancel();
+    update({ running: label, error: undefined });
+    try {
+      await action();
+    } catch (reason) {
+      update({
+        error: reason instanceof Error ? reason.message : String(reason),
+        stale:
+          reason instanceof GitApiError &&
+          ['stale_index', 'branch_changed', 'stale'].includes(reason.code ?? ''),
+      });
+    } finally {
+      await Promise.all([refresh(), invalidateQueryFamily(client, 'gitReview')]);
+      update({ running: undefined });
+    }
+  };
+  const runTree = (action: TreeAction, paths?: string[]) => {
+    if (blocked) return;
+    void execute(
+      { stage: 'Stage', unstage: 'Unstage', discard: 'Discard', deleteUntracked: 'Delete' }[action],
+      async () => {
+        if (action === 'deleteUntracked') {
+          if (paths?.length) await git.deleteUntracked(task, { ...target, paths });
+        } else await git[action](task, { ...target, ...(paths ? { paths } : { all: true }) });
+      },
+    );
+  };
+  const runAction = (action: GitAction) => {
+    if (action === 'refresh') {
+      void refresh();
+      return;
+    }
+    if (action === 'branch') {
+      setBranchOpen(true);
+      return;
+    }
+    if (action === 'review') {
+      if (context) openReview({ ...context, status: hosted.data });
+      return;
+    }
+    if (blocked || !state) return;
+    if (action === 'stageAll') {
+      runTree('stage');
+      return;
+    }
+    const publishing = action === 'publish' || (action === 'commitPush' && !state.upstream);
+    const remote = publishing ? state.remote : state.upstream_remote;
+    const destination = publishing ? state.branch : state.upstream_branch;
+    const push =
+      remote && destination
+        ? { remote, destination_branch: destination, set_upstream: publishing }
+        : undefined;
+    const run = () =>
+      void execute(gitActionLabels[action], async () => {
+        if (action === 'commit' || action === 'commitPush') {
+          if (action === 'commitPush' && !push) return;
+          const result = await git.commit(task, {
+            ...target,
+            message: current.draft.text,
+            expected_branch: state.branch,
+            expected_index_hash: state.index_hash,
+            ...(action === 'commitPush' ? { push: true, ...push } : {}),
+          });
+          if (result.committed)
+            update({
+              draft: { text: '' },
+              partial:
+                result.push_succeeded === false ? { branch: state.branch, result } : undefined,
+            });
+        } else if (action === 'fetch') {
+          await git.fetch(task, {
+            ...target,
+            remote:
+              state.upstream_remote && state.upstream_remote !== '.'
+                ? state.upstream_remote
+                : state.remote,
+          });
+          if (partial?.push_error_kind === 'non_fast_forward')
+            update({
+              partial: { branch: state.branch, result: { ...partial, push_error_kind: undefined } },
+            });
+        } else if (action === 'pull') await git.pull(task, target);
+        else if (push && (action === 'push' || action === 'publish' || action === 'force')) {
+          await git.push(task, {
+            ...target,
+            ...push,
+            ...(action === 'force'
+              ? { force_with_lease: true, expected_upstream_oid: state.upstream_oid }
+              : {}),
+          });
+          update({ partial: undefined });
+        }
+      });
+    if ((publishing || action === 'force') && push) {
+      setConfirmation({
+        action,
+        execute: run,
+        branch: state.branch,
+        destination: `${state.branch} → ${remote}/${destination}`,
+        sending:
+          action === 'commitPush'
+            ? 'Commit staged changes and publish the resulting branch.'
+            : undefined,
+      });
+    } else run();
+  };
+  const generate = () => {
+    if (!state || blocked) return;
+    void request.run(
+      (signal) =>
+        git.draftCommit(task, { ...target, expected_index_hash: state.index_hash }, signal),
+      (result) => update({ draft: { text: result.message, hash: result.index_hash } }),
+    );
+  };
+  return (
+    <CheckoutIdentity
+      {...props}
+      header={
+        state && (
+          <>
+            <BranchPicker
+              state={state}
+              open={branchOpen}
+              onOpen={setBranchOpen}
+              disabled={blocked}
+              checkout={(branch, create) => {
+                setBranchOpen(false);
+                void execute(create ? 'Create branch' : 'Switch branch', async () => {
+                  await git.checkout(task, { ...target, branch, create });
+                  setScope({});
+                });
+              }}
+            />
+            <span className="sf-git-tree-spacer" />
+            {decision.primary === 'review' && (
+              <GitActionMenu header actions={decision.alternatives} onAction={runAction} />
+            )}
+          </>
+        )
+      }
+    >
+      {state && (
+        <>
+          <div className="sf-git-tracking">
+            {state.upstream ? (
+              <>
+                {state.upstream}{' '}
+                <span>
+                  ↑{state.ahead} ↓{state.behind}
+                </span>
+              </>
+            ) : (
+              'No upstream'
+            )}
+          </div>
+          {staged > 0 && (
+            <CommitComposer
+              draft={current.draft}
+              stale={staleDraft}
+              busy={request.busy}
+              disabled={!!current.running}
+              error={request.error}
+              onEdit={(text) => {
+                request.cancel();
+                update({ draft: { text } });
+              }}
+              generate={generate}
+              stop={request.cancel}
+              keep={() => {
+                request.cancel();
+                update({ draft: { text: current.draft.text } });
+              }}
+            />
+          )}
+          <ChangesToolbar
+            {...decision}
+            running={current.running}
+            status={hosted.data}
+            context={scopedBase}
+            onAction={runAction}
+            confirmation={confirmation}
+            cancel={() => setConfirmation(undefined)}
+            confirm={() => {
+              if (!blocked && confirmation?.branch === state.branch) confirmation?.execute();
+              else if (confirmation)
+                update({ error: 'The checkout changed. Choose the Git action again.' });
+              setConfirmation(undefined);
+            }}
+          >
+            {decision.notice && (
+              <div role="status" className="sf-git-notice">
+                {decision.notice}
+                {state.has_conflicts && (
+                  <ul>
+                    {state.conflict_files.map((path) => (
+                      <li key={path}>{path}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {partial && (
+              <div role="alert" className="sf-git-error">
+                Committed locally ({partial.short_oid}). Push failed: {partial.push_error}
+              </div>
+            )}
+            {current.error && (
+              <div role="alert" className="sf-git-error">
+                {current.error}
+              </div>
+            )}
+            {hosted.error && (
+              <div role="alert" className="sf-git-error">
+                {hosted.error.message}{' '}
+                <Button size="small" onClick={() => hosted.refetch()}>
+                  Recheck review
+                </Button>
+              </div>
+            )}
+            {state.history_error && (
+              <div role="alert" className="sf-git-error">
+                {state.history_error}
+              </div>
+            )}
+          </ChangesToolbar>
+          <ScopeControls
+            scope={{ ...scope, commit: review.diffCommit ?? scope.commit }}
+            base={scopedBase}
+            refs={state.compare_refs}
+            commits={data.recent_commits ?? []}
+            change={setFileScope}
+            search={search}
+            setSearch={setSearch}
+          />
+        </>
+      )}
+      <ChangesTree
+        key={state?.branch ?? ''}
+        data={data}
+        review={review}
+        search={search}
+        uncommitted={!!scope.uncommitted}
+        commit={review.diffCommit ?? scope.commit}
+        stagePrimary={decision.primary === 'stageAll'}
+        disabled={blocked}
+        registeredBase={registeredBase}
+        open={open}
+        run={runTree}
+      />
+    </CheckoutIdentity>
+  );
+}
