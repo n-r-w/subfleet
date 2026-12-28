@@ -1,11 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { useNavigate } from 'react-router';
-import { ApiError, getProjectWorktrees } from '../api/client';
-import { type ProjectWorktrees, type WorkspaceTarget, workspaceTargetKey } from '../api/types';
+import { ApiError } from '../api/client';
+import { type WorkspaceTarget, workspaceTargetKey } from '../api/types';
 import { checkoutLaunchPreset } from '../components/chats/checkoutLaunchPreset';
 import { projectSummaryQuery } from '../components/chats/useTaskLifecycle';
-import { isSelectableWorktree, worktreeOverview } from '../components/projects/worktreeOverview';
+import {
+  isSelectableWorktree,
+  worktreeCountsQuery,
+  worktreeOverview,
+  worktreeStatusQuery,
+} from '../components/projects/worktreeOverview';
 import { isWorkspaceFileQuery } from './useFileBrowser';
 
 /** Route selection and transient state owned by the Workbench. */
@@ -32,20 +37,12 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   const registered = summary.data?.registered === true;
   const project = registered ? summary.data?.project : undefined;
   const counts = useQuery({
-    queryKey: ['worktreeCounts', key],
-    queryFn: ({ signal }) => getProjectWorktrees(key, false, signal),
+    ...worktreeCountsQuery(key),
     enabled: !!projectKey && registered,
-    retry: false,
   });
   const status = useQuery({
-    queryKey: ['worktrees', key, 'status'],
-    queryFn: ({ signal }) => getProjectWorktrees(key, true, signal),
+    ...worktreeStatusQuery(key),
     enabled: !!projectKey && project?.is_git === true,
-    staleTime: Infinity,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retry: false,
   });
   const inventory = worktreeOverview(
     !project?.is_git || status.isError ? undefined : status.data,
@@ -111,29 +108,29 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
     else if (checkoutGone) reconcile({ kind: 'project', projectKey, worktreeId }, false);
   }, [projectKey, worktreeId, projectGone, checkoutGone]);
 
-  const previousInventory = useRef<{ key: string; data: ProjectWorktrees }>(undefined);
+  const previousMissing = useRef<{ projectKey: string; ids: Set<string | undefined> }>(undefined);
   useEffect(() => {
+    if (previousMissing.current?.projectKey !== projectKey) previousMissing.current = undefined;
     const data = counts.data;
     if (!projectKey || !data) return;
-    const previous = previousInventory.current;
-    previousInventory.current = { key: projectKey, data };
-    const before = previous?.key === projectKey ? previous.data : undefined;
-    const availability = new Map(
-      before &&
-        [before.main_checkout, ...before.worktrees].map((tree) => [
-          tree.id,
-          !!tree.missing_on_disk,
-        ]),
-    );
-    // A confirmed loss or return of the directory makes even infinite-lived listings stale.
-    for (const tree of [data.main_checkout, ...data.worktrees]) {
-      if (!tree.missing_on_disk && !availability.get(tree.id)) continue;
-      const targetKey = workspaceTargetKey({ kind: 'project', projectKey, worktreeId: tree.id });
-      void client.invalidateQueries({
-        predicate: ({ queryKey: [family, key] }) =>
-          key === targetKey && (family === 'projectFiles' || family === 'projectSearch'),
-      });
+    const before = previousMissing.current?.ids;
+    const ids = new Set<string | undefined>();
+    const affected = new Set<string>();
+    // Invalidate infinite-lived listings only for checkouts that go missing or return.
+    for (const { id, missing_on_disk } of [data.main_checkout, ...data.worktrees]) {
+      if (missing_on_disk) ids.add(id);
+      if (!!missing_on_disk !== (before?.has(id) ?? false)) {
+        affected.add(workspaceTargetKey({ kind: 'project', projectKey, worktreeId: id }));
+      }
     }
+    previousMissing.current = { projectKey, ids };
+    if (!affected.size) return;
+    void client.invalidateQueries({
+      predicate: ({ queryKey: [family, key] }) =>
+        (family === 'projectFiles' || family === 'projectSearch') &&
+        typeof key === 'string' &&
+        affected.has(key),
+    });
   }, [client, counts.data, projectKey]);
 
   return {

@@ -5,12 +5,12 @@ import {
   fetchProjectGitRefs,
   GitFetchApiError,
   getProjectGitRefs,
-  getProjectWorktrees,
   inspectGitRefsByPath,
   WorkspaceApiError,
 } from '../../api/client';
 import type { Project, ProjectGitRefs } from '../../api/types';
 import type { LaunchPreset } from '../../state/useWorkbench';
+import { worktreeCountsQuery } from '../projects/worktreeOverview';
 
 /** A branch returned by the daemon's Git picker. */
 type LaunchRef = ProjectGitRefs['local_branches'][number];
@@ -69,10 +69,8 @@ export function useLaunchWorkspace(
     retry: false,
   });
   const counts = useQuery({
-    queryKey: ['worktreeCounts', key],
-    queryFn: ({ signal }) => getProjectWorktrees(key ?? '', false, signal),
+    ...worktreeCountsQuery(key),
     enabled: !!project?.is_git && !!key,
-    retry: false,
   });
   const refresh = useMutation({
     mutationFn: ({ remote }: { remote?: string; ref?: string }) =>

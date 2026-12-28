@@ -3,6 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
+import { workspaceTargetKey } from '../api/types';
 import { useProjectWorkspace } from './useProjectWorkspace';
 
 /** A registered Git project with no active chats. */
@@ -39,7 +40,7 @@ function workspace(summary: Response, inventory: () => Response, worktreeId?: st
   const hook = renderHook(() => ({ ...useProjectWorkspace(options), location: useLocation() }), {
     wrapper,
   });
-  return { ...hook, ...options, client, fetch };
+  return { ...hook, ...options, fetch };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -54,9 +55,11 @@ it.each([404, 200])('leaves a confirmed missing project (HTTP %s)', async (statu
   await waitFor(() => expect(work.result.current.location.pathname).toBe('/'));
   expect(work.clearHostedReview).toHaveBeenCalledOnce();
   const match = work.purgeScopes.mock.calls[0]?.[0];
-  expect(match?.('project:p')).toBe(true);
-  expect(match?.('project:p:w')).toBe(true);
-  expect(match?.('project:p2')).toBe(false);
+  expect(match?.(workspaceTargetKey({ kind: 'project', projectKey: 'p' }))).toBe(true);
+  expect(match?.(workspaceTargetKey({ kind: 'project', projectKey: 'p', worktreeId: 'w' }))).toBe(
+    true,
+  );
+  expect(match?.(workspaceTargetKey({ kind: 'project', projectKey: 'p2' }))).toBe(false);
 });
 
 // A transient summary error is not evidence that the route should change.
@@ -82,16 +85,16 @@ it.each([200, 503])(
     const work = workspace(summary, () => Response.json(mainOnly, { status }), 'w');
     // Assert that an error is surfaced without resetting; an absence clears the previous scope.
     await waitFor(() =>
-      expect(work.client.getQueryState(['worktreeCounts', 'p'])?.status).toBe(
-        status === 200 ? 'success' : 'error',
-      ),
+      expect(work.result.current.counts.status).toBe(status === 200 ? 'success' : 'error'),
     );
     if (status === 200) {
       await waitFor(() => expect(work.resetCheckout).toHaveBeenCalledOnce());
       expect(work.clearHostedReview).toHaveBeenCalledOnce();
       const match = work.purgeScopes.mock.calls[0]?.[0];
-      expect(match?.('project:p:w')).toBe(true);
-      expect(match?.('project:p')).toBe(false);
+      expect(
+        match?.(workspaceTargetKey({ kind: 'project', projectKey: 'p', worktreeId: 'w' })),
+      ).toBe(true);
+      expect(match?.(workspaceTargetKey({ kind: 'project', projectKey: 'p' }))).toBe(false);
     } else {
       expect(work.resetCheckout).not.toHaveBeenCalled();
       expect(work.purgeScopes).not.toHaveBeenCalled();

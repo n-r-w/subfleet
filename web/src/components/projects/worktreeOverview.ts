@@ -1,4 +1,28 @@
+import { queryOptions } from '@tanstack/react-query';
 import type { ProjectWorktrees, Worktree } from '../../api/types';
+import { getProjectWorktrees } from '../../api/workspace';
+
+/** Reads the live checkout roster and chat counts without scanning Git. */
+export function worktreeCountsQuery(key: string | undefined) {
+  return queryOptions({
+    queryKey: ['worktreeCounts', key],
+    queryFn: ({ signal }) => getProjectWorktrees(key ?? '', false, signal),
+    retry: false,
+  });
+}
+
+/** Scans Git on mount and on explicit refresh, independently of live count updates. */
+export function worktreeStatusQuery(key: string) {
+  return queryOptions({
+    queryKey: ['worktrees', key, 'status'],
+    queryFn: ({ signal }) => getProjectWorktrees(key, true, signal),
+    staleTime: Infinity,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+}
 
 /** Combines bounded Git status with the authoritative lightweight membership and counts. */
 export function worktreeOverview(

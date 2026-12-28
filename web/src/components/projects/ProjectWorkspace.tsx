@@ -35,6 +35,11 @@ const labels = {
   linked: 'Linked',
   files: 'Files',
   terminal: 'Terminal',
+  chat: 'chat',
+  chats: 'chats',
+  activeChat: 'active chat',
+  activeChats: 'active chats',
+  running: 'running',
 };
 
 /** UI context provided by the shell, whose Inspector uses the same checkout. */
@@ -46,7 +51,7 @@ interface ProjectWorkspaceProps {
   /** Diff status and rendering options for the selected checkout. */
   diff?: Omit<ComponentProps<typeof DiffView>, 'review' | 'onClose' | 'registeredBase'>;
   /** Browser preview state for the selected checkout. */
-  browser?: Omit<BrowserPreviewProps, 'mode' | 'registeredBase' | 'onLoadedPath'>;
+  browser?: Omit<BrowserPreviewProps, 'registeredBase' | 'onLoadedPath'>;
   /** Home directory used to abbreviate long paths. */
   homePath?: string;
   /** Highlights the currently loaded file in the Inspector. */
@@ -110,9 +115,12 @@ function CheckoutRow({
           )}
           {tree.chat_count > 0 && (
             <small>
-              {formatCount(tree.chat_count, 'chat', 'chats')}
+              {formatCount(tree.chat_count, labels.chat, labels.chats)}
               {tree.running_count > 0 && (
-                <span data-state="active"> · {tree.running_count} running</span>
+                <span data-state="active">
+                  {' '}
+                  · {tree.running_count} {labels.running}
+                </span>
               )}
             </small>
           )}
@@ -215,7 +223,7 @@ export default function ProjectWorkspace({
             {!!summary.data?.active_count && (
               <span>
                 {' '}
-                · {formatCount(summary.data.active_count, 'active chat', 'active chats')}
+                · {formatCount(summary.data.active_count, labels.activeChat, labels.activeChats)}
               </span>
             )}
           </div>
@@ -224,7 +232,6 @@ export default function ProjectWorkspace({
       {browser ? (
         <BrowserFilePreview
           {...browser}
-          mode="inline"
           registeredBase={selected?.path}
           onLoadedPath={onLoadedPath}
         />

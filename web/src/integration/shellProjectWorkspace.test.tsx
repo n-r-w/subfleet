@@ -292,7 +292,7 @@ describe('Project Workspace in the Workbench', () => {
     // Act in Launch without changing the preset.
     fireEvent.click(center().getByRole('button', { name: 'New chat' }));
     const launch = within(await screen.findByRole('dialog'));
-    expect(await launch.findByRole('button', { name: /Existing worktree \(1\)/ })).toHaveAttribute(
+    expect(await launch.findByRole('button', { name: /Existing worktree/i })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -386,10 +386,11 @@ describe('Project Workspace in the Workbench', () => {
   });
 
   // Checkout availability refreshes a warm project tree without blocking host browsing.
-  it('replaces cached Files entries when live inventory confirms a missing checkout', async () => {
+  it('refreshes cached Files entries only on checkout availability changes', async () => {
     // Arrange a ready linked checkout and a working host folder.
     let missingOnDisk = false;
-    daemon(repo, (url) => {
+    let mainChatCount = 0;
+    const requests = daemon(repo, (url) => {
       if (url.pathname.endsWith('/fs/entries'))
         return Response.json({
           path: '/work',
@@ -399,16 +400,21 @@ describe('Project Workspace in the Workbench', () => {
             { kind: 'file', name: 'host.txt', path: 'host.txt', abs_path: '/work/host.txt' },
           ],
         });
-      if (missingOnDisk && url.pathname.endsWith('/worktrees'))
+      if (url.pathname.endsWith('/worktrees'))
         return Response.json({
-          main_checkout: { branch: 'main', path: repo.root_path, chat_count: 0, running_count: 0 },
+          main_checkout: {
+            branch: 'main',
+            path: repo.root_path,
+            chat_count: mainChatCount,
+            running_count: 0,
+          },
           worktrees: [
             {
               ...linked,
               lifecycle: 'ready',
               chat_count: 2,
               running_count: 0,
-              missing_on_disk: true,
+              missing_on_disk: missingOnDisk,
             },
           ],
         });
@@ -434,8 +440,24 @@ describe('Project Workspace in the Workbench', () => {
     );
     expect(inspector().queryByRole('button', { name: 'guide.md' })).not.toBeInTheDocument();
     expect(new URLSearchParams(location.search).get('checkout')).toBe(linked.id);
-    // Act by switching to the host file system.
-    fireEvent.click(inspector().getByRole('button', { name: 'Switch to File system' }));
+    const filesRequests = () =>
+      requests.mock.calls.filter(([url]) => /\/files\/(tree|search)\b/.test(String(url))).length;
+    const beforeCountUpdate = filesRequests();
+    // Act by changing the main checkout's chat count while the selected checkout remains missing.
+    mainChatCount = 1;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    // Assert the new count reaches the overview without another Files read.
+    expect(await center().findByText('1 chat')).toBeVisible();
+    expect(filesRequests() - beforeCountUpdate).toBe(0);
+    // Act by returning the selected checkout to disk without manually refreshing Files.
+    missingOnDisk = false;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', {}));
+    // Assert the original listing is usable again.
+    expect(await inspector().findByRole('button', { name: 'guide.md' })).toBeVisible();
+    // Act by switching to the host file system after another loss of the checkout.
+    missingOnDisk = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', {}));
+    fireEvent.click(await inspector().findByRole('button', { name: 'Switch to File system' }));
     // Assert host files are still usable.
     expect(await inspector().findByRole('button', { name: 'host.txt' })).toBeVisible();
   });

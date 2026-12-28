@@ -6,11 +6,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { WorkspaceTarget } from '../../api/types';
 import { useFileBrowser } from '../../state/useFileBrowser';
 import { useReview } from '../../state/useReview';
-import { BrowserFilePreview, type BrowserPreviewProps } from './BrowserFilePreview';
+import { BrowserFilePreview } from './BrowserFilePreview';
 import { FileViewerDrawer } from './FileViewerDrawer';
 
 /** Exercises real browser stack state, file inspection and route-owned preview placement. */
-function Host({ mode }: Pick<BrowserPreviewProps, 'mode'>) {
+function Host({ mode }: { mode: 'inline' | 'drawer' }) {
   const target: WorkspaceTarget =
     mode === 'inline'
       ? { kind: 'project', projectKey: 'p', worktreeId: 'w' }
@@ -31,7 +31,7 @@ function Host({ mode }: Pick<BrowserPreviewProps, 'mode'>) {
         Open parent file
       </button>
       {mode === 'inline' ? (
-        <BrowserFilePreview {...props} mode={mode} />
+        <BrowserFilePreview {...props} />
       ) : (
         <FileViewerDrawer review={review} browser={props} />
       )}

@@ -26,8 +26,8 @@ const fileTitle = 'File viewer';
 // Presentation modes for files with both rendered and raw views.
 export type PreviewMode = 'preview' | 'raw';
 
-/** Surface that owns the viewer toolbar and navigation. */
-export type ViewerPresentation = 'standalone' | 'drawer' | 'inline';
+/** Whether the viewer owns a page or is embedded in the Workbench. */
+export type ViewerPresentation = 'standalone' | 'embedded';
 
 // File identity, rendering state, and actions for the viewer toolbar.
 interface HeaderProps {

@@ -26,6 +26,10 @@ const PATH_COPIED = 'Path copied';
 /** Accessible status for projects excluded from session memory. */
 const NO_MEMORY = 'No memory';
 
+/** Actions for the project section disclosure. */
+const EXPAND_PROJECT = 'Expand';
+const COLLAPSE_PROJECT = 'Collapse';
+
 /** Project-local parked disclosure and continuation labels. */
 const PARKED_LABEL = 'Waiting & on hold';
 const LOAD_MORE = 'Load more';
@@ -354,7 +358,7 @@ export function Chats({
                       type="button"
                       className="sf-group-chev"
                       aria-expanded={!closed}
-                      aria-label={`${closed ? 'Expand' : 'Collapse'} ${project.name}`}
+                      aria-label={`${closed ? EXPAND_PROJECT : COLLAPSE_PROJECT} ${project.name}`}
                       onClick={() => chatList.toggleCollapsed(key)}
                     >
                       <Chevron />

@@ -54,7 +54,7 @@ type ViewerSource =
 type ViewerProps = ViewerSource & {
   /** Saved Markdown reading offsets. */
   positions: Map<string, number>;
-  /** Surface owning navigation and chrome. */
+  /** Distinguishes a viewer page from a preview embedded in the Workbench. */
   presentation: ViewerPresentation;
   /** Independent position identity for this preview stack entry. */
   scrollKey?: string;
@@ -97,7 +97,7 @@ export function FileViewer({
   positions,
   lineStart,
   lineEnd,
-  presentation: surface,
+  presentation,
   browserRequest,
   scrollKey,
   registeredBase,
@@ -317,7 +317,7 @@ export function FileViewer({
         lineStart={activeStart}
         lineEnd={activeEnd}
         selectedRange={lineRange}
-        presentation={surface}
+        presentation={presentation}
         registeredBase={registeredBase}
         mode={mode}
         onModeChange={changeMode}

@@ -10,7 +10,6 @@ import { useState } from 'react';
 import {
   discoverExternalWorktrees,
   getProjectGitRefs,
-  getProjectWorktrees,
   importExternalWorktree,
 } from '../../api/client';
 import type { ExternalWorktrees, Worktree } from '../../api/types';
@@ -21,7 +20,7 @@ import { EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
 import { RemoveWorktreeDialog } from './RemoveWorktreeDialog';
 import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
-import { worktreeOverview } from './worktreeOverview';
+import { worktreeCountsQuery, worktreeOverview, worktreeStatusQuery } from './worktreeOverview';
 
 /** Keeps checkout actions aligned even when the main checkout cannot be removed. */
 function CheckoutRow({
@@ -142,14 +141,8 @@ export function ProjectWorktreesPanel({
   const [target, setTarget] = useState<RegisteredWorktree>();
   const discoveryKey = ['worktrees', projectKey, 'discovery'];
   const preview = useQuery({
-    queryKey: ['worktrees', projectKey, 'status'],
-    queryFn: ({ signal }) => getProjectWorktrees(projectKey, true, signal),
+    ...worktreeStatusQuery(projectKey),
     enabled: active,
-    staleTime: Infinity,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retry: false,
   });
   const refs = useQuery({
     queryKey: ['gitRefs', projectKey],
@@ -159,10 +152,8 @@ export function ProjectWorktreesPanel({
     refetchOnWindowFocus: false,
   });
   const counts = useQuery({
-    queryKey: ['worktreeCounts', projectKey],
-    queryFn: ({ signal }) => getProjectWorktrees(projectKey, false, signal),
+    ...worktreeCountsQuery(projectKey),
     enabled: active,
-    retry: false,
   });
   const discovery = useQuery({
     queryKey: discoveryKey,

@@ -18,8 +18,6 @@ export interface BrowserPreviewProps {
   stack: BrowserPreviewEntry[];
   /** Saved Markdown scroll positions for the stack. */
   positions: Map<string, number>;
-  /** Owner of preview chrome and placement. */
-  mode: 'inline' | 'drawer';
   /** Directory for relative-path copy controls. */
   registeredBase?: string;
   /** Reports the absolute file path for row highlighting. */
@@ -64,7 +62,7 @@ export function BrowserFilePreview(props: BrowserPreviewProps) {
       <Suspense fallback={<ChunkLoading navigation={navigation} />}>
         <LazyFileViewer
           {...source}
-          presentation={props.mode}
+          presentation="embedded"
           positions={props.positions}
           scrollKey={entry.scrollKey}
           registeredBase={props.registeredBase}

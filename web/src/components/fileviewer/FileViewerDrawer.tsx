@@ -27,7 +27,7 @@ const diffDrawerWidth = 'min(920px, 94vw)';
 const reviewDrawerWidth = 'min(640px, 94vw)';
 
 /** Browser-owned arguments for a drawer preview. */
-type BrowserDrawerProps = Omit<BrowserPreviewProps, 'mode' | 'registeredBase' | 'onLoadedPath'>;
+type BrowserDrawerProps = Omit<BrowserPreviewProps, 'registeredBase' | 'onLoadedPath'>;
 
 /** Git diff state rendered in the same unified right drawer. */
 export interface DiffDrawerProps {
@@ -179,7 +179,7 @@ export function FileViewerDrawer({
           <ChunkErrorBoundary key={key} navigation={linkFallbackNavigation}>
             <Suspense fallback={<ChunkLoading navigation={linkFallbackNavigation} />}>
               <LazyFileViewer
-                presentation="drawer"
+                presentation="embedded"
                 positions={positions}
                 token={data.token}
                 lineStart={data.line_start}
@@ -204,7 +204,6 @@ export function FileViewerDrawer({
       {mode === 'browser' && browser && (
         <BrowserFilePreview
           {...browser}
-          mode="drawer"
           registeredBase={registeredBase}
           onLoadedPath={onLoadedPath}
         />
