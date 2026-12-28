@@ -550,6 +550,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/projects/{projectKey}/diff/contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetProjectDiffContents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/projects/{projectKey}/files/search": {
         parameters: {
             query?: never;
@@ -1186,6 +1202,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["GetDiff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/diff/contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetDiffContents"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2671,6 +2703,16 @@ export interface components {
             committed?: string;
             committed_layer?: components["schemas"]["WebChangeLayer"];
         };
+        /** @description Bounded before and after text for one section of a patch. */
+        WebDiffContents: {
+            /** @enum {string} */
+            preview: "text" | "binary" | "oversized" | "conflict" | "submodule" | "inaccessible";
+            diagnostic?: string;
+            old_name?: string;
+            old_content?: string;
+            new_name?: string;
+            new_content?: string;
+        };
         WebDirectoryEntry: {
             name: string;
             path: string;
@@ -2863,6 +2905,11 @@ export interface components {
         WebGitDeleteUntrackedResult: {
             deleted_paths: string[];
         };
+        /**
+         * @description A concrete section with its own pair of sides.
+         * @enum {string}
+         */
+        WebGitDiffContentSection: "staged" | "unstaged" | "committed" | "commit";
         /** @enum {string} */
         WebGitDiffLayer: "local" | "staged" | "unstaged" | "committed" | "commit";
         WebGitDraftCommitRequest: {
@@ -6094,13 +6141,109 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Patch with a version for lazy reads of its contents. */
+            200: {
+                headers: {
+                    "Subfleet-Patch-Version": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebDiff"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+        };
+    };
+    GetProjectDiffContents: {
+        parameters: {
+            query: {
+                root: string;
+                path: string;
+                layer: components["schemas"]["WebGitDiffLayer"];
+                section: components["schemas"]["WebGitDiffContentSection"];
+                worktree_id?: string;
+                base?: string;
+                commit?: string;
+            };
+            header: {
+                "Subfleet-Patch-Version": string;
+            };
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
             /** @description The request has succeeded. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebDiff"];
+                    "application/json": components["schemas"]["WebDiffContents"];
                 };
             };
             /** @description The server could not understand the request due to invalid syntax. */
@@ -9306,13 +9449,109 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Patch with a version for lazy reads of its contents. */
+            200: {
+                headers: {
+                    "Subfleet-Patch-Version": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebDiff"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+        };
+    };
+    GetDiffContents: {
+        parameters: {
+            query: {
+                root: string;
+                path: string;
+                layer: components["schemas"]["WebGitDiffLayer"];
+                section: components["schemas"]["WebGitDiffContentSection"];
+                session_id?: string;
+                base?: string;
+                commit?: string;
+            };
+            header: {
+                "Subfleet-Patch-Version": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
             /** @description The request has succeeded. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebDiff"];
+                    "application/json": components["schemas"]["WebDiffContents"];
                 };
             };
             /** @description The server could not understand the request due to invalid syntax. */

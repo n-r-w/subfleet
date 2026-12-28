@@ -106,6 +106,8 @@ type Changes struct {
 
 // ReviewDiff preserves both local layers and optionally includes a historical file patch.
 type ReviewDiff struct {
+	// Version identifies the exact bounded patch projection returned to the caller.
+	Version        string
 	checkout.Diff                            // Existing local file metadata and patches.
 	Committed      mo.Option[string]         // Historical patch, present even when no text preview is possible.
 	CommittedLayer mo.Option[checkout.Layer] // Historical change status and line counts.

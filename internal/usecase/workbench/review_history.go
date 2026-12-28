@@ -177,35 +177,57 @@ func (s *Reviewer) Diff(
 	ctx context.Context, target web.ReviewTarget, expectedRoot, path string,
 	layer gitops.DiffLayer, base, commit mo.Option[string],
 ) (web.ReviewDiff, error) {
+	diff, _, _, err := s.diffResolved(ctx, target, expectedRoot, path, layer, base, commit)
+	return diff, err
+}
+
+// diffResolved obtains the parent patch and the authorized comparison inputs used to read it.
+func (s *Reviewer) diffResolved(
+	ctx context.Context, target web.ReviewTarget, expectedRoot, path string,
+	layer gitops.DiffLayer, base, commit mo.Option[string],
+) (web.ReviewDiff, reviewRoot, string, error) {
 	selected, err := s.selectedReviewRoot(ctx, target, expectedRoot)
 	if err != nil {
-		return web.ReviewDiff{}, err
+		return web.ReviewDiff{}, reviewRoot{}, "", err
 	}
+	var result web.ReviewDiff
+	var ref string
 	switch layer {
 	case "", gitops.DiffLayerLocal, gitops.DiffLayerStaged, gitops.DiffLayerUnstaged:
-		diff, patchErr := s.files.Patch(ctx, selected.path, path)
-		return web.ReviewDiff{
-			Diff:           diff,
+		var patch review.Diff
+		patch, err = s.files.Patch(ctx, selected.path, path)
+		result = web.ReviewDiff{
+			Diff:           patch,
+			Version:        "",
 			Committed:      mo.None[string](),
 			CommittedLayer: mo.None[review.Layer](),
-		}, patchErr
+		}
 	case gitops.DiffLayerCommitted:
-		ref, baseErr := s.reviewBase(ctx, selected, base)
-		if baseErr != nil {
-			return web.ReviewDiff{}, baseErr
+		ref, err = s.reviewBase(ctx, selected, base)
+		if err != nil {
+			return web.ReviewDiff{}, reviewRoot{}, "", err
 		}
 		file, patch, patchErr := s.git.CommittedPatch(ctx, selected.path, ref, path)
-		// A missing pinned ref is stale; never fall back to another comparison.
-		if base.IsSome() && errors.Is(patchErr, gitops.ErrInvalidRef) {
-			patchErr = errors.Join(review.ErrStale, patchErr)
-		}
-		return historicalDiff(file, patch, patchErr)
+		result, err = historicalDiff(file, patch, stalePinnedBase(base, patchErr))
 	case gitops.DiffLayerCommit:
 		file, patch, patchErr := s.git.CommitFilePatch(ctx, selected.path, commit.OrEmpty(), path)
-		return historicalDiff(file, patch, patchErr)
+		result, err = historicalDiff(file, patch, patchErr)
 	default:
-		return web.ReviewDiff{}, workspace.ErrInvalidRequest
+		return web.ReviewDiff{}, reviewRoot{}, "", workspace.ErrInvalidRequest
 	}
+	if err != nil {
+		return web.ReviewDiff{}, reviewRoot{}, "", err
+	}
+	result.Version = patchVersion(result)
+	return result, selected, ref, nil
+}
+
+// stalePinnedBase classifies a missing pinned base as stale without discarding the cause.
+func stalePinnedBase(base mo.Option[string], err error) error {
+	if base.IsSome() && errors.Is(err, gitops.ErrInvalidRef) {
+		return errors.Join(review.ErrStale, err)
+	}
+	return err
 }
 
 // reviewBase admits the checkout and reuses Changes base selection only for unpinned reads.
@@ -258,6 +280,7 @@ func historicalDiff(file gitops.CommittedFile, patch string, err error) (web.Rev
 	}
 	return web.ReviewDiff{
 		Diff:      local,
+		Version:   "",
 		Committed: mo.Some(patch),
 		CommittedLayer: mo.Some(review.Layer{
 			Status: file.Status,

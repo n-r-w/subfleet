@@ -105,6 +105,8 @@ type ReviewFiles interface {
 	Search(ctx context.Context, cwd, query string, limit int) (MentionResult, error)
 	Status(ctx context.Context, root string) (checkout.Status, error)
 	Patch(ctx context.Context, root, path string) (checkout.Diff, error)
+	// Contents reads the bounded sides of one admitted index or worktree change.
+	Contents(ctx context.Context, root, path string, staged bool) (checkout.DiffContents, error)
 }
 
 // GitInspector reads the Git state and historical changes of a verified checkout.
@@ -125,6 +127,10 @@ type GitInspector interface {
 	CommittedPatch(ctx context.Context, root, baseRef, path string) (file gitops.CommittedFile, patch string, err error)
 	// CommitFilePatch returns metadata and the unified patch for one file in a commit.
 	CommitFilePatch(ctx context.Context, root, commit, path string) (file gitops.CommittedFile, patch string, err error)
+	// CommittedContents reads both sides of one admitted base-compared file.
+	CommittedContents(ctx context.Context, root, baseRef, path string) (checkout.DiffContents, error)
+	// CommitFileContents reads both sides of one admitted change in a commit.
+	CommitFileContents(ctx context.Context, root, commit, path string) (checkout.DiffContents, error)
 }
 
 // ProjectCheckout identifies a verified directory and its optional Git binding.

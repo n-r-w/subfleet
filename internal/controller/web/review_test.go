@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/samber/mo"
@@ -97,4 +98,42 @@ func TestDiffStaleRef(t *testing.T) {
 	var problem webapi.WebReviewError
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
 	require.Equal(t, webapi.WebReviewErrorCodeStale, problem.Code)
+}
+
+// TestDiffContentsMapping preserves optional empty text at the JSON boundary.
+func TestDiffContentsMapping(t *testing.T) {
+	t.Parallel()
+	// Arrange a mixed comparison with an empty after file.
+	r := NewMockReviewUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil)
+	const version, header = "patch-version", "Subfleet-Patch-Version"
+	r.EXPECT().DiffContents(gomock.Any(), ReviewTarget{
+		Kind:       TargetKindTask,
+		TaskID:     "task",
+		SessionID:  mo.Some("member"),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
+	}, "/root", " app ", gitops.DiffLayerLocal, gitops.DiffLayerUnstaged, mo.None[string](), mo.None[string](), version).
+		Return(review.DiffContents{
+			Preview:    review.Text,
+			Diagnostic: mo.None[string](),
+			OldName:    mo.None[string](),
+			OldContent: mo.None[string](),
+			NewName:    mo.Some(" app "),
+			NewContent: mo.Some(""),
+		}, nil)
+
+	// Act through the generated route and supply the version in the request header.
+	req := httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		"/api/v1/web/tasks/task/diff/contents?root=/root&path=+app+&layer=local&section=unstaged&session_id=member",
+		nil,
+	)
+	req.Header.Set(header, version)
+	response := httptest.NewRecorder()
+	svc.ServeHTTP(response, req)
+	// Assert the absent side is omitted and the empty after text is not.
+	require.Equal(t, http.StatusOK, response.Code)
+	require.JSONEq(t, `{"preview":"text","new_name":" app ","new_content":""}`, response.Body.String())
 }

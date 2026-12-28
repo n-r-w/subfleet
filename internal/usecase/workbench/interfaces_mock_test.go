@@ -362,6 +362,21 @@ func (m *MockReviewFiles) EXPECT() *MockReviewFilesMockRecorder {
 	return m.recorder
 }
 
+// Contents mocks base method.
+func (m *MockReviewFiles) Contents(ctx context.Context, root, path string, staged bool) (review.DiffContents, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Contents", ctx, root, path, staged)
+	ret0, _ := ret[0].(review.DiffContents)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Contents indicates an expected call of Contents.
+func (mr *MockReviewFilesMockRecorder) Contents(ctx, root, path, staged any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Contents", reflect.TypeOf((*MockReviewFiles)(nil).Contents), ctx, root, path, staged)
+}
+
 // Patch mocks base method.
 func (m *MockReviewFiles) Patch(ctx context.Context, root, path string) (review.Diff, error) {
 	m.ctrl.T.Helper()
@@ -500,6 +515,21 @@ func (mr *MockGitInspectorMockRecorder) CommitDetail(ctx, root, commit any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CommitDetail", reflect.TypeOf((*MockGitInspector)(nil).CommitDetail), ctx, root, commit)
 }
 
+// CommitFileContents mocks base method.
+func (m *MockGitInspector) CommitFileContents(ctx context.Context, root, commit, path string) (review.DiffContents, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CommitFileContents", ctx, root, commit, path)
+	ret0, _ := ret[0].(review.DiffContents)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CommitFileContents indicates an expected call of CommitFileContents.
+func (mr *MockGitInspectorMockRecorder) CommitFileContents(ctx, root, commit, path any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CommitFileContents", reflect.TypeOf((*MockGitInspector)(nil).CommitFileContents), ctx, root, commit, path)
+}
+
 // CommitFilePatch mocks base method.
 func (m *MockGitInspector) CommitFilePatch(ctx context.Context, root, commit, path string) (gitops.CommittedFile, string, error) {
 	m.ctrl.T.Helper()
@@ -529,6 +559,21 @@ func (m *MockGitInspector) CommittedChanges(ctx context.Context, root, baseRef s
 func (mr *MockGitInspectorMockRecorder) CommittedChanges(ctx, root, baseRef any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CommittedChanges", reflect.TypeOf((*MockGitInspector)(nil).CommittedChanges), ctx, root, baseRef)
+}
+
+// CommittedContents mocks base method.
+func (m *MockGitInspector) CommittedContents(ctx context.Context, root, baseRef, path string) (review.DiffContents, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CommittedContents", ctx, root, baseRef, path)
+	ret0, _ := ret[0].(review.DiffContents)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CommittedContents indicates an expected call of CommittedContents.
+func (mr *MockGitInspectorMockRecorder) CommittedContents(ctx, root, baseRef, path any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CommittedContents", reflect.TypeOf((*MockGitInspector)(nil).CommittedContents), ctx, root, baseRef, path)
 }
 
 // CommittedPatch mocks base method.

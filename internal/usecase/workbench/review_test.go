@@ -3,6 +3,7 @@
 package workbench
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -86,6 +87,164 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "/member", member.BasePath)
 	require.Empty(t, member.Items)
+}
+
+// TestPatchVersionDistinguishesProjection verifies that framing and field presence affect the version.
+func TestPatchVersionDistinguishesProjection(t *testing.T) {
+	t.Parallel()
+	// Arrange patches with identical concatenated text but different fields.
+	patch := review.Diff{
+		File:     review.Change{},
+		Index:    "ab",
+		Worktree: "c",
+	}
+	first := web.ReviewDiff{
+		Diff:           patch,
+		Version:        "",
+		Committed:      mo.None[string](),
+		CommittedLayer: mo.None[review.Layer](),
+	}
+	second := first
+	second.Index, second.Worktree = "a", "bc"
+	emptyHistorical := first
+	emptyHistorical.Committed = mo.Some("")
+	emptySource := first
+	emptySource.File.Original = mo.Some("")
+	zeroCounts := first
+	zeroCounts.File.Index.Lines = mo.Some(review.Lines{})
+	emptyLayer := first
+	emptyLayer.CommittedLayer = mo.Some(review.Layer{})
+
+	// Act and assert each projected value has its own stable version.
+	version := patchVersion(first)
+	for _, diff := range []*web.ReviewDiff{&second, &emptyHistorical, &emptySource, &zeroCounts, &emptyLayer} {
+		require.NotEqual(t, version, patchVersion(*diff))
+	}
+	first.Version = version
+	require.Equal(t, version, patchVersion(first))
+}
+
+// TestDiffContentsRevalidatesPatch protects reads against stale content and revoked access.
+func TestDiffContentsRevalidatesPatch(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{
+		"unchanged", "changed", "protected", "canceled", "missing", "unknown",
+		"wrong_version", "absent_section", "opaque", "invalid_pair",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a task checkout and the patch that the caller saw.
+			ctx := t.Context()
+			ctrl := gomock.NewController(t)
+			origins, files := NewMockReviewOrigins(ctrl), NewMockReviewFiles(ctrl)
+			svc := NewReviewer(origins, files, nil, nil, nil, nil)
+			const root, path = "/checkout", " odd\npath "
+			target := web.ReviewTarget{
+				Kind:       web.TargetKindTask,
+				TaskID:     "task",
+				SessionID:  mo.None[string](),
+				ProjectKey: "",
+				WorktreeID: mo.None[string](),
+			}
+			origin := ReviewOrigin{
+				GitCommonDir:    mo.None[string](),
+				SessionID:       mo.None[string](),
+				PhysicalCWD:     root,
+				InitialGitError: mo.None[string](),
+			}
+			patch := review.Diff{
+				File: review.Change{
+					Path:     path,
+					Original: mo.None[string](),
+					Index:    review.Layer{},
+					Worktree: review.Layer{
+						Status: "M",
+						Lines:  mo.None[review.Lines](),
+					},
+					Preview:    review.Text,
+					Diagnostic: "",
+				},
+				Index:    "",
+				Worktree: "old to new",
+			}
+			if name == "opaque" || name == "absent_section" {
+				patch.File.Preview = review.Binary
+			}
+			resolve := func() {
+				origins.EXPECT().ReviewDirectories(ctx, target.TaskID).Return([]ReviewOrigin{origin}, nil)
+				files.EXPECT().Worktree(ctx, root).Return(root, nil)
+			}
+			resolve()
+			files.EXPECT().Patch(ctx, root, path).Return(patch, nil)
+			none := mo.None[string]()
+			diff, err := svc.Diff(ctx, target, root, path, gitops.DiffLayerLocal, none, none)
+			require.NoError(t, err)
+			require.Regexp(t, "^[0-9a-f]{64}$", diff.Version)
+
+			// Arrange any intervening changes or access errors around the optional side read.
+			layer, section, version := gitops.DiffLayerLocal, gitops.DiffLayerUnstaged, diff.Version
+			var wantErr error
+			want := review.DiffContents{
+				Preview:    review.Text,
+				Diagnostic: none,
+				OldName:    mo.Some(path),
+				OldContent: mo.Some("old"),
+				NewName:    mo.Some(path),
+				NewContent: mo.Some("new"),
+			}
+			if name != "invalid_pair" {
+				resolve()
+				files.EXPECT().Patch(ctx, root, path).Return(patch, nil)
+			}
+			switch name {
+			case "invalid_pair":
+				layer, wantErr = gitops.DiffLayerCommit, workspace.ErrInvalidRequest
+			case "wrong_version":
+				version, wantErr = "old version", review.ErrStale
+			case "absent_section":
+				section, wantErr = gitops.DiffLayerStaged, review.ErrStale
+			case "opaque":
+				want = review.DiffContents{
+					Preview:    review.Binary,
+					Diagnostic: none,
+					OldName:    none,
+					OldContent: none,
+					NewName:    none,
+					NewContent: none,
+				}
+			default:
+				files.EXPECT().Contents(ctx, root, path, false).Return(want, nil)
+				var afterErr error
+				switch name {
+				case "changed":
+					patch.Worktree, wantErr = "different patch", review.ErrStale
+				case "protected":
+					afterErr = review.ErrProtected
+				case "canceled":
+					afterErr = context.Canceled
+				case "missing":
+					afterErr = review.ErrMissingDirectory
+				case "unknown":
+					afterErr = workspace.ErrWorktreeNotFound
+				}
+				resolve()
+				files.EXPECT().Patch(ctx, root, path).Return(patch, afterErr)
+				if afterErr != nil {
+					wantErr = afterErr
+				}
+			}
+
+			// Act and assert only current, authorized text is returned.
+			actual, err := svc.DiffContents(ctx, target, root, path, layer, section, none, none, version)
+			if wantErr != nil {
+				require.ErrorIs(t, err, wantErr)
+				require.Equal(t, review.DiffContents{}, actual)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, want, actual)
+			}
+		})
+	}
 }
 
 // TestChangesKeepsLocalStatusOnHistoryFailure keeps local files and available history visible when comparison fails.

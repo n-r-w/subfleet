@@ -1713,11 +1713,123 @@ paths:
           explode: false
       responses:
         '200':
-          description: The request has succeeded.
+          description: Patch with a version for lazy reads of its contents.
+          headers:
+            Subfleet-Patch-Version:
+              required: true
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebDiff'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+      tags:
+        - web
+  /api/v1/web/projects/{projectKey}/diff/contents:
+    get:
+      operationId: GetProjectDiffContents
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: root
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: layer
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/WebGitDiffLayer'
+          explode: false
+        - name: section
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/WebGitDiffContentSection'
+          explode: false
+        - name: worktree_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: base
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: commit
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: Subfleet-Patch-Version
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebDiffContents'
         '400':
           description: The server could not understand the request due to invalid syntax.
           content:
@@ -4368,11 +4480,123 @@ paths:
           explode: false
       responses:
         '200':
-          description: The request has succeeded.
+          description: Patch with a version for lazy reads of its contents.
+          headers:
+            Subfleet-Patch-Version:
+              required: true
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebDiff'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+      tags:
+        - web
+  /api/v1/web/tasks/{id}/diff/contents:
+    get:
+      operationId: GetDiffContents
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: root
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: layer
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/WebGitDiffLayer'
+          explode: false
+        - name: section
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/WebGitDiffContentSection'
+          explode: false
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: base
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: commit
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: Subfleet-Patch-Version
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebDiffContents'
         '400':
           description: The server could not understand the request due to invalid syntax.
           content:
@@ -8712,6 +8936,31 @@ components:
           type: string
         committed_layer:
           $ref: '#/components/schemas/WebChangeLayer'
+    WebDiffContents:
+      type: object
+      required:
+        - preview
+      properties:
+        preview:
+          type: string
+          enum:
+            - text
+            - binary
+            - oversized
+            - conflict
+            - submodule
+            - inaccessible
+        diagnostic:
+          type: string
+        old_name:
+          type: string
+        old_content:
+          type: string
+        new_name:
+          type: string
+        new_content:
+          type: string
+      description: Bounded before and after text for one section of a patch.
     WebDirectoryEntry:
       type: object
       required:
@@ -9215,6 +9464,19 @@ components:
           type: array
           items:
             type: string
+    WebGitDiffContentSection:
+      type: string
+      enum:
+        - staged
+        - unstaged
+        - committed
+        - commit
+      description: A concrete section with its own pair of sides.
+      x-enum-varnames:
+        - WebGitDiffContentSectionStaged
+        - WebGitDiffContentSectionUnstaged
+        - WebGitDiffContentSectionCommitted
+        - WebGitDiffContentSectionCommit
     WebGitDiffLayer:
       type: string
       enum:

@@ -194,8 +194,16 @@ func (s *Service) deniedPair(root string, paths []string) bool {
 // parseNameStatus decodes one record including both endpoints of renames and copies.
 func parseNameStatus(raw string) (gitops.CommittedFile, string, error) {
 	status, tail, ok := strings.Cut(raw, "\x00")
+	if !ok {
+		return gitops.CommittedFile{}, "", fmt.Errorf("invalid Git name-status record %q", status)
+	}
+	return nameStatusPaths(status, tail)
+}
+
+// nameStatusPaths decodes the paths common to NUL-delimited name-status and raw records.
+func nameStatusPaths(status, tail string) (gitops.CommittedFile, string, error) {
 	path, tail, pathOK := strings.Cut(tail, "\x00")
-	if !ok || status == "" || !pathOK || path == "" {
+	if status == "" || !pathOK || path == "" {
 		return gitops.CommittedFile{}, "", fmt.Errorf("invalid Git name-status record %q", status)
 	}
 	var old mo.Option[string]

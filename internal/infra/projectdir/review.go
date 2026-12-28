@@ -22,7 +22,7 @@ import (
 const (
 	maxGitOutput    = 8 << 20
 	maxGitError     = 64 << 10
-	maxContent      = 1 << 20
+	maxContent      = review.MaxPreviewBlobBytes
 	maxPatch        = 2 << 20
 	readTimeout     = 5 * time.Second
 	gitEnvironment  = "GIT_"

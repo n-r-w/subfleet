@@ -18,9 +18,12 @@ import (
 
 // Historical previews use the same blob and patch limits as local file previews.
 const (
-	previewBlobBytes  = 1 << 20
+	previewBlobBytes  = review.MaxPreviewBlobBytes
 	previewPatchBytes = 2 << 20
 )
+
+// catFile is Git's object inspection command.
+const catFile = "cat-file"
 
 // CommittedPatch returns a single admitted file's patch from the selected base comparison.
 func (s *Service) CommittedPatch(
@@ -29,14 +32,11 @@ func (s *Service) CommittedPatch(
 	if err := s.pathError(root, path); err != nil {
 		return gitops.CommittedFile{}, "", err
 	}
-	base, tip, err := s.resolvePair(ctx, root, baseRef, head)
+	c, err := s.committedComparison(ctx, root, baseRef)
 	if err != nil {
 		return gitops.CommittedFile{}, "", err
 	}
-	return s.patch(ctx, root, path, comparison{
-		revision: base + threeDots + tip,
-		kind:     compareTrees,
-	})
+	return s.patch(ctx, root, path, c)
 }
 
 // CommitFilePatch returns a single admitted file's patch from the selected commit.
@@ -44,31 +44,61 @@ func (s *Service) CommitFilePatch(ctx context.Context, root, oid, path string) (
 	if err := s.pathError(root, path); err != nil {
 		return gitops.CommittedFile{}, "", err
 	}
-	oid, err := s.ResolveRefOID(ctx, root, oid)
+	c, err := s.commitComparison(ctx, root, oid)
 	if err != nil {
 		return gitops.CommittedFile{}, "", err
 	}
-	return s.patch(ctx, root, path, comparison{
+	return s.patch(ctx, root, path, c)
+}
+
+// committedComparison fixes the merge-base comparison to resolved commits for this request.
+func (s *Service) committedComparison(ctx context.Context, root, baseRef string) (comparison, error) {
+	base, tip, err := s.resolvePair(ctx, root, baseRef, head)
+	if err != nil {
+		return comparison{}, err
+	}
+	return comparison{
+		revision: base + threeDots + tip,
+		kind:     compareTrees,
+	}, nil
+}
+
+// commitComparison resolves a commit for a first-parent or root comparison.
+func (s *Service) commitComparison(ctx context.Context, root, ref string) (comparison, error) {
+	oid, err := s.ResolveRefOID(ctx, root, ref)
+	if err != nil {
+		return comparison{}, err
+	}
+	return comparison{
 		revision: oid,
 		kind:     compareCommit,
-	})
+	}, nil
 }
 
 // patch checks the whole rename pair before requesting a single file's stats or content.
 func (s *Service) patch(ctx context.Context, root, path string, c comparison) (gitops.CommittedFile, string, error) {
-	files, excluded, err := s.changedPaths(ctx, root, c)
+	file, err := s.admittedFile(ctx, root, path, c)
 	if err != nil {
 		return gitops.CommittedFile{}, "", err
 	}
+	return previewPatch(ctx, root, c, file)
+}
+
+// admittedFile finds a comparison entry only after both of its endpoints pass policy.
+func (s *Service) admittedFile(ctx context.Context, root, path string, c comparison) (gitops.CommittedFile, error) {
+	files, excluded, err := s.changedPaths(ctx, root, c)
+	if err != nil {
+		return gitops.CommittedFile{}, err
+	}
 	if slices.Contains(excluded, literalExclude+path) {
-		return gitops.CommittedFile{}, "", review.ErrProtected
+		return gitops.CommittedFile{}, review.ErrProtected
 	}
 	for i := range files {
 		if files[i].Path == path {
-			return previewPatch(ctx, root, c, files[i])
+			return files[i], nil
 		}
 	}
-	return gitops.CommittedFile{}, "", review.ErrStale
+	return gitops.CommittedFile{}, review.ErrStale
 }
 
 // previewPatch distinguishes opaque content, oversized input and inaccessible Git objects.
@@ -76,7 +106,11 @@ func previewPatch(
 	ctx context.Context, root string, c comparison, file gitops.CommittedFile,
 ) (gitops.CommittedFile, string, error) {
 	paths := diffPaths(file)
-	preview, err := blobPreview(ctx, root, c, paths)
+	entry, err := rawDiffEntry(ctx, root, c, file)
+	if err != nil {
+		return inaccessible(file, err)
+	}
+	preview, err := blobPreview(ctx, root, entry)
 	if err != nil {
 		return inaccessible(file, err)
 	}
@@ -110,7 +144,7 @@ func previewPatch(
 	switch {
 	case data.truncated:
 		file.Preview = review.Oversized
-	case bytes.IndexByte(data.buf.Bytes(), 0) >= 0 || !utf8.Valid(data.buf.Bytes()):
+	case binaryPreviewData(data.buf.Bytes()):
 		file.Preview = review.Binary
 	case data.buf.Len() == 0:
 		return gitops.CommittedFile{}, "", review.ErrStale
@@ -119,6 +153,9 @@ func previewPatch(
 	}
 	return file, "", nil
 }
+
+// binaryPreviewData rejects byte sequences that cannot be returned as text.
+func binaryPreviewData(data []byte) bool { return bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) }
 
 // inaccessible records the original Git error unless cancellation invalidates the response.
 func inaccessible(file gitops.CommittedFile, err error) (gitops.CommittedFile, string, error) {
@@ -130,26 +167,72 @@ func inaccessible(file gitops.CommittedFile, err error) (gitops.CommittedFile, s
 	return file, "", nil
 }
 
-// blobPreview checks both object sizes even when a small patch would fit in the transfer budget.
-func blobPreview(ctx context.Context, root string, c comparison, paths []string) (review.Preview, error) {
+// rawEntry records both Git object IDs and modes for a changed file.
+type rawEntry struct {
+	// oldMode and newMode identify each side's object type.
+	oldMode, newMode string
+	// oldOID and newOID name each side, or contain zeroes for an absent object.
+	oldOID, newOID string
+}
+
+// rawDiffEntry verifies the literal selection yields only the admitted file.
+func rawDiffEntry(ctx context.Context, root string, c comparison, file gitops.CommittedFile) (rawEntry, error) {
 	const rawDiff, noAbbrev = "--raw", "--no-abbrev"
-	raw, err := output(ctx, root, read|literal, append(c.args(rawDiff, noAbbrev, zero), paths...)...)
+	raw, err := output(ctx, root, read|literal, append(c.args(rawDiff, noAbbrev, zero), diffPaths(file)...)...)
 	if err != nil {
-		return "", err
+		return rawEntry{}, err
 	}
-	header, _, ok := strings.Cut(raw, "\x00")
-	fields := strings.Fields(header)
-	const rawFields = 5
-	if !ok || len(fields) != rawFields {
-		return "", fmt.Errorf("invalid Git raw diff record %q", header)
+	var entry rawEntry
+	var records, matches int
+	for raw != "" {
+		var header string
+		var ok bool
+		header, raw, ok = strings.Cut(raw, "\x00")
+		fields := strings.Fields(header)
+		const rawFields = 5
+		if !ok || len(fields) != rawFields || !strings.HasPrefix(fields[0], ":") {
+			return rawEntry{}, fmt.Errorf("invalid Git raw diff record %q", header)
+		}
+		paths, remaining, parseErr := nameStatusPaths(fields[4], raw)
+		if parseErr != nil {
+			return rawEntry{}, parseErr
+		}
+		raw = remaining
+		records++
+		if paths.Path == file.Path && paths.OldPath == file.OldPath && paths.Status == file.Status {
+			matches++
+			entry = rawEntry{
+				oldMode: fields[0][1:],
+				newMode: fields[1],
+				oldOID:  fields[2],
+				newOID:  fields[3],
+			}
+		}
 	}
+	// Even a literal directory path can also select descendants after a file-to-directory replacement.
+	if matches != 1 || records != 1 {
+		return rawEntry{}, fmt.Errorf(
+			"raw Git diff for %q has %d matching entries out of %d",
+			file.Path,
+			matches,
+			records,
+		)
+	}
+	return entry, nil
+}
+
+// hasBlob reports whether a Git diff OID refers to an object rather than a missing side.
+func hasBlob(oid string) bool { return strings.Trim(oid, "0") != "" }
+
+// blobPreview checks both object sizes even when a small patch would fit in the transfer budget.
+func blobPreview(ctx context.Context, root string, entry rawEntry) (review.Preview, error) {
 	const gitlink = "160000"
-	if strings.TrimPrefix(fields[0], ":") == gitlink || fields[1] == gitlink {
+	if entry.oldMode == gitlink || entry.newMode == gitlink {
 		return review.Submodule, nil
 	}
 	var input strings.Builder
-	for _, oid := range fields[2:4] {
-		if strings.Trim(oid, "0") != "" {
+	for _, oid := range [...]string{entry.oldOID, entry.newOID} {
+		if hasBlob(oid) {
 			input.WriteString(oid + "\n")
 		}
 	}
@@ -158,7 +241,7 @@ func blobPreview(ctx context.Context, root string, c comparison, paths []string)
 
 // checkBlobSizes classifies inadmissibly large revisions without reading their content.
 func checkBlobSizes(ctx context.Context, root, input string) (review.Preview, error) {
-	const catFile, batchSizes = "cat-file", "--batch-check=%(objectsize)"
+	const batchSizes = "--batch-check=%(objectsize)"
 	out := cappedOutput{
 		buf:       bytes.Buffer{},
 		limit:     maxOutput,

@@ -2501,6 +2501,23 @@ model WebDiff {
   committed_layer?: WebChangeLayer;
 }
 
+/** Patch with a version for lazy reads of its contents. */
+model WebDiffResponse {
+  @statusCode status: 200;
+  @header("Subfleet-Patch-Version") patchVersion: string;
+  @body body: WebDiff;
+}
+
+/** Bounded before and after text for one section of a patch. */
+model WebDiffContents {
+  preview: WebChange.preview;
+  diagnostic?: string;
+  old_name?: string;
+  old_content?: string;
+  new_name?: string;
+  new_content?: string;
+}
+
 alias WebReviewFailure =
   { @statusCode status: 403; @body detail: WebReviewError; }
   | { @statusCode status: 404; @body detail: WebReviewError; }
@@ -2550,7 +2567,23 @@ op getDiff(
   @query layer?: WebGitDiffLayer,
   @query base?: string,
   @query commit?: string,
-): WebDiff | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+): WebDiffResponse | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/web/tasks/{id}/diff/contents")
+@operationId("GetDiffContents")
+@tag("web")
+op getDiffContents(
+  @path id: string,
+  @query root: string,
+  @query path: string,
+  @query layer: WebGitDiffLayer,
+  @query section: WebGitDiffContentSection,
+  @query session_id?: string,
+  @query base?: string,
+  @query commit?: string,
+  @header("Subfleet-Patch-Version") patchVersion: string,
+): WebDiffContents | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
 
 @get
 @route("/api/v1/web/projects/{projectKey}/diff")
@@ -2565,7 +2598,37 @@ op getProjectDiff(
   @query layer?: WebGitDiffLayer,
   @query base?: string,
   @query commit?: string,
-): WebDiff | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+): WebDiffResponse | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/web/projects/{projectKey}/diff/contents")
+@operationId("GetProjectDiffContents")
+@tag("web")
+op getProjectDiffContents(
+  @path projectKey: string,
+  @query root: string,
+  @query path: string,
+  @query layer: WebGitDiffLayer,
+  @query section: WebGitDiffContentSection,
+  @query worktree_id?: string,
+  @query base?: string,
+  @query commit?: string,
+  @header("Subfleet-Patch-Version") patchVersion: string,
+): WebDiffContents | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+
+/** A concrete section with its own pair of sides. */
+@extension("x-enum-varnames", #[
+  "WebGitDiffContentSectionStaged",
+  "WebGitDiffContentSectionUnstaged",
+  "WebGitDiffContentSectionCommitted",
+  "WebGitDiffContentSectionCommit",
+])
+union WebGitDiffContentSection {
+  staged: "staged",
+  unstaged: "unstaged",
+  committed: "committed",
+  commit: "commit",
+}
 
 union WebGitDiffLayer {
   local: "local",

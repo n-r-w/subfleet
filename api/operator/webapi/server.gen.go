@@ -507,6 +507,36 @@ func (e WebCommittedFilePreview) Valid() bool {
 	}
 }
 
+// Defines values for WebDiffContentsPreview.
+const (
+	WebDiffContentsPreviewBinary       WebDiffContentsPreview = "binary"
+	WebDiffContentsPreviewConflict     WebDiffContentsPreview = "conflict"
+	WebDiffContentsPreviewInaccessible WebDiffContentsPreview = "inaccessible"
+	WebDiffContentsPreviewOversized    WebDiffContentsPreview = "oversized"
+	WebDiffContentsPreviewSubmodule    WebDiffContentsPreview = "submodule"
+	WebDiffContentsPreviewText         WebDiffContentsPreview = "text"
+)
+
+// Valid indicates whether the value is a known member of the WebDiffContentsPreview enum.
+func (e WebDiffContentsPreview) Valid() bool {
+	switch e {
+	case WebDiffContentsPreviewBinary:
+		return true
+	case WebDiffContentsPreviewConflict:
+		return true
+	case WebDiffContentsPreviewInaccessible:
+		return true
+	case WebDiffContentsPreviewOversized:
+		return true
+	case WebDiffContentsPreviewSubmodule:
+		return true
+	case WebDiffContentsPreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFileBrowserErrorCode.
 const (
 	WebFileBrowserErrorInternalError      WebFileBrowserErrorCode = "internal_error"
@@ -663,6 +693,30 @@ func (e WebFilePreviewKind) Valid() bool {
 	case WebFilePreviewPDF:
 		return true
 	case WebFilePreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitDiffContentSection.
+const (
+	WebGitDiffContentSectionCommit    WebGitDiffContentSection = "commit"
+	WebGitDiffContentSectionCommitted WebGitDiffContentSection = "committed"
+	WebGitDiffContentSectionStaged    WebGitDiffContentSection = "staged"
+	WebGitDiffContentSectionUnstaged  WebGitDiffContentSection = "unstaged"
+)
+
+// Valid indicates whether the value is a known member of the WebGitDiffContentSection enum.
+func (e WebGitDiffContentSection) Valid() bool {
+	switch e {
+	case WebGitDiffContentSectionCommit:
+		return true
+	case WebGitDiffContentSectionCommitted:
+		return true
+	case WebGitDiffContentSectionStaged:
+		return true
+	case WebGitDiffContentSectionUnstaged:
 		return true
 	default:
 		return false
@@ -2688,6 +2742,19 @@ type WebDiff struct {
 	Worktree string `json:"worktree"`
 }
 
+// WebDiffContents Bounded before and after text for one section of a patch.
+type WebDiffContents struct {
+	Diagnostic *string                `json:"diagnostic,omitempty"`
+	NewContent *string                `json:"new_content,omitempty"`
+	NewName    *string                `json:"new_name,omitempty"`
+	OldContent *string                `json:"old_content,omitempty"`
+	OldName    *string                `json:"old_name,omitempty"`
+	Preview    WebDiffContentsPreview `json:"preview"`
+}
+
+// WebDiffContentsPreview defines model for WebDiffContents.Preview.
+type WebDiffContentsPreview string
+
 // WebDirectoryEntry defines model for WebDirectoryEntry.
 type WebDirectoryEntry struct {
 	AlreadyAdded *bool  `json:"already_added,omitempty"`
@@ -2939,6 +3006,9 @@ type WebGitDeleteUntrackedRequest struct {
 type WebGitDeleteUntrackedResult struct {
 	DeletedPaths []string `json:"deleted_paths"`
 }
+
+// WebGitDiffContentSection A concrete section with its own pair of sides.
+type WebGitDiffContentSection string
 
 // WebGitDiffLayer defines model for WebGitDiffLayer.
 type WebGitDiffLayer string
@@ -4746,6 +4816,18 @@ type GetProjectDiffParams struct {
 	Commit     *string          `form:"commit,omitempty" json:"commit,omitempty"`
 }
 
+// GetProjectDiffContentsParams defines parameters for GetProjectDiffContents.
+type GetProjectDiffContentsParams struct {
+	Root                 string                   `form:"root" json:"root"`
+	Path                 string                   `form:"path" json:"path"`
+	Layer                WebGitDiffLayer          `form:"layer" json:"layer"`
+	Section              WebGitDiffContentSection `form:"section" json:"section"`
+	WorktreeId           *string                  `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Base                 *string                  `form:"base,omitempty" json:"base,omitempty"`
+	Commit               *string                  `form:"commit,omitempty" json:"commit,omitempty"`
+	SubfleetPatchVersion string                   `json:"Subfleet-Patch-Version"`
+}
+
 // SearchProjectFilesParams defines parameters for SearchProjectFiles.
 type SearchProjectFilesParams struct {
 	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
@@ -4872,6 +4954,18 @@ type GetDiffParams struct {
 	Layer     *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
 	Base      *string          `form:"base,omitempty" json:"base,omitempty"`
 	Commit    *string          `form:"commit,omitempty" json:"commit,omitempty"`
+}
+
+// GetDiffContentsParams defines parameters for GetDiffContents.
+type GetDiffContentsParams struct {
+	Root                 string                   `form:"root" json:"root"`
+	Path                 string                   `form:"path" json:"path"`
+	Layer                WebGitDiffLayer          `form:"layer" json:"layer"`
+	Section              WebGitDiffContentSection `form:"section" json:"section"`
+	SessionId            *string                  `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Base                 *string                  `form:"base,omitempty" json:"base,omitempty"`
+	Commit               *string                  `form:"commit,omitempty" json:"commit,omitempty"`
+	SubfleetPatchVersion string                   `json:"Subfleet-Patch-Version"`
 }
 
 // SearchTaskFilesParams defines parameters for SearchTaskFiles.
@@ -5982,6 +6076,9 @@ type ServerInterface interface {
 	// (GET /api/v1/web/projects/{projectKey}/diff)
 	GetProjectDiff(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectDiffParams)
 
+	// (GET /api/v1/web/projects/{projectKey}/diff/contents)
+	GetProjectDiffContents(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectDiffContentsParams)
+
 	// (GET /api/v1/web/projects/{projectKey}/files/search)
 	SearchProjectFiles(w http.ResponseWriter, r *http.Request, projectKey string, params SearchProjectFilesParams)
 
@@ -6119,6 +6216,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/tasks/{id}/diff)
 	GetDiff(w http.ResponseWriter, r *http.Request, id string, params GetDiffParams)
+
+	// (GET /api/v1/web/tasks/{id}/diff/contents)
+	GetDiffContents(w http.ResponseWriter, r *http.Request, id string, params GetDiffContentsParams)
 
 	// (GET /api/v1/web/tasks/{id}/files/search)
 	SearchTaskFiles(w http.ResponseWriter, r *http.Request, id string, params SearchTaskFilesParams)
@@ -7487,6 +7587,151 @@ func (siw *ServerInterfaceWrapper) GetProjectDiff(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProjectDiff(w, r, projectKey, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjectDiffContents operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectDiffContents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetProjectDiffContentsParams
+
+	// ------------- Required query parameter "root" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "root", r.URL.Query(), &params.Root, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "root"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "root", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "layer" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "layer", r.URL.Query(), &params.Layer, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "layer"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "layer", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "section" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "section", r.URL.Query(), &params.Section, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "section"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "section", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "worktree_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_id", r.URL.Query(), &params.WorktreeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "base" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "base", r.URL.Query(), &params.Base, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "base"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "base", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "commit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "commit", r.URL.Query(), &params.Commit, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "commit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commit", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Subfleet-Patch-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Subfleet-Patch-Version")]; found {
+		var SubfleetPatchVersion string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Subfleet-Patch-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Subfleet-Patch-Version", valueList[0], &SubfleetPatchVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Subfleet-Patch-Version", Err: err})
+			return
+		}
+
+		params.SubfleetPatchVersion = SubfleetPatchVersion
+
+	} else {
+		err := fmt.Errorf("Header parameter Subfleet-Patch-Version is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Subfleet-Patch-Version", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectDiffContents(w, r, projectKey, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9298,6 +9543,151 @@ func (siw *ServerInterfaceWrapper) GetDiff(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// GetDiffContents operation middleware
+func (siw *ServerInterfaceWrapper) GetDiffContents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetDiffContentsParams
+
+	// ------------- Required query parameter "root" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "root", r.URL.Query(), &params.Root, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "root"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "root", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "layer" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "layer", r.URL.Query(), &params.Layer, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "layer"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "layer", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "section" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "section", r.URL.Query(), &params.Section, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "section"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "section", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "base" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "base", r.URL.Query(), &params.Base, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "base"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "base", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "commit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "commit", r.URL.Query(), &params.Commit, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "commit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commit", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Subfleet-Patch-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Subfleet-Patch-Version")]; found {
+		var SubfleetPatchVersion string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Subfleet-Patch-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Subfleet-Patch-Version", valueList[0], &SubfleetPatchVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Subfleet-Patch-Version", Err: err})
+			return
+		}
+
+		params.SubfleetPatchVersion = SubfleetPatchVersion
+
+	} else {
+		err := fmt.Errorf("Header parameter Subfleet-Patch-Version is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Subfleet-Patch-Version", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDiffContents(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SearchTaskFiles operation middleware
 func (siw *ServerInterfaceWrapper) SearchTaskFiles(w http.ResponseWriter, r *http.Request) {
 
@@ -10735,6 +11125,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/archive", wrapper.ArchiveProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/changes", wrapper.GetProjectChanges)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/diff", wrapper.GetProjectDiff)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/diff/contents", wrapper.GetProjectDiffContents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/files/search", wrapper.SearchProjectFiles)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/files/tree", wrapper.GetProjectFileTree)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/git-fetch", wrapper.FetchProjectGitRefs)
@@ -10781,6 +11172,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/changes", wrapper.GetChanges)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/compact", wrapper.CompactTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff", wrapper.GetDiff)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff/contents", wrapper.GetDiffContents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/files/search", wrapper.SearchTaskFiles)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/files/tree", wrapper.GetTaskFileTree)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/checkout", wrapper.GitCheckout)
@@ -12697,15 +13089,29 @@ type GetProjectDiffResponseObject interface {
 	VisitGetProjectDiffResponse(w http.ResponseWriter) error
 }
 
-type GetProjectDiff200JSONResponse WebDiff
+type GetProjectDiff200ResponseHeaders struct {
+	SubfleetPatchVersion string
+}
+
+type GetProjectDiff200JSONResponse struct {
+	Body    WebDiff
+	Headers GetProjectDiff200ResponseHeaders
+}
 
 func (response GetProjectDiff200JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Subfleet-Patch-Version", response.Headers.SubfleetPatchVersion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Subfleet-Patch-Version: %w", err)
+		}
+		w.Header().Set("Subfleet-Patch-Version", v)
+	}
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
@@ -12798,6 +13204,127 @@ func (response GetProjectDiff500JSONResponse) VisitGetProjectDiffResponse(w http
 type GetProjectDiff503JSONResponse WebReviewError
 
 func (response GetProjectDiff503JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiffContentsRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Params     GetProjectDiffContentsParams
+}
+
+type GetProjectDiffContentsResponseObject interface {
+	VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error
+}
+
+type GetProjectDiffContents200JSONResponse WebDiffContents
+
+func (response GetProjectDiffContents200JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiffContents400JSONResponse ErrorDetail
+
+func (response GetProjectDiffContents400JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiffContents403JSONResponse WebReviewError
+
+func (response GetProjectDiffContents403JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiffContents404JSONResponse WebReviewError
+
+func (response GetProjectDiffContents404JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiffContents409JSONResponse WebReviewError
+
+func (response GetProjectDiffContents409JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiffContents422JSONResponse WebReviewError
+
+func (response GetProjectDiffContents422JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiffContents500JSONResponse WebReviewError
+
+func (response GetProjectDiffContents500JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectDiffContents503JSONResponse WebReviewError
+
+func (response GetProjectDiffContents503JSONResponse) VisitGetProjectDiffContentsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -16827,15 +17354,29 @@ type GetDiffResponseObject interface {
 	VisitGetDiffResponse(w http.ResponseWriter) error
 }
 
-type GetDiff200JSONResponse WebDiff
+type GetDiff200ResponseHeaders struct {
+	SubfleetPatchVersion string
+}
+
+type GetDiff200JSONResponse struct {
+	Body    WebDiff
+	Headers GetDiff200ResponseHeaders
+}
 
 func (response GetDiff200JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Subfleet-Patch-Version", response.Headers.SubfleetPatchVersion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Subfleet-Patch-Version: %w", err)
+		}
+		w.Header().Set("Subfleet-Patch-Version", v)
+	}
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
@@ -16928,6 +17469,127 @@ func (response GetDiff500JSONResponse) VisitGetDiffResponse(w http.ResponseWrite
 type GetDiff503JSONResponse WebReviewError
 
 func (response GetDiff503JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiffContentsRequestObject struct {
+	Id     string `json:"id"`
+	Params GetDiffContentsParams
+}
+
+type GetDiffContentsResponseObject interface {
+	VisitGetDiffContentsResponse(w http.ResponseWriter) error
+}
+
+type GetDiffContents200JSONResponse WebDiffContents
+
+func (response GetDiffContents200JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiffContents400JSONResponse ErrorDetail
+
+func (response GetDiffContents400JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiffContents403JSONResponse WebReviewError
+
+func (response GetDiffContents403JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiffContents404JSONResponse WebReviewError
+
+func (response GetDiffContents404JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiffContents409JSONResponse WebReviewError
+
+func (response GetDiffContents409JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiffContents422JSONResponse WebReviewError
+
+func (response GetDiffContents422JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiffContents500JSONResponse WebReviewError
+
+func (response GetDiffContents500JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiffContents503JSONResponse WebReviewError
+
+func (response GetDiffContents503JSONResponse) VisitGetDiffContentsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -20866,6 +21528,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/projects/{projectKey}/diff)
 	GetProjectDiff(ctx context.Context, request GetProjectDiffRequestObject) (GetProjectDiffResponseObject, error)
 
+	// (GET /api/v1/web/projects/{projectKey}/diff/contents)
+	GetProjectDiffContents(ctx context.Context, request GetProjectDiffContentsRequestObject) (GetProjectDiffContentsResponseObject, error)
+
 	// (GET /api/v1/web/projects/{projectKey}/files/search)
 	SearchProjectFiles(ctx context.Context, request SearchProjectFilesRequestObject) (SearchProjectFilesResponseObject, error)
 
@@ -21003,6 +21668,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/web/tasks/{id}/diff)
 	GetDiff(ctx context.Context, request GetDiffRequestObject) (GetDiffResponseObject, error)
+
+	// (GET /api/v1/web/tasks/{id}/diff/contents)
+	GetDiffContents(ctx context.Context, request GetDiffContentsRequestObject) (GetDiffContentsResponseObject, error)
 
 	// (GET /api/v1/web/tasks/{id}/files/search)
 	SearchTaskFiles(ctx context.Context, request SearchTaskFilesRequestObject) (SearchTaskFilesResponseObject, error)
@@ -21926,6 +22594,33 @@ func (sh *strictHandler) GetProjectDiff(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProjectDiffResponseObject); ok {
 		if err := validResponse.VisitGetProjectDiffResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProjectDiffContents operation middleware
+func (sh *strictHandler) GetProjectDiffContents(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectDiffContentsParams) {
+	var request GetProjectDiffContentsRequestObject
+
+	request.ProjectKey = projectKey
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProjectDiffContents(ctx, request.(GetProjectDiffContentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjectDiffContents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectDiffContentsResponseObject); ok {
+		if err := validResponse.VisitGetProjectDiffContentsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -23313,6 +24008,33 @@ func (sh *strictHandler) GetDiff(w http.ResponseWriter, r *http.Request, id stri
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetDiffResponseObject); ok {
 		if err := validResponse.VisitGetDiffResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetDiffContents operation middleware
+func (sh *strictHandler) GetDiffContents(w http.ResponseWriter, r *http.Request, id string, params GetDiffContentsParams) {
+	var request GetDiffContentsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetDiffContents(ctx, request.(GetDiffContentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDiffContents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDiffContentsResponseObject); ok {
+		if err := validResponse.VisitGetDiffContentsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

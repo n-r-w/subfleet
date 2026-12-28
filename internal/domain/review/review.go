@@ -17,6 +17,9 @@ var (
 	ErrProtected        = errors.New("protected workspace path")
 )
 
+// MaxPreviewBlobBytes bounds each side of a textual comparison.
+const MaxPreviewBlobBytes = 1 << 20
+
 // Preview is the availability of the file's comparison.
 type Preview string
 
@@ -78,4 +81,20 @@ type Diff struct {
 	File Change
 	// Index holds the staged HEAD-to-index unified diff; Worktree holds the index-to-worktree diff.
 	Index, Worktree string
+}
+
+// DiffContents holds the bounded text on each side of one comparison.
+type DiffContents struct {
+	// Preview identifies the kind of content available.
+	Preview Preview
+	// Diagnostic explains why textual sides could not be returned.
+	Diagnostic mo.Option[string]
+	// OldName is the path of the before side, when present.
+	OldName mo.Option[string]
+	// OldContent is the before text, including an empty file when present.
+	OldContent mo.Option[string]
+	// NewName is the path of the after side, when present.
+	NewName mo.Option[string]
+	// NewContent is the after text, including an empty file when present.
+	NewContent mo.Option[string]
 }

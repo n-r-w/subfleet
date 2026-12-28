@@ -88,13 +88,21 @@ func layerPaths(file *review.Change, index bool) []string {
 		if file.Index.Status == "" {
 			return nil
 		}
-		if old, ok := file.Original.Get(); ok {
-			return []string{old, file.Path}
-		}
 	} else if file.Worktree.Status == "" || file.Worktree.Status == untracked {
 		return nil
 	}
+	if old, ok := layerOriginal(file, index).Get(); ok {
+		return []string{old, file.Path}
+	}
 	return []string{file.Path}
+}
+
+// layerOriginal returns the rename source only for the section that renamed it.
+func layerOriginal(file *review.Change, index bool) mo.Option[string] {
+	if index || file.Index.Status == "" && file.Worktree.Status == renamedStatus {
+		return file.Original
+	}
+	return mo.None[string]()
 }
 
 // Batch only the paths admitted for this layer. In particular, never run an

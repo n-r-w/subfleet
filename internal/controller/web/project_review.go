@@ -62,7 +62,10 @@ func (s *Service) GetProjectDiff(
 	diff, err := s.reviewer.Diff(ctx, target, p.Root, p.Path,
 		gitops.DiffLayer(lo.FromPtr(p.Layer)), mo.PointerToOption(p.Base), mo.PointerToOption(p.Commit))
 	if err == nil {
-		return webapi.GetProjectDiff200JSONResponse(mapReviewDiff(diff)), nil
+		return webapi.GetProjectDiff200JSONResponse{
+			Body:    mapReviewDiff(diff),
+			Headers: webapi.GetProjectDiff200ResponseHeaders{SubfleetPatchVersion: diff.Version},
+		}, nil
 	}
 	if invalidDiffRequest(err) {
 		return webapi.GetProjectDiff400JSONResponse{Error: err.Error()}, nil

@@ -498,6 +498,36 @@ func (e WebCommittedFilePreview) Valid() bool {
 	}
 }
 
+// Defines values for WebDiffContentsPreview.
+const (
+	WebDiffContentsPreviewBinary       WebDiffContentsPreview = "binary"
+	WebDiffContentsPreviewConflict     WebDiffContentsPreview = "conflict"
+	WebDiffContentsPreviewInaccessible WebDiffContentsPreview = "inaccessible"
+	WebDiffContentsPreviewOversized    WebDiffContentsPreview = "oversized"
+	WebDiffContentsPreviewSubmodule    WebDiffContentsPreview = "submodule"
+	WebDiffContentsPreviewText         WebDiffContentsPreview = "text"
+)
+
+// Valid indicates whether the value is a known member of the WebDiffContentsPreview enum.
+func (e WebDiffContentsPreview) Valid() bool {
+	switch e {
+	case WebDiffContentsPreviewBinary:
+		return true
+	case WebDiffContentsPreviewConflict:
+		return true
+	case WebDiffContentsPreviewInaccessible:
+		return true
+	case WebDiffContentsPreviewOversized:
+		return true
+	case WebDiffContentsPreviewSubmodule:
+		return true
+	case WebDiffContentsPreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFileBrowserErrorCode.
 const (
 	WebFileBrowserErrorInternalError      WebFileBrowserErrorCode = "internal_error"
@@ -654,6 +684,30 @@ func (e WebFilePreviewKind) Valid() bool {
 	case WebFilePreviewPDF:
 		return true
 	case WebFilePreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitDiffContentSection.
+const (
+	WebGitDiffContentSectionCommit    WebGitDiffContentSection = "commit"
+	WebGitDiffContentSectionCommitted WebGitDiffContentSection = "committed"
+	WebGitDiffContentSectionStaged    WebGitDiffContentSection = "staged"
+	WebGitDiffContentSectionUnstaged  WebGitDiffContentSection = "unstaged"
+)
+
+// Valid indicates whether the value is a known member of the WebGitDiffContentSection enum.
+func (e WebGitDiffContentSection) Valid() bool {
+	switch e {
+	case WebGitDiffContentSectionCommit:
+		return true
+	case WebGitDiffContentSectionCommitted:
+		return true
+	case WebGitDiffContentSectionStaged:
+		return true
+	case WebGitDiffContentSectionUnstaged:
 		return true
 	default:
 		return false
@@ -2679,6 +2733,19 @@ type WebDiff struct {
 	Worktree string `json:"worktree"`
 }
 
+// WebDiffContents Bounded before and after text for one section of a patch.
+type WebDiffContents struct {
+	Diagnostic *string                `json:"diagnostic,omitempty"`
+	NewContent *string                `json:"new_content,omitempty"`
+	NewName    *string                `json:"new_name,omitempty"`
+	OldContent *string                `json:"old_content,omitempty"`
+	OldName    *string                `json:"old_name,omitempty"`
+	Preview    WebDiffContentsPreview `json:"preview"`
+}
+
+// WebDiffContentsPreview defines model for WebDiffContents.Preview.
+type WebDiffContentsPreview string
+
 // WebDirectoryEntry defines model for WebDirectoryEntry.
 type WebDirectoryEntry struct {
 	AlreadyAdded *bool  `json:"already_added,omitempty"`
@@ -2930,6 +2997,9 @@ type WebGitDeleteUntrackedRequest struct {
 type WebGitDeleteUntrackedResult struct {
 	DeletedPaths []string `json:"deleted_paths"`
 }
+
+// WebGitDiffContentSection A concrete section with its own pair of sides.
+type WebGitDiffContentSection string
 
 // WebGitDiffLayer defines model for WebGitDiffLayer.
 type WebGitDiffLayer string
@@ -4764,6 +4834,18 @@ type GetProjectDiffParams struct {
 	Commit     *string          `form:"commit,omitempty" json:"commit,omitempty"`
 }
 
+// GetProjectDiffContentsParams defines parameters for GetProjectDiffContents.
+type GetProjectDiffContentsParams struct {
+	Root                 string                   `form:"root" json:"root"`
+	Path                 string                   `form:"path" json:"path"`
+	Layer                WebGitDiffLayer          `form:"layer" json:"layer"`
+	Section              WebGitDiffContentSection `form:"section" json:"section"`
+	WorktreeId           *string                  `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Base                 *string                  `form:"base,omitempty" json:"base,omitempty"`
+	Commit               *string                  `form:"commit,omitempty" json:"commit,omitempty"`
+	SubfleetPatchVersion string                   `json:"Subfleet-Patch-Version"`
+}
+
 // SearchProjectFilesParams defines parameters for SearchProjectFiles.
 type SearchProjectFilesParams struct {
 	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
@@ -4898,6 +4980,18 @@ type GetDiffParams struct {
 	Layer     *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
 	Base      *string          `form:"base,omitempty" json:"base,omitempty"`
 	Commit    *string          `form:"commit,omitempty" json:"commit,omitempty"`
+}
+
+// GetDiffContentsParams defines parameters for GetDiffContents.
+type GetDiffContentsParams struct {
+	Root                 string                   `form:"root" json:"root"`
+	Path                 string                   `form:"path" json:"path"`
+	Layer                WebGitDiffLayer          `form:"layer" json:"layer"`
+	Section              WebGitDiffContentSection `form:"section" json:"section"`
+	SessionId            *string                  `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Base                 *string                  `form:"base,omitempty" json:"base,omitempty"`
+	Commit               *string                  `form:"commit,omitempty" json:"commit,omitempty"`
+	SubfleetPatchVersion string                   `json:"Subfleet-Patch-Version"`
 }
 
 // SearchTaskFilesParams defines parameters for SearchTaskFiles.

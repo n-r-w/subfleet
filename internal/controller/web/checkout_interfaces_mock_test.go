@@ -16,6 +16,7 @@ import (
 	reflect "reflect"
 
 	gitops "github.com/n-r-w/subfleet/internal/domain/gitops"
+	review "github.com/n-r-w/subfleet/internal/domain/review"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -72,6 +73,21 @@ func (m *MockReviewUsecase) Diff(ctx context.Context, target ReviewTarget, root,
 func (mr *MockReviewUsecaseMockRecorder) Diff(ctx, target, root, path, layer, base, commit any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Diff", reflect.TypeOf((*MockReviewUsecase)(nil).Diff), ctx, target, root, path, layer, base, commit)
+}
+
+// DiffContents mocks base method.
+func (m *MockReviewUsecase) DiffContents(ctx context.Context, target ReviewTarget, root, path string, layer, section gitops.DiffLayer, base, commit mo.Option[string], expectedVersion string) (review.DiffContents, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DiffContents", ctx, target, root, path, layer, section, base, commit, expectedVersion)
+	ret0, _ := ret[0].(review.DiffContents)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DiffContents indicates an expected call of DiffContents.
+func (mr *MockReviewUsecaseMockRecorder) DiffContents(ctx, target, root, path, layer, section, base, commit, expectedVersion any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DiffContents", reflect.TypeOf((*MockReviewUsecase)(nil).DiffContents), ctx, target, root, path, layer, section, base, commit, expectedVersion)
 }
 
 // Mentions mocks base method.

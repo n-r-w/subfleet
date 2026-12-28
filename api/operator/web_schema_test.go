@@ -49,6 +49,10 @@ type webOperation struct {
 		} `yaml:"content"`
 	} `yaml:"requestBody"`
 	Responses map[string]struct {
+		Headers map[string]struct {
+			Required bool      `yaml:"required"`
+			Schema   webSchema `yaml:"schema"`
+		} `yaml:"headers"`
 		Content map[string]struct {
 			Schema webSchema `yaml:"schema"`
 		} `yaml:"content"`
@@ -92,6 +96,38 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 
 	// Act by decoding the embedded OpenAPI specification.
 	require.NoError(t, yaml.Unmarshal(historySpec, &contract))
+
+	// Assert both patch routes retain WebDiff and version their lazy side reads.
+	const version = "Subfleet-Patch-Version"
+	for route, owner := range map[string]string{
+		"/api/v1/web/tasks/{id}/diff": "session_id", "/api/v1/web/projects/{projectKey}/diff": "worktree_id",
+	} {
+		diff := contract.Paths[route].Get
+		require.NotNil(t, diff)
+		success := diff.Responses["200"]
+		require.Equal(t, "#/components/schemas/WebDiff", success.Content["application/json"].Schema.Ref)
+		require.Equal(t, "string", success.Headers[version].Schema.Type)
+		lazy := contract.Paths[route+"/contents"].Get
+		require.NotNil(t, lazy)
+		require.Equal(
+			t,
+			"#/components/schemas/WebDiffContents",
+			lazy.Responses["200"].Content["application/json"].Schema.Ref,
+		)
+		found := make(map[string]bool)
+		for _, param := range lazy.Parameters {
+			found[param.Name] = param.Required
+			if param.Name == version {
+				require.Equal(t, "header", param.In)
+			}
+		}
+		for _, name := range []string{version, "root", "path", "layer", "section"} {
+			require.True(t, found[name], name)
+		}
+		require.Contains(t, found, owner)
+		require.False(t, found[owner])
+	}
+	require.Equal(t, []string{"preview"}, contract.Components.Schemas["WebDiffContents"].Required)
 
 	// Assert the terminal REST operations and WebSocket upgrade share the Web contract.
 	terminalCollection := contract.Paths["/api/v1/web/tasks/{id}/terminals"]

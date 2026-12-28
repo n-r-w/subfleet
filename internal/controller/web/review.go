@@ -171,7 +171,10 @@ func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) 
 	diff, err := s.reviewer.Diff(ctx, reviewTarget(req.Id, p.SessionId), p.Root, p.Path,
 		gitops.DiffLayer(lo.FromPtr(p.Layer)), mo.PointerToOption(p.Base), mo.PointerToOption(p.Commit))
 	if err == nil {
-		return webapi.GetDiff200JSONResponse(mapReviewDiff(diff)), nil
+		return webapi.GetDiff200JSONResponse{
+			Body:    mapReviewDiff(diff),
+			Headers: webapi.GetDiff200ResponseHeaders{SubfleetPatchVersion: diff.Version},
+		}, nil
 	}
 	if invalidDiffRequest(err) {
 		return webapi.GetDiff400JSONResponse{Error: err.Error()}, nil

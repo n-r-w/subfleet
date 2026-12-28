@@ -6,6 +6,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
+	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
 //go:generate go tool mockgen -source=checkout_interfaces.go -destination=checkout_interfaces_mock_test.go -package=web -build_constraint=!integration
@@ -24,6 +25,9 @@ type ReviewUsecase interface {
 		layer gitops.DiffLayer,
 		base, commit mo.Option[string],
 	) (ReviewDiff, error)
+	// DiffContents reads one section only while its parent patch version is current.
+	DiffContents(ctx context.Context, target ReviewTarget, root, path string, layer, section gitops.DiffLayer,
+		base, commit mo.Option[string], expectedVersion string) (review.DiffContents, error)
 }
 
 // GitOpsUsecase operates on a selected Workbench checkout.
