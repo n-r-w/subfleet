@@ -1,4 +1,10 @@
-import { PlusOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons';
+import {
+  CodeOutlined,
+  FolderOpenOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SettingOutlined,
+} from '@ant-design/icons';
 import { Button, Select, Spin } from 'antd';
 import type { ComponentProps } from 'react';
 import type { TaskCard, Worktree } from '../../api/types';
@@ -94,18 +100,22 @@ function CheckoutRow({
             <strong title={branch}>{branch}</strong>
             <small>{checkoutRole(tree)}</small>
           </span>
-          <code title={tree.path}>{abbreviateHomePath(tree.path, homePath)}</code>
+          <code title={tree.path}>
+            <bdi dir="ltr">{abbreviateHomePath(tree.path, homePath)}</bdi>
+          </code>
         </span>
         <span className="sf-project-checkout-signals">
           {status && (
             <span data-state={tree.missing_on_disk ? 'stopped' : undefined}>{status}</span>
           )}
-          <small>
-            {formatCount(tree.chat_count, 'chat', 'chats')}
-            {tree.running_count > 0 && (
-              <span data-state="active"> · {tree.running_count} running</span>
-            )}
-          </small>
+          {tree.chat_count > 0 && (
+            <small>
+              {formatCount(tree.chat_count, 'chat', 'chats')}
+              {tree.running_count > 0 && (
+                <span data-state="active"> · {tree.running_count} running</span>
+              )}
+            </small>
+          )}
         </span>
       </button>
     </li>
@@ -160,7 +170,7 @@ export default function ProjectWorkspace({
                 className="sf-project-checkout-switcher"
                 aria-label={labels.checkout}
                 size="small"
-                variant="borderless"
+                variant="outlined"
                 showSearch={{ optionFilterProp: 'label' }}
                 optionLabelProp="branch"
                 popupMatchSelectWidth={230}
@@ -256,10 +266,22 @@ export default function ProjectWorkspace({
               {selected?.missing_on_disk && <div role="alert">{labels.missing}</div>}
               {onOpenInspector && (
                 <div className="sf-project-folder-actions">
-                  <Button size="small" type="text" onClick={() => onOpenInspector('files')}>
+                  <Button
+                    size="small"
+                    type="text"
+                    className="sf-inline-action"
+                    icon={<FolderOpenOutlined aria-hidden />}
+                    onClick={() => onOpenInspector('files')}
+                  >
                     {labels.files}
                   </Button>
-                  <Button size="small" type="text" onClick={() => onOpenInspector('terminal')}>
+                  <Button
+                    size="small"
+                    type="text"
+                    className="sf-inline-action"
+                    icon={<CodeOutlined aria-hidden />}
+                    onClick={() => onOpenInspector('terminal')}
+                  >
                     {labels.terminal}
                   </Button>
                 </div>

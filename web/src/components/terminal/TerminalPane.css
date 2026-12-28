@@ -142,6 +142,10 @@
   text-align: center;
 }
 
+.sf-terminal-failure {
+  justify-content: flex-start;
+}
+
 .sf-terminal-alert {
   min-width: 0;
   overflow-wrap: anywhere;

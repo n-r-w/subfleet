@@ -10,7 +10,7 @@ import {
   launchOptions,
 } from '../../api/client';
 import { useStoredValue } from '../../state/usePreference';
-import { taskPath } from '../../state/useReview';
+import { taskDestination } from '../../state/useReview';
 import type { LaunchPreset, Workbench } from '../../state/useWorkbench';
 import { OperationStatus } from '../composer/ManagedControls';
 import { EntityIcon } from '../ui/EntityIcon';
@@ -41,6 +41,7 @@ export function Launch({
   work,
   dismiss,
   showNotice,
+  projectSearch,
 }: {
   /** Home directory used for display paths. */
   homePath?: string;
@@ -49,15 +50,18 @@ export function Launch({
   dismiss: () => void;
   /** Keep the active sidebar informed of a pending or recovered creation. */
   showNotice: boolean;
+  /** Query of the current Project View, if any. */
+  projectSearch?: string;
 }) {
   const preset = work.launchPreset;
+  const destination = (id: string) => taskDestination(id, projectSearch ?? '');
   function close() {
     work.report('create');
     work.setLaunchPreset(undefined);
   }
   const recovered = work.local.created && (
     <Link
-      to={taskPath(work.local.created)}
+      to={destination(work.local.created)}
       onClick={() => {
         close();
         work.acknowledgeCreation();
@@ -82,6 +86,7 @@ export function Launch({
           preset={preset}
           close={close}
           dismiss={dismiss}
+          destination={destination}
           recovered={recovered || undefined}
         />
       )}
@@ -96,6 +101,7 @@ function LaunchDialog({
   preset,
   close,
   dismiss,
+  destination,
   recovered,
 }: {
   work: Workbench;
@@ -107,6 +113,8 @@ function LaunchDialog({
   close: () => void;
   /** Dismisses project navigation on successful chat creation. */
   dismiss: () => void;
+  /** Destination shared by normal admission and receipt recovery. */
+  destination: (id: string) => string;
   /** Recovery link for an admitted task following a lost response. */
   recovered?: React.ReactNode;
 }) {
@@ -165,7 +173,7 @@ function LaunchDialog({
     close();
     work.acknowledgeCreation();
     dismiss();
-    void navigate(taskPath(id));
+    void navigate(destination(id));
   }
 
   return (

@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError, getProjectWorktrees } from '../api/client';
-import { type WorkspaceTarget, workspaceTargetKey } from '../api/types';
+import { type ProjectWorktrees, type WorkspaceTarget, workspaceTargetKey } from '../api/types';
 import { checkoutLaunchPreset } from '../components/chats/checkoutLaunchPreset';
 import { projectSummaryQuery } from '../components/chats/useTaskLifecycle';
 import { isSelectableWorktree, worktreeOverview } from '../components/projects/worktreeOverview';
@@ -83,7 +83,8 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
     counts.isFetchedAfterMount &&
     counts.fetchStatus === 'idle' &&
     !counts.data.worktrees.some((tree) => isSelectableWorktree(tree) && tree.id === worktreeId);
-  const reconcile = useEffectEvent((affected: WorkspaceTarget, wholeProject: boolean) => {
+  // Scope cleanup to the confirmed target, even when it is no longer being viewed.
+  function purge(affected: WorkspaceTarget, wholeProject: boolean) {
     const affectedKey = workspaceTargetKey(affected);
     const matches = (key: string) =>
       key === affectedKey || (wholeProject && key.startsWith(`${affectedKey}:`));
@@ -94,15 +95,57 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
     void client.cancelQueries(queries);
     client.removeQueries(queries);
     options.purgeScopes(matches);
+    if (affected.kind !== 'project' || affected.projectKey !== projectKey) return;
     options.clearHostedReview();
     if (wholeProject) void navigate('/', { replace: true });
     else options.resetCheckout();
-  });
+  }
+  /** Reconciles a confirmed deletion without relying on a follow-up summary. */
+  function purgeProject(key: string) {
+    purge({ kind: 'project', projectKey: key }, true);
+  }
+  const reconcile = useEffectEvent(purge);
   useEffect(() => {
     if (!projectKey) return;
     if (projectGone) reconcile({ kind: 'project', projectKey }, true);
     else if (checkoutGone) reconcile({ kind: 'project', projectKey, worktreeId }, false);
   }, [projectKey, worktreeId, projectGone, checkoutGone]);
 
-  return { summary, counts, status, project, main, worktrees, selected, target, launch };
+  const previousInventory = useRef<{ key: string; data: ProjectWorktrees }>(undefined);
+  useEffect(() => {
+    const data = counts.data;
+    if (!projectKey || !data) return;
+    const previous = previousInventory.current;
+    previousInventory.current = { key: projectKey, data };
+    const before = previous?.key === projectKey ? previous.data : undefined;
+    const availability = new Map(
+      before &&
+        [before.main_checkout, ...before.worktrees].map((tree) => [
+          tree.id,
+          !!tree.missing_on_disk,
+        ]),
+    );
+    // A confirmed loss or return of the directory makes even infinite-lived listings stale.
+    for (const tree of [data.main_checkout, ...data.worktrees]) {
+      if (!tree.missing_on_disk && !availability.get(tree.id)) continue;
+      const targetKey = workspaceTargetKey({ kind: 'project', projectKey, worktreeId: tree.id });
+      void client.invalidateQueries({
+        predicate: ({ queryKey: [family, key] }) =>
+          key === targetKey && (family === 'projectFiles' || family === 'projectSearch'),
+      });
+    }
+  }, [client, counts.data, projectKey]);
+
+  return {
+    summary,
+    counts,
+    status,
+    project,
+    main,
+    worktrees,
+    selected,
+    target,
+    launch,
+    purgeProject,
+  };
 }

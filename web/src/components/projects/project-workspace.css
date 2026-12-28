@@ -31,7 +31,9 @@
   text-overflow: ellipsis;
 }
 .sf-project-checkout-switcher {
-  width: clamp(90px, 13vw, 170px);
+  width: auto;
+  min-width: 72px;
+  max-width: 170px;
 }
 .sf-project-overview {
   min-height: 0;
@@ -102,6 +104,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Keep the distinguishing directory at the visible end of a clipped path. */
+.sf-project-checkout-main code {
+  direction: rtl;
+  text-align: left;
 }
 .sf-project-checkout-main code,
 .sf-project-checkout small {

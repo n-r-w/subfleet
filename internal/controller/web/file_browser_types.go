@@ -10,7 +10,7 @@ import (
 var (
 	ErrBrowserInvalidInput       = errors.New("invalid browser input")
 	ErrBrowserNoWorkingDirectory = errors.New("task has no registered working directory")
-	ErrBrowserMissingDirectory   = errors.New("task working directory is unavailable")
+	ErrBrowserMissingDirectory   = errors.New("working directory is unavailable")
 	ErrBrowserStaleCheckout      = errors.New("task working directory has changed")
 	ErrBrowserProtectedPath      = errors.New("protected path")
 	ErrBrowserNotFound           = errors.New("path not found")

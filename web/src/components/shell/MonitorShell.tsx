@@ -363,6 +363,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   function reconcileProjectDeleted(key: string, ids: string[], previous: SidebarView) {
     const selected = id && snapshot?.task.project.key === key ? id : undefined;
     reconcileDeleted(selected && !ids.includes(selected) ? [...ids, selected] : ids, previous);
+    projectWorkspace.purgeProject(key);
     refreshWorkspace();
   }
   function onTasksDeleted(event: TasksDeleted) {
@@ -384,6 +385,13 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const failures = [...unseen.values()].filter((label) => label === 'Failed').length;
   const projectRoute = projectKey ? { projectKey, isGit: !!project?.is_git } : undefined;
   const route = useReview(id, sessionId, projectRoute);
+  const clearBrowserPreview = useEffectEvent(() => {
+    if (fileBrowser.previewStack.length) fileBrowser.close();
+  });
+  // History can enter a project diff without going through the Changes row handler.
+  useLayoutEffect(() => {
+    if (projectKey && route.path) clearBrowserPreview();
+  }, [projectKey, route.path]);
   const viewingSession = !!sessionId;
   const drawerOpen =
     !projectKey && (route.files.length > 0 || fileBrowser.previewStack.length > 0 || !!route.path);
@@ -828,6 +836,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             work={work}
             dismiss={dismiss}
             showNotice={!chatList.archived}
+            projectSearch={projectKey ? location.search : undefined}
           />
         </Panel>
         <main inert={boardOpen || !!overlay}>

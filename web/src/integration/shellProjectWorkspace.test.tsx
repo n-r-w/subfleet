@@ -92,7 +92,12 @@ function daemon(project = repo, override?: (url: URL, init?: RequestInit) => Res
         revision: 'r',
       });
     if (url.pathname.endsWith('/summary'))
-      return Response.json({ project: page.projects[0], registered: true, active_count: 0 });
+      return Response.json({
+        project: page.projects[0],
+        registered: true,
+        active_count: 0,
+        archived_count: 0,
+      });
     if (url.pathname.endsWith('/worktrees'))
       return Response.json({ main_checkout: main, worktrees: project.is_git ? worktrees : [] });
     if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
@@ -130,6 +135,8 @@ describe('Project Workspace in the Workbench', () => {
     fireEvent.click(name);
     // Assert the project route, independent disclosure, and Git Inspector tabs.
     expect(await center().findByRole('heading', { name: repo.name })).toBeVisible();
+    expect(await center().findByRole('button', { name: /topic.*2 chats/ })).toBeVisible();
+    expect(center().queryAllByText('0 chats')).toHaveLength(0);
     expect(location.pathname).toBe(route);
     expect(name).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: 'Expand Repository' })).toHaveAttribute(
@@ -300,6 +307,137 @@ describe('Project Workspace in the Workbench', () => {
         expect.objectContaining({ cwd: linked.path, worktree_id: linked.id }),
       ),
     );
+    await waitFor(() => expect(location.pathname).toBe('/tasks/started'));
+    expect(new URLSearchParams(location.search).get('panel')).toBe('terminal');
+    expect(new URLSearchParams(location.search).has('checkout')).toBe(false);
+  });
+
+  // Restoring a diff from browser history discards the transient Files preview.
+  it('restores a diff on Back and closes it to the same checkout overview', async () => {
+    // Arrange a linked checkout with both Changes and Files available.
+    daemon();
+    browse(`${route}?checkout=${linked.id}`, { browser: true });
+    await connect();
+    // Act by opening a diff, switching to Files, and opening a Markdown preview.
+    fireEvent.click(await inspector().findByRole('button', { name: /guide\.md/ }));
+    expect(await center().findByRole('region', { name: 'Diff' })).toBeVisible();
+    fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
+    fireEvent.click(await inspector().findByRole('button', { name: 'guide.md' }));
+    expect(await center().findByRole('link', { name: 'Details' })).toBeVisible();
+    // Act through browser history, not through the Changes row handler.
+    act(() => history.back());
+    // Assert the restored diff has replaced the Markdown preview.
+    const diff = within(await center().findByRole('region', { name: 'Diff' }));
+    expect(center().queryByRole('link', { name: 'Details' })).not.toBeInTheDocument();
+    // Act by closing the restored diff.
+    fireEvent.click(diff.getByRole('button', { name: 'Close' }));
+    // Assert no preview remains and the original checkout is still selected.
+    expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
+    expect(center().getByRole('button', { name: /topic.*Linked/i })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    expect(new URLSearchParams(location.search).get('checkout')).toBe(linked.id);
+  });
+
+  // A successful local deletion is definitive even when the summary refresh fails.
+  it('purges a zero-chat project after local removal despite a failed summary refresh', async () => {
+    // Arrange a project with an open preview and a summary that fails after deletion.
+    let removed = false;
+    const failedSummary = vi.fn();
+    const requests = daemon(repo, (url, init) => {
+      if (init?.method === 'DELETE' && url.pathname.endsWith(route)) {
+        removed = true;
+        return Response.json({ deleted_ids: [], project_deleted: true });
+      }
+      if (removed && url.pathname.endsWith('/summary')) {
+        failedSummary();
+        return Response.json({ error: 'Summary temporarily unavailable' }, { status: 503 });
+      }
+      if (url.pathname.endsWith('/worktrees'))
+        return Response.json({
+          main_checkout: { branch: 'main', path: repo.root_path, chat_count: 0, running_count: 0 },
+          worktrees: [],
+        });
+    });
+    browse(`${route}?panel=files`, { browser: true });
+    await connect();
+    fireEvent.click(await inspector().findByRole('button', { name: 'guide.md' }));
+    expect(await center().findByRole('link', { name: 'Details' })).toBeVisible();
+    // Act by confirming the zero-chat removal from the project menu.
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Repository' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove project' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Remove project' }));
+    // Assert the workspace is dismissed without a successful summary refresh.
+    await waitFor(() => expect(failedSummary).toHaveBeenCalled());
+    await waitFor(() => expect(location.pathname).toBe('/'));
+    expect(center().queryByRole('link', { name: 'Details' })).not.toBeInTheDocument();
+    // Act by reopening a registration at the same path.
+    removed = false;
+    fireEvent.click(await screen.findByRole('button', { name: repo.name }));
+    fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
+    // Assert Files reloads rather than retaining the deleted project's cache or preview.
+    expect(await inspector().findByRole('button', { name: 'guide.md' })).toBeVisible();
+    expect(requests.mock.calls.filter(([url]) => String(url).includes('/files/tree'))).toHaveLength(
+      2,
+    );
+    expect(center().queryByRole('link', { name: 'Details' })).not.toBeInTheDocument();
+  });
+
+  // Checkout availability refreshes a warm project tree without blocking host browsing.
+  it('replaces cached Files entries when live inventory confirms a missing checkout', async () => {
+    // Arrange a ready linked checkout and a working host folder.
+    let missingOnDisk = false;
+    daemon(repo, (url) => {
+      if (url.pathname.endsWith('/fs/entries'))
+        return Response.json({
+          path: '/work',
+          home_path: '/work',
+          is_root: false,
+          entries: [
+            { kind: 'file', name: 'host.txt', path: 'host.txt', abs_path: '/work/host.txt' },
+          ],
+        });
+      if (missingOnDisk && url.pathname.endsWith('/worktrees'))
+        return Response.json({
+          main_checkout: { branch: 'main', path: repo.root_path, chat_count: 0, running_count: 0 },
+          worktrees: [
+            {
+              ...linked,
+              lifecycle: 'ready',
+              chat_count: 2,
+              running_count: 0,
+              missing_on_disk: true,
+            },
+          ],
+        });
+      if (
+        missingOnDisk &&
+        url.pathname.endsWith('/files/tree') &&
+        url.searchParams.get('worktree_id') === linked.id
+      )
+        return Response.json(
+          { code: 'missing_directory', error: 'Checkout directory unavailable' },
+          { status: 422 },
+        );
+    });
+    browse(`${route}?checkout=${linked.id}&panel=files`, { browser: true });
+    await connect();
+    expect(await inspector().findByRole('button', { name: 'guide.md' })).toBeVisible();
+    // Act by receiving fresh availability for the same checkout.
+    missingOnDisk = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', {}));
+    // Assert the stale entry is replaced by the checkout diagnostic without changing selection.
+    expect(await inspector().findByRole('alert')).toHaveTextContent(
+      'Checkout directory unavailable',
+    );
+    expect(inspector().queryByRole('button', { name: 'guide.md' })).not.toBeInTheDocument();
+    expect(new URLSearchParams(location.search).get('checkout')).toBe(linked.id);
+    // Act by switching to the host file system.
+    fireEvent.click(inspector().getByRole('button', { name: 'Switch to File system' }));
+    // Assert host files are still usable.
+    expect(await inspector().findByRole('button', { name: 'host.txt' })).toBeVisible();
   });
 
   // Narrow project selection uncovers the center; explicit menu tabs open as overlays.

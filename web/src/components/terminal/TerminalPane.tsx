@@ -197,7 +197,7 @@ function ScopedTerminalPane({ target, themeMode, homePath, emptiedScopes }: Term
         </code>
       )}
       {diagnostics.size > 0 && (
-        <div className={active ? 'sf-terminal-status' : 'sf-terminal-state'}>
+        <div className={active ? 'sf-terminal-status' : 'sf-terminal-state sf-terminal-failure'}>
           <div className="sf-terminal-alert" role="alert">
             {(!active || data?.launch_error) && <strong>{labels.unavailable}</strong>}
             {[...diagnostics].map((diagnostic) => (
