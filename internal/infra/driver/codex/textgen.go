@@ -74,7 +74,10 @@ func (*Service) GenerateText(ctx context.Context, req gitopsuc.GenerateTextReque
 	input := req.SystemPrompt + draftPromptSeparator + req.Prompt
 	stdout, stderr, err := proc.RunWithStdinStdout(ctx, draftName, binary, dir, args, env, input, draftStdoutLimit)
 	if err != nil {
-		return "", &gitops.CommandError{Cause: err, Stderr: stderr}
+		return "", &gitops.CommandError{
+			Cause:  err,
+			Stderr: stderr,
+		}
 	}
 	//nolint:gosec // The file path is fixed within the private draft directory.
 	output, err := os.ReadFile(outFile)

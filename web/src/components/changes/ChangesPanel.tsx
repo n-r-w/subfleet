@@ -94,6 +94,7 @@ export default function ChangesPanel(props: PanelProps) {
       <CheckoutIdentity {...props}>
         {!props.checkout.isPending && (
           <Button
+            size="small"
             type="primary"
             loading={props.checkout.isFetching}
             onClick={() => props.checkout.refetch()}
@@ -219,8 +220,8 @@ function CheckoutChanges({
           ['stale_index', 'branch_changed', 'stale'].includes(reason.code ?? ''),
       });
     } finally {
-      void invalidateQueryFamily(client, 'gitReview');
       await refresh();
+      void invalidateQueryFamily(client, 'gitReview');
       update({ running: undefined });
     }
   };
@@ -323,6 +324,10 @@ function CheckoutChanges({
   return (
     <CheckoutIdentity
       {...props}
+      onRefresh={() => {
+        void refresh();
+        void invalidateQueryFamily(client, 'gitReview');
+      }}
       header={
         state && (
           <>
@@ -384,6 +389,7 @@ function CheckoutChanges({
             <ChangesToolbar
               {...decision}
               running={current.running}
+              checkingReview={!!context && hosted.isPending}
               status={hosted.data}
               context={hosted.data?.target_branch}
               onAction={runAction}

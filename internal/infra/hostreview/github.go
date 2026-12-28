@@ -74,7 +74,12 @@ func githubReview(data string, r remote, source, target string) (gitops.HostedRe
 	for _, pr := range reviews {
 		repo := pr.HeadRepositoryOwner.Login + "/" + pr.HeadRepository.Name
 		if pr.Number > 0 && pr.URL != "" && pr.Head == source && pr.Base == target && strings.EqualFold(repo, r.repo) {
-			return gitops.HostedReview{Number: pr.Number, Title: pr.Title, URL: pr.URL, Draft: pr.Draft}, nil
+			return gitops.HostedReview{
+				Number: pr.Number,
+				Title:  pr.Title,
+				URL:    pr.URL,
+				Draft:  pr.Draft,
+			}, nil
 		}
 	}
 	return gitops.HostedReview{}, nil

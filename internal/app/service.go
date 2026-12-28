@@ -231,7 +231,10 @@ func New(
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	}, webFiles, homeDir, git, workspaceStore)
 	gitOpsAdapter := gitopsinfra.New(hostFiles, git)
-	writers := map[driver.Kind]gitopsuc.TextGenerator{driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter}
+	writers := []gitopsuc.TextGeneratorRegistration{
+		{Driver: driver.PiRPC, Generator: piAdapter},
+		{Driver: driver.CodexAppServer, Generator: codexAdapter},
+	}
 	validateWriting := gitopsuc.ValidateWritingSettings(agents, writers)
 	settings := settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{
 		{Spec: gitops.CommitNamespaceSpec(), Validate: validateWriting},

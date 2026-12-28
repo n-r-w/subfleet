@@ -1,6 +1,6 @@
 import { MoonOutlined, ReloadOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
-import { Alert, Button, Popover, Tag } from 'antd';
+import { Alert, Button, Tag } from 'antd';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ReloadResult } from '../../api/types';
@@ -8,7 +8,8 @@ import type { ThemeMode } from '../../state/theme';
 import type { usePanels } from '../../state/usePanels';
 import type { StreamConnectionState } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
-import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
+import type { SettingsTab } from '../settings/SettingsModal';
+import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { SearchIcon } from '../ui/SearchIcons';
 import { IconButton } from '../ui/ViewHeader';
 import { BoardIcon, CLOSE_WORKSPACE_BOARD, WORKSPACE_BOARD } from './BoardHeader';
@@ -22,11 +23,8 @@ const searchLabel = 'Search';
 const searchTitle = 'Search history (Ctrl+K)';
 const settingsLoadError = 'Settings could not be loaded.';
 
-/** Settings content stays out of the startup bundle. */
-const SendingPreferences = lazy(() => import('./SendingPreferences'));
-const MemorySettingsSection = lazy(() => import('../memory/MemorySettingsSection'));
-/** Git writing preferences load only when Settings is opened. */
-const GitSettingsSection = lazy(() => import('../settings/GitSettingsSection'));
+/** Settings modal stays out of the startup bundle until opened. */
+const SettingsModal = lazy(() => import('../settings/SettingsModal'));
 
 // Feedback for the last explicit configuration reload.
 interface ReloadBannerState {
@@ -106,63 +104,50 @@ function SidebarToggle({
 /** Views controlled by the right inspector toggle. */
 const inspectorSurfaces = 'Activity, Changes, and Files';
 
-// Opens the sending preference without leaving the toolbar.
+// Opens the tabbed Settings modal and restores toolbar focus on dismissal.
 function SendingSettings({
   sending,
-  settings: [open, setOpen],
+  settings: [activeTab, setActiveTab],
 }: Pick<TopBarProps, 'sending' | 'settings'>) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const open = activeTab !== null;
+  const dismiss = () => {
+    setActiveTab(null);
+    trigger.current?.focus();
+  };
   useEffect(() => {
     if (!open) return;
     function close(e: KeyboardEvent) {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
-      setOpen(false);
+      setActiveTab(null);
       trigger.current?.focus();
     }
     window.addEventListener('keydown', close, true);
     return () => window.removeEventListener('keydown', close, true);
-  }, [open, setOpen]);
+  }, [open, setActiveTab]);
   return (
-    <Popover
-      open={open}
-      onOpenChange={setOpen}
-      trigger="click"
-      fresh
-      classNames={{ root: 'sf-settings-popover' }}
-      placement="bottomRight"
-      align={{ overflow: { shiftX: true, adjustY: true } }}
-      content={
-        <div className="sf-settings-content">
-          {open && (
-            <>
-              <ChunkErrorBoundary errorTitle={settingsLoadError}>
-                <Suspense fallback={null}>
-                  <SendingPreferences sending={sending} />
-                </Suspense>
-              </ChunkErrorBoundary>
-              <ChunkErrorBoundary errorTitle={settingsLoadError}>
-                <Suspense fallback={<ChunkLoading />}>
-                  <MemorySettingsSection />
-                </Suspense>
-              </ChunkErrorBoundary>
-              <ChunkErrorBoundary errorTitle={settingsLoadError}>
-                <Suspense fallback={<ChunkLoading />}>
-                  <GitSettingsSection />
-                </Suspense>
-              </ChunkErrorBoundary>
-            </>
-          )}
-        </div>
-      }
-    >
+    <>
       <IconButton
         ref={trigger}
         label={settingsLabel}
         aria-expanded={open}
         icon={<SettingOutlined />}
+        onClick={() => setActiveTab(open ? null : 'general')}
       />
-    </Popover>
+      {activeTab !== null && (
+        <ChunkErrorBoundary errorTitle={settingsLoadError}>
+          <Suspense fallback={null}>
+            <SettingsModal
+              activeTab={activeTab}
+              onSelectTab={setActiveTab}
+              sending={sending}
+              onClose={dismiss}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
+    </>
   );
 }
 
@@ -195,8 +180,8 @@ export interface TopBarProps {
   sending: Workbench['sending'];
   /** Opens global search when available; absence hides the control. */
   onSearch?: (invoker: HTMLElement) => void;
-  /** Controls Settings externally when search requests diagnostics. */
-  settings: [boolean, (open: boolean) => void];
+  /** Controls the active Settings tab externally when search requests diagnostics. */
+  settings: [SettingsTab | null, (tab: SettingsTab | null) => void];
   /** Active color theme. */
   themeMode: ThemeMode;
   /** Switches between light and dark themes. */

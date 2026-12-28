@@ -180,6 +180,7 @@ export function ChangesToolbar({
   primary,
   disabled,
   running,
+  checkingReview,
   alternatives,
   status,
   context,
@@ -193,6 +194,8 @@ export function ChangesToolbar({
   /** Live recommendation. */ primary: GitAction;
   /** Current recommendation is not permitted. */ disabled: boolean;
   /** The command whose response is pending. */ running?: string;
+  /** Hosted review eligibility check is still in flight on a clean synced branch. */
+  checkingReview?: boolean;
   /** Applicable alternative Git commands. */ alternatives: GitAction[];
   /** Observed hosted review state. */ status?: GitSchemas['WebGitReviewStatus'];
   /** Base shown beside the dedicated shortcut. */ context?: string;
@@ -203,7 +206,12 @@ export function ChangesToolbar({
   /** Confirms the frozen destination and operation. */ confirm: () => void;
   /** Notices shown directly below commands. */ children?: ReactNode;
 }) {
-  const label = primary === 'review' ? reviewLabel(status) : gitActionLabels[primary];
+  const checking = !running && primary === 'current' && disabled && !!checkingReview;
+  const label = checking
+    ? 'Checking review…'
+    : primary === 'review'
+      ? reviewLabel(status)
+      : gitActionLabels[primary];
   const existing = primary === 'review' ? status?.existing : undefined;
   const reviewLink = status?.existing;
   return (
@@ -240,6 +248,7 @@ export function ChangesToolbar({
             <Button
               size="small"
               type="primary"
+              loading={checking}
               disabled={disabled}
               title={primary === 'pull' ? 'Pull (fast-forward only)' : undefined}
               href={existing?.url}

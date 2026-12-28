@@ -61,8 +61,11 @@ func selectReviewPair(state gitops.CheckoutState, remote, source, target mo.Opti
 		}
 	}
 	return reviewPair{
-		remote: selectedRemote, source: sourceName, target: targetName,
-		sourceRef: branchRef(sourceName, sourceTracking), targetRef: targetRef,
+		remote:    selectedRemote,
+		source:    sourceName,
+		target:    targetName,
+		sourceRef: branchRef(sourceName, sourceTracking),
+		targetRef: targetRef,
 	}
 }
 
@@ -144,7 +147,9 @@ func (s *Service) ReviewStatus(ctx context.Context, cmd web.GitReviewQuery) (git
 		return result, err
 	}
 	hosted, err := s.reviews.InspectReview(ctx, ReviewInspectRequest{
-		RemoteURL: url, SourceBranch: pair.source, TargetBranch: pair.target,
+		RemoteURL:    url,
+		SourceBranch: pair.source,
+		TargetBranch: pair.target,
 	})
 	result.Provider, result.Host, result.Repo = hosted.Provider, hosted.Host, hosted.Repo
 	result.CLIName, result.CLIStatus, result.CLIReason = hosted.CLIName, hosted.CLIStatus, hosted.CLIReason
@@ -290,8 +295,12 @@ func (s *Service) CreateReview(ctx context.Context, cmd web.GitCreateReviewComma
 		return gitops.CreateReviewResult{}, gitops.ErrNoRemote
 	}
 	result, err := s.reviews.CreateReview(ctx, ReviewCreateRequest{
-		RemoteURL: url, SourceBranch: pair.source, TargetBranch: pair.target,
-		Title: title, Description: cmd.Description, Draft: cmd.Draft,
+		RemoteURL:    url,
+		SourceBranch: pair.source,
+		TargetBranch: pair.target,
+		Title:        title,
+		Description:  cmd.Description,
+		Draft:        cmd.Draft,
 	})
 	if err == nil {
 		s.live.NotifyWorkspaceChanged()

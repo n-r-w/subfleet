@@ -68,20 +68,20 @@ func (s *Reviewer) selectedReviewRoot(
 	ctx context.Context,
 	target web.ReviewTarget,
 	expectedRoot string,
-) (string, ReviewOrigin, error) {
+) (string, error) {
 	origins, i, err := s.resolve(ctx, target)
 	if err != nil {
-		return "", ReviewOrigin{}, err
+		return "", err
 	}
 	origin := origins[i]
 	root, err := s.files.Worktree(ctx, origin.PhysicalCWD)
 	if err != nil {
-		return "", ReviewOrigin{}, err
+		return "", err
 	}
 	if root != expectedRoot {
-		return "", ReviewOrigin{}, review.ErrStale
+		return "", review.ErrStale
 	}
-	return root, origin, nil
+	return root, nil
 }
 
 // inspectReviewCheckout rejects a root that changed between directory discovery and Git observation.
@@ -100,7 +100,7 @@ func (s *Reviewer) inspectReviewCheckout(ctx context.Context, root string) (work
 func (s *Reviewer) AuthorizeCheckout(
 	ctx context.Context, taskID string, sessionID mo.Option[string], expectedRoot string,
 ) (gitopsuc.AuthorizedCheckout, error) {
-	root, origin, err := s.selectedReviewRoot(ctx, web.ReviewTarget{
+	root, err := s.selectedReviewRoot(ctx, web.ReviewTarget{
 		TaskID:    taskID,
 		SessionID: sessionID,
 	}, expectedRoot)
@@ -119,7 +119,6 @@ func (s *Reviewer) AuthorizeCheckout(
 		Root:            root,
 		ProjectKey:      key,
 		WorktreeBaseRef: base,
-		TaskBackend:     origin.TaskBackend,
 	}, nil
 }
 
@@ -128,7 +127,7 @@ func (s *Reviewer) Diff(
 	ctx context.Context, target web.ReviewTarget, expectedRoot, path string,
 	layer gitops.DiffLayer, base, commit mo.Option[string],
 ) (web.ReviewDiff, error) {
-	root, _, err := s.selectedReviewRoot(ctx, target, expectedRoot)
+	root, err := s.selectedReviewRoot(ctx, target, expectedRoot)
 	if err != nil {
 		return web.ReviewDiff{}, err
 	}

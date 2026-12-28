@@ -10,7 +10,12 @@ export default function ProjectGitSettingsTab({
   /** Dismisses the project settings dialog. */ onClose: () => void;
 }) {
   return (
-    <div role="tabpanel" id="sf-project-git-panel" aria-labelledby="sf-project-git-tab">
+    <div
+      role="tabpanel"
+      id="sf-project-git-panel"
+      aria-labelledby="sf-project-git-tab"
+      className="sf-settings-panel"
+    >
       <GitWritingForm project={projectKey} onClose={onClose} />
     </div>
   );

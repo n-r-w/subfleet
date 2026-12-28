@@ -85,7 +85,11 @@ func (s *Service) draftComparison(
 	if err != nil {
 		return "", false, err
 	}
-	buf := cappedOutput{buf: bytes.Buffer{}, limit: maxBytes, truncated: false}
+	buf := cappedOutput{
+		buf:       bytes.Buffer{},
+		limit:     maxBytes,
+		truncated: false,
+	}
 	if history != "" {
 		const oneLine, noDecorate = "--oneline", "--no-decorate"
 		args := append([]string{logCommand, oneLine, noDecorate, history, endOptions}, excluded...)

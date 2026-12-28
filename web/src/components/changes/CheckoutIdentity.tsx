@@ -24,6 +24,7 @@ export function CheckoutIdentity({
   session,
   linkedRoot,
   header,
+  onRefresh,
   children,
   select,
 }: {
@@ -31,6 +32,8 @@ export function CheckoutIdentity({
   homePath?: string;
   /** Git-specific branch and header actions, when available. */
   header?: ReactNode;
+  /** Refreshes checkout and dependent status queries together when provided. */
+  onRefresh?: () => void;
   /** Commands and file tree for the selected checkout. */
   children?: ReactNode;
   /** Selects a delegated checkout or returns to the chat checkout. */
@@ -135,7 +138,7 @@ export function CheckoutIdentity({
           label="Refresh changes"
           icon={<ReloadOutlined />}
           loading={isFetching}
-          onClick={() => checkout.refetch()}
+          onClick={() => (onRefresh ? onRefresh() : void checkout.refetch())}
         />
       </div>
       {activePath && <code title={activePath}>{abbreviateHomePath(activePath, homePath)}</code>}

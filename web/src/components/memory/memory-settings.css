@@ -1,14 +1,12 @@
 .sf-memory-settings {
-  border-top: 1px solid var(--sf-border);
-  margin-top: 10px;
-  padding-top: 10px;
+  min-width: 0;
 }
 .sf-memory-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 0 8px;
+  margin: 0 0 10px;
 }
 .sf-memory-head h3 {
   margin: 0;
@@ -17,7 +15,7 @@
 .sf-memory-settings dl {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 14px;
+  gap: 8px 18px;
   align-items: baseline;
   margin: 0;
 }
@@ -30,7 +28,24 @@
 .sf-memory-settings dd {
   margin: 0;
   min-width: 0;
+  min-height: 20px;
   overflow-wrap: anywhere;
+}
+.sf-memory-skeleton {
+  display: inline-block;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--sf-surface-hover);
+  vertical-align: middle;
+}
+.sf-memory-skeleton-sm {
+  width: 68px;
+}
+.sf-memory-skeleton-md {
+  width: 96px;
+}
+.sf-memory-skeleton-lg {
+  width: 132px;
 }
 :where(.sf-memory-settings) .sf-memory-error {
   grid-column: 1 / -1;

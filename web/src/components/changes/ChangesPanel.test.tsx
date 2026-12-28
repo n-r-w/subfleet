@@ -500,3 +500,64 @@ it('renders the review shortcut as a standalone action link beside its target br
   // Assert the hosted review drawer opens for the selected pair.
   expect(await screen.findByLabelText('Hosted review')).toBeVisible();
 });
+
+// Pushing updates hosted review eligibility cleanly and Refresh changes rechecks external host changes.
+it('rechecks hosted review after push and manual refresh without showing stale Up to date', async () => {
+  // Arrange an ahead branch whose post-push review lookup is initially delayed.
+  const aheadCheckout: Changes = {
+    ...mixedChanges,
+    files: [],
+    git_state: { ...checkoutState, ahead: 1, behind: 0, upstream_oid: 'old-oid' },
+  };
+  const syncedCheckout: Changes = {
+    ...mixedChanges,
+    files: [],
+    git_state: { ...checkoutState, ahead: 0, behind: 0, upstream_oid: checkoutState.head_oid },
+  };
+  let pushed = false;
+  let releasePostPushReview!: () => void;
+  const postPushReview = new Promise<void>((resolve) => {
+    releasePostPushReview = resolve;
+  });
+  let existingReview: typeof reviewStatus.existing;
+  const fixture = installCheckout(aheadCheckout, undefined, () => {
+    if (!pushed) return Promise.resolve(Response.json({ ...reviewStatus, source_ahead: 1 }));
+    if (existingReview)
+      return Promise.resolve(
+        Response.json({ ...reviewStatus, lookup_status: 'found', existing: existingReview }),
+      );
+    return postPushReview.then(() => Response.json(reviewStatus));
+  });
+  browse('/tasks/orch-alpha?panel=changes');
+
+  // Act by pushing the outgoing commit and holding the post-push hosted lookup open.
+  const push = await screen.findByRole('button', { name: 'Push' });
+  pushed = true;
+  fixture.replace(syncedCheckout);
+  fireEvent.click(push);
+
+  // Assert the panel indicates review checking rather than reporting a false disabled Up to date.
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Up to date' })).toBeNull());
+  expect(await screen.findByRole('button', { name: /Checking review/i })).toBeDisabled();
+
+  // Act by resolving the post-push review lookup.
+  releasePostPushReview();
+
+  // Assert Create MR appears immediately without leaving the chat.
+  expect(await screen.findByRole('button', { name: 'Create MR' })).toBeEnabled();
+
+  // Act by creating the review externally and clicking Refresh changes.
+  existingReview = {
+    number: 6,
+    title: 'External MR',
+    url: 'https://gitlab.example/team/repo/-/merge_requests/6',
+    draft: false,
+  };
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+
+  // Assert manual refresh rechecks hosted review status and upgrades the CTA to Open MR !6.
+  expect(await screen.findByRole('link', { name: 'Open MR !6' })).toHaveAttribute(
+    'href',
+    existingReview.url,
+  );
+});

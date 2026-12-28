@@ -54,7 +54,10 @@ func historyLog(ctx context.Context, root, ref string, limit int) ([]gitops.Comm
 			return nil, fmt.Errorf("invalid Git commit timestamp: %w", parseErr)
 		}
 		commits = append(commits, gitops.CommitSummary{
-			OID: fields[i], ShortOID: fields[i+1], Subject: fields[i+2], Author: fields[i+3],
+			OID:           fields[i],
+			ShortOID:      fields[i+1],
+			Subject:       fields[i+2],
+			Author:        fields[i+3],
 			CommittedAtMs: time.Unix(timestamp, 0).UnixMilli(),
 		})
 	}
@@ -67,7 +70,10 @@ func (s *Service) CommittedChanges(ctx context.Context, root, baseRef string) (g
 	if err != nil {
 		return gitops.CommittedChanges{}, err
 	}
-	span := comparison{revision: base + threeDots + tip, kind: compareTrees}
+	span := comparison{
+		revision: base + threeDots + tip,
+		kind:     compareTrees,
+	}
 	files, err := s.comparisonFiles(ctx, root, span)
 	if err != nil {
 		return gitops.CommittedChanges{}, err
@@ -76,7 +82,11 @@ func (s *Service) CommittedChanges(ctx context.Context, root, baseRef string) (g
 	if err != nil {
 		return gitops.CommittedChanges{}, err
 	}
-	return gitops.CommittedChanges{BaseRef: baseRef, CommitCount: count, Files: files}, nil
+	return gitops.CommittedChanges{
+		BaseRef:     baseRef,
+		CommitCount: count,
+		Files:       files,
+	}, nil
 }
 
 // CommitDetail returns the selected commit and admitted files changed by that commit.
@@ -89,12 +99,18 @@ func (s *Service) CommitDetail(ctx context.Context, root, oid string) (gitops.Co
 	if err != nil {
 		return gitops.CommitDetail{}, err
 	}
-	span := comparison{revision: oid, kind: compareCommit}
+	span := comparison{
+		revision: oid,
+		kind:     compareCommit,
+	}
 	files, err := s.comparisonFiles(ctx, root, span)
 	if err != nil {
 		return gitops.CommitDetail{}, err
 	}
-	return gitops.CommitDetail{CommitSummary: commits[0], Files: files}, nil
+	return gitops.CommitDetail{
+		CommitSummary: commits[0],
+		Files:         files,
+	}, nil
 }
 
 // comparisonKind selects a staged, historical range or individual commit Git diff.
@@ -191,8 +207,13 @@ func parseNameStatus(raw string) (gitops.CommittedFile, string, error) {
 		}
 	}
 	return gitops.CommittedFile{
-		Path: path, OldPath: old, Status: status[:1], Added: mo.None[int](), Removed: mo.None[int](),
-		Preview: review.Text, Diagnostic: mo.None[string](),
+		Path:       path,
+		OldPath:    old,
+		Status:     status[:1],
+		Added:      mo.None[int](),
+		Removed:    mo.None[int](),
+		Preview:    review.Text,
+		Diagnostic: mo.None[string](),
 	}, tail, nil
 }
 

@@ -18,8 +18,10 @@ import (
 // Push sends HEAD to a configured remote and a single explicit destination ref.
 func (s *Service) Push(ctx context.Context, params gituc.PushParams) (gitops.PushResult, error) {
 	result := gitops.PushResult{
-		Remote: params.Remote, DestinationBranch: params.DestinationBranch,
-		SetUpstream: false, ErrorKind: mo.None[gitops.PushErrorKind](),
+		Remote:            params.Remote,
+		DestinationBranch: params.DestinationBranch,
+		SetUpstream:       false,
+		ErrorKind:         mo.None[gitops.PushErrorKind](),
 	}
 	if err := s.validateBranch(ctx, params.DestinationBranch); err != nil {
 		return result, err
@@ -137,5 +139,8 @@ func (s *Service) PullFFOnly(ctx context.Context, root string) (gitops.PullResul
 		return gitops.PullResult{}, checkoutFailure(err)
 	}
 	after, err := s.ResolveRefOID(ctx, root, head)
-	return gitops.PullResult{PreviousHeadOID: before, HeadOID: after}, err
+	return gitops.PullResult{
+		PreviousHeadOID: before,
+		HeadOID:         after,
+	}, err
 }

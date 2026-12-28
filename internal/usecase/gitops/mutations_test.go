@@ -82,7 +82,10 @@ func TestPathMutations(t *testing.T) {
 				)
 				var result gitops.DeleteUntrackedResult
 				result, err = f.s.DeleteUntracked(ctx, web.GitDeleteUntrackedCommand{
-					TaskID: taskID, SessionID: session, Root: root, Paths: paths,
+					TaskID:    taskID,
+					SessionID: session,
+					Root:      root,
+					Paths:     paths,
 				})
 				// Assert the returned list contains the actual deleted leaves.
 				assert.Equal(t, paths, result.DeletedPaths)
@@ -110,7 +113,10 @@ func TestDeleteUntrackedPartialFailure(t *testing.T) {
 
 	// Act by deleting the confirmed leaves.
 	got, err := f.s.DeleteUntracked(ctx, web.GitDeleteUntrackedCommand{
-		TaskID: taskID, SessionID: mo.None[string](), Root: root, Paths: paths,
+		TaskID:    taskID,
+		SessionID: mo.None[string](),
+		Root:      root,
+		Paths:     paths,
 	})
 
 	// Assert the caller sees both the original failure and the already-applied deletion.
@@ -160,9 +166,16 @@ func TestUnauthorizedAndFailedMutations(t *testing.T) {
 
 func commitCommand() web.GitCommitCommand {
 	return web.GitCommitCommand{
-		TaskID: taskID, SessionID: mo.None[string](), Root: root, Message: "  Keep staged edits \n",
-		ExpectedBranch: mo.Some(sourceBranch), ExpectedIndexHash: indexHash, Push: false,
-		Remote: mo.None[string](), DestinationBranch: mo.None[string](), SetUpstream: false,
+		TaskID:            taskID,
+		SessionID:         mo.None[string](),
+		Root:              root,
+		Message:           "  Keep staged edits \n",
+		ExpectedBranch:    mo.Some(sourceBranch),
+		ExpectedIndexHash: indexHash,
+		Push:              false,
+		Remote:            mo.None[string](),
+		DestinationBranch: mo.None[string](),
+		SetUpstream:       false,
 	}
 }
 
@@ -256,22 +269,30 @@ func TestCommitAndPushOutcomes(t *testing.T) {
 				changed := f.live.EXPECT().NotifyWorkspaceChanged().After(commit)
 				if cmd.Push {
 					params := PushParams{
-						Root: canonicalRoot, Remote: remote, DestinationBranch: sourceBranch,
-						SetUpstream: cmd.SetUpstream, ForceWithLease: false, ExpectedUpstreamOID: mo.None[string](),
+						Root:                canonicalRoot,
+						Remote:              remote,
+						DestinationBranch:   sourceBranch,
+						SetUpstream:         cmd.SetUpstream,
+						ForceWithLease:      false,
+						ExpectedUpstreamOID: mo.None[string](),
 					}
 					push := f.git.EXPECT().Push(ctx, params).After(changed)
 					switch name {
 					case "transport-error":
 						push.Return(gitops.PushResult{
-							Remote: remote, DestinationBranch: sourceBranch, SetUpstream: false,
-							ErrorKind: mo.Some(gitops.PushErrorTransport),
+							Remote:            remote,
+							DestinationBranch: sourceBranch,
+							SetUpstream:       false,
+							ErrorKind:         mo.Some(gitops.PushErrorTransport),
 						}, failure)
 					case "unclassified-error":
 						push.Return(gitops.PushResult{}, failure)
 					default:
 						pushed := push.Return(gitops.PushResult{
-							Remote: remote, DestinationBranch: sourceBranch, SetUpstream: true,
-							ErrorKind: mo.None[gitops.PushErrorKind](),
+							Remote:            remote,
+							DestinationBranch: sourceBranch,
+							SetUpstream:       true,
+							ErrorKind:         mo.None[gitops.PushErrorKind](),
 						}, nil)
 						f.live.EXPECT().NotifyWorkspaceChanged().After(pushed)
 					}
@@ -322,13 +343,20 @@ func TestPush(t *testing.T) {
 			f := setup(t)
 			auth := expectAuthorization(t, f)
 			cmd := web.GitPushCommand{
-				TaskID: taskID, SessionID: mo.None[string](), Root: root,
-				Remote: remote, DestinationBranch: sourceBranch, SetUpstream: name == "publish", ForceWithLease: false,
+				TaskID:              taskID,
+				SessionID:           mo.None[string](),
+				Root:                root,
+				Remote:              remote,
+				DestinationBranch:   sourceBranch,
+				SetUpstream:         name == "publish",
+				ForceWithLease:      false,
 				ExpectedUpstreamOID: mo.None[string](),
 			}
 			want := gitops.PushResult{
-				Remote: remote, DestinationBranch: sourceBranch, SetUpstream: cmd.SetUpstream,
-				ErrorKind: mo.None[gitops.PushErrorKind](),
+				Remote:            remote,
+				DestinationBranch: sourceBranch,
+				SetUpstream:       cmd.SetUpstream,
+				ErrorKind:         mo.None[gitops.PushErrorKind](),
 			}
 			var wantErr error
 			switch name {
@@ -461,14 +489,22 @@ func TestRemoteAndBranchMutations(t *testing.T) {
 				var got gitops.FetchResult
 				got, err = f.s.Fetch(
 					ctx,
-					web.GitFetchCommand{TaskID: taskID, SessionID: session, Root: root, Remote: selected},
+					web.GitFetchCommand{
+						TaskID:    taskID,
+						SessionID: session,
+						Root:      root,
+						Remote:    selected,
+					},
 				)
 				// Assert the refreshed remote on success.
 				if wantErr == nil {
 					assert.Equal(t, remote, got.Remote)
 				}
 			case "pull", "pull-diverged":
-				want := gitops.PullResult{PreviousHeadOID: "old", HeadOID: "new"}
+				want := gitops.PullResult{
+					PreviousHeadOID: "old",
+					HeadOID:         "new",
+				}
 				if name == "pull-diverged" {
 					want, wantErr = gitops.PullResult{}, gitops.ErrDiverged
 				}
@@ -477,7 +513,11 @@ func TestRemoteAndBranchMutations(t *testing.T) {
 					f.live.EXPECT().NotifyWorkspaceChanged().After(call)
 				}
 				var got gitops.PullResult
-				got, err = f.s.Pull(ctx, web.GitPullCommand{TaskID: taskID, SessionID: session, Root: root})
+				got, err = f.s.Pull(ctx, web.GitPullCommand{
+					TaskID:    taskID,
+					SessionID: session,
+					Root:      root,
+				})
 				// Assert the fast-forward result, or no change on divergence.
 				assert.Equal(t, want, got)
 			default:
@@ -485,7 +525,10 @@ func TestRemoteAndBranchMutations(t *testing.T) {
 				if name == "checkout-empty" {
 					branch, wantErr = " ", gitops.ErrInvalidRef
 				}
-				want := gitops.CheckoutResult{Branch: branch, Created: create}
+				want := gitops.CheckoutResult{
+					Branch:  branch,
+					Created: create,
+				}
 				if wantErr == nil {
 					call := f.git.EXPECT().
 						CheckoutBranch(ctx, canonicalRoot, branch, create).
@@ -495,8 +538,11 @@ func TestRemoteAndBranchMutations(t *testing.T) {
 				}
 				var got gitops.CheckoutResult
 				got, err = f.s.Checkout(ctx, web.GitCheckoutCommand{
-					TaskID: taskID, SessionID: session, Root: root,
-					Branch: branch, Create: create,
+					TaskID:    taskID,
+					SessionID: session,
+					Root:      root,
+					Branch:    branch,
+					Create:    create,
 				})
 				// Assert the branch selected on success.
 				if wantErr == nil {

@@ -265,7 +265,10 @@ func TestGitOperationHTTP(t *testing.T) {
 
 	// Arrange a path that is now tracked instead of the confirmed untracked leaf.
 	mock.EXPECT().DeleteUntracked(gomock.Any(), GitDeleteUntrackedCommand{
-		TaskID: taskID, SessionID: mo.None[string](), Root: root, Paths: []string{path},
+		TaskID:    taskID,
+		SessionID: mo.None[string](),
+		Root:      root,
+		Paths:     []string{path},
 	}).Return(gitops.DeleteUntrackedResult{}, gitops.ErrNotUntracked)
 	// Act on the stale selection and assert the distinct conflict code.
 	rejected := workspaceHTTP(t, svc, http.MethodPost, prefix+"delete-untracked", paths)

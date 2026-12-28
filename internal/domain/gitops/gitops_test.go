@@ -28,6 +28,7 @@ func TestWritingNamespaces(t *testing.T) {
 		{name: "git.review", spec: ReviewNamespaceSpec, instructions: DefaultReviewInstructions},
 	}
 	assert.NotEmpty(t, DefaultCommitInstructions)
+	assert.Contains(t, DefaultCommitInstructions, "Conventional Commits")
 	assert.NotEmpty(t, DefaultReviewInstructions)
 	assert.NotEqual(t, DefaultCommitInstructions, DefaultReviewInstructions)
 

@@ -36,7 +36,10 @@ var (
 
 // New builds the Git adapter with the host file policy and shared worktree operations.
 func New(files *hostfile.Service, worktrees *gitworktree.Service) *Service {
-	return &Service{files: files, worktrees: worktrees}
+	return &Service{
+		files:     files,
+		worktrees: worktrees,
+	}
 }
 
 // Git command options and output limits used by checkout operations.
@@ -120,14 +123,21 @@ func run(ctx context.Context, root string, mode commandMode, in io.Reader, out i
 		err = errors.New("could not inspect the entire checkout")
 	}
 	if err != nil {
-		return &gitops.CommandError{Cause: fmt.Errorf("git %s: %w", args[0], err), Stderr: diagnostic.String()}
+		return &gitops.CommandError{
+			Cause:  fmt.Errorf("git %s: %w", args[0], err),
+			Stderr: diagnostic.String(),
+		}
 	}
 	return nil
 }
 
 // output obtains full metadata or fails when it exceeds the checkout observation limit.
 func output(ctx context.Context, root string, mode commandMode, args ...string) (string, error) {
-	buf := cappedOutput{buf: bytes.Buffer{}, limit: maxOutput, truncated: false}
+	buf := cappedOutput{
+		buf:       bytes.Buffer{},
+		limit:     maxOutput,
+		truncated: false,
+	}
 	err := run(ctx, root, mode, nil, &buf, args...)
 	if err == nil && buf.truncated {
 		err = fmt.Errorf("git %s exceeded the output limit", args[0])

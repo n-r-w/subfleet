@@ -246,7 +246,10 @@ func (s *Service) CheckoutBranch(ctx context.Context, root, branch string, creat
 	if err := run(ctx, root, write, nil, io.Discard, args...); err != nil {
 		return gitops.CheckoutResult{}, checkoutFailure(err)
 	}
-	return gitops.CheckoutResult{Branch: branch, Created: create}, nil
+	return gitops.CheckoutResult{
+		Branch:  branch,
+		Created: create,
+	}, nil
 }
 
 // validateBranch accepts Git's literal branch grammar, not revision or option syntax.

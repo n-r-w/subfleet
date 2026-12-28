@@ -39,7 +39,11 @@ func (s *Service) DraftCommit(ctx context.Context, cmd web.GitDraftCommitCommand
 	if err != nil {
 		return gitops.DraftCommitResult{}, err
 	}
-	return gitops.DraftCommitResult{Message: stripOuterFence(text), IndexHash: hash, Truncated: truncated}, nil
+	return gitops.DraftCommitResult{
+		Message:   stripOuterFence(text),
+		IndexHash: hash,
+		Truncated: truncated,
+	}, nil
 }
 
 // DraftReview generates editable review text from the selected committed comparison, without consulting the host.
@@ -74,7 +78,11 @@ func (s *Service) DraftReview(ctx context.Context, cmd web.GitDraftReviewCommand
 		return gitops.DraftReviewResult{}, err
 	}
 	title, description := splitReviewDraft(text)
-	return gitops.DraftReviewResult{Title: title, Description: description, Truncated: truncated}, nil
+	return gitops.DraftReviewResult{
+		Title:       title,
+		Description: description,
+		Truncated:   truncated,
+	}, nil
 }
 
 // generate applies effective writing preferences and sends only bounded Git input as the user prompt.
@@ -86,14 +94,18 @@ func (s *Service) generate(
 		return "", err
 	}
 	prefs := gitops.DecodeWritingSettings(resolved)
-	backend, err := s.selectWritingBackend(ctx, prefs.Backend, auth.TaskBackend.OrEmpty())
+	backend, err := s.selectWritingBackend(ctx, prefs.Backend)
 	if err != nil {
 		return "", err
 	}
 	if prefs.Instructions != "" {
 		output += draftParagraph + prefs.Instructions
 	}
-	return s.generators[backend.Config.Driver].GenerateText(ctx, GenerateTextRequest{
+	gen, _, ok := generatorFor(s.generators, backend.Config.Driver)
+	if !ok {
+		return "", gitops.ErrNoWritingBackend
+	}
+	return gen.GenerateText(ctx, GenerateTextRequest{
 		Backend:      backend.Config,
 		Model:        mo.EmptyableToOption(prefs.Model),
 		Thinking:     mo.EmptyableToOption(prefs.Thinking),
@@ -102,8 +114,8 @@ func (s *Service) generate(
 	})
 }
 
-// selectWritingBackend honors an explicit selection or picks the task backend before the first available alternative.
-func (s *Service) selectWritingBackend(ctx context.Context, explicit, taskBackend string) (CatalogBackend, error) {
+// selectWritingBackend honors an explicit selection or picks the first available prioritized candidate.
+func (s *Service) selectWritingBackend(ctx context.Context, explicit string) (CatalogBackend, error) {
 	var firstAvailable mo.Option[CatalogBackend]
 	candidates := writingCandidates(ctx, s.catalog, s.generators)
 	for i := range candidates {
@@ -123,9 +135,6 @@ func (s *Service) selectWritingBackend(ctx context.Context, explicit, taskBacken
 		}
 		if !backend.Available {
 			continue
-		}
-		if backend.Name == taskBackend {
-			return *backend, nil
 		}
 		if firstAvailable.IsNone() {
 			firstAvailable = mo.Some(*backend)

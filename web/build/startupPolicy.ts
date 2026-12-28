@@ -16,12 +16,13 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-changes-toolbar',
     '.sf-git-review-drawer',
     '.sf-git-settings',
+    '.sf-settings-dialog',
   ],
   deferredModules: [
     {
       label: 'Git changes, reviews and writing preferences',
       pattern:
-        /(^|\/)src\/components\/(changes\/(ChangesPanel|GitReviewDrawer)|settings\/(GitSettingsSection|ProjectGitSettingsTab))\.tsx(\?|$)/,
+        /(^|\/)src\/components\/(changes\/(ChangesPanel|GitReviewDrawer)|settings\/(SettingsModal|ProjectGitSettingsTab))\.tsx(\?|$)/,
     },
     {
       label: 'Sending preferences',

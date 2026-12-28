@@ -19,8 +19,12 @@ import (
 
 func reviewQuery() web.GitReviewQuery {
 	return web.GitReviewQuery{
-		TaskID: taskID, SessionID: mo.None[string](), Root: root,
-		Remote: mo.None[string](), Source: mo.None[string](), Target: mo.None[string](),
+		TaskID:    taskID,
+		SessionID: mo.None[string](),
+		Root:      root,
+		Remote:    mo.None[string](),
+		Source:    mo.None[string](),
+		Target:    mo.None[string](),
 	}
 }
 
@@ -71,7 +75,12 @@ func TestReviewStatus(t *testing.T) {
 			switch name {
 			case "existing":
 				status.Existing = mo.Some(
-					gitops.HostedReview{Number: 7, Title: "Improve checkout", URL: remoteURL + "/pull/7", Draft: true},
+					gitops.HostedReview{
+						Number: 7,
+						Title:  "Improve checkout",
+						URL:    remoteURL + "/pull/7",
+						Draft:  true,
+					},
 				)
 			case "missing-cli":
 				status.CLIStatus, status.LookupStatus = gitops.CLIMissing, gitops.LookupUnavailable
@@ -92,7 +101,9 @@ func TestReviewStatus(t *testing.T) {
 			if name != "no-remote" {
 				f.git.EXPECT().RemoteURL(ctx, canonicalRoot, remote).Return(remoteURL, nil)
 				f.reviews.EXPECT().InspectReview(ctx, ReviewInspectRequest{
-					RemoteURL: remoteURL, SourceBranch: sourceBranch, TargetBranch: targetBranch,
+					RemoteURL:    remoteURL,
+					SourceBranch: sourceBranch,
+					TargetBranch: targetBranch,
 				}).Return(status, nil)
 			}
 
@@ -256,7 +267,9 @@ func TestReviewStatusSelectedSource(t *testing.T) {
 	f.git.EXPECT().CommitCountBetween(ctx, canonicalRoot, "local-tip", "remote-tip").Return(1, nil)
 	f.git.EXPECT().RemoteURL(ctx, canonicalRoot, "team/mirror").Return(remoteURL, nil)
 	f.reviews.EXPECT().InspectReview(ctx, ReviewInspectRequest{
-		RemoteURL: remoteURL, SourceBranch: "topic/selected", TargetBranch: "stable",
+		RemoteURL:    remoteURL,
+		SourceBranch: "topic/selected",
+		TargetBranch: "stable",
 	}).Return(gitops.ReviewStatus{}, nil)
 	query := reviewQuery()
 	query.Remote, query.Source, query.Target = mo.Some(
@@ -295,7 +308,9 @@ func TestReviewStatusLocalUpstream(t *testing.T) {
 	f.git.EXPECT().ResolveRefOID(ctx, canonicalRoot, publishedRef).Return("local-tip", nil)
 	f.git.EXPECT().RemoteURL(ctx, canonicalRoot, remote).Return(remoteURL, nil)
 	f.reviews.EXPECT().InspectReview(ctx, ReviewInspectRequest{
-		RemoteURL: remoteURL, SourceBranch: sourceBranch, TargetBranch: targetBranch,
+		RemoteURL:    remoteURL,
+		SourceBranch: sourceBranch,
+		TargetBranch: targetBranch,
 	}).Return(gitops.ReviewStatus{}, nil)
 
 	// Act by looking up the review without an explicit remote or target.
@@ -323,11 +338,22 @@ func TestCreateReview(t *testing.T) {
 			expectAuthorization(t, f)
 			state := checkoutState()
 			cmd := web.GitCreateReviewCommand{
-				TaskID: taskID, SessionID: mo.None[string](), Root: root,
-				Remote: mo.None[string](), SourceBranch: sourceBranch, TargetBranch: targetBranch,
-				Title: " A review  ", Description: "Body", Draft: true,
+				TaskID:       taskID,
+				SessionID:    mo.None[string](),
+				Root:         root,
+				Remote:       mo.None[string](),
+				SourceBranch: sourceBranch,
+				TargetBranch: targetBranch,
+				Title:        " A review  ",
+				Description:  "Body",
+				Draft:        true,
 			}
-			review := gitops.HostedReview{Number: 1, Title: "A review", URL: remoteURL + "/pull/1", Draft: true}
+			review := gitops.HostedReview{
+				Number: 1,
+				Title:  "A review",
+				URL:    remoteURL + "/pull/1",
+				Draft:  true,
+			}
 			var wantErr error
 			switch name {
 			case "title":
@@ -358,8 +384,12 @@ func TestCreateReview(t *testing.T) {
 			if name == "success" || name == "uncertain" {
 				f.git.EXPECT().RemoteURL(ctx, canonicalRoot, remote).Return(remoteURL, nil)
 				call := f.reviews.EXPECT().CreateReview(ctx, ReviewCreateRequest{
-					RemoteURL: remoteURL, SourceBranch: sourceBranch,
-					TargetBranch: targetBranch, Title: "A review", Description: "Body", Draft: true,
+					RemoteURL:    remoteURL,
+					SourceBranch: sourceBranch,
+					TargetBranch: targetBranch,
+					Title:        "A review",
+					Description:  "Body",
+					Draft:        true,
 				})
 				if wantErr == nil {
 					call.Return(gitops.CreateReviewResult{Review: review}, nil)

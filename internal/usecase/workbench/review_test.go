@@ -43,7 +43,6 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 		SessionID:       mo.Some("member"),
 		PhysicalCWD:     "/member",
 		InitialGitError: mo.None[string](),
-		TaskBackend:     mo.None[string](),
 	}
 	gomock.InOrder(
 		origins.EXPECT().ReviewDirectories(ctx, "task").Return([]ReviewOrigin{origin}, nil),
@@ -100,7 +99,6 @@ func TestChangesKeepsLocalStatusOnHistoryFailure(t *testing.T) {
 		SessionID:       target.SessionID,
 		PhysicalCWD:     "/checkout/sub",
 		InitialGitError: mo.None[string](),
-		TaskBackend:     mo.Some("writer"),
 	}
 	info := workspace.CheckoutInfo{
 		Root:          "/checkout",

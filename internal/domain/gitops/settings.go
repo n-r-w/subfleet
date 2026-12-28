@@ -18,7 +18,7 @@ const (
 
 // Default style instructions supplement the required output format.
 const (
-	DefaultCommitInstructions = "Use a concise imperative subject. " +
+	DefaultCommitInstructions = "Use Conventional Commits (type(scope): concise imperative subject). " +
 		"Use a short body only when it helps explain why the change was made."
 	DefaultReviewInstructions = "Use a concise title. " +
 		"Summarize the purpose and key changes, and mention testing only when supported by the input."

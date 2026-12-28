@@ -70,7 +70,10 @@ func gitlabReview(data, source, target string) (gitops.HostedReview, error) {
 		if mr.IID > 0 && mr.URL != "" && mr.Source == source && mr.Target == target &&
 			mr.SourceProject > 0 && mr.SourceProject == mr.TargetProject {
 			return gitops.HostedReview{
-				Number: mr.IID, Title: mr.Title, URL: mr.URL, Draft: mr.Draft || mr.WorkInProgress,
+				Number: mr.IID,
+				Title:  mr.Title,
+				URL:    mr.URL,
+				Draft:  mr.Draft || mr.WorkInProgress,
 			}, nil
 		}
 	}

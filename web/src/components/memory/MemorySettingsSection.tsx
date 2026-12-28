@@ -103,6 +103,7 @@ export default function MemorySettingsSection() {
   }, [confirm]);
   // Do not show cached provider health while the status for this opening is still loading.
   const status = query.isFetching && !query.isFetchedAfterMount ? undefined : query.data;
+  const loading = status === undefined && !query.error;
   const index = status?.index;
   // Keep Index to two stable lines across rebuild, embedding catch-up, error, and idle states.
   const indexStatus = formatIndexStatus(index);
@@ -111,11 +112,11 @@ export default function MemorySettingsSection() {
     <section className="sf-memory-settings" aria-label="Memory & Search">
       <div className="sf-memory-head">
         <h3>Memory &amp; Search</h3>
-        {status?.enabled && (
+        {(loading || status?.enabled) && (
           <Button
             ref={trigger}
             size="small"
-            disabled={index?.rebuilding || confirm}
+            disabled={loading || index?.rebuilding || confirm}
             onClick={() => setConfirm(true)}
           >
             Rebuild index
@@ -128,6 +129,37 @@ export default function MemorySettingsSection() {
         </p>
       )}
       {status?.enabled === false && <p>{modes.disabled}</p>}
+      {loading && (
+        <dl aria-busy="true">
+          <div>
+            <dt>Interactive search</dt>
+            <dd>
+              <span className="sf-memory-skeleton sf-memory-skeleton-sm" />
+            </dd>
+          </div>
+          <div>
+            <dt>Embeddings</dt>
+            <dd>
+              <span className="sf-memory-skeleton sf-memory-skeleton-md" />
+            </dd>
+          </div>
+          <div>
+            <dt title={rerankerTitle}>Reranker</dt>
+            <dd>
+              <span className="sf-memory-skeleton sf-memory-skeleton-lg" />
+            </dd>
+          </div>
+          <div>
+            <dt>Index</dt>
+            <dd>
+              <span className="sf-memory-skeleton sf-memory-skeleton-md" />
+              <span className="sf-memory-index-status">
+                <span className="sf-memory-skeleton sf-memory-skeleton-sm" />
+              </span>
+            </dd>
+          </div>
+        </dl>
+      )}
       {status?.enabled && (
         <>
           {confirm && (

@@ -415,7 +415,11 @@ func RunCaptured(
 	env map[string]string,
 	timeout time.Duration,
 ) (CapturedOutput, error) {
-	stdout := stdoutPrefix{data: nil, written: 0, limit: diagnosticLimit}
+	stdout := stdoutPrefix{
+		data:    nil,
+		written: 0,
+		limit:   diagnosticLimit,
+	}
 	stderr, err := runCaptured(ctx, path, args, cwd, env, timeout, &stdout)
 	return CapturedOutput{
 		StdoutPrefix: stdout.versionText(),

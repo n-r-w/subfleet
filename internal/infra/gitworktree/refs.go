@@ -64,8 +64,12 @@ func (*Service) ObserveRefs(ctx context.Context, repoRoot string) (RefObservatio
 		return RefObservation{}, err
 	}
 	refs := RefObservation{
-		Remotes: remotes, DefaultRemote: mo.EmptyableToOption(preferredRemote(remotes)), DefaultRef: mo.None[string](),
-		Local: nil, Remote: nil, Tracking: make(map[string]TrackingRef),
+		Remotes:       remotes,
+		DefaultRemote: mo.EmptyableToOption(preferredRemote(remotes)),
+		DefaultRef:    mo.None[string](),
+		Local:         nil,
+		Remote:        nil,
+		Tracking:      make(map[string]TrackingRef),
 	}
 	names, err := readDetails(&refs, out, specs)
 	if err != nil {
@@ -84,9 +88,14 @@ func (s *Service) ListRefs(ctx context.Context, repoRoot string) (wsuc.RawGitRef
 	}
 	defaultBranch := defaultBranchName(observed.DefaultRef.OrEmpty(), observed.DefaultRemote.OrEmpty())
 	refs := wsuc.RawGitRefs{
-		Remotes: observed.Remotes, DefaultRemote: observed.DefaultRemote,
-		DefaultRef: observed.DefaultRef, DefaultBranch: mo.EmptyableToOption(defaultBranch),
-		PickerDefault: observed.DefaultRef, Local: observed.Local, Remote: observed.Remote, Worktrees: nil,
+		Remotes:       observed.Remotes,
+		DefaultRemote: observed.DefaultRemote,
+		DefaultRef:    observed.DefaultRef,
+		DefaultBranch: mo.EmptyableToOption(defaultBranch),
+		PickerDefault: observed.DefaultRef,
+		Local:         observed.Local,
+		Remote:        observed.Remote,
+		Worktrees:     nil,
 	}
 	refs.Worktrees, err = s.ListLinkedWorktrees(ctx, repoRoot)
 	if err != nil {
@@ -124,7 +133,9 @@ func readDetails(r *RefObservation, out string, specs map[string][]string) (map[
 			r.Local = append(r.Local, ref)
 			if tracking[0] != "" || tracking[1] != "" || tracking[2] != "" {
 				r.Tracking[ref.Ref] = TrackingRef{
-					Ref: tracking[0], Remote: tracking[1], Branch: strings.TrimPrefix(tracking[2], localRefPrefix),
+					Ref:    tracking[0],
+					Remote: tracking[1],
+					Branch: strings.TrimPrefix(tracking[2], localRefPrefix),
 				}
 			}
 		} else if !symbolic || !strings.HasSuffix(ref.Ref, "/"+headName) {

@@ -401,8 +401,9 @@ it('shows fresh degraded Settings diagnostics from Search', async () => {
     browse('/');
     const settings = screen.getByRole('button', { name: 'Settings' });
     fireEvent.click(settings);
-    expect(await screen.findByText('Hybrid')).toBeVisible();
-    fireEvent.click(settings);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Memory & Search' }));
+    await waitFor(() => expect(screen.getByText('Hybrid')).toBeVisible());
+    fireEvent.keyDown(window, { key: 'Escape' });
     degraded = true;
     // Act by opening diagnostics from the fallback search banner.
     fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
@@ -410,8 +411,11 @@ it('shows fresh degraded Settings diagnostics from Search', async () => {
       target: { value: 'Needle' },
     });
     fireEvent.click(await screen.findByRole('button', { name: 'View diagnostics' }));
-    // Assert stale healthy data is not displayed while fresh diagnostics are pending.
+    // Assert Search diagnostics opens directly on Memory & Search without showing stale healthy data.
     const section = await screen.findByRole('region', { name: 'Memory & Search' });
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Memory & Search', selected: true })).toBeVisible(),
+    );
     expect(within(section).queryByText('Hybrid')).toBeNull();
     release(
       Response.json({

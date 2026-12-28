@@ -4,11 +4,12 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import type { ReloadResult } from '../../api/types';
+import type { SettingsTab } from '../settings/SettingsModal';
 import { TopBar } from './TopBar';
 
 /** Supplies the same controlled Settings state as the workbench shell. */
 function StatefulTopBar(props: Omit<Parameters<typeof TopBar>[0], 'settings'>) {
-  const settings = useState(false);
+  const settings = useState<SettingsTab | null>(null);
   return <TopBar {...props} settings={settings} />;
 }
 

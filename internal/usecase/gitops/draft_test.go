@@ -33,7 +33,7 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 	t.Parallel()
 
 	cases := []string{
-		"explicit", "task", "fallback", "empty-style", "ineligible", "missing", "unavailable", "none",
+		"explicit", "priority", "fallback", "empty-style", "ineligible", "missing", "unavailable", "none",
 		"settings-error", "canceled",
 	}
 	for _, name := range cases {
@@ -58,10 +58,10 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 				gitops.FieldThinking: settings.StringValue("low"),
 			}
 			project := map[string]settings.Value{gitops.FieldInstructions: settings.StringValue(projectStyle)}
-			preferred := backend("task-writer", writerKind, true)
-			fallback := backend("a-writer", writerKind, true)
+			preferred := backend("z-primary", writerKind, true)
+			fallback := backend("a-secondary", secondaryWriterKind, true)
 			other := backend("terminal", "other", true)
-			options, selected := []CatalogBackend{other, preferred, fallback}, preferred
+			options, selected := []CatalogBackend{other, fallback, preferred}, preferred
 			var wantErr error
 			switch name {
 			case "explicit":
@@ -71,7 +71,7 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 				options, selected = []CatalogBackend{
 					other,
 					preferred,
-					backend("z-writer", writerKind, true),
+					backend("z-secondary", secondaryWriterKind, true),
 					fallback,
 				}, fallback
 			case "empty-style":
@@ -136,7 +136,11 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(
 				t,
-				gitops.DraftCommitResult{Message: "Subject\n\nBody", IndexHash: indexHash, Truncated: true},
+				gitops.DraftCommitResult{
+					Message:   "Subject\n\nBody",
+					IndexHash: indexHash,
+					Truncated: true,
+				},
 				result,
 			)
 		})
@@ -218,8 +222,12 @@ func TestDraftReviewSelectedPair(t *testing.T) {
 					return tc.output, nil
 				})
 			cmd := web.GitDraftReviewCommand{
-				TaskID: taskID, SessionID: mo.None[string](), Root: root,
-				Remote: mo.None[string](), SourceBranch: "selected", TargetBranch: targetBranch,
+				TaskID:       taskID,
+				SessionID:    mo.None[string](),
+				Root:         root,
+				Remote:       mo.None[string](),
+				SourceBranch: "selected",
+				TargetBranch: targetBranch,
 			}
 
 			// Act by drafting the selected review pair.
@@ -229,7 +237,11 @@ func TestDraftReviewSelectedPair(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(
 				t,
-				gitops.DraftReviewResult{Title: tc.title, Description: tc.description, Truncated: true},
+				gitops.DraftReviewResult{
+					Title:       tc.title,
+					Description: tc.description,
+					Truncated:   true,
+				},
 				got,
 			)
 		})
@@ -250,8 +262,12 @@ func TestDraftReviewGuards(t *testing.T) {
 			expectAuthorization(t, f)
 			expectState(t, f, checkoutState())
 			cmd := web.GitDraftReviewCommand{
-				TaskID: taskID, SessionID: mo.None[string](), Root: root,
-				Remote: mo.None[string](), SourceBranch: sourceBranch, TargetBranch: targetBranch,
+				TaskID:       taskID,
+				SessionID:    mo.None[string](),
+				Root:         root,
+				Remote:       mo.None[string](),
+				SourceBranch: sourceBranch,
+				TargetBranch: targetBranch,
 			}
 			want := gitops.ErrReviewNotReady
 			switch name {

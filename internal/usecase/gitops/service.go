@@ -18,7 +18,7 @@ type Service struct {
 	authorizer CheckoutAuthorizer
 	git        GitExecutor
 	reviews    HostedReviewer
-	generators map[driver.Kind]TextGenerator
+	generators []TextGeneratorRegistration
 	settings   SettingsReader
 	catalog    CatalogReader
 	live       LiveNotifier
@@ -36,14 +36,21 @@ func New(
 	authorizer CheckoutAuthorizer,
 	git GitExecutor,
 	reviews HostedReviewer,
-	generators map[driver.Kind]TextGenerator,
+	generators []TextGeneratorRegistration,
 	settingsReader SettingsReader,
 	catalog CatalogReader,
 	live LiveNotifier,
 ) *Service {
 	return &Service{
-		authorizer: authorizer, git: git, reviews: reviews, generators: generators,
-		settings: settingsReader, catalog: catalog, live: live, mu: sync.Mutex{}, locks: make(map[string]*sync.Mutex),
+		authorizer: authorizer,
+		git:        git,
+		reviews:    reviews,
+		generators: slices.Clone(generators),
+		settings:   settingsReader,
+		catalog:    catalog,
+		live:       live,
+		mu:         sync.Mutex{},
+		locks:      make(map[string]*sync.Mutex),
 	}
 }
 
@@ -64,14 +71,15 @@ func (s *Service) lockCheckout(root string) func() {
 // ValidateWritingSettings builds the RM50 validator without depending on the settings service.
 func ValidateWritingSettings(
 	catalog CatalogReader,
-	generators map[driver.Kind]TextGenerator,
+	generators []TextGeneratorRegistration,
 ) func(context.Context, settings.Scope, map[string]settings.Value, map[string]settings.Value) []settings.FieldError {
+	registered := slices.Clone(generators)
 	return func(ctx context.Context, _ settings.Scope, effective, _ map[string]settings.Value) []settings.FieldError {
 		name := effective[gitops.FieldBackend].String
 		if name == "" {
 			return nil
 		}
-		candidates := writingCandidates(ctx, catalog, generators)
+		candidates := writingCandidates(ctx, catalog, registered)
 		for i := range candidates {
 			if candidates[i].Name == name {
 				return nil
@@ -90,23 +98,42 @@ func (s *Service) WritingBackends(ctx context.Context) ([]gitops.WritingBackend,
 	for i := range candidates {
 		backend := &candidates[i]
 		result = append(result, gitops.WritingBackend{
-			Name: backend.Name, Available: backend.Available, Diagnostic: backend.Diagnostic,
+			Name:       backend.Name,
+			Available:  backend.Available,
+			Diagnostic: backend.Diagnostic,
 		})
 	}
 	return result, nil
 }
 
-// writingCandidates is the shared eligibility filter and orders automatic choices by backend name.
+// generatorFor returns the registered generator and priority rank for a driver kind.
+func generatorFor(generators []TextGeneratorRegistration, kind driver.Kind) (TextGenerator, int, bool) {
+	for rank, entry := range generators {
+		if entry.Driver == kind && entry.Generator != nil {
+			return entry.Generator, rank, true
+		}
+	}
+	return nil, 0, false
+}
+
+// writingCandidates filters to eligible drivers and orders them by registration priority, then name.
 func writingCandidates(
-	ctx context.Context, catalog CatalogReader, generators map[driver.Kind]TextGenerator,
+	ctx context.Context, catalog CatalogReader, generators []TextGeneratorRegistration,
 ) []CatalogBackend {
 	backends := catalog.Backends(ctx)
 	eligible := make([]CatalogBackend, 0, len(backends))
 	for i := range backends {
-		if generators[backends[i].Config.Driver] != nil {
+		if _, _, ok := generatorFor(generators, backends[i].Config.Driver); ok {
 			eligible = append(eligible, backends[i])
 		}
 	}
-	slices.SortFunc(eligible, func(a, b CatalogBackend) int { return cmp.Compare(a.Name, b.Name) })
+	slices.SortFunc(eligible, func(a, b CatalogBackend) int {
+		_, rankA, _ := generatorFor(generators, a.Config.Driver)
+		_, rankB, _ := generatorFor(generators, b.Config.Driver)
+		if rankCmp := cmp.Compare(rankA, rankB); rankCmp != 0 {
+			return rankCmp
+		}
+		return cmp.Compare(a.Name, b.Name)
+	})
 	return eligible
 }

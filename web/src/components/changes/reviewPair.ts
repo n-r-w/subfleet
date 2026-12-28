@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { fetchReviewStatus, type GitSchemas, type ReviewPair } from '../../api/git';
 
 /** Selector for the status lookup; the host resolves an omitted target. */
@@ -69,23 +70,43 @@ export function reviewLabel(
   return kind === 'review' ? 'Prepare review text' : `Prepare ${kind} text`;
 }
 
-/** Uses pair and checkout identity rather than sharing status between unrelated refs. */
+/** Uses pair, publication state, and focus refreshes so external pushes and PRs stay current. */
 export function useReviewStatus(context: ReviewContext | undefined, pair?: ReviewSelection) {
-  return useQuery({
+  const active = pair ?? context?.pair;
+  const remote = active?.remote;
+  const source = active?.source_branch;
+  const remoteRef = remote && source ? `refs/remotes/${remote}/${source}` : undefined;
+  const sourcePublishedOnRemote =
+    !!remoteRef &&
+    !!context?.state.compare_refs.some((ref) => ref === remoteRef || ref === `${remote}/${source}`);
+  const query = useQuery({
     queryKey: [
       'gitReview',
       context?.task,
-      pair ?? context?.pair,
+      active,
       context?.state.branch,
       context?.state.head_oid,
+      context?.state.upstream,
       context?.state.upstream_oid,
+      context?.state.ahead,
+      context?.state.behind,
+      sourcePublishedOnRemote,
       context?.state.base_ref,
     ],
     enabled: !!context,
     queryFn: ({ signal }) => {
       if (!context) throw Error('Checkout is unavailable.');
-      return fetchReviewStatus(context.task, pair ?? context.pair, signal);
+      return fetchReviewStatus(context.task, active ?? context.pair, signal);
     },
     retry: false,
+    refetchOnWindowFocus: true,
   });
+  const { refetch } = query;
+  useEffect(() => {
+    if (!context) return;
+    const refresh = () => void refetch();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [context, refetch]);
+  return query;
 }

@@ -28,7 +28,11 @@ func TestPublishedBranchComparison(t *testing.T) {
 	fixtureGit(t, root, "add", "staged")
 	stagedHash := observe(t, s, root).IndexHash
 	params := gituc.PushParams{
-		Root: root, Remote: "origin", DestinationBranch: "feature", SetUpstream: true, ForceWithLease: false,
+		Root:                root,
+		Remote:              "origin",
+		DestinationBranch:   "feature",
+		SetUpstream:         true,
+		ForceWithLease:      false,
 		ExpectedUpstreamOID: mo.None[string](),
 	}
 	// Act by publishing and reading the selected checkout against its recorded original base.
@@ -77,7 +81,11 @@ func TestPushTransportFailure(t *testing.T) {
 	put(t, root, "staged", "local\n")
 	fixtureGit(t, root, "add", "staged")
 	params := gituc.PushParams{
-		Root: root, Remote: "origin", DestinationBranch: "main", SetUpstream: false, ForceWithLease: false,
+		Root:                root,
+		Remote:              "origin",
+		DestinationBranch:   "main",
+		SetUpstream:         false,
+		ForceWithLease:      false,
 		ExpectedUpstreamOID: mo.None[string](),
 	}
 	// Act by attempting to push to the unavailable repository.

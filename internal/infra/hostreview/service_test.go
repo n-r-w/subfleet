@@ -58,7 +58,11 @@ func TestParseRemote(t *testing.T) {
 			got := parseRemote(tc.raw)
 
 			// Assert host identity, full repository path, and provider.
-			require.Equal(t, remote{host: tc.host, repo: tc.repo, provider: tc.provider}, got)
+			require.Equal(t, remote{
+				host:     tc.host,
+				repo:     tc.repo,
+				provider: tc.provider,
+			}, got)
 		})
 	}
 }
@@ -72,7 +76,11 @@ func TestGitHubLookupRejectsFork(t *testing.T) {
 		`"headRepository":{"name":"Repo"},"headRepositoryOwner":{"login":"fork"}}`
 	const same = `{"number":2,"title":"Title","url":"https://github.com/team/repo/pull/2","isDraft":true,` +
 		`"headRefName":"topic","baseRefName":"main","headRepository":{"name":"Repo"},"headRepositoryOwner":{"login":"TEAM"}}`
-	r := remote{host: "github.com", repo: "team/repo", provider: gitops.ProviderGitHub}
+	r := remote{
+		host:     "github.com",
+		repo:     "team/repo",
+		provider: gitops.ProviderGitHub,
+	}
 
 	// Act on a response containing both entries.
 	got, err := githubReview("["+fork+","+same+"]", r, "topic", "main")
@@ -80,7 +88,10 @@ func TestGitHubLookupRejectsFork(t *testing.T) {
 	// Assert only the same repository matches.
 	require.NoError(t, err)
 	require.Equal(t, gitops.HostedReview{
-		Number: 2, Title: "Title", URL: "https://github.com/team/repo/pull/2", Draft: true,
+		Number: 2,
+		Title:  "Title",
+		URL:    "https://github.com/team/repo/pull/2",
+		Draft:  true,
 	}, got)
 
 	// Act on an otherwise identical response with only the fork.
@@ -108,7 +119,10 @@ func TestGitLabLookupRejectsFork(t *testing.T) {
 	// Assert lookup returns the same-project IID rather than the global ID.
 	require.NoError(t, err)
 	require.Equal(t, gitops.HostedReview{
-		Number: 3, Title: "Draft: Title", URL: "https://gitlab.com/group/sub/repo/-/merge_requests/3", Draft: true,
+		Number: 3,
+		Title:  "Draft: Title",
+		URL:    "https://gitlab.com/group/sub/repo/-/merge_requests/3",
+		Draft:  true,
 	}, got)
 
 	// Act on a response containing just the fork and unknown project.

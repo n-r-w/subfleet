@@ -61,7 +61,10 @@ func (*Service) GenerateText(ctx context.Context, req gitopsuc.GenerateTextReque
 		ctx, draftName, binary, dir, args, env, req.Prompt, draftStdoutLimit,
 	)
 	if err != nil {
-		return "", &gitops.CommandError{Cause: err, Stderr: stderr}
+		return "", &gitops.CommandError{
+			Cause:  err,
+			Stderr: stderr,
+		}
 	}
 	return strings.TrimSpace(stdout), nil
 }

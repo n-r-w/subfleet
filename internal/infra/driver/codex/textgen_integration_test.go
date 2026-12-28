@@ -97,11 +97,17 @@ func TestGenerateTextFailures(t *testing.T) {
 func draftTestRequest(dir string) gitopsuc.GenerateTextRequest {
 	return gitopsuc.GenerateTextRequest{
 		Backend: config.Backend{
-			Driver: "", Profile: "", Bin: "codex", ExtraArgs: []string{"--do-not-forward"},
-			Env: map[string]string{"PATH": dir}, Settings: []byte(`{"codex_home":"isolated-home"}`),
+			Driver:    "",
+			Profile:   "",
+			Bin:       "codex",
+			ExtraArgs: []string{"--do-not-forward"},
+			Env:       map[string]string{"PATH": dir},
+			Settings:  []byte(`{"codex_home":"isolated-home"}`),
 		},
-		Model: mo.Some("test-model"), Thinking: mo.Some("low"),
-		SystemPrompt: "system rules", Prompt: "input prompt",
+		Model:        mo.Some("test-model"),
+		Thinking:     mo.Some("low"),
+		SystemPrompt: "system rules",
+		Prompt:       "input prompt",
 	}
 }
 

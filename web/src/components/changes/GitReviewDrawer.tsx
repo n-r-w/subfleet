@@ -228,6 +228,7 @@ export default function GitReviewDrawer({
                 : `An open ${kind} already exists for these branches.`}
             </p>
             <Button
+              size="small"
               type="primary"
               href={existing.url}
               target="_blank"
@@ -247,6 +248,7 @@ export default function GitReviewDrawer({
             <>
               <p>Published changes only. Local edits are excluded.</p>
               <Button
+                size="small"
                 aria-label={generateLabel}
                 icon={request.busy ? <StopOutlined aria-hidden /> : <WritingIcon />}
                 disabled={!!draft.submitting || (!request.busy && (!canGenerate || !canonical))}
@@ -326,6 +328,7 @@ export default function GitReviewDrawer({
                     Draft
                   </Checkbox>
                   <Button
+                    size="small"
                     aria-label={createLabel}
                     type="primary"
                     loading={draft.submitting}

@@ -59,10 +59,18 @@ func TestHostedReviewCLI(t *testing.T) {
 	} {
 		t.Run(tc.binary, func(t *testing.T) {
 			svc := New()
-			inspect := gitopsuc.ReviewInspectRequest{RemoteURL: tc.remote, SourceBranch: "topic", TargetBranch: "main"}
+			inspect := gitopsuc.ReviewInspectRequest{
+				RemoteURL:    tc.remote,
+				SourceBranch: "topic",
+				TargetBranch: "main",
+			}
 			create := gitopsuc.ReviewCreateRequest{
-				RemoteURL: tc.remote, SourceBranch: "topic", TargetBranch: "main",
-				Title: "Title", Description: "first\nsecond", Draft: true,
+				RemoteURL:    tc.remote,
+				SourceBranch: "topic",
+				TargetBranch: "main",
+				Title:        "Title",
+				Description:  "first\nsecond",
+				Draft:        true,
 			}
 			binary := filepath.Join(dir, tc.binary)
 
@@ -112,7 +120,12 @@ esac`)
 			result, err := svc.CreateReview(t.Context(), create)
 			// Assert the CLI accepted the exact arguments and returned the created review.
 			require.NoError(t, err)
-			require.Equal(t, gitops.HostedReview{Number: 2, Title: "Title", URL: tc.url, Draft: true}, result.Review)
+			require.Equal(t, gitops.HostedReview{
+				Number: 2,
+				Title:  "Title",
+				URL:    tc.url,
+				Draft:  true,
+			}, result.Review)
 
 			// Arrange successful creation with no parseable number, but a successful lookup.
 			writeReviewCLI(t, binary, `case "$2" in

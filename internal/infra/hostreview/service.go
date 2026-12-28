@@ -57,14 +57,27 @@ func (*Service) InspectReview(ctx context.Context, req gitopsuc.ReviewInspectReq
 	r := parseRemote(req.RemoteURL)
 	name, missingReason := r.cli()
 	status := gitops.ReviewStatus{
-		Provider: r.provider, Host: mo.EmptyableToOption(r.host), Repo: mo.EmptyableToOption(r.repo),
-		Remote: mo.None[string](), CLIName: mo.EmptyableToOption(name),
-		CLIStatus: gitops.CLIReady, CLIReason: mo.None[string](),
-		SourceBranch: req.SourceBranch, TargetBranch: req.TargetBranch,
-		SourceTipOID: mo.None[string](), TargetTipOID: mo.None[string](),
-		SourcePublished: false, SourceAhead: 0, SourceBehind: 0, SameBranch: req.SourceBranch == req.TargetBranch,
-		CommitCount: 0, LookupStatus: gitops.LookupUnavailable, LookupError: mo.None[string](),
-		Existing: mo.None[gitops.HostedReview](), SourceBranches: nil, TargetBranches: nil,
+		Provider:        r.provider,
+		Host:            mo.EmptyableToOption(r.host),
+		Repo:            mo.EmptyableToOption(r.repo),
+		Remote:          mo.None[string](),
+		CLIName:         mo.EmptyableToOption(name),
+		CLIStatus:       gitops.CLIReady,
+		CLIReason:       mo.None[string](),
+		SourceBranch:    req.SourceBranch,
+		TargetBranch:    req.TargetBranch,
+		SourceTipOID:    mo.None[string](),
+		TargetTipOID:    mo.None[string](),
+		SourcePublished: false,
+		SourceAhead:     0,
+		SourceBehind:    0,
+		SameBranch:      req.SourceBranch == req.TargetBranch,
+		CommitCount:     0,
+		LookupStatus:    gitops.LookupUnavailable,
+		LookupError:     mo.None[string](),
+		Existing:        mo.None[gitops.HostedReview](),
+		SourceBranches:  nil,
+		TargetBranches:  nil,
 	}
 	if name == "" {
 		status.CLIStatus, status.CLIReason = gitops.CLIUnsupportedHost, mo.Some(unsupportedReason)
@@ -130,13 +143,18 @@ func (*Service) CreateReview(ctx context.Context, req gitopsuc.ReviewCreateReque
 	number, webURL := createdReviewLink(stdout, marker)
 	if number > 0 {
 		return gitops.CreateReviewResult{Review: gitops.HostedReview{
-			Number: number, Title: req.Title, URL: webURL, Draft: req.Draft,
+			Number: number,
+			Title:  req.Title,
+			URL:    webURL,
+			Draft:  req.Draft,
 		}}, nil
 	}
 
 	// A successful CLI exit is not safe to retry even if its output does not identify the new review.
 	review, err := r.lookup(ctx, binary, gitopsuc.ReviewInspectRequest{
-		RemoteURL: req.RemoteURL, SourceBranch: req.SourceBranch, TargetBranch: req.TargetBranch,
+		RemoteURL:    req.RemoteURL,
+		SourceBranch: req.SourceBranch,
+		TargetBranch: req.TargetBranch,
 	})
 	if err != nil {
 		return gitops.CreateReviewResult{}, fmt.Errorf("%s: %w", recheckMessage, err)
@@ -161,9 +179,17 @@ type remote struct {
 func parseRemote(raw string) remote {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return remote{host: "", repo: "", provider: gitops.ProviderNone}
+		return remote{
+			host:     "",
+			repo:     "",
+			provider: gitops.ProviderNone,
+		}
 	}
-	unsupported := remote{host: "", repo: "", provider: gitops.ProviderUnsupported}
+	unsupported := remote{
+		host:     "",
+		repo:     "",
+		provider: gitops.ProviderUnsupported,
+	}
 	const schemeSeparator = "://"
 	if !strings.Contains(raw, schemeSeparator) {
 		authority, path, ok := strings.Cut(raw, ":")
@@ -195,7 +221,11 @@ func parseRemote(raw string) remote {
 	case strings.Contains(host, gitlabHostMarker):
 		provider = gitops.ProviderGitLab
 	}
-	return remote{host: strings.ToLower(u.Host), repo: repo, provider: provider}
+	return remote{
+		host:     strings.ToLower(u.Host),
+		repo:     repo,
+		provider: provider,
+	}
 }
 
 // cli returns the executable and its missing-installation diagnostic for a supported host.
@@ -238,7 +268,10 @@ func (r remote) lookup(
 	}
 	stdout, stderr, err := r.run(ctx, binary, args, "")
 	if err != nil {
-		return gitops.HostedReview{}, &gitops.CommandError{Cause: err, Stderr: stderr}
+		return gitops.HostedReview{}, &gitops.CommandError{
+			Cause:  err,
+			Stderr: stderr,
+		}
 	}
 	if r.provider == gitops.ProviderGitLab {
 		return gitlabReview(stdout, req.SourceBranch, req.TargetBranch)

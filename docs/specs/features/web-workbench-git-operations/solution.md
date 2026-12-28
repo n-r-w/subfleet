@@ -70,9 +70,11 @@ Implement selected-checkout Git inspection and safe write operations, hosted Git
   - GitReviewDrawer.tsx   # Lazy-loaded hosted review form
   - git-review.css        # Deferred CSS imported only by lazy GitReviewDrawer
 - web/src/components/settings/ (new, lazy-loaded)
-  - GitSettingsSection.tsx     # Global git.commit & git.review preferences inside TopBar Settings popover
+  - SettingsModal.tsx          # Tabbed global Workbench Settings modal (General, Memory & Search, Git writing)
+  - GitWritingForm.tsx         # Shared global/project writing form (Backend / Model / Thinking chips / Instructions / View full prompt)
   - ProjectGitSettingsTab.tsx  # Per-project overrides & resets inside ProjectSettingsModal
   - git-settings.css           # Deferred CSS imported only by lazy Git settings components
+  - settings-modal.css         # Deferred CSS imported only by lazy SettingsModal
 ```
 
 ### Data Models
@@ -84,8 +86,8 @@ Implement selected-checkout Git inspection and safe write operations, hosted Git
      - `backend` (default `""`, max length 128): empty means auto-select; non-empty must name a configured backend whose driver supports `TextGenerator` (`pi`, `codex`).
      - `model` (default `""`, max length 256): optional model override.
      - `thinking` (default `""`, max length 64): optional thinking/effort level.
-     - `instructions` (max length 16384): built-in concise commit/review style instructions; explicit `""` disables extra style instructions while keeping the core output-format contract.
-   - Validation uses `usecase/gitops.ValidateWritingSettings` (wired once in `internal/app` using the exact same `CatalogReader` + `TextGenerator` map that serves `GET /git/writing-backends` and `Draft*`).
+     - `instructions` (max length 16384): built-in Conventional Commits commit instructions and concise review instructions; explicit `""` disables extra style instructions while keeping the core output-format contract.
+   - Validation uses `usecase/gitops.ValidateWritingSettings` (wired once in `internal/app` using the exact same `CatalogReader` + prioritized `[]TextGeneratorRegistration` list that serves `GET /git/writing-backends` and `Draft*`).
 
 2. **Checkout Git State (`internal/domain/gitops/state.go`)**:
    - `CheckoutState`: `HeadOID`, `Branch mo.Option[string]`, `Detached`, `Unborn`, `IndexHash`, `Upstream mo.Option[string]`, `UpstreamRemote mo.Option[string]`, `UpstreamBranch mo.Option[string]`, `UpstreamOID mo.Option[string]`, `UpstreamGone`, `UpstreamUnknown`, `Remote mo.Option[string]`, `Remotes []string`, `Ahead`, `Behind`, `HasConflicts`, `ConflictFiles []string`, `BaseRef mo.Option[string]`, `DefaultBaseRef mo.Option[string]`, `CompareRefs []string`, `LocalBranches []string`, `HistoryError mo.Option[string]`.
@@ -97,7 +99,7 @@ Implement selected-checkout Git inspection and safe write operations, hosted Git
 ### Programming Interfaces
 
 1. **`internal/usecase/gitops/interfaces.go`**:
-   - `CheckoutAuthorizer`: `AuthorizeCheckout(ctx context.Context, taskID string, sessionID mo.Option[string], expectedRoot string) (AuthorizedCheckout, error)` where `AuthorizedCheckout` contains `Root`, `ProjectKey mo.Option[string]`, `WorktreeBaseRef mo.Option[string]`, `TaskBackend mo.Option[string]`.
+   - `CheckoutAuthorizer`: `AuthorizeCheckout(ctx context.Context, taskID string, sessionID mo.Option[string], expectedRoot string) (AuthorizedCheckout, error)` where `AuthorizedCheckout` contains `Root`, `ProjectKey mo.Option[string]`, `WorktreeBaseRef mo.Option[string]`.
    - `GitExecutor` (narrowed to methods `usecase/gitops` invokes): `InspectState`, `RemoteURL`, `ResolveRefOID`, `CommitCountBetween`, `Stage`, `Unstage`, `DiscardTracked`, `DeleteUntracked`, `Commit`, `Push`, `Fetch`, `PullFFOnly`, `CheckoutBranch`, `StagedDiffForDraft`, `ReviewDiffForDraft`.
      - `CommitCountBetween` accepts only full, resolved commit OIDs (base and head). `ReviewDiffForDraft` resolves its branch pair and rejects zero commits using those same OIDs before extracting input.
      - `StagedDiffForDraft` takes the expected index hash, rejects stale or empty snapshots before extraction, and returns the verified hash after checking that the index did not change during extraction.
@@ -111,7 +113,6 @@ Implement selected-checkout Git inspection and safe write operations, hosted Git
 2. **`internal/usecase/workbench/interfaces.go`**:
    - `GitInspector` (implemented by `infra/gitops`): `InspectState`, `CommittedChanges`, `RecentCommits`, `CommitDetail`, `CommittedPatch`, `CommitFilePatch`.
    - `WorkspaceCheckouts` (implemented by `usecase/workspace`): `ResolveCheckoutBinding(ctx context.Context, checkout workspace.CheckoutInfo) (projectKey mo.Option[string], worktreeBaseRef mo.Option[string], err error)` (reuses Reviewer's observed `CheckoutInfo`, derives `projectid.Key`, and calls `domain/workspace.CheckoutIndex.Associate` on the live root without re-inspecting disk).
-   - `ReviewOrigin` includes optional `TaskBackend mo.Option[string]` resolved from the managed task's saved launch settings when present (none for external tasks).
 
 3. **Driver-local isolated one-shot `TextGenerator` (`internal/infra/driver/{pi,codex}/textgen.go` + `internal/infra/driver/proc/process.go`)**:
    - **`proc.RunWithStdinStdout`**: Small extension beside `proc.RunWithStdout` sharing the exact detached process-group teardown on `ctx.Done()` while piping bounded prompt text to stdin.
@@ -180,14 +181,14 @@ In `api/operator/main.tsp` (all routes tagged `@tag("web")`, with concrete reque
    - **Total prompt budget**: Cap the entire assembled user prompt (`<= 32 KiB` combined across stat + log + patch), setting `truncated: true` when trimmed.
    - **Commit draft**: Strictly staged index only (`git diff --cached --stat` + bounded `git diff --cached`, excluding protected paths). Verifies `expected_index_hash` matches live index before generating and returns `index_hash`.
    - **Review draft**: Strictly selected `target...source` (`git log <target>..<source>` + `git diff --stat <target>...<source>` + bounded `git diff <target>...<source>`, excluding protected paths — always using selected `source`, never `HEAD` when `source != branch`).
-   - **Backend selection**: Uses resolved RM50 `backend` if set (failing cleanly if missing or unsupported); if empty, prefers task's backend when supported, else first available eligible backend.
+   - **Backend selection**: Uses resolved RM50 `backend` if set (failing cleanly if missing or unsupported); if empty (`Auto`), picks the first available backend in deterministic driver priority order (`pi` before `codex`, then alphabetical by backend name), independent of the current chat's backend.
 
 4. **Web Workbench UI (`web/src/components/changes/` & `web/src/components/settings/`)**:
    - **Lazy boundaries**:
      - `MonitorShell.tsx` lazy-loads `ChangesPanel` (`React.lazy(() => import('../changes/ChangesPanel'))`) wrapped in `ChunkErrorBoundary` + `Suspense`. `changes.css` is imported ONLY by `ChangesPanel.tsx`.
      - `FileViewerDrawer.tsx` / `MonitorShell.tsx` lazy-loads `GitReviewDrawer` (`git-review.css` imported ONLY there) wrapped in `ChunkErrorBoundary`.
-     - `TopBar.tsx` lazy-loads `GitSettingsSection` and `ProjectSettingsModal.tsx` lazy-loads `ProjectGitSettingsTab` (`git-settings.css` imported ONLY there), both wrapped in `ChunkErrorBoundary`.
-     - Register all new lazy modules and deferred CSS selectors (`.sf-changes-toolbar`, `.sf-git-review-drawer`, `.sf-git-settings`) in `web/build/startupPolicy.ts`.
+     - `TopBar.tsx` lazy-loads `SettingsModal` (`General`, `Memory & Search`, `Git writing`) and `ProjectSettingsModal.tsx` lazy-loads `ProjectGitSettingsTab` (`git-settings.css` and `settings-modal.css` imported ONLY there), both wrapped in `ChunkErrorBoundary`.
+     - Register all new lazy modules and deferred CSS selectors (`.sf-changes-toolbar`, `.sf-git-review-drawer`, `.sf-git-settings`, `.sf-settings-dialog`) in `web/build/startupPolicy.ts`.
    - **Historical diff URL & drawer routing**:
      - Extend `useReview.ts` with `diffLayer`, `diffBase`, `diffCommit` query params (`layer`, `base`, `commit` when non-local).
      - `DiffView` includes `(layer, base, commit)` in its query key, renders `Staged`, `Unstaged`, `Committed (<base>)`, or `<shortOID> <subject>` headers, and pages Previous/Next across the active scope's visible file list (including historical-only files when local working tree is clean).

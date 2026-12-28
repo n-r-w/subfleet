@@ -12,6 +12,9 @@
   gap: 10px;
   padding: 16px;
 }
+.sf-git-review-body > .ant-btn {
+  justify-self: start;
+}
 .sf-git-review-body p {
   margin-block: 0;
   color: var(--sf-text-muted);

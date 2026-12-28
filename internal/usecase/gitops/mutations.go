@@ -91,8 +91,12 @@ func (s *Service) Commit(ctx context.Context, cmd web.GitCommitCommand) (gitops.
 	}
 	s.live.NotifyWorkspaceChanged()
 	result := gitops.CommitResult{
-		Committed: true, CommitOID: oid, ShortOID: shortOID, PushSucceeded: mo.None[bool](),
-		PushError: mo.None[string](), PushErrorKind: mo.None[gitops.PushErrorKind](),
+		Committed:     true,
+		CommitOID:     oid,
+		ShortOID:      shortOID,
+		PushSucceeded: mo.None[bool](),
+		PushError:     mo.None[string](),
+		PushErrorKind: mo.None[gitops.PushErrorKind](),
 	}
 	if cmd.Push {
 		pushResult, pushErr := s.git.Push(ctx, params)
@@ -139,8 +143,12 @@ func commitPushParams(root string, cmd web.GitCommitCommand, state gitops.Checko
 		}
 	}
 	params := PushParams{
-		Root: root, Remote: remote, DestinationBranch: destination, SetUpstream: cmd.SetUpstream,
-		ForceWithLease: false, ExpectedUpstreamOID: mo.None[string](),
+		Root:                root,
+		Remote:              remote,
+		DestinationBranch:   destination,
+		SetUpstream:         cmd.SetUpstream,
+		ForceWithLease:      false,
+		ExpectedUpstreamOID: mo.None[string](),
 	}
 	return params, validatePush(params)
 }
@@ -149,8 +157,12 @@ func commitPushParams(root string, cmd web.GitCommitCommand, state gitops.Checko
 func (s *Service) Push(ctx context.Context, cmd web.GitPushCommand) (gitops.PushResult, error) {
 	return mutate(ctx, s, cmd.TaskID, cmd.SessionID, cmd.Root, func(root string) (gitops.PushResult, error) {
 		params := PushParams{
-			Root: root, Remote: cmd.Remote, DestinationBranch: cmd.DestinationBranch, SetUpstream: cmd.SetUpstream,
-			ForceWithLease: cmd.ForceWithLease, ExpectedUpstreamOID: cmd.ExpectedUpstreamOID,
+			Root:                root,
+			Remote:              cmd.Remote,
+			DestinationBranch:   cmd.DestinationBranch,
+			SetUpstream:         cmd.SetUpstream,
+			ForceWithLease:      cmd.ForceWithLease,
+			ExpectedUpstreamOID: cmd.ExpectedUpstreamOID,
 		}
 		if err := validatePush(params); err != nil {
 			return gitops.PushResult{}, err

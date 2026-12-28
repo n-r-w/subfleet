@@ -118,25 +118,6 @@
   background: var(--sf-surface);
   font-size: 9px;
 }
-.sf-settings-content {
-  width: min(320px, calc(100vw - 42px));
-  max-height: calc(100vh - 72px);
-  overflow-y: auto;
-}
-
-@media (max-width: 420px) {
-  .sf-settings-popover.ant-popover {
-    /* biome-ignore lint/complexity/noImportantStyles: Override the popup engine's inline horizontal offsets on phones. */
-    inset-inline: 12px !important;
-  }
-  .sf-settings-popover .ant-popover-arrow {
-    display: none;
-  }
-  .sf-settings-content {
-    width: 100%;
-  }
-}
-
 .sf-project-memory-badge {
   position: relative;
   display: inline-flex;
@@ -156,7 +137,6 @@
   margin: 0;
   border: 0;
   padding: 0;
-  max-width: 225px;
   color: var(--sf-text);
 }
 .sf-sending legend {

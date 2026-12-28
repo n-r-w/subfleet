@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SettingsSchemas } from '../../api/settings';
 import { GitWritingForm } from './GitWritingForm';
@@ -71,10 +71,9 @@ it.each([undefined, 'project/key'])(
       expect(screen.queryByText(/Inherited: Inherited instructions/)).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
       expect(close).toHaveBeenCalledOnce();
-      fireEvent.click(screen.getByRole('button', { name: 'Set explicitly: Instructions' }));
-      expect(save).toBeEnabled();
     }
     fireEvent.change(input, { target: { value: '' } });
+    expect(save).toBeEnabled();
     fireEvent.click(save);
     // Assert
     const base = project ? '/api/v1/web/projects/project%2Fkey/settings' : '/api/v1/web/settings';
@@ -102,3 +101,65 @@ it.each([undefined, 'project/key'])(
     });
   },
 );
+
+// Thinking quick chips update the field and View full prompt reflects live edits against the fixed contract.
+it('applies thinking quick chips and previews the full prompt live', async () => {
+  // Arrange a global commit namespace with default model, thinking, and instructions.
+  const stringValue = (string_value: string) => ({ kind: 'string' as const, string_value });
+  const field = (key: string, val: string): SettingsSchemas['WebResolvedSettingField'] => ({
+    key,
+    kind: 'string',
+    value: stringValue(val),
+    source: 'default',
+    explicit: false,
+    inherited_value: stringValue(val),
+    default_value: stringValue(val),
+    allow_project_override: true,
+    allow_empty: true,
+  });
+  const namespace: SettingsSchemas['WebResolvedSettingsNamespace'] = {
+    namespace: 'git.commit',
+    scope: 'global',
+    fields: [
+      field('backend', ''),
+      field('model', ''),
+      field('thinking', ''),
+      field('instructions', 'Use Conventional Commits.'),
+    ],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input) => {
+      if (String(input).endsWith('/writing-backends'))
+        return Response.json({ backends: [{ name: 'pi', available: true }] });
+      return Response.json({ namespaces: [namespace] });
+    }),
+  );
+
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <GitWritingForm />
+    </QueryClientProvider>,
+  );
+
+  // Act by clicking a thinking chip and expanding the full prompt preview.
+  const thinking = await screen.findByRole('textbox', { name: 'Thinking' });
+  expect(thinking).toHaveAttribute('placeholder', 'CLI default');
+  fireEvent.click(screen.getByRole('button', { name: 'low' }));
+  expect(thinking).toHaveValue('low');
+
+  const summary = screen.getByText('View full prompt');
+  fireEvent.click(summary);
+  const instructions = screen.getByRole('textbox', { name: 'Instructions' });
+  fireEvent.change(instructions, { target: { value: 'Custom commit style.' } });
+
+  // Assert the full prompt combines the fixed base contract and live style instructions.
+  const preview = summary.closest('details');
+  expect(preview).not.toBeNull();
+  expect(
+    await within(preview as HTMLElement).findByText(
+      /Write a Git commit message for the staged changes\./,
+    ),
+  ).toBeVisible();
+  expect(within(preview as HTMLElement).getByText(/Custom commit style\./)).toBeVisible();
+});

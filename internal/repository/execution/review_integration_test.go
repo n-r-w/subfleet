@@ -106,20 +106,6 @@ func TestReviewScope(t *testing.T) {
 		SessionID: mo.Some("other"),
 	}
 
-	// Act by reading the managed task and a separate external task.
-	facts, err := queries.ReviewDirectories(ctx, task.TaskID)
-	require.NoError(t, err)
-	// Assert the saved backend belongs to the task, even when a delegated member is selected.
-	for _, fact := range facts {
-		require.Equal(t, mo.Some("saved-writer"), fact.TaskBackend)
-	}
-	external, err := queries.ReviewDirectories(ctx, "orch-2")
-	require.NoError(t, err)
-	require.NotEmpty(t, external)
-	for _, fact := range external {
-		require.True(t, fact.TaskBackend.IsNone())
-	}
-
 	// Act from the root and a nested member.
 	changes, err := svc.Changes(ctx, task, mo.None[string](), mo.None[string]())
 	// Assert only this task's physical worktrees contribute to sharing.

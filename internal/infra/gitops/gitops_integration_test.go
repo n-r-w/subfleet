@@ -362,8 +362,12 @@ func TestRemoteOperations(t *testing.T) {
 	fixtureGit(t, remote, "init", "--bare", "-q", "-b", "main")
 	fixtureGit(t, root, "remote", "add", "origin", remote)
 	params := gituc.PushParams{
-		Root: root, Remote: "origin", DestinationBranch: "main",
-		SetUpstream: true, ForceWithLease: false, ExpectedUpstreamOID: mo.None[string](),
+		Root:                root,
+		Remote:              "origin",
+		DestinationBranch:   "main",
+		SetUpstream:         true,
+		ForceWithLease:      false,
+		ExpectedUpstreamOID: mo.None[string](),
 	}
 	published, err := s.Push(t.Context(), params)
 	require.NoError(t, err)

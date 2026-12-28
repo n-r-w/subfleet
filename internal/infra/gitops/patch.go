@@ -33,7 +33,10 @@ func (s *Service) CommittedPatch(
 	if err != nil {
 		return gitops.CommittedFile{}, "", err
 	}
-	return s.patch(ctx, root, path, comparison{revision: base + threeDots + tip, kind: compareTrees})
+	return s.patch(ctx, root, path, comparison{
+		revision: base + threeDots + tip,
+		kind:     compareTrees,
+	})
 }
 
 // CommitFilePatch returns a single admitted file's patch from the selected commit.
@@ -45,7 +48,10 @@ func (s *Service) CommitFilePatch(ctx context.Context, root, oid, path string) (
 	if err != nil {
 		return gitops.CommittedFile{}, "", err
 	}
-	return s.patch(ctx, root, path, comparison{revision: oid, kind: compareCommit})
+	return s.patch(ctx, root, path, comparison{
+		revision: oid,
+		kind:     compareCommit,
+	})
 }
 
 // patch checks the whole rename pair before requesting a single file's stats or content.
@@ -92,7 +98,11 @@ func previewPatch(
 	if file.Preview != review.Text {
 		return file, "", nil
 	}
-	data := cappedOutput{buf: bytes.Buffer{}, limit: previewPatchBytes, truncated: false}
+	data := cappedOutput{
+		buf:       bytes.Buffer{},
+		limit:     previewPatchBytes,
+		truncated: false,
+	}
 	err = run(ctx, root, read|literal, nil, &data, append(c.args(patchOption), paths...)...)
 	if err != nil {
 		return inaccessible(file, err)
@@ -149,7 +159,11 @@ func blobPreview(ctx context.Context, root string, c comparison, paths []string)
 // checkBlobSizes classifies inadmissibly large revisions without reading their content.
 func checkBlobSizes(ctx context.Context, root, input string) (review.Preview, error) {
 	const catFile, batchSizes = "cat-file", "--batch-check=%(objectsize)"
-	out := cappedOutput{buf: bytes.Buffer{}, limit: maxOutput, truncated: false}
+	out := cappedOutput{
+		buf:       bytes.Buffer{},
+		limit:     maxOutput,
+		truncated: false,
+	}
 	if err := run(ctx, root, read, strings.NewReader(input), &out, catFile, batchSizes); err != nil {
 		return "", err
 	}

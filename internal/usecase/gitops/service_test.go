@@ -20,18 +20,19 @@ import (
 )
 
 const (
-	taskID                    = "task"
-	root                      = "/checkout"
-	canonicalRoot             = "/physical/checkout"
-	writerKind    driver.Kind = "writer-driver"
-	sourceBranch              = "feature"
-	targetBranch              = "main"
-	remote                    = "origin"
-	targetRef                 = "refs/remotes/origin/main"
-	sourceRef                 = "refs/heads/feature"
-	publishedRef              = "refs/remotes/origin/feature"
-	remoteURL                 = "https://example.test/team/repo.git"
-	indexHash                 = "reviewed-index"
+	taskID                          = "task"
+	root                            = "/checkout"
+	canonicalRoot                   = "/physical/checkout"
+	writerKind          driver.Kind = "writer-driver"
+	secondaryWriterKind driver.Kind = "secondary-writer-driver"
+	sourceBranch                    = "feature"
+	targetBranch                    = "main"
+	remote                          = "origin"
+	targetRef                       = "refs/remotes/origin/main"
+	sourceRef                       = "refs/heads/feature"
+	publishedRef                    = "refs/remotes/origin/feature"
+	remoteURL                       = "https://example.test/team/repo.git"
+	indexHash                       = "reviewed-index"
 )
 
 type fixture struct {
@@ -51,7 +52,10 @@ func setup(t *testing.T) fixture {
 	auth, git := NewMockCheckoutAuthorizer(ctrl), NewMockGitExecutor(ctrl)
 	reviews, gen := NewMockHostedReviewer(ctrl), NewMockTextGenerator(ctrl)
 	prefs, catalog, live := NewMockSettingsReader(ctrl), NewMockCatalogReader(ctrl), NewMockLiveNotifier(ctrl)
-	s := New(auth, git, reviews, map[driver.Kind]TextGenerator{writerKind: gen}, prefs, catalog, live)
+	s := New(auth, git, reviews, []TextGeneratorRegistration{
+		{Driver: writerKind, Generator: gen},
+		{Driver: secondaryWriterKind, Generator: gen},
+	}, prefs, catalog, live)
 	return fixture{
 		s:        s,
 		auth:     auth,
@@ -69,7 +73,6 @@ func checkoutBinding() AuthorizedCheckout {
 		Root:            canonicalRoot,
 		ProjectKey:      mo.Some("project"),
 		WorktreeBaseRef: mo.Some(targetRef),
-		TaskBackend:     mo.Some("task-writer"),
 	}
 }
 
@@ -81,13 +84,28 @@ func expectAuthorization(t *testing.T, f fixture) *gomock.Call {
 
 func checkoutState() gitops.CheckoutState {
 	return gitops.CheckoutState{
-		HeadOID: "local-tip", Branch: mo.Some(sourceBranch), Detached: false, Unborn: false,
-		IndexHash: indexHash, Upstream: mo.Some("origin/feature"), UpstreamRemote: mo.Some(remote),
-		UpstreamBranch: mo.Some(sourceBranch), UpstreamOID: mo.Some("local-tip"), UpstreamGone: false,
-		UpstreamUnknown: false, Remote: mo.Some(remote), Remotes: []string{remote}, Ahead: 0, Behind: 0,
-		HasConflicts: false, ConflictFiles: nil, BaseRef: mo.Some(targetRef), DefaultBaseRef: mo.Some(targetRef),
-		CompareRefs: []string{targetRef, publishedRef}, LocalBranches: []string{sourceBranch, targetBranch},
-		HistoryError: mo.None[string](),
+		HeadOID:         "local-tip",
+		Branch:          mo.Some(sourceBranch),
+		Detached:        false,
+		Unborn:          false,
+		IndexHash:       indexHash,
+		Upstream:        mo.Some("origin/feature"),
+		UpstreamRemote:  mo.Some(remote),
+		UpstreamBranch:  mo.Some(sourceBranch),
+		UpstreamOID:     mo.Some("local-tip"),
+		UpstreamGone:    false,
+		UpstreamUnknown: false,
+		Remote:          mo.Some(remote),
+		Remotes:         []string{remote},
+		Ahead:           0,
+		Behind:          0,
+		HasConflicts:    false,
+		ConflictFiles:   nil,
+		BaseRef:         mo.Some(targetRef),
+		DefaultBaseRef:  mo.Some(targetRef),
+		CompareRefs:     []string{targetRef, publishedRef},
+		LocalBranches:   []string{sourceBranch, targetBranch},
+		HistoryError:    mo.None[string](),
 	}
 }
 
@@ -99,9 +117,19 @@ func expectState(t *testing.T, f fixture, state gitops.CheckoutState) *gomock.Ca
 }
 
 func backend(name string, kind driver.Kind, available bool) CatalogBackend {
-	return CatalogBackend{Name: name, Config: config.Backend{
-		Driver: kind, Profile: "", Bin: name, ExtraArgs: nil, Env: nil, Settings: nil,
-	}, Available: available, Diagnostic: mo.None[string]()}
+	return CatalogBackend{
+		Name: name,
+		Config: config.Backend{
+			Driver:    kind,
+			Profile:   "",
+			Bin:       name,
+			ExtraArgs: nil,
+			Env:       nil,
+			Settings:  nil,
+		},
+		Available:  available,
+		Diagnostic: mo.None[string](),
+	}
 }
 
 // TestCheckoutMutationsSerializeByPhysicalRoot exercises aliased and independent checkouts concurrently.
@@ -193,26 +221,30 @@ func TestCheckoutMutationsSerializeByPhysicalRoot(t *testing.T) {
 	}
 }
 
-// TestWritingBackendsListsEligibleConfiguredWriters keeps unavailable eligible backends visible with diagnostics.
+// TestWritingBackendsListsEligibleConfiguredWriters keeps unavailable eligible backends visible in priority order.
 func TestWritingBackendsListsEligibleConfiguredWriters(t *testing.T) {
 	t.Parallel()
 
-	// Arrange an unsorted catalog with an ineligible driver and an unavailable eligible backend.
+	// Arrange an unsorted catalog with multiple driver priorities, an ineligible driver, and an unavailable backend.
 	f := setup(t)
 	unavailable := backend("z-writer", writerKind, false)
 	unavailable.Diagnostic = mo.Some("binary missing")
 	f.catalog.EXPECT().Backends(t.Context()).Return([]CatalogBackend{
-		unavailable, backend("terminal", "other", true), backend("a-writer", writerKind, true),
+		backend("a-secondary", secondaryWriterKind, true),
+		unavailable,
+		backend("terminal", "other", true),
+		backend("m-writer", writerKind, true),
 	})
 
 	// Act by listing the writing backends.
 	got, err := f.s.WritingBackends(t.Context())
 
-	// Assert that eligibility and diagnostics are preserved in deterministic order.
+	// Assert higher-priority drivers precede lower-priority ones, sorted alphabetically within each driver.
 	require.NoError(t, err)
 	assert.Equal(t, []gitops.WritingBackend{
-		{Name: "a-writer", Available: true, Diagnostic: mo.None[string]()},
+		{Name: "m-writer", Available: true, Diagnostic: mo.None[string]()},
 		{Name: "z-writer", Available: false, Diagnostic: unavailable.Diagnostic},
+		{Name: "a-secondary", Available: true, Diagnostic: mo.None[string]()},
 	}, got)
 }
 
@@ -234,7 +266,9 @@ func TestValidateWritingSettings(t *testing.T) {
 
 			// Arrange the effective project preferences and a live catalog if a backend is named.
 			f := setup(t)
-			validate := ValidateWritingSettings(f.catalog, map[driver.Kind]TextGenerator{writerKind: f.gen})
+			validate := ValidateWritingSettings(f.catalog, []TextGeneratorRegistration{
+				{Driver: writerKind, Generator: f.gen},
+			})
 			if tc.backend != "" {
 				f.catalog.EXPECT().Backends(t.Context()).Return([]CatalogBackend{
 					backend("terminal", "other", true), backend("writer", writerKind, false),

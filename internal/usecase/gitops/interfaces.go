@@ -7,6 +7,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 )
@@ -18,7 +19,6 @@ type AuthorizedCheckout struct {
 	Root            string            // Canonical, physical checkout root.
 	ProjectKey      mo.Option[string] // Registry identity for project-scoped preferences.
 	WorktreeBaseRef mo.Option[string] // Base ref recorded for the matched worktree.
-	TaskBackend     mo.Option[string] // Configured backend used to launch the task, if known.
 }
 
 // CheckoutAuthorizer verifies that a task or session owns the requested checkout.
@@ -126,6 +126,12 @@ type GenerateTextRequest struct {
 type TextGenerator interface {
 	// GenerateText runs one isolated generation and honors cancellation.
 	GenerateText(ctx context.Context, req GenerateTextRequest) (string, error)
+}
+
+// TextGeneratorRegistration pairs a driver kind with its isolated text generator in priority order.
+type TextGeneratorRegistration struct {
+	Driver    driver.Kind   // Configured driver kind handled by Generator.
+	Generator TextGenerator // Isolated one-shot text generator for Driver.
 }
 
 // SettingsReader supplies effective drafting preferences.
