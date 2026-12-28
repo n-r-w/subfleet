@@ -72,6 +72,10 @@ export function App() {
                   element={<MonitorShell themeMode={mode} onToggleTheme={toggleTheme} />}
                 />
                 <Route
+                  path="/projects/:projectKey"
+                  element={<MonitorShell themeMode={mode} onToggleTheme={toggleTheme} />}
+                />
+                <Route
                   path="/sessions/:sessionId"
                   element={<MonitorShell themeMode={mode} onToggleTheme={toggleTheme} />}
                 />

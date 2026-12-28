@@ -30,6 +30,8 @@ Provide fast, low-friction, multi-tab interactive shell sessions inside Web Work
 
 ## Requirements
 
+[Project Workspace FRQ.10–FRQ.11](../web-workbench-project-workspace/prd.md#functional-requirements) supersede the original terminal scoping and retention below. Terminal tabs now share a pool by canonical physical working directory across projects, chats, and subagents. Cleanup follows directory ownership, so deleting a chat does not close tabs still owned by its project, checkout, or another chat.
+
 ### Functional Requirements
 - [X] FRQ.01: Web Workbench displays `Terminal` as the fourth tab in the right Inspector header (`Activity`, `Changes`, `Files`, `Terminal`) whenever a chat is selected, without adding a separate Terminal button to the Top Bar (the existing Inspector toggle tooltip and accessible label reflect `Activity, Changes, Files, and Terminal`).
 - [X] FRQ.02: The right Inspector panel uses one shared width across all four tabs without automatically resizing when switching tabs, and allows dragging further left than `560 px` up to the available workspace width minus the left sidebar width and the `360 px` minimum center chat width, while preserving double-click reset to `320 px`.

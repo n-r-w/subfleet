@@ -185,6 +185,18 @@ export function Problem({ error }: { error: Error }) {
   );
 }
 
+/** Identifies the selected file and layer, independent of the preview surface. */
+export function diffViewKey(target: WorkspaceTarget, review: Review) {
+  return JSON.stringify([
+    workspaceTargetKey(target),
+    review.root,
+    review.path,
+    review.diffLayer,
+    review.diffBase,
+    review.diffCommit,
+  ]);
+}
+
 /** Checkout and navigation context shared by the Changes list and diff. */
 export interface CheckoutProps {
   /** Status query for the selected checkout. */

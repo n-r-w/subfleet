@@ -2,7 +2,7 @@ import { ArrowRightOutlined, DatabaseOutlined, PlusOutlined } from '@ant-design/
 import { App as AntApp, Button, Spin } from 'antd';
 import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
-import { taskDestination } from '../../state/useReview';
+import { type ProjectInspectorTab, taskDestination } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { detachedCheckoutLabel, stoppedLabel, taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
@@ -212,8 +212,10 @@ export function Chats({
   chatList,
   lifecycle,
   selected,
+  selectedProject,
   unseen,
   onSelect,
+  onSelectProject,
   onNewChat,
   onOpenAddProject,
   onOpenProjectSettings,
@@ -225,6 +227,10 @@ export function Chats({
   selected?: string;
   unseen: Map<string, string>;
   onSelect: () => void;
+  /** Project currently displayed in the center. */
+  selectedProject?: string;
+  /** Selects a registered project, optionally opening an Inspector tab. */
+  onSelectProject: (project: TaskCard['project'], tab?: ProjectInspectorTab) => void;
   /** Opens the launcher at the project or checkout represented by a sidebar row. */
   onNewChat?: (preset: LaunchPreset) => void;
   /** Opens the explicit project-registration dialog. */
@@ -335,6 +341,7 @@ export function Chats({
             parked,
             primaryCount,
           }) => {
+            const selectable = !archived && project.registered && !!project.path;
             const hiddenActivity =
               hidden.length || unloadedIds?.length
                 ? summarizeHiddenActivity(hidden, unseen, unloadedIds)
@@ -342,14 +349,28 @@ export function Chats({
             return (
               <section key={key} className="sf-project-section">
                 <ActionRow className="sf-group">
+                  {selectable && (
+                    <button
+                      type="button"
+                      className="sf-group-chev"
+                      aria-expanded={!closed}
+                      aria-label={`${closed ? 'Expand' : 'Collapse'} ${project.name}`}
+                      onClick={() => chatList.toggleCollapsed(key)}
+                    >
+                      <Chevron />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="sf-group-toggle"
-                    aria-expanded={!closed}
+                    aria-expanded={selectable ? undefined : !closed}
+                    aria-current={selectable && selectedProject === key ? 'page' : undefined}
                     title={project.path}
-                    onClick={() => chatList.toggleCollapsed(key)}
+                    onClick={() =>
+                      selectable ? onSelectProject(project) : chatList.toggleCollapsed(key)
+                    }
                   >
-                    <Chevron />
+                    {!selectable && <Chevron />}
                     <EntityIcon kind="project" />
                     <span className="sf-group-name">{project.name}</span>{' '}
                     {project.memory_excluded && (
@@ -419,6 +440,9 @@ export function Chats({
                       project={project}
                       archived={archived}
                       lifecycle={lifecycle}
+                      onOpenWorkspace={
+                        selectable ? (tab) => onSelectProject(project, tab) : undefined
+                      }
                       onOpenSettings={onOpenProjectSettings}
                       onSearchHistory={onSearchProject}
                     />

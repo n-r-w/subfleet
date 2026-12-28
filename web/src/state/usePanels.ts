@@ -101,7 +101,10 @@ export function usePanels() {
   return {
     container,
     overlay,
-    dismiss: () => setFloating(undefined),
+    dismiss: (forgetInspectorSource = false) => {
+      if (forgetInspectorSource) sources.current.delete(key);
+      setFloating(undefined);
+    },
     chats: panel('Chats'),
     activity: panel('Activity'),
   };

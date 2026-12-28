@@ -1,0 +1,386 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { inspect } from '../test/fileBrowser';
+import { emptyProjectPage } from '../test/fixtures';
+import { registerMonitorShellHooks } from '../test/monitorShell';
+import { browse, page, StubEventSource, task } from '../test/shell';
+import { chooseOption, connect } from '../test/workbench';
+
+/** A zero-chat project and two registered secondary checkouts. */
+const repo = { key: 'p_repo', name: 'Repository', root_path: '/work/repo', is_git: true };
+const linked = { id: 'w_topic', path: '/work/topic', branch: 'topic', ownership: 'managed' };
+const missing = {
+  id: 'w_missing',
+  path: '/work/missing',
+  branch: 'missing',
+  ownership: 'external',
+};
+const route = `/projects/${repo.key}`;
+
+/** Serve Web Workbench responses without an external daemon or provider. */
+function daemon(project = repo, override?: (url: URL, init?: RequestInit) => Response | undefined) {
+  const page = emptyProjectPage(project);
+  const main = { path: project.root_path, branch: 'main', chat_count: 0, running_count: 0 };
+  const worktrees = [
+    { ...linked, project_key: repo.key, lifecycle: 'ready', chat_count: 2, running_count: 1 },
+    {
+      ...missing,
+      project_key: repo.key,
+      lifecycle: 'ready',
+      missing_on_disk: true,
+      chat_count: 0,
+      running_count: 0,
+    },
+  ];
+  const guide = 'guide.md';
+  const nested = 'details.txt';
+  const nestedToken = 'nested-grant';
+  const change = {
+    path: guide,
+    preview: 'text',
+    index: {},
+    worktree: { status: 'M', lines: { added: 1, removed: 1 } },
+  };
+  const origin = { kind: 'project', id: project.key };
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), location.origin);
+    const custom = override?.(url, init);
+    if (custom) return custom;
+    const checkout = url.searchParams.get('worktree_id');
+    const cwd = checkout === linked.id ? linked.path : project.root_path;
+    if (url.pathname.endsWith('/files/tree'))
+      return Response.json({
+        root_path: cwd,
+        path: '',
+        entries: [{ kind: 'file', name: guide, path: guide, abs_path: `${cwd}/${guide}` }],
+      });
+    if (url.pathname.endsWith('/files/open'))
+      return Response.json({
+        ...inspect(guide, 'markdown', `${cwd}/${guide}`),
+        origin,
+        text: '[Details](details.txt)',
+        file_links: [{ token: nestedToken, raw_target: nested }],
+      });
+    if (url.pathname.endsWith(`/files/${nestedToken}`))
+      return Response.json({ ...inspect(nested, 'text', `${cwd}/${nested}`, nestedToken), origin });
+    if (url.pathname.endsWith('/file-availability')) return Response.json([nestedToken]);
+    if (url.pathname.endsWith('/changes'))
+      return Response.json({
+        root: cwd,
+        branch: checkout ? linked.branch : 'main',
+        files: [change],
+        workspaces: [],
+      });
+    if (url.pathname.endsWith('/diff'))
+      return Response.json({
+        root: cwd,
+        file: change,
+        worktree: '--- a/guide.md\n+++ b/guide.md\n@@ -1 +1 @@\n-old\n+new\n',
+      });
+    if (url.pathname.endsWith('/terminals'))
+      return Response.json({
+        cwd,
+        sessions: [],
+        launch_error: { code: 'missing_directory', error: 'Test shell unavailable' },
+      });
+    if (url.pathname.endsWith('/projects')) return Response.json([project]);
+    if (url.pathname.endsWith('/launch-options'))
+      return Response.json({
+        configurations: ['Plan'],
+        directories: [],
+        workflows: [],
+        revision: 'r',
+      });
+    if (url.pathname.endsWith('/summary'))
+      return Response.json({ project: page.projects[0], registered: true, active_count: 0 });
+    if (url.pathname.endsWith('/worktrees'))
+      return Response.json({ main_checkout: main, worktrees: project.is_git ? worktrees : [] });
+    if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/tasks')) return Response.json(page);
+    return Response.json({}, { status: 404 });
+  });
+  globalThis.fetch = fetcher;
+  return fetcher;
+}
+
+/** Inspect the center surface, separately from sidebar names and controls. */
+const center = () => within(screen.getByRole('main'));
+
+/** Scope tab and file interactions to the Inspector. */
+const inspector = () => within(screen.getByRole('complementary', { name: 'Inspector' }));
+
+/** The right-side toggle describes the tabs available for a Git project. */
+const gitInspector = () => screen.getByRole('button', { name: 'Changes, Files, and Terminal' });
+
+describe('Project Workspace in the Workbench', () => {
+  registerMonitorShellHooks();
+  beforeEach(() => localStorage.clear());
+
+  // Desktop project selection opens Changes but manual close survives checkout switches and reloads.
+  it('opens a zero-chat Git project without toggling its disclosure', async () => {
+    // Arrange a registered project and a closed Inspector.
+    daemon();
+    localStorage.setItem('subfleet:activity', 'closed');
+    const view = browse('/', { browser: true });
+    const name = await screen.findByRole('button', { name: repo.name });
+    const disclosure = screen.getByRole('button', { name: 'Collapse Repository' });
+    // Act by collapsing the chats, then explicitly selecting the project.
+    fireEvent.click(disclosure);
+    expect(location.pathname).toBe('/');
+    fireEvent.click(name);
+    // Assert the project route, independent disclosure, and Git Inspector tabs.
+    expect(await center().findByRole('heading', { name: repo.name })).toBeVisible();
+    expect(location.pathname).toBe(route);
+    expect(name).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Expand Repository' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: 'Changes' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'Show activity' })).not.toBeInTheDocument();
+    const inspector = screen.getByRole('button', { name: 'Changes, Files, and Terminal' });
+    // Act by manually closing the Inspector and selecting a linked checkout.
+    fireEvent.click(inspector);
+    fireEvent.click(await center().findByRole('button', { name: /topic.*Linked/i }));
+    // Assert the checkout URL updates without reopening, even on a fresh mount.
+    await waitFor(() => expect(location.search).toContain(`checkout=${linked.id}`));
+    expect(inspector).toHaveAttribute('aria-expanded', 'false');
+    view.unmount();
+    browse(`${location.pathname}${location.search}`, { browser: true });
+    expect(await center().findByRole('heading', { name: repo.name })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Changes, Files, and Terminal' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    // Act by choosing the missing checkout, which remains in the list.
+    await connect();
+    await waitFor(() => expect(center().getByRole('button', { name: 'New chat' })).toBeEnabled());
+    fireEvent.click(await center().findByRole('button', { name: /missing.*External/i }));
+    // Assert no chat can be launched there.
+    expect(center().getByRole('button', { name: 'New chat' })).toBeDisabled();
+  });
+
+  // A non-Git project exposes Files and Terminal, not Git or Activity.
+  it('opens a registered folder from its project menu', async () => {
+    // Arrange a registered folder with no chats.
+    const folder = { ...repo, name: 'Notes', is_git: false };
+    daemon(folder);
+    browse('/', { browser: true });
+    // Act through the project menu.
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Notes' }));
+    const files = await screen.findByRole('menuitem', { name: 'Open files' });
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Open terminal' })).toBeVisible(),
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Open changes' })).not.toBeInTheDocument();
+    fireEvent.click(files);
+    // Assert a folder workspace with the requested Inspector tab and one launch action.
+    expect(await center().findByRole('heading', { name: folder.name })).toBeVisible();
+    expect(center().queryByRole('heading', { name: 'Checkouts' })).not.toBeInTheDocument();
+    expect(center().getAllByRole('button', { name: 'New chat' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Files and Terminal' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Files' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'Changes' })).not.toBeInTheDocument();
+  });
+
+  // Observed groups and archived projects retain one disclosure button rather than workspace navigation.
+  it('keeps unsplit disclosure for unregistered and Archive groups', async () => {
+    // Arrange an observed Active chat and an archived chat in the registered project.
+    const archived = emptyProjectPage(repo);
+    daemon(repo, (url) => {
+      if (!url.pathname.endsWith('/tasks')) return;
+      if (url.searchParams.get('archived') !== 'true')
+        return Response.json({ ...page, archived_count: 1 });
+      return Response.json({
+        ...archived,
+        archived_count: 1,
+        groups: [{ ...archived.groups[0], count: 1 }],
+        tasks: [
+          { group_key: repo.key, task: { ...task, archived: true, project: archived.projects[0] } },
+        ],
+        total: 1,
+        matching: 1,
+      });
+    });
+    browse('/', { browser: true });
+    // Act on the observed group.
+    const observed = await screen.findByRole('button', { name: task.project.name });
+    fireEvent.click(observed);
+    // Assert disclosure changes without navigation or selection.
+    expect(observed).toHaveAttribute('aria-expanded', 'false');
+    expect(location.pathname).toBe('/');
+    // Act on the registered project header in Archive.
+    fireEvent.click(screen.getByRole('button', { name: /^Archive/ }));
+    const archivedGroup = await screen.findByRole('button', { name: repo.name });
+    fireEvent.click(archivedGroup);
+    // Assert Archive still collapses the chats rather than switching center view.
+    expect(archivedGroup).toHaveAttribute('aria-expanded', 'false');
+    expect(location.pathname).toBe('/');
+  });
+
+  // Inline diff controls remain usable beside Changes, and checkout selection scopes all tabs.
+  it('switches all inspectors from a diff and launches in the linked checkout', async () => {
+    // Arrange a live workspace and capture the requested chat and checkout scopes.
+    const submitted = vi.fn();
+    const requests = daemon(repo, (url, init) => {
+      if (url.pathname.endsWith('/workspace-resolution'))
+        return Response.json(JSON.parse(String(init?.body)));
+      if (url.pathname.endsWith('/tasks') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        submitted(body);
+        return Response.json(
+          {
+            operation_id: body.operation_id,
+            task_id: 'started',
+            disposition: 'admitted',
+            kind: 'create',
+          },
+          { status: 202 },
+        );
+      }
+    });
+    browse(route, { browser: true });
+    await connect();
+    // Act by opening and closing a diff from Changes, then switching using its compact selector.
+    const open = await inspector().findByRole('button', { name: /guide\.md/ });
+    fireEvent.click(open);
+    expect(await center().findByRole('region', { name: 'Diff' })).toBeVisible();
+    expect(inspector().getByRole('button', { name: 'Changes' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await waitFor(() =>
+      expect(
+        requests.mock.calls.some(([url]) => String(url).includes(`/projects/${repo.key}/diff?`)),
+      ).toBe(true),
+    );
+    fireEvent.click(center().getByRole('button', { name: 'Close' }));
+    expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
+    expect(center().queryByRole('combobox', { name: 'Checkout' })).not.toBeInTheDocument();
+    fireEvent.click(open);
+    await center().findByRole('combobox', { name: 'Checkout' });
+    await chooseOption('Checkout', 'topic · Linked');
+    // Assert a fresh target and no stale preview, then exercise the other scoped tabs.
+    expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
+    expect(location.search).toContain(`checkout=${linked.id}`);
+    await inspector().findByTitle(linked.path);
+    fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
+    await inspector().findByRole('button', { name: 'guide.md' });
+    fireEvent.click(inspector().getByRole('button', { name: 'Terminal' }));
+    expect(await inspector().findByTitle(linked.path)).toBeVisible();
+    for (const endpoint of ['changes', 'files/tree', 'terminals']) {
+      expect(
+        requests.mock.calls.some(([input]) => {
+          const url = new URL(String(input), location.origin);
+          return (
+            url.pathname.endsWith(`/projects/${repo.key}/${endpoint}`) &&
+            url.searchParams.get('worktree_id') === linked.id
+          );
+        }),
+      ).toBe(true);
+    }
+    // Act in Launch without changing the preset.
+    fireEvent.click(center().getByRole('button', { name: 'New chat' }));
+    const launch = within(await screen.findByRole('dialog'));
+    expect(await launch.findByRole('button', { name: /Existing worktree \(1\)/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(launch.getByRole('button', { name: /topic.*\/work\/topic/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(launch.getByRole('button', { name: 'Start chat' }));
+    // Assert the real launcher submits the selected registered checkout.
+    await waitFor(() =>
+      expect(submitted).toHaveBeenCalledWith(
+        expect.objectContaining({ cwd: linked.path, worktree_id: linked.id }),
+      ),
+    );
+  });
+
+  // Narrow project selection uncovers the center; explicit menu tabs open as overlays.
+  it('dismisses the narrow Inspector when opening inline files and diffs', async () => {
+    // Arrange a narrow Workbench.
+    vi.stubGlobal('innerWidth', 720);
+    daemon();
+    browse('/', { browser: true });
+    const chats = screen.getByRole('button', { name: 'Chats' });
+    // Act by opening Chats and choosing the project label.
+    fireEvent.click(chats);
+    fireEvent.click(await screen.findByRole('button', { name: repo.name }));
+    // Assert both overlays stay closed after project label selection.
+    expect(await center().findByRole('heading', { name: repo.name })).toBeVisible();
+    expect(chats).toHaveAttribute('aria-expanded', 'false');
+    expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
+    // Act through the project label's context menu to open Files directly.
+    fireEvent.click(chats);
+    fireEvent.contextMenu(screen.getByRole('button', { name: repo.name }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Open files' }));
+    expect(gitInspector()).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(await inspector().findByRole('button', { name: 'guide.md' }));
+    // Assert the real Markdown preview is interactive in the uncovered center.
+    expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(await center().findByRole('link', { name: 'Details' }));
+    const back = await center().findByRole('button', { name: 'Back' });
+    expect(center().getByRole('button', { name: 'Close' })).toBeVisible();
+    fireEvent.click(back);
+    await center().findByRole('link', { name: 'Details' });
+    fireEvent.click(center().getByRole('button', { name: 'Close' }));
+    expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
+    // Act by opening Changes from the top bar and selecting a file row.
+    fireEvent.click(gitInspector());
+    fireEvent.click(inspector().getByRole('button', { name: 'Changes' }));
+    fireEvent.click(await inspector().findByRole('button', { name: /guide\.md/ }));
+    // Assert the diff has the same inline dismissal behavior.
+    expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
+    const diff = within(await center().findByRole('region', { name: 'Diff' }));
+    fireEvent.click(diff.getByRole('button', { name: 'Close' }));
+    expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
+    expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  // A transient checkout failure is not removal; confirmed registry changes reconcile the route.
+  it('keeps selection on a failed inventory read, then reconciles removed worktrees and projects', async () => {
+    // Arrange a live project with a linked checkout and controllable inventory.
+    let inventory = 'ready';
+    let removed = false;
+    daemon(repo, (url) => {
+      if (url.pathname.endsWith('/summary') && removed) return Response.json({ registered: false });
+      if (url.pathname.endsWith('/worktrees') && inventory !== 'ready') {
+        if (inventory === 'unavailable')
+          return Response.json({ error: 'Inventory unavailable' }, { status: 503 });
+        return Response.json({
+          main_checkout: { branch: 'main', path: repo.root_path, chat_count: 0, running_count: 0 },
+          worktrees: [],
+        });
+      }
+    });
+    browse(`${route}?checkout=${linked.id}`, { browser: true });
+    await connect();
+    await center().findByRole('button', { name: /topic.*Linked/i });
+    // Act by refreshing checkouts during a temporary request failure.
+    inventory = 'unavailable';
+    fireEvent.click(center().getByRole('button', { name: 'Refresh checkouts' }));
+    // Assert the error is surfaced and the URL does not change.
+    expect(await center().findByText('Inventory unavailable')).toBeVisible();
+    expect(location.search).toContain(`checkout=${linked.id}`);
+    // Act by receiving live confirmation of a removed checkout.
+    inventory = 'removed';
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', {}));
+    // Assert fallback to main, then remove the project itself and observe the redirect.
+    await waitFor(() => {
+      expect(center().getByRole('button', { name: /main.*Main/ })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
+      expect(location.search).not.toContain('checkout=');
+    });
+    removed = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', {}));
+    await waitFor(() => expect(location.pathname).toBe('/'));
+  });
+});

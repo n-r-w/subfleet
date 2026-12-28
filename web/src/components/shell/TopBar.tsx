@@ -45,14 +45,19 @@ function SidebarToggle({
   count,
   failures = 0,
   toggleRef,
+  projectGit,
 }: {
   panel: Panel;
   count: number;
   failures?: number;
   toggleRef?: React.Ref<HTMLButtonElement>;
+  /** Project capability; undefined describes the chat Inspector. */
+  projectGit?: boolean;
 }) {
   const left = panel.side === 'Chats';
-  const surface = left ? panel.side : inspectorSurfaces;
+  const surface = left
+    ? panel.side
+    : inspectorSurfaces[projectGit === undefined ? 'chat' : projectGit ? 'git' : 'folder'];
   const notice =
     !panel.visible && count
       ? ` · ${count} ${left ? 'new' : 'active'}${failures ? ` · ${failures} failure${failures === 1 ? '' : 's'}` : ''}`
@@ -102,7 +107,11 @@ function SidebarToggle({
 }
 
 /** Views controlled by the right inspector toggle. */
-const inspectorSurfaces = 'Activity, Changes, Files, and Terminal';
+const inspectorSurfaces = {
+  chat: 'Activity, Changes, Files, and Terminal',
+  git: 'Changes, Files, and Terminal',
+  folder: 'Files and Terminal',
+};
 
 // Opens the tabbed Settings modal and restores toolbar focus on dismissal.
 function SendingSettings({
@@ -171,6 +180,8 @@ export interface TopBarProps {
     chats: Panel;
     /** Inspector visibility and toggle state. */
     activity: Panel;
+    /** Project capability; undefined describes the chat Inspector. */
+    projectGit?: boolean;
     /** Focus return target when dismissing the inspector. */
     inspectorButton: React.Ref<HTMLButtonElement>;
     /** Chats with unseen outcomes. */
@@ -335,6 +346,7 @@ export function TopBar({
               <SidebarToggle
                 toggleRef={navigation.inspectorButton}
                 panel={navigation.activity}
+                projectGit={navigation.projectGit}
                 count={navigation.active}
               />
             </>

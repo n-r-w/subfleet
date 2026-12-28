@@ -19,7 +19,15 @@ export function taskPath(id: string) {
 }
 
 /** Right inspector views, independent of the active review and source links. */
-type InspectorTab = 'activity' | 'changes' | 'files' | 'terminal';
+type InspectorTab = 'activity' | ProjectInspectorTab;
+
+/** Inspector tabs that can operate without a chat. */
+export type ProjectInspectorTab = 'changes' | 'files' | 'terminal';
+
+/** Reads the linked checkout selector independently of Git capabilities. */
+export function projectCheckout(query: URLSearchParams) {
+  return query.get('checkout') || undefined;
+}
 
 /** Project routing context once its checkout capabilities are known. */
 interface ProjectRoute {
@@ -73,7 +81,7 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
   const explicitPanel = compatiblePanel(query.get('panel'), project);
   const panel = explicitPanel ?? defaultPanel(project);
   const worktree = project ? undefined : query.get('worktree') || undefined;
-  const checkout = project ? query.get('checkout') || undefined : undefined;
+  const checkout = project ? projectCheckout(query) : undefined;
   const base = project ? projectPath(project.projectKey) : task ? taskPath(task) : '/';
   const inspector = (tab = explicitPanel) => {
     const params = new URLSearchParams();
@@ -86,7 +94,7 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
   const fileDepth: number = location.state?.fileDepth ?? 0;
   const path = query.get('diff');
   const root = query.get('root');
-  const files = query.getAll('file');
+  const files = project ? [] : query.getAll('file');
   const layer = query.get('layer');
   const diffLayer =
     layer === 'staged' ||

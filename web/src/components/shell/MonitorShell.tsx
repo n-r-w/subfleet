@@ -13,11 +13,12 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useLocation, useParams } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError, postReload } from '../../api/client';
 import {
   type Chat,
   type SessionDetailCache,
+  type TaskCard,
   type TasksDeleted,
   type WorkspaceTarget,
   workspaceTargetKey,
@@ -31,7 +32,13 @@ import type { ThemeMode } from '../../state/theme';
 import { isWorkspaceFileQuery, useFileBrowser } from '../../state/useFileBrowser';
 import { useOutcomes } from '../../state/useOutcomes';
 import { usePanels } from '../../state/usePanels';
-import { useReview } from '../../state/useReview';
+import { useProjectWorkspace } from '../../state/useProjectWorkspace';
+import {
+  type ProjectInspectorTab,
+  projectCheckout,
+  projectDestination,
+  useReview,
+} from '../../state/useReview';
 import { useRefreshSessionDetail, useSessionDetail } from '../../state/useSessionDetail';
 import { useTask } from '../../state/useTask';
 import { useWebStream } from '../../state/useWebStream';
@@ -62,9 +69,13 @@ import { Panel } from './Panel';
 import { TopBar } from './TopBar';
 import { useWorkbenchMemory } from './useWorkbenchMemory';
 
-/** The board and its CSS stay outside the cold workspace entry. */
 /** The Changes inspector is not part of the default Activity entry graph. */
 const ChangesPanel = lazy(() => import('../changes/ChangesPanel'));
+/** The Project View and its styles load only on a project route. */
+const ProjectWorkspace = lazy(() => import('../projects/ProjectWorkspace'));
+/** Inline recovery title when Project View cannot load. */
+const PROJECT_LOAD_ERROR = 'Project Workspace could not be loaded.';
+/** The board and its CSS stay outside the cold workspace entry. */
 const WorkspaceBoardOverlay = lazy(() => import('../workstages/WorkspaceBoardOverlay'));
 const BOARD_LOAD_ERROR = 'The workspace board could not be loaded.';
 
@@ -147,8 +158,9 @@ export interface MonitorShellProps {
 }
 
 export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
-  const { taskId, sessionId } = useParams();
+  const { taskId, sessionId, projectKey } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const locationKey = location.key;
   const [leavingDeleted, setLeavingDeleted] = useState<string>();
   const [projectDialog, setProjectDialog] = useState<OpenProjectDialog>();
@@ -172,7 +184,17 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const id = taskId || owner;
   const memoryJumpToken = (location.state as { memoryJump?: MemoryJump } | null)?.memoryJump?.token;
   const sidebarRouteTarget = id ? `${id}:${sessionId ?? ''}:${memoryJumpToken ?? ''}` : undefined;
-  const filesTarget: WorkspaceTarget | undefined = id ? { kind: 'task', taskId: id } : undefined;
+  const worktreeId = projectKey ? projectCheckout(new URLSearchParams(location.search)) : undefined;
+  const projectWorkspace = useProjectWorkspace({
+    projectKey,
+    worktreeId,
+    purgeScopes: (matches) => fileBrowser.purgeScopes(matches),
+    resetCheckout: () => route.selectCheckout(undefined, true),
+    clearHostedReview: () => setHostedReview(undefined),
+  });
+  const project = projectWorkspace.project;
+  const projectTarget = project ? projectWorkspace.target : undefined;
+  const filesTarget = projectTarget ?? (id ? ({ kind: 'task', taskId: id } as const) : undefined);
   const fileBrowser = useFileBrowser(filesTarget);
   const [loadedPreviewPath, setLoadedPreviewPath] = useState<string>();
   const reportPreviewPath = useCallback((path?: string) => {
@@ -233,8 +255,11 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   useLayoutEffect(() => {
     syncSidebar(sidebarRouteTarget, confirmedArchived, confirmedProject, memoryJumpToken);
   }, [sidebarRouteTarget, confirmedArchived, confirmedProject, memoryJumpToken]);
-  const registeredBase =
-    snapshot?.task.origin === 'registered' ? snapshot.task.physical_cwd : undefined;
+  const registeredBase = projectKey
+    ? projectWorkspace.selected?.path
+    : snapshot?.task.origin === 'registered'
+      ? snapshot.task.physical_cwd
+      : undefined;
   const [historyPositions] = useState<HistoryPositions>(() => new Map());
   const [taskGroups] = useState(() => new Map<string, Set<string>>());
   const [sessionGroups] = useState(() => new Map<string, { root: string; members: Set<string> }>());
@@ -357,9 +382,11 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     if (id && taskNotFound) reconcileMissing(id);
   }, [id, taskNotFound]);
   const failures = [...unseen.values()].filter((label) => label === 'Failed').length;
-  const route = useReview(id, sessionId);
+  const projectRoute = projectKey ? { projectKey, isGit: !!project?.is_git } : undefined;
+  const route = useReview(id, sessionId, projectRoute);
   const viewingSession = !!sessionId;
-  const drawerOpen = route.files.length > 0 || fileBrowser.previewStack.length > 0 || !!route.path;
+  const drawerOpen =
+    !projectKey && (route.files.length > 0 || fileBrowser.previewStack.length > 0 || !!route.path);
   const streamCovered = boardOpen || !!overlay || drawerOpen;
   const managedTask = snapshot?.task.kind === 'managed';
   const managedView =
@@ -414,9 +441,14 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const previewPath =
     route.files.length > 0 || fileBrowser.previewStack.length > 0 ? loadedPreviewPath : undefined;
   const [fileScopes, setFileScopes] = useState<Record<string, TreeScope>>({});
-  const checkoutTarget: WorkspaceTarget | undefined = id
-    ? { kind: 'task', taskId: id, sessionId: route.worktree }
-    : undefined;
+  const checkoutTarget: WorkspaceTarget | undefined = project?.is_git
+    ? projectTarget
+    : id
+      ? { kind: 'task', taskId: id, sessionId: route.worktree }
+      : undefined;
+  const terminalTarget: WorkspaceTarget | undefined =
+    projectTarget ?? (snapshot ? { kind: 'task', taskId: snapshot.task.id, sessionId } : undefined);
+  const linkedRoot = projectKey ? !!worktreeId : snapshot?.task.worktree?.is_linked;
   const scopeKey = checkoutTarget ? workspaceTargetKey(checkoutTarget) : '';
   const scope = fileScopes[scopeKey] ?? {};
   const [checkoutWork, setCheckoutWork] = useState(() => new Map<string, CheckoutWork>());
@@ -428,17 +460,62 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     );
   }, [scopeKey]);
   const checkout = useCheckout(
-    snapshot ? checkoutTarget : undefined,
+    project || snapshot ? checkoutTarget : undefined,
     snapshot,
     (activity.visible && route.panel === 'changes') || !!route.path,
     outcomeCursor,
     { base: route.diffBase ?? scope.base, commit: route.diffCommit ?? scope.commit },
   );
 
+  // Only deliberate sidebar navigation opens a closed Inspector.
+  function selectProject(next: TaskCard['project'], tab?: ProjectInspectorTab) {
+    if (next.key !== projectKey) {
+      fileBrowser.close();
+      void navigate(
+        projectDestination(
+          { projectKey: next.key, isGit: next.is_git },
+          tab ? `?panel=${tab}` : location.search,
+        ),
+      );
+    } else if (tab) {
+      route.tab(tab);
+    }
+    if (tab || activity.fixed) activity.open();
+    else dismiss();
+  }
+
+  /** Opens a folder shortcut directly in the floating Inspector. */
+  function openProjectInspector(tab: ProjectInspectorTab) {
+    route.tab(tab);
+    activity.open();
+  }
+
+  const browserPreview =
+    filesTarget && fileBrowser.previewStack.length > 0
+      ? {
+          target: filesTarget,
+          stack: fileBrowser.previewStack,
+          positions: fileBrowser.previewPositions,
+          onBack: fileBrowser.back,
+          onClose: fileBrowser.close,
+          onOpenNested: fileBrowser.openNested,
+        }
+      : undefined;
+  const diff = checkoutTarget
+    ? {
+        target: checkoutTarget,
+        checkout,
+        linkedRoot,
+        theme: themeMode,
+        uncommitted: scope.uncommitted,
+        search: scope.search,
+      }
+    : undefined;
+
   function openBrowserFile(scope: 'project' | 'host', path: string, name: string) {
     if (route.files.length) route.closeFiles();
     else if (route.path) route.closeDiff();
-    if (!activity.fixed) dismiss();
+    if (!activity.fixed) dismiss(!!projectKey);
     fileBrowser.open(scope, path, name);
   }
 
@@ -641,6 +718,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           unseen: unseen.size,
           failures,
           active: activeSubagents,
+          projectGit: projectRoute?.isGit,
         }}
         sending={work.sending}
         boardOpen={boardOpen}
@@ -706,30 +784,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               }
             : undefined
         }
-        browser={
-          filesTarget && fileBrowser.previewStack.length > 0
-            ? {
-                target: filesTarget,
-                stack: fileBrowser.previewStack,
-                positions: fileBrowser.previewPositions,
-                onBack: fileBrowser.back,
-                onClose: fileBrowser.close,
-                onOpenNested: fileBrowser.openNested,
-              }
-            : undefined
-        }
-        diff={
-          checkoutTarget
-            ? {
-                target: checkoutTarget,
-                checkout,
-                linkedRoot: snapshot?.task.worktree?.is_linked,
-                theme: themeMode,
-                uncommitted: scope.uncommitted,
-                search: scope.search,
-              }
-            : undefined
-        }
+        browser={projectKey ? undefined : browserPreview}
+        diff={projectKey ? undefined : diff}
       />
 
       <div className="sf-work" ref={panels.container}>
@@ -747,7 +803,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             chatList={chatList}
             lifecycle={lifecycle}
             selected={id}
+            selectedProject={projectKey}
             onSelect={dismiss}
+            onSelectProject={selectProject}
             onNewChat={work.live ? work.setLaunchPreset : undefined}
             onOpenAddProject={() => setProjectDialog({ kind: 'add' })}
             onOpenProjectSettings={(project) => setProjectDialog({ kind: 'settings', project })}
@@ -782,7 +840,28 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 </Button>
               </div>
             )}
-            {!id ? (
+            {projectKey ? (
+              <ChunkErrorBoundary key={projectKey} errorTitle={PROJECT_LOAD_ERROR}>
+                <Suspense fallback={<ChunkLoading />}>
+                  <ProjectWorkspace
+                    workspace={projectWorkspace}
+                    review={route}
+                    diff={diff}
+                    browser={browserPreview}
+                    homePath={homePath}
+                    onLoadedPath={reportPreviewPath}
+                    onLaunch={work.live ? work.setLaunchPreset : undefined}
+                    onSettings={(project) => setProjectDialog({ kind: 'settings', project })}
+                    onSelectCheckout={(next) => {
+                      if (next === route.checkout) return;
+                      fileBrowser.close();
+                      route.selectCheckout(next);
+                    }}
+                    onOpenInspector={activity.fixed ? undefined : openProjectInspector}
+                  />
+                </Suspense>
+              </ChunkErrorBoundary>
+            ) : !id ? (
               <div className="sf-center-pad">
                 <Empty description="Choose a chat to inspect its activity" />
               </div>
@@ -843,29 +922,33 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           panel={activity}
           inert={boardOpen || overlay === 'Chats'}
           title={
-            snapshot && (
+            (snapshot || project) && (
               <span className="sf-tabs">
-                <button
-                  type="button"
-                  aria-label={inspectorTabs.showActivity}
-                  aria-description={
-                    activeSubagents > 0 ? inspectorTabs.activeCount(activeSubagents) : undefined
-                  }
-                  aria-pressed={route.panel === 'activity'}
-                  className="sf-workbench-tab"
-                  onClick={() => route.tab('activity')}
-                >
-                  {inspectorTabs.activity}
-                  {activeSubagents > 0 && <span className="sf-count">{activeSubagents}</span>}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={route.panel === 'changes'}
-                  className="sf-workbench-tab"
-                  onClick={() => route.tab('changes')}
-                >
-                  {inspectorTabs.changes}
-                </button>
+                {!projectKey && (
+                  <button
+                    type="button"
+                    aria-label={inspectorTabs.showActivity}
+                    aria-description={
+                      activeSubagents > 0 ? inspectorTabs.activeCount(activeSubagents) : undefined
+                    }
+                    aria-pressed={route.panel === 'activity'}
+                    className="sf-workbench-tab"
+                    onClick={() => route.tab('activity')}
+                  >
+                    {inspectorTabs.activity}
+                    {activeSubagents > 0 && <span className="sf-count">{activeSubagents}</span>}
+                  </button>
+                )}
+                {(!projectKey || project?.is_git) && (
+                  <button
+                    type="button"
+                    aria-pressed={route.panel === 'changes'}
+                    className="sf-workbench-tab"
+                    onClick={() => route.tab('changes')}
+                  >
+                    {inspectorTabs.changes}
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-pressed={route.panel === 'files'}
@@ -887,12 +970,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           }
         >
           {route.panel === 'terminal' ? (
-            snapshot &&
+            terminalTarget &&
             activity.visible && (
               <ChunkErrorBoundary errorTitle={TERMINAL_LOAD_ERROR}>
                 <Suspense fallback={<ChunkLoading />}>
                   <TerminalPane
-                    target={{ kind: 'task', taskId: snapshot.task.id, sessionId }}
+                    target={terminalTarget}
                     homePath={homePath}
                     themeMode={themeMode}
                     emptiedScopes={emptiedTerminalScopes}
@@ -900,7 +983,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 </Suspense>
               </ChunkErrorBoundary>
             )
-          ) : snapshot && filesTarget && route.panel === 'files' ? (
+          ) : (snapshot || project) && filesTarget && route.panel === 'files' ? (
             <FilesPane
               key={workspaceTargetKey(filesTarget)}
               target={filesTarget}
@@ -912,7 +995,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               remember={fileBrowser.remember}
               onOpen={openBrowserFile}
             />
-          ) : snapshot && checkoutTarget && route.panel === 'changes' ? (
+          ) : checkoutTarget && (snapshot || project) && route.panel === 'changes' ? (
             <ChunkErrorBoundary errorTitle="Changes could not be loaded.">
               <Suspense fallback={<ChunkLoading />}>
                 <ChangesPanel
@@ -921,7 +1004,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   registeredBase={registeredBase}
                   checkout={checkout}
                   review={route}
-                  linkedRoot={snapshot.task.worktree?.is_linked}
+                  linkedRoot={linkedRoot}
                   scope={scope}
                   setScope={(next) =>
                     setFileScopes((previous) => ({ ...previous, [scopeKey]: next }))
@@ -941,7 +1024,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   }}
                   open={(targetRoot, path, options) => {
                     fileBrowser.close();
-                    dismiss();
+                    // Closing a project preview should not restore the floating overlay that opened it.
+                    dismiss(!!projectKey);
                     if (
                       !sessionId &&
                       route.root === targetRoot &&

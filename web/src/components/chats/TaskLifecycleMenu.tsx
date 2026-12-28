@@ -1,8 +1,11 @@
 import {
+  CodeOutlined,
   CopyOutlined,
   DeleteOutlined,
+  DiffOutlined,
   EditOutlined,
   FlagOutlined,
+  FolderOpenOutlined,
   InboxOutlined,
   LinkOutlined,
   MoreOutlined,
@@ -17,6 +20,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type MenuProps, Modal, Popconfirm } from 'antd';
 import { type ReactElement, useRef, useState } from 'react';
 import type { TaskCard } from '../../api/types';
+import type { ProjectInspectorTab } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { COPY_REFERENCE } from '../memory/referenceLabels';
 import { RowDropdown, useRowMenu } from '../ui/ActionRow';
@@ -277,11 +281,19 @@ export function TaskLifecycleMenu({
   );
 }
 
+/** Direct navigation actions shown before project-management commands. */
+const openWorkspaceItems = [
+  { key: 'changes', icon: <DiffOutlined aria-hidden />, label: 'Open changes' },
+  { key: 'files', icon: <FolderOpenOutlined aria-hidden />, label: 'Open files' },
+  { key: 'terminal', icon: <CodeOutlined aria-hidden />, label: 'Open terminal' },
+] as const;
+
 // Project-wide commands operate on the canonical key, regardless of rendered rows.
 export function ProjectLifecycleMenu({
   project,
   archived,
   lifecycle,
+  onOpenWorkspace,
   onOpenSettings,
   onSearchHistory,
   onCopyPath,
@@ -294,6 +306,8 @@ export function ProjectLifecycleMenu({
   archived: boolean;
   /** Existing project lifecycle actions. */
   lifecycle: TaskLifecycle;
+  /** Selects this project and opens the requested Inspector tab. */
+  onOpenWorkspace?: (tab: ProjectInspectorTab) => void;
   /** Opens settings for the project. */
   onOpenSettings?: (project: LifecycleProject) => void;
   /** Opens global history search scoped directly to this project. */
@@ -310,6 +324,10 @@ export function ProjectLifecycleMenu({
   const archivedCount = summary.data?.archived_count ?? 0;
   const managed = summary.data?.managed_worktrees_count ?? 0;
   const items: MenuProps['items'] = [];
+  if (onOpenWorkspace) {
+    items.push(...openWorkspaceItems.filter(({ key }) => key !== 'changes' || project.is_git));
+    items.push({ type: 'divider' });
+  }
   if (onSearchHistory && !project.memory_excluded)
     items.push({ key: 'search', icon: <SearchOutlined aria-hidden />, label: SEARCH_HISTORY });
   if (project.path) items.push(COPY_PATH);
@@ -367,14 +385,31 @@ export function ProjectLifecycleMenu({
             return;
           }
           setOpen(false);
-          if (key === 'search') onSearchHistory?.(project, trigger.current);
-          else if (key === COPY_PATH.key) {
-            if (project.path) onCopyPath(project.path);
-          } else if (key === 'settings') onOpenSettings?.(project);
-          else if (key === 'restore') void lifecycle.restore(project);
-          else if (key === 'archive') void lifecycle.projectAction('archiveProject', project);
-          else
-            void lifecycle.projectAction('deleteProject', project, archived ? 'archived' : 'all');
+          switch (key) {
+            case 'changes':
+            case 'files':
+            case 'terminal':
+              onOpenWorkspace?.(key);
+              break;
+            case 'search':
+              onSearchHistory?.(project, trigger.current);
+              break;
+            case COPY_PATH.key:
+              if (project.path) onCopyPath(project.path);
+              break;
+            case 'settings':
+              onOpenSettings?.(project);
+              break;
+            case 'restore':
+              void lifecycle.restore(project);
+              break;
+            case 'archive':
+              void lifecycle.projectAction('archiveProject', project);
+              break;
+            case 'delete':
+              void lifecycle.projectAction('deleteProject', project, archived ? 'archived' : 'all');
+              break;
+          }
         },
       }}
     >

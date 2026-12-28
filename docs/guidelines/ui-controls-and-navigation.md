@@ -68,15 +68,17 @@ Situational icon actions bound to a specific title, row, or card must not stay p
 
 Right-clicking a sidebar project header, chat card, Files row, or Changes file or folder opens its existing `⋮` actions at the pointer without activating the row. Keep the button for keyboard and touch access. Use decorative action icons and separate permanent deletion from other commands. Leave links, selections, editable content, and popover contents to the browser.
 
+An Active sidebar group for a registered project with a directory has two buttons: the leading chevron expands its chats, and the project name opens Project View without changing disclosure. Mark the selected project name as the current page; keep the project icon, badges, and hidden-activity signals with that name. Keep Archive, pathless, and unregistered group headers as one disclosure button. On eligible project rows, put **Open changes** (Git only), **Open files**, and **Open terminal** above a divider in both the project name’s context menu and its `⋮` menu.
+
 In the file viewer, right-click a highlighted source row or its line number for the same eligible line references as the toolbar and **Copy contents** for just the selected lines. Keep native Copy on selected text. The toolbar still copies the whole file.
 
 In a chat context menu, **Set stage** opens a nested picker beside the highlighted item. Keep the parent menu visible until assignment succeeds or the user dismisses it. Keep the button as the anchor for button-initiated assignment and for inline deletion confirmation. Hold sidebar order through the initiating press.
 
 ## 2. Top Bar Sidebar Layout Toggles
 
-- In the right-aligned `TopBar` controls, place the Workspace board button to the left of the daemon utilities, separated by a vertical divider: `[Board] | [Reload config] [Settings] [Toggle theme] | [Chats] [Inspector]` (where the right Inspector toggle controls `Activity, Changes, Files, and Terminal`). Keep panel toggles together after the utility divider.
+- In the right-aligned `TopBar` controls, place the Workspace board button to the left of the daemon utilities, separated by a vertical divider: `[Board] | [Reload config] [Settings] [Toggle theme] | [Chats] [Inspector]` and keep the panel toggles together after the utility divider. Name the right toggle and its tooltip for the available views: `Activity, Changes, Files, and Terminal` for chats, `Changes, Files, and Terminal` for Git Project View, and `Files and Terminal` for folders.
 - **Closed-only numeric badges:** render each sidebar toggle with a **filled pane icon and no numeric count badge** while its panel is open, and switch to an **outline pane icon with its unread/active count badge only while closed** (when count > 0).
-- Preserve existing responsive panel behavior: docked sidebars on desktop (`>= 920px`) and dismissible overlay drawers with backdrop/`Escape` dismissal on narrower viewports (`< 920px`).
+- Preserve existing responsive panel behavior: docked sidebars on desktop (`>= 920px`) and dismissible overlay drawers with backdrop/`Escape` dismissal on narrower viewports (`< 920px`). On desktop, explicit project selection opens the Inspector if closed; route loads and checkout switches leave manual closure intact. On narrow screens, selecting the project name dismisses Chats without opening Inspector. Project menu **Open** actions open their Inspector tab directly in either layout.
 
 ## 3. Panel Header Anatomy and Transition Semantics
 
@@ -99,6 +101,12 @@ Every view header follows one consistent left-to-right structure across the enti
    - Use chevron icons (`‹` / `›`) for previous/next item stepping (such as Diff View files) rather than arrow icons (`←` / `→`), so item paging is never confused with `←` Back.
 4. **Loading and error fallback headers.**
    - Fallback headers rendered during query loading, lazy-chunk loading, or error recovery must preserve the exact same ghost icon navigation (`←` on the left when applicable, `×` on the right) rather than reverting to unstyled text buttons.
+
+### Project Workspace header and previews
+
+Keep project identity and checkout metadata visible above the overview and inline previews. Use one quiet **New chat** action and a **Project settings** icon in the header; do not repeat New chat in the body. Put the checkout switcher in the header only during an inline file or diff preview when more than one checkout is available.
+
+Open project files and diffs below that header, not over the Inspector. Keep **Close** at the right of the preview header to return to the overview, and keep **Back** at the left of nested Markdown previews. Diff steppers and refresh remain in the preview toolbar. Opening a preview from the narrow floating Inspector dismisses it. Hosted review remains an overlay.
 
 ## 4. Stream Scroll Navigation (Symmetrical Floating Viewport Controls)
 

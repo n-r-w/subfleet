@@ -18,6 +18,7 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-git-settings',
     '.sf-settings-dialog',
     '.sf-terminal-pane',
+    '.sf-project-workspace',
     '.xterm',
   ],
   deferredModules: [
@@ -59,8 +60,9 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
       pattern: /(^|\/)node_modules\/@react-symbols\/icons\//,
     },
     {
-      label: 'Project dialogs',
-      pattern: /(^|\/)src\/components\/projects\/(AddProjectModal|ProjectSettingsModal)\.tsx(\?|$)/,
+      label: 'Project Workspace and dialogs',
+      pattern:
+        /(^|\/)src\/components\/projects\/(ProjectWorkspace|AddProjectModal|ProjectSettingsModal)\.tsx(\?|$)/,
     },
     {
       label: 'FileViewerPage',

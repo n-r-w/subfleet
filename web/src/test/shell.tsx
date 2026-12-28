@@ -93,6 +93,10 @@ export function browse(path = '/', { browser = false } = {}) {
             <Router initialEntries={[path]}>
               <Routes>
                 <Route
+                  path="/projects/:projectKey"
+                  element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+                />
+                <Route
                   path="/sessions/:sessionId"
                   element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
                 />

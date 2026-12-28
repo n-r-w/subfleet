@@ -363,7 +363,7 @@ summary:not(.sf-row, .sf-tree-row) > .sf-chevron {
   margin-inline-end: 5px;
 }
 details[open] > summary > .sf-chevron,
-.sf-group-toggle[aria-expanded="true"] > .sf-chevron,
+:is(.sf-group-toggle, .sf-group-chev)[aria-expanded="true"] > .sf-chevron,
 .sf-parked-toggle[aria-expanded="true"] > .sf-chevron {
   transform: rotate(90deg);
 }
@@ -609,6 +609,10 @@ details[open] > summary > .sf-chevron,
   background: var(--sf-surface);
   border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 45%, transparent);
 }
+.sf-group:has(.sf-group-toggle[aria-current="page"]) {
+  background: var(--sf-surface-active);
+  box-shadow: inset 3px 0 var(--sf-accent);
+}
 .sf-group-toggle {
   flex: 1;
   min-width: 0;
@@ -619,8 +623,29 @@ details[open] > summary > .sf-chevron,
   cursor: pointer;
   font: inherit;
 }
+.sf-group-chev {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 24px;
+  margin-inline-end: -4px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+}
+.sf-group-chev:hover {
+  background: var(--sf-surface-hover);
+}
 .sf-group-toggle:hover {
   color: var(--sf-text);
+}
+:is(.sf-group-toggle, .sf-group-chev):focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: -1px;
 }
 /* Keep routine project actions in fixed, persistent slots beside the group indicators. */
 .sf-group-actions {

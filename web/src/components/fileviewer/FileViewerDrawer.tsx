@@ -7,7 +7,7 @@ import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/sourceFiles';
 import type { ThemeMode } from '../../state/theme';
 import type { Review } from '../../state/useReview';
-import { DiffView, type useCheckout } from '../changes/Changes';
+import { DiffView, diffViewKey, type useCheckout } from '../changes/Changes';
 import type GitReviewDrawerComponent from '../changes/GitReviewDrawer';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { ViewHeader } from '../ui/ViewHeader';
@@ -231,14 +231,7 @@ export function FileViewerDrawer({
       )}
       {mode === 'diff' && diff && (
         <DiffView
-          key={JSON.stringify([
-            workspaceTargetKey(diff.target),
-            review.root,
-            review.path,
-            review.diffLayer,
-            review.diffBase,
-            review.diffCommit,
-          ])}
+          key={diffViewKey(diff.target, review)}
           checkout={diff.checkout}
           target={diff.target}
           linkedRoot={diff.linkedRoot}
