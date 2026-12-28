@@ -1110,6 +1110,63 @@ func (e WebTaskWorkflowStatus) Valid() bool {
 	}
 }
 
+// Defines values for WebTerminalErrorCode.
+const (
+	WebTerminalErrorCodeInvalidInput       WebTerminalErrorCode = "invalid_input"
+	WebTerminalErrorCodeLimitReached       WebTerminalErrorCode = "limit_reached"
+	WebTerminalErrorCodeMissingDirectory   WebTerminalErrorCode = "missing_directory"
+	WebTerminalErrorCodeNoWorkingDirectory WebTerminalErrorCode = "no_working_directory"
+	WebTerminalErrorCodeProtectedPath      WebTerminalErrorCode = "protected_path"
+	WebTerminalErrorCodeStaleCheckout      WebTerminalErrorCode = "stale_checkout"
+	WebTerminalErrorCodeUnknownSession     WebTerminalErrorCode = "unknown_session"
+	WebTerminalErrorCodeUnknownTask        WebTerminalErrorCode = "unknown_task"
+	WebTerminalErrorCodeUnknownTerminal    WebTerminalErrorCode = "unknown_terminal"
+)
+
+// Valid indicates whether the value is a known member of the WebTerminalErrorCode enum.
+func (e WebTerminalErrorCode) Valid() bool {
+	switch e {
+	case WebTerminalErrorCodeInvalidInput:
+		return true
+	case WebTerminalErrorCodeLimitReached:
+		return true
+	case WebTerminalErrorCodeMissingDirectory:
+		return true
+	case WebTerminalErrorCodeNoWorkingDirectory:
+		return true
+	case WebTerminalErrorCodeProtectedPath:
+		return true
+	case WebTerminalErrorCodeStaleCheckout:
+		return true
+	case WebTerminalErrorCodeUnknownSession:
+		return true
+	case WebTerminalErrorCodeUnknownTask:
+		return true
+	case WebTerminalErrorCodeUnknownTerminal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebTerminalStatus.
+const (
+	WebTerminalStatusExited  WebTerminalStatus = "exited"
+	WebTerminalStatusRunning WebTerminalStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the WebTerminalStatus enum.
+func (e WebTerminalStatus) Valid() bool {
+	switch e {
+	case WebTerminalStatusExited:
+		return true
+	case WebTerminalStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebWorkStageCategory.
 const (
 	WebWorkStageCategoryActive   WebWorkStageCategory = "active"
@@ -3321,6 +3378,49 @@ type WebTasksResponse struct {
 	Total    int              `json:"total"`
 }
 
+// WebTerminalCreateRequest Optional member scope and initial PTY dimensions.
+type WebTerminalCreateRequest struct {
+	Cols      *int32  `json:"cols,omitempty"`
+	Rows      *int32  `json:"rows,omitempty"`
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// WebTerminalError Machine-readable category and diagnostic text.
+type WebTerminalError struct {
+	// Code Reasons a terminal request cannot be completed.
+	Code  WebTerminalErrorCode `json:"code"`
+	Error string               `json:"error"`
+}
+
+// WebTerminalErrorCode Reasons a terminal request cannot be completed.
+type WebTerminalErrorCode string
+
+// WebTerminalListResponse Recorded scope and sessions, even when launches are unavailable.
+type WebTerminalListResponse struct {
+	Cwd *string `json:"cwd,omitempty"`
+
+	// LaunchError Machine-readable category and diagnostic text.
+	LaunchError *WebTerminalError    `json:"launch_error,omitempty"`
+	Sessions    []WebTerminalSession `json:"sessions"`
+}
+
+// WebTerminalSession Metadata for one terminal tab.
+type WebTerminalSession struct {
+	CreatedAt time.Time `json:"created_at"`
+	Cwd       string    `json:"cwd"`
+	ExitCode  *int32    `json:"exit_code,omitempty"`
+	Id        string    `json:"id"`
+	Shell     string    `json:"shell"`
+
+	// Status Lifecycle of a daemon-owned terminal.
+	Status WebTerminalStatus `json:"status"`
+	TaskId string            `json:"task_id"`
+	Title  string            `json:"title"`
+}
+
+// WebTerminalStatus Lifecycle of a daemon-owned terminal.
+type WebTerminalStatus string
+
 // WebTitle defines model for WebTitle.
 type WebTitle struct {
 	OperationId string `json:"operation_id"`
@@ -3891,6 +3991,11 @@ type GetStopScopeParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
+// ListWebTerminalsParams defines parameters for ListWebTerminals.
+type ListWebTerminalsParams struct {
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+}
+
 // SelectWorkflow409JSONResponseBody defines the 409 response body for SelectWorkflow for application/json ContentType.
 type SelectWorkflow409JSONResponseBody struct {
 	union json.RawMessage
@@ -3975,6 +4080,9 @@ type EditQueuedMessageMultipartRequestBody = WebUploadWebEditMessage
 
 // ChangeSettingsJSONRequestBody defines body for ChangeSettings for application/json ContentType.
 type ChangeSettingsJSONRequestBody = WebSettings
+
+// CreateWebTerminalJSONRequestBody defines body for CreateWebTerminal for application/json ContentType.
+type CreateWebTerminalJSONRequestBody = WebTerminalCreateRequest
 
 // SetTaskWorkStageJSONRequestBody defines body for SetTaskWorkStage for application/json ContentType.
 type SetTaskWorkStageJSONRequestBody = WebSetTaskWorkStage
@@ -4927,11 +5035,20 @@ type ServerInterface interface {
 	// (GET /api/v1/web/tasks/{id}/stop-scope)
 	GetStopScope(w http.ResponseWriter, r *http.Request, id string, params GetStopScopeParams)
 
+	// (GET /api/v1/web/tasks/{id}/terminals)
+	ListWebTerminals(w http.ResponseWriter, r *http.Request, id string, params ListWebTerminalsParams)
+
+	// (POST /api/v1/web/tasks/{id}/terminals)
+	CreateWebTerminal(w http.ResponseWriter, r *http.Request, id string)
+
 	// (PUT /api/v1/web/tasks/{id}/work-stage)
 	SetTaskWorkStage(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/web/tasks/{id}/workflow)
 	SelectWorkflow(w http.ResponseWriter, r *http.Request, id string)
+
+	// (DELETE /api/v1/web/terminals/{id})
+	CloseWebTerminal(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /api/v1/web/work-stages)
 	GetWorkStages(w http.ResponseWriter, r *http.Request)
@@ -7415,6 +7532,74 @@ func (siw *ServerInterfaceWrapper) GetStopScope(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListWebTerminals operation middleware
+func (siw *ServerInterfaceWrapper) ListWebTerminals(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWebTerminalsParams
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWebTerminals(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWebTerminal operation middleware
+func (siw *ServerInterfaceWrapper) CreateWebTerminal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWebTerminal(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetTaskWorkStage operation middleware
 func (siw *ServerInterfaceWrapper) SetTaskWorkStage(w http.ResponseWriter, r *http.Request) {
 
@@ -7458,6 +7643,32 @@ func (siw *ServerInterfaceWrapper) SelectWorkflow(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SelectWorkflow(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CloseWebTerminal operation middleware
+func (siw *ServerInterfaceWrapper) CloseWebTerminal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CloseWebTerminal(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7836,8 +8047,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/restore", wrapper.RestoreTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/settings", wrapper.ChangeSettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/stop-scope", wrapper.GetStopScope)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/terminals", wrapper.ListWebTerminals)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/terminals", wrapper.CreateWebTerminal)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/tasks/{id}/work-stage", wrapper.SetTaskWorkStage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/workflow", wrapper.SelectWorkflow)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/terminals/{id}", wrapper.CloseWebTerminal)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/work-stages", wrapper.GetWorkStages)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/work-stages", wrapper.CreateWorkStage)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/work-stages/order", wrapper.ReorderWorkStages)
@@ -12113,6 +12327,178 @@ func (response GetStopScope500JSONResponse) VisitGetStopScopeResponse(w http.Res
 	return err
 }
 
+type ListWebTerminalsRequestObject struct {
+	Id     string `json:"id"`
+	Params ListWebTerminalsParams
+}
+
+type ListWebTerminalsResponseObject interface {
+	VisitListWebTerminalsResponse(w http.ResponseWriter) error
+}
+
+type ListWebTerminals200JSONResponse WebTerminalListResponse
+
+func (response ListWebTerminals200JSONResponse) VisitListWebTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWebTerminals400JSONResponse ErrorDetail
+
+func (response ListWebTerminals400JSONResponse) VisitListWebTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWebTerminals404JSONResponse WebTerminalError
+
+func (response ListWebTerminals404JSONResponse) VisitListWebTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWebTerminals500JSONResponse ErrorDetail
+
+func (response ListWebTerminals500JSONResponse) VisitListWebTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebTerminalRequestObject struct {
+	Id   string `json:"id"`
+	Body *CreateWebTerminalJSONRequestBody
+}
+
+type CreateWebTerminalResponseObject interface {
+	VisitCreateWebTerminalResponse(w http.ResponseWriter) error
+}
+
+type CreateWebTerminal201JSONResponse WebTerminalSession
+
+func (response CreateWebTerminal201JSONResponse) VisitCreateWebTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebTerminal400JSONResponse ErrorDetail
+
+func (response CreateWebTerminal400JSONResponse) VisitCreateWebTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebTerminal403JSONResponse WebTerminalError
+
+func (response CreateWebTerminal403JSONResponse) VisitCreateWebTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebTerminal404JSONResponse WebTerminalError
+
+func (response CreateWebTerminal404JSONResponse) VisitCreateWebTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebTerminal409JSONResponse WebTerminalError
+
+func (response CreateWebTerminal409JSONResponse) VisitCreateWebTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebTerminal422JSONResponse WebTerminalError
+
+func (response CreateWebTerminal422JSONResponse) VisitCreateWebTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWebTerminal500JSONResponse ErrorDetail
+
+func (response CreateWebTerminal500JSONResponse) VisitCreateWebTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetTaskWorkStageRequestObject struct {
 	Id   string `json:"id"`
 	Body *SetTaskWorkStageJSONRequestBody
@@ -12246,6 +12632,50 @@ func (response SelectWorkflow409JSONResponse) VisitSelectWorkflowResponse(w http
 type SelectWorkflow500JSONResponse WebCommandError
 
 func (response SelectWorkflow500JSONResponse) VisitSelectWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseWebTerminalRequestObject struct {
+	Id string `json:"id"`
+}
+
+type CloseWebTerminalResponseObject interface {
+	VisitCloseWebTerminalResponse(w http.ResponseWriter) error
+}
+
+type CloseWebTerminal204Response struct {
+}
+
+func (response CloseWebTerminal204Response) VisitCloseWebTerminalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CloseWebTerminal404JSONResponse WebTerminalError
+
+func (response CloseWebTerminal404JSONResponse) VisitCloseWebTerminalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseWebTerminal500JSONResponse ErrorDetail
+
+func (response CloseWebTerminal500JSONResponse) VisitCloseWebTerminalResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -13054,11 +13484,20 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/tasks/{id}/stop-scope)
 	GetStopScope(ctx context.Context, request GetStopScopeRequestObject) (GetStopScopeResponseObject, error)
 
+	// (GET /api/v1/web/tasks/{id}/terminals)
+	ListWebTerminals(ctx context.Context, request ListWebTerminalsRequestObject) (ListWebTerminalsResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/terminals)
+	CreateWebTerminal(ctx context.Context, request CreateWebTerminalRequestObject) (CreateWebTerminalResponseObject, error)
+
 	// (PUT /api/v1/web/tasks/{id}/work-stage)
 	SetTaskWorkStage(ctx context.Context, request SetTaskWorkStageRequestObject) (SetTaskWorkStageResponseObject, error)
 
 	// (POST /api/v1/web/tasks/{id}/workflow)
 	SelectWorkflow(ctx context.Context, request SelectWorkflowRequestObject) (SelectWorkflowResponseObject, error)
+
+	// (DELETE /api/v1/web/terminals/{id})
+	CloseWebTerminal(ctx context.Context, request CloseWebTerminalRequestObject) (CloseWebTerminalResponseObject, error)
 
 	// (GET /api/v1/web/work-stages)
 	GetWorkStages(ctx context.Context, request GetWorkStagesRequestObject) (GetWorkStagesResponseObject, error)
@@ -14884,6 +15323,66 @@ func (sh *strictHandler) GetStopScope(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
+// ListWebTerminals operation middleware
+func (sh *strictHandler) ListWebTerminals(w http.ResponseWriter, r *http.Request, id string, params ListWebTerminalsParams) {
+	var request ListWebTerminalsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWebTerminals(ctx, request.(ListWebTerminalsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWebTerminals")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWebTerminalsResponseObject); ok {
+		if err := validResponse.VisitListWebTerminalsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWebTerminal operation middleware
+func (sh *strictHandler) CreateWebTerminal(w http.ResponseWriter, r *http.Request, id string) {
+	var request CreateWebTerminalRequestObject
+
+	request.Id = id
+
+	var body CreateWebTerminalJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateWebTerminal(ctx, request.(CreateWebTerminalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWebTerminal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWebTerminalResponseObject); ok {
+		if err := validResponse.VisitCreateWebTerminalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SetTaskWorkStage operation middleware
 func (sh *strictHandler) SetTaskWorkStage(w http.ResponseWriter, r *http.Request, id string) {
 	var request SetTaskWorkStageRequestObject
@@ -14943,6 +15442,32 @@ func (sh *strictHandler) SelectWorkflow(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SelectWorkflowResponseObject); ok {
 		if err := validResponse.VisitSelectWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CloseWebTerminal operation middleware
+func (sh *strictHandler) CloseWebTerminal(w http.ResponseWriter, r *http.Request, id string) {
+	var request CloseWebTerminalRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CloseWebTerminal(ctx, request.(CloseWebTerminalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CloseWebTerminal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CloseWebTerminalResponseObject); ok {
+		if err := validResponse.VisitCloseWebTerminalResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

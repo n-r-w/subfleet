@@ -3,6 +3,7 @@
 package workspace
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/samber/mo"
@@ -96,4 +97,34 @@ func TestResolveTaskDirectoryPreservesBoundSubdirectory(t *testing.T) {
 	// Assert the worktree is verified without substituting its top-level path.
 	require.NoError(t, err)
 	require.Equal(t, subdir, root)
+}
+
+// TestVerifySessionDirectory preserves protection, canonical-path, and Git verification for selected members.
+func TestVerifySessionDirectory(t *testing.T) {
+	t.Parallel()
+	// Arrange recorded member origins with and without Git identity.
+	m := mockWorkspace(t)
+	ctx := t.Context()
+	common := mo.Some("/registered/.git")
+	gitFailure := errors.New("checkout information unavailable")
+	m.dirs.EXPECT().ResolveWorkingDirectory("/protected").Return("", ErrWorkingDirectoryProtected)
+	m.dirs.EXPECT().ResolveWorkingDirectory("/redirected").Return("/replacement", nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory("/plain").Return("/plain", nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory("/git-error").Return("/git-error", nil)
+	m.git.EXPECT().InspectCheckout(ctx, "/git-error").Return(workspace.CheckoutInfo{}, gitFailure)
+
+	// Act by checking the differently recorded paths.
+	_, protected := m.svc.VerifySessionDirectory(ctx, "/protected", common)
+	_, replaced := m.svc.VerifySessionDirectory(ctx, "/redirected", common)
+	_, unavailable := m.svc.VerifySessionDirectory(ctx, "/git-error", common)
+	_, empty := m.svc.VerifySessionDirectory(ctx, "", common)
+	plain, err := m.svc.VerifySessionDirectory(ctx, "/plain", mo.None[string]())
+
+	// Assert only a verified canonical directory without a required Git identity can launch.
+	require.ErrorIs(t, protected, web.ErrBrowserProtectedPath)
+	require.ErrorIs(t, replaced, web.ErrBrowserStaleCheckout)
+	require.ErrorIs(t, unavailable, gitFailure)
+	require.ErrorIs(t, empty, web.ErrBrowserNoWorkingDirectory)
+	require.NoError(t, err)
+	require.Equal(t, "/plain", plain)
 }

@@ -124,7 +124,7 @@ Every interface belongs to its consumer package, and every concrete implementati
     - Implemented by `internal/repository/inspection.Service` (`var _ terminal.SessionOriginReader = (*Service)(nil)`).
   - `PTYRunner` and `PTYProcess`:
     - `Start(ctx context.Context, spec PTYSpec) (PTYProcess, error)`
-    - `PTYProcess`: `Read([]byte) (int, error)`, `Write([]byte) (int, error)`, `Resize(cols, rows uint16) error`, `Wait() (int, error)`, `Close() error`
+    - `PTYProcess`: `Read([]byte) (int, error)`, `Write(ctx context.Context, data []byte) (int, error)`, `Resize(cols, rows uint16) error`, `Wait() (int, error)`, `Close() error`
     - Implemented by `internal/infra/ptyterm.Service` (`var _ terminal.PTYRunner = (*Service)(nil)`) and private `process` (`var _ terminal.PTYProcess = (*process)(nil)`).
 - Daemon lifecycle methods on concrete `*terminal.Service` (wired directly in `internal/app/service.go`, not via an app-only interface):
   - `BeginShutdown()` (stops new launches and closes active attachments immediately so hijacked WebSockets unblock before HTTP drain)

@@ -435,3 +435,33 @@ type TranscriptStream interface {
 	ReadNext(ctx context.Context) (StreamEvent, error)
 	Close()
 }
+
+// TerminalUsecase manages task-scoped operator terminals.
+type TerminalUsecase interface {
+	// ListTerminals returns visible sessions and any reason launches are unavailable.
+	ListTerminals(context.Context, TerminalTarget) (TerminalList, error)
+	// CreateTerminal starts a new terminal tab.
+	CreateTerminal(context.Context, CreateTerminalRequest) (TerminalSession, error)
+	// AttachTerminal takes over interactive input and returns buffered and live output.
+	AttachTerminal(context.Context, string, mo.Option[TerminalSize]) (TerminalAttachment, error)
+	// CloseTerminal terminates and removes a terminal tab.
+	CloseTerminal(context.Context, string) error
+}
+
+// TerminalAttachment owns one revocable interactive view of a terminal.
+type TerminalAttachment interface {
+	// Replay is a snapshot of output already buffered when the view attached.
+	Replay() []byte
+	// Events delivers ordered live output and the eventual process exit.
+	Events() <-chan TerminalEvent
+	// Write submits input while this attachment owns the terminal.
+	Write(context.Context, []byte) error
+	// Resize updates the terminal while this attachment owns it.
+	Resize(context.Context, TerminalSize) error
+	// Exited is the exit code if the PTY had already completed when attached.
+	Exited() mo.Option[int]
+	// Done closes when this attachment is invalidated.
+	Done() <-chan struct{}
+	// Detach releases the attachment without stopping the terminal.
+	Detach()
+}

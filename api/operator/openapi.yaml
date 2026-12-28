@@ -3372,6 +3372,107 @@ paths:
                 $ref: '#/components/schemas/WebCommandError'
       tags:
         - web
+  /api/v1/web/tasks/{id}/terminals:
+    get:
+      operationId: ListWebTerminals
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalListResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+    post:
+      operationId: CreateWebTerminal
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalSession'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebTerminalCreateRequest'
   /api/v1/web/tasks/{id}/work-stage:
     put:
       operationId: SetTaskWorkStage
@@ -3464,6 +3565,74 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebWorkflowChoice'
+  /api/v1/web/terminals/{id}:
+    delete:
+      operationId: CloseWebTerminal
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+  /api/v1/web/terminals/{id}/ws:
+    get:
+      operationId: GetWebTerminalSocket
+      description: Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: cols
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
+        - name: rows
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
+      responses:
+        '101':
+          description: Informational
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+      tags:
+        - web
+        - streaming
   /api/v1/web/work-stages:
     get:
       operationId: GetWorkStages
@@ -7807,6 +7976,92 @@ components:
           type: integer
         has_more:
           type: boolean
+    WebTerminalCreateRequest:
+      type: object
+      properties:
+        session_id:
+          type: string
+        cols:
+          type: integer
+          format: int32
+        rows:
+          type: integer
+          format: int32
+      description: Optional member scope and initial PTY dimensions.
+    WebTerminalError:
+      type: object
+      required:
+        - code
+        - error
+      properties:
+        code:
+          $ref: '#/components/schemas/WebTerminalErrorCode'
+        error:
+          type: string
+      description: Machine-readable category and diagnostic text.
+    WebTerminalErrorCode:
+      type: string
+      enum:
+        - unknown_task
+        - unknown_session
+        - unknown_terminal
+        - no_working_directory
+        - missing_directory
+        - protected_path
+        - stale_checkout
+        - limit_reached
+        - invalid_input
+      description: Reasons a terminal request cannot be completed.
+    WebTerminalListResponse:
+      type: object
+      required:
+        - sessions
+      properties:
+        cwd:
+          type: string
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebTerminalSession'
+        launch_error:
+          $ref: '#/components/schemas/WebTerminalError'
+      description: Recorded scope and sessions, even when launches are unavailable.
+    WebTerminalSession:
+      type: object
+      required:
+        - id
+        - task_id
+        - cwd
+        - title
+        - shell
+        - status
+        - created_at
+      properties:
+        id:
+          type: string
+        task_id:
+          type: string
+        cwd:
+          type: string
+        title:
+          type: string
+        shell:
+          type: string
+        status:
+          $ref: '#/components/schemas/WebTerminalStatus'
+        exit_code:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+      description: Metadata for one terminal tab.
+    WebTerminalStatus:
+      type: string
+      enum:
+        - running
+        - exited
+      description: Lifecycle of a daemon-owned terminal.
     WebTitle:
       type: object
       required:

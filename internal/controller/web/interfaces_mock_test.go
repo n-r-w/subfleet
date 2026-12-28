@@ -1301,3 +1301,206 @@ func (mr *MockTranscriptStreamMockRecorder) ReadNext(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadNext", reflect.TypeOf((*MockTranscriptStream)(nil).ReadNext), ctx)
 }
+
+// MockTerminalUsecase is a mock of TerminalUsecase interface.
+type MockTerminalUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockTerminalUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockTerminalUsecaseMockRecorder is the mock recorder for MockTerminalUsecase.
+type MockTerminalUsecaseMockRecorder struct {
+	mock *MockTerminalUsecase
+}
+
+// NewMockTerminalUsecase creates a new mock instance.
+func NewMockTerminalUsecase(ctrl *gomock.Controller) *MockTerminalUsecase {
+	mock := &MockTerminalUsecase{ctrl: ctrl}
+	mock.recorder = &MockTerminalUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockTerminalUsecase) EXPECT() *MockTerminalUsecaseMockRecorder {
+	return m.recorder
+}
+
+// AttachTerminal mocks base method.
+func (m *MockTerminalUsecase) AttachTerminal(arg0 context.Context, arg1 string, arg2 mo.Option[TerminalSize]) (TerminalAttachment, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AttachTerminal", arg0, arg1, arg2)
+	ret0, _ := ret[0].(TerminalAttachment)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AttachTerminal indicates an expected call of AttachTerminal.
+func (mr *MockTerminalUsecaseMockRecorder) AttachTerminal(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AttachTerminal", reflect.TypeOf((*MockTerminalUsecase)(nil).AttachTerminal), arg0, arg1, arg2)
+}
+
+// CloseTerminal mocks base method.
+func (m *MockTerminalUsecase) CloseTerminal(arg0 context.Context, arg1 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CloseTerminal", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CloseTerminal indicates an expected call of CloseTerminal.
+func (mr *MockTerminalUsecaseMockRecorder) CloseTerminal(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CloseTerminal", reflect.TypeOf((*MockTerminalUsecase)(nil).CloseTerminal), arg0, arg1)
+}
+
+// CreateTerminal mocks base method.
+func (m *MockTerminalUsecase) CreateTerminal(arg0 context.Context, arg1 CreateTerminalRequest) (TerminalSession, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateTerminal", arg0, arg1)
+	ret0, _ := ret[0].(TerminalSession)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateTerminal indicates an expected call of CreateTerminal.
+func (mr *MockTerminalUsecaseMockRecorder) CreateTerminal(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateTerminal", reflect.TypeOf((*MockTerminalUsecase)(nil).CreateTerminal), arg0, arg1)
+}
+
+// ListTerminals mocks base method.
+func (m *MockTerminalUsecase) ListTerminals(arg0 context.Context, arg1 TerminalTarget) (TerminalList, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListTerminals", arg0, arg1)
+	ret0, _ := ret[0].(TerminalList)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListTerminals indicates an expected call of ListTerminals.
+func (mr *MockTerminalUsecaseMockRecorder) ListTerminals(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTerminals", reflect.TypeOf((*MockTerminalUsecase)(nil).ListTerminals), arg0, arg1)
+}
+
+// MockTerminalAttachment is a mock of TerminalAttachment interface.
+type MockTerminalAttachment struct {
+	ctrl     *gomock.Controller
+	recorder *MockTerminalAttachmentMockRecorder
+	isgomock struct{}
+}
+
+// MockTerminalAttachmentMockRecorder is the mock recorder for MockTerminalAttachment.
+type MockTerminalAttachmentMockRecorder struct {
+	mock *MockTerminalAttachment
+}
+
+// NewMockTerminalAttachment creates a new mock instance.
+func NewMockTerminalAttachment(ctrl *gomock.Controller) *MockTerminalAttachment {
+	mock := &MockTerminalAttachment{ctrl: ctrl}
+	mock.recorder = &MockTerminalAttachmentMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockTerminalAttachment) EXPECT() *MockTerminalAttachmentMockRecorder {
+	return m.recorder
+}
+
+// Detach mocks base method.
+func (m *MockTerminalAttachment) Detach() {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "Detach")
+}
+
+// Detach indicates an expected call of Detach.
+func (mr *MockTerminalAttachmentMockRecorder) Detach() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Detach", reflect.TypeOf((*MockTerminalAttachment)(nil).Detach))
+}
+
+// Done mocks base method.
+func (m *MockTerminalAttachment) Done() <-chan struct{} {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Done")
+	ret0, _ := ret[0].(<-chan struct{})
+	return ret0
+}
+
+// Done indicates an expected call of Done.
+func (mr *MockTerminalAttachmentMockRecorder) Done() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Done", reflect.TypeOf((*MockTerminalAttachment)(nil).Done))
+}
+
+// Events mocks base method.
+func (m *MockTerminalAttachment) Events() <-chan TerminalEvent {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Events")
+	ret0, _ := ret[0].(<-chan TerminalEvent)
+	return ret0
+}
+
+// Events indicates an expected call of Events.
+func (mr *MockTerminalAttachmentMockRecorder) Events() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Events", reflect.TypeOf((*MockTerminalAttachment)(nil).Events))
+}
+
+// Exited mocks base method.
+func (m *MockTerminalAttachment) Exited() mo.Option[int] {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Exited")
+	ret0, _ := ret[0].(mo.Option[int])
+	return ret0
+}
+
+// Exited indicates an expected call of Exited.
+func (mr *MockTerminalAttachmentMockRecorder) Exited() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Exited", reflect.TypeOf((*MockTerminalAttachment)(nil).Exited))
+}
+
+// Replay mocks base method.
+func (m *MockTerminalAttachment) Replay() []byte {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Replay")
+	ret0, _ := ret[0].([]byte)
+	return ret0
+}
+
+// Replay indicates an expected call of Replay.
+func (mr *MockTerminalAttachmentMockRecorder) Replay() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Replay", reflect.TypeOf((*MockTerminalAttachment)(nil).Replay))
+}
+
+// Resize mocks base method.
+func (m *MockTerminalAttachment) Resize(arg0 context.Context, arg1 TerminalSize) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Resize", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Resize indicates an expected call of Resize.
+func (mr *MockTerminalAttachmentMockRecorder) Resize(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Resize", reflect.TypeOf((*MockTerminalAttachment)(nil).Resize), arg0, arg1)
+}
+
+// Write mocks base method.
+func (m *MockTerminalAttachment) Write(arg0 context.Context, arg1 []byte) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Write", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Write indicates an expected call of Write.
+func (mr *MockTerminalAttachmentMockRecorder) Write(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Write", reflect.TypeOf((*MockTerminalAttachment)(nil).Write), arg0, arg1)
+}

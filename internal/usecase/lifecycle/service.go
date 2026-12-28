@@ -18,12 +18,21 @@ type Service struct {
 	files     Files
 	workflows Workflows
 	memory    MemoryPurger
+	terminals Terminals
 }
 
 var _ web.LifecycleUsecase = (*Service)(nil)
 
 // New constructs the lifecycle use case.
-func New(store Store, execution Execution, live Live, files Files, workflows Workflows, memory MemoryPurger) *Service {
+func New(
+	store Store,
+	execution Execution,
+	live Live,
+	files Files,
+	workflows Workflows,
+	memory MemoryPurger,
+	terminals Terminals,
+) *Service {
 	return &Service{
 		store:     store,
 		execution: execution,
@@ -31,6 +40,7 @@ func New(store Store, execution Execution, live Live, files Files, workflows Wor
 		files:     files,
 		workflows: workflows,
 		memory:    memory,
+		terminals: terminals,
 	}
 }
 

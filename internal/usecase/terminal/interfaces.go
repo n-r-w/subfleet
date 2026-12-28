@@ -1,0 +1,65 @@
+package terminal
+
+import (
+	"context"
+
+	"github.com/samber/mo"
+)
+
+//go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=terminal -build_constraint=!integration
+
+// DirectoryResolver separates recorded task scope from live launch policy.
+type DirectoryResolver interface {
+	// ResolveTaskDirectory verifies the registered task checkout.
+	ResolveTaskDirectory(context.Context, string) (string, error)
+	// TaskTerminalScope returns the task's recorded working directory.
+	TaskTerminalScope(context.Context, string) (string, error)
+	// VerifySessionDirectory verifies the selected member's recorded origin.
+	VerifySessionDirectory(context.Context, string, mo.Option[string]) (string, error)
+}
+
+// SessionOriginReader resolves a session only within its owning task.
+type SessionOriginReader interface {
+	// TaskSessionOrigin returns the recorded origin for a visible task member.
+	TaskSessionOrigin(ctx context.Context, taskID, sessionID string) (SessionOrigin, error)
+}
+
+// SessionOrigin is the launch-time directory and Git identity of a task member.
+type SessionOrigin struct {
+	// PhysicalCWD is the canonical working directory recorded at launch.
+	PhysicalCWD string
+	// GitCommonDir records repository identity when available.
+	GitCommonDir mo.Option[string]
+}
+
+// PTYRunner starts a shell whose lifetime is independent of request cancellation.
+type PTYRunner interface {
+	// Start launches a terminal in the verified directory.
+	Start(context.Context, PTYSpec) (PTYProcess, error)
+}
+
+// PTYSpec specifies the working directory and initial dimensions.
+type PTYSpec struct {
+	// Dir is the verified physical working directory.
+	Dir string
+	// Cols is the initial character width.
+	Cols uint16
+	// Rows is the initial character height.
+	Rows uint16
+}
+
+// PTYProcess is a concurrently usable shell and its PTY master.
+type PTYProcess interface {
+	// Shell returns the executable used to launch the session.
+	Shell() string
+	// Read receives shell output.
+	Read([]byte) (int, error)
+	// Write sends input, interrupting a pending write when ctx is canceled.
+	Write(context.Context, []byte) (int, error)
+	// Resize updates the character dimensions.
+	Resize(cols, rows uint16) error
+	// Wait returns the leader's exit code; nonzero exit is not an I/O error.
+	Wait() (int, error)
+	// Close interrupts I/O and terminates and reaps the owned leader.
+	Close() error
+}

@@ -460,6 +460,17 @@ type ClientInterface interface {
 	// GetStopScope performs a GET /api/v1/web/tasks/{id}/stop-scope (the `GetStopScope` operationId) request.
 	GetStopScope(ctx context.Context, id string, params *GetStopScopeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListWebTerminals performs a GET /api/v1/web/tasks/{id}/terminals (the `ListWebTerminals` operationId) request.
+	ListWebTerminals(ctx context.Context, id string, params *ListWebTerminalsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWebTerminalWithBody performs a POST /api/v1/web/tasks/{id}/terminals (the `CreateWebTerminal` operationId) request,
+	// with any type of body and a specified content type.
+	CreateWebTerminalWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWebTerminal performs a POST /api/v1/web/tasks/{id}/terminals (the `CreateWebTerminal` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CreateWebTerminal(ctx context.Context, id string, body CreateWebTerminalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// SetTaskWorkStageWithBody performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request,
 	// with any type of body and a specified content type.
 	SetTaskWorkStageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -475,6 +486,14 @@ type ClientInterface interface {
 	// SelectWorkflow performs a POST /api/v1/web/tasks/{id}/workflow (the `SelectWorkflow` operationId) request.
 	// Takes a body of the `application/json` content type.
 	SelectWorkflow(ctx context.Context, id string, body SelectWorkflowJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CloseWebTerminal performs a DELETE /api/v1/web/terminals/{id} (the `CloseWebTerminal` operationId) request.
+	CloseWebTerminal(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWebTerminalSocket performs a GET /api/v1/web/terminals/{id}/ws (the `GetWebTerminalSocket` operationId) request.
+	//
+	// Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+	GetWebTerminalSocket(ctx context.Context, id string, params *GetWebTerminalSocketParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetWorkStages performs a GET /api/v1/web/work-stages (the `GetWorkStages` operationId) request.
 	GetWorkStages(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1850,6 +1869,47 @@ func (c *Client) GetStopScope(ctx context.Context, id string, params *GetStopSco
 	return c.Client.Do(req)
 }
 
+// ListWebTerminals performs a GET /api/v1/web/tasks/{id}/terminals (the `ListWebTerminals` operationId) request.
+func (c *Client) ListWebTerminals(ctx context.Context, id string, params *ListWebTerminalsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWebTerminalsRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWebTerminalWithBody performs a POST /api/v1/web/tasks/{id}/terminals (the `CreateWebTerminal` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CreateWebTerminalWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWebTerminalRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWebTerminal performs a POST /api/v1/web/tasks/{id}/terminals (the `CreateWebTerminal` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CreateWebTerminal(ctx context.Context, id string, body CreateWebTerminalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWebTerminalRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // SetTaskWorkStageWithBody performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request,
 // with any type of body and a specified content type.
 func (c *Client) SetTaskWorkStageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1896,6 +1956,34 @@ func (c *Client) SelectWorkflowWithBody(ctx context.Context, id string, contentT
 // Takes a body of the `application/json` content type.
 func (c *Client) SelectWorkflow(ctx context.Context, id string, body SelectWorkflowJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSelectWorkflowRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CloseWebTerminal performs a DELETE /api/v1/web/terminals/{id} (the `CloseWebTerminal` operationId) request.
+func (c *Client) CloseWebTerminal(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCloseWebTerminalRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWebTerminalSocket performs a GET /api/v1/web/terminals/{id}/ws (the `GetWebTerminalSocket` operationId) request.
+//
+// Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+func (c *Client) GetWebTerminalSocket(ctx context.Context, id string, params *GetWebTerminalSocketParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWebTerminalSocketRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -6098,6 +6186,114 @@ func NewGetStopScopeRequest(server string, id string, params *GetStopScopeParams
 	return req, nil
 }
 
+// NewListWebTerminalsRequest constructs an http.Request for the ListWebTerminals method
+func NewListWebTerminalsRequest(server string, id string, params *ListWebTerminalsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/terminals"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.SessionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateWebTerminalRequest calls the generic CreateWebTerminal builder with application/json body
+func NewCreateWebTerminalRequest(server string, id string, body CreateWebTerminalJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateWebTerminalRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewCreateWebTerminalRequestWithBody constructs an http.Request for the CreateWebTerminal method, with any body, and a specified content type
+func NewCreateWebTerminalRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/terminals"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewSetTaskWorkStageRequest calls the generic SetTaskWorkStage builder with application/json body
 func NewSetTaskWorkStageRequest(server string, id string, body SetTaskWorkStageJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -6188,6 +6384,113 @@ func NewSelectWorkflowRequestWithBody(server string, id string, contentType stri
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCloseWebTerminalRequest constructs an http.Request for the CloseWebTerminal method
+func NewCloseWebTerminalRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/terminals/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetWebTerminalSocketRequest constructs an http.Request for the GetWebTerminalSocket method
+func NewGetWebTerminalSocketRequest(server string, id string, params *GetWebTerminalSocketParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/terminals/" + pathParam0 + "/ws"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Cols != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "cols", *params.Cols, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Rows != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "rows", *params.Rows, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -7326,6 +7629,21 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetStopScopeWithResponse(ctx context.Context, id string, params *GetStopScopeParams, reqEditors ...RequestEditorFn) (*GetStopScopeResponse, error)
 
+	// ListWebTerminalsWithResponse performs a GET /api/v1/web/tasks/{id}/terminals (the `ListWebTerminals` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWebTerminalsWithResponse(ctx context.Context, id string, params *ListWebTerminalsParams, reqEditors ...RequestEditorFn) (*ListWebTerminalsResponse, error)
+
+	// CreateWebTerminalWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/terminals (the `CreateWebTerminal` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateWebTerminalWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWebTerminalResponse, error)
+
+	// CreateWebTerminalWithResponse performs a POST /api/v1/web/tasks/{id}/terminals (the `CreateWebTerminal` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CreateWebTerminalWithResponse(ctx context.Context, id string, body CreateWebTerminalJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWebTerminalResponse, error)
+
 	// SetTaskWorkStageWithBodyWithResponse performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -7345,6 +7663,18 @@ type ClientWithResponsesInterface interface {
 	// SelectWorkflowWithResponse performs a POST /api/v1/web/tasks/{id}/workflow (the `SelectWorkflow` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	SelectWorkflowWithResponse(ctx context.Context, id string, body SelectWorkflowJSONRequestBody, reqEditors ...RequestEditorFn) (*SelectWorkflowResponse, error)
+
+	// CloseWebTerminalWithResponse performs a DELETE /api/v1/web/terminals/{id} (the `CloseWebTerminal` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CloseWebTerminalWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*CloseWebTerminalResponse, error)
+
+	// GetWebTerminalSocketWithResponse performs a GET /api/v1/web/terminals/{id}/ws (the `GetWebTerminalSocket` operationId) request.
+	//
+	// Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWebTerminalSocketWithResponse(ctx context.Context, id string, params *GetWebTerminalSocketParams, reqEditors ...RequestEditorFn) (*GetWebTerminalSocketResponse, error)
 
 	// GetWorkStagesWithResponse performs a GET /api/v1/web/work-stages (the `GetWorkStages` operationId) request.
 	//
@@ -11871,6 +12201,151 @@ func (r GetStopScopeResponse) ContentType() string {
 	return ""
 }
 
+type ListWebTerminalsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTerminalListResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebTerminalError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWebTerminalsResponse) GetJSON200() *WebTerminalListResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWebTerminalsResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWebTerminalsResponse) GetJSON404() *WebTerminalError {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListWebTerminalsResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWebTerminalsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWebTerminalsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWebTerminalsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWebTerminalsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateWebTerminalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WebTerminalSession
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebTerminalError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebTerminalError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebTerminalError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebTerminalError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateWebTerminalResponse) GetJSON201() *WebTerminalSession {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateWebTerminalResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateWebTerminalResponse) GetJSON403() *WebTerminalError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CreateWebTerminalResponse) GetJSON404() *WebTerminalError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateWebTerminalResponse) GetJSON409() *WebTerminalError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r CreateWebTerminalResponse) GetJSON422() *WebTerminalError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateWebTerminalResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateWebTerminalResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateWebTerminalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateWebTerminalResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateWebTerminalResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type SetTaskWorkStageResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11996,6 +12471,102 @@ func (r SelectWorkflowResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r SelectWorkflowResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CloseWebTerminalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebTerminalError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorDetail
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CloseWebTerminalResponse) GetJSON404() *WebTerminalError {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CloseWebTerminalResponse) GetJSON500() *ErrorDetail {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CloseWebTerminalResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CloseWebTerminalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CloseWebTerminalResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CloseWebTerminalResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWebTerminalSocketResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorDetail
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWebTerminalSocketResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetWebTerminalSocketResponse) GetJSON403() *ErrorDetail {
+	return r.JSON403
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWebTerminalSocketResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWebTerminalSocketResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWebTerminalSocketResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWebTerminalSocketResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13889,6 +14460,39 @@ func (c *ClientWithResponses) GetStopScopeWithResponse(ctx context.Context, id s
 	return ParseGetStopScopeResponse(rsp)
 }
 
+// ListWebTerminalsWithResponse performs a GET /api/v1/web/tasks/{id}/terminals (the `ListWebTerminals` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWebTerminalsWithResponse(ctx context.Context, id string, params *ListWebTerminalsParams, reqEditors ...RequestEditorFn) (*ListWebTerminalsResponse, error) {
+	rsp, err := c.ListWebTerminals(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWebTerminalsResponse(rsp)
+}
+
+// CreateWebTerminalWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/terminals (the `CreateWebTerminal` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateWebTerminalWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWebTerminalResponse, error) {
+	rsp, err := c.CreateWebTerminalWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWebTerminalResponse(rsp)
+}
+
+// CreateWebTerminalWithResponse performs a POST /api/v1/web/tasks/{id}/terminals (the `CreateWebTerminal` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateWebTerminalWithResponse(ctx context.Context, id string, body CreateWebTerminalJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWebTerminalResponse, error) {
+	rsp, err := c.CreateWebTerminal(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWebTerminalResponse(rsp)
+}
+
 // SetTaskWorkStageWithBodyWithResponse performs a PUT /api/v1/web/tasks/{id}/work-stage (the `SetTaskWorkStage` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -13931,6 +14535,30 @@ func (c *ClientWithResponses) SelectWorkflowWithResponse(ctx context.Context, id
 		return nil, err
 	}
 	return ParseSelectWorkflowResponse(rsp)
+}
+
+// CloseWebTerminalWithResponse performs a DELETE /api/v1/web/terminals/{id} (the `CloseWebTerminal` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CloseWebTerminalWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*CloseWebTerminalResponse, error) {
+	rsp, err := c.CloseWebTerminal(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCloseWebTerminalResponse(rsp)
+}
+
+// GetWebTerminalSocketWithResponse performs a GET /api/v1/web/terminals/{id}/ws (the `GetWebTerminalSocket` operationId) request.
+//
+// Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWebTerminalSocketWithResponse(ctx context.Context, id string, params *GetWebTerminalSocketParams, reqEditors ...RequestEditorFn) (*GetWebTerminalSocketResponse, error) {
+	rsp, err := c.GetWebTerminalSocket(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWebTerminalSocketResponse(rsp)
 }
 
 // GetWorkStagesWithResponse performs a GET /api/v1/web/work-stages (the `GetWorkStages` operationId) request.
@@ -17539,6 +18167,121 @@ func ParseGetStopScopeResponse(rsp *http.Response) (*GetStopScopeResponse, error
 	return response, nil
 }
 
+// ParseListWebTerminalsResponse parses an HTTP response from a ListWebTerminalsWithResponse call
+func ParseListWebTerminalsResponse(rsp *http.Response) (*ListWebTerminalsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWebTerminalsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTerminalListResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateWebTerminalResponse parses an HTTP response from a CreateWebTerminalWithResponse call
+func ParseCreateWebTerminalResponse(rsp *http.Response) (*CreateWebTerminalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateWebTerminalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WebTerminalSession
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseSetTaskWorkStageResponse parses an HTTP response from a SetTaskWorkStageWithResponse call
 func ParseSetTaskWorkStageResponse(rsp *http.Response) (*SetTaskWorkStageResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -17634,6 +18377,78 @@ func ParseSelectWorkflowResponse(rsp *http.Response) (*SelectWorkflowResponse, e
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCloseWebTerminalResponse parses an HTTP response from a CloseWebTerminalWithResponse call
+func ParseCloseWebTerminalResponse(rsp *http.Response) (*CloseWebTerminalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CloseWebTerminalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetWebTerminalSocketResponse parses an HTTP response from a GetWebTerminalSocketWithResponse call
+func ParseGetWebTerminalSocketResponse(rsp *http.Response) (*GetWebTerminalSocketResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWebTerminalSocketResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 101:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	}
 

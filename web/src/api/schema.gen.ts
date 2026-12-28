@@ -1034,6 +1034,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/tasks/{id}/terminals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListWebTerminals"];
+        put?: never;
+        post: operations["CreateWebTerminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/tasks/{id}/work-stage": {
         parameters: {
             query?: never;
@@ -1060,6 +1076,39 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["SelectWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/terminals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["CloseWebTerminal"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/terminals/{id}/ws": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages. */
+        get: operations["GetWebTerminalSocket"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2923,6 +2972,48 @@ export interface components {
             matching: number;
             has_more: boolean;
         };
+        /** @description Optional member scope and initial PTY dimensions. */
+        WebTerminalCreateRequest: {
+            session_id?: string;
+            /** Format: int32 */
+            cols?: number;
+            /** Format: int32 */
+            rows?: number;
+        };
+        /** @description Machine-readable category and diagnostic text. */
+        WebTerminalError: {
+            code: components["schemas"]["WebTerminalErrorCode"];
+            error: string;
+        };
+        /**
+         * @description Reasons a terminal request cannot be completed.
+         * @enum {string}
+         */
+        WebTerminalErrorCode: "unknown_task" | "unknown_session" | "unknown_terminal" | "no_working_directory" | "missing_directory" | "protected_path" | "stale_checkout" | "limit_reached" | "invalid_input";
+        /** @description Recorded scope and sessions, even when launches are unavailable. */
+        WebTerminalListResponse: {
+            cwd?: string;
+            sessions: components["schemas"]["WebTerminalSession"][];
+            launch_error?: components["schemas"]["WebTerminalError"];
+        };
+        /** @description Metadata for one terminal tab. */
+        WebTerminalSession: {
+            id: string;
+            task_id: string;
+            cwd: string;
+            title: string;
+            shell: string;
+            status: components["schemas"]["WebTerminalStatus"];
+            /** Format: int32 */
+            exit_code?: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /**
+         * @description Lifecycle of a daemon-owned terminal.
+         * @enum {string}
+         */
+        WebTerminalStatus: "running" | "exited";
         WebTitle: {
             title: string;
         } & components["schemas"]["WebIntent"];
@@ -7022,6 +7113,137 @@ export interface operations {
             };
         };
     };
+    ListWebTerminals: {
+        parameters: {
+            query?: {
+                session_id?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalListResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    CreateWebTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebTerminalCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded and a new resource has been created as a result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalSession"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
     SetTaskWorkStage: {
         parameters: {
             query?: never;
@@ -7133,6 +7355,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    CloseWebTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description There is no content to send for this request, but the headers may be useful. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    GetWebTerminalSocket: {
+        parameters: {
+            query?: {
+                cols?: number;
+                rows?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Informational */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };

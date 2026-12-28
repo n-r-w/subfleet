@@ -4,6 +4,8 @@ package inspection
 import (
 	"database/sql"
 
+	"github.com/n-r-w/subfleet/internal/usecase/terminal"
+
 	workbench "github.com/n-r-w/subfleet/internal/usecase/workbench"
 
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -20,6 +22,7 @@ type Service struct {
 
 // Compile-time assertions for the durable inspection ports.
 var (
+	_ terminal.SessionOriginReader      = (*Service)(nil)
 	_ memory.HistorySource              = (*Service)(nil)
 	_ workbench.ReviewOrigins           = (*Service)(nil)
 	_ workbench.Inspection              = (*Service)(nil)

@@ -3040,3 +3040,96 @@ op getWebFilePreview(
   | { @statusCode status: 415; @body detail: ErrorDetail; }
   | { @statusCode status: 422; @body detail: WebFileErrorDetail; }
   | { @statusCode status: 500; @body detail: WebFileErrorDetail; };
+
+/** Lifecycle of a daemon-owned terminal. */
+enum WebTerminalStatus {
+  running,
+  exited,
+}
+
+/** Metadata for one terminal tab. */
+model WebTerminalSession {
+  id: string;
+  task_id: string;
+  cwd: string;
+  title: string;
+  shell: string;
+  status: WebTerminalStatus;
+  exit_code?: int32;
+  created_at: utcDateTime;
+}
+
+/** Reasons a terminal request cannot be completed. */
+enum WebTerminalErrorCode {
+  unknown_task,
+  unknown_session,
+  unknown_terminal,
+  no_working_directory,
+  missing_directory,
+  protected_path,
+  stale_checkout,
+  limit_reached,
+  invalid_input,
+}
+
+/** Machine-readable category and diagnostic text. */
+model WebTerminalError {
+  code: WebTerminalErrorCode;
+  error: string;
+}
+
+/** Recorded scope and sessions, even when launches are unavailable. */
+model WebTerminalListResponse {
+  cwd?: string;
+  sessions: WebTerminalSession[];
+  launch_error?: WebTerminalError;
+}
+
+/** Optional member scope and initial PTY dimensions. */
+model WebTerminalCreateRequest {
+  session_id?: string;
+  cols?: int32;
+  rows?: int32;
+}
+
+@get
+@route("/api/v1/web/tasks/{id}/terminals")
+@operationId("ListWebTerminals")
+@tag("web")
+op listWebTerminals(@path id: string, @query session_id?: string): WebTerminalListResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 404; @body detail: WebTerminalError; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@post
+@route("/api/v1/web/tasks/{id}/terminals")
+@operationId("CreateWebTerminal")
+@tag("web")
+op createWebTerminal(@path id: string, @body request: WebTerminalCreateRequest):
+    { @statusCode status: 201; @body session: WebTerminalSession; }
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebTerminalError; }
+  | { @statusCode status: 404; @body detail: WebTerminalError; }
+  | { @statusCode status: 409; @body detail: WebTerminalError; }
+  | { @statusCode status: 422; @body detail: WebTerminalError; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@delete
+@route("/api/v1/web/terminals/{id}")
+@operationId("CloseWebTerminal")
+@tag("web")
+op closeWebTerminal(@path id: string):
+    { @statusCode status: 204; }
+  | { @statusCode status: 404; @body detail: WebTerminalError; }
+  | { @statusCode status: 500; @body detail: ErrorDetail; };
+
+@get
+@route("/api/v1/web/terminals/{id}/ws")
+@operationId("GetWebTerminalSocket")
+@tag("web")
+@tag("streaming")
+@doc("Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.")
+op getWebTerminalSocket(@path id: string, @query cols?: int32, @query rows?: int32):
+    { @statusCode status: 101; }
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: ErrorDetail; };

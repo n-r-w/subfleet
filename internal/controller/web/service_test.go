@@ -261,7 +261,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 		SubagentRoles: nil,
 	}, nil)
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	// Act for missing, failing, and present sessions.
 	rec404 := httptest.NewRecorder()
@@ -514,7 +514,19 @@ func TestTasksProjectSort(t *testing.T) {
 		// Arrange the HTTP boundary and accept only the expected query in the monitor.
 		ctrl := gomock.NewController(t)
 		monitor := NewMockMonitorUsecase(ctrl)
-		svc := New(monitor, NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil, nil, nil, nil)
+		svc := New(
+			monitor,
+			NewMockFileUsecase(ctrl),
+			NewMockReloadUsecase(ctrl),
+			nil,
+			nil,
+			nil,
+			nil,
+			nil,
+			nil,
+			nil,
+			nil,
+		)
 		if tc.code == http.StatusOK {
 			monitor.EXPECT().ListTasks(t.Context(), gomock.Cond(func(query TasksQuery) bool {
 				sortMatches := query.ProjectSort == tc.sort && query.TaskSort == tc.taskSort &&
@@ -542,7 +554,7 @@ func TestTimelineParametersRejectInvalidBounds(t *testing.T) {
 	// Arrange a server whose monitor must not be called for invalid pagination.
 	ctrl := gomock.NewController(t)
 	svc := New(NewMockMonitorUsecase(ctrl),
-		NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil, nil, nil, nil)
+		NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil, nil, nil, nil, nil, nil)
 
 	for _, path := range []string{"/api/v1/sessions/sf-1", "/api/v1/web/tasks/orch-1"} {
 		for _, query := range []string{
@@ -574,7 +586,7 @@ func TestPostReloadStatusesAndCrossOriginProtection(t *testing.T) {
 		reloader.EXPECT().Reload(gomock.Any()).Return(nil, nil),
 	)
 
-	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil, nil, nil, nil, nil, nil)
 	protected := http.NewCrossOriginProtection().Handler(svc)
 
 	// Act & Assert 200 with warning, 400 on error, 503 on ErrReloadClosed.
@@ -650,7 +662,7 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		nil, assets,
+		nil, assets, nil,
 	)
 
 	// Assert API wrong methods return 405 with Allow header.
@@ -766,7 +778,7 @@ func TestNewWithAssetsPanicsWhenIndexMissing(t *testing.T) {
 			nil,
 			nil,
 			nil,
-			nil, assets,
+			nil, assets, nil,
 		)
 	})
 }

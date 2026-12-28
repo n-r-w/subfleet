@@ -35,6 +35,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/memoryhttp"
 	"github.com/n-r-w/subfleet/internal/infra/operationoutput"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
+	"github.com/n-r-w/subfleet/internal/infra/ptyterm"
 	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	lifecyclerepo "github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	"github.com/n-r-w/subfleet/internal/repository/memorydb"
@@ -55,6 +56,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
+	terminaluc "github.com/n-r-w/subfleet/internal/usecase/terminal"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
@@ -111,6 +113,7 @@ type Service struct {
 	memoryHTTP *memoryhttp.Service
 	daemon     *daemon.Service
 	workspaces *workspaceuc.Service
+	terminals  *terminaluc.Service
 }
 
 // New initializes state and starts listening, ready for one call to Serve.
@@ -258,17 +261,27 @@ func New(
 		return nil, errors.Join(fmt.Errorf("restore pending stops: %w", restoreErr), closeStartup())
 	}
 	hooks := hook.New(agents, orchestrators, statuses, workflows)
+	terminals := terminaluc.New(workspaces, queries, ptyterm.New())
 	webCtrl := webcontroller.New(
 		monitor,
 		webFiles,
 		lifecycle,
 		workbench.New(agents, dirs, queries, executor, branches, workspaces),
 		reviewer,
-		lifecycleuc.New(lifecyclerepo.New(db, executionStore), executor, observations, webFiles, workflows, memSvc),
+		lifecycleuc.New(
+			lifecyclerepo.New(db, executionStore),
+			executor,
+			observations,
+			webFiles,
+			workflows,
+			memSvc,
+			terminals,
+		),
 		workspaces,
 		workstageuc.New(workstagerepo.New(db), observations),
 		fileBrowser,
 		memSvc,
+		terminals,
 	)
 	var webHandler http.Handler
 	if webListener != nil {
@@ -300,6 +313,7 @@ func New(
 		memoryHTTP: memoryHTTP,
 		daemon:     lifecycle,
 		workspaces: workspaces,
+		terminals:  terminals,
 	}, nil
 }
 
@@ -392,6 +406,7 @@ func (s *Service) Serve(ctx context.Context) error {
 	}
 	s.daemon.CloseReloadAdmission()
 	s.workspaces.BeginShutdown()
+	s.terminals.BeginShutdown()
 	s.mcp.BeginShutdown()
 	cancelAdmission()
 	closingSessions := make(chan error, 1)
@@ -408,6 +423,7 @@ func (s *Service) Serve(ctx context.Context) error {
 
 	sessionErr := errors.Join(<-closingSessions, s.mcp.CloseSessions())
 	s.mcp.Drain()
+	terminalErr := s.terminals.Close(shutdownCtx)
 	// Admitted checkout drains still need the execution service and SQLite after HTTP admission closes.
 	workspaceErr := s.workspaces.Close(shutdownCtx)
 	s.daemon.BeginShutdown()
@@ -418,6 +434,7 @@ func (s *Service) Serve(ctx context.Context) error {
 		serveErr,
 		shutdownErr,
 		sessionErr,
+		terminalErr,
 		workspaceErr,
 		daemonErr,
 		memoryErr,
