@@ -1,0 +1,2512 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet — Open in External Editor Mockup</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='12' rx='3' fill='%231677ff'/%3E%3Crect x='3' y='5' width='10' height='2' rx='1' fill='%23ffffff'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* Reviewer chrome: always dark neutral slate, strictly outside .rv-frame */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 6px 12px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 12px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12px; white-space: nowrap; }
+  .rv-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 3px 7px;
+    border-radius: 5px;
+    font: 500 11px/1.2 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 12px 14px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%;
+    max-width: 1320px;
+    min-height: 540px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    transition: max-width 150ms ease;
+
+    /* Real Subfleet dark theme tokens from web/src/styles.css */
+    color-scheme: dark;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-accent: #1677ff;
+    --sf-link: #79c0ff;
+    --sf-pane-footer-height: 37px;
+    --sf-tree-row-height: 22px;
+    --sf-tree-indent: 16px;
+    --sf-tree-padding-x: 4px;
+    --sf-tree-row-gap: 5px;
+    --sf-tree-chevron-width: 12px;
+    --sf-code-bg: #0b0e14;
+    --sf-prompt-bg: #171f29;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-string: #a5d6ff;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-comment: #9da7b3;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-entity-workflow: #2dd4bf;
+    --sf-cat-active: #60a5fa;
+    --sf-cat-waiting: #e3b341;
+    --sf-menu-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    --sf-pill-live-bg: rgba(46, 160, 67, 0.16);
+    --sf-pill-live-border: rgba(46, 160, 67, 0.45);
+    --sf-pill-live-text: #3fb950;
+    --sf-line-sel-bg: rgba(22, 119, 255, 0.18);
+
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    position: relative;
+  }
+  .rv-frame[data-theme="light"] {
+    /* Real Subfleet light theme tokens from web/src/styles.css */
+    color-scheme: light;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-btn-bg: #f6f8fa;
+    --sf-btn-border: #b6bec8;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-accent: #1677ff;
+    --sf-link: #0550ae;
+    --sf-code-bg: #f6f8fa;
+    --sf-prompt-bg: #eaeff6;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-string: #0a3069;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-comment: #59636e;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-entity-workflow: #0d9488;
+    --sf-cat-active: #2563eb;
+    --sf-cat-waiting: #b45309;
+    --sf-menu-shadow: 0 8px 24px rgba(31, 35, 40, 0.16);
+    --sf-pill-live-bg: #f6ffed;
+    --sf-pill-live-border: #b7eb8f;
+    --sf-pill-live-text: #389e0d;
+    --sf-line-sel-bg: rgba(22, 119, 255, 0.12);
+  }
+  .rv-frame[data-viewport="narrow"] { max-width: 500px; }
+
+  .rv-callout {
+    flex: none;
+    padding: 7px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    min-width: 0;
+  }
+  .rv-uri-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: #0b0f16;
+    border: 1px solid #2c3a4f;
+    color: #79c0ff;
+    font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .rv-uri-pill[data-flash="true"] {
+    border-color: #3fb950;
+    color: #7ee787;
+  }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* ======================================================================
+     Simulated Subfleet Web Workbench UI (matching real CSS & Project View)
+     ====================================================================== */
+  .sf-app-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    position: relative;
+  }
+
+  /* Top Bar (34px) */
+  .sf-topbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 34px;
+    padding: 0 6px;
+    gap: 4px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-topbar-left, .sf-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .sf-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    padding-inline: 3px;
+  }
+  .sf-status-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    background: var(--sf-pill-live-bg);
+    border: 1px solid var(--sf-pill-live-border);
+    color: var(--sf-pill-live-text);
+  }
+
+  /* Quiet Chrome 26x26 ghost icon button & vertical divider */
+  .sf-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 26px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+  .sf-icon-btn:hover:not(:disabled) {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-icon-btn:focus-visible {
+    outline: 2px solid var(--sf-accent);
+    outline-offset: 1px;
+  }
+  .sf-icon-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .sf-icon-btn[data-tone="quiet-danger"]:hover:not(:disabled) {
+    color: var(--sf-hl-keyword);
+    background: color-mix(in srgb, var(--sf-hl-keyword) 10%, transparent);
+  }
+  .sf-icon-btn[data-open="true"] {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-view-header-divider {
+    width: 1px;
+    height: 16px;
+    flex: none;
+    background: var(--sf-border);
+    margin: 0 1px;
+  }
+
+  /* 3-pane workspace */
+  .sf-workspace {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Left Chats Sidebar */
+  .sf-side-left {
+    flex: 0 0 264px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--sf-surface);
+    border-right: 1px solid var(--sf-border);
+  }
+  .rv-frame[data-viewport="narrow"] .sf-side-left,
+  .rv-frame[data-viewport="narrow"] .sf-side-right {
+    display: none;
+  }
+  .sf-chat-tools {
+    flex: none;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sf-search-box {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 7px;
+    border: 1px solid var(--sf-border);
+    border-radius: 5px;
+    background: var(--sf-bg);
+    color: var(--sf-text-muted);
+    font-size: 12px;
+  }
+  .sf-sidebar-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* Split sidebar project header (matching web-workbench-project-workspace FRQ.01) */
+  .sf-group {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 30px;
+    padding: 2px 6px 2px 4px;
+    font-weight: 600;
+    font-size: 12px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 45%, transparent);
+  }
+  .sf-group[data-selected="true"] {
+    background: var(--sf-surface-active);
+    box-shadow: inset 2px 0 var(--sf-accent);
+  }
+  .sf-group-chev {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 24px;
+    flex: 0 0 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+  }
+  .sf-group-chev:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-group-toggle {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1 1 auto;
+    min-width: 0;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    padding: 3px 4px;
+    color: color-mix(in srgb, var(--sf-text) 90%, var(--sf-text-muted));
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .sf-group-toggle:hover { color: var(--sf-text); background: color-mix(in srgb, var(--sf-text) 5%, transparent); }
+  .sf-group-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-count {
+    font: 11px/16px var(--sf-font-mono);
+    color: var(--sf-text-muted);
+    padding: 0 4px;
+  }
+  .sf-group-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
+  .sf-empty-project {
+    color: var(--sf-text-muted);
+    font-size: 11.5px;
+    padding: 5px 12px 7px 34px;
+  }
+
+  /* Sidebar chat cards */
+  .sf-card-wrap {
+    position: relative;
+    border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 35%, transparent);
+  }
+  .sf-card {
+    display: block;
+    width: 100%;
+    padding: 6px 10px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .sf-card-wrap:hover .sf-card { background: var(--sf-surface-hover); }
+  .sf-card-wrap[data-selected="true"] .sf-card {
+    background: var(--sf-surface-active);
+    box-shadow: inset 2px 0 var(--sf-accent);
+  }
+  .sf-card-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .sf-card-wrap:hover .sf-card-row,
+  .sf-card-wrap:has(:focus-visible) .sf-card-row,
+  .sf-card-wrap[data-menu-open="true"] .sf-card-row {
+    padding-inline-end: 26px;
+  }
+  .sf-card-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+  .sf-card-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+    padding-left: 19px;
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    min-width: 0;
+  }
+  .sf-card-meta-branch {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--sf-hl-symbol);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-card-meta-time { margin-left: auto; flex: none; font-size: 10.5px; }
+  .sf-card-actions {
+    position: absolute;
+    top: 3px;
+    right: 4px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.1s;
+  }
+  .sf-card-wrap:hover .sf-card-actions,
+  .sf-card-wrap:has(:focus-visible) .sf-card-actions,
+  .sf-card-wrap[data-menu-open="true"] .sf-card-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sf-stage-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .sf-pane-footer {
+    flex: none;
+    height: var(--sf-pane-footer-height);
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    color: var(--sf-text-muted);
+    font-size: 12px;
+  }
+
+  /* Center Main Pane */
+  .sf-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    background: var(--sf-bg);
+  }
+  .sf-task-head, .sf-project-head {
+    flex: none;
+    background: var(--sf-surface);
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--sf-border);
+    container-type: inline-size;
+  }
+  .sf-view-header-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+  }
+  .sf-view-header-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .sf-view-header-title strong {
+    font-size: 14px;
+    font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-view-header-actions, .sf-view-header-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+  .sf-task-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .sf-worktree-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--sf-hl-symbol);
+    flex: none;
+    white-space: nowrap;
+  }
+  .sf-branch-code {
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    color: var(--sf-text);
+  }
+  .sf-stage-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    height: 18px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--sf-cat-active);
+    background: color-mix(in srgb, var(--sf-cat-active) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--sf-cat-active) 32%, transparent);
+    flex: none;
+  }
+  .sf-task-facts {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  /* Project View overview body & Checkouts table (matching web-workbench-project-workspace) */
+  .sf-overview-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .sf-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .sf-section-label {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sf-text-muted);
+  }
+  .sf-checkout-table {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    background: var(--sf-surface);
+    overflow: hidden;
+  }
+  .sf-checkout-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent);
+    background: transparent;
+    color: var(--sf-text);
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .sf-checkout-row:last-child { border-bottom: 0; }
+  .sf-checkout-row:hover { background: var(--sf-surface-hover); }
+  .sf-checkout-row[aria-current="true"] {
+    background: var(--sf-surface-active);
+    box-shadow: inset 2px 0 var(--sf-accent);
+  }
+  .sf-checkout-branch {
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    flex: none;
+  }
+  .sf-checkout-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-checkout-meta code { font-family: var(--sf-font-mono); font-size: 11px; }
+  .sf-checkout-status {
+    flex: none;
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    white-space: nowrap;
+  }
+  .sf-checkout-status[data-tone="warn"] { color: var(--sf-hl-warning); }
+  .sf-checkout-status[data-tone="err"] { color: var(--sf-hl-keyword); }
+
+  /* ======================================================================
+     NEW CONTROL: Quiet-chrome "Open in <Editor>" split button
+     ====================================================================== */
+  .sf-open-split {
+    display: inline-flex;
+    align-items: stretch;
+    height: 26px;
+    border-radius: 5px;
+    border: 1px solid color-mix(in srgb, var(--sf-border) 85%, transparent);
+    background: color-mix(in srgb, var(--sf-btn-bg) 55%, transparent);
+    color: var(--sf-text-muted);
+    flex: none;
+    position: relative;
+  }
+  .sf-open-split:hover:not([data-disabled="true"]),
+  .sf-open-split[data-open="true"] {
+    border-color: var(--sf-btn-border);
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-open-split[data-disabled="true"] { opacity: 0.45; }
+  .sf-open-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 4px 0 0 4px;
+    background: transparent;
+    color: inherit;
+    font: 500 11.5px/1 var(--sf-font-sans);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sf-open-main:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--sf-text) 6%, transparent);
+    color: var(--sf-text);
+  }
+  .sf-open-main:disabled { cursor: not-allowed; }
+  .sf-open-caret {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 19px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid color-mix(in srgb, var(--sf-border) 80%, transparent);
+    border-radius: 0 4px 4px 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .sf-open-caret:hover:not(:disabled),
+  .sf-open-split[data-open="true"] .sf-open-caret {
+    background: color-mix(in srgb, var(--sf-text) 8%, transparent);
+    color: var(--sf-text);
+  }
+  .sf-open-caret:disabled { cursor: not-allowed; }
+  .sf-open-main:focus-visible, .sf-open-caret:focus-visible {
+    outline: 2px solid var(--sf-accent);
+    outline-offset: -1px;
+  }
+  .sf-open-split.sf-open-compact .sf-open-label { display: none; }
+  .sf-open-split.sf-open-compact .sf-open-main { padding: 0 6px; }
+  @container (max-width: 520px) {
+    .sf-open-split .sf-open-label { display: none; }
+    .sf-open-split .sf-open-main { padding: 0 6px; }
+  }
+
+  /* Quiet checkout switcher pill in Project Header when inline preview is open */
+  .sf-checkout-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 5px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font: 500 11.5px/1 var(--sf-font-mono);
+    cursor: pointer;
+  }
+
+  /* Transcript / conversation area */
+  .sf-stream {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sf-msg-user {
+    align-self: flex-end;
+    max-width: 78%;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--sf-prompt-bg);
+    border: 1px solid color-mix(in srgb, var(--sf-border) 75%, transparent);
+    font-size: 13px;
+  }
+  .sf-msg-agent {
+    max-width: 92%;
+    padding-left: 10px;
+    border-left: 2px solid color-mix(in srgb, var(--sf-hl-addition) 55%, var(--sf-border));
+    font-size: 13px;
+  }
+  .sf-msg-agent p { margin: 0 0 6px; }
+  .sf-msg-agent p:last-child { margin-bottom: 0; }
+  .sf-step-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    padding: 3px 0;
+  }
+  .sf-inline-code {
+    font-family: var(--sf-font-mono);
+    font-size: 11.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--sf-code-bg);
+    border: 1px solid color-mix(in srgb, var(--sf-border) 65%, transparent);
+    color: var(--sf-hl-value);
+  }
+  .sf-file-link {
+    color: var(--sf-link);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+  }
+
+  /* Composer & Removed Worktree bar */
+  .sf-composer-wrap {
+    flex: none;
+    padding: 8px 12px 10px;
+    border-top: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+  }
+  .sf-composer-box {
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    background: var(--sf-bg);
+    padding: 8px 10px 6px;
+  }
+  .sf-composer-input { color: var(--sf-text-muted); font-size: 12.5px; min-height: 22px; margin-bottom: 6px; }
+  .sf-composer-bar { display: flex; align-items: center; justify-content: space-between; }
+  .sf-btn-primary {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 5px;
+    border: 1px solid var(--sf-accent);
+    background: var(--sf-accent);
+    color: #ffffff;
+    font: 500 12px/1 var(--sf-font-sans);
+    cursor: pointer;
+  }
+  .sf-btn-secondary {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 5px;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    font: 500 11.5px/1 var(--sf-font-sans);
+    cursor: pointer;
+  }
+  .sf-removed-bar {
+    flex: none;
+    height: var(--sf-pane-footer-height);
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-top: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    color: var(--sf-text-muted);
+    font-size: 12px;
+  }
+
+  /* Right Inspector Pane */
+  .sf-side-right {
+    flex: 0 0 286px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--sf-surface);
+    border-left: 1px solid var(--sf-border);
+  }
+  .sf-inspector-header {
+    flex: none;
+    height: 36px;
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-tabs { display: flex; align-items: center; gap: 2px; }
+  .sf-workbench-tab {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 12px/1 var(--sf-font-sans);
+    padding: 6px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .sf-workbench-tab:hover { color: var(--sf-text); background: var(--sf-surface-hover); }
+  .sf-workbench-tab[aria-pressed="true"] {
+    color: var(--sf-text);
+    background: var(--sf-surface-active);
+    font-weight: 600;
+  }
+
+  /* Files Pane */
+  .sf-files-toolbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding: 3px 6px;
+    gap: 2px;
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-files-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--sf-text);
+    font: 500 12px/1 var(--sf-font-sans);
+    cursor: pointer;
+  }
+  .sf-files-mode-btn:hover { background: var(--sf-surface-hover); }
+  .sf-files-tools { display: flex; margin-left: auto; gap: 2px; }
+  .sf-files-root { flex: none; border-bottom: 1px solid var(--sf-border); }
+  .sf-files-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 0; }
+  .sf-files-unavailable {
+    padding: 12px 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    color: var(--sf-text-muted);
+    font-size: 12px;
+  }
+  .sf-tree-row {
+    display: flex;
+    align-items: center;
+    height: var(--sf-tree-row-height);
+    padding-left: calc(var(--sf-tree-padding-x) + var(--depth, 0) * var(--sf-tree-indent));
+    padding-right: 4px;
+    gap: var(--sf-tree-row-gap);
+    font-size: 12px;
+    cursor: pointer;
+    position: relative;
+  }
+  .sf-tree-row:hover, .sf-tree-row[data-menu-open="true"] { background: var(--sf-surface-hover); }
+  .sf-tree-row[data-active="true"] { background: var(--sf-surface-hover); box-shadow: inset 2px 0 var(--sf-accent); }
+  .sf-tree-chevron {
+    width: var(--sf-tree-chevron-width);
+    flex: 0 0 var(--sf-tree-chevron-width);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--sf-text-muted);
+  }
+  .sf-tree-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-tree-row-menu {
+    width: var(--sf-tree-row-height);
+    height: var(--sf-tree-row-height);
+    flex: 0 0 var(--sf-tree-row-height);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sf-tree-row:hover .sf-tree-row-menu,
+  .sf-tree-row:has(:focus-visible) .sf-tree-row-menu,
+  .sf-tree-row[data-menu-open="true"] .sf-tree-row-menu {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* File Viewer (overlay drawer in Chat View, inline under Project Header in Project View) */
+  .sf-viewer-drawer {
+    position: absolute;
+    inset: 0;
+    z-index: 12;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+  }
+  .sf-viewer-inline {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+  }
+  .sf-viewer-header {
+    flex: none;
+    background: var(--sf-surface);
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--sf-border);
+    container-type: inline-size;
+  }
+  .sf-path-copy-group { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+  .sf-path-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    min-width: 24px;
+    padding: 0 5px;
+    border: 1px solid var(--sf-border);
+    border-radius: 4px;
+    background: var(--sf-btn-bg);
+    color: var(--sf-text-muted);
+    font: 500 11px/1 var(--sf-font-mono);
+    cursor: pointer;
+  }
+  .sf-path-copy-btn:hover { color: var(--sf-text); border-color: var(--sf-btn-border); }
+  .sf-line-chip-group {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    border: 1px solid var(--sf-border);
+    border-radius: 4px;
+    background: var(--sf-surface-hover);
+    overflow: hidden;
+    flex: none;
+  }
+  .sf-line-chip {
+    padding: 0 6px;
+    font: 11px/20px var(--sf-font-mono);
+    color: var(--sf-hl-value);
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .sf-line-chip-clear {
+    width: 19px;
+    height: 20px;
+    border: 0;
+    border-left: 1px solid var(--sf-border);
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    font-size: 11px;
+  }
+  .sf-viewer-size { color: var(--sf-text-muted); font-size: 11.5px; white-space: nowrap; }
+  .sf-code-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    background: var(--sf-code-bg);
+    padding: 8px 0;
+    font: 12px/1.6 var(--sf-font-mono);
+  }
+  .sf-code-line { display: flex; padding: 0 12px 0 0; cursor: pointer; }
+  .sf-code-line:hover { background: color-mix(in srgb, var(--sf-surface-hover) 65%, transparent); }
+  .sf-code-line[data-selected="true"] { background: var(--sf-line-sel-bg); }
+  .sf-ln { width: 46px; flex: none; text-align: right; padding-right: 12px; color: var(--sf-text-muted); user-select: none; }
+  .sf-code-line[data-selected="true"] .sf-ln { color: var(--sf-hl-value); font-weight: 600; }
+  .sf-code-txt { white-space: pre; }
+  .tok-kw { color: var(--sf-hl-keyword); }
+  .tok-str { color: var(--sf-hl-string); }
+  .tok-val { color: var(--sf-hl-value); }
+  .tok-sym { color: var(--sf-hl-symbol); }
+  .tok-cmt { color: var(--sf-hl-comment); }
+
+  /* Floating Dropdown & Context Menus */
+  .sf-menu-layer { position: absolute; inset: 0; pointer-events: none; z-index: 40; }
+  .sf-menu {
+    position: absolute;
+    pointer-events: auto;
+    min-width: 222px;
+    max-width: 288px;
+    padding: 4px;
+    border-radius: 7px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    box-shadow: var(--sf-menu-shadow);
+    font-size: 12.5px;
+    color: var(--sf-text);
+  }
+  .sf-menu-section {
+    padding: 4px 8px 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sf-text-muted);
+  }
+  .sf-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--sf-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    position: relative;
+  }
+  .sf-menu-item:hover:not(:disabled) { background: var(--sf-surface-hover); }
+  .sf-menu-item[data-danger="true"] { color: var(--sf-hl-keyword); }
+  .sf-menu-item[data-danger="true"]:hover {
+    background: color-mix(in srgb, var(--sf-hl-keyword) 12%, transparent);
+  }
+  .sf-menu-item-icon {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--sf-text-muted);
+  }
+  .sf-menu-item[data-danger="true"] .sf-menu-item-icon { color: inherit; }
+  .sf-menu-item-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-menu-item-trail { flex: none; color: var(--sf-text-muted); font-size: 11px; display: inline-flex; align-items: center; gap: 4px; }
+  .sf-menu-check { color: var(--sf-accent); font-weight: 700; }
+  .sf-menu-div { height: 1px; margin: 4px 0; background: var(--sf-border); }
+
+  /* Inline SSH connection footer & override panel inside editor dropdown */
+  .sf-ssh-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 11.5px/1.3 var(--sf-font-sans);
+    text-align: left;
+    cursor: pointer;
+  }
+  .sf-ssh-row:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-ssh-host-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+  }
+  .sf-ssh-tag {
+    flex: none;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    background: color-mix(in srgb, var(--sf-border) 55%, transparent);
+    color: var(--sf-text-muted);
+  }
+  .sf-ssh-tag[data-custom="true"] {
+    background: color-mix(in srgb, var(--sf-accent) 18%, transparent);
+    color: var(--sf-hl-value);
+  }
+  .sf-ssh-editor {
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .sf-mode-seg {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+    padding: 2px;
+    border-radius: 6px;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+  }
+  .sf-mode-seg button {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    padding: 4px 6px;
+    border-radius: 4px;
+    font: 500 11px/1.2 var(--sf-font-sans);
+    cursor: pointer;
+  }
+  .sf-mode-seg button[aria-pressed="true"] {
+    background: var(--sf-surface-active);
+    color: var(--sf-text);
+  }
+  .sf-ssh-input {
+    height: 26px;
+    padding: 0 7px;
+    border-radius: 5px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font: 11.5px/1 var(--sf-font-mono);
+    width: 100%;
+  }
+  .sf-ssh-input:focus { outline: 2px solid var(--sf-accent); outline-offset: -1px; }
+  .sf-ssh-hint { font-size: 10.5px; color: var(--sf-text-muted); line-height: 1.35; }
+  .sf-ssh-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .sf-link-btn {
+    border: 0;
+    background: transparent;
+    padding: 2px 4px;
+    color: var(--sf-link);
+    font: 11px/1.2 var(--sf-font-sans);
+    cursor: pointer;
+  }
+  .sf-link-btn:hover { text-decoration: underline; }
+
+  .sf-submenu {
+    position: absolute;
+    min-width: 196px;
+    padding: 4px;
+    border-radius: 7px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    box-shadow: var(--sf-menu-shadow);
+    z-index: 45;
+    pointer-events: auto;
+  }
+
+  /* Subtle AntD-style toast inside simulated workbench */
+  .sf-toast {
+    position: absolute;
+    bottom: 58px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 60;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    box-shadow: var(--sf-menu-shadow);
+    font-size: 12px;
+    color: var(--sf-text);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.14s;
+  }
+  .sf-toast[data-visible="true"] { opacity: 1; }
+  .sf-toast-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sf-hl-addition); flex: none; }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">Open in External Editor</span>
+
+    <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">View</span>
+      <div class="rv-seg" data-rv-group="view">
+        <button class="rv-btn" type="button" data-value="project" aria-pressed="true">Project View</button>
+        <button class="rv-btn" type="button" data-value="chat" aria-pressed="false">Chat View</button>
+        <button class="rv-btn" type="button" data-value="viewer" aria-pressed="false">File Viewer</button>
+        <button class="rv-btn" type="button" data-value="removed" aria-pressed="false">Removed</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">Host</span>
+      <div class="rv-seg" data-rv-group="hostMode">
+        <button class="rv-btn" type="button" data-value="remote" aria-pressed="true">Remote</button>
+        <button class="rv-btn" type="button" data-value="local" aria-pressed="false">Local</button>
+        <button class="rv-btn" type="button" data-value="override" aria-pressed="false">Override</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <div class="rv-group">
+        <span class="rv-label">Viewport</span>
+        <div class="rv-seg" data-rv-group="viewport">
+          <button class="rv-btn" type="button" data-value="desktop" aria-pressed="true">Desktop</button>
+          <button class="rv-btn" type="button" data-value="narrow" aria-pressed="false">Narrow</button>
+        </div>
+      </div>
+
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" aria-label="Simulated Web Workbench">
+      <div class="sf-app-shell" id="sim-root"></div>
+      <div class="sf-menu-layer" id="menu-layer"></div>
+      <div class="sf-toast" id="sim-toast" role="status" aria-live="polite">
+        <span class="sf-toast-dot"></span>
+        <span id="sim-toast-text"></span>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rv-callout">
+    <div class="rv-callout-main">
+      <span id="rv-callout-text"></span>
+      <code class="rv-uri-pill" id="rv-uri-preview" title="Generated editor URI"></code>
+    </div>
+    <span class="rv-callout-scope">Conceptual mockup: aligned with Project Workspace; click checkouts, files, split button, caret menu, or ⋮ menus.</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const frame = document.getElementById('sim-frame');
+  const root = document.getElementById('sim-root');
+  const menuLayer = document.getElementById('menu-layer');
+  const toastEl = document.getElementById('sim-toast');
+  const toastText = document.getElementById('sim-toast-text');
+  const calloutText = document.getElementById('rv-callout-text');
+  const uriPreview = document.getElementById('rv-uri-preview');
+
+  const EDITORS = [
+    { id: 'vscode', label: 'VS Code', scheme: 'vscode', family: 'vscode', color: '#2da4e8' },
+    { id: 'vscode-insiders', label: 'VS Code Insiders', scheme: 'vscode-insiders', family: 'vscode', color: '#23a98c' },
+    { id: 'cursor', label: 'Cursor', scheme: 'cursor', family: 'vscode', color: '#a78bfa' },
+    { id: 'windsurf', label: 'Windsurf', scheme: 'windsurf', family: 'vscode', color: '#2dd4bf' },
+    { id: 'antigravity', label: 'Antigravity', scheme: 'antigravity', family: 'vscode', color: '#60a5fa' },
+    { id: 'vscodium', label: 'VSCodium', scheme: 'vscodium', family: 'vscode', color: '#58a6ff' },
+    { id: 'zed', label: 'Zed', scheme: 'zed', family: 'zed', color: '#f0b429' },
+  ];
+
+  const CHECKOUTS = [
+    {
+      id: 'main',
+      main: true,
+      branch: 'master',
+      kindLabel: 'Main checkout',
+      path: '/home/rvnikulenk/dev/nrw/subfleet-go',
+      shortPath: '~/dev/nrw/subfleet-go',
+      chats: 1,
+      statusText: '2 modified',
+      tone: 'warn',
+      missing: false,
+    },
+    {
+      id: 'wt-open-editor',
+      main: false,
+      branch: 'feat/open-editor',
+      kindLabel: 'Linked',
+      path: '/home/rvnikulenk/.subfleet/worktrees/subfleet-go/feat-open-editor',
+      shortPath: '~/.subfleet/worktrees/subfleet-go/feat-open-editor',
+      chats: 1,
+      statusText: 'Clean',
+      tone: 'normal',
+      missing: false,
+    },
+    {
+      id: 'wt-missing',
+      main: false,
+      branch: 'hotfix/stale-dir',
+      kindLabel: 'External',
+      path: '/home/rvnikulenk/dev/tmp/subfleet-hotfix',
+      shortPath: '~/dev/tmp/subfleet-hotfix',
+      chats: 0,
+      statusText: 'Missing on disk',
+      tone: 'err',
+      missing: true,
+    },
+  ];
+
+  const PATHS = {
+    project: '/home/rvnikulenk/dev/nrw/subfleet-go',
+    chatWorktree: '/home/rvnikulenk/.subfleet/worktrees/subfleet-go/feat-open-editor',
+    removedWorktree: '/home/rvnikulenk/.subfleet/worktrees/subfleet-go/old-experiment',
+    emptyProject: '/home/rvnikulenk/dev/nrw/docs-portal',
+  };
+
+  function filesForRoot(basePath) {
+    return [
+      { kind: 'dir', name: 'api', abs: `${basePath}/api`, depth: 0, expanded: false },
+      { kind: 'dir', name: 'internal', abs: `${basePath}/internal`, depth: 0, expanded: true },
+      { kind: 'dir', name: 'controller', abs: `${basePath}/internal/controller`, depth: 1, expanded: true },
+      { kind: 'dir', name: 'web', abs: `${basePath}/internal/controller/web`, depth: 2, expanded: true },
+      { kind: 'file', name: 'service.go', abs: `${basePath}/internal/controller/web/service.go`, depth: 3 },
+      { kind: 'file', name: 'files.go', abs: `${basePath}/internal/controller/web/files.go`, depth: 3 },
+      { kind: 'dir', name: 'web', abs: `${basePath}/web`, depth: 0, expanded: true },
+      { kind: 'file', name: 'ProjectWorkspace.tsx', abs: `${basePath}/web/src/components/projects/ProjectWorkspace.tsx`, depth: 1 },
+      { kind: 'file', name: 'TaskHeader.tsx', abs: `${basePath}/web/src/components/task/TaskHeader.tsx`, depth: 1 },
+    ];
+  }
+
+  const CODE_LINES = [
+    [16, '<span class="tok-cmt">// HTTP header, path prefix, and streaming timing constants.</span>'],
+    [17, '<span class="tok-kw">const</span> ('],
+    [18, '    cspHeader = <span class="tok-str">"Content-Security-Policy"</span>'],
+    [19, '    <span class="tok-cmt">// Allow local diagram rendering with WebAssembly and blob workers.</span>'],
+    [20, '    cspValue = <span class="tok-str">"default-src \'self\'; script-src \'self\' \'wasm-unsafe-eval\';"</span> +'],
+    [21, '        <span class="tok-str">"style-src \'self\' \'unsafe-inline\'; connect-src \'self\';"</span>'],
+    [22, '    defaultKeepAlive    = <span class="tok-val">15</span> * time.Second'],
+    [23, '    defaultWriteTimeout = <span class="tok-val">2</span> * time.Second'],
+    [24, ')'],
+    [25, ''],
+    [26, '<span class="tok-kw">type</span> <span class="tok-sym">Service</span> <span class="tok-kw">struct</span> {'],
+    [27, '    apiMux      *http.ServeMux'],
+    [28, '    workbench   WorkbenchUsecase'],
+    [29, '    fileBrowser FileBrowserUsecase'],
+    [30, '}'],
+  ];
+
+  const state = {
+    version: 'proposed',   // current | proposed
+    view: 'project',       // project | chat | viewer | removed
+    hostMode: 'remote',    // remote | local | override
+    viewport: 'desktop',   // desktop | narrow
+    theme: 'dark',         // dark | light
+
+    editorId: 'vscode',
+    connOverrideMode: 'auto', // auto | local | ssh
+    connOverrideHost: '',
+    editingConn: false,
+    draftConnMode: 'auto',
+    draftConnHost: '',
+
+    selectedCheckoutId: 'main',
+    projectInlinePreview: false,
+    projectCollapsed: false,
+    openMenu: null,
+    submenuOpen: false,
+    selectedLine: 22,
+    lastUri: '',
+    toastTimer: null,
+  };
+
+  function currentEditor() {
+    return EDITORS.find((e) => e.id === state.editorId) || EDITORS[0];
+  }
+
+  function activeCheckout() {
+    return CHECKOUTS.find((c) => c.id === state.selectedCheckoutId) || CHECKOUTS[0];
+  }
+
+  function effectiveConnection() {
+    if (state.connOverrideMode === 'local') {
+      return { kind: 'local', host: '', source: 'custom' };
+    }
+    if (state.connOverrideMode === 'ssh' && state.connOverrideHost.trim()) {
+      return { kind: 'ssh', host: state.connOverrideHost.trim(), source: 'custom' };
+    }
+    if (state.hostMode === 'override') {
+      return { kind: 'ssh', host: 'devbox', source: 'custom' };
+    }
+    if (state.hostMode === 'remote') {
+      return { kind: 'ssh', host: 'rvnikulenk@10.222.2.21', source: 'auto' };
+    }
+    return { kind: 'local', host: '', source: 'auto' };
+  }
+
+  function encodePosixPath(absPath) {
+    const trimmed = absPath.replace(/\/+$/, '');
+    if (!trimmed) return '/';
+    return '/' + trimmed.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  }
+
+  function buildEditorUri(editor, absPath, { isDir = true, line } = {}) {
+    const encoded = encodePosixPath(absPath);
+    const pathPart = isDir ? (encoded === '/' ? '/' : `${encoded}/`) : (line ? `${encoded}:${line}` : encoded);
+    const conn = effectiveConnection();
+    if (editor.family === 'zed') {
+      return conn.kind === 'ssh' ? `zed://ssh/${conn.host}${pathPart}` : `zed://file${pathPart}`;
+    }
+    const query = isDir ? '?windowId=_blank' : '';
+    return conn.kind === 'ssh'
+      ? `${editor.scheme}://vscode-remote/ssh-remote+${conn.host}${pathPart}${query}`
+      : `${editor.scheme}://file${pathPart}${query}`;
+  }
+
+  function showToast(msg) {
+    toastText.textContent = msg;
+    toastEl.dataset.visible = 'true';
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => { toastEl.dataset.visible = 'false'; }, 2200);
+  }
+
+  function flashUri(uri) {
+    state.lastUri = uri;
+    uriPreview.textContent = uri;
+    uriPreview.dataset.flash = 'true';
+    setTimeout(() => { uriPreview.dataset.flash = 'false'; }, 900);
+  }
+
+  function triggerOpen(editor, absPath, opts) {
+    const uri = buildEditorUri(editor, absPath, opts);
+    state.editorId = editor.id;
+    state.openMenu = null;
+    state.submenuOpen = false;
+    state.editingConn = false;
+    flashUri(uri);
+    showToast(`Opening in ${editor.label}…`);
+    render();
+  }
+
+  const IC = {
+    brand: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none"><rect x="2" y="3" width="20" height="18" rx="4" fill="#1677ff"/><path d="M6.5 9h11M6.5 13h7.5M6.5 17h5" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`,
+    search: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.6"/><path d="m10.5 10.5 3.3 3.3" stroke-linecap="round"/></svg>`,
+    board: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.8" y="2.2" width="3.4" height="11.6" rx="0.9"/><rect x="6.4" y="2.2" width="3.4" height="7.6" rx="0.9"/><rect x="11" y="2.2" width="3.2" height="9.6" rx="0.9"/></svg>`,
+    reload: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.2 8a5.2 5.2 0 1 1-1.3-3.4M13.2 2.4v2.8h-2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    settings: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35"><path d="M6.7 1.8h2.6l.4 1.6c.4.1.8.3 1.1.5l1.5-.7 1.8 1.8-.7 1.5c.2.3.4.7.5 1.1l1.6.4v2.6l-1.6.4c-.1.4-.3.8-.5 1.1l.7 1.5-1.8 1.8-1.5-.7c-.3.2-.7.4-1.1.5l-.4 1.6H6.7l-.4-1.6c-.4-.1-.8-.3-1.1-.5l-1.5.7-1.8-1.8.7-1.5c-.2-.3-.4-.7-.5-1.1l-1.6-.4V7l1.6-.4c.1-.4.3-.8.5-1.1l-.7-1.5L3.7 2.2l1.5.7c.3-.2.7-.4 1.1-.5l.4-1.6Z" stroke-linejoin="round"/><circle cx="8" cy="8.3" r="2.1"/></svg>`,
+    sun: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" stroke-linecap="round"/></svg>`,
+    moon: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.1 9.6A5.4 5.4 0 0 1 6.4 2.9a5.5 5.5 0 1 0 6.7 6.7Z"/></svg>`,
+    paneLeft: `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.4" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/><rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M7.4 3v14"/></svg>`,
+    paneLeftClosed: `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M7.4 3v14"/></svg>`,
+    paneRight: `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="12.6" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/><rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M12.6 3v14"/></svg>`,
+    paneRightClosed: `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M12.6 3v14"/></svg>`,
+    project: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+    chat: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
+    worktree: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="12" cy="19" r="3"/><path d="M6 8v1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8m-6 4v4"/></svg>`,
+    workflow: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/></svg>`,
+    git: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="4.5" cy="3.5" r="1.6"/><circle cx="4.5" cy="12.5" r="1.6"/><circle cx="11.5" cy="5.5" r="1.6"/><path d="M4.5 5.1v5.8M11.5 7.1a3.2 3.2 0 0 1-3.2 3.2H4.5"/></svg>`,
+    files: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.2 4.4A1.2 1.2 0 0 1 3.4 3.2h3l1.2 1.3h5A1.2 1.2 0 0 1 13.8 5.7v6a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2Z"/></svg>`,
+    terminal: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.8" width="12" height="10.4" rx="1.6"/><path d="m4.8 6.4 2 1.6-2 1.6M8.3 9.6h2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    plus: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3v10M3 8h10" stroke-linecap="round"/></svg>`,
+    more: `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3.3" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="8" cy="12.7" r="1.2"/></svg>`,
+    archive: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="3" rx="0.8"/><path d="M3.2 5.5v7.2a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V5.5M6.5 8.5h3"/></svg>`,
+    trash: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.8 4.4h10.4M6 4.4V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.4M4.2 4.4l.6 8.5a1 1 0 0 0 1 .9h4.4a1 1 0 0 0 1-.9l.6-8.5" stroke-linecap="round"/></svg>`,
+    copy: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="8.2" height="8.2" rx="1.3"/><path d="M3 10.6V3.5A1.3 1.3 0 0 1 4.3 2.2h7.1"/></svg>`,
+    download: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2.4v7.8m0 0-3-3m3 3 3-3M2.8 12.6h10.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    extTab: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M9.5 2.5h4v4M13.3 2.7 7.2 8.8M11.5 8.5v4a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    close: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 4 8 8m0-8-8 8" stroke-linecap="round"/></svg>`,
+    caretDown: `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m3 4.5 3 3 3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    chevRight: `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4.5 3 3 3-3 3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    chevDown: `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m3 4.5 3 3 3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    folderOpen: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--sf-hl-warning)" stroke-width="1.3"><path d="M2 4.2A1.2 1.2 0 0 1 3.2 3h3l1.3 1.4h5.3A1.2 1.2 0 0 1 14 5.6v6.2a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.8Z"/></svg>`,
+    fileGo: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--sf-hl-value)" stroke-width="1.3"><path d="M4 2.2h5.2L12.5 5.5v8.3H4Z"/><path d="M9.2 2.2v3.3h3.3"/></svg>`,
+    fileTs: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--sf-cat-active)" stroke-width="1.3"><path d="M4 2.2h5.2L12.5 5.5v8.3H4Z"/><path d="M9.2 2.2v3.3h3.3"/></svg>`,
+    filter: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 4.2h12M4.2 8h7.6M6.4 11.8h3.2" stroke-linecap="round"/></svg>`,
+    folderAdd: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 4.5A1.2 1.2 0 0 1 3.2 3.3h2.8l1.3 1.4h5.5A1.2 1.2 0 0 1 14 5.9v5.9A1.2 1.2 0 0 1 12.8 13H3.2A1.2 1.2 0 0 1 2 11.8Z"/><path d="M8 7v3.6M6.2 8.8h3.6" stroke-linecap="round"/></svg>`,
+    edit: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M11.4 2.6a1.4 1.4 0 0 1 2 2L5.6 12.4l-2.8.8.8-2.8Z"/></svg>`,
+    flag: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3.5 2.5v11M3.5 3.2h8.2l-1.6 2.8 1.6 2.8H3.5"/></svg>`,
+    link: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6.8 9.2 9.2 6.8M5.8 11.4l-1.2 1.2a2.1 2.1 0 0 1-3-3l1.2-1.2M10.2 4.6l1.2-1.2a2.1 2.1 0 0 1 3 3l-1.2 1.2" stroke-linecap="round"/></svg>`,
+  };
+
+  function editorGlyph(editor, size = 14) {
+    if (editor.id === 'vscode' || editor.id === 'vscode-insiders') {
+      return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none"><path d="M11.4 1.8 5.2 7.5 2.6 5.5 1.5 6.3l2.2 1.7-2.2 1.7 1.1.8 2.6-2 6.2 5.7 3.1-1.3V3.1l-3.1-1.3Zm0 3.2v6L7.3 8l4.1-3Z" fill="${editor.color}"/></svg>`;
+    }
+    if (editor.id === 'cursor') {
+      return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none"><path d="M3 2.5 13 8l-5 1.7L6.3 14 3 2.5Z" stroke="${editor.color}" stroke-width="1.5" stroke-linejoin="round" fill="${editor.color}" fill-opacity="0.22"/></svg>`;
+    }
+    if (editor.id === 'zed') {
+      return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="12" height="12" rx="2.4" stroke="${editor.color}" stroke-width="1.4"/><path d="M4.8 5.2h6.4l-6.4 5.6h6.4" stroke="${editor.color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    }
+    return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none"><rect x="2" y="2.5" width="12" height="11" rx="2.2" stroke="${editor.color}" stroke-width="1.4"/><path d="m5.5 6-2 2 2 2m5-4 2 2-2 2M8.8 5.4l-1.6 5.2" stroke="${editor.color}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+
+  function renderSplitButton({ id, targetPath, isDir, line, disabled = false, disabledTitle = '', compact = false }) {
+    const ed = currentEditor();
+    const openHere = state.openMenu?.kind === 'editor-dropdown' && state.openMenu.triggerId === id;
+    const conn = effectiveConnection();
+    const via = conn.kind === 'ssh' ? ` via SSH (${conn.host})` : '';
+    const title = disabled
+      ? disabledTitle
+      : `Open in ${ed.label}${via}${line ? ` at line ${line}` : ''}`;
+    return `
+      <span class="sf-open-split${compact ? ' sf-open-compact' : ''}" data-disabled="${disabled}" data-open="${openHere}">
+        <button type="button" class="sf-open-main"
+          data-action="open-default"
+          data-path="${targetPath}"
+          data-isdir="${isDir}"
+          data-line="${line || ''}"
+          title="${title}"
+          aria-label="${title}"
+          ${disabled ? 'disabled' : ''}>
+          ${editorGlyph(ed, 13)}
+          <span class="sf-open-label">${ed.label}</span>
+        </button>
+        <button type="button" class="sf-open-caret"
+          data-action="toggle-editor-menu"
+          data-trigger-id="${id}"
+          data-path="${targetPath}"
+          data-isdir="${isDir}"
+          data-line="${line || ''}"
+          title="Choose editor or SSH host"
+          aria-label="Choose editor or SSH host"
+          aria-haspopup="menu"
+          aria-expanded="${openHere}"
+          ${disabled ? 'disabled' : ''}>
+          ${IC.caretDown}
+        </button>
+      </span>
+    `;
+  }
+
+  function renderFileViewerBody({ absPath, inline }) {
+    const isProposed = state.version === 'proposed';
+    const viewerSplit = isProposed
+      ? renderSplitButton({
+          id: inline ? 'inline-viewer-open' : 'drawer-viewer-open',
+          targetPath: absPath,
+          isDir: false,
+          line: state.selectedLine || undefined,
+          compact: true,
+        })
+      : '';
+    return `
+      <section class="${inline ? 'sf-viewer-inline' : 'sf-viewer-drawer'}" aria-label="File viewer">
+        <header class="sf-viewer-header">
+          <div class="sf-view-header-row">
+            <div class="sf-view-header-title">
+              ${IC.fileGo}
+              <strong title="${absPath}">service.go</strong>
+              <span class="sf-path-copy-group">
+                <button type="button" class="sf-path-copy-btn" title="Copy relative path">./</button>
+                <button type="button" class="sf-path-copy-btn" title="Copy absolute path">/</button>
+              </span>
+              ${state.selectedLine ? `
+                <span class="sf-line-chip-group">
+                  <button type="button" class="sf-line-chip" title="Jump to line">L${state.selectedLine}</button>
+                  <button type="button" class="sf-line-chip-clear" data-action="clear-line" title="Clear line selection" aria-label="Clear line selection">×</button>
+                </span>
+              ` : ''}
+              <span class="sf-viewer-size">6.8 KiB</span>
+            </div>
+            <div class="sf-view-header-actions">
+              <div class="sf-view-header-group">
+                ${viewerSplit}
+                <button type="button" class="sf-icon-btn" title="Copy file contents" aria-label="Copy file contents">${IC.copy}</button>
+                <button type="button" class="sf-icon-btn" title="Download" aria-label="Download">${IC.download}</button>
+                <button type="button" class="sf-icon-btn" title="Open in new tab" aria-label="Open in new tab">${IC.extTab}</button>
+              </div>
+              <span class="sf-view-header-divider"></span>
+              <div class="sf-view-header-group">
+                <button type="button" class="sf-icon-btn" data-action="${inline ? 'close-inline-preview' : 'close-viewer-view'}" title="Close" aria-label="Close">${IC.close}</button>
+              </div>
+            </div>
+          </div>
+        </header>
+        <div class="sf-code-body">
+          ${CODE_LINES.map(([num, html]) => `
+            <div class="sf-code-line" data-line="${num}" data-selected="${state.selectedLine === num}" data-action="select-line">
+              <span class="sf-ln">${num}</span>
+              <span class="sf-code-txt">${html}</span>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+    `;
+  }
+
+  function render() {
+    frame.dataset.theme = state.theme;
+    frame.dataset.viewport = state.viewport;
+
+    document.querySelectorAll('[data-rv-group]').forEach((group) => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === state[key]));
+      });
+    });
+
+    const isProposed = state.version === 'proposed';
+    const isProject = state.view === 'project';
+    const isRemoved = state.view === 'removed';
+    const isViewer = state.view === 'viewer';
+    const ed = currentEditor();
+    const co = activeCheckout();
+
+    const chatTitle = isRemoved ? 'Investigate old transport bug' : 'Add external editor deep links';
+    const chatBranch = isRemoved ? 'feat/old-experiment' : 'feat/open-editor';
+    const chatPath = isRemoved ? PATHS.removedWorktree : PATHS.chatWorktree;
+
+    const inspectorRootPath = isProject ? co.path : chatPath;
+    const inspectorUnavailable = isProject ? co.missing : isRemoved;
+    const inspectorRootName = isProject
+      ? (co.main ? 'subfleet-go' : co.path.split('/').pop())
+      : 'feat-open-editor';
+    const fileList = filesForRoot(inspectorRootPath);
+
+    const projectHeaderSplit = isProposed
+      ? renderSplitButton({
+          id: 'project-header-open',
+          targetPath: co.path,
+          isDir: true,
+          disabled: co.missing,
+          disabledTitle: 'Selected checkout directory is missing on disk',
+        })
+      : '';
+
+    const taskHeaderSplit = isProposed
+      ? renderSplitButton({
+          id: 'task-header-open',
+          targetPath: chatPath,
+          isDir: true,
+          disabled: isRemoved,
+          disabledTitle: 'Worktree directory was removed; open the main project from the sidebar',
+        })
+      : '';
+
+    const mainHtml = isProject ? `
+      <header class="sf-project-head">
+        <div class="sf-view-header-row">
+          ${IC.project}
+          <div class="sf-view-header-title">
+            <strong title="${PATHS.project}">subfleet-go</strong>
+            ${state.projectInlinePreview ? `
+              <button type="button" class="sf-checkout-switcher" data-action="cycle-checkout" title="Switch checkout">
+                ${co.main ? IC.project : IC.worktree}
+                <span>${co.branch}</span>
+                ${IC.caretDown}
+              </button>
+            ` : ''}
+          </div>
+          <div class="sf-view-header-actions">
+            ${projectHeaderSplit ? `<div class="sf-view-header-group">${projectHeaderSplit}</div><span class="sf-view-header-divider"></span>` : ''}
+            <div class="sf-view-header-group">
+              <button type="button" class="sf-icon-btn" title="New chat in ${co.branch}" aria-label="New chat in ${co.branch}">${IC.plus}</button>
+              <button type="button" class="sf-icon-btn" title="Project settings" aria-label="Project settings">${IC.settings}</button>
+            </div>
+          </div>
+        </div>
+        <div class="sf-task-meta" title="${co.path}">
+          <span class="sf-branch-code">${co.branch}</span>
+          <span>·</span>
+          <span class="sf-task-facts">${co.shortPath}${co.chats > 0 ? ` · ${co.chats} active chat` : ''}</span>
+        </div>
+      </header>
+      ${state.projectInlinePreview
+        ? renderFileViewerBody({ absPath: `${co.path}/internal/controller/web/service.go`, inline: true })
+        : `
+          <div class="sf-overview-body">
+            <div>
+              <div class="sf-section-head">
+                <h3 class="sf-section-label">Checkouts (${CHECKOUTS.length})</h3>
+                <button type="button" class="sf-icon-btn" title="Refresh checkouts" aria-label="Refresh checkouts">${IC.reload}</button>
+              </div>
+              <div class="sf-checkout-table">
+                ${CHECKOUTS.map((c) => `
+                  <button type="button" class="sf-checkout-row"
+                    data-action="pick-checkout"
+                    data-checkout="${c.id}"
+                    aria-current="${c.id === co.id}">
+                    ${c.main ? IC.project : IC.worktree}
+                    <span class="sf-checkout-branch">${c.missing ? `<del>${c.branch}</del>` : c.branch}</span>
+                    <span class="sf-checkout-meta">${c.kindLabel} · <code>${c.shortPath}</code></span>
+                    <span class="sf-checkout-status" data-tone="${c.tone}">${c.statusText}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `
+      }
+    ` : `
+      <header class="sf-task-head">
+        <div class="sf-view-header-row">
+          ${IC.chat}
+          <div class="sf-view-header-title">
+            <strong title="${chatTitle}">${chatTitle}</strong>
+          </div>
+          <div class="sf-view-header-actions">
+            ${taskHeaderSplit ? `<div class="sf-view-header-group">${taskHeaderSplit}</div><span class="sf-view-header-divider"></span>` : ''}
+            <div class="sf-view-header-group">
+              <button type="button" class="sf-icon-btn" title="Find in chat" aria-label="Find in chat">${IC.search}</button>
+              <button type="button" class="sf-icon-btn" title="New chat in worktree" aria-label="New chat in worktree">${IC.plus}</button>
+              <button type="button" class="sf-icon-btn" title="Choose workflow" aria-label="Choose workflow">${IC.workflow}</button>
+              <button type="button" class="sf-icon-btn" title="Archive" aria-label="Archive">${IC.archive}</button>
+              <button type="button" class="sf-icon-btn" data-tone="quiet-danger" title="Delete permanently" aria-label="Delete permanently">${IC.trash}</button>
+            </div>
+          </div>
+        </div>
+        <div class="sf-task-meta" title="${chatPath}">
+          <span class="sf-stage-badge">In progress</span>
+          <span class="sf-worktree-chip">${IC.worktree}<span>${isRemoved ? `<del>${chatBranch}</del>` : chatBranch}</span></span>
+          <span class="sf-task-facts">· claude-opus · ~/.subfleet/worktrees/subfleet-go/${isRemoved ? 'old-experiment' : 'feat-open-editor'}</span>
+        </div>
+      </header>
+
+      <div class="sf-stream">
+        <div class="sf-msg-user">
+          Can we open the current chat worktree, project checkout, or inspected files directly in VS Code over SSH?
+        </div>
+        <div class="sf-msg-agent">
+          <div class="sf-step-row">${IC.chevRight} <span>Read 3 files · 1.2s</span></div>
+          <p>Yes. Opening <button type="button" class="sf-file-link" data-action="open-viewer-view">internal/controller/web/service.go:22</button> jumps directly to the line in your default editor, and both Chat View and Project View share the same split control and remembered preset.</p>
+          <p>On remote hosts like <span class="sf-inline-code">10.222.2.21</span>, links resolve automatically to <span class="sf-inline-code">${ed.scheme}://</span> using the daemon username and browser hostname.</p>
+        </div>
+      </div>
+
+      ${isRemoved ? `
+        <div class="sf-removed-bar">
+          <span>This chat's worktree was removed. Start a new chat or open the main project folder instead.</span>
+          <button type="button" class="sf-btn-secondary">New chat in main</button>
+        </div>
+      ` : `
+        <div class="sf-composer-wrap">
+          <div class="sf-composer-box">
+            <div class="sf-composer-input">Message claude-opus…</div>
+            <div class="sf-composer-bar">
+              <button type="button" class="sf-icon-btn" title="Attach image or file" aria-label="Attach">${IC.plus}</button>
+              <button type="button" class="sf-btn-primary">Send ↵</button>
+            </div>
+          </div>
+        </div>
+      `}
+
+      ${isViewer ? renderFileViewerBody({ absPath: `${PATHS.project}/internal/controller/web/service.go`, inline: false }) : ''}
+    `;
+
+    root.innerHTML = `
+      <header class="sf-topbar">
+        <div class="sf-topbar-left">
+          <span class="sf-brand">${IC.brand}<span>Subfleet</span></span>
+          <span class="sf-status-pill">Live</span>
+        </div>
+        <div class="sf-topbar-right">
+          <button type="button" class="sf-icon-btn" title="Search history (Ctrl+K)" aria-label="Search">${IC.search}</button>
+          <button type="button" class="sf-icon-btn" title="Workspace board" aria-label="Workspace board">${IC.board}</button>
+          <span class="sf-view-header-divider"></span>
+          <button type="button" class="sf-icon-btn" title="Reload config" aria-label="Reload config">${IC.reload}</button>
+          <button type="button" class="sf-icon-btn" title="Settings" aria-label="Settings">${IC.settings}</button>
+          <button type="button" class="sf-icon-btn" data-action="flip-theme" title="Toggle theme" aria-label="Toggle theme">${state.theme === 'dark' ? IC.sun : IC.moon}</button>
+          <span class="sf-view-header-divider"></span>
+          <button type="button" class="sf-icon-btn" title="${state.viewport === 'narrow' ? 'Show chats' : 'Hide chats'}" aria-label="Chats">${state.viewport === 'narrow' ? IC.paneLeftClosed : IC.paneLeft}</button>
+          <button type="button" class="sf-icon-btn" title="${state.viewport === 'narrow' ? 'Show Inspector' : 'Hide Inspector'}" aria-label="Inspector">${state.viewport === 'narrow' ? IC.paneRightClosed : IC.paneRight}</button>
+        </div>
+      </header>
+
+      <div class="sf-workspace">
+        <!-- Left Chats Sidebar (split registered project headers from Project Workspace) -->
+        <aside class="sf-side-left" aria-label="Chats">
+          <div class="sf-chat-tools">
+            <div class="sf-search-box">${IC.search}<span>Search chats…</span></div>
+            <button type="button" class="sf-icon-btn" title="Show filters" aria-label="Filters">${IC.filter}</button>
+            <button type="button" class="sf-icon-btn" title="Add project" aria-label="Add project">${IC.folderAdd}</button>
+          </div>
+
+          <div class="sf-sidebar-scroll">
+            <section>
+              <div class="sf-group" data-selected="${isProject}" data-ctx="project" data-path="${PATHS.project}" data-label="subfleet-go">
+                <button type="button" class="sf-group-chev" data-action="toggle-project-collapse" aria-expanded="${!state.projectCollapsed}" title="${state.projectCollapsed ? 'Expand chats' : 'Collapse chats'}">
+                  ${state.projectCollapsed ? IC.chevRight : IC.chevDown}
+                </button>
+                <button type="button" class="sf-group-toggle" data-action="open-project-view" aria-current="${isProject ? 'page' : 'false'}" title="${PATHS.project}">
+                  ${IC.project}
+                  <span class="sf-group-name">subfleet-go</span>
+                  <span class="sf-count">2</span>
+                </button>
+                <div class="sf-group-actions">
+                  <button type="button" class="sf-icon-btn" title="New chat in subfleet-go" aria-label="New chat">${IC.plus}</button>
+                  <button type="button" class="sf-icon-btn"
+                    data-action="open-ctx-menu"
+                    data-ctx="project"
+                    data-path="${PATHS.project}"
+                    data-label="subfleet-go"
+                    data-open="${state.openMenu?.kind === 'project' && state.openMenu?.label === 'subfleet-go'}"
+                    title="Actions for subfleet-go"
+                    aria-label="Actions for subfleet-go">${IC.more}</button>
+                </div>
+              </div>
+
+              ${!state.projectCollapsed ? `
+                <div class="sf-card-wrap" data-selected="${!isProject}"
+                  data-menu-open="${state.openMenu?.kind === 'chat' && state.openMenu?.label === chatTitle}"
+                  data-ctx="chat" data-path="${chatPath}" data-label="${chatTitle}" data-disabled="${isRemoved}">
+                  <button type="button" class="sf-card" data-action="open-chat-view">
+                    <div class="sf-card-row">
+                      <span class="sf-stage-dot" style="background: var(--sf-cat-active)"></span>
+                      ${IC.chat}
+                      <span class="sf-card-title">${chatTitle}</span>
+                    </div>
+                    <div class="sf-card-meta">
+                      <span class="sf-card-meta-branch">${IC.worktree}<span>${isRemoved ? `<del>${chatBranch}</del>` : chatBranch}</span></span>
+                      <span class="sf-card-meta-time">2m</span>
+                    </div>
+                  </button>
+                  <div class="sf-card-actions">
+                    <button type="button" class="sf-icon-btn"
+                      data-action="open-ctx-menu"
+                      data-ctx="chat"
+                      data-path="${chatPath}"
+                      data-label="${chatTitle}"
+                      data-disabled="${isRemoved}"
+                      data-open="${state.openMenu?.kind === 'chat' && state.openMenu?.label === chatTitle}"
+                      title="Actions for ${chatTitle}"
+                      aria-label="Actions for ${chatTitle}">${IC.more}</button>
+                  </div>
+                </div>
+
+                <div class="sf-card-wrap" data-selected="false"
+                  data-menu-open="${state.openMenu?.kind === 'chat' && state.openMenu?.label === 'Refactor SSE reconnect'}"
+                  data-ctx="chat" data-path="${PATHS.project}" data-label="Refactor SSE reconnect">
+                  <button type="button" class="sf-card" data-action="open-chat-view">
+                    <div class="sf-card-row">
+                      <span class="sf-stage-dot" style="background: var(--sf-cat-waiting)"></span>
+                      ${IC.chat}
+                      <span class="sf-card-title">Refactor SSE reconnect</span>
+                    </div>
+                    <div class="sf-card-meta">
+                      <span>master · ~/dev/nrw/subfleet-go</span>
+                      <span class="sf-card-meta-time">1h</span>
+                    </div>
+                  </button>
+                  <div class="sf-card-actions">
+                    <button type="button" class="sf-icon-btn"
+                      data-action="open-ctx-menu"
+                      data-ctx="chat"
+                      data-path="${PATHS.project}"
+                      data-label="Refactor SSE reconnect"
+                      title="Actions for Refactor SSE reconnect"
+                      aria-label="Actions for Refactor SSE reconnect">${IC.more}</button>
+                  </div>
+                </div>
+              ` : ''}
+            </section>
+
+            <!-- Zero-chat registered project -->
+            <section>
+              <div class="sf-group" data-selected="false" data-ctx="project" data-path="${PATHS.emptyProject}" data-label="docs-portal">
+                <button type="button" class="sf-group-chev" aria-expanded="true" title="Collapse chats">${IC.chevDown}</button>
+                <button type="button" class="sf-group-toggle" data-action="open-project-view" title="${PATHS.emptyProject}">
+                  ${IC.project}
+                  <span class="sf-group-name">docs-portal</span>
+                </button>
+                <div class="sf-group-actions">
+                  <button type="button" class="sf-icon-btn" title="New chat in docs-portal" aria-label="New chat">${IC.plus}</button>
+                  <button type="button" class="sf-icon-btn"
+                    data-action="open-ctx-menu"
+                    data-ctx="project"
+                    data-path="${PATHS.emptyProject}"
+                    data-label="docs-portal"
+                    data-open="${state.openMenu?.kind === 'project' && state.openMenu?.label === 'docs-portal'}"
+                    title="Actions for docs-portal"
+                    aria-label="Actions for docs-portal">${IC.more}</button>
+                </div>
+              </div>
+              <div class="sf-empty-project">No chats yet</div>
+            </section>
+          </div>
+
+          <div class="sf-pane-footer">
+            <span style="display:inline-flex;align-items:center;gap:6px">${IC.archive} Archive</span>
+            <span class="sf-count">14</span>
+          </div>
+        </aside>
+
+        <!-- Center Main Pane -->
+        <main class="sf-main">${mainHtml}</main>
+
+        <!-- Right Inspector Pane (Activity omitted in Project View per Project Workspace FRQ.05) -->
+        <aside class="sf-side-right" aria-label="Inspector">
+          <div class="sf-inspector-header">
+            <span class="sf-tabs">
+              ${!isProject ? `<button type="button" class="sf-workbench-tab" aria-pressed="false">Activity</button>` : ''}
+              <button type="button" class="sf-workbench-tab" aria-pressed="false">Changes</button>
+              <button type="button" class="sf-workbench-tab" aria-pressed="true">Files</button>
+              <button type="button" class="sf-workbench-tab" aria-pressed="false">Terminal</button>
+            </span>
+          </div>
+
+          <div class="sf-files-toolbar">
+            <button type="button" class="sf-files-mode-btn">Project ${IC.caretDown}</button>
+            <div class="sf-files-tools">
+              <button type="button" class="sf-icon-btn" title="Search" aria-label="Search">${IC.search}</button>
+              <button type="button" class="sf-icon-btn" title="Refresh" aria-label="Refresh">${IC.reload}</button>
+              <button type="button" class="sf-icon-btn" title="More options" aria-label="More options">${IC.more}</button>
+            </div>
+          </div>
+
+          ${inspectorUnavailable ? `
+            <div class="sf-files-unavailable" role="alert">
+              <span>${isProject ? 'Selected checkout directory is missing on disk.' : 'This chat\'s worktree directory no longer exists on disk.'}</span>
+              <button type="button" class="sf-btn-primary">Switch to File system</button>
+            </div>
+          ` : `
+            <div class="sf-files-root">
+              <div class="sf-tree-row" style="--depth: 0"
+                data-menu-open="${state.openMenu?.kind === 'file' && state.openMenu?.targetPath === inspectorRootPath}"
+                data-ctx="file" data-path="${inspectorRootPath}" data-isdir="true" data-label="${inspectorRootName}">
+                <span class="sf-tree-chevron"></span>
+                ${IC.folderOpen}
+                <span class="sf-tree-name" style="font-weight:600">${inspectorRootName}</span>
+                <button type="button" class="sf-icon-btn sf-tree-row-menu"
+                  data-action="open-ctx-menu"
+                  data-ctx="file"
+                  data-path="${inspectorRootPath}"
+                  data-isdir="true"
+                  data-label="${inspectorRootName}"
+                  title="File actions"
+                  aria-label="File actions">${IC.more}</button>
+              </div>
+            </div>
+
+            <div class="sf-files-scroll">
+              ${fileList.map((item) => {
+                const isDir = item.kind === 'dir';
+                const active = (isViewer || (isProject && state.projectInlinePreview)) && item.name === 'service.go';
+                const menuOpen = state.openMenu?.kind === 'file' && state.openMenu?.targetPath === item.abs;
+                return `
+                  <div class="sf-tree-row" style="--depth: ${item.depth}"
+                    data-active="${active}"
+                    data-menu-open="${menuOpen}"
+                    data-ctx="file"
+                    data-path="${item.abs}"
+                    data-isdir="${isDir}"
+                    data-label="${item.name}"
+                    ${!isDir ? `data-action="${isProject ? 'open-inline-preview' : 'open-viewer-view'}"` : ''}>
+                    <span class="sf-tree-chevron">${isDir ? (item.expanded ? IC.chevDown : IC.chevRight) : ''}</span>
+                    ${isDir ? IC.folderOpen : (item.name.endsWith('.go') ? IC.fileGo : IC.fileTs)}
+                    <span class="sf-tree-name">${item.name}</span>
+                    <button type="button" class="sf-icon-btn sf-tree-row-menu"
+                      data-action="open-ctx-menu"
+                      data-ctx="file"
+                      data-path="${item.abs}"
+                      data-isdir="${isDir}"
+                      data-label="${item.name}"
+                      title="File actions"
+                      aria-label="File actions">${IC.more}</button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </aside>
+      </div>
+    `;
+
+    renderMenu();
+    syncCallout();
+  }
+
+  function renderOpenMenuItem(ed, targetPath, isDir) {
+    return `
+      <div style="display:flex;align-items:center;gap:2px;">
+        <button type="button" class="sf-menu-item" role="menuitem" style="flex:1;min-width:0;"
+          data-action="open-default" data-path="${targetPath}" data-isdir="${isDir}">
+          <span class="sf-menu-item-icon">${editorGlyph(ed, 14)}</span>
+          <span class="sf-menu-item-label">Open in ${ed.label}</span>
+        </button>
+        <button type="button" class="sf-icon-btn" style="width:24px;height:26px;flex:0 0 24px;"
+          data-action="toggle-submenu"
+          data-open="${state.submenuOpen}"
+          title="Other editors"
+          aria-label="Other editors">${IC.chevRight}</button>
+      </div>
+    `;
+  }
+
+  function renderMenu() {
+    if (!state.openMenu) {
+      menuLayer.innerHTML = '';
+      return;
+    }
+    const m = state.openMenu;
+    const ed = currentEditor();
+    const conn = effectiveConnection();
+    const isProposed = state.version === 'proposed';
+
+    let html = '';
+    if (m.kind === 'editor-dropdown') {
+      const connLabel = conn.kind === 'ssh' ? conn.host : 'Local machine';
+      const connTag = conn.source;
+      html = `
+        <div class="sf-menu" id="active-menu" role="menu" style="left:${m.x}px; top:${m.y}px;">
+          <div class="sf-menu-section">Open in editor</div>
+          ${EDITORS.map((item) => `
+            <button type="button" class="sf-menu-item" role="menuitem"
+              data-action="pick-editor"
+              data-editor="${item.id}"
+              data-path="${m.targetPath}"
+              data-isdir="${m.isDir}"
+              data-line="${m.line || ''}">
+              <span class="sf-menu-item-icon">${editorGlyph(item, 14)}</span>
+              <span class="sf-menu-item-label">${item.label}</span>
+              <span class="sf-menu-item-trail">${item.id === ed.id ? '<span class="sf-menu-check">✓</span>' : ''}</span>
+            </button>
+          `).join('')}
+          <div class="sf-menu-div"></div>
+          ${state.editingConn ? `
+            <div class="sf-ssh-editor">
+              <div class="sf-mode-seg" role="group" aria-label="Connection mode">
+                <button type="button" data-action="set-draft-conn-mode" data-mode="auto" aria-pressed="${state.draftConnMode === 'auto'}">Auto</button>
+                <button type="button" data-action="set-draft-conn-mode" data-mode="local" aria-pressed="${state.draftConnMode === 'local'}">Local</button>
+                <button type="button" data-action="set-draft-conn-mode" data-mode="ssh" aria-pressed="${state.draftConnMode === 'ssh'}">SSH</button>
+              </div>
+              ${state.draftConnMode === 'ssh' ? `
+                <input type="text" class="sf-ssh-input" id="ssh-override-input"
+                  value="${state.draftConnHost}"
+                  placeholder="alias or user@host:port" />
+                <div class="sf-ssh-hint">Used for SSH tunnels (localhost) or custom ports/aliases. Saved in this browser only.</div>
+              ` : `
+                <div class="sf-ssh-hint">${state.draftConnMode === 'local'
+                  ? 'Always open local filesystem URIs from this browser.'
+                  : `Auto resolves to ${state.hostMode === 'remote' ? 'rvnikulenk@10.222.2.21' : 'Local machine'} for this URL.`}</div>
+              `}
+              <div class="sf-ssh-actions">
+                <button type="button" class="sf-link-btn" data-action="reset-conn">Reset to auto</button>
+                <button type="button" class="sf-btn-primary" data-action="save-conn">Apply</button>
+              </div>
+            </div>
+          ` : `
+            <button type="button" class="sf-ssh-row" data-action="toggle-conn-edit" title="Configure per-browser local or SSH target">
+              <span class="sf-menu-item-icon">${IC.terminal}</span>
+              <span class="sf-ssh-host-text">${connLabel}</span>
+              <span class="sf-ssh-tag" data-custom="${connTag === 'custom'}">${connTag}</span>
+            </button>
+          `}
+        </div>
+      `;
+    } else if (m.kind === 'project') {
+      html = `
+        <div class="sf-menu" id="active-menu" role="menu" style="left:${m.x}px; top:${m.y}px;">
+          <button type="button" class="sf-menu-item" role="menuitem" data-action="open-project-view"><span class="sf-menu-item-icon">${IC.git}</span><span class="sf-menu-item-label">Open changes</span></button>
+          <button type="button" class="sf-menu-item" role="menuitem" data-action="open-project-view"><span class="sf-menu-item-icon">${IC.files}</span><span class="sf-menu-item-label">Open files</span></button>
+          <button type="button" class="sf-menu-item" role="menuitem" data-action="open-project-view"><span class="sf-menu-item-icon">${IC.terminal}</span><span class="sf-menu-item-label">Open terminal</span></button>
+          <div class="sf-menu-div"></div>
+          <button type="button" class="sf-menu-item" role="menuitem"><span class="sf-menu-item-icon">${IC.search}</span><span class="sf-menu-item-label">Search history</span></button>
+          ${isProposed ? renderOpenMenuItem(ed, m.targetPath, true) : ''}
+          <button type="button" class="sf-menu-item" role="menuitem" data-action="copy-path"><span class="sf-menu-item-icon">${IC.copy}</span><span class="sf-menu-item-label">Copy path</span></button>
+          <button type="button" class="sf-menu-item" role="menuitem"><span class="sf-menu-item-icon">${IC.settings}</span><span class="sf-menu-item-label">Project settings</span></button>
+          <button type="button" class="sf-menu-item" role="menuitem"><span class="sf-menu-item-icon">${IC.archive}</span><span class="sf-menu-item-label">Archive project</span></button>
+          <div class="sf-menu-div"></div>
+          <button type="button" class="sf-menu-item" role="menuitem" data-danger="true"><span class="sf-menu-item-icon">${IC.trash}</span><span class="sf-menu-item-label">Delete project</span></button>
+        </div>
+      `;
+    } else if (m.kind === 'chat') {
+      html = `
+        <div class="sf-menu" id="active-menu" role="menu" style="left:${m.x}px; top:${m.y}px;">
+          <button type="button" class="sf-menu-item" role="menuitem"><span class="sf-menu-item-icon">${IC.plus}</span><span class="sf-menu-item-label">New chat in worktree</span></button>
+          ${isProposed && !m.disabled ? renderOpenMenuItem(ed, m.targetPath, true) : ''}
+          <button type="button" class="sf-menu-item" role="menuitem" data-action="copy-path"><span class="sf-menu-item-icon">${IC.copy}</span><span class="sf-menu-item-label">Copy path</span></button>
+          <button type="button" class="sf-menu-item" role="menuitem"><span class="sf-menu-item-icon">${IC.edit}</span><span class="sf-menu-item-label">Rename</span></button>
+          <button type="button" class="sf-menu-item" role="menuitem"><span class="sf-menu-item-icon">${IC.flag}</span><span class="sf-menu-item-label">Set stage</span><span class="sf-menu-item-trail">${IC.chevRight}</span></button>
+          <button type="button" class="sf-menu-item" role="menuitem"><span class="sf-menu-item-icon">${IC.archive}</span><span class="sf-menu-item-label">Archive</span></button>
+          <div class="sf-menu-div"></div>
+          <button type="button" class="sf-menu-item" role="menuitem" data-danger="true"><span class="sf-menu-item-icon">${IC.trash}</span><span class="sf-menu-item-label">Delete permanently</span></button>
+        </div>
+      `;
+    } else if (m.kind === 'file') {
+      html = `
+        <div class="sf-menu" id="active-menu" role="menu" style="left:${m.x}px; top:${m.y}px;">
+          ${isProposed ? renderOpenMenuItem(ed, m.targetPath, m.isDir) : ''}
+          ${isProposed ? '<div class="sf-menu-div"></div>' : ''}
+          <button type="button" class="sf-menu-item" role="menuitem" data-action="copy-path"><span class="sf-menu-item-icon">${IC.link}</span><span class="sf-menu-item-label">Copy relative path</span></button>
+          <button type="button" class="sf-menu-item" role="menuitem" data-action="copy-path"><span class="sf-menu-item-icon">${IC.copy}</span><span class="sf-menu-item-label">Copy absolute path</span></button>
+        </div>
+      `;
+    }
+
+    if (state.submenuOpen && m.kind !== 'editor-dropdown') {
+      const subLeft = m.x + 224 + 200 > frame.clientWidth ? Math.max(8, m.x - 202) : m.x + 224;
+      const subTop = Math.min(m.y + 44, Math.max(8, frame.clientHeight - 250));
+      html += `
+        <div class="sf-submenu" role="menu" style="left:${subLeft}px; top:${subTop}px;">
+          ${EDITORS.map((item) => `
+            <button type="button" class="sf-menu-item" role="menuitem"
+              data-action="pick-editor"
+              data-editor="${item.id}"
+              data-path="${m.targetPath}"
+              data-isdir="${m.isDir}">
+              <span class="sf-menu-item-icon">${editorGlyph(item, 14)}</span>
+              <span class="sf-menu-item-label">${item.label}</span>
+              <span class="sf-menu-item-trail">${item.id === ed.id ? '<span class="sf-menu-check">✓</span>' : ''}</span>
+            </button>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    menuLayer.innerHTML = html;
+
+    const active = document.getElementById('active-menu');
+    if (active) {
+      const rect = active.getBoundingClientRect();
+      const fRect = frame.getBoundingClientRect();
+      let left = parseFloat(active.style.left);
+      let top = parseFloat(active.style.top);
+      if (left + rect.width > fRect.width - 8) left = Math.max(8, fRect.width - rect.width - 8);
+      if (top + rect.height > fRect.height - 8) top = Math.max(8, fRect.height - rect.height - 8);
+      active.style.left = `${left}px`;
+      active.style.top = `${top}px`;
+    }
+    if (state.editingConn && state.draftConnMode === 'ssh') {
+      const inp = document.getElementById('ssh-override-input');
+      if (inp) inp.focus();
+    }
+  }
+
+  function syncCallout() {
+    const ed = currentEditor();
+    const co = activeCheckout();
+    let msg = '';
+    if (state.version === 'current') {
+      msg = 'Current baseline (with Project Workspace): only Copy path actions exist; no direct external-editor controls.';
+    } else if (state.view === 'project') {
+      msg = co.missing
+        ? 'Project View (missing checkout): Project Header split button disables for the missing worktree; select another checkout or open the project root.'
+        : state.projectInlinePreview
+          ? `Project View + inline File Viewer: Project Header opens checkout (${co.branch}); inline FileViewerHeader opens service.go at line ${state.selectedLine || 'top'}.`
+          : `Project View: ${ed.label} split button in Project Header tracks the selected checkout (${co.branch}). Click any checkout row or file to test.`;
+    } else if (state.view === 'removed') {
+      msg = 'Removed worktree: TaskHeader open button is disabled because the worktree folder no longer exists; the project root remains openable from the sidebar menu.';
+    } else if (state.view === 'viewer') {
+      msg = `File Viewer: compact ${ed.label} split button opens service.go${state.selectedLine ? ` at line ${state.selectedLine}` : ''}. Click any line number to update the target.`;
+    } else {
+      msg = `Chat View: ${ed.label} split button in TaskHeader opens the chat's worktree; sidebar Project/Chat and Files ⋮ menus share the same remembered default.`;
+    }
+    calloutText.textContent = msg;
+
+    if (state.version === 'current') {
+      uriPreview.textContent = '(no editor URI in Current baseline)';
+      return;
+    }
+    if ((state.view === 'removed' || (state.view === 'project' && co.missing)) && !state.lastUri) {
+      uriPreview.textContent = '(open button disabled: directory missing on disk)';
+      return;
+    }
+    if (state.lastUri) {
+      uriPreview.textContent = state.lastUri;
+      return;
+    }
+    const targetPath = state.view === 'viewer'
+      ? `${PATHS.project}/internal/controller/web/service.go`
+      : state.view === 'project'
+        ? (state.projectInlinePreview ? `${co.path}/internal/controller/web/service.go` : co.path)
+        : PATHS.chatWorktree;
+    const isDir = !(state.view === 'viewer' || (state.view === 'project' && state.projectInlinePreview));
+    const line = isDir ? undefined : (state.selectedLine || undefined);
+    uriPreview.textContent = buildEditorUri(ed, targetPath, { isDir, line });
+  }
+
+  function openMenuAtElement(kind, triggerEl, extra) {
+    const tRect = triggerEl.getBoundingClientRect();
+    const fRect = frame.getBoundingClientRect();
+    const x = kind === 'editor-dropdown'
+      ? Math.max(8, tRect.right - fRect.left - 236)
+      : Math.max(8, tRect.left - fRect.left);
+    const y = tRect.bottom - fRect.top + 4;
+    state.openMenu = { kind, x, y, ...extra };
+    state.submenuOpen = false;
+    state.editingConn = false;
+    render();
+  }
+
+  // Reviewer toolbar controls
+  document.querySelectorAll('[data-rv-group]').forEach((group) => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (event) => {
+      const btn = event.target.closest('.rv-btn');
+      if (!btn) return;
+      state[key] = btn.dataset.value;
+      state.lastUri = '';
+      state.openMenu = null;
+      state.submenuOpen = false;
+      state.editingConn = false;
+      if (key === 'view' && state.view === 'project') {
+        state.projectInlinePreview = false;
+      }
+      if (key === 'hostMode') {
+        state.connOverrideMode = state.hostMode === 'override' ? 'ssh' : 'auto';
+        state.connOverrideHost = state.hostMode === 'override' ? 'devbox' : '';
+      }
+      render();
+    });
+  });
+
+  // Simulated UI interactions
+  frame.addEventListener('click', (event) => {
+    const actionEl = event.target.closest('[data-action]');
+    if (!actionEl) {
+      if (!event.target.closest('.sf-menu, .sf-submenu')) {
+        if (state.openMenu) {
+          state.openMenu = null;
+          state.submenuOpen = false;
+          state.editingConn = false;
+          render();
+        }
+      }
+      return;
+    }
+
+    const action = actionEl.dataset.action;
+    if (action === 'flip-theme') {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      render();
+      return;
+    }
+    if (action === 'toggle-project-collapse') {
+      state.projectCollapsed = !state.projectCollapsed;
+      render();
+      return;
+    }
+    if (action === 'open-project-view') {
+      state.view = 'project';
+      state.projectInlinePreview = false;
+      state.openMenu = null;
+      state.lastUri = '';
+      render();
+      return;
+    }
+    if (action === 'open-chat-view') {
+      state.view = 'chat';
+      state.openMenu = null;
+      state.lastUri = '';
+      render();
+      return;
+    }
+    if (action === 'pick-checkout') {
+      state.selectedCheckoutId = actionEl.dataset.checkout;
+      state.lastUri = '';
+      render();
+      return;
+    }
+    if (action === 'cycle-checkout') {
+      const idx = CHECKOUTS.findIndex((c) => c.id === state.selectedCheckoutId);
+      const next = CHECKOUTS[(idx + 1) % 2];
+      state.selectedCheckoutId = next.id;
+      state.lastUri = '';
+      render();
+      return;
+    }
+    if (action === 'open-inline-preview') {
+      state.projectInlinePreview = true;
+      state.openMenu = null;
+      state.lastUri = '';
+      render();
+      return;
+    }
+    if (action === 'close-inline-preview') {
+      state.projectInlinePreview = false;
+      state.openMenu = null;
+      state.lastUri = '';
+      render();
+      return;
+    }
+    if (action === 'open-viewer-view') {
+      state.view = 'viewer';
+      state.openMenu = null;
+      state.lastUri = '';
+      render();
+      return;
+    }
+    if (action === 'close-viewer-view') {
+      state.view = 'chat';
+      state.openMenu = null;
+      state.lastUri = '';
+      render();
+      return;
+    }
+    if (action === 'select-line') {
+      state.selectedLine = Number(actionEl.dataset.line);
+      state.lastUri = '';
+      render();
+      return;
+    }
+    if (action === 'clear-line') {
+      state.selectedLine = 0;
+      state.lastUri = '';
+      render();
+      return;
+    }
+    if (action === 'open-default') {
+      event.stopPropagation();
+      triggerOpen(currentEditor(), actionEl.dataset.path, {
+        isDir: actionEl.dataset.isdir === 'true',
+        line: actionEl.dataset.line ? Number(actionEl.dataset.line) : undefined,
+      });
+      return;
+    }
+    if (action === 'toggle-editor-menu') {
+      event.stopPropagation();
+      const triggerId = actionEl.dataset.triggerId;
+      if (state.openMenu?.kind === 'editor-dropdown' && state.openMenu.triggerId === triggerId) {
+        state.openMenu = null;
+        state.editingConn = false;
+        render();
+        return;
+      }
+      openMenuAtElement('editor-dropdown', actionEl, {
+        triggerId,
+        targetPath: actionEl.dataset.path,
+        isDir: actionEl.dataset.isdir === 'true',
+        line: actionEl.dataset.line ? Number(actionEl.dataset.line) : undefined,
+      });
+      return;
+    }
+    if (action === 'pick-editor') {
+      event.stopPropagation();
+      const ed = EDITORS.find((e) => e.id === actionEl.dataset.editor) || EDITORS[0];
+      triggerOpen(ed, actionEl.dataset.path, {
+        isDir: actionEl.dataset.isdir === 'true',
+        line: actionEl.dataset.line ? Number(actionEl.dataset.line) : undefined,
+      });
+      return;
+    }
+    if (action === 'toggle-conn-edit') {
+      event.stopPropagation();
+      state.editingConn = true;
+      state.draftConnMode = state.connOverrideMode;
+      state.draftConnHost = state.connOverrideHost || (state.hostMode === 'override' ? 'devbox' : '');
+      render();
+      return;
+    }
+    if (action === 'set-draft-conn-mode') {
+      event.stopPropagation();
+      state.draftConnMode = actionEl.dataset.mode;
+      render();
+      return;
+    }
+    if (action === 'save-conn') {
+      event.stopPropagation();
+      const inp = document.getElementById('ssh-override-input');
+      const host = inp ? inp.value.trim() : state.draftConnHost.trim();
+      state.connOverrideMode = state.draftConnMode === 'ssh' && !host ? 'auto' : state.draftConnMode;
+      state.connOverrideHost = state.connOverrideMode === 'ssh' ? host : '';
+      state.editingConn = false;
+      state.lastUri = '';
+      showToast(
+        state.connOverrideMode === 'ssh'
+          ? `SSH host set to ${state.connOverrideHost}`
+          : state.connOverrideMode === 'local'
+            ? 'Connection forced to local'
+            : 'Connection reset to auto',
+      );
+      render();
+      return;
+    }
+    if (action === 'reset-conn') {
+      event.stopPropagation();
+      state.connOverrideMode = 'auto';
+      state.connOverrideHost = '';
+      if (state.hostMode === 'override') state.hostMode = 'remote';
+      state.editingConn = false;
+      state.lastUri = '';
+      showToast('Connection reset to auto');
+      render();
+      return;
+    }
+    if (action === 'open-ctx-menu') {
+      event.stopPropagation();
+      const kind = actionEl.dataset.ctx;
+      const targetPath = actionEl.dataset.path;
+      if (state.openMenu?.kind === kind && state.openMenu?.targetPath === targetPath) {
+        state.openMenu = null;
+        state.submenuOpen = false;
+        render();
+        return;
+      }
+      openMenuAtElement(kind, actionEl, {
+        targetPath,
+        isDir: actionEl.dataset.isdir !== 'false',
+        label: actionEl.dataset.label,
+        disabled: actionEl.dataset.disabled === 'true',
+      });
+      return;
+    }
+    if (action === 'toggle-submenu') {
+      event.stopPropagation();
+      state.submenuOpen = !state.submenuOpen;
+      render();
+      return;
+    }
+    if (action === 'copy-path') {
+      event.stopPropagation();
+      state.openMenu = null;
+      state.submenuOpen = false;
+      showToast('Copied path');
+      render();
+    }
+  });
+
+  frame.addEventListener('contextmenu', (event) => {
+    const row = event.target.closest('[data-ctx]');
+    if (!row) return;
+    event.preventDefault();
+    const fRect = frame.getBoundingClientRect();
+    state.openMenu = {
+      kind: row.dataset.ctx,
+      x: event.clientX - fRect.left,
+      y: event.clientY - fRect.top,
+      targetPath: row.dataset.path,
+      isDir: row.dataset.isdir !== 'false',
+      label: row.dataset.label,
+      disabled: row.dataset.disabled === 'true',
+    };
+    state.submenuOpen = false;
+    state.editingConn = false;
+    render();
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.openMenu) {
+      state.openMenu = null;
+      state.submenuOpen = false;
+      state.editingConn = false;
+      render();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
