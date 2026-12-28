@@ -145,7 +145,7 @@ Dependency direction verification (DAG, zero cycles):
    - Upgraded via `coder/websocket.Accept` with default same-authority `Origin` validation against `r.Host` **before** attaching or resizing (rejecting mismatched browser `Origin` headers with `403` in both local and LAN modes).
    - Attaches using a context tied to daemon shutdown (not solely `r.Context()` after hijack) plus connection cancellation.
    - Applies optional valid `cols`/`rows` resize before replaying the ring buffer.
-   - **Server → Client**: Binary frames carry raw PTY bytes (replay chunk first, then live chunks); Text frames carry JSON control messages `{"type":"exit","exit_code":<int>}` or `{"type":"error","error":"<msg>"}`.
+   - **Server → Client**: Binary frames carry raw PTY bytes. After the optional binary replay chunk, the server always sends the text frame `{"type":"replay_end"}` before any live binary output or `{"type":"exit","exit_code":<int>}`. The viewport gates stdin until xterm finishes parsing replay so historical terminal enquiries cannot write to the shell. Attachment errors use `{"type":"error","error":"<msg>"}`.
    - **Client → Server**: Binary frames carry raw stdin bytes written to the PTY; Text frames carry JSON control messages `{"type":"resize","cols":<int>,"rows":<int>}`.
    - Server enforces bounded write deadlines (`5 s`), sets WebSocket incoming message read limit to `256 KiB` (accommodating large pastes), and sends periodic WebSocket pings (`20 s`); write/ping failure or superseding attachment closes the socket cleanly without killing the PTY.
 

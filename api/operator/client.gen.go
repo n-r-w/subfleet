@@ -493,6 +493,7 @@ type ClientInterface interface {
 	// GetWebTerminalSocket performs a GET /api/v1/web/terminals/{id}/ws (the `GetWebTerminalSocket` operationId) request.
 	//
 	// Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+	// The server sends {"type":"replay_end"} after any replay bytes (including when there are none) and before live output or exit.
 	GetWebTerminalSocket(ctx context.Context, id string, params *GetWebTerminalSocketParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetWorkStages performs a GET /api/v1/web/work-stages (the `GetWorkStages` operationId) request.
@@ -1982,6 +1983,7 @@ func (c *Client) CloseWebTerminal(ctx context.Context, id string, reqEditors ...
 // GetWebTerminalSocket performs a GET /api/v1/web/terminals/{id}/ws (the `GetWebTerminalSocket` operationId) request.
 //
 // Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+// The server sends {"type":"replay_end"} after any replay bytes (including when there are none) and before live output or exit.
 func (c *Client) GetWebTerminalSocket(ctx context.Context, id string, params *GetWebTerminalSocketParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetWebTerminalSocketRequest(c.Server, id, params)
 	if err != nil {
@@ -7672,6 +7674,7 @@ type ClientWithResponsesInterface interface {
 	// GetWebTerminalSocketWithResponse performs a GET /api/v1/web/terminals/{id}/ws (the `GetWebTerminalSocket` operationId) request.
 	//
 	// Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+	// The server sends {"type":"replay_end"} after any replay bytes (including when there are none) and before live output or exit.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetWebTerminalSocketWithResponse(ctx context.Context, id string, params *GetWebTerminalSocketParams, reqEditors ...RequestEditorFn) (*GetWebTerminalSocketResponse, error)
@@ -14551,6 +14554,7 @@ func (c *ClientWithResponses) CloseWebTerminalWithResponse(ctx context.Context, 
 // GetWebTerminalSocketWithResponse performs a GET /api/v1/web/terminals/{id}/ws (the `GetWebTerminalSocket` operationId) request.
 //
 // Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+// The server sends {"type":"replay_end"} after any replay bytes (including when there are none) and before live output or exit.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetWebTerminalSocketWithResponse(ctx context.Context, id string, params *GetWebTerminalSocketParams, reqEditors ...RequestEditorFn) (*GetWebTerminalSocketResponse, error) {

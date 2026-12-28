@@ -36,6 +36,14 @@ const labels = {
   retry: 'Retry',
 };
 
+/** Refresh cadence for open shells that have no active attachment in this pane. */
+const INACTIVE_TERMINAL_REFRESH_MS = 4000;
+
+/** Resolves the visible tab, falling back when no selected tab exists in this list. */
+function activeTerminal(sessions: WebTerminalSession[], selected: string | undefined) {
+  return sessions.find((session) => session.id === selected) ?? sessions[0];
+}
+
 /** Operation and canonical scope captured at admission, even if the viewer later detaches. */
 type TabOperation = { scope: string } & (
   | { kind: 'create'; grid: TerminalGrid }
@@ -57,18 +65,25 @@ function ScopedTerminalPane({
 }: TerminalPaneProps) {
   const client = useQueryClient();
   const taskKey = ['webTerminals', taskId];
+  const [selected, select] = useState<string>();
   const query = useQuery({
     queryKey: [...taskKey, sessionId ?? ''],
     queryFn: ({ signal }) => listWebTerminals(taskId, sessionId, signal),
+    refetchInterval: ({ state }) => {
+      const sessions = state.data?.sessions ?? [];
+      const activeId = activeTerminal(sessions, selected)?.id;
+      return sessions.some((tab) => tab.id !== activeId && tab.status === 'running')
+        ? INACTIVE_TERMINAL_REFRESH_MS
+        : false;
+    },
   });
   const data = query.data;
   const cwd = data?.cwd;
   const scope = cwd ? `${taskId}:${cwd}` : undefined;
   const canLaunch = Boolean(scope && !data?.launch_error);
-  const [selected, select] = useState<string>();
   const grid = useRef(defaultGrid);
   const sessions = data?.sessions ?? [];
-  const active = sessions.find((session) => session.id === selected) ?? sessions[0];
+  const active = activeTerminal(sessions, selected);
   const mutationKey = ['webTerminalTabs', scope];
   const busy = useIsMutating({ mutationKey, exact: true }) > 0;
   const mutation = useMutation({
@@ -139,26 +154,28 @@ function ScopedTerminalPane({
   );
   return (
     <div className="sf-terminal-pane">
-      <div className="sf-terminal-header">
-        <fieldset className="sf-terminal-tabs" aria-label={labels.sessions}>
-          {sessions.map((tab) => (
-            <TerminalTab
-              key={tab.id}
-              tab={tab}
-              selected={active?.id === tab.id}
-              busy={busy}
-              onSelect={() => select(tab.id)}
-              onClose={() => closeTab(tab.id)}
-            />
-          ))}
-        </fieldset>
-        <IconButton
-          label={labels.newTab}
-          icon={<PlusOutlined />}
-          disabled={!canLaunch || busy}
-          onClick={openTab}
-        />
-      </div>
+      {sessions.length > 0 && (
+        <div className="sf-terminal-header">
+          <fieldset className="sf-terminal-tabs" aria-label={labels.sessions}>
+            {sessions.map((tab) => (
+              <TerminalTab
+                key={tab.id}
+                tab={tab}
+                selected={active?.id === tab.id}
+                busy={busy}
+                onSelect={() => select(tab.id)}
+                onClose={() => closeTab(tab.id)}
+              />
+            ))}
+          </fieldset>
+          <IconButton
+            label={labels.newTab}
+            icon={<PlusOutlined />}
+            disabled={!canLaunch || busy}
+            onClick={openTab}
+          />
+        </div>
+      )}
       {cwd && (
         <code className="sf-terminal-cwd" title={cwd}>
           {abbreviateHomePath(cwd, homePath)}
@@ -233,11 +250,16 @@ function TerminalTab({
 }) {
   const label = `${tab.title} · ${tab.status}`;
   const closeLabel = `Close ${tab.title}`;
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (selected) button.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [selected]);
   return (
     <div className="sf-terminal-tab" data-selected={selected}>
       <button
         type="button"
         className="sf-terminal-tab-select"
+        ref={button}
         aria-label={label}
         aria-pressed={selected}
         title={label}

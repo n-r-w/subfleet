@@ -1105,7 +1105,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages. */
+        /**
+         * @description Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+         *     The server sends {"type":"replay_end"} after any replay bytes (including when there are none) and before live output or exit.
+         */
         get: operations["GetWebTerminalSocket"];
         put?: never;
         post?: never;

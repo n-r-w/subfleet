@@ -3128,7 +3128,10 @@ op closeWebTerminal(@path id: string):
 @operationId("GetWebTerminalSocket")
 @tag("web")
 @tag("streaming")
-@doc("Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.")
+@doc("""
+Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+The server sends {"type":"replay_end"} after any replay bytes (including when there are none) and before live output or exit.
+""")
 op getWebTerminalSocket(@path id: string, @query cols?: int32, @query rows?: int32):
     { @statusCode status: 101; }
   | { @statusCode status: 400; @body detail: ErrorDetail; }

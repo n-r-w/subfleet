@@ -62,7 +62,8 @@ func TestWebTerminalLifecycle(t *testing.T) {
 	const echoLine = "workbench-echo\r\n"
 	writeTerminalInput(t, ctx, first, ioCommand)
 
-	// Assert the live shell ran inside the checkout and streamed command output back.
+	// Assert an empty replay ends before the live shell outputs its working directory.
+	requireTerminalReplayEnd(t, ctx, first)
 	output := readTerminalOutput(t, ctx, first, echoLine)
 	require.Contains(t, output, cwd+"\r\n")
 
@@ -84,10 +85,12 @@ func TestWebTerminalLifecycle(t *testing.T) {
 	writeTerminalInput(t, ctx, second, exitCommand)
 
 	// Assert replay arrives before new output, which in turn arrives before the exit frame.
+	replay := readTerminalOutput(t, ctx, second, "resized-end\r\n")
+	require.Contains(t, replay, echoLine)
+	require.Contains(t, replay, sizeLine)
+	requireTerminalReplayEnd(t, ctx, second)
 	output = readTerminalOutput(t, ctx, second, finalLine)
-	require.Contains(t, output, echoLine)
-	require.Contains(t, output, sizeLine)
-	require.Less(t, strings.Index(output, echoLine), strings.Index(output, finalLine))
+	require.NotContains(t, output, echoLine)
 	require.JSONEq(t, `{"type":"exit","exit_code":7}`, readTerminalControl(t, ctx, second))
 	retained := listTerminalTabs(t, ctx, client)
 	require.Len(t, retained.Sessions, 1)
@@ -113,6 +116,7 @@ func TestWebTerminalChatDeletion(t *testing.T) {
 	client := terminalClient(t, h.daemon.Endpoint())
 	tab := createTerminalTab(t, ctx, client)
 	conn := dialTerminal(t, ctx, terminalWebSocketURL(h.daemon.Endpoint(), tab.Id))
+	requireTerminalReplayEnd(t, ctx, conn)
 	const pidCommand = "printf 'pid:%s:end\\n' \"$$\"\n"
 	writeTerminalInput(t, ctx, conn, pidCommand)
 	output := readTerminalOutput(t, ctx, conn, ":end\r\n")
@@ -235,7 +239,7 @@ INSERT INTO managed_conversations(owner, settings, revision, attempt_id, status)
 	require.NoError(t, err)
 	require.NoError(t, harness.WriteConfig(h.dir, fmt.Sprintf(terminalDaemonYAML, daemon.StateDir(), webConfig)))
 	env := append(os.Environ(), binary.Env...)
-	daemon.SetEnvironment(append(env, "SHELL=/bin/sh", "HOME="+h.dir, "ENV=/dev/null"))
+	daemon.SetEnvironment(append(env, "SHELL=/bin/sh", "HOME="+h.dir, "ENV=/dev/null", "PS1=", "PS2="))
 	_, err = daemon.Start(ctx)
 	require.NoError(t, err)
 	return h
@@ -297,6 +301,15 @@ func dialTerminal(t *testing.T, ctx context.Context, address string) *websocket.
 func writeTerminalInput(t *testing.T, ctx context.Context, conn *websocket.Conn, input string) {
 	t.Helper()
 	require.NoError(t, conn.Write(ctx, websocket.MessageBinary, []byte(input)))
+}
+
+// requireTerminalReplayEnd asserts the next frame is the replay boundary.
+func requireTerminalReplayEnd(t *testing.T, ctx context.Context, conn *websocket.Conn) {
+	t.Helper()
+	kind, data, err := conn.Read(ctx)
+	require.NoError(t, err)
+	require.Equal(t, websocket.MessageText, kind, "expected replay boundary, got %q", data)
+	require.JSONEq(t, `{"type":"replay_end"}`, string(data))
 }
 
 // readTerminalOutput waits for a complete output marker, including across chunk boundaries.

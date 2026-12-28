@@ -26,8 +26,11 @@ import (
 
 // TestWebTerminalIO covers real shell I/O, resize, reconnection, and ordered exit.
 func TestWebTerminalIO(t *testing.T) {
-	// Arrange a registered chat and use a known shell independent of the test host's preference.
+	// Arrange a known shell with no startup output so the first replay is empty.
 	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("ENV", "/dev/null")
+	t.Setenv("PS1", "")
+	t.Setenv("PS2", "")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	daemon, stop := startWebMonitorDaemon(t, ctx, "server: {port: 0, state_dir: state}\n")
@@ -58,7 +61,8 @@ func TestWebTerminalIO(t *testing.T) {
 		first.Write(ctx, websocket.MessageBinary, []byte("pwd; stty size; printf 'replay-%s\\n' marker\n")),
 	)
 
-	// Assert the shell started in the registered directory with initial dimensions applied.
+	// Assert an empty replay ends before live output, with the initial dimensions applied.
+	requireTerminalReplayEnd(t, ctx, first)
 	output := readTerminalUntil(t, ctx, first, "replay-marker")
 	require.Contains(t, output, cwd+"\r\n")
 	require.Contains(t, output, "41 99\r\n")
@@ -75,6 +79,7 @@ func TestWebTerminalIO(t *testing.T) {
 	defer func() { _ = second.CloseNow() }()
 	requireClosedTerminalSocket(t, ctx, first)
 	require.Contains(t, readTerminalUntil(t, ctx, second, "replay-marker"), "replay-marker")
+	requireTerminalReplayEnd(t, ctx, second)
 	require.NoError(t, second.Write(ctx, websocket.MessageText, []byte(`{"type":"resize","cols":121,"rows":53}`)))
 	require.NoError(
 		t,
@@ -97,6 +102,7 @@ func TestWebTerminalIO(t *testing.T) {
 	third := connectTerminalSocket(t, ctx, socket)
 	defer func() { _ = third.CloseNow() }()
 	require.Contains(t, readTerminalUntil(t, ctx, third, "last-output"), "last-output")
+	requireTerminalReplayEnd(t, ctx, third)
 	data = readTerminalControl(t, ctx, third)
 	require.JSONEq(t, `{"type":"exit","exit_code":7}`, string(data))
 }
@@ -274,6 +280,7 @@ func TestWebTerminalBackpressure(t *testing.T) {
 	// Act and assert a replacement connection can still use the same resumed shell.
 	second := connectTerminalSocket(t, ctx, url)
 	defer func() { _ = second.CloseNow() }()
+	require.JSONEq(t, `{"type":"replay_end"}`, string(readTerminalControl(t, ctx, second)))
 	require.NoError(t, unix.Kill(pid, unix.SIGCONT))
 	require.NoError(t, second.Write(ctx, websocket.MessageBinary, []byte("\n")))
 	readTerminalUntil(t, ctx, second, "resume-ready")
@@ -392,6 +399,15 @@ func connectTerminalSocket(t *testing.T, ctx context.Context, url string) *webso
 	return conn
 }
 
+// requireTerminalReplayEnd asserts the next frame is the replay boundary.
+func requireTerminalReplayEnd(t *testing.T, ctx context.Context, conn *websocket.Conn) {
+	t.Helper()
+	kind, data, err := conn.Read(ctx)
+	require.NoError(t, err)
+	require.Equal(t, websocket.MessageText, kind, "expected replay boundary, got %q", data)
+	require.JSONEq(t, `{"type":"replay_end"}`, string(data))
+}
+
 // readTerminalUntil collects stdout until the marker or fails if a control frame arrives first.
 func readTerminalUntil(t *testing.T, ctx context.Context, conn *websocket.Conn, marker string) string {
 	t.Helper()
@@ -414,6 +430,7 @@ func readTerminalUntil(t *testing.T, ctx context.Context, conn *websocket.Conn, 
 // terminalPID reads the live leader PID reported from inside the shell.
 func terminalPID(t *testing.T, ctx context.Context, conn *websocket.Conn) int {
 	t.Helper()
+	require.JSONEq(t, `{"type":"replay_end"}`, string(readTerminalControl(t, ctx, conn)))
 	require.NoError(t, conn.Write(ctx, websocket.MessageBinary, []byte("printf 'leader-%s\\n' \"$$\"\n")))
 	var output strings.Builder
 	pattern := regexp.MustCompile(`leader-([0-9]+)\r?\n`)

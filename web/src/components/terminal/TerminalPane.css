@@ -155,6 +155,7 @@
 
 .sf-terminal-alert > span {
   display: block;
+  white-space: pre-line;
   color: var(--sf-text);
 }
 

@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import type { WebTerminalListResponse, WebTerminalSession } from '../../api/types';
 import TerminalPane from './TerminalPane';
 
 const xterm = vi.hoisted(() => ({
   instances: [] as Array<{
-    options: { theme?: { background: string } };
+    options: { theme?: { background: string }; cursorInactiveStyle?: string };
     cols: number;
     rows: number;
     write: ReturnType<typeof vi.fn>;
@@ -30,9 +30,17 @@ vi.mock('@xterm/xterm', () => ({
     constructor(public options: { theme?: { background: string } }) {
       xterm.instances.push(this);
     }
-    open() {}
-    focus() {}
-    dispose() {}
+    input = document.createElement('textarea');
+    open(host: HTMLElement) {
+      this.input.setAttribute('aria-label', 'Terminal input');
+      host.append(this.input);
+    }
+    focus() {
+      this.input.focus();
+    }
+    dispose() {
+      this.input.remove();
+    }
     loadAddon() {}
     hasSelection() {
       return true;
@@ -157,6 +165,17 @@ function workbench() {
 it('starts, switches, and closes shells without respawning an explicitly emptied scope', async () => {
   // Arrange a branch alias for the chat worktree.
   scopes.branch = scopes.chat;
+  const revealed = vi.fn<(this: HTMLElement, options: ScrollIntoViewOptions) => void>();
+  const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: revealed,
+  });
+  onTestFinished(() => {
+    if (originalScroll)
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  });
   const work = workbench();
 
   // Act and assert: opening an empty scope starts a shell and abbreviates the cwd.
@@ -170,7 +189,12 @@ it('starts, switches, and closes shells without respawning an explicitly emptied
   fireEvent.click(screen.getByRole('button', { name: 'New terminal tab' }));
   const second = await screen.findByRole('button', { name: /Shell 2.*running/i });
   expect(second).toHaveAttribute('aria-pressed', 'true');
+  await waitFor(() => expect(revealed.mock.contexts.at(-1)).toBe(second));
+  expect(revealed).toHaveBeenLastCalledWith({ block: 'nearest', inline: 'nearest' });
   await waitFor(() => expect(Socket.instances.at(-1)?.url).toContain('/2/ws'));
+  const activeSocket = required(Socket.instances.at(-1));
+  act(() => activeSocket.dispatchEvent(new Event('open')));
+  expect(screen.getByRole('textbox', { name: 'Terminal input' })).toHaveFocus();
   expect(firstSocket?.close).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button', { name: /Shell 1.*running/i }));
   await waitFor(() => expect(Socket.instances.at(-1)?.url).toContain('/1/ws'));
@@ -180,6 +204,8 @@ it('starts, switches, and closes shells without respawning an explicitly emptied
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Close Shell 2' })).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: 'Close Shell 1' }));
   await screen.findByText('No terminal sessions open in this worktree.');
+  expect(screen.queryByRole('group', { name: 'Terminal sessions' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'New terminal tab' })).not.toBeInTheDocument();
   expect(remove.mock.calls).toEqual([['2'], ['1']]);
   work.rerender(work.view('chat', 'branch'));
   fireEvent.click(await screen.findByRole('button', { name: 'New terminal' }));
@@ -193,17 +219,20 @@ it.each([false, true])(
   'reports launch unavailability with existing tabs = %s',
   async (existing) => {
     // Arrange an unavailable worktree with optional retained shell state.
-    scopes.chat.launch_error = { code: 'missing_directory', error: 'Checkout was removed' };
+    const diagnostic = 'Checkout was removed\nNo such file or directory';
+    scopes.chat.launch_error = { code: 'missing_directory', error: diagnostic };
     if (existing) scopes.chat.sessions.push(session('retained'));
 
     // Act by opening Terminal.
     workbench();
 
     // Assert the inline error and that a retained tab can still be closed.
-    expect(await screen.findByRole('alert')).toHaveTextContent('Checkout was removed');
-    expect(screen.getByRole('button', { name: 'New terminal tab' })).toBeDisabled();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Checkout was removed');
+    expect(alert).toHaveTextContent('No such file or directory');
     expect(post).not.toHaveBeenCalled();
     if (existing) {
+      expect(screen.getByRole('button', { name: 'New terminal tab' })).toBeDisabled();
       const close = screen.getByRole('button', { name: 'Close Shell retained' });
       // Act and assert: a failed close reports its own error alongside launch unavailability.
       remove.mockResolvedValueOnce(
@@ -211,7 +240,7 @@ it.each([false, true])(
       );
       fireEvent.click(close);
       expect(await screen.findByText('Could not stop shell')).toBeVisible();
-      expect(screen.getByText('Checkout was removed')).toBeVisible();
+      expect(alert).toHaveTextContent('Checkout was removed');
 
       // Act and assert: a subsequent successful close leaves the unavailable empty state.
       fireEvent.click(close);
@@ -219,6 +248,8 @@ it.each([false, true])(
       expect(await screen.findByText('Terminal unavailable')).toBeVisible();
     } else {
       expect(screen.getByText('Terminal unavailable')).toBeVisible();
+      expect(screen.queryByRole('group', { name: 'Terminal sessions' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /New terminal/ })).not.toBeInTheDocument();
       expect(Socket.instances).toHaveLength(0);
     }
   },
@@ -311,13 +342,21 @@ it('handles binary frames, resize, theme sync, reconnect and exit without losing
   expect(link.binaryType).toBe('arraybuffer');
   expect(term.options.theme?.background).toBe('#0b0e14');
 
-  // Act and assert: stream bytes in both directions and resize with a text frame.
+  // Act and assert: empty replay opens input immediately, then output and input stream normally.
+  term.write.withImplementation(
+    () => undefined,
+    () => {
+      act(() => link.message('{"type":"replay_end"}'));
+      term.data?.('é');
+      term.binary?.('\u00ff');
+    },
+  );
+  expect(link.send.mock.calls.map(([frame]) => Array.from(frame))).toEqual([[195, 169], [255]]);
   const bytes = Uint8Array.of(0x1b, 0x5b, 0x6d);
   act(() => link.message(bytes.buffer));
   expect(term.write).toHaveBeenCalledWith(bytes);
-  term.data?.('é');
-  term.binary?.('\u00ff');
-  expect(link.send.mock.calls.map(([frame]) => Array.from(frame))).toEqual([[195, 169], [255]]);
+
+  // Act and assert: resize without recreating the socket, including after a theme change.
   term.cols = 104;
   term.rows = 31;
   act(() => Reflect.apply(resize, null, [[], null]));
@@ -346,15 +385,129 @@ it('handles binary frames, resize, theme sync, reconnect and exit without losing
   const attached = required(Socket.instances[2]);
   act(() => {
     attached.message(bytes.buffer);
+    attached.message('{"type":"replay_end"}');
     attached.message('{"type":"exit","exit_code":7}');
     attached.dispatchEvent(new Event('close'));
   });
   expect(screen.getByText('Process exited with code 7')).toBeVisible();
+  expect(term.options.cursorInactiveStyle).toBe('none');
+  expect(term.write).toHaveBeenLastCalledWith('\x1b[?25l');
   expect(await screen.findByRole('button', { name: /Shell live.*exited/i })).toBeVisible();
   expect(screen.getByRole('button', { name: 'New tab' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
   expect(term.reset).toHaveBeenCalledTimes(2);
+});
+
+// Historical enquiries cannot write to the shell, but live enquiries and user input can.
+it('suppresses xterm replies until the replay write has drained', async () => {
+  // Arrange a live session and defer xterm's completion callback as the real parser can.
+  scopes.chat.sessions.push(session('live'));
+  workbench();
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const link = required(Socket.instances[0]);
+  const term = required(xterm.instances[0]);
+  let done: (() => void) | undefined;
+  term.write.mockImplementation((_bytes, callback?: () => void) => {
+    done = callback;
+  });
+
+  // Act by receiving history and its boundary, then simulate replies from the pending parse.
+  act(() => link.message(Uint8Array.of(0x1b, 0x5b, 0x36, 0x6e).buffer));
+  term.data?.('\x1b[1;1R');
+  act(() => link.message('{"type":"replay_end"}'));
+  term.data?.('\x1b[1;1R');
+  term.binary?.('\u00ff');
+
+  // Assert no historical replies were forwarded, even after the marker reached the socket.
+  expect(link.send).not.toHaveBeenCalled();
+
+  // Act and assert that completing the replay restores text input, enquiries and binary input.
+  required(done)();
+  term.data?.('ls\n');
+  term.data?.('\x1b[1;1R');
+  term.binary?.('\u00ff');
+  const encoder = new TextEncoder();
+  expect(link.send.mock.calls).toEqual([
+    [encoder.encode('ls\n')],
+    [encoder.encode('\x1b[1;1R')],
+    [Uint8Array.of(255)],
+  ]);
+});
+
+// REST exit metadata cannot prove that the connection delivered the retained output.
+it('offers reconnect if an exited tab disconnects before its exit frame', async () => {
+  // Arrange a tab already reported as exited by REST.
+  scopes.chat.sessions.push({ ...session('retained'), status: 'exited', exit_code: 7 });
+  workbench();
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const first = required(Socket.instances[0]);
+  const term = required(xterm.instances[0]);
+  expect(screen.getByText('Process exited with code 7')).toBeVisible();
+  expect(term.options.cursorInactiveStyle).toBe('none');
+  expect(term.write).toHaveBeenLastCalledWith('\x1b[?25l');
+
+  // Act by opening and losing the connection before replay completes.
+  act(() => {
+    first.dispatchEvent(new Event('open'));
+    first.dispatchEvent(new Event('close'));
+  });
+
+  // Assert that exit metadata leaves reconnect available and the tab does not take input focus.
+  const retry = screen.getByRole('button', { name: 'Reconnect' });
+  expect(screen.getByRole('textbox', { name: 'Terminal input' })).not.toHaveFocus();
+
+  // Act by retrying and completing replay, including the exit control frame.
+  fireEvent.click(retry);
+  await waitFor(() => expect(Socket.instances).toHaveLength(2));
+  const second = required(Socket.instances[1]);
+  const replay = Uint8Array.from('retained output', (char) => char.charCodeAt(0));
+  act(() => {
+    second.message(replay.buffer);
+    second.message('{"type":"replay_end"}');
+    second.message('{"type":"exit","exit_code":7}');
+    second.dispatchEvent(new Event('close'));
+  });
+
+  // Assert that output was rendered and the confirmed exit leaves no warning or stdin forwarding.
+  expect(term.write).toHaveBeenCalledWith(replay);
+  expect(term.write).toHaveBeenLastCalledWith('\x1b[?25l');
+  expect(term.options.cursorInactiveStyle).toBe('none');
+  expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
+  term.data?.('ignored');
+  expect(second.send).not.toHaveBeenCalled();
+});
+
+// An inactive shell can exit without replacing the selected tab or its attachment.
+it('polls only while another tab is running', async () => {
+  // Arrange an active shell and another running tab whose next list update reports an exit.
+  vi.useFakeTimers();
+  try {
+    scopes.chat.sessions.push(session('active'), session('background'));
+    const advance = async (ms: number) => {
+      await act(async () => vi.advanceTimersByTimeAsync(ms));
+    };
+    workbench();
+    await advance(100);
+    const active = screen.getByRole('button', { name: /Shell active.*running/i });
+    expect(screen.getByRole('button', { name: /Shell background.*running/i })).toBeVisible();
+    const link = required(Socket.instances[0]);
+
+    // Act at the next interval and assert only the inactive tab's status changes.
+    scopes.chat.sessions[1] = { ...session('background'), status: 'exited', exit_code: 7 };
+    await advance(4000);
+    expect(screen.getByRole('button', { name: /Shell background.*exited/i })).toBeVisible();
+    expect(active).toHaveAttribute('aria-pressed', 'true');
+    expect(Socket.instances).toEqual([link]);
+    expect(link.close).not.toHaveBeenCalled();
+
+    // Act at later intervals and assert no more requests are needed once only the active tab runs.
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await advance(8000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 // Clipboard chords stay out of stdin without consuming ordinary shell keys.

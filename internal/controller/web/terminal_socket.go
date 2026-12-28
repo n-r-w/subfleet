@@ -18,21 +18,22 @@ import (
 
 // Terminal WebSocket framing and connection bounds.
 const (
-	terminalReadLimit    = 256 << 10
-	terminalInputQueue   = 16
-	terminalWriteTimeout = 5 * time.Second
-	terminalPingInterval = 20 * time.Second
-	terminalResizeFrame  = "resize"
-	terminalExitFrame    = "exit"
-	terminalErrorFrame   = "error"
-	terminalColsParam    = "cols"
-	terminalRowsParam    = "rows"
-	terminalIDParam      = "id"
+	terminalReadLimit      = 256 << 10
+	terminalInputQueue     = 16
+	terminalWriteTimeout   = 5 * time.Second
+	terminalPingInterval   = 20 * time.Second
+	terminalResizeFrame    = "resize"
+	terminalReplayEndFrame = "replay_end"
+	terminalExitFrame      = "exit"
+	terminalErrorFrame     = "error"
+	terminalColsParam      = "cols"
+	terminalRowsParam      = "rows"
+	terminalIDParam        = "id"
 )
 
 // terminalControl is a text frame in the terminal protocol.
 type terminalControl struct {
-	// Type distinguishes resize, exit, and error messages.
+	// Type distinguishes resize, replay completion, exit, and error messages.
 	Type string `json:"type"`
 	// Cols is the requested character width on resize.
 	Cols int32 `json:"cols,omitzero"`
@@ -213,6 +214,16 @@ func writeTerminalFrames(ctx context.Context, conn *websocket.Conn, a TerminalAt
 		if err := writeTerminalFrame(ctx, conn, websocket.MessageBinary, replay); err != nil {
 			return err
 		}
+	}
+	// Even an empty replay needs a boundary so the client can enable live input.
+	if err := writeTerminalControl(ctx, conn, terminalControl{
+		Type:     terminalReplayEndFrame,
+		Cols:     0,
+		Rows:     0,
+		ExitCode: nil,
+		Error:    "",
+	}); err != nil {
+		return err
 	}
 	if a.Exited().IsSome() {
 		if err := sendTerminalExit(ctx, conn, a.Exited()); err != nil {

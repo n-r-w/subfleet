@@ -31,10 +31,20 @@ const viewportLabels = {
   exit: 'Process exited',
 };
 
-/** A daemon exit notice or a diagnostic about the attachment. */
+/** Daemon controls that delimit replay and carry exit status or attachment diagnostics. */
 type TerminalControl =
+  | { /** Marks the end of replay, even when there were no replay bytes. */ type: 'replay_end' }
   | { type: 'exit' /** Shell's final exit code. */; exit_code: number }
   | { type: 'error' /** Original daemon diagnostic. */; error: string };
+
+/** DECTCEM escape sequence that hides the terminal cursor. */
+const HIDE_CURSOR = '\x1b[?25l';
+
+/** Makes a read-only buffer look inactive, including while it has focus for selection. */
+function hideTerminalCursor(term: Terminal) {
+  term.options.cursorInactiveStyle = 'none';
+  term.write(HIDE_CURSOR);
+}
 
 /** The active session and actions owned by its pane. */
 interface TerminalViewportProps {
@@ -138,6 +148,7 @@ export function TerminalViewport({
 
     let disposed = false;
     let receivedExit = false;
+    let replaying = true;
     let link: WebSocket | undefined;
     let detach: (() => void) | undefined;
     let advertisedGrid: TerminalGrid;
@@ -151,7 +162,9 @@ export function TerminalViewport({
       return grid;
     };
     const send = (payload: Uint8Array<ArrayBuffer>) => {
-      if (link?.readyState === WebSocket.OPEN && !receivedExit && !hasExited()) link.send(payload);
+      if (!replaying && link?.readyState === WebSocket.OPEN && !receivedExit && !hasExited()) {
+        link.send(payload);
+      }
     };
     const resize = (grid: TerminalGrid) => {
       if (link?.readyState !== WebSocket.OPEN || receivedExit || hasExited()) return;
@@ -161,6 +174,9 @@ export function TerminalViewport({
     };
 
     function connect() {
+      receivedExit = false;
+      replaying = true;
+      let hasReplay = false;
       setNotice(undefined);
       advertisedGrid = measure();
       const socket = new WebSocket(
@@ -168,9 +184,13 @@ export function TerminalViewport({
       );
       link = socket;
       socket.binaryType = 'arraybuffer';
-      const opened = () => resize({ cols: term.cols, rows: term.rows });
+      const opened = () => {
+        resize({ cols: term.cols, rows: term.rows });
+        if (!receivedExit && !hasExited()) term.focus();
+      };
       const message = (event: MessageEvent) => {
         if (event.data instanceof ArrayBuffer) {
+          if (replaying) hasReplay = true;
           term.write(new Uint8Array(event.data));
           return;
         }
@@ -181,8 +201,18 @@ export function TerminalViewport({
         } catch {
           return;
         }
-        if (frame?.type === 'exit' && typeof frame.exit_code === 'number') {
+        if (frame?.type === 'replay_end') {
+          if (hasReplay) {
+            // xterm may still be parsing history and generating enquiry replies.
+            term.write('', () => {
+              if (link === socket) replaying = false;
+            });
+          } else {
+            replaying = false;
+          }
+        } else if (frame?.type === 'exit' && typeof frame.exit_code === 'number') {
           receivedExit = true;
+          hideTerminalCursor(term);
           setObservedExit(frame.exit_code);
           setNotice(undefined);
           reportExit(frame.exit_code);
@@ -191,8 +221,7 @@ export function TerminalViewport({
         }
       };
       const disconnected = () => {
-        if (!receivedExit && !hasExited())
-          setNotice((current) => current ?? viewportLabels.disconnected);
+        if (!receivedExit) setNotice((current) => current ?? viewportLabels.disconnected);
       };
       socket.addEventListener('open', opened);
       socket.addEventListener('message', message);
@@ -216,7 +245,6 @@ export function TerminalViewport({
         if (disposed) return;
         term.reset();
         connect();
-        term.focus();
         reconnect.current = retry;
       });
     }
@@ -246,6 +274,13 @@ export function TerminalViewport({
       term.dispose();
     };
   }, [id]);
+
+  // REST can already mark the tab as read-only before its first socket frame arrives.
+  useEffect(() => {
+    if (terminal.current && exited && observedExit === undefined) {
+      hideTerminalCursor(terminal.current);
+    }
+  }, [exited, observedExit]);
 
   // Resolve CSS after the Workbench has applied its theme to the document root.
   useEffect(() => {

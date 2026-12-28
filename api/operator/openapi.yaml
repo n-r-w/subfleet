@@ -3594,7 +3594,9 @@ paths:
   /api/v1/web/terminals/{id}/ws:
     get:
       operationId: GetWebTerminalSocket
-      description: Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+      description: |-
+        Upgrade to a WebSocket with binary terminal I/O and JSON resize, exit, and error messages.
+        The server sends {"type":"replay_end"} after any replay bytes (including when there are none) and before live output or exit.
       parameters:
         - name: id
           in: path
