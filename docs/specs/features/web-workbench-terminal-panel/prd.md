@@ -16,6 +16,10 @@ Provide fast, low-friction, multi-tab interactive shell sessions inside Web Work
 - Handling exited shell processes, unavailable/removed/protected working directories, and chat or daemon shutdown cleanup.
 
 ## Scope and Non-Scope
+
+> [!NOTE]
+> [Project Workspace](../web-workbench-project-workspace/prd.md#functional-requirements) partially supersedes this specification: `FRQ.02` adds `Open terminal` to active registered project menus (exception to `FRQ.03` for project rows while chat row menus remain unchanged), and `FRQ.10`–`FRQ.11` supersede `(task_id, cwd)` scoping and chat-deletion retention (`FRQ.04`, `FRQ.11`, and `SCN.07`, where cleanup now runs on last-owner deletion rather than single-chat deletion).
+
 **In scope:**
 - `Terminal` as the fourth tab inside the right Inspector (`Activity | Changes | Files | Terminal`) without adding a separate Top Bar button.
 - Removing the fixed `560 px` width cap on the right Inspector panel for all tabs while keeping one shared panel width, the `360 px` center minimum width guard, and double-click reset to `320 px`.
@@ -29,8 +33,6 @@ Provide fast, low-friction, multi-tab interactive shell sessions inside Web Work
 - Standalone browser-tab pop-out terminal views or custom shell profile configuration UI.
 
 ## Requirements
-
-[Project Workspace FRQ.10–FRQ.11](../web-workbench-project-workspace/prd.md#functional-requirements) supersede the original terminal scoping and retention below. Terminal tabs now share a pool by canonical physical working directory across projects, chats, and subagents. Cleanup follows directory ownership, so deleting a chat does not close tabs still owned by its project, checkout, or another chat.
 
 ### Functional Requirements
 - [X] FRQ.01: Web Workbench displays `Terminal` as the fourth tab in the right Inspector header (`Activity`, `Changes`, `Files`, `Terminal`) whenever a chat is selected, without adding a separate Terminal button to the Top Bar (the existing Inspector toggle tooltip and accessible label reflect `Activity, Changes, Files, and Terminal`).

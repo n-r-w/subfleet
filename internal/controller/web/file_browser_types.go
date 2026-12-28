@@ -11,7 +11,7 @@ var (
 	ErrBrowserInvalidInput       = errors.New("invalid browser input")
 	ErrBrowserNoWorkingDirectory = errors.New("task has no registered working directory")
 	ErrBrowserMissingDirectory   = errors.New("working directory is unavailable")
-	ErrBrowserStaleCheckout      = errors.New("task working directory has changed")
+	ErrBrowserStaleCheckout      = errors.New("working directory has changed")
 	ErrBrowserProtectedPath      = errors.New("protected path")
 	ErrBrowserNotFound           = errors.New("path not found")
 	ErrBrowserNotDirectory       = errors.New("not a directory")
@@ -39,15 +39,15 @@ type FileBrowserEntry struct {
 
 // ProjectTreeResult describes an immediate listing anchored to a verified directory.
 type ProjectTreeResult struct {
-	RootPath  string             // Verified task directory.
+	RootPath  string             // Verified checkout or task directory.
 	Path      string             // Listed directory relative to the root.
 	Entries   []FileBrowserEntry // Immediate children.
 	Truncated bool               // Additional entries were omitted.
 }
 
-// ProjectSearchResult contains ranked matches in a verified task directory.
+// ProjectSearchResult contains ranked matches in a verified directory.
 type ProjectSearchResult struct {
-	RootPath  string             // Verified task directory.
+	RootPath  string             // Verified checkout or task directory.
 	Entries   []FileBrowserEntry // Ranked matches.
 	Truncated bool               // Additional matches may be available.
 }

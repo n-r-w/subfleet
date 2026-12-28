@@ -49,6 +49,20 @@ func (s *Service) InspectWorktreeStatus(
 	if root != params.WorktreePath || s.files.IsDenied(root) {
 		return workspace.WorktreeGitStatus{}, workspace.ErrWorktreeStatusRestricted
 	}
+	// Confirm Git's live working tree matches the registered main path before scanning status.
+	if params.RepoRoot == params.WorktreePath {
+		topOut, topErr := gitAt(ctx, localTimeout, root, revParse, showTopLevel)
+		if topErr != nil {
+			return workspace.WorktreeGitStatus{}, topErr
+		}
+		liveRoot, rootErr := s.checkoutDirectory(stripLineEnding(topOut))
+		if rootErr != nil {
+			return workspace.WorktreeGitStatus{}, rootErr
+		}
+		if liveRoot != root {
+			return workspace.WorktreeGitStatus{}, workspace.ErrWorktreeNotFound
+		}
+	}
 	hidden, err := s.inspectStatusIndex(ctx, root)
 	if err != nil {
 		return workspace.WorktreeGitStatus{}, err
