@@ -74,6 +74,8 @@ const dismissLabel = 'Close';
 const inspectorTabs = {
   activity: 'Activity',
   showActivity: 'Show activity',
+  /** Announce the count alongside the fixed button name. */
+  activeCount: (count: number) => `${count} active`,
   changes: 'Changes',
   files: 'Files',
 };
@@ -257,6 +259,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     covered: boardOpen,
   });
   const { chats, activity, overlay, dismiss } = panels;
+  const activeSubagents = snapshot?.task.active_count ?? 0;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
   const lifecycle = useTaskLifecycle({
     chatList,
@@ -615,7 +618,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           inspectorButton,
           unseen: unseen.size,
           failures,
-          active: snapshot?.task.active_count ?? 0,
+          active: activeSubagents,
         }}
         sending={work.sending}
         boardOpen={boardOpen}
@@ -826,11 +829,15 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 <button
                   type="button"
                   aria-label={inspectorTabs.showActivity}
+                  aria-description={
+                    activeSubagents > 0 ? inspectorTabs.activeCount(activeSubagents) : undefined
+                  }
                   aria-pressed={route.panel === 'activity'}
                   className="sf-workbench-tab"
                   onClick={() => route.tab('activity')}
                 >
                   {inspectorTabs.activity}
+                  {activeSubagents > 0 && <span className="sf-count">{activeSubagents}</span>}
                 </button>
                 <button
                   type="button"
