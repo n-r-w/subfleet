@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/samber/mo"
 
@@ -12,8 +13,11 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 )
 
-// maxDraftPromptBytes caps the complete Git input to a writing backend.
-const maxDraftPromptBytes = 32 * 1024
+// Draft input size and execution time budgets for isolated writing runs.
+const (
+	maxDraftPromptBytes    = 100 * 1024
+	draftGenerationTimeout = 60 * time.Second
+)
 
 // Draft output contracts stay active even when the operator disables style instructions.
 const (
@@ -21,8 +25,12 @@ const (
 	reviewTitlePrefix = "TITLE:"
 	reviewOutput      = "Write a review for the committed changes. Return only this format without code fences:\n" +
 		reviewTitlePrefix + " <one line>\n\n<markdown description>"
-	draftParagraph = "\n\n"
-	markdownFence  = "```"
+	draftParagraph    = "\n\n"
+	markdownFence     = "```"
+	thinkOpen         = "<think>"
+	thinkClose        = "</think>"
+	unicodeThinkOpen  = "◁think▷"
+	unicodeThinkClose = "◁/think▷"
 )
 
 // DraftCommit generates an editable message for exactly the reviewed staged snapshot.
@@ -40,7 +48,7 @@ func (s *Service) DraftCommit(ctx context.Context, cmd web.GitDraftCommitCommand
 		return gitops.DraftCommitResult{}, err
 	}
 	return gitops.DraftCommitResult{
-		Message:   stripOuterFence(text),
+		Message:   cleanCommitDraft(text),
 		IndexHash: hash,
 		Truncated: truncated,
 	}, nil
@@ -85,7 +93,7 @@ func (s *Service) DraftReview(ctx context.Context, cmd web.GitDraftReviewCommand
 	}, nil
 }
 
-// generate applies effective writing preferences and sends only bounded Git input as the user prompt.
+// generate applies effective writing preferences and runs a bounded one-shot generation.
 func (s *Service) generate(
 	ctx context.Context, auth AuthorizedCheckout, namespace settings.Namespace, output, diff string,
 ) (string, error) {
@@ -105,7 +113,9 @@ func (s *Service) generate(
 	if !ok {
 		return "", gitops.ErrNoWritingBackend
 	}
-	return gen.GenerateText(ctx, GenerateTextRequest{
+	genCtx, cancel := context.WithTimeout(ctx, draftGenerationTimeout)
+	defer cancel()
+	return gen.GenerateText(genCtx, GenerateTextRequest{
 		Backend:      backend.Config,
 		Model:        mo.EmptyableToOption(prefs.Model),
 		Thinking:     mo.EmptyableToOption(prefs.Thinking),
@@ -153,6 +163,33 @@ func (s *Service) selectWritingBackend(ctx context.Context, explicit string) (Ca
 	return CatalogBackend{}, gitops.ErrNoWritingBackend
 }
 
+// cleanDraftOutput normalizes line endings and strips leading reasoning blocks and outer Markdown fences.
+func cleanDraftOutput(text string) string {
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	text = stripLeadingReasoning(text)
+	text = stripOuterFence(text)
+	return stripLeadingReasoning(text)
+}
+
+// stripLeadingReasoning removes a leading model reasoning block while preserving the final reply.
+func stripLeadingReasoning(text string) string {
+	for _, pair := range [2][2]string{
+		{thinkOpen, thinkClose},
+		{unicodeThinkOpen, unicodeThinkClose},
+	} {
+		body, ok := strings.CutPrefix(text, pair[0])
+		if !ok {
+			continue
+		}
+		_, after, closed := strings.Cut(body, pair[1])
+		if closed {
+			return strings.TrimSpace(after)
+		}
+		return text
+	}
+	return text
+}
+
 // stripOuterFence removes a surrounding model-added Markdown fence while retaining embedded Markdown.
 func stripOuterFence(text string) string {
 	text = strings.TrimSpace(text)
@@ -167,9 +204,22 @@ func stripOuterFence(text string) string {
 	return text
 }
 
+// cleanCommitDraft strips model wrappers and trailing periods from the commit subject line.
+func cleanCommitDraft(text string) string {
+	cleaned := cleanDraftOutput(text)
+	subject, body, hasBody := strings.Cut(cleaned, "\n")
+	if trimmed := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(subject), ".")); trimmed != "" {
+		subject = trimmed
+	}
+	if !hasBody {
+		return subject
+	}
+	return subject + "\n" + body
+}
+
 // splitReviewDraft accepts the labeled output format and falls back to the first non-empty line for the title.
 func splitReviewDraft(text string) (title, description string) {
-	line, remainder, _ := strings.Cut(stripOuterFence(text), "\n")
+	line, remainder, _ := strings.Cut(cleanDraftOutput(text), "\n")
 	if before, after, labeled := strings.Cut(line, ":"); labeled && strings.EqualFold(before+":", reviewTitlePrefix) {
 		line = after
 		if strings.TrimSpace(line) == "" {

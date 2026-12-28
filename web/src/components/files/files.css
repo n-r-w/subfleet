@@ -60,6 +60,11 @@
 
 /* Align expanded-folder feedback after the child row's leading controls. */
 .sf-files-branch-notice {
+  margin-inline-start: calc(
+    var(--sf-tree-padding-x) +
+    var(--sf-tree-depth, 0) *
+    var(--sf-tree-indent)
+  );
   padding-inline-start: 39px;
 }
 
@@ -76,11 +81,7 @@
 }
 
 .sf-files-row {
-  display: flex;
-  align-items: center;
-  min-height: 28px;
-  padding-inline-end: 4px;
-  color: var(--sf-text);
+  gap: 0;
 }
 
 .sf-files-row:is(:hover, :focus-within),
@@ -103,9 +104,9 @@
   flex: 1;
   align-items: center;
   min-width: 0;
-  min-height: 28px;
-  padding: 0 4px;
-  gap: 5px;
+  min-height: var(--sf-tree-row-height);
+  padding: 0 var(--sf-tree-padding-x);
+  gap: var(--sf-tree-row-gap);
   text-align: start;
 }
 
@@ -114,11 +115,6 @@
 }
 
 .sf-files-row[data-ignored] > .sf-files-row-content {
-  color: var(--sf-text-muted);
-}
-
-.sf-files-chevron {
-  flex: 0 0 12px;
   color: var(--sf-text-muted);
 }
 

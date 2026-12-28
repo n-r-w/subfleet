@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
@@ -17,7 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 )
 
-const draftBudget = 32 * 1024
+const draftBudget = 100 * 1024
 
 func draftCommitCommand() web.GitDraftCommitCommand {
 	return web.GitDraftCommitCommand{
@@ -108,8 +109,11 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 			}
 			if wantErr == nil || name == "canceled" {
 				f.gen.EXPECT().
-					GenerateText(ctx, gomock.Any()).
-					DoAndReturn(func(_ context.Context, req GenerateTextRequest) (string, error) {
+					GenerateText(gomock.Any(), gomock.Any()).
+					DoAndReturn(func(genCtx context.Context, req GenerateTextRequest) (string, error) {
+						deadline, hasDeadline := genCtx.Deadline()
+						assert.True(t, hasDeadline)
+						assert.WithinDuration(t, time.Now().Add(draftGenerationTimeout), deadline, 5*time.Second)
 						assert.Equal(t, selected.Config, req.Backend)
 						assert.Equal(t, mo.Some("model"), req.Model)
 						assert.Equal(t, mo.Some("low"), req.Thinking)
@@ -121,7 +125,7 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 						} else {
 							assert.Contains(t, req.SystemPrompt, projectStyle)
 						}
-						return " \n```text\nSubject\n\nBody\n```\n ", wantErr
+						return " \n<think>\nplanning\n</think>\n```text\nSubject.\n\nBody.\n```\n ", wantErr
 					})
 			}
 
@@ -137,7 +141,7 @@ func TestDraftCommitSelectionAndInheritance(t *testing.T) {
 			assert.Equal(
 				t,
 				gitops.DraftCommitResult{
-					Message:   "Subject\n\nBody",
+					Message:   "Subject\n\nBody.",
 					IndexHash: indexHash,
 					Truncated: true,
 				},
@@ -185,8 +189,14 @@ func TestDraftReviewSelectedPair(t *testing.T) {
 
 	for _, tc := range []struct{ name, output, title, description string }{
 		{
-			name: "labeled", output: "```markdown\nTITLE: Selected change\n\n**Description**\n```",
-			title: "Selected change", description: "**Description**",
+			name:   "labeled",
+			output: "<think>inspecting</think>\n```markdown\nTITLE: Selected change\n\n**Description**\n```",
+			title:  "Selected change", description: "**Description**",
+		},
+		{
+			name:   "unicode-think",
+			output: "◁think▷notes◁/think▷\nTITLE: Unicode think\n\nSummary.",
+			title:  "Unicode think", description: "Summary.",
 		},
 		{
 			name: "fallback", output: "\n Plain title \r\n\r\n First paragraph.\n\nSecond paragraph. ",
@@ -215,8 +225,10 @@ func TestDraftReviewSelectedPair(t *testing.T) {
 			writer := backend("task-writer", writerKind, true)
 			f.catalog.EXPECT().Backends(ctx).Return([]CatalogBackend{writer})
 			f.gen.EXPECT().
-				GenerateText(ctx, gomock.Any()).
-				DoAndReturn(func(_ context.Context, req GenerateTextRequest) (string, error) {
+				GenerateText(gomock.Any(), gomock.Any()).
+				DoAndReturn(func(genCtx context.Context, req GenerateTextRequest) (string, error) {
+					_, hasDeadline := genCtx.Deadline()
+					assert.True(t, hasDeadline)
 					assert.Equal(t, committedInput, req.Prompt)
 					assert.Contains(t, req.SystemPrompt, reviewStyle)
 					return tc.output, nil

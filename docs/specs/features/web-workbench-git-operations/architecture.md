@@ -132,7 +132,7 @@ flowchart LR
 ### Performance, Scaling, and Resource Constraints
 
 - Local `GET /changes` never performs network I/O and bounds `recent_commits` to 50 entries.
-- AI drafting bounds the entire combined prompt payload (`<= 32 KiB` total including commit log, stat summary, and patch excerpt).
+- AI drafting bounds the entire combined prompt payload (`<= 100 KiB` total, reserving space for branch context, commit log, and stat summary, then fairly sharing the remaining patch budget across files with a `60s` generation timeout).
 - Lazy-loaded `ChangesPanel`, `GitReviewDrawer`, and Git settings panels preserve `startupPolicy.ts` budgets (`<= 140 KiB` entry / `<= 550 KiB` total Brotli).
 
 ### Security

@@ -1,6 +1,7 @@
 import { Dropdown, type DropdownProps } from 'antd';
 import {
   type ComponentPropsWithoutRef,
+  type CSSProperties,
   createContext,
   type KeyboardEvent,
   type MouseEvent,
@@ -9,6 +10,11 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+
+/** Drives shared tree indentation via the canonical --sf-tree-depth CSS variable. */
+export function treeDepthStyle(depth: number): CSSProperties {
+  return { '--sf-tree-depth': depth } as CSSProperties;
+}
 
 /** A viewport point and the underlying control that owns the menu. */
 export interface PointMenuAnchor {

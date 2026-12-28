@@ -4,7 +4,9 @@ package gitops
 
 import (
 	"errors"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
@@ -106,4 +108,35 @@ func TestPushFailureKinds(t *testing.T) {
 		require.ErrorIs(t, err, original)
 		require.Equal(t, tc.lease, errors.Is(err, gitops.ErrLeaseRejected))
 	}
+}
+
+// TestFormatDraftPatchFairlySharesBudget ensures one large file cannot starve smaller file diffs.
+func TestFormatDraftPatchFairlySharesBudget(t *testing.T) {
+	t.Parallel()
+	// Arrange one huge generated file diff followed by two compact human-authored file diffs.
+	huge := "diff --git a/api/gen.go b/api/gen.go\n--- a/api/gen.go\n+++ b/api/gen.go\n@@ -1 +1,200 @@\n" +
+		strings.Repeat("+generated line content for fair budgeting test\n", 120)
+	smallA := "diff --git a/pkg/fix.go b/pkg/fix.go\n--- a/pkg/fix.go\n+++ b/pkg/fix.go\n@@ -1 +1 @@\n+real fix\n"
+	smallB := "diff --git a/pkg/utf8.txt b/pkg/utf8.txt\n" +
+		"--- a/pkg/utf8.txt\n+++ b/pkg/utf8.txt\n@@ -1 +1 @@\n+привет мир\n"
+	combined := huge + smallA + smallB
+
+	// Act by formatting within a tight budget that forces clipping only the oversized file.
+	const budget = 1024
+	got, cut := formatDraftPatch(combined, budget)
+
+	// Assert smaller files stay intact, the huge file carries an omission marker, and UTF-8 stays valid.
+	require.True(t, cut)
+	require.LessOrEqual(t, len(got), budget)
+	require.True(t, utf8.ValidString(got))
+	require.Contains(t, got, smallA)
+	require.Contains(t, got, smallB)
+	require.Contains(t, got, "...(diff truncated,")
+
+	// Act by formatting when the full patch already fits within budget.
+	full, fullCut := formatDraftPatch(smallA+smallB, budget)
+
+	// Assert no truncation occurs when the patch fits.
+	require.False(t, fullCut)
+	require.Equal(t, smallA+smallB, full)
 }

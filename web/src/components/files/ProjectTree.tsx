@@ -3,6 +3,7 @@ import { Button } from 'antd';
 import { FileBrowserApiError, fetchTaskFileTree, searchTaskFiles } from '../../api/client';
 import type { FileBrowserEntry } from '../../api/types';
 import type { ProjectFilesState } from '../../state/useFileBrowser';
+import { treeDepthStyle } from '../ui/ActionRow';
 import {
   browserLabels,
   FileFilter,
@@ -10,7 +11,6 @@ import {
   FileScroll,
   ListingError,
   ListingLoading,
-  treeRowInset,
   useFileFilter,
   useFileNavigation,
 } from './FileRows';
@@ -113,7 +113,7 @@ function ProjectRows({
     return (
       <div
         className={depth ? 'sf-files-notice sf-files-branch-notice' : 'sf-files-notice'}
-        style={{ marginInlineStart: depth ? treeRowInset(depth) : undefined }}
+        style={depth ? treeDepthStyle(depth) : undefined}
       >
         {browserLabels.empty}
       </div>

@@ -12,7 +12,7 @@ import type { Changes } from '../../api/types';
 import type { Review } from '../../state/useReview';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { useReferenceActions } from '../files/ReferenceActions';
-import { ActionRow, RowDropdown, useRowMenu } from '../ui/ActionRow';
+import { ActionRow, RowDropdown, treeDepthStyle, useRowMenu } from '../ui/ActionRow';
 import { Chevron } from '../ui/Disclosure';
 import { IconButton } from '../ui/ViewHeader';
 import { checkoutReference, Layers } from './Changes';
@@ -71,7 +71,7 @@ export function ChangesTree({
       )}
       {groups.map(({ name, scope, files }) => (
         <details open key={scope.layer} className="sf-git-group">
-          <ActionRow as="summary" className="sf-git-tree-line sf-git-group-header">
+          <ActionRow as="summary" className="sf-tree-row sf-git-tree-line sf-git-group-header">
             <Chevron />
             <strong>{name}</strong>
             <small>{files.length}</small>
@@ -179,8 +179,8 @@ function TreeLevel(props: TreeLevelProps) {
         return (
           <ActionRow
             key={file.path}
-            className="sf-git-tree-line sf-changes-file-row"
-            style={{ paddingInlineStart: depth * 14 }}
+            className="sf-tree-row sf-git-tree-line sf-changes-file-row"
+            style={treeDepthStyle(depth)}
             data-group={scope.layer === 'unstaged' ? 'changes' : scope.layer}
           >
             <button
@@ -190,6 +190,7 @@ function TreeLevel(props: TreeLevelProps) {
               title={file.original ? `${file.original} → ${file.path}` : file.path}
               onClick={() => open(root, file.path, scope)}
             >
+              <span className="sf-tree-chevron" aria-hidden="true" />
               <FileTypeIcon kind="file" name={name} size={16} />
               <span className="sf-file-row-name">{name}</span>
               {file.local && <Layers file={file.local} />}
@@ -237,8 +238,8 @@ function TreeLevel(props: TreeLevelProps) {
           <details key={path} open>
             <ActionRow
               as="summary"
-              className="sf-git-tree-line sf-git-directory"
-              style={{ paddingInlineStart: depth * 14 }}
+              className="sf-tree-row sf-git-tree-line sf-git-directory"
+              style={treeDepthStyle(depth)}
             >
               <Chevron />
               <FileTypeIcon kind="dir" name={label.slice(0, -1)} size={16} />
@@ -259,7 +260,11 @@ function TreeLevel(props: TreeLevelProps) {
       })}
       {rootGroup ? (
         <details open>
-          <ActionRow as="summary" className="sf-git-tree-line sf-git-directory">
+          <ActionRow
+            as="summary"
+            className="sf-tree-row sf-git-tree-line sf-git-directory"
+            style={treeDepthStyle(0)}
+          >
             <Chevron />
             <span className="sf-git-tree-name">./</span>
             <TreeActions

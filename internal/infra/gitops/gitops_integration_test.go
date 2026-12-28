@@ -76,11 +76,12 @@ func TestIndexDraftAndCommit(t *testing.T) {
 	// Act by adding a later unstaged edit and drafting from the index.
 	put(t, root, "app", "staged fix\nlater debug\n")
 	diff, hash, cut, err := s.StagedDiffForDraft(t.Context(), root, before, 4096)
-	// Assert the draft and live state describe only the staged fix.
+	// Assert the draft and live state describe only the staged fix and include branch context.
 	require.NoError(t, err)
 	require.False(t, cut)
 	require.Equal(t, before, hash)
 	require.Equal(t, before, observe(t, s, root).IndexHash)
+	require.Contains(t, diff, "Branch: main")
 	require.Contains(t, diff, "+staged fix")
 	require.NotContains(t, diff, "later debug")
 	// Act with a limited draft budget and commit the same snapshot.
@@ -120,6 +121,23 @@ func TestIndexDraftAndCommit(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(root, "absent-intent")))
 	// Assert the intent placeholder is still reflected in the index with neither worktree status.
 	require.Equal(t, beforeRemoval, observe(t, s, root).IndexHash)
+
+	// Arrange one oversized staged file ahead of a small staged fix to verify fair per-file budgeting.
+	put(t, root, "a_generated.txt", strings.Repeat("generated line payload\n", 400))
+	put(t, root, "z_fix.go", "package fix\n// small change\n")
+	require.NoError(t, s.Stage(t.Context(), root, []string{"a_generated.txt", "z_fix.go"}, false))
+	fairHash := observe(t, s, root).IndexHash
+	// Act by drafting with a budget smaller than a_generated.txt alone.
+	fairDraft, gotHash, fairCut, err := s.StagedDiffForDraft(t.Context(), root, fairHash, 2048)
+	// Assert stat summary and the small trailing file stay intact while the huge file is truncated cleanly.
+	require.NoError(t, err)
+	require.True(t, fairCut)
+	require.Equal(t, fairHash, gotHash)
+	require.LessOrEqual(t, len(fairDraft), 2048)
+	require.Contains(t, fairDraft, "a_generated.txt")
+	require.Contains(t, fairDraft, "z_fix.go")
+	require.Contains(t, fairDraft, "+// small change")
+	require.Contains(t, fairDraft, "...(diff truncated,")
 }
 
 // TestDraftRejectsConcurrentStaging injects an external index change between draft sections.
@@ -292,7 +310,10 @@ func TestHistoryAndProtectedDrafts(t *testing.T) {
 	// Assert all panels and the draft are anchored in committed scope and hide protected content.
 	require.NoError(t, err)
 	require.True(t, cut)
-	require.Len(t, text, 4096)
+	require.LessOrEqual(t, len(text), 4096)
+	require.Contains(t, text, "Source branch: feature")
+	require.Contains(t, text, "Target branch: main")
+	require.Contains(t, text, "+feature only")
 	require.Equal(t, "main", state.BaseRef.OrEmpty())
 	require.Equal(t, 1, changes.CommitCount)
 	require.Equal(t, detail.Files, changes.Files)

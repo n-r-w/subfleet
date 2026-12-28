@@ -172,7 +172,7 @@ func TestReviewTargetRoundTrip(t *testing.T) {
 		Return("committed changes", false, nil)
 	f.settings.EXPECT().Resolve(ctx, gitops.NamespaceReview, key).Return(resolved, nil)
 	f.catalog.EXPECT().Backends(ctx).Return([]CatalogBackend{backend("task-writer", writerKind, true)})
-	f.gen.EXPECT().GenerateText(ctx, gomock.Any()).Return("TITLE: Review\n\nBody", nil)
+	f.gen.EXPECT().GenerateText(gomock.Any(), gomock.Any()).Return("TITLE: Review\n\nBody", nil)
 
 	// Act by round-tripping the selected names into DraftReview.
 	draft, err := f.s.DraftReview(ctx, web.GitDraftReviewCommand{

@@ -123,20 +123,15 @@
   inset: 3px 4px auto auto;
 }
 .sf-git-group {
+  margin-top: 8px;
   border-top: 1px solid var(--sf-border);
 }
 .sf-git-scope + .sf-git-group {
   border-top: 0;
   margin-top: 2px;
 }
-.sf-git-tree-line {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 26px;
-  min-width: 0;
-}
 .sf-git-group-header {
+  padding-inline: 0;
   color: var(--sf-text-muted);
   text-transform: uppercase;
   font-size: 11px;
@@ -146,6 +141,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sf-changes-file-row,
+.sf-git-directory {
+  border-radius: 4px;
+}
+.sf-changes-file-row:hover,
+.sf-git-directory:hover {
+  background: var(--sf-surface-hover);
 }
 .sf-git-tree-line .sf-chevron,
 .sf-changes .sf-git-directory {
@@ -162,15 +165,9 @@
 .sf-git-tree-spacer {
   flex: 1;
 }
-.sf-changes-file-row {
-  border-radius: 5px;
-}
-.sf-changes-file-row:hover {
-  background: var(--sf-surface-hover);
-}
 .sf-changes-file-row:has(> .sf-file-row[aria-current="true"]) {
   background: var(--sf-surface-active);
-  box-shadow: inset 3px 0 var(--sf-accent);
+  box-shadow: inset 2px 0 var(--sf-accent);
 }
 .sf-changes-file-row:has(> .sf-file-row[aria-current="true"]):hover {
   background: color-mix(in srgb, var(--sf-surface-active) 82%, var(--sf-surface-hover));
@@ -190,14 +187,14 @@
   flex: none;
   display: flex;
   align-items: center;
-  min-height: 26px;
+  min-height: var(--sf-tree-row-height);
 }
 .sf-changes-file-row .sf-layer {
   padding-inline-end: 4px;
 }
 .sf-changes-row-actions {
   display: inline-flex;
-  height: 26px;
+  height: var(--sf-tree-row-height);
   align-items: center;
   flex: none;
 }
