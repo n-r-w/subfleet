@@ -13,6 +13,7 @@ export function rootCheckoutLabel(branch?: string, path?: string) {
   return branch || path?.split('/').filter(Boolean).at(-1) || path || unknownRootLabel;
 }
 
+/** Builds the chat route without review state. */
 export function taskPath(id: string) {
   return `/tasks/${encodeURIComponent(id)}`;
 }
@@ -20,11 +21,18 @@ export function taskPath(id: string) {
 /** Right inspector views, independent of the active review and source links. */
 type InspectorTab = 'activity' | 'changes' | 'files' | 'terminal';
 
-/** Carries only an active Terminal tab across explicit chat selections. */
+/** Defaults missing or unsupported panel values to Activity. */
+function inspectorTab(query: URLSearchParams): InspectorTab {
+  const requested = query.get('panel');
+  return requested === 'changes' || requested === 'files' || requested === 'terminal'
+    ? requested
+    : 'activity';
+}
+
+/** Carries the Inspector tab across chat selections without chat-specific review state. */
 export function taskDestination(id: string, search: string) {
-  return new URLSearchParams(search).get('panel') === 'terminal'
-    ? `${taskPath(id)}?panel=terminal`
-    : taskPath(id);
+  const panel = inspectorTab(new URLSearchParams(search));
+  return panel === 'activity' ? taskPath(id) : `${taskPath(id)}?panel=${panel}`;
 }
 
 // Only semantic opens push. The depth records how far back the original
@@ -33,11 +41,7 @@ export function useReview(task?: string, session?: string) {
   const location = useLocation();
   const navigate = useNavigate();
   const query = new URLSearchParams(location.search);
-  const requested = query.get('panel');
-  const panel: InspectorTab =
-    requested === 'changes' || requested === 'files' || requested === 'terminal'
-      ? requested
-      : 'activity';
+  const panel = inspectorTab(query);
   const worktree = query.get('worktree') || undefined;
   const base = task ? taskPath(task) : '/';
   const inspector = () => {
@@ -183,4 +187,5 @@ export function useReview(task?: string, session?: string) {
   };
 }
 
+/** Current review route and navigation actions. */
 export type Review = ReturnType<typeof useReview>;
