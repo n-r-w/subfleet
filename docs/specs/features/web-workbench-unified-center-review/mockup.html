@@ -1,0 +1,2582 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet Unified Center Stage &amp; Diff Review - Conceptual Mockup</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1b33'/%3E%3Cpath d='M33 19A12 12 0 0 1 45 31' fill='none' stroke='%2338bdf8' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M33 10A21 21 0 0 1 54 31' fill='none' stroke='%234ade80' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* ==================== Reviewer Chrome (strictly outside .rv-frame) ==================== */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 10px;
+    padding: 6px 12px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 11.5px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12px; white-space: nowrap; }
+  .rv-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 3px 7px;
+    border-radius: 5px;
+    font: 500 11px/1.2 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 10px 14px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%;
+    max-width: 1440px;
+    min-height: 560px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    transition: max-width 150ms ease;
+
+    /* Real Subfleet Web Workbench dark tokens */
+    color-scheme: dark;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-accent: #1677ff;
+    --sf-link: #79c0ff;
+    --sf-code-bg: #0b0e14;
+    --sf-prompt-bg: #171f29;
+    --sf-answer-accent: rgba(126, 231, 135, 0.48);
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-string: #a5d6ff;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-comment: #8b949e;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-git-mod: #eab650;
+    --sf-tree-row-height: 22px;
+
+    /* Diff renderer colors */
+    --diff-bg: #14171c;
+    --diff-gutter-text: #6e7681;
+    --diff-border: #262c36;
+    --diff-add-bg: rgba(46, 160, 67, 0.16);
+    --diff-add-word: rgba(46, 160, 67, 0.36);
+    --diff-add-bar: #3fb950;
+    --diff-del-bg: rgba(248, 81, 73, 0.16);
+    --diff-del-word: rgba(248, 81, 73, 0.38);
+    --diff-del-bar: #f85149;
+    --diff-empty-bg: repeating-linear-gradient(
+      -45deg,
+      rgba(139, 148, 158, 0.04),
+      rgba(139, 148, 158, 0.04) 4px,
+      transparent 4px,
+      transparent 8px
+    );
+    --diff-sep-bg: #1d222b;
+    --diff-sep-hover: #252c38;
+    --diff-sep-text: #8b949e;
+    --diff-expanded-bg: rgba(56, 139, 253, 0.055);
+    --diff-hl-line: rgba(22, 119, 255, 0.14);
+    --drawer-mask: rgba(0, 0, 0, 0.52);
+
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    font-size: 13px;
+  }
+
+  .rv-frame[data-theme="light"] {
+    color-scheme: light;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-btn-bg: #f6f8fa;
+    --sf-btn-border: #b6bec8;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-accent: #1677ff;
+    --sf-link: #0550ae;
+    --sf-code-bg: #ffffff;
+    --sf-prompt-bg: #eaeff6;
+    --sf-answer-accent: rgba(17, 99, 41, 0.45);
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-string: #0a3069;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-comment: #6e7781;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-git-mod: #946000;
+
+    --diff-bg: #ffffff;
+    --diff-gutter-text: #6e7781;
+    --diff-border: #d8dee4;
+    --diff-add-bg: #dafbe1;
+    --diff-add-word: #aceebb;
+    --diff-add-bar: #1a7f37;
+    --diff-del-bg: #ffebe9;
+    --diff-del-word: #ffcecb;
+    --diff-del-bar: #cf222e;
+    --diff-empty-bg: repeating-linear-gradient(
+      -45deg,
+      rgba(89, 99, 110, 0.055),
+      rgba(89, 99, 110, 0.055) 4px,
+      transparent 4px,
+      transparent 8px
+    );
+    --diff-sep-bg: #f3f5f8;
+    --diff-sep-hover: #e7edf4;
+    --diff-sep-text: #59636e;
+    --diff-expanded-bg: rgba(22, 119, 255, 0.05);
+    --diff-hl-line: rgba(22, 119, 255, 0.11);
+    --drawer-mask: rgba(15, 23, 42, 0.32);
+  }
+
+  .rv-frame[data-viewport="laptop"] { max-width: 1220px; }
+  .rv-frame[data-viewport="narrow"] { max-width: 760px; }
+
+  .rv-callout {
+    flex: none;
+    padding: 7px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* ==================== Simulated Subfleet Workbench ==================== */
+  .sf-app {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+  }
+  .sf-scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: rgba(139,148,158,0.35) transparent; }
+  .sf-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+  .sf-scroll::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: rgba(139,148,158,0.35);
+    background-clip: content-box;
+  }
+
+  /* TopBar (34px) */
+  .sf-topbar {
+    flex: none;
+    height: 34px;
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-topbar-left, .sf-topbar-right { display: flex; align-items: center; gap: 4px; }
+  .sf-brand { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; padding-left: 2px; }
+  .sf-status-live {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 0 7px;
+    height: 20px;
+    line-height: 18px;
+    border-radius: 4px;
+    margin-left: 4px;
+    color: var(--sf-hl-addition);
+    background: rgba(63, 185, 80, 0.12);
+    border: 1px solid rgba(63, 185, 80, 0.35);
+  }
+  .rv-frame[data-theme="light"] .sf-status-live { background: #f6ffed; border-color: #b7eb8f; color: #389e0d; }
+
+  /* Quiet chrome 26x26 ghost buttons */
+  .sf-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    flex: 0 0 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    transition: background 0.1s, color 0.1s;
+  }
+  .sf-icon-btn:hover:not(:disabled) { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-icon-btn:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 1px; }
+  .sf-icon-btn:disabled { opacity: 0.38; cursor: default; }
+  .sf-icon-btn[aria-pressed="true"] { background: var(--sf-surface-active); color: var(--sf-link); }
+  .sf-divider { width: 1px; height: 16px; flex: none; background: var(--sf-border); margin: 0 2px; }
+
+  /* 3-pane workspace */
+  .sf-work { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
+
+  /* Left Chats Sidebar */
+  .sf-chats-pane {
+    width: 232px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    border-right: 1px solid var(--sf-border);
+    min-height: 0;
+  }
+  .sf-pane-head {
+    flex: none;
+    height: 36px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    font-weight: 600;
+    font-size: 12.5px;
+  }
+  .sf-chats-body { flex: 1; min-height: 0; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .sf-search-input {
+    width: 100%;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 5px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    color: var(--sf-text);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+  .sf-search-input:focus { border-color: var(--sf-accent); }
+  .sf-search-input::placeholder { color: var(--sf-text-muted); }
+
+  .sf-proj-group { font-size: 12px; font-weight: 600; color: var(--sf-text); padding: 4px 2px 2px; display: flex; align-items: center; gap: 5px; }
+  .sf-count-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--sf-surface-hover);
+    color: var(--sf-text-muted);
+    border: 1px solid var(--sf-border);
+  }
+  .sf-chat-card {
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    cursor: pointer;
+    text-align: left;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    width: 100%;
+  }
+  .sf-chat-card:hover { background: var(--sf-surface-hover); }
+  .sf-chat-card.active { background: var(--sf-surface-active); border-color: rgba(22, 119, 255, 0.35); }
+  .sf-chat-card-title { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sf-chat-card-time { font-size: 11px; color: var(--sf-text-muted); }
+
+  /* Center Main Stage */
+  .sf-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    background: var(--sf-bg);
+  }
+  .sf-task-head {
+    flex: none;
+    padding: 6px 12px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sf-task-title { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sf-task-meta { font-size: 11.5px; color: var(--sf-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sf-chat-stream { flex: 1; min-height: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .sf-prompt-bubble {
+    align-self: flex-end;
+    max-width: 82%;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--sf-prompt-bg);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .sf-step-row { font-size: 12px; color: var(--sf-text-muted); display: flex; align-items: center; gap: 6px; }
+  .sf-answer-block {
+    border-left: 2px solid var(--sf-answer-accent);
+    padding-left: 12px;
+    font-size: 12.5px;
+    line-height: 1.55;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .sf-file-link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font: 500 12px/1.4 var(--sf-font-mono);
+    color: var(--sf-link);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+  .sf-file-link:hover { opacity: 0.85; }
+  .sf-composer-stub {
+    flex: none;
+    margin: 0 12px 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    color: var(--sf-text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sf-primary-btn {
+    border: 0;
+    background: var(--sf-accent);
+    color: #fff;
+    padding: 4px 10px;
+    border-radius: 5px;
+    font: 500 12px/1.3 inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sf-primary-btn:hover { filter: brightness(1.08); }
+  .sf-secondary-btn {
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    padding: 3px 9px;
+    border-radius: 5px;
+    font: 500 12px/1.3 inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sf-secondary-btn:hover { background: var(--sf-surface-hover); }
+
+  /* Center Detail Overlay (covers <main> ONLY) */
+  .sf-center-stage {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* Full-width Focus Mode (covers .sf-work below TopBar) */
+  .sf-work-expanded {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* Current Baseline Drawer (for side-by-side comparison only) */
+  .sf-drawer-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    background: var(--drawer-mask);
+    display: flex;
+    justify-content: flex-end;
+  }
+  .sf-drawer-panel {
+    height: 100%;
+    background: var(--sf-bg);
+    border-left: 1px solid var(--sf-border);
+    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.42);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .sf-drawer-panel.w-diff { width: min(920px, 94%); }
+  .sf-drawer-panel.w-file { width: min(780px, 94%); }
+  .sf-drawer-panel.w-review { width: min(640px, 94%); }
+
+  /* Right Inspector Panel (Activity | Changes | Files | Terminal) */
+  .sf-inspector {
+    width: 292px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    border-left: 1px solid var(--sf-border);
+    min-height: 0;
+    z-index: 2;
+  }
+  .sf-inspector-tabs {
+    flex: none;
+    height: 36px;
+    padding: 0 6px;
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-tab-btn {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 12px/1 inherit;
+    padding: 0 8px;
+    cursor: pointer;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .sf-tab-btn:hover { color: var(--sf-text); }
+  .sf-tab-btn[aria-pressed="true"] { color: var(--sf-text); font-weight: 600; }
+  .sf-tab-btn[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 0;
+    height: 2px;
+    background: var(--sf-accent);
+    border-radius: 2px 2px 0 0;
+  }
+
+  /* Inspector panes */
+  .sf-changes-pane { flex: 1; min-height: 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .sf-checkout-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .sf-branch-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    color: var(--sf-text);
+    font: 600 12px/1.4 var(--sf-font-mono);
+  }
+  .sf-tracking { font-size: 11.5px; color: var(--sf-text-muted); }
+  .sf-commit-box {
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background: var(--sf-surface);
+    padding: 6px 8px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    min-height: 40px;
+  }
+  .sf-git-actions-bar { display: flex; align-items: center; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--sf-border); }
+  .sf-scope-row { font-size: 11.5px; color: var(--sf-text-muted); }
+
+  .sf-files-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--sf-border);
+    gap: 4px;
+  }
+  .sf-files-scope-btn {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text);
+    font: 500 12px/1.3 inherit;
+    padding: 3px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .sf-files-scope-btn:hover { background: var(--sf-surface-hover); }
+  .sf-files-body { flex: 1; min-height: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+
+  .sf-activity-body { flex: 1; min-height: 0; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .sf-subagent-card {
+    padding: 8px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    cursor: pointer;
+    text-align: left;
+    color: inherit;
+    font: inherit;
+    width: 100%;
+  }
+  .sf-subagent-card:hover { background: var(--sf-surface-hover); }
+  .sf-subagent-card[aria-current="true"] { background: var(--sf-surface-active); border-color: var(--sf-accent); }
+  .sf-subagent-role { font-size: 11px; font-weight: 600; color: var(--sf-hl-symbol); }
+  .sf-subagent-desc { font-size: 12px; color: var(--sf-text); line-height: 1.35; }
+  .sf-subagent-time { font-size: 11px; color: var(--sf-text-muted); }
+
+  .sf-term-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 36px;
+    padding: 0 6px 0 8px;
+    border-bottom: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    gap: 6px;
+  }
+  .sf-term-bar-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+  .sf-term-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: 500 12px/1 var(--sf-font-sans);
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+  }
+  .sf-term-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sf-hl-addition); flex: none; }
+  .sf-term-cwd {
+    flex: none;
+    padding: 3px 10px;
+    border-bottom: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text-muted);
+    font: 11px/1.35 var(--sf-font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-term-body {
+    flex: 1;
+    min-height: 0;
+    padding: 10px 12px;
+    background: var(--sf-code-bg);
+    font: 12px/1.55 var(--sf-font-mono);
+    color: var(--sf-text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: auto;
+  }
+  .sf-term-prompt { color: var(--sf-hl-addition); }
+  .sf-term-pass { color: var(--sf-hl-addition); font-weight: 600; }
+  .sf-term-dim { color: var(--sf-text-muted); }
+
+  /* Standalone tab right-side changed-files panel */
+  .sf-right-files {
+    width: 268px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    background: var(--sf-bg);
+    border-left: 1px solid var(--sf-border);
+    min-height: 0;
+  }
+  .sf-right-files-head {
+    flex: none;
+    height: 36px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .sf-right-files-body { flex: 1; min-height: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+
+  /* Shared Tree Rows */
+  .sf-tree-group { margin-top: 6px; }
+  .sf-tree-group:first-child { margin-top: 2px; }
+  .sf-tree-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--sf-text-muted);
+  }
+  .sf-tree-group-sub { text-transform: none; letter-spacing: 0; font-weight: 400; font-family: var(--sf-font-mono); font-size: 10.5px; }
+  .sf-tree-dir {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: var(--sf-tree-row-height);
+    padding: 0 4px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    border-radius: 4px;
+  }
+  .sf-tree-file {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    height: var(--sf-tree-row-height);
+    padding: 0 4px 0 18px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--sf-text);
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .sf-tree-file:hover { background: var(--sf-surface-hover); }
+  .sf-tree-file[aria-current="true"] { background: var(--sf-surface-active); box-shadow: inset 2px 0 var(--sf-accent); }
+  .sf-tree-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-layer-stats { flex: none; display: inline-flex; align-items: center; gap: 4px; font: 11px var(--sf-font-mono); }
+  .sf-st { font-weight: 700; font-size: 11.5px; padding: 0 3px; border-radius: 3px; }
+  .sf-st[data-s="M"] { color: var(--sf-git-mod); }
+  .sf-st[data-s="A"] { color: var(--sf-hl-addition); }
+  .sf-st.staged { background: rgba(63, 185, 80, 0.12); border: 1px solid rgba(63, 185, 80, 0.35); }
+  .sf-add-cnt { color: var(--sf-hl-addition); font-weight: 600; }
+  .sf-del-cnt { color: var(--sf-hl-keyword); font-weight: 600; }
+  .sf-row-stage-btn {
+    opacity: 0;
+    width: 0;
+    overflow: hidden;
+    flex: none;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    font-size: 12px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .sf-tree-file:hover .sf-row-stage-btn { opacity: 1; width: 18px; margin-left: 2px; }
+  .sf-row-stage-btn:hover { background: var(--sf-accent); color: #fff; }
+
+  /* ==================== ViewHeader & Path-Copy Menu (Q9-O1) ==================== */
+  .sf-view-head {
+    flex: none;
+    min-height: 36px;
+    padding: 4px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-view-head-left { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .sf-view-head-right { flex: none; display: flex; align-items: center; gap: 4px; position: relative; }
+  .sf-diff-path { display: flex; min-width: 0; font-family: var(--sf-font-mono); font-size: 12.5px; font-weight: 600; }
+  .sf-diff-dir { color: var(--sf-text-muted); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 8 auto; }
+  .sf-diff-file { color: var(--sf-text); white-space: nowrap; flex: 0 0 auto; }
+
+  /* Legacy ./ and / (Current baseline only) */
+  .sf-copy-pair { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+  .sf-copy-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 11px/1 var(--sf-font-mono);
+    padding: 3px 4px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .sf-copy-btn:hover { background: var(--sf-surface-hover); color: var(--sf-text); border-color: var(--sf-border); }
+
+  /* Proposed Q9-O1: Single compact [📋 ▾] path-copy menu button */
+  .sf-copy-anchor { position: relative; display: inline-flex; align-items: center; flex: none; }
+  .sf-copy-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    height: 24px;
+    padding: 0 5px 0 6px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    transition: background 0.1s, color 0.1s, border-color 0.1s;
+  }
+  .sf-copy-menu-btn:hover,
+  .sf-copy-menu-btn[aria-expanded="true"] {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+    border-color: var(--sf-border);
+  }
+  .sf-copy-menu-btn:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 1px; }
+  .sf-copy-dropdown {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    min-width: 230px;
+    max-width: min(320px, 78vw);
+    z-index: 20;
+    padding: 4px;
+    border-radius: 8px;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rv-frame[data-theme="light"] .sf-copy-dropdown { box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16); }
+  .sf-copy-dropdown-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--sf-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .sf-copy-dropdown-item:hover { background: var(--sf-surface-hover); }
+  .sf-copy-dropdown-top { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; }
+  .sf-copy-dropdown-sub {
+    font: 11px/1.3 var(--sf-font-mono);
+    color: var(--sf-text-muted);
+    padding-left: 20px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-branch-pill {
+    flex: 0 4 auto;
+    min-width: 0;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 500 11px/1.3 var(--sf-font-mono);
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--sf-btn-bg);
+    border: 1px solid var(--sf-border);
+    color: var(--sf-text-muted);
+  }
+  .sf-line-chip-group {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 4px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface-hover);
+    overflow: hidden;
+  }
+  .sf-line-chip {
+    flex: none;
+    font: 500 11px/18px var(--sf-font-mono);
+    padding: 0 5px 0 6px;
+    color: var(--sf-hl-value);
+  }
+  .sf-line-chip-clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 18px;
+    border: 0;
+    border-left: 1px solid var(--sf-border);
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    padding: 0;
+  }
+  .sf-line-chip-clear:hover { color: var(--sf-text); background: var(--sf-surface-active); }
+  .sf-viewer-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 600 12.5px/1.3 var(--sf-font-mono);
+    color: var(--sf-text);
+  }
+  .sf-viewer-size { flex: none; font-size: 11.5px; color: var(--sf-text-muted); white-space: nowrap; }
+
+  .sf-segmented {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 6px;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    gap: 1px;
+  }
+  .sf-seg-opt {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    padding: 2px 8px;
+    height: 20px;
+    border-radius: 4px;
+    font: 500 11.5px/16px inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sf-seg-opt:hover { color: var(--sf-text); }
+  .sf-seg-opt[aria-pressed="true"] { background: var(--sf-surface); color: var(--sf-text); box-shadow: 0 1px 2px rgba(0,0,0,0.22); }
+  .sf-pager-static { font: 500 11.5px/1 var(--sf-font-mono); color: var(--sf-text-muted); padding: 0 2px; white-space: nowrap; user-select: none; }
+
+  /* ==================== Diff View Body ==================== */
+  .sf-diff-body { flex: 1; min-height: 0; padding: 10px 12px 18px; display: flex; flex-direction: column; gap: 8px; }
+  .sf-diff-meta-bar { display: flex; align-items: center; gap: 8px; }
+  .sf-diff-meta-branch { margin-left: auto; }
+  .sf-diff-layer-title { font-size: 13px; font-weight: 600; margin: 0; }
+  .sf-diff-card {
+    border: 1px solid var(--diff-border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--diff-bg);
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .sf-hunk-sep {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 10px;
+    background: var(--diff-sep-bg);
+    border-top: 1px solid var(--diff-border);
+    border-bottom: 1px solid var(--diff-border);
+    color: var(--diff-sep-text);
+    font-family: var(--sf-font-sans);
+    font-size: 11.5px;
+    min-height: 28px;
+  }
+  .sf-hunk-sep:first-child { border-top: 0; }
+  .sf-hunk-sep:last-child { border-bottom: 0; }
+  .sf-hunk-sep-actions { display: inline-flex; align-items: center; gap: 4px; }
+  .sf-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--sf-text-muted);
+    padding: 2px 7px;
+    border-radius: 4px;
+    font: 500 11.5px/1.3 var(--sf-font-sans);
+    cursor: pointer;
+  }
+  .sf-expand-btn:hover { background: var(--diff-sep-hover); color: var(--sf-text); border-color: var(--sf-border); }
+  .sf-expand-btn.primary-expand { color: var(--sf-link); }
+
+  .sf-split-table { display: flex; flex-direction: column; width: 100%; }
+  .sf-split-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; }
+  .sf-split-cell { display: flex; min-width: 0; align-items: stretch; }
+  .sf-split-cell.left { border-right: 1px solid var(--diff-border); }
+  .sf-split-cell.type-del { background: var(--diff-del-bg); }
+  .sf-split-cell.type-add { background: var(--diff-add-bg); }
+  .sf-split-cell.type-empty { background: var(--diff-empty-bg); }
+  .sf-split-cell.type-expanded { background: var(--diff-expanded-bg); }
+
+  .sf-split-scroll-block { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; }
+  .sf-split-col { overflow-x: auto; min-width: 0; scrollbar-width: thin; scrollbar-color: rgba(139,148,158,0.48) rgba(139,148,158,0.1); }
+  .sf-split-col::-webkit-scrollbar { height: 7px; }
+  .sf-split-col::-webkit-scrollbar-track { background: rgba(139,148,158,0.08); }
+  .sf-split-col::-webkit-scrollbar-thumb { background: rgba(139,148,158,0.42); border-radius: 4px; }
+  .sf-split-col::-webkit-scrollbar-thumb:hover { background: rgba(139,148,158,0.62); }
+  .sf-split-col.left { border-right: 1px solid var(--diff-border); }
+  .sf-split-col-inner { display: flex; flex-direction: column; min-width: max-content; width: 100%; }
+  .sf-split-col-line { display: flex; align-items: stretch; height: 19px; line-height: 19px; }
+  .sf-split-col-line.type-del { background: var(--diff-del-bg); }
+  .sf-split-col-line.type-add { background: var(--diff-add-bg); }
+  .sf-split-col-line.type-empty { background: var(--diff-empty-bg); }
+  .sf-split-col-line.type-expanded { background: var(--diff-expanded-bg); }
+
+  .sf-uni-row { display: flex; min-width: 0; align-items: stretch; }
+  .sf-uni-row.type-del { background: var(--diff-del-bg); }
+  .sf-uni-row.type-add { background: var(--diff-add-bg); }
+  .sf-uni-row.type-expanded { background: var(--diff-expanded-bg); }
+  .sf-uni-row.type-hl { background: var(--diff-hl-line); }
+
+  .sf-gutter {
+    flex: none;
+    width: 44px;
+    padding: 0 8px 0 6px;
+    text-align: right;
+    color: var(--diff-gutter-text);
+    user-select: none;
+    position: relative;
+    font-size: 11.5px;
+  }
+  .sf-gutter.dual { width: 72px; display: flex; justify-content: flex-end; gap: 8px; padding-right: 8px; }
+  .sf-gutter.bar-add::before, .sf-gutter.bar-del::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2.5px; }
+  .sf-gutter.bar-add::before { background: var(--diff-add-bar); }
+  .sf-gutter.bar-del::before { background: var(--diff-del-bar); }
+  .sf-code { flex: 1; min-width: 0; padding: 0 10px 0 4px; tab-size: 4; }
+  .sf-diff-card.mode-wrap .sf-code { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+  .sf-diff-card.mode-scroll .sf-code { white-space: pre; overflow-wrap: normal; }
+  .sf-diff-card.mode-scroll .sf-uni-wrap { overflow-x: auto; }
+  .sf-diff-card.mode-scroll .sf-uni-row { min-width: max-content; }
+
+  .tok-kw { color: var(--sf-hl-keyword); }
+  .tok-fn { color: var(--sf-hl-symbol); }
+  .tok-str { color: var(--sf-hl-string); }
+  .tok-ty { color: var(--sf-hl-value); }
+  .tok-cm { color: var(--sf-hl-comment); }
+  .wd-del { background: var(--diff-del-word); border-radius: 2px; padding: 0 1px; }
+  .wd-add { background: var(--diff-add-word); border-radius: 2px; padding: 0 1px; }
+
+  /* ==================== File Viewer Body ==================== */
+  .sf-fv-body { flex: 1; min-height: 0; padding: 14px 18px 24px; }
+  .sf-fv-code {
+    border: 1px solid var(--diff-border);
+    border-radius: 8px;
+    background: var(--diff-bg);
+    font: 12px/1.6 var(--sf-font-mono);
+    overflow: hidden;
+  }
+  .sf-fv-code .sf-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .sf-md-doc { max-width: 780px; margin: 0 auto; line-height: 1.65; }
+  .sf-md-doc h1 { font-size: 20px; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--sf-border); }
+  .sf-md-doc h2 { font-size: 15px; margin: 18px 0 8px; }
+  .sf-md-doc p { margin: 0 0 10px; }
+  .sf-md-doc ul { margin: 0 0 12px; padding-left: 20px; }
+  .sf-md-doc li { margin: 4px 0; }
+  .sf-md-doc code {
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+  }
+
+  /* ==================== Hosted PR / MR Form ==================== */
+  .sf-pr-scroll { flex: 1; min-height: 0; padding: 18px 20px 28px; }
+  .sf-pr-form { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .sf-pr-branches { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; }
+  .sf-pr-label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--sf-text-muted); }
+  .sf-pr-select {
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    color: var(--sf-text);
+    font: 500 12.5px var(--sf-font-mono);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sf-pr-arrow { padding-bottom: 6px; color: var(--sf-text-muted); }
+  .sf-pr-note { margin: 0; font-size: 12px; color: var(--sf-text-muted); }
+  .sf-pr-field-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 500; }
+  .sf-pr-textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    color: var(--sf-text);
+    font: inherit;
+    font-size: 12.5px;
+    resize: none;
+    outline: none;
+  }
+  .sf-pr-textarea:focus { border-color: var(--sf-accent); }
+  .sf-pr-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 4px; }
+  .sf-checkbox-row { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
+
+  /* Toast */
+  .sf-toast {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 25;
+    padding: 5px 12px;
+    border-radius: 6px;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+    font-size: 12px;
+    color: var(--sf-text);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.16s;
+  }
+  .sf-toast.show { opacity: 1; }
+
+  /* Narrow viewport */
+  .rv-frame[data-viewport="narrow"] .sf-chats-pane { display: none; }
+  .rv-frame[data-viewport="narrow"] .sf-inspector { display: none; }
+  .rv-frame[data-viewport="narrow"] .sf-branch-pill { display: none; }
+  .rv-frame[data-viewport="narrow"] .sf-drawer-panel { width: 96%; }
+  .rv-frame[data-viewport="narrow"] .sf-right-files {
+    position: absolute;
+    top: 36px;
+    bottom: 0;
+    right: 0;
+    z-index: 8;
+    box-shadow: -6px 0 24px rgba(0,0,0,0.4);
+  }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">Unified Center Stage</span>
+
+    <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current (Drawer)</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed (Center)</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">Scenario</span>
+      <div class="rv-seg" data-rv-group="scenario">
+        <button class="rv-btn" type="button" data-value="chat" aria-pressed="false">Chat</button>
+        <button class="rv-btn" type="button" data-value="diff" aria-pressed="true">Diff</button>
+        <button class="rv-btn" type="button" data-value="diff-term" aria-pressed="false">Diff + Terminal</button>
+        <button class="rv-btn" type="button" data-value="files" aria-pressed="false">Files</button>
+        <button class="rv-btn" type="button" data-value="nested-link" aria-pressed="false">Nested Link</button>
+        <button class="rv-btn" type="button" data-value="pr" aria-pressed="false">PR / MR</button>
+        <button class="rv-btn" type="button" data-value="standalone" aria-pressed="false">Standalone Tab</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <div class="rv-group">
+        <span class="rv-label">Viewport</span>
+        <div class="rv-seg" data-rv-group="viewport">
+          <button class="rv-btn" type="button" data-value="desktop" aria-pressed="true">Desktop</button>
+          <button class="rv-btn" type="button" data-value="laptop" aria-pressed="false">Laptop</button>
+          <button class="rv-btn" type="button" data-value="narrow" aria-pressed="false">Narrow</button>
+        </div>
+      </div>
+
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" aria-label="Simulated Subfleet Web Workbench">
+      <div class="sf-app" id="sim-root"></div>
+    </section>
+  </main>
+
+  <footer class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <span class="rv-callout-scope">Conceptual mockup: fixes flows, hierarchy, control placement, and key states; concrete widgets follow idiomatic primitives of the target stack.</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const frame = document.getElementById('sim-frame');
+  const root = document.getElementById('sim-root');
+  const calloutText = document.getElementById('rv-callout-text');
+
+  // ==================== Sample Data ====================
+  const DIFF_FILES = [
+    {
+      id: 'diff.go',
+      group: 'staged',
+      dir: 'internal/infra/projectdir/',
+      name: 'diff.go',
+      ext: 'go',
+      status: 'M',
+      added: 22,
+      removed: 1,
+      beforeTop: [
+        [170, '<span class="tok-kw">func</span> (s *<span class="tok-ty">Review</span>) <span class="tok-fn">Patch</span>(ctx context.<span class="tok-ty">Context</span>, root, path <span class="tok-ty">string</span>) (review.<span class="tok-ty">Diff</span>, <span class="tok-ty">error</span>) {'],
+        [171, '\tctx, cancel := context.<span class="tok-fn">WithTimeout</span>(ctx, readTimeout)'],
+        [172, '\t<span class="tok-kw">defer</span> <span class="tok-fn">cancel</span>()'],
+        [173, '\tstatus, err := s.<span class="tok-fn">changes</span>(ctx, root, mo.<span class="tok-fn">Some</span>(path))'],
+        [174, '\t<span class="tok-kw">if</span> err != <span class="tok-kw">nil</span> {'],
+        [175, '\t\t<span class="tok-kw">return</span> review.<span class="tok-ty">Diff</span>{}, err'],
+        [176, '\t}'],
+      ],
+      hunks: [{
+        rows: [
+          { kind: 'ctx', o: 215, n: 215, ol: '<span class="tok-cm">// layerPatch reads the unified diff for file in the index or worktree layer.</span>', nl: '<span class="tok-cm">// layerPatch reads the unified diff for file in the index or worktree layer.</span>' },
+          { kind: 'ctx', o: 216, n: 216, ol: '<span class="tok-kw">func</span> <span class="tok-fn">layerPatch</span>(ctx context.<span class="tok-ty">Context</span>, root <span class="tok-ty">string</span>, file *review.<span class="tok-ty">Change</span>, index <span class="tok-ty">bool</span>) ([]<span class="tok-ty">byte</span>, <span class="tok-ty">error</span>) {', nl: '<span class="tok-kw">func</span> <span class="tok-fn">layerPatch</span>(ctx context.<span class="tok-ty">Context</span>, root <span class="tok-ty">string</span>, file *review.<span class="tok-ty">Change</span>, index <span class="tok-ty">bool</span>) ([]<span class="tok-ty">byte</span>, <span class="tok-ty">error</span>) {' },
+          { kind: 'chg', o: 217, n: 217, ol: '\t<span class="tok-kw">if</span> !index &amp;&amp; file.Worktree.Status == untracked {', nl: '\t<span class="tok-kw">if</span> !index &amp;&amp; file.Worktree.Status == <span class="wd-add">untracked</span> {' },
+          { kind: 'ctx', o: 218, n: 218, ol: '\t\t<span class="tok-kw">return</span> <span class="tok-fn">addition</span>(ctx, root, file.Path)', nl: '\t\t<span class="tok-kw">return</span> <span class="tok-fn">addition</span>(ctx, root, file.Path)' },
+          { kind: 'ctx', o: 219, n: 219, ol: '\t}', nl: '\t}' },
+          { kind: 'add', o: null, n: 220, ol: '', nl: '' },
+          { kind: 'add', o: null, n: 221, ol: '', nl: '<span class="tok-cm">// LayerContents returns bounded old/new text blobs for on-demand hunk expansion.</span>' },
+          { kind: 'add', o: null, n: 222, ol: '', nl: '<span class="tok-kw">func</span> (s *<span class="tok-ty">Review</span>) <span class="tok-fn">LayerContents</span>(ctx context.<span class="tok-ty">Context</span>, root, path <span class="tok-ty">string</span>, index <span class="tok-ty">bool</span>) (review.<span class="tok-ty">FileSides</span>, <span class="tok-ty">error</span>) {' },
+          { kind: 'add', o: null, n: 223, ol: '', nl: '\t<span class="tok-kw">return</span> s.<span class="tok-fn">readBoundedSides</span>(ctx, root, path, index, maxContent)' },
+          { kind: 'add', o: null, n: 224, ol: '', nl: '}' },
+        ]
+      }],
+      between: [],
+      afterBottom: [
+        [220, 225, '\tpaths := <span class="tok-fn">layerPaths</span>(file, index)'],
+        [221, 226, '\t<span class="tok-kw">if</span> <span class="tok-fn">len</span>(paths) == 0 {'],
+        [222, 227, '\t\t<span class="tok-kw">return</span> <span class="tok-kw">nil</span>, <span class="tok-kw">nil</span>'],
+        [223, 228, '\t}'],
+      ],
+    },
+    {
+      id: 'review.go',
+      group: 'unstaged',
+      dir: 'internal/controller/web/',
+      name: 'review.go',
+      ext: 'go',
+      status: 'M',
+      added: 5,
+      removed: 2,
+      beforeTop: [
+        [1, '<span class="tok-kw">package</span> web'],
+        [2, ''],
+        [3, '<span class="tok-kw">import</span> ('],
+        [4, '\t<span class="tok-str">"context"</span>'],
+        [5, '\t<span class="tok-str">"errors"</span>'],
+        [6, '\t<span class="tok-str">"net/http"</span>'],
+        [7, ''],
+        [8, '\t<span class="tok-str">"github.com/samber/lo"</span>'],
+        [9, '\t<span class="tok-str">"github.com/samber/mo"</span>'],
+        [10, ''],
+        [11, '\t<span class="tok-str">"github.com/n-r-w/subfleet/api/operator/webapi"</span>'],
+        [12, '\t<span class="tok-str">"github.com/n-r-w/subfleet/internal/domain/gitops"</span>'],
+        [13, '\t<span class="tok-str">"github.com/n-r-w/subfleet/internal/domain/review"</span>'],
+        [14, '\t<span class="tok-str">"github.com/n-r-w/subfleet/internal/domain/workspace"</span>'],
+        [15, ')'],
+        [16, ''],
+      ],
+      hunks: [{
+        rows: [
+          { kind: 'ctx', o: 17, n: 17, ol: '<span class="tok-cm">// reviewTarget builds a ReviewTarget from a task ID and optional session ID pointer.</span>', nl: '<span class="tok-cm">// reviewTarget builds a ReviewTarget from a task ID and optional session ID pointer.</span>' },
+          { kind: 'ctx', o: 18, n: 18, ol: '<span class="tok-kw">func</span> <span class="tok-fn">reviewTarget</span>(id <span class="tok-ty">string</span>, session *<span class="tok-ty">string</span>) <span class="tok-ty">ReviewTarget</span> {', nl: '<span class="tok-kw">func</span> <span class="tok-fn">reviewTarget</span>(id <span class="tok-ty">string</span>, session *<span class="tok-ty">string</span>) <span class="tok-ty">ReviewTarget</span> {' },
+          { kind: 'ctx', o: 19, n: 19, ol: '\t<span class="tok-kw">return</span> <span class="tok-ty">ReviewTarget</span>{', nl: '\t<span class="tok-kw">return</span> <span class="tok-ty">ReviewTarget</span>{' },
+          { kind: 'add', o: null, n: 20, ol: '', nl: '\t\tKind:       <span class="tok-ty">TargetKindTask</span>,' },
+          { kind: 'chg', o: 20, n: 21, ol: '\t\tTaskID:     <span class="wd-del">id</span>,', nl: '\t\tTaskID:     <span class="wd-add">id</span>,' },
+          { kind: 'chg', o: 21, n: 22, ol: '\t\tSessionID:  mo.<span class="tok-fn">PointerToOption</span>(<span class="wd-del">session</span>),', nl: '\t\tSessionID:  mo.<span class="tok-fn">PointerToOption</span>(<span class="wd-add">session</span>),' },
+          { kind: 'add', o: null, n: 23, ol: '', nl: '\t\tProjectKey: <span class="tok-str">""</span>,' },
+          { kind: 'add', o: null, n: 24, ol: '', nl: '\t\tWorktreeID: mo.<span class="tok-fn">None</span>[<span class="tok-ty">string</span>](),' },
+          { kind: 'ctx', o: 22, n: 25, ol: '\t}', nl: '\t}' },
+          { kind: 'ctx', o: 23, n: 26, ol: '}', nl: '}' },
+        ]
+      }],
+      between: [],
+      afterBottom: [
+        [24, 27, ''],
+        [25, 28, '<span class="tok-cm">// GetMentions returns structured path suggestions and their reference base.</span>'],
+        [26, 29, '<span class="tok-kw">func</span> (s *<span class="tok-ty">Service</span>) <span class="tok-fn">GetMentions</span>(ctx context.<span class="tok-ty">Context</span>, req webapi.<span class="tok-ty">GetMentionsRequestObject</span>) {'],
+        [27, 30, '\tp := req.Params'],
+        [28, 31, '\tmatches, err := s.reviewer.<span class="tok-fn">Mentions</span>(ctx, <span class="tok-fn">reviewTarget</span>(req.Id, p.SessionId), lo.<span class="tok-fn">FromPtr</span>(p.Q))'],
+        [29, 32, '\t<span class="tok-kw">if</span> err == <span class="tok-kw">nil</span> { <span class="tok-kw">return</span> mapMentions(matches), <span class="tok-kw">nil</span> }'],
+      ],
+    },
+    {
+      id: 'Changes.tsx',
+      group: 'unstaged',
+      dir: 'web/src/components/changes/',
+      name: 'Changes.tsx',
+      ext: 'tsx',
+      status: 'M',
+      added: 14,
+      removed: 4,
+      beforeTop: [
+        [256, '<span class="tok-kw">const</span> selected = layer === <span class="tok-str">\'staged\'</span> ? <span class="tok-str">\'index\'</span> : layer === <span class="tok-str">\'unstaged\'</span> ? <span class="tok-str">\'worktree\'</span> : <span class="tok-kw">undefined</span>;'],
+        [257, '<span class="tok-kw">const</span> both = !selected &amp;&amp; !!diff.index &amp;&amp; !!diff.worktree;'],
+        [258, '<span class="tok-kw">return</span> ('],
+        [259, '  &lt;&gt;'],
+        [260, '    {heading &amp;&amp; &lt;h4 title={base}&gt;{heading}&lt;/h4&gt;}'],
+        [261, '    &lt;div className=<span class="tok-str">"sf-row"</span>&gt;'],
+        [262, '      {file.original &amp;&amp; &lt;span&gt;From {file.original}&lt;/span&gt;}'],
+        [263, '      &lt;<span class="tok-ty">Layers</span> file={file} layer={layer} committed={diff.committed_layer} /&gt;'],
+        [264, '    &lt;/div&gt;'],
+        [265, '    {file.diagnostic &amp;&amp; &lt;div role=<span class="tok-str">"alert"</span>&gt;{file.diagnostic}&lt;/div&gt;}'],
+        [266, '    {file.preview !== <span class="tok-str">\'text\'</span> ? ('],
+        [267, '      &lt;p&gt;Preview unavailable: {previews[file.preview].<span class="tok-fn">toLowerCase</span>()}&lt;/p&gt;'],
+      ],
+      hunks: [
+        {
+          rows: [
+            { kind: 'ctx', o: 268, n: 268, ol: '                  &lt;<span class="tok-ty">PatchDiff</span>', nl: '                  &lt;<span class="tok-ty">PatchDiff</span>' },
+            { kind: 'ctx', o: 269, n: 269, ol: '                    patch={patch}', nl: '                    patch={patch}' },
+            { kind: 'ctx', o: 270, n: 270, ol: '                    options={{', nl: '                    options={{' },
+            { kind: 'ctx', o: 271, n: 271, ol: '                      themeType: theme,', nl: '                      themeType: theme,' },
+            { kind: 'chg', o: 272, n: 272, ol: '                      diffStyle: <span class="wd-del">\'unified\'</span>,', nl: '                      diffStyle: <span class="wd-add">narrowPane ? \'unified\' : diffStyle</span>,' },
+            { kind: 'chg', o: 273, n: 273, ol: '                      overflow: <span class="wd-del">\'wrap\'</span>,', nl: '                      overflow: <span class="wd-add">wrapLines ? \'wrap\' : \'scroll\'</span>,' },
+            { kind: 'add', o: null, n: 274, ol: '', nl: '                      expandUnchanged,' },
+            { kind: 'add', o: null, n: 275, ol: '', nl: '                      loadDiffFiles: () =&gt; <span class="tok-fn">fetchDiffContents</span>(target, root, path, { layer, base, commit }),' },
+            { kind: 'ctx', o: 274, n: 276, ol: '                      preferredHighlighter: <span class="tok-str">\'shiki-js\'</span>,', nl: '                      preferredHighlighter: <span class="tok-str">\'shiki-js\'</span>,' },
+            { kind: 'ctx', o: 275, n: 277, ol: '                      disableFileHeader: <span class="tok-kw">true</span>,', nl: '                      disableFileHeader: <span class="tok-kw">true</span>,' },
+          ]
+        },
+        {
+          rows: [
+            { kind: 'ctx', o: 352, n: 354, ol: '  <span class="tok-kw">const</span> branch = valid ? data.branch || detachedCheckoutLabel : <span class="tok-kw">undefined</span>;', nl: '  <span class="tok-kw">const</span> branch = valid ? data.branch || detachedCheckoutLabel : <span class="tok-kw">undefined</span>;' },
+            { kind: 'chg', o: 353, n: 355, ol: '  <span class="tok-kw">const</span> query = <span class="tok-fn">useQuery</span>({ queryKey: [<span class="tok-str">\'diff\'</span>, target, root, path, layer, base, commit],', nl: '  <span class="tok-kw">const</span> query = <span class="tok-fn">useQuery</span>({ queryKey: [<span class="tok-str">\'diff\'</span>, target, root, path, layer, base, commit], <span class="wd-add">staleTime: 0,</span>' },
+            { kind: 'ctx', o: 354, n: 356, ol: '    queryFn: ({ signal }) =&gt; <span class="tok-fn">fetchDiff</span>(target, root <span class="tok-kw">as</span> <span class="tok-ty">string</span>, path <span class="tok-kw">as</span> <span class="tok-ty">string</span>, { layer, base, commit }, signal),', nl: '    queryFn: ({ signal }) =&gt; <span class="tok-fn">fetchDiff</span>(target, root <span class="tok-kw">as</span> <span class="tok-ty">string</span>, path <span class="tok-kw">as</span> <span class="tok-ty">string</span>, { layer, base, commit }, signal),' },
+            { kind: 'add', o: null, n: 357, ol: '', nl: '    <span class="tok-cm">// Hydrated full-file sides stay cached across split/unified and wrap switches.</span>' },
+            { kind: 'ctx', o: 355, n: 358, ol: '    enabled: valid,', nl: '    enabled: valid,' },
+          ]
+        }
+      ],
+      between: [[
+        [278, 280, '                    }}'],
+        [279, 281, '                  /&gt;'],
+        [280, 282, '                &lt;/<span class="tok-ty">Suspense</span>&gt;'],
+        [281, 283, '              ) : ('],
+        [282, 284, '                &lt;pre className=<span class="tok-str">"sf-plain-text"</span>&gt;{patch}&lt;/pre&gt;'],
+        [283, 285, '              )}'],
+        [284, 286, '            &lt;/section&gt;'],
+        [285, 287, '          );'],
+        [286, 288, '        })'],
+        [287, 289, '      )}'],
+      ]],
+      afterBottom: [
+        [356, 359, '    gcTime: 0,'],
+        [357, 360, '    retry: <span class="tok-kw">false</span>,'],
+        [358, 361, '  });'],
+      ],
+    },
+    {
+      id: 'workbench.css',
+      group: 'unstaged',
+      dir: 'web/src/',
+      name: 'workbench.css',
+      ext: 'css',
+      status: 'M',
+      added: 9,
+      removed: 3,
+      beforeTop: [
+        [292, '.sf-meta-state[data-tone=<span class="tok-str">"red"</span>] {'],
+        [293, '  color: var(--sf-hl-keyword);'],
+        [294, '}'],
+      ],
+      hunks: [{
+        rows: [
+          { kind: 'ctx', o: 297, n: 297, ol: '.sf-diff-head {', nl: '.sf-diff-head {' },
+          { kind: 'chg', o: 298, n: 298, ol: '  padding: <span class="wd-del">5px 10px</span>;', nl: '  padding: <span class="wd-add">4px 8px</span>;' },
+          { kind: 'ctx', o: 299, n: 299, ol: '  min-height: 36px;', nl: '  min-height: 36px;' },
+          { kind: 'add', o: null, n: 300, ol: '', nl: '.sf-center-stage { position: absolute; inset: 0; display: flex; flex-direction: column; }' },
+        ]
+      }],
+      between: [],
+      afterBottom: [
+        [300, 301, '.sf-diff-body { flex: 1; min-height: 0; padding: 10px; }'],
+      ],
+    },
+    {
+      id: 'patch.go',
+      group: 'committed',
+      dir: 'internal/infra/gitops/',
+      name: 'patch.go',
+      ext: 'go',
+      status: 'M',
+      added: 11,
+      removed: 0,
+      beforeTop: [
+        [18, '<span class="tok-cm">// Historical previews use the same blob and patch limits as local file previews.</span>'],
+        [19, '<span class="tok-kw">const</span> previewBlobBytes = 1 &lt;&lt; 20'],
+      ],
+      hunks: [{
+        rows: [
+          { kind: 'ctx', o: 24, n: 24, ol: '<span class="tok-cm">// CommittedPatch returns a single admitted file\'s patch.</span>', nl: '<span class="tok-cm">// CommittedPatch returns a single admitted file\'s patch.</span>' },
+          { kind: 'add', o: null, n: 25, ol: '', nl: '<span class="tok-cm">// CommittedContents returns merge-base and HEAD blobs for context expansion.</span>' },
+          { kind: 'add', o: null, n: 26, ol: '', nl: '<span class="tok-kw">func</span> (s *<span class="tok-ty">Service</span>) <span class="tok-fn">CommittedContents</span>(ctx context.<span class="tok-ty">Context</span>, root, baseRef, path <span class="tok-ty">string</span>) (review.<span class="tok-ty">FileSides</span>, <span class="tok-ty">error</span>) {' },
+          { kind: 'add', o: null, n: 27, ol: '', nl: '\t<span class="tok-kw">return</span> s.<span class="tok-fn">readRevisionPair</span>(ctx, root, baseRef, head, path, previewBlobBytes)' },
+          { kind: 'add', o: null, n: 28, ol: '', nl: '}' },
+        ]
+      }],
+      between: [],
+      afterBottom: [
+        [25, 29, '<span class="tok-kw">func</span> (s *<span class="tok-ty">Service</span>) <span class="tok-fn">CommittedPatch</span>(ctx context.<span class="tok-ty">Context</span>, root, baseRef, path <span class="tok-ty">string</span>) {'],
+      ],
+    },
+  ];
+
+  const BROWSE_FILES = {
+    'docs/specs/diff-review.md': {
+      dir: 'docs/specs/',
+      name: 'diff-review.md',
+      ext: 'md',
+      size: '3.2 KiB',
+      kind: 'markdown',
+      mdHtml: `
+        <h1>Unified Center Stage &amp; Diff Review</h1>
+        <p>All inspection surfaces (Subagent Detail, Git Diff, File Viewer, and Hosted PR/MR creation) share one center stage inside Web Workbench while keeping the right Inspector live.</p>
+        <h2>Key Interactions</h2>
+        <ul>
+          <li>Clicking a file in <code>Changes</code> or <code>Files</code> opens it directly in the center pane; clicking another file switches in place without closing overlays.</li>
+          <li>Switching the right Inspector to <code>Terminal</code> keeps the open file or diff visible in the center.</li>
+          <li>See technical details in <button type="button" class="sf-file-link" data-open-nested="internal/controller/web/review.go:18:26">internal/controller/web/review.go#L18-L26</button> or <button type="button" class="sf-file-link" data-open-nested="docs/arch.md">docs/arch.md</button>.</li>
+        </ul>
+      `,
+      rawLines: [
+        '# Unified Center Stage & Diff Review',
+        '',
+        'All inspection surfaces share one center stage inside Web Workbench.',
+        '',
+        '## Key Interactions',
+        '- Clicking a file in `Changes` or `Files` opens it directly in the center pane.',
+        '- Switching the right Inspector to `Terminal` keeps the open file or diff visible.',
+        '- See [review.go](../../internal/controller/web/review.go#L18-L26) and [arch.md](../arch.md).',
+      ],
+    },
+    'docs/arch.md': {
+      dir: 'docs/',
+      name: 'arch.md',
+      ext: 'md',
+      size: '5.4 KiB',
+      kind: 'markdown',
+      mdHtml: `
+        <h1>Subfleet Architecture Overview</h1>
+        <p>Subfleet is a local MCP daemon with an embedded Web Workbench served over the operator HTTP contract.</p>
+        <h2>Layered Boundaries</h2>
+        <ul>
+          <li><code>internal/controller/web</code> translates generated OpenAPI contracts to usecase calls.</li>
+          <li><code>internal/infra/projectdir</code> and <code>internal/infra/gitops</code> enforce bounded reads (1 MiB blob limit, 2 MiB patch limit).</li>
+        </ul>
+      `,
+      rawLines: [
+        '# Subfleet Architecture Overview',
+        '',
+        'Subfleet is a local MCP daemon with an embedded Web Workbench.',
+        '- `internal/controller/web`: generated OpenAPI handlers',
+        '- `internal/infra/projectdir`: bounded checkout reads',
+      ],
+    },
+    'internal/controller/web/review.go': {
+      dir: 'internal/controller/web/',
+      name: 'review.go',
+      ext: 'go',
+      size: '6.8 KiB',
+      kind: 'code',
+      lines: [
+        [15, ')'],
+        [16, ''],
+        [17, '<span class="tok-cm">// reviewTarget builds a ReviewTarget from a task ID and optional session ID pointer.</span>'],
+        [18, '<span class="tok-kw">func</span> <span class="tok-fn">reviewTarget</span>(id <span class="tok-ty">string</span>, session *<span class="tok-ty">string</span>) <span class="tok-ty">ReviewTarget</span> {'],
+        [19, '\t<span class="tok-kw">return</span> <span class="tok-ty">ReviewTarget</span>{'],
+        [20, '\t\tKind:       <span class="tok-ty">TargetKindTask</span>,'],
+        [21, '\t\tTaskID:     id,'],
+        [22, '\t\tSessionID:  mo.<span class="tok-fn">PointerToOption</span>(session),'],
+        [23, '\t\tProjectKey: <span class="tok-str">""</span>,'],
+        [24, '\t\tWorktreeID: mo.<span class="tok-fn">None</span>[<span class="tok-ty">string</span>](),'],
+        [25, '\t}'],
+        [26, '}'],
+        [27, ''],
+        [28, '<span class="tok-cm">// GetMentions returns structured path suggestions and their reference base.</span>'],
+        [29, '<span class="tok-kw">func</span> (s *<span class="tok-ty">Service</span>) <span class="tok-fn">GetMentions</span>(ctx context.<span class="tok-ty">Context</span>, req webapi.<span class="tok-ty">GetMentionsRequestObject</span>) {'],
+      ],
+    },
+    'web/src/components/changes/Changes.tsx': {
+      dir: 'web/src/components/changes/',
+      name: 'Changes.tsx',
+      ext: 'tsx',
+      size: '14.9 KiB',
+      kind: 'code',
+      lines: [
+        [266, '              {patch.<span class="tok-fn">includes</span>(<span class="tok-str">\'\\n@@ \'</span>) ? ('],
+        [267, '                &lt;<span class="tok-ty">Suspense</span> fallback={&lt;<span class="tok-ty">Spin</span> /&gt;}&gt;'],
+        [268, '                  &lt;<span class="tok-ty">PatchDiff</span>'],
+        [269, '                    patch={patch}'],
+        [270, '                    options={{'],
+        [271, '                      themeType: theme,'],
+        [272, '                      diffStyle: narrowPane ? <span class="tok-str">\'unified\'</span> : diffStyle,'],
+        [273, '                      overflow: wrapLines ? <span class="tok-str">\'wrap\'</span> : <span class="tok-str">\'scroll\'</span>,'],
+        [274, '                      expandUnchanged,'],
+        [275, '                      loadDiffFiles: () =&gt; <span class="tok-fn">fetchDiffContents</span>(target, root, path, { layer, base, commit }),'],
+        [276, '                      preferredHighlighter: <span class="tok-str">\'shiki-js\'</span>,'],
+        [277, '                      disableFileHeader: <span class="tok-kw">true</span>,'],
+        [278, '                    }}'],
+        [279, '                  /&gt;'],
+        [280, '                &lt;/<span class="tok-ty">Suspense</span>&gt;'],
+      ],
+    },
+  };
+
+  // ==================== State ====================
+  const state = {
+    version: 'proposed',    // 'current' | 'proposed'
+    scenario: 'diff',       // 'chat' | 'diff' | 'diff-term' | 'files' | 'nested-link' | 'pr' | 'standalone'
+    viewport: 'desktop',    // 'desktop' | 'laptop' | 'narrow'
+    theme: 'dark',          // 'dark' | 'light'
+    inspectorTab: 'changes',
+    chatsOpen: true,
+    inspectorOpen: true,
+    expandedFull: false,
+    rightFilesOpen: true,
+    copyMenuOpen: false,
+    diffStyle: 'split',
+    wrapLines: true,
+    expandAll: false,
+    fileFilter: '',
+    expanded: {},
+    centerStack: [{ kind: 'diff', fileId: 'Changes.tsx' }],
+    prDraft: false,
+    prTitle: 'feat(web): unify center inspection stage and upgrade diff viewer',
+    prDesc: '- Replace right-side drawers with unified center stage\n- Add Split/Unified toggle, Wrap/Scroll toggle, and lazy context expansion\n- Replace ./ and / with explicit path-copy menu button',
+    toast: '',
+  };
+
+  let toastTimer = null;
+  function showToast(msg) {
+    state.toast = msg;
+    const el = document.getElementById('sf-toast');
+    if (el) { el.textContent = msg; el.classList.add('show'); }
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      state.toast = '';
+      const t = document.getElementById('sf-toast');
+      if (t) t.classList.remove('show');
+    }, 1800);
+  }
+
+  function applyScenario(sc) {
+    state.scenario = sc;
+    state.expandedFull = false;
+    state.copyMenuOpen = false;
+    clearTimeout(toastTimer);
+    state.toast = '';
+    if (sc === 'chat') {
+      state.inspectorTab = 'changes';
+      state.centerStack = [];
+    } else if (sc === 'diff') {
+      state.inspectorTab = 'changes';
+      state.centerStack = [{ kind: 'diff', fileId: 'Changes.tsx' }];
+    } else if (sc === 'diff-term') {
+      state.inspectorTab = 'terminal';
+      state.centerStack = [{ kind: 'diff', fileId: 'Changes.tsx' }];
+    } else if (sc === 'files') {
+      state.inspectorTab = 'files';
+      state.centerStack = [{ kind: 'file', path: 'docs/specs/diff-review.md', mode: 'preview' }];
+    } else if (sc === 'nested-link') {
+      state.inspectorTab = 'activity';
+      state.centerStack = [
+        { kind: 'subagent' },
+        { kind: 'file', path: 'docs/specs/diff-review.md', mode: 'preview' },
+        { kind: 'file', path: 'internal/controller/web/review.go', mode: 'raw', lineStart: 18, lineEnd: 26 },
+      ];
+    } else if (sc === 'pr') {
+      state.inspectorTab = 'changes';
+      state.centerStack = [{ kind: 'pr' }];
+    } else if (sc === 'standalone') {
+      state.centerStack = [{ kind: 'diff', fileId: 'Changes.tsx' }];
+    }
+  }
+
+  function getExp(fileId) {
+    if (!state.expanded[fileId]) state.expanded[fileId] = { top: 0, bottom: 0, mid: {} };
+    return state.expanded[fileId];
+  }
+
+  function orderedDiffFiles() {
+    const q = state.fileFilter.trim().toLowerCase();
+    return ['staged', 'unstaged', 'committed'].flatMap(g =>
+      DIFF_FILES.filter(f => f.group === g && (!q || (f.dir + f.name).toLowerCase().includes(q)))
+    );
+  }
+
+  function escapeAttr(str) {
+    return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  }
+
+  function truncatePathPreview(val, maxLen = 40) {
+    if (val.length <= maxLen) return val;
+    const slash = val.lastIndexOf('/');
+    const tail = slash >= 0 ? val.slice(slash + 1) : val.slice(-(maxLen - 12));
+    const keepTail = Math.min(tail.length + 1, maxLen - 10);
+    const keepHead = Math.max(6, maxLen - keepTail - 1);
+    return `${val.slice(0, keepHead)}…${val.slice(-keepTail)}`;
+  }
+
+  // ==================== Icons ====================
+  const ICO = {
+    logo: `<svg width="20" height="20" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0c1b33"/><rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#1e3a5f" stroke-width="2"/><path d="M33 19A12 12 0 0 1 45 31" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round"/><path d="M33 10A21 21 0 0 1 54 31" fill="none" stroke="#4ade80" stroke-width="4.5" stroke-linecap="round"/><path d="M10 36L14 36L19 40L24 39L25 31C25.3 29 26.8 28 28.8 28L34.2 28C36.2 28 37.7 29 38 31L39 38L46 38C50.8 38 54 41.1 54 45.5C54 49.9 50.8 53 46 53L24 53C20 53 17.8 52 16 50L14 54L10 54L12.2 47.2L9.5 46.2C8.5 45.8 8.5 44.2 9.5 43.8L12.2 42.8Z" fill="#eef6ff"/></svg>`,
+    search: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>`,
+    board: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="3" height="11" rx=".7"/><rect x="6.5" y="2.5" width="3" height="7.5" rx=".7"/><rect x="11.5" y="2.5" width="3" height="9.5" rx=".7"/></svg>`,
+    reload: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7" stroke-linecap="round"/><path d="M13.5 2.5v2.8h-2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    settings: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2.5 4.2h11M2.5 8h11M2.5 11.8h11" stroke-linecap="round"/><circle cx="5.5" cy="4.2" r="1.4" fill="var(--sf-surface)"/><circle cx="10.5" cy="8" r="1.4" fill="var(--sf-surface)"/><circle cx="6.8" cy="11.8" r="1.4" fill="var(--sf-surface)"/></svg>`,
+    sun: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" stroke-linecap="round"/></svg>`,
+    moon: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.2 9.9A5.4 5.4 0 0 1 6.1 2.8a5.5 5.5 0 1 0 7.1 7.1Z" stroke-linejoin="round"/></svg>`,
+    paneLeft: (open) => `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6"/>${open ? `<rect x="2.4" y="3.1" width="3.8" height="9.8" fill="currentColor" opacity=".85"/>` : `<path d="M6.2 2.8v10.4"/>`}</svg>`,
+    paneRight: (open) => `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6"/>${open ? `<rect x="9.8" y="3.1" width="3.8" height="9.8" fill="currentColor" opacity=".85"/>` : `<path d="M9.8 2.8v10.4"/>`}</svg>`,
+    prev: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 3.5L5.5 8 10 12.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    next: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 3.5L10.5 8 6 12.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    chevDown: `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 4.5L6 7.5L9 4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    close: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>`,
+    back: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12.5 8H3.8M7.5 4L3.5 8l4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    wrap: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2.5 4h11M2.5 8h8.2a2.2 2.2 0 1 1 0 4.4H8.5M2.5 12.4H6" stroke-linecap="round"/><path d="M10.1 10.8L8.2 12.4l1.9 1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    expandAll: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M8 2.2v4M5.7 4.4L8 2.2l2.3 2.2M8 13.8v-4M5.7 11.6L8 13.8l2.3-2.2M2.5 8h11" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    collapseAll: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M8 6.4v-4M5.7 4.2L8 6.4l2.3-2.2M8 9.6v4M5.7 11.8L8 9.6l2.3 2.2M2.5 8h11" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    newTab: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.5 3.5H3.8A1.3 1.3 0 0 0 2.5 4.8v7.4a1.3 1.3 0 0 0 1.3 1.3h7.4a1.3 1.3 0 0 0 1.3-1.3V9.5M9.5 2.5h4v4M8 8l5.3-5.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    expandScreen: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    shrinkScreen: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    copy: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><rect x="5.2" y="5.2" width="8.2" height="8.2" rx="1.4"/><path d="M3 10.4h-.4A1.1 1.1 0 0 1 1.5 9.3V2.6A1.1 1.1 0 0 1 2.6 1.5h6.7a1.1 1.1 0 0 1 1.1 1.1V3"/></svg>`,
+    link: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M6.8 9.2l2.4-2.4M5.6 11.4l-1.2 1.2a2.5 2.5 0 0 1-3.5-3.5l1.2-1.2M10.4 4.6l1.2-1.2a2.5 2.5 0 0 1 3.5 3.5l-1.2 1.2" stroke-linecap="round"/></svg>`,
+    download: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2.5v7.8M5 7.5L8 10.5l3-3M2.8 13h10.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    more: `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3.5" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="8" cy="12.5" r="1.2"/></svg>`,
+    sparkle: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2l1.4 3.9L13.5 7.5l-4.1 1.6L8 13l-1.4-3.9L2.5 7.5l4.1-1.6L8 2Z" stroke-linejoin="round"/></svg>`,
+    folder: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4.2A1.2 1.2 0 0 1 3.2 3h3l1.4 1.5h5.2A1.2 1.2 0 0 1 14 5.7v6.1A1.2 1.2 0 0 1 12.8 13H3.2A1.2 1.2 0 0 1 2 11.8V4.2Z"/></svg>`,
+    subagent: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="4.5" width="10" height="8" rx="2"/><path d="M8 2v2.5M6 8.2h.01M10 8.2h.01M6.2 10.6h3.6" stroke-linecap="round"/></svg>`,
+    extIcon: (ext) => {
+      if (ext === 'go') return `<span style="color:#00add8;font:700 10px/1 var(--sf-font-mono);width:15px;text-align:center;flex:none;">go</span>`;
+      if (ext === 'tsx') return `<span style="color:#61dafb;font:700 10px/1 var(--sf-font-mono);width:15px;text-align:center;flex:none;">ts</span>`;
+      if (ext === 'md') return `<span style="color:#60a5fa;font:700 10px/1 var(--sf-font-mono);width:15px;text-align:center;flex:none;">md</span>`;
+      return `<span style="color:#a78bfa;font:700 10px/1 var(--sf-font-mono);width:15px;text-align:center;flex:none;">#</span>`;
+    },
+  };
+
+  // ==================== Path Copy Control (Current ./ / vs Proposed [📋 ▾]) ====================
+  function renderPathCopyControl({ relPath, lineSuffix, isDrawerCurrent }) {
+    const absPath = `~/dev/nrw/subfleet-go/${relPath}`;
+    const hasLines = !!lineSuffix;
+    const relVal = `${relPath}${lineSuffix || ''}`;
+    const absVal = `${absPath}${lineSuffix || ''}`;
+    const relLabel = hasLines ? 'Copy relative line reference' : 'Copy relative path';
+    const absLabel = hasLines ? 'Copy absolute line reference' : 'Copy absolute path';
+
+    if (isDrawerCurrent) {
+      return `
+        <span class="sf-copy-pair">
+          <button class="sf-copy-btn" type="button" data-copy-path="${escapeAttr(relVal)}" title="${relLabel}">./</button>
+          <button class="sf-copy-btn" type="button" data-copy-path="${escapeAttr(absVal)}" title="${absLabel}">/</button>
+        </span>
+      `;
+    }
+
+    return `
+      <span class="sf-copy-anchor">
+        <button class="sf-copy-menu-btn" type="button" data-action="toggle-copy-menu" aria-expanded="${state.copyMenuOpen}" aria-haspopup="menu" title="${hasLines ? 'Copy line reference' : 'Copy file path'}" aria-label="${hasLines ? 'Copy line reference' : 'Copy file path'}">
+          ${ICO.copy}${ICO.chevDown}
+        </button>
+        ${state.copyMenuOpen ? `
+          <div class="sf-copy-dropdown" role="menu">
+            <button type="button" class="sf-copy-dropdown-item" role="menuitem" data-copy-path="${escapeAttr(relVal)}" title="${escapeAttr(relVal)}">
+              <span class="sf-copy-dropdown-top">${ICO.link}<span>${relLabel}</span></span>
+              <span class="sf-copy-dropdown-sub">${truncatePathPreview(relVal)}</span>
+            </button>
+            <button type="button" class="sf-copy-dropdown-item" role="menuitem" data-copy-path="${escapeAttr(absVal)}" title="${escapeAttr(absVal)}">
+              <span class="sf-copy-dropdown-top">${ICO.copy}<span>${absLabel}</span></span>
+              <span class="sf-copy-dropdown-sub">${truncatePathPreview(absVal)}</span>
+            </button>
+          </div>
+        ` : ''}
+      </span>
+    `;
+  }
+
+  // ==================== Workbench Chrome ====================
+  function renderTopBar() {
+    const isDark = state.theme === 'dark';
+    const isNarrow = state.viewport === 'narrow';
+    const chatsVisible = state.chatsOpen && !state.expandedFull && !isNarrow;
+    const inspectorVisible = state.inspectorOpen && !state.expandedFull && !isNarrow;
+    return `
+      <header class="sf-topbar">
+        <div class="sf-topbar-left">
+          <span class="sf-brand">${ICO.logo}<span>Subfleet</span></span>
+          <span class="sf-status-live">Live</span>
+        </div>
+        <div class="sf-topbar-right">
+          <button class="sf-icon-btn" type="button" title="Search conversations (Ctrl+K)" aria-label="Search">${ICO.search}</button>
+          <button class="sf-icon-btn" type="button" title="Workspace board" aria-label="Workspace board">${ICO.board}</button>
+          <span class="sf-divider" aria-hidden="true"></span>
+          <button class="sf-icon-btn" type="button" title="Reload config" aria-label="Reload config">${ICO.reload}</button>
+          <button class="sf-icon-btn" type="button" title="Settings" aria-label="Settings">${ICO.settings}</button>
+          <button class="sf-icon-btn" type="button" data-action="toggle-theme" title="${isDark ? 'Switch to light theme' : 'Switch to dark theme'}" aria-label="Toggle theme">${isDark ? ICO.sun : ICO.moon}</button>
+          <span class="sf-divider" aria-hidden="true"></span>
+          <button class="sf-icon-btn" type="button" data-action="toggle-chats" title="Chats" aria-label="Chats">${ICO.paneLeft(chatsVisible)}</button>
+          <button class="sf-icon-btn" type="button" data-action="toggle-inspector" title="Inspector (Activity, Changes, Files, Terminal)" aria-label="Inspector">${ICO.paneRight(inspectorVisible)}</button>
+        </div>
+      </header>
+    `;
+  }
+
+  function renderChatsPane() {
+    if (!state.chatsOpen) return '';
+    return `
+      <aside class="sf-chats-pane" aria-label="Chats">
+        <div class="sf-pane-head">
+          <span>Chats</span>
+          <button class="sf-icon-btn" type="button" title="New chat" aria-label="New chat">+</button>
+        </div>
+        <div class="sf-chats-body sf-scroll">
+          <input class="sf-search-input" type="text" placeholder="Search chats" readonly />
+          <div class="sf-proj-group">${ICO.folder} subfleet-go <span class="sf-count-pill">3</span></div>
+          <button type="button" class="sf-chat-card active" data-action="return-chat">
+            <span class="sf-chat-card-title">Improve diff viewer UX</span>
+            <span class="sf-chat-card-time">Dec 28, 19:23</span>
+          </button>
+          <button type="button" class="sf-chat-card" data-action="return-chat">
+            <span class="sf-chat-card-title">RM46 Git operations review</span>
+            <span class="sf-chat-card-time">Dec 28, 15:40</span>
+          </button>
+          <button type="button" class="sf-chat-card" data-action="return-chat">
+            <span class="sf-chat-card-title">Project-scoped checkout APIs</span>
+            <span class="sf-chat-card-time">Dec 27, 14:12</span>
+          </button>
+        </div>
+      </aside>
+    `;
+  }
+
+  function renderDiffTree({ readOnly = false } = {}) {
+    const q = state.fileFilter.trim().toLowerCase();
+    const top = state.centerStack.at(-1);
+    const activeDiffId = top && top.kind === 'diff' ? top.fileId : null;
+    const groups = [
+      { key: 'staged', label: 'Staged', sub: '' },
+      { key: 'unstaged', label: 'Changes', sub: '' },
+      { key: 'committed', label: 'Committed', sub: 'origin/master' },
+    ];
+    let html = '';
+    for (const g of groups) {
+      const items = DIFF_FILES.filter(f => f.group === g.key && (!q || (f.dir + f.name).toLowerCase().includes(q)));
+      if (!items.length) continue;
+      const byDir = new Map();
+      for (const f of items) {
+        if (!byDir.has(f.dir)) byDir.set(f.dir, []);
+        byDir.get(f.dir).push(f);
+      }
+      html += `
+        <div class="sf-tree-group">
+          <div class="sf-tree-group-head">
+            <span>${g.label} (${items.length})</span>
+            ${g.sub ? `<span class="sf-tree-group-sub">${g.sub}</span>` : ''}
+          </div>
+      `;
+      for (const [dir, dirFiles] of byDir.entries()) {
+        html += `<div class="sf-tree-dir">${ICO.folder}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${dir}</span></div>`;
+        for (const f of dirFiles) {
+          const active = activeDiffId === f.id;
+          const canToggle = f.group === 'staged' || f.group === 'unstaged';
+          html += `
+            <div class="sf-tree-file" role="button" tabindex="0" data-open-diff="${f.id}" aria-current="${active ? 'true' : 'false'}" title="${f.dir}${f.name}">
+              ${ICO.extIcon(f.ext)}
+              <span class="sf-tree-file-name">${f.name}</span>
+              <span class="sf-layer-stats">
+                <span class="sf-st ${f.group === 'staged' ? 'staged' : ''}" data-s="${f.status}">${f.status}</span>
+                ${f.added ? `<span class="sf-add-cnt">+${f.added}</span>` : ''}
+                ${f.removed ? `<span class="sf-del-cnt">−${f.removed}</span>` : ''}
+              </span>
+              ${!readOnly && canToggle ? `<button type="button" class="sf-row-stage-btn" data-stage-file="${f.id}" title="${f.group === 'staged' ? 'Unstage file' : 'Stage file'}">${f.group === 'staged' ? '−' : '+'}</button>` : ''}
+            </div>
+          `;
+        }
+      }
+      html += `</div>`;
+    }
+    return html || `<div style="padding:12px 4px;color:var(--sf-text-muted);font-size:12px;">No matching files</div>`;
+  }
+
+  function renderTerminalPane({ isExpanded }) {
+    const showExpand = state.version === 'proposed' && state.viewport !== 'narrow';
+    return `
+      <div class="sf-term-bar">
+        <span class="sf-term-tab"><span class="sf-term-dot"></span>zsh · subfleet-go</span>
+        <span class="sf-term-bar-actions">
+          <button class="sf-icon-btn" type="button" title="New terminal" aria-label="New terminal">+</button>
+          ${showExpand ? `<button class="sf-icon-btn" type="button" data-action="toggle-terminal-expand" aria-pressed="${isExpanded}" title="${isExpanded ? 'Restore width' : 'Expand to full width'}" aria-label="${isExpanded ? 'Restore width' : 'Expand to full width'}">${isExpanded ? ICO.shrinkScreen : ICO.expandScreen}</button>` : ''}
+        </span>
+      </div>
+      <div class="sf-term-cwd" title="~/dev/nrw/subfleet-go">~/dev/nrw/subfleet-go</div>
+      <div class="sf-term-body"><span class="sf-term-prompt">~/dev/nrw/subfleet-go</span> <span class="sf-term-dim">feat/diff-review</span>
+$ go test -v ./internal/controller/web -run TestReviewDiffContents
+=== RUN   TestReviewDiffContents/staged_and_unstaged_lazy_hydration
+--- <span class="sf-term-pass">PASS</span>: TestReviewDiffContents/staged_and_unstaged_lazy_hydration (0.04s)
+<span class="sf-term-pass">ok</span>      github.com/n-r-w/subfleet/internal/controller/web   0.418s
+
+<span class="sf-term-prompt">~/dev/nrw/subfleet-go</span> <span class="sf-term-dim">feat/diff-review</span>
+$ npm --prefix web test -- Changes.test.tsx
+<span class="sf-term-pass">✓</span> src/components/changes/Changes.test.tsx (14 tests) 312ms
+<span class="sf-term-prompt">~/dev/nrw/subfleet-go</span> $ ▌</div>
+    `;
+  }
+
+  function renderInspector() {
+    if (!state.inspectorOpen) return '';
+    const tab = state.inspectorTab;
+    const top = state.centerStack.at(-1);
+    let body = '';
+
+    if (tab === 'changes') {
+      const stagedCount = DIFF_FILES.filter(f => f.group === 'staged').length;
+      body = `
+        <div class="sf-changes-pane sf-scroll">
+          <div class="sf-checkout-head">
+            <span class="sf-branch-btn">feat/diff-review ▾</span>
+            <button class="sf-icon-btn" type="button" data-action="refresh" title="Refresh changes" aria-label="Refresh changes">${ICO.reload}</button>
+          </div>
+          <div class="sf-tracking">origin/master · ↑2 ↓0</div>
+          ${stagedCount > 0 ? `<div class="sf-commit-box">Commit message…</div>` : ''}
+          <div class="sf-git-actions-bar">
+            <button class="sf-primary-btn" type="button" data-action="commit-stub">${stagedCount > 0 ? 'Commit' : 'Stage all'}</button>
+            <button class="sf-secondary-btn" type="button" data-action="open-pr">Create PR</button>
+          </div>
+          <div class="sf-scope-row">All changes · base master</div>
+          <input class="sf-search-input" type="text" data-filter-input placeholder="Filter files…" value="${escapeAttr(state.fileFilter)}" />
+          ${renderDiffTree()}
+        </div>
+      `;
+    } else if (tab === 'files') {
+      const activePath = top && top.kind === 'file' ? top.path : null;
+      const byDir = new Map();
+      for (const [path, meta] of Object.entries(BROWSE_FILES)) {
+        if (!byDir.has(meta.dir)) byDir.set(meta.dir, []);
+        byDir.get(meta.dir).push([path, meta]);
+      }
+      let treeHtml = '';
+      for (const [dir, items] of byDir.entries()) {
+        treeHtml += `<div class="sf-tree-dir">${ICO.folder}<span>${dir}</span></div>`;
+        for (const [path, meta] of items) {
+          treeHtml += `
+            <button type="button" class="sf-tree-file" data-open-browser-file="${path}" aria-current="${activePath === path ? 'true' : 'false'}" title="${path}">
+              ${ICO.extIcon(meta.ext)}
+              <span class="sf-tree-file-name">${meta.name}</span>
+            </button>
+          `;
+        }
+      }
+      body = `
+        <div class="sf-files-toolbar">
+          <button type="button" class="sf-files-scope-btn">Project ▾</button>
+          <div style="display:flex;align-items:center;gap:2px;">
+            <button class="sf-icon-btn" type="button" title="Search files" aria-label="Search files">${ICO.search}</button>
+            <button class="sf-icon-btn" type="button" title="Refresh" aria-label="Refresh">${ICO.reload}</button>
+            <button class="sf-icon-btn" type="button" title="More options" aria-label="More options">${ICO.more}</button>
+          </div>
+        </div>
+        <div class="sf-files-body sf-scroll">${treeHtml}</div>
+      `;
+    } else if (tab === 'activity') {
+      const activeSub = state.centerStack.some(x => x.kind === 'subagent');
+      body = `
+        <div class="sf-activity-body sf-scroll">
+          <button type="button" class="sf-subagent-card" data-action="open-subagent" aria-current="${activeSub ? 'true' : 'false'}">
+            <span class="sf-subagent-role" style="display:inline-flex;align-items:center;gap:5px;">${ICO.subagent}<span>coder</span></span>
+            <span class="sf-subagent-desc">Inspect diff renderer and checkout review endpoints</span>
+            <span class="sf-subagent-time">Dec 28, 19:25, 3m</span>
+          </button>
+        </div>
+      `;
+    } else if (tab === 'terminal') {
+      body = state.expandedFull === 'terminal' ? '' : renderTerminalPane({ isExpanded: false });
+    }
+
+    return `
+      <aside class="sf-inspector" aria-label="Inspector">
+        <div class="sf-inspector-tabs">
+          <button class="sf-tab-btn" type="button" data-inspector-tab="activity" aria-pressed="${tab === 'activity'}">Activity</button>
+          <button class="sf-tab-btn" type="button" data-inspector-tab="changes" aria-pressed="${tab === 'changes'}">Changes</button>
+          <button class="sf-tab-btn" type="button" data-inspector-tab="files" aria-pressed="${tab === 'files'}">Files</button>
+          <button class="sf-tab-btn" type="button" data-inspector-tab="terminal" aria-pressed="${tab === 'terminal'}">Terminal</button>
+        </div>
+        ${body}
+      </aside>
+    `;
+  }
+
+  // ==================== Diff Renderer ====================
+  function renderSplitBlock(entries, wrap) {
+    if (wrap) {
+      return entries.map(e => `
+        <div class="sf-split-row">
+          <div class="sf-split-cell left ${e.lCls}"><span class="sf-gutter ${e.lBar}">${e.lNum}</span><span class="sf-code">${e.lHtml}</span></div>
+          <div class="sf-split-cell right ${e.rCls}"><span class="sf-gutter ${e.rBar}">${e.rNum}</span><span class="sf-code">${e.rHtml}</span></div>
+        </div>
+      `).join('');
+    }
+    const leftRows = entries.map(e => `<div class="sf-split-col-line ${e.lCls}"><span class="sf-gutter ${e.lBar}">${e.lNum}</span><span class="sf-code">${e.lHtml}</span></div>`).join('');
+    const rightRows = entries.map(e => `<div class="sf-split-col-line ${e.rCls}"><span class="sf-gutter ${e.rBar}">${e.rNum}</span><span class="sf-code">${e.rHtml}</span></div>`).join('');
+    return `
+      <div class="sf-split-scroll-block">
+        <div class="sf-split-col left" data-sync-scroll="left"><div class="sf-split-col-inner">${leftRows}</div></div>
+        <div class="sf-split-col right" data-sync-scroll="right"><div class="sf-split-col-inner">${rightRows}</div></div>
+      </div>
+    `;
+  }
+
+  function contextToSplit(lines) {
+    return lines.map(([o, n, text]) => ({
+      lCls: 'type-expanded', rCls: 'type-expanded', lBar: '', rBar: '',
+      lNum: o, rNum: n, lHtml: text || ' ', rHtml: text || ' ',
+    }));
+  }
+
+  function hunkToSplit(hunk) {
+    return hunk.rows.map(r => {
+      if (r.kind === 'ctx') return { lCls: '', rCls: '', lBar: '', rBar: '', lNum: r.o, rNum: r.n, lHtml: r.ol || ' ', rHtml: r.nl || ' ' };
+      if (r.kind === 'add') return { lCls: 'type-empty', rCls: 'type-add', lBar: '', rBar: 'bar-add', lNum: '', rNum: r.n, lHtml: ' ', rHtml: r.nl || ' ' };
+      if (r.kind === 'del') return { lCls: 'type-del', rCls: 'type-empty', lBar: 'bar-del', rBar: '', lNum: r.o, rNum: '', lHtml: r.ol || ' ', rHtml: ' ' };
+      return { lCls: 'type-del', rCls: 'type-add', lBar: 'bar-del', rBar: 'bar-add', lNum: r.o, rNum: r.n, lHtml: r.ol || ' ', rHtml: r.nl || ' ' };
+    });
+  }
+
+  function renderSeparator({ isCurrent, label, gapId, remaining, canUp, canDown }) {
+    if (isCurrent) return `<div class="sf-hunk-sep"><span>${label}</span></div>`;
+    return `
+      <div class="sf-hunk-sep">
+        <span>${label}</span>
+        <span class="sf-hunk-sep-actions">
+          ${canUp ? `<button type="button" class="sf-expand-btn" data-expand="${gapId}:up">↑ +8</button>` : ''}
+          ${canDown ? `<button type="button" class="sf-expand-btn" data-expand="${gapId}:down">↓ +8</button>` : ''}
+          <button type="button" class="sf-expand-btn primary-expand" data-expand="${gapId}:all">Expand all (${remaining})</button>
+        </span>
+      </div>
+    `;
+  }
+
+  function renderDiffView(entry, { isStandalone, isDrawerCurrent }) {
+    const file = DIFF_FILES.find(f => f.id === entry.fileId) || DIFF_FILES[2];
+    const list = orderedDiffFiles();
+    const idx = list.findIndex(f => f.id === file.id);
+    const isNarrow = state.viewport === 'narrow';
+    const centerTight = !isStandalone && !state.expandedFull && state.viewport === 'laptop' && state.chatsOpen && state.inspectorOpen;
+    const effectiveSplit = !isDrawerCurrent && !isNarrow && !centerTight && state.diffStyle === 'split';
+    const effectiveWrap = isDrawerCurrent ? true : state.wrapLines;
+    const exp = getExp(file.id);
+
+    const topAll = file.beforeTop.map(([ln, html]) => [ln, ln, html]);
+    const topShown = isDrawerCurrent ? 0 : (state.expandAll ? topAll.length : Math.min(exp.top, topAll.length));
+    const topRem = topAll.length - topShown;
+    const topVis = topShown > 0 ? topAll.slice(topAll.length - topShown) : [];
+
+    const botAll = file.afterBottom;
+    const botShown = isDrawerCurrent ? 0 : (state.expandAll ? botAll.length : Math.min(exp.bottom, botAll.length));
+    const botRem = botAll.length - botShown;
+    const botVis = botShown > 0 ? botAll.slice(0, botShown) : [];
+
+    let diffHtml = '';
+    let pending = [];
+    const flush = () => { if (pending.length) { diffHtml += renderSplitBlock(pending, effectiveWrap); pending = []; } };
+    const pushCtx = (lines) => {
+      if (!lines.length) return;
+      if (effectiveSplit) pending.push(...contextToSplit(lines));
+      else diffHtml += lines.map(([o, n, t]) => `<div class="sf-uni-row type-expanded"><span class="sf-gutter dual"><span>${o}</span><span>${n}</span></span><span class="sf-code">${t || ' '}</span></div>`).join('');
+    };
+    const pushHunk = (h) => {
+      if (effectiveSplit) pending.push(...hunkToSplit(h));
+      else diffHtml += h.rows.map(r => {
+        if (r.kind === 'ctx') return `<div class="sf-uni-row"><span class="sf-gutter dual"><span>${r.o}</span><span>${r.n}</span></span><span class="sf-code">${r.ol || ' '}</span></div>`;
+        if (r.kind === 'add') return `<div class="sf-uni-row type-add"><span class="sf-gutter dual bar-add"><span></span><span>${r.n}</span></span><span class="sf-code">${r.nl || ' '}</span></div>`;
+        if (r.kind === 'del') return `<div class="sf-uni-row type-del"><span class="sf-gutter dual bar-del"><span>${r.o}</span><span></span></span><span class="sf-code">${r.ol || ' '}</span></div>`;
+        return `<div class="sf-uni-row type-del"><span class="sf-gutter dual bar-del"><span>${r.o}</span><span></span></span><span class="sf-code">${r.ol || ' '}</span></div><div class="sf-uni-row type-add"><span class="sf-gutter dual bar-add"><span></span><span>${r.n}</span></span><span class="sf-code">${r.nl || ' '}</span></div>`;
+      }).join('');
+    };
+    const pushSep = (opts) => { flush(); diffHtml += renderSeparator(opts); };
+
+    if (topRem > 0) pushSep({ isCurrent: isDrawerCurrent, label: `${topRem} unmodified lines`, gapId: 'top', remaining: topRem, canUp: topRem > 8, canDown: false });
+    pushCtx(topVis);
+    file.hunks.forEach((h, hIdx) => {
+      pushHunk(h);
+      if (file.between[hIdx]) {
+        const mid = file.between[hIdx];
+        const m = exp.mid[hIdx] || { fromTop: 0, fromBot: 0 };
+        if (!isDrawerCurrent && (state.expandAll || m.fromTop + m.fromBot >= mid.length)) {
+          pushCtx(mid);
+        } else {
+          const t = isDrawerCurrent ? [] : mid.slice(0, m.fromTop);
+          const b = isDrawerCurrent ? [] : (m.fromBot > 0 ? mid.slice(mid.length - m.fromBot) : []);
+          const rem = mid.length - t.length - b.length;
+          pushCtx(t);
+          pushSep({ isCurrent: isDrawerCurrent, label: `${rem} unmodified lines`, gapId: `mid-${hIdx}`, remaining: rem, canUp: rem > 8, canDown: rem > 8 });
+          pushCtx(b);
+        }
+      }
+    });
+    pushCtx(botVis);
+    flush();
+    if (!isDrawerCurrent && botRem > 0) pushSep({ isCurrent: false, label: `${botRem} unmodified lines below`, gapId: 'bottom', remaining: botRem, canUp: false, canDown: botRem > 8 });
+
+    const showBack = !isStandalone && !isDrawerCurrent;
+    const showSplitToggle = !isDrawerCurrent && !isNarrow && !centerTight;
+    const showFullExpand = !isStandalone && !isDrawerCurrent && !isNarrow && (state.expandedFull === 'center' || state.chatsOpen || state.inspectorOpen);
+
+    return `
+      <header class="sf-view-head">
+        <div class="sf-view-head-left">
+          ${showBack ? `<button class="sf-icon-btn" type="button" data-action="step-back" title="Back to chat (Esc)" aria-label="Back">${ICO.back}</button>` : ''}
+          ${ICO.extIcon(file.ext)}
+          <strong class="sf-diff-path" title="${file.dir}${file.name}">
+            <span class="sf-diff-dir">${file.dir}</span>
+            <span class="sf-diff-file">${file.name}</span>
+          </strong>
+          ${renderPathCopyControl({ relPath: `${file.dir}${file.name}`, lineSuffix: '', isDrawerCurrent })}
+          ${isDrawerCurrent ? `<span class="sf-branch-pill" title="feat/diff-review">feat/diff-review</span>` : ''}
+        </div>
+        <div class="sf-view-head-right">
+          ${isDrawerCurrent ? `
+            <button class="sf-icon-btn" type="button" data-action="prev-file" ${idx <= 0 ? 'disabled' : ''} title="Previous file">${ICO.prev}</button>
+            <button class="sf-icon-btn" type="button" data-action="next-file" ${idx >= list.length - 1 ? 'disabled' : ''} title="Next file">${ICO.next}</button>
+            <button class="sf-icon-btn" type="button" data-action="refresh" title="Refresh diff">${ICO.reload}</button>
+            <span class="sf-divider" aria-hidden="true"></span>
+            <button class="sf-icon-btn" type="button" data-action="close-all" title="Close">${ICO.close}</button>
+          ` : `
+            ${showSplitToggle ? `
+              <div class="sf-segmented" role="group" aria-label="Diff layout">
+                <button class="sf-seg-opt" type="button" data-diff-style="split" aria-pressed="${state.diffStyle === 'split'}">Split</button>
+                <button class="sf-seg-opt" type="button" data-diff-style="unified" aria-pressed="${state.diffStyle === 'unified'}">Unified</button>
+              </div>
+            ` : ''}
+            <button class="sf-icon-btn" type="button" data-action="toggle-wrap" aria-pressed="${state.wrapLines}" title="${state.wrapLines ? 'Word wrap: on (switch to scroll)' : 'Word wrap: off (switch to wrap)'}" aria-label="Toggle word wrap">${ICO.wrap}</button>
+            <button class="sf-icon-btn" type="button" data-action="toggle-expand-all" aria-pressed="${state.expandAll}" title="${state.expandAll ? 'Collapse unmodified lines' : 'Expand all unmodified lines'}" aria-label="Toggle full file context">${state.expandAll ? ICO.collapseAll : ICO.expandAll}</button>
+            <span class="sf-divider" aria-hidden="true"></span>
+            <button class="sf-icon-btn" type="button" data-action="prev-file" ${idx <= 0 ? 'disabled' : ''} title="Previous file ([)" aria-label="Previous file">${ICO.prev}</button>
+            ${idx >= 0 && list.length > 0 ? `<span class="sf-pager-static" title="File ${idx + 1} of ${list.length}">${idx + 1}/${list.length}</span>` : ''}
+            <button class="sf-icon-btn" type="button" data-action="next-file" ${idx < 0 || idx >= list.length - 1 ? 'disabled' : ''} title="Next file (])" aria-label="Next file">${ICO.next}</button>
+            <button class="sf-icon-btn" type="button" data-action="refresh" title="Refresh diff" aria-label="Refresh diff">${ICO.reload}</button>
+            ${showFullExpand ? `<button class="sf-icon-btn" type="button" data-action="toggle-full-expand" aria-pressed="${state.expandedFull === 'center'}" title="${state.expandedFull === 'center' ? 'Restore width (Esc)' : 'Expand to full width'}" aria-label="Toggle full width">${state.expandedFull === 'center' ? ICO.shrinkScreen : ICO.expandScreen}</button>` : ''}
+            ${isStandalone ? `<span class="sf-divider" aria-hidden="true"></span><button class="sf-icon-btn" type="button" data-action="toggle-right-files" aria-pressed="${state.rightFilesOpen}" title="${state.rightFilesOpen ? 'Hide changed files' : 'Show changed files'}" aria-label="Toggle changed files">${ICO.paneRight(state.rightFilesOpen)}</button>` : `<button class="sf-icon-btn" type="button" data-action="open-standalone" title="Open diff in new tab" aria-label="Open diff in new tab">${ICO.newTab}</button>`}
+          `}
+        </div>
+      </header>
+      <div class="sf-diff-body sf-scroll">
+        <div class="sf-diff-meta-bar">
+          <h4 class="sf-diff-layer-title">${file.group === 'staged' ? 'Staged' : file.group === 'committed' ? 'Committed (origin/master)' : 'Unstaged'}</h4>
+          <span class="sf-layer-stats">
+            <span class="sf-st ${file.group === 'staged' ? 'staged' : ''}" data-s="${file.status}">${file.status}</span>
+            ${file.added ? `<span class="sf-add-cnt">+${file.added}</span>` : ''}
+            ${file.removed ? `<span class="sf-del-cnt">−${file.removed}</span>` : ''}
+          </span>
+          ${!isDrawerCurrent ? `<span class="sf-branch-pill sf-diff-meta-branch" title="feat/diff-review">feat/diff-review</span>` : ''}
+        </div>
+        <div class="sf-diff-card ${effectiveWrap ? 'mode-wrap' : 'mode-scroll'}">
+          ${effectiveSplit ? `<div class="sf-split-table">${diffHtml}</div>` : `<div class="sf-uni-wrap">${diffHtml}</div>`}
+        </div>
+      </div>
+    `;
+  }
+
+  // ==================== File Viewer ====================
+  function renderFileViewer(entry, { isDrawerCurrent }) {
+    const meta = BROWSE_FILES[entry.path] || BROWSE_FILES['docs/specs/diff-review.md'];
+    const isMd = meta.kind === 'markdown';
+    const mode = isMd ? (entry.mode || 'preview') : 'raw';
+    const depth = state.centerStack.length;
+    const showBack = !isDrawerCurrent || depth > 1;
+    const showClose = isDrawerCurrent || depth > 1;
+    const lineChip = entry.lineStart ? `L${entry.lineStart}${entry.lineEnd && entry.lineEnd !== entry.lineStart ? `-${entry.lineEnd}` : ''}` : '';
+    const lineSuffix = entry.lineStart ? `#L${entry.lineStart}${entry.lineEnd && entry.lineEnd !== entry.lineStart ? `-L${entry.lineEnd}` : ''}` : '';
+    const showFullExpand = !isDrawerCurrent && state.viewport !== 'narrow' && (state.expandedFull === 'center' || state.chatsOpen || state.inspectorOpen);
+
+    let bodyHtml = '';
+    if (isMd && mode === 'preview') {
+      bodyHtml = `<div class="sf-fv-body sf-scroll"><article class="sf-md-doc">${meta.mdHtml}</article></div>`;
+    } else if (isMd) {
+      const rows = meta.rawLines.map((line, i) => `<div class="sf-uni-row"><span class="sf-gutter">${i + 1}</span><span class="sf-code">${line || ' '}</span></div>`).join('');
+      bodyHtml = `<div class="sf-fv-body sf-scroll"><div class="sf-fv-code">${rows}</div></div>`;
+    } else {
+      const rows = meta.lines.map(([ln, html]) => {
+        const hl = entry.lineStart && ln >= entry.lineStart && ln <= (entry.lineEnd || entry.lineStart);
+        return `<div class="sf-uni-row ${hl ? 'type-hl' : ''}"><span class="sf-gutter">${ln}</span><span class="sf-code">${html || ' '}</span></div>`;
+      }).join('');
+      bodyHtml = `<div class="sf-fv-body sf-scroll"><div class="sf-fv-code">${rows}</div></div>`;
+    }
+
+    return `
+      <header class="sf-view-head">
+        <div class="sf-view-head-left">
+          ${showBack ? `<button class="sf-icon-btn" type="button" data-action="step-back" title="Back (Esc)" aria-label="Back">${ICO.back}</button>` : ''}
+          ${ICO.extIcon(meta.ext)}
+          <strong class="sf-viewer-name" title="${entry.path}">${meta.name}</strong>
+          ${renderPathCopyControl({ relPath: entry.path, lineSuffix, isDrawerCurrent })}
+          ${lineChip ? `<span class="sf-line-chip-group"><span class="sf-line-chip">${lineChip}</span><button type="button" class="sf-line-chip-clear" data-action="clear-line-selection" title="Clear line selection" aria-label="Clear line selection">${ICO.close}</button></span>` : ''}
+          <span class="sf-viewer-size">${meta.size}</span>
+        </div>
+        <div class="sf-view-head-right">
+          ${isMd ? `
+            <div class="sf-segmented" role="group" aria-label="File view mode">
+              <button class="sf-seg-opt" type="button" data-file-mode="preview" aria-pressed="${mode === 'preview'}">Preview</button>
+              <button class="sf-seg-opt" type="button" data-file-mode="raw" aria-pressed="${mode === 'raw'}">Raw</button>
+            </div>
+          ` : ''}
+          <button class="sf-icon-btn" type="button" data-copy-path="Copied file contents" title="Copy file contents" aria-label="Copy file contents">${ICO.copy}</button>
+          <button class="sf-icon-btn" type="button" data-action="download-stub" title="Download" aria-label="Download">${ICO.download}</button>
+          ${showFullExpand ? `<button class="sf-icon-btn" type="button" data-action="toggle-full-expand" aria-pressed="${state.expandedFull === 'center'}" title="${state.expandedFull === 'center' ? 'Restore width (Esc)' : 'Expand to full width'}" aria-label="Toggle full width">${state.expandedFull === 'center' ? ICO.shrinkScreen : ICO.expandScreen}</button>` : ''}
+          <button class="sf-icon-btn" type="button" data-action="open-file-tab-stub" title="Open in new tab" aria-label="Open in new tab">${ICO.newTab}</button>
+          ${showClose ? `<span class="sf-divider" aria-hidden="true"></span><button class="sf-icon-btn" type="button" data-action="close-all" title="Close viewer" aria-label="Close">${ICO.close}</button>` : ''}
+        </div>
+      </header>
+      ${bodyHtml}
+    `;
+  }
+
+  // ==================== Hosted PR / MR Form ====================
+  function renderPRView({ isDrawerCurrent }) {
+    return `
+      <header class="sf-view-head">
+        <div class="sf-view-head-left">
+          ${!isDrawerCurrent ? `<button class="sf-icon-btn" type="button" data-action="step-back" title="Back to chat (Esc)" aria-label="Back">${ICO.back}</button>` : ''}
+          <strong style="font-size:13px;">Create pull request</strong>
+          <span class="sf-branch-pill">feat/diff-review</span>
+        </div>
+        ${isDrawerCurrent ? `
+          <div class="sf-view-head-right">
+            <button class="sf-icon-btn" type="button" data-action="close-all" title="Close" aria-label="Close">${ICO.close}</button>
+          </div>
+        ` : ''}
+      </header>
+      <div class="sf-pr-scroll sf-scroll">
+        <div class="sf-pr-form">
+          <div class="sf-pr-branches">
+            <div class="sf-pr-label"><span>Source branch</span><div class="sf-pr-select"><span>feat/diff-review</span><span>▾</span></div></div>
+            <span class="sf-pr-arrow" aria-hidden="true">→</span>
+            <div class="sf-pr-label"><span>Target branch</span><div class="sf-pr-select"><span>master</span><span>▾</span></div></div>
+          </div>
+          <p class="sf-pr-note">Published changes only. Local edits are excluded.</p>
+          <div><button type="button" class="sf-secondary-btn" data-action="generate-pr">${ICO.sparkle} Generate title and description</button></div>
+          <div class="sf-pr-field-head">
+            <span>Title</span>
+            <button class="sf-icon-btn" type="button" data-copy-path="Copied title" title="Copy title" aria-label="Copy title">${ICO.copy}</button>
+          </div>
+          <textarea class="sf-pr-textarea" rows="2" readonly>${state.prTitle}</textarea>
+          <div class="sf-pr-field-head">
+            <span>Description</span>
+            <button class="sf-icon-btn" type="button" data-copy-path="Copied description" title="Copy description" aria-label="Copy description">${ICO.copy}</button>
+          </div>
+          <textarea class="sf-pr-textarea" rows="6" readonly>${state.prDesc}</textarea>
+          <div class="sf-pr-footer">
+            <label class="sf-checkbox-row"><input type="checkbox" ${state.prDraft ? 'checked' : ''} data-action="toggle-pr-draft" /> Draft</label>
+            <button type="button" class="sf-primary-btn" data-action="submit-pr">Create pull request</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSubagentView() {
+    return `
+      <header class="sf-view-head">
+        <div class="sf-view-head-left">
+          <button class="sf-icon-btn" type="button" data-action="step-back" title="Back to chat (Esc)" aria-label="Back">${ICO.back}</button>
+          <strong style="font-size:13px;">coder · Inspect diff renderer and checkout review endpoints</strong>
+        </div>
+      </header>
+      <div class="sf-chat-stream sf-scroll">
+        <div class="sf-task-meta">antigravity · gemini-neon · ~/dev/nrw/subfleet-go · Dec 28, 19:25, 3m</div>
+        <div class="sf-answer-block">
+          <div>Checked patch endpoints and renderer options in <button type="button" class="sf-file-link" data-open-nested="docs/specs/diff-review.md">docs/specs/diff-review.md</button> and <button type="button" class="sf-file-link" data-open-nested="internal/controller/web/review.go:18:26">internal/controller/web/review.go#L18-L26</button>.</div>
+          <div>Both local and committed diff endpoints already enforce the 1 MiB blob preview cap.</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMainChat(centerOverlayHtml) {
+    return `
+      <main class="sf-main" aria-label="Conversation">
+        <div class="sf-task-head">
+          <span class="sf-task-title">Improve diff viewer UX</span>
+          <div class="sf-task-meta">antigravity · gemini-neon · high · ~/dev/nrw/subfleet-go · Dec 28, 19:23</div>
+        </div>
+        <div class="sf-chat-stream sf-scroll">
+          <div class="sf-prompt-bubble">
+            Review the diff changes, inspect the spec markdown, and prepare a PR draft while keeping Terminal available.
+          </div>
+          <div class="sf-step-row"><span>●</span><span>Finished · coder · Inspect diff renderer and checkout review endpoints · 3m</span></div>
+          <div class="sf-answer-block">
+            <div>Updated the specification in <button type="button" class="sf-file-link" data-open-link="docs/specs/diff-review.md">docs/specs/diff-review.md</button> and verified the handler in <button type="button" class="sf-file-link" data-open-link="internal/controller/web/review.go:18:26">internal/controller/web/review.go#L18-L26</button>.</div>
+            <div>Click any file in <strong>Changes</strong> or <strong>Files</strong>, switch to <strong>Terminal</strong>, or open <strong>Create PR</strong> on the right.</div>
+          </div>
+        </div>
+        <div class="sf-composer-stub">
+          <span>Reply to chat…</span>
+          <button class="sf-primary-btn" type="button">Send ↵</button>
+        </div>
+        ${centerOverlayHtml}
+      </main>
+    `;
+  }
+
+  // ==================== Compose Frame ====================
+  function render() {
+    frame.dataset.theme = state.theme;
+    frame.dataset.viewport = state.viewport;
+
+    document.querySelectorAll('[data-rv-group]').forEach(group => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === state[key]));
+      });
+    });
+
+    const isCurrent = state.version === 'current';
+    const top = state.centerStack.at(-1);
+    let html = '';
+
+    if (state.scenario === 'standalone') {
+      const entry = top && top.kind === 'diff' ? top : { kind: 'diff', fileId: 'Changes.tsx' };
+      html = `
+        <div class="sf-work">
+          <section class="sf-main">${renderDiffView(entry, { isStandalone: true, isDrawerCurrent: false })}</section>
+          ${state.rightFilesOpen ? `
+            <aside class="sf-right-files" aria-label="Changed files">
+              <div class="sf-right-files-head">
+                <span>Changes <span class="sf-count-pill">${DIFF_FILES.length}</span></span>
+                <span style="font:500 11px var(--sf-font-mono);color:var(--sf-text-muted);">feat/diff-review</span>
+              </div>
+              <div class="sf-right-files-body sf-scroll">
+                <input class="sf-search-input" type="text" data-filter-input placeholder="Filter files…" value="${escapeAttr(state.fileFilter)}" />
+                ${renderDiffTree({ readOnly: true })}
+              </div>
+            </aside>
+          ` : ''}
+        </div>
+      `;
+    } else {
+      let centerOverlay = '';
+      let workExpanded = '';
+      let drawerHtml = '';
+
+      if (top) {
+        if (top.kind === 'subagent') {
+          centerOverlay = `<section class="sf-center-stage">${renderSubagentView()}</section>`;
+        } else if (isCurrent) {
+          const wCls = top.kind === 'diff' ? 'w-diff' : top.kind === 'pr' ? 'w-review' : 'w-file';
+          const inner = top.kind === 'diff'
+            ? renderDiffView(top, { isStandalone: false, isDrawerCurrent: true })
+            : top.kind === 'pr'
+              ? renderPRView({ isDrawerCurrent: true })
+              : renderFileViewer(top, { isDrawerCurrent: true });
+          if (state.centerStack[0]?.kind === 'subagent') {
+            centerOverlay = `<section class="sf-center-stage">${renderSubagentView()}</section>`;
+          }
+          drawerHtml = `
+            <div class="sf-drawer-backdrop" data-action="backdrop-close">
+              <div class="sf-drawer-panel ${wCls}">${inner}</div>
+            </div>
+          `;
+        } else {
+          const inner = top.kind === 'diff'
+            ? renderDiffView(top, { isStandalone: false, isDrawerCurrent: false })
+            : top.kind === 'pr'
+              ? renderPRView({ isDrawerCurrent: false })
+              : renderFileViewer(top, { isDrawerCurrent: false });
+          if (state.expandedFull === 'center' && (top.kind === 'diff' || top.kind === 'file')) {
+            workExpanded = `<section class="sf-work-expanded">${inner}</section>`;
+          } else {
+            centerOverlay = `<section class="sf-center-stage">${inner}</section>`;
+          }
+        }
+      }
+      if (state.version === 'proposed' && state.expandedFull === 'terminal') {
+        workExpanded = `<section class="sf-work-expanded">${renderTerminalPane({ isExpanded: true })}</section>`;
+      }
+
+      html = `
+        ${renderTopBar()}
+        <div class="sf-work">
+          ${renderChatsPane()}
+          ${renderMainChat(centerOverlay)}
+          ${renderInspector()}
+          ${workExpanded}
+        </div>
+        ${drawerHtml}
+      `;
+    }
+
+    root.innerHTML = `${html}<div id="sf-toast" class="sf-toast ${state.toast ? 'show' : ''}">${state.toast}</div>`;
+
+    root.querySelectorAll('.sf-split-scroll-block').forEach(block => {
+      const left = block.querySelector('[data-sync-scroll="left"]');
+      const right = block.querySelector('[data-sync-scroll="right"]');
+      if (!left || !right) return;
+      let syncing = false;
+      left.addEventListener('scroll', () => { if (!syncing) { syncing = true; right.scrollLeft = left.scrollLeft; syncing = false; } });
+      right.addEventListener('scroll', () => { if (!syncing) { syncing = true; left.scrollLeft = right.scrollLeft; syncing = false; } });
+    });
+
+    updateCallout();
+  }
+
+  function updateCallout() {
+    const top = state.centerStack.at(-1);
+    if (state.scenario === 'standalone') {
+      calloutText.innerHTML = '<strong>Standalone diff tab:</strong> dedicated browser tab without Top Bar or Chats, with Split/Unified, Wrap/Scroll, lazy context expansion, path-copy menu, and collapsible right-side Changes list.';
+      return;
+    }
+    if (state.version === 'current') {
+      calloutText.innerHTML = '<strong>Current (Drawer):</strong> Diff (920 px unified-only, static unmodified separators), File Viewer, and PR/MR open in a right-side blocking drawer with bare ./ and / controls.';
+      return;
+    }
+    if (state.expandedFull === 'terminal') {
+      calloutText.innerHTML = '<strong>Proposed · Full-Width Terminal:</strong> single live terminal viewport expanded across the workspace beneath the Top Bar; center Diff/File stays preserved underneath, Escape stays routed to the shell, and Restore width or Top Bar panel toggles return cleanly.';
+      return;
+    }
+    if (!top) {
+      calloutText.innerHTML = '<strong>Chat view (unchanged):</strong> click any file in Changes or Files, a link in chat, a subagent in Activity, or Create PR to open the unified center stage.';
+    } else if (top.kind === 'diff') {
+      const tabNote = state.inspectorTab === 'terminal'
+        ? 'Terminal stays active on the right while Diff stays open in the center'
+        : 'Changes stays live on the right while Diff renders in the center';
+      calloutText.innerHTML = `<strong>Proposed · Center Diff:</strong> ${tabNote}; Split/Unified (auto-Unified when narrow), Wrap/Scroll toggle, lazy context expansion, 3/5 counter + [/], path-copy menu button, and full-width expand.`;
+    } else if (top.kind === 'file') {
+      const nest = state.centerStack.length > 1
+        ? `nested stack (depth ${state.centerStack.length}): leading Back steps one level; trailing Close dismisses the viewer`
+        : 'single-level open: leading Back returns to chat while Files stays live on the right';
+      calloutText.innerHTML = `<strong>Proposed · Center File Viewer:</strong> ${nest}, with the explicit path-copy menu button and full-width expand.`;
+    } else if (top.kind === 'pr') {
+      calloutText.innerHTML = '<strong>Proposed · Center Hosted Review:</strong> bounded 680 px form centered in the main stage while Changes remains visible on the right.';
+    } else if (top.kind === 'subagent') {
+      calloutText.innerHTML = '<strong>Subagent Detail (unchanged pattern):</strong> now unified with Diff, Files, Transcript Links, and PR/MR in the same center stage.';
+    }
+  }
+
+  // ==================== Events ====================
+  document.querySelectorAll('[data-rv-group]').forEach(group => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (e) => {
+      const btn = e.target.closest('.rv-btn');
+      if (!btn) return;
+      const val = btn.dataset.value;
+      if (key === 'scenario') applyScenario(val);
+      else {
+        state[key] = val;
+        if (key === 'viewport') state.rightFilesOpen = val !== 'narrow';
+        if (key !== 'theme') state.copyMenuOpen = false;
+      }
+      render();
+    });
+  });
+
+  root.addEventListener('click', (e) => {
+    const stageBtn = e.target.closest('[data-stage-file]');
+    if (stageBtn) {
+      e.stopPropagation();
+      const f = DIFF_FILES.find(x => x.id === stageBtn.dataset.stageFile);
+      if (f) {
+        f.group = f.group === 'staged' ? 'unstaged' : 'staged';
+        showToast(f.group === 'staged' ? `Staged ${f.name}` : `Unstaged ${f.name}`);
+        render();
+      }
+      return;
+    }
+
+    const tabBtn = e.target.closest('[data-inspector-tab]');
+    if (tabBtn) {
+      state.inspectorTab = tabBtn.dataset.inspectorTab;
+      state.copyMenuOpen = false;
+      if (state.centerStack.at(-1)?.kind === 'diff' && state.inspectorTab === 'terminal') {
+        state.scenario = 'diff-term';
+      }
+      render();
+      return;
+    }
+
+    const diffRow = e.target.closest('[data-open-diff]');
+    if (diffRow) {
+      const id = diffRow.dataset.openDiff;
+      const top = state.centerStack.at(-1);
+      state.copyMenuOpen = false;
+      if (state.scenario !== 'standalone' && top && top.kind === 'diff' && top.fileId === id) {
+        state.centerStack = [];
+        state.expandedFull = false;
+      } else {
+        state.centerStack = [{ kind: 'diff', fileId: id }];
+        if (state.scenario === 'chat') state.scenario = 'diff';
+      }
+      if (state.viewport === 'narrow') state.rightFilesOpen = false;
+      render();
+      return;
+    }
+
+    const browserFile = e.target.closest('[data-open-browser-file]');
+    if (browserFile) {
+      const path = browserFile.dataset.openBrowserFile;
+      const top = state.centerStack.at(-1);
+      state.copyMenuOpen = false;
+      if (top && top.kind === 'file' && top.path === path && state.centerStack.length === 1) {
+        state.centerStack = [];
+        state.expandedFull = false;
+      } else {
+        state.centerStack = [{ kind: 'file', path, mode: 'preview' }];
+        state.scenario = 'files';
+      }
+      render();
+      return;
+    }
+
+    const linkBtn = e.target.closest('[data-open-link], [data-open-nested]');
+    if (linkBtn) {
+      const raw = linkBtn.dataset.openLink || linkBtn.dataset.openNested;
+      const [path, s, en] = raw.split(':');
+      const entry = { kind: 'file', path, mode: 'preview', lineStart: s ? Number(s) : undefined, lineEnd: en ? Number(en) : undefined };
+      state.copyMenuOpen = false;
+      state.centerStack = linkBtn.dataset.openNested ? [...state.centerStack, entry] : [entry];
+      render();
+      return;
+    }
+
+    const styleBtn = e.target.closest('[data-diff-style]');
+    if (styleBtn) { state.diffStyle = styleBtn.dataset.diffStyle; state.copyMenuOpen = false; render(); return; }
+
+    const modeBtn = e.target.closest('[data-file-mode]');
+    if (modeBtn) {
+      const top = state.centerStack.at(-1);
+      if (top && top.kind === 'file') top.mode = modeBtn.dataset.fileMode;
+      state.copyMenuOpen = false;
+      render();
+      return;
+    }
+
+    const expBtn = e.target.closest('[data-expand]');
+    if (expBtn) {
+      const [gapId, dir] = expBtn.dataset.expand.split(':');
+      const top = state.centerStack.at(-1);
+      const f = DIFF_FILES.find(x => x.id === top?.fileId) || DIFF_FILES[2];
+      const exp = getExp(f.id);
+      if (gapId === 'top') exp.top = dir === 'all' ? f.beforeTop.length : Math.min(f.beforeTop.length, exp.top + 8);
+      else if (gapId === 'bottom') exp.bottom = dir === 'all' ? f.afterBottom.length : Math.min(f.afterBottom.length, exp.bottom + 8);
+      else if (gapId.startsWith('mid-')) {
+        const hIdx = Number(gapId.slice(4));
+        const total = f.between[hIdx].length;
+        const cur = exp.mid[hIdx] || { fromTop: 0, fromBot: 0 };
+        if (dir === 'all') { cur.fromTop = total; cur.fromBot = 0; }
+        else if (dir === 'down') cur.fromTop = Math.min(total - cur.fromBot, cur.fromTop + 8);
+        else if (dir === 'up') cur.fromBot = Math.min(total - cur.fromTop, cur.fromBot + 8);
+        exp.mid[hIdx] = cur;
+      }
+      render();
+      return;
+    }
+
+    const copyEl = e.target.closest('[data-copy-path]');
+    if (copyEl) {
+      state.copyMenuOpen = false;
+      showToast(`Copied: ${copyEl.dataset.copyPath}`);
+      render();
+      return;
+    }
+
+    if (e.target.dataset && e.target.dataset.action === 'backdrop-close') {
+      state.copyMenuOpen = false;
+      state.centerStack = state.centerStack[0]?.kind === 'subagent' ? [{ kind: 'subagent' }] : [];
+      render();
+      return;
+    }
+
+    // Close copy dropdown on outside click
+    if (state.copyMenuOpen && !e.target.closest('.sf-copy-anchor')) {
+      state.copyMenuOpen = false;
+      render();
+      return;
+    }
+
+    const actEl = e.target.closest('[data-action]');
+    if (!actEl) return;
+    const act = actEl.dataset.action;
+
+    if (act === 'toggle-copy-menu') { state.copyMenuOpen = !state.copyMenuOpen; render(); }
+    else if (act === 'toggle-theme') { state.theme = state.theme === 'dark' ? 'light' : 'dark'; render(); }
+    else if (act === 'toggle-chats') {
+      if (state.expandedFull) { state.expandedFull = false; state.chatsOpen = true; }
+      else { state.chatsOpen = !state.chatsOpen; }
+      render();
+    } else if (act === 'toggle-inspector') {
+      if (state.expandedFull) { state.expandedFull = false; state.inspectorOpen = true; }
+      else { state.inspectorOpen = !state.inspectorOpen; }
+      render();
+    } else if (act === 'clear-line-selection') {
+      const top = state.centerStack.at(-1);
+      if (top && top.kind === 'file') { delete top.lineStart; delete top.lineEnd; }
+      render();
+    }
+    else if (act === 'toggle-right-files') { state.rightFilesOpen = !state.rightFilesOpen; render(); }
+    else if (act === 'toggle-wrap') { state.wrapLines = !state.wrapLines; render(); }
+    else if (act === 'toggle-expand-all') {
+      state.expandAll = !state.expandAll;
+      if (!state.expandAll) {
+        const top = state.centerStack.at(-1);
+        if (top && top.kind === 'diff') state.expanded[top.fileId] = { top: 0, bottom: 0, mid: {} };
+      }
+      render();
+    }
+    else if (act === 'toggle-full-expand') { state.expandedFull = state.expandedFull === 'center' ? false : 'center'; state.copyMenuOpen = false; render(); }
+    else if (act === 'toggle-terminal-expand') { state.expandedFull = state.expandedFull === 'terminal' ? false : 'terminal'; state.copyMenuOpen = false; render(); }
+    else if (act === 'open-standalone') { state.scenario = 'standalone'; state.expandedFull = false; state.copyMenuOpen = false; render(); }
+    else if (act === 'open-pr') { state.centerStack = [{ kind: 'pr' }]; state.scenario = 'pr'; state.expandedFull = false; state.copyMenuOpen = false; render(); }
+    else if (act === 'open-subagent') {
+      const top = state.centerStack.at(-1);
+      state.centerStack = top && top.kind === 'subagent' ? [] : [{ kind: 'subagent' }];
+      state.expandedFull = false;
+      state.copyMenuOpen = false;
+      render();
+    } else if (act === 'step-back') {
+      state.copyMenuOpen = false;
+      state.centerStack = state.centerStack.slice(0, -1);
+      if (!state.centerStack.length) { state.expandedFull = false; state.scenario = 'chat'; }
+      render();
+    } else if (act === 'close-all' || act === 'return-chat') {
+      state.copyMenuOpen = false;
+      if (act === 'close-all' && state.centerStack.length > 1 && state.centerStack[0].kind === 'subagent' && state.centerStack.at(-1).kind === 'file') {
+        state.centerStack = [state.centerStack[0]];
+      } else {
+        state.centerStack = [];
+        state.scenario = 'chat';
+      }
+      state.expandedFull = false;
+      render();
+    } else if (act === 'prev-file' || act === 'next-file') {
+      const list = orderedDiffFiles();
+      const top = state.centerStack.at(-1);
+      const idx = list.findIndex(f => f.id === top?.fileId);
+      const next = idx < 0 ? null : act === 'prev-file' ? list[idx - 1] : list[idx + 1];
+      if (next && top) { top.fileId = next.id; state.copyMenuOpen = false; render(); }
+    } else if (act === 'refresh') { showToast('Refreshed'); }
+    else if (act === 'commit-stub') { showToast('Committed staged changes'); }
+    else if (act === 'download-stub') { showToast('Downloading file…'); }
+    else if (act === 'open-file-tab-stub') { showToast('Opened file in new browser tab'); }
+    else if (act === 'generate-pr') { showToast('Draft generated from published commits'); }
+    else if (act === 'toggle-pr-draft') { state.prDraft = !state.prDraft; }
+    else if (act === 'submit-pr') { showToast('Pull request created'); }
+  });
+
+  root.addEventListener('input', (e) => {
+    if (e.target.matches('[data-filter-input]')) {
+      const pos = e.target.selectionStart;
+      state.fileFilter = e.target.value;
+      render();
+      const next = root.querySelector('[data-filter-input]');
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.key === 'Escape') {
+      if (state.copyMenuOpen) { state.copyMenuOpen = false; render(); }
+      else if (state.scenario !== 'standalone') {
+        if (state.expandedFull === 'terminal') return;
+        if (state.expandedFull === 'center') { state.expandedFull = false; render(); }
+        else if (state.centerStack.length) {
+          state.centerStack = state.centerStack.slice(0, -1);
+          if (!state.centerStack.length) state.scenario = 'chat';
+          render();
+        }
+      }
+    } else if ((e.key === '[' || e.key === ']') && state.version === 'proposed' && state.centerStack.at(-1)?.kind === 'diff') {
+      const list = orderedDiffFiles();
+      const top = state.centerStack.at(-1);
+      const idx = list.findIndex(f => f.id === top.fileId);
+      const next = idx < 0 ? null : e.key === '[' ? list[idx - 1] : list[idx + 1];
+      if (next) { top.fileId = next.id; state.copyMenuOpen = false; render(); }
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

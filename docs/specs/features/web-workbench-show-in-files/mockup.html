@@ -1,0 +1,330 @@
+<!doctype html>
+<!--
+  Starter shell for a full-screen, multi-pane, or overlay-in-context conceptual UI mockup.
+  Keep reviewer chrome (.rv-bar, .rv-callout) strictly outside the simulated interface (.rv-frame).
+  Remove unused control groups in .rv-bar (for example, Version on greenfield screens or Viewport when not needed).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Show in Files · Workbench</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='12' rx='3' fill='%231677ff'/%3E%3Crect x='3' y='5' width='10' height='2' rx='1' fill='%23ffffff'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* Reviewer chrome: always dark neutral slate, strictly outside .rv-frame */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 7px 14px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 12px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12.5px; white-space: nowrap; }
+  .rv-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 4px 8px;
+    border-radius: 5px;
+    font: 500 11.5px/1.2 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 12px 14px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%;
+    max-width: 1280px;
+    min-height: 520px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    transition: max-width 150ms ease;
+    /* Replace neutral product tokens below with the target product's real tokens */
+    color-scheme: dark;
+  --sf-font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sf-font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+
+  --sf-bg: #0d1117;
+  --sf-surface: #161b22;
+  --sf-surface-hover: #1c2128;
+  --sf-surface-active: #1c2430;
+  --sf-border: #30363d;
+  --sf-btn-bg: #212830;
+  --sf-btn-border: #484f58;
+  --sf-btn-hover: 1.15;
+  --sf-text: #e6edf3;
+  --sf-text-muted: #8b949e;
+  --sf-accent: #1677ff;
+  --sf-link: var(--sf-hl-value);
+  --sf-link-underline-offset: 2px;
+  --sf-pane-footer-height: 37px;
+  --sf-tree-row-height: 22px;
+  --sf-tree-indent: 16px;
+  --sf-tree-padding-x: 4px;
+  --sf-tree-row-gap: 5px;
+  --sf-tree-chevron-width: 12px;
+  --sf-code-bg: #0b0e14;
+  --sf-prompt-bg: #171f29;
+  --sf-answer-accent: color-mix(in srgb, var(--sf-hl-addition) 55%, var(--sf-border));
+  --sf-scroll: rgba(139, 148, 158, 0.35);
+  --sf-scroll-hover: color-mix(in srgb, var(--sf-scroll), var(--sf-text-muted) 30%);
+  --sf-err-border: #f5222d;
+  --sf-hl-keyword: #ff7b72;
+  --sf-hl-string: #a5d6ff;
+  --sf-hl-value: #79c0ff;
+  --sf-hl-symbol: #d2a8ff;
+  --sf-hl-comment: #9da7b3;
+  --sf-hl-addition: #7ee787;
+  --sf-hl-warning: #d29922;
+}
+
+ .rv-frame[data-theme="light"] {
+  color-scheme: light;
+  --sf-cat-research: #4f46e5;
+  --sf-cat-active: #2563eb;
+  --sf-cat-waiting: #b45309;
+  --sf-cat-on-hold: #656d76;
+  --sf-entity-workflow: #0d9488;
+  --sf-bg: #f6f8fa;
+  --sf-surface: #ffffff;
+  --sf-surface-hover: #f0f4f8;
+  --sf-surface-active: #e6f4ff;
+  --sf-border: #d0d7de;
+  --sf-btn-bg: #f6f8fa;
+  --sf-btn-border: #b6bec8;
+  --sf-btn-hover: 0.95;
+  --sf-text: #1f2328;
+  --sf-text-muted: #59636e;
+  --sf-accent: #1677ff;
+  --sf-code-bg: #f6f8fa;
+  --sf-prompt-bg: #eaeff6;
+  --sf-answer-accent: color-mix(in srgb, var(--sf-hl-addition) 48%, var(--sf-border));
+  --sf-scroll: rgba(89, 99, 110, 0.3);
+  --sf-err-border: #cf1322;
+  --sf-hl-keyword: #cf222e;
+  --sf-hl-string: #0a3069;
+  --sf-hl-value: #0550ae;
+  --sf-hl-symbol: #6639ba;
+  --sf-hl-comment: #59636e;
+  --sf-hl-addition: #116329;
+  --sf-hl-warning: #9a6700;
+} 
+  .rv-callout {
+    flex: none;
+    padding: 7px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* Simulated product styles go below */
+  .ui-root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rv-frame{background:var(--sf-bg);color:var(--sf-text);max-width:510px;min-height:535px}
+.rv-frame[data-state=diff]{max-width:938px}
+.ui-root{position:relative;overflow:auto;--m:var(--sf-text-muted);--b:var(--sf-border);--h:var(--sf-surface-hover);--s:var(--sf-surface);--a:var(--sf-accent);--g:var(--sf-hl-addition);--r:var(--sf-hl-keyword)}
+.ui-root button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer;border-radius:5px}
+.ui-root button:hover,.lit,.row:hover{background:var(--h);color:var(--sf-text)}
+.ui-root svg{height:13px;width:13px;fill:currentColor;flex:none}
+.line,.row,nav,.ui-root button,.stat{display:flex;align-items:center;gap:6px}
+.ui-root .tool{width:26px;height:26px;justify-content:center;color:var(--m);flex:none}
+nav{height:40px;padding:0 8px;gap:3px;border-bottom:1px solid var(--b);color:var(--m)}
+nav span,nav button{padding:0 7px!important;height:100%;display:flex;align-items:center}
+nav .on{color:var(--sf-text);box-shadow:inset 0 -2px var(--a);border-radius:0}
+.end{margin-left:auto;display:flex;align-items:center;gap:3px}
+.pad{padding:10px}
+.box{border:1px solid var(--sf-btn-border);border-radius:6px;background:var(--sf-btn-bg);padding:3px 8px;font-size:12px}
+.push{width:169px;background:var(--a);color:white;border-radius:6px;justify-content:space-around;height:26px;font-size:12px}
+.push svg{border-left:1px solid #ffffff50;width:26px;padding-left:9px}
+.muted,.folder{color:var(--m)}
+hr{border:0;border-top:1px solid var(--b);margin:9px 0}
+.row{height:22px;gap:5px;white-space:nowrap;padding:0 4px;cursor:default}
+.row svg{color:var(--m);width:15px;height:15px}
+.row .chev{width:12px;text-align:center;color:var(--m)}
+.stat{margin-left:auto;font:600 12px var(--sf-font-mono);color:var(--sf-hl-warning)}
+.stat b{color:var(--g)}.stat i{color:var(--r);font-style:normal}
+.row .tool{width:21px;height:21px}.row .tool svg{width:12px}
+.row .actions{display:none}.row:hover .actions,.lit .actions{display:flex}
+.md{font:bold 10px var(--sf-font-mono);color:var(--sf-hl-value);width:16px}
+.popup{position:absolute;right:13px;padding:4px;background:var(--s);border:1px solid var(--b);box-shadow:0 5px 16px #0003;border-radius:8px;z-index:1}
+.popup button{padding:6px 9px;width:100%;font-size:12px;gap:10px}
+.head{background:var(--s);border-bottom:1px solid var(--b);padding:5px 10px;white-space:nowrap}
+.head strong{font:600 12.5px var(--sf-font-mono);min-width:0;display:flex}
+.head strong span{overflow:hidden;text-overflow:ellipsis}
+.head small{background:var(--h);padding:2px 6px;border-radius:4px;font-weight:bold}
+.head .end{gap:6px}
+.head .end i{border-left:1px solid var(--b);height:17px}
+.code{background:var(--sf-code-bg);font:13px/21px var(--sf-font-mono);padding:4px 0}
+.code div{display:flex;white-space:pre-wrap;overflow-wrap:anywhere;padding-right:8px}
+.code span{flex:none;color:var(--m);width:66px;text-align:right;padding-right:10px}
+.code .del,.code .add{color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent);border-left:3px solid}
+.del{--tone:var(--r)}.add{--tone:var(--g)}
+.code aside{padding:6px 10px;background:var(--h);color:var(--m);border-radius:6px;margin:0 5px 7px}
+.selected{background:var(--h);box-shadow:inset 2px 0 var(--a)}
+.strip{padding:3px 6px;border-bottom:1px solid var(--b)}
+[data-do=diff]{cursor:pointer}
+.rv-frame{transition:none}.row .tool svg{height:12px}.row .tool{flex-shrink:0}.row .actions{flex-shrink:0}</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">Show in Files</span>
+
+    <!-- Remove Version group for brand-new screens without an existing baseline -->
+    <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">State</span>
+      <div class="rv-seg" data-rv-group="state">
+        <button class="rv-btn" type="button" data-value="menu" aria-pressed="true">Changes</button>
+        <button class="rv-btn" type="button" data-value="diff" aria-pressed="false">Diff</button>
+        <button class="rv-btn" type="button" data-value="files" aria-pressed="false">Files</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <!-- Remove Theme group if the product supports only one theme -->
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" data-version="proposed" data-state="menu" aria-label="Simulated interface">
+      <div class="ui-root" id="sim-root">
+        <!-- Replace with realistic simulated product UI and surrounding screen context -->
+      </div>
+    </section>
+  </main>
+
+  <footer class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <span class="rv-callout-scope">Conceptual mockup · Navigation only</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const frame = document.getElementById('sim-frame');
+  const calloutText = document.getElementById('rv-callout-text');
+
+  const controls = {
+    version: 'proposed',
+    state: 'menu',
+    viewport: 'desktop',
+    theme: 'dark',
+  };
+
+const paths={"FolderOpen":"M928 444H820V330.4c0-17.7-14.3-32-32-32H473L355.7 186.2a8.15 8.15 0 00-5.5-2.2H96c-17.7 0-32 14.3-32 32v592c0 17.7 14.3 32 32 32h698c13 0 24.8-7.9 29.7-20l134-332c1.5-3.8 2.3-7.9 2.3-12 0-17.7-14.3-32-32-32zM136 256h188.5l119.6 114.4H748V444H238c-13 0-24.8 7.9-29.7 20L136 643.2V256zm635.3 512H159l103.3-256h612.4L771.3 768z","Folder":"M880 298.4H521L403.7 186.2a8.15 8.15 0 00-5.5-2.2H144c-17.7 0-32 14.3-32 32v592c0 17.7 14.3 32 32 32h736c17.7 0 32-14.3 32-32V330.4c0-17.7-14.3-32-32-32zM840 768H184V256h188.5l119.6 114.4H840V768z","Down":"M884 256h-75c-5.1 0-9.9 2.5-12.9 6.6L512 654.2 227.9 262.6c-3-4.1-7.8-6.6-12.9-6.6h-75c-6.5 0-10.3 7.4-6.5 12.7l352.6 486.1c12.8 17.6 39 17.6 51.7 0l352.6-486.1c3.9-5.3.1-12.7-6.4-12.7z","Right":"M765.7 486.8L314.9 134.7A7.97 7.97 0 00302 141v77.3c0 4.9 2.3 9.6 6.1 12.6l360 281.1-360 281.1c-3.9 3-6.1 7.7-6.1 12.6V883c0 6.7 7.7 10.4 12.9 6.3l450.8-352.1a31.96 31.96 0 000-50.4z","Left":"M724 218.3V141c0-6.7-7.7-10.4-12.9-6.3L260.3 486.8a31.86 31.86 0 000 50.3l450.8 352.1c5.3 4.1 12.9.4 12.9-6.3v-77.3c0-4.9-2.3-9.6-6.1-12.6l-360-281 360-281.1c3.8-3 6.1-7.7 6.1-12.6z","Reload":"M909.1 209.3l-56.4 44.1C775.8 155.1 656.2 92 521.9 92 290 92 102.3 279.5 102 511.5 101.7 743.7 289.8 932 521.9 932c181.3 0 335.8-115 394.6-276.1 1.5-4.2-.7-8.9-4.9-10.3l-56.7-19.5a8 8 0 00-10.1 4.8c-1.8 5-3.8 10-5.9 14.9-17.3 41-42.1 77.8-73.7 109.4A344.77 344.77 0 01655.9 829c-42.3 17.9-87.4 27-133.8 27-46.5 0-91.5-9.1-133.8-27A341.5 341.5 0 01279 755.2a342.16 342.16 0 01-73.7-109.4c-17.9-42.4-27-87.4-27-133.9s9.1-91.5 27-133.9c17.3-41 42.1-77.8 73.7-109.4 31.6-31.6 68.4-56.4 109.3-73.8 42.3-17.9 87.4-27 133.8-27 46.5 0 91.5 9.1 133.8 27a341.5 341.5 0 01109.3 73.8c9.9 9.9 19.2 20.4 27.8 31.4l-60.2 47a8 8 0 003 14.1l175.6 43c5 1.2 9.9-2.6 9.9-7.7l.8-180.9c-.1-6.6-7.8-10.3-13-6.2z","Close":"M799.86 166.31c.02 0 .04.02.08.06l57.69 57.7c.04.03.05.05.06.08a.12.12 0 010 .06c0 .03-.02.05-.06.09L569.93 512l287.7 287.7c.04.04.05.06.06.09a.12.12 0 010 .07c0 .02-.02.04-.06.08l-57.7 57.69c-.03.04-.05.05-.07.06a.12.12 0 01-.07 0c-.03 0-.05-.02-.09-.06L512 569.93l-287.7 287.7c-.04.04-.06.05-.09.06a.12.12 0 01-.07 0c-.02 0-.04-.02-.08-.06l-57.69-57.7c-.04-.03-.05-.05-.06-.07a.12.12 0 010-.07c0-.03.02-.05.06-.09L454.07 512l-287.7-287.7c-.04-.04-.05-.06-.06-.09a.12.12 0 010-.07c0-.02.02-.04.06-.08l57.7-57.69c.03-.04.05-.05.07-.06a.12.12 0 01.07 0c.03 0 .05.02.09.06L512 454.07l287.7-287.7c.04-.04.06-.05.09-.06a.12.12 0 01.07 0z","More":"M456 231a56 56 0 10112 0 56 56 0 10-112 0zm0 280a56 56 0 10112 0 56 56 0 10-112 0zm0 280a56 56 0 10112 0 56 56 0 10-112 0z","Link":"M574 665.4a8.03 8.03 0 00-11.3 0L446.5 781.6c-53.8 53.8-144.6 59.5-204 0-59.5-59.5-53.8-150.2 0-204l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3l-39.8-39.8a8.03 8.03 0 00-11.3 0L191.4 526.5c-84.6 84.6-84.6 221.5 0 306s221.5 84.6 306 0l116.2-116.2c3.1-3.1 3.1-8.2 0-11.3L574 665.4zm258.6-474c-84.6-84.6-221.5-84.6-306 0L410.3 307.6a8.03 8.03 0 000 11.3l39.7 39.7c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c53.8-53.8 144.6-59.5 204 0 59.5 59.5 53.8 150.2 0 204L665.3 562.6a8.03 8.03 0 000 11.3l39.8 39.8c3.1 3.1 8.2 3.1 11.3 0l116.2-116.2c84.5-84.6 84.5-221.5 0-306.1zM610.1 372.3a8.03 8.03 0 00-11.3 0L372.3 598.7a8.03 8.03 0 000 11.3l39.6 39.6c3.1 3.1 8.2 3.1 11.3 0l226.4-226.4c3.1-3.1 3.1-8.2 0-11.3l-39.5-39.6z","Copy":"M832 64H296c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h496v688c0 4.4 3.6 8 8 8h56c4.4 0 8-3.6 8-8V96c0-17.7-14.3-32-32-32zM704 192H192c-17.7 0-32 14.3-32 32v530.7c0 8.5 3.4 16.6 9.4 22.6l173.3 173.3c2.2 2.2 4.7 4 7.4 5.5v1.9h4.2c3.5 1.3 7.2 2 11 2H704c17.7 0 32-14.3 32-32V224c0-17.7-14.3-32-32-32zM350 856.2L263.9 770H350v86.2zM664 888H414V746c0-22.1-17.9-40-40-40H232V264h432v624z","Plus":"M482 152h60q8 0 8 8v704q0 8-8 8h-60q-8 0-8-8V160q0-8 8-8z","Rollback":"M793 242H366v-74c0-6.7-7.7-10.4-12.9-6.3l-142 112a8 8 0 000 12.6l142 112c5.2 4.1 12.9.4 12.9-6.3v-74h415v470H175c-4.4 0-8 3.6-8 8v60c0 4.4 3.6 8 8 8h618c35.3 0 64-28.7 64-64V306c0-35.3-28.7-64-64-64z","Search":"M909.6 854.5L649.9 594.8C690.2 542.7 712 479 712 412c0-80.2-31.3-155.4-87.9-212.1-56.6-56.7-132-87.9-212.1-87.9s-155.5 31.3-212.1 87.9C143.2 256.5 112 331.8 112 412c0 80.1 31.3 155.5 87.9 212.1C256.5 680.8 331.8 712 412 712c67 0 130.6-21.8 182.7-62l259.7 259.6a8.2 8.2 0 0011.6 0l43.6-43.5a8.2 8.2 0 000-11.6zM570.4 570.4C528 612.7 471.8 636 412 636s-116-23.3-158.4-65.6C211.3 528 188 471.8 188 412s23.3-116.1 65.6-158.4C296 211.3 352.2 188 412 188s116.1 23.2 158.4 65.6S636 352.2 636 412s-23.3 116.1-65.6 158.4z","Branches":"M740 161c-61.8 0-112 50.2-112 112 0 50.1 33.1 92.6 78.5 106.9v95.9L320 602.4V318.1c44.2-15 76-56.9 76-106.1 0-61.8-50.2-112-112-112s-112 50.2-112 112c0 49.2 31.8 91 76 106.1V706c-44.2 15-76 56.9-76 106.1 0 61.8 50.2 112 112 112s112-50.2 112-112c0-49.2-31.8-91-76-106.1v-27.8l423.5-138.7a50.52 50.52 0 0034.9-48.2V378.2c42.9-15.8 73.6-57 73.6-105.2 0-61.8-50.2-112-112-112zm-504 51a48.01 48.01 0 0196 0 48.01 48.01 0 01-96 0zm96 600a48.01 48.01 0 01-96 0 48.01 48.01 0 0196 0zm408-491a48.01 48.01 0 010-96 48.01 48.01 0 010 96z"}
+;const root=document.querySelector('#sim-root'), icon=n=>'<svg viewBox="0 0 1024 1024"><path d="'+paths[n]+'"/></svg>',tool=(n,action='',title=n)=>'<button class="tool" title="'+title+'" aria-label="'+title+'" data-do="'+action+'">'+icon(n)+'</button>';
+const md='<span class="md">M↓</span>',folder=(name,d=0,open=true)=>'<div class="row folder" style="padding-left:'+(4+d*16)+'px"><span class="chev">'+(open?'⌄':'›')+'</span>'+icon(open?'FolderOpen':'Folder')+name+'</div>';
+const names=['prd.md','solution.md'],stat='<span class="stat">M <b>+1</b> <i>−1</i></span>';
+let open=true,index=0;
+function render(){
+ const {state,version,theme}=controls,pro=version==='proposed',files=state==='files',name=names[index];
+ Object.assign(frame.dataset,controls);
+ document.querySelectorAll('.rv-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.value===controls[b.parentNode.dataset.rvGroup]));
+ const nav='<nav><span>Activity</span><button data-do="menu" class="'+(!files?'on':'')+'">Changes</button><button data-do="browse" class="'+(files?'on':'')+'">Files</button><span>Terminal</span></nav>';
+ const menu='<div class="popup">'+(pro?'<button data-do="show">'+icon('FolderOpen')+'Show in Files</button>':'')+'<button data-do="dismiss">'+icon('Link')+'Copy relative path</button><button data-do="dismiss">'+icon('Copy')+'Copy absolute path</button></div>';
+ if(state==='menu'){
+ root.innerHTML=nav+'<div class="pad"><div class="line"><div class="box line">'+icon('Branches')+'master '+icon('Down')+'</div><div class="end">'+tool('Reload')+'</div></div><div style="font:13px var(--sf-font-mono);margin:8px 0">~/dev/nrw/subfleet-go</div><div class="muted" style="font-size:12px;margin-bottom:8px">origin/master ↑2 ↓0</div><div class="push line"><span style="padding-left:33px">Push</span>'+icon('Down')+'</div><hr><div class="line" style="margin-bottom:6px"><div class="box line">All changes · origin/master '+icon('Down')+'</div>'+tool('Search')+'</div><div class="row muted" style="font-size:11px">⌄ <b>CHANGES</b> 48<div class="end">'+tool('Rollback')+tool('Plus')+tool('More')+'</div></div>'+folder('api/operator',0,false)+folder('docs')+folder('specs',1)+folder('features/web-workbench-open-in-editor',2)+names.map((f,i)=>'<div data-i="'+i+'" data-do="diff" class="row '+(open&&index===i?'lit':'')+'" style="padding-left:69px">'+md+f+stat+'<div class="actions">'+tool('Rollback')+tool('Plus')+tool('More','toggle','More')+'</div></div>').join('')+folder('issues',2)+folder('web-changes-tree-interactive-summary',3,false)+folder('internal',0,false)+folder('web/src',0,false)+'</div>'+(open?menu:'');
+ if(open)root.querySelector('.popup').style.top=root.querySelector('.lit').offsetTop+23+'px';
+ }else if(files){
+ root.innerHTML=nav+'<div class="line strip">Project '+icon('Down')+'<div class="end">'+tool('Search')+tool('Reload')+tool('More')+'</div></div><div class="row" style="border-bottom:1px solid var(--b);padding-left:21px">'+icon('FolderOpen')+'subfleet-go</div>'+['api','cmd'].map(f=>folder(f,0,false)).join('')+folder('docs')+folder('artefacts',1,false)+folder('guidelines',1,false)+folder('specs',1)+folder('features',2)+folder('web-workbench-open-in-editor',3)+['prd.md','problem.md','solution.md','terms.md'].map(f=>'<div class="row '+(pro&&f===name?'selected':'')+'" style="padding-left:85px">'+md+f+'</div>').join('')+folder('issues',2,false)+['arch.md','mcp-contract.md','roadmap.md','terms.md'].map(f=>'<div class="row" style="padding-left:37px">'+md+f+'</div>').join('')+folder('internal',0,false)+folder('tests',0,false)+folder('web',0,false);
+ }else{
+ root.innerHTML='<div class="line head">'+md+'<strong><span>docs/specs/features/web-workbench-open-in-editor/</span>'+name+'</strong><span class="muted" style="font:12px monospace"> ./　 / </span><small>master</small><div class="end">'+(pro?tool('FolderOpen','show','Show in Files'):'')+tool('Left','prev')+tool('Right','next')+tool('Reload')+'<i></i>'+tool('Close','close')+'</div></div><div class="pad"><h4>Unstaged</h4>'+stat+'<article class="code"><aside>80 unmodified lines</aside><div><span>81</span>  '+(index?'## Editor links':'`NRQ.03`: verified automatically via `task generate`, `task build-web`, `task fmt`, `task lint`, and `task check`.')+'</div><div><span>82</span></div><div><span>83</span>## Open Questions</div><div class="del"><span>84　−</span>### QST.01: Live workstation verification of literal `@` in VS Code Remote-SSH browser links</div><div class="add"><span>84　+</span>None. Literal `@` in `vscode://vscode-remote/ssh-remote+&lt;user&gt;@&lt;host&gt;/&lt;path&gt;/?windowId=_blank` and line jumps (`:&lt;line&gt;`) were verified directly on macOS VS Code.</div><div><span>85</span></div><div><span>86</span>## Technical Supplement</div><div><span>87</span>See [solution.md](solution.md) for architecture, API contracts, URI formatting rules, and sequencing with Project Workspace.</div></article></div>';
+ }
+ calloutText.textContent=(pro?(files?name+' is selected in the project tree. No preview opens.':state==='diff'?'The folder button before Previous closes the diff and selects '+name+' in Files.':open?'Show in Files selects '+name+'. Both copy actions stay in the menu.':'Use ⋮ for Show in Files or click the filename to open its diff.'):(files?'Files requires manual navigation.':state==='diff'?'The diff header has no shortcut to Files.':'The file menu only offers path copying.'));
+}
+function go(state){controls.state=state;open=state==='menu';render()}
+document.querySelectorAll('.rv-btn').forEach(b=>b.onclick=()=>{const key=b.parentNode.dataset.rvGroup;if(key==='state')go(b.dataset.value);else{controls[key]=b.dataset.value;render()}});
+root.onclick=e=>{
+ const a=e.target.closest('[data-do]')?.dataset.do,i=e.target.closest('[data-i]')?.dataset.i;
+ if(a==='toggle'){open=!open||index!==+i;index=+i}
+ else if(a==='diff'){index=+i;return go('diff')}
+ else if(a==='menu')return go('menu');
+ else if(a==='show'||a==='browse')return go('files');
+ else if(a==='close'){controls.state='menu';open=false}
+ else if(a==='prev'||a==='next')index=1-index;
+ else open=false;
+ render()
+};
+root.oncontextmenu=e=>{const row=e.target.closest('[data-i]');if(row){e.preventDefault();index=+row.dataset.i;go('menu')}};
+document.onkeydown=e=>{if(e.key==='Escape'){open=false;if(controls.state==='diff')controls.state='menu';render()}};
+render();
+})();
+</script></body></html>

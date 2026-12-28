@@ -353,9 +353,8 @@ function CheckoutChanges({
           </>
         )
       }
-    >
-      {state && (
-        <>
+      actions={
+        state && (
           <div className="sf-git-actions-zone">
             <div className="sf-git-tracking">
               {state.upstream ? (
@@ -442,16 +441,19 @@ function CheckoutChanges({
               )}
             </ChangesToolbar>
           </div>
-          <ScopeControls
-            scope={{ ...scope, commit: review.diffCommit ?? scope.commit }}
-            base={scopedBase}
-            refs={state.compare_refs}
-            commits={data.recent_commits ?? []}
-            change={setFileScope}
-            search={search}
-            setSearch={(search) => setScope({ ...scope, search })}
-          />
-        </>
+        )
+      }
+    >
+      {state && (
+        <ScopeControls
+          scope={{ ...scope, commit: review.diffCommit ?? scope.commit }}
+          base={scopedBase}
+          refs={state.compare_refs}
+          commits={data.recent_commits ?? []}
+          change={setFileScope}
+          search={search}
+          setSearch={(search) => setScope({ ...scope, search })}
+        />
       )}
       <ChangesTree
         key={state?.branch ?? ''}

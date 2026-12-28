@@ -144,9 +144,11 @@ Backward-compatible additive fields only; existing clients ignoring unknown fiel
   - `ProjectLifecycleMenu`: retains Project Workspace's `Open changes` / `Open files` / `Open terminal` + divider at the top, and inserts `Open in <Editor> ▸` below the divider right beside `Copy path` (only when `project.path` is present).
   - `TaskLifecycleMenu`: inserts `Open in <Editor> ▸` alongside `Copy path` when `path` is present and `!task.worktree?.removed`.
   - `ReferenceActions`: prepends `Open in <Editor> ▸` + divider before `Copy relative path` / `Copy absolute path` when `absPath` is present, automatically covering `FileRowMenu` (Project tree including root folder + Host browser), `ChangesTree` (folders and files), and `FileViewer` highlighted-line context menus (passing `lineRange?.start`).
-- **CSP and connection safety:**
+- **CSP, browser prompts, and connection safety:**
   - Existing `cspValue` in `internal/controller/web/service.go` does not restrict custom URI navigation and requires no relaxation.
   - Opening via a detached `<a href={uri}>` click keeps SSE streams and terminal WebSockets uninterrupted.
+  - Literal `@` in `ssh-remote+<user>@<host>` and `:<line>` file navigation are verified on macOS VS Code.
+  - On plain `http://` non-loopback origins (such as LAN or Tailscale hostnames), Chromium-based browsers omit the "Always allow" checkbox in the external protocol confirmation dialog due to secure-context rules; operators can suppress the prompt per origin via the browser's `AutoLaunchProtocolsFromOrigins` policy or by serving Web Workbench over HTTPS.
 
 ## Performance and Resource Considerations
 No material impact on performance, memory, storage, or startup transfer size:
@@ -173,12 +175,7 @@ No material impact on performance, memory, storage, or startup transfer size:
 - **Implementation discretion:** Exact CSS class names, inline SVG paths for preset glyphs, AntD `Dropdown` vs. `Popover` composition for the inline SSH override panel, and exact unit-test fixture layout remain at the implementer's discretion within existing project coding rules and UI guidelines.
 
 ## Open Questions
-### QST.01: Live workstation verification of literal `@` vs. `%40` in VS Code Remote-SSH browser links
-- Purpose: Confirm on the operator's workstation browser + VS Code build whether `vscode://vscode-remote/ssh-remote+<user>@<host>/<path>/` connects directly with literal `@` or requires `%40`.
-- Impact: LOW–MEDIUM (isolated to one line in `buildEditorUri` in `web/src/utils/externalEditor.ts`).
-- Expected answer: Verified result from opening one generated link on the operator's workstation.
-- What has been done: Reviewed VS Code Remote-SSH URI documentation and issue history (literal `user@host` is standard for `ssh-remote+`).
-- How/when it will be resolved: Verify on the operator's workstation during acceptance testing of the implementation.
+None.
 
 ## References
 - [problem.md](problem.md) - Problem statement and user scenarios.

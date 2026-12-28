@@ -21,3 +21,4 @@
 | ISS.53 | Fixed | Tool titles can obscure operation names and recorded inputs can lose argument fields | [problem](driver-boundary-tool-event-normalization/problem.md), [terms](driver-boundary-tool-event-normalization/terms.md), [prd](driver-boundary-tool-event-normalization/prd.md), [scenarios](driver-boundary-tool-event-normalization/scenarios.md), [solution](driver-boundary-tool-event-normalization/solution.md) |
 | ISS.54 | Open | Workflow guidance prepended ahead of leading slash skills in delegated tmux Antigravity sessions prevents skill invocation | [problem](tmux-antigravity-delegated-skill-prefix/problem.md) |
 | ISS.55 | Open | Reopening a suspended chat after new messages causes prolonged automatic scrolling through missed history | [problem](web-chat-reconnect-scroll/problem.md) |
+| ISS.56 | Open | Changes tree nests interactive action buttons inside `<summary>` disclosure elements | [problem](web-changes-tree-interactive-summary/problem.md) |

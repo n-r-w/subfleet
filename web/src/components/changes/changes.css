@@ -4,6 +4,8 @@
   gap: 8px;
   margin-top: 4px;
   padding-bottom: 10px;
+}
+.sf-changes-header:has(.sf-git-actions-zone) {
   border-bottom: 1px solid var(--sf-border);
 }
 .sf-changes-toolbar {

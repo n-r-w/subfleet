@@ -24,6 +24,7 @@ export function CheckoutIdentity({
   target,
   linkedRoot,
   header,
+  actions,
   onRefresh,
   children,
   select,
@@ -34,7 +35,9 @@ export function CheckoutIdentity({
   header?: ReactNode;
   /** Refreshes checkout and dependent status queries together when provided. */
   onRefresh?: () => void;
-  /** Commands and file tree for the selected checkout. */
+  /** Git controls kept with the checkout identity above the file list. */
+  actions?: ReactNode;
+  /** Scope controls and files for the selected checkout. */
   children?: ReactNode;
   /** Selects a delegated checkout or returns to the chat checkout. */
   select: (session?: string) => void;
@@ -100,73 +103,78 @@ export function CheckoutIdentity({
   const rootLabel = rootCheckoutLabel(rootBranch, rootPath);
   const backLabel = `${returnCheckoutPrefix} ${rootLabel}`;
   return (
-    <div className="sf-scroll sf-changes">
-      {session && (
-        <div className="sf-row">
-          <Button
-            type="text"
-            size="small"
-            className="sf-inline-action sf-changes-back"
-            icon={<ArrowLeftOutlined aria-hidden />}
-            aria-label={backLabel}
-            title={backLabel}
-            onClick={() => select(undefined)}
-          >
-            {linkedRoot && (rootBranch || rootPath) ? (
-              <span className="sf-link-label">
-                <span className="sf-link-text">{returnCheckoutPrefix}</span>{' '}
-                <WorktreeLabel>
-                  <span className="sf-link-text">{rootLabel}</span>
-                </WorktreeLabel>
-              </span>
-            ) : (
-              backLabel
-            )}
-          </Button>
-        </div>
-      )}
-      <div className="sf-row">
-        {header ?? (
-          <strong className="sf-changes-branch sf-project-ellipsis" title={heading}>
-            {(session || linkedRoot) && (activeBranch || data) ? (
-              <WorktreeLabel>{heading}</WorktreeLabel>
-            ) : (
-              heading
-            )}
-          </strong>
+    <div className="sf-changes">
+      <div className="sf-scroll sf-changes-header">
+        {session && (
+          <div className="sf-row">
+            <Button
+              type="text"
+              size="small"
+              className="sf-inline-action sf-changes-back"
+              icon={<ArrowLeftOutlined aria-hidden />}
+              aria-label={backLabel}
+              title={backLabel}
+              onClick={() => select(undefined)}
+            >
+              {linkedRoot && (rootBranch || rootPath) ? (
+                <span className="sf-link-label">
+                  <span className="sf-link-text">{returnCheckoutPrefix}</span>{' '}
+                  <WorktreeLabel>
+                    <span className="sf-link-text">{rootLabel}</span>
+                  </WorktreeLabel>
+                </span>
+              ) : (
+                backLabel
+              )}
+            </Button>
+          </div>
         )}
-        <IconButton
-          label="Refresh changes"
-          icon={<ReloadOutlined />}
-          loading={isFetching}
-          onClick={() => (onRefresh ? onRefresh() : void checkout.refetch())}
-        />
+        <div className="sf-row">
+          {header ?? (
+            <strong className="sf-changes-branch sf-project-ellipsis" title={heading}>
+              {(session || linkedRoot) && (activeBranch || data) ? (
+                <WorktreeLabel>{heading}</WorktreeLabel>
+              ) : (
+                heading
+              )}
+            </strong>
+          )}
+          <IconButton
+            label="Refresh changes"
+            icon={<ReloadOutlined />}
+            loading={isFetching}
+            onClick={() => (onRefresh ? onRefresh() : void checkout.refetch())}
+          />
+        </div>
+        {activePath && <code title={activePath}>{abbreviateHomePath(activePath, homePath)}</code>}
+        {error && <Problem error={error} />}
+        {initial && <div role="alert">{initial}</div>}
+        {data && (
+          <>
+            {selected?.shared && <div>Shared worktree · Includes changes by others.</div>}
+            {data.restricted && <div>Restricted paths omitted by host policy.</div>}
+          </>
+        )}
+        {actions}
       </div>
-      {activePath && <code title={activePath}>{abbreviateHomePath(activePath, homePath)}</code>}
-      {error && <Problem error={error} />}
-      {initial && <div role="alert">{initial}</div>}
-      {data && (
-        <>
-          {selected?.shared && <div>Shared worktree · Includes changes by others.</div>}
-          {data.restricted && <div>Restricted paths omitted by host policy.</div>}
-        </>
-      )}
-      {children}
-      {other.length > 0 && (
-        <>
-          <h4>{subagentCheckoutsLabel}</h4>
-          {other}
-        </>
-      )}
-      {removed.length > 0 && (
-        <details className="sf-removed-worktrees">
-          <DisclosureSummary>
-            {removedCheckoutsLabel}
-            {removed.length > 1 && <span className="sf-count">{removed.length}</span>}
-          </DisclosureSummary>
-          {removed}
-        </details>
-      )}
+      <div className="sf-scroll">
+        {children}
+        {other.length > 0 && (
+          <>
+            <h4>{subagentCheckoutsLabel}</h4>
+            {other}
+          </>
+        )}
+        {removed.length > 0 && (
+          <details className="sf-removed-worktrees">
+            <DisclosureSummary>
+              {removedCheckoutsLabel}
+              {removed.length > 1 && <span className="sf-count">{removed.length}</span>}
+            </DisclosureSummary>
+            {removed}
+          </details>
+        )}
+      </div>
     </div>
   );
 }

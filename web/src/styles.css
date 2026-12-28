@@ -1396,9 +1396,17 @@ details[open] > summary > .sf-chevron,
   container-type: inline-size;
 }
 .sf-changes {
-  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   min-width: 0;
   flex: 1;
+  padding: 10px 0 0 10px;
+}
+/* Leave room for files even when conflicts or commit controls expand the header. */
+.sf-changes > .sf-changes-header {
+  flex: none;
+  max-height: 60%;
 }
 .sf-diff {
   display: flex;

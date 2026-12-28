@@ -81,11 +81,7 @@ Let operators open the active chat working directory (including its Git worktree
 - `NRQ.03`: verified automatically via `task generate`, `task build-web`, `task fmt`, `task lint`, and `task check`.
 
 ## Open Questions
-### QST.01: Live workstation verification of literal `@` in VS Code Remote-SSH browser links
-- Purpose: Verify on the target workstation browser + VS Code build whether `vscode://vscode-remote/ssh-remote+<user>@<host>/<path>/` works with literal `@` or requires `%40` encoding in that OS/VS Code version.
-- Impact: LOW–MEDIUM (one-line encoding adjustment in the shared URI builder before implementation completes).
-- Expected answer: Confirmation from testing a generated link directly in the workstation browser during or before implementation.
-- What has been done: Checked VS Code Remote-SSH documentation and issue history (literal `user@host` is standard for `ssh-remote+`, while `@` inside a username uses `%40`).
+None. Literal `@` in `vscode://vscode-remote/ssh-remote+<user>@<host>/<path>/?windowId=_blank` and line jumps (`:<line>`) were verified directly on macOS VS Code.
 
 ## Technical Supplement
 None. See [solution.md](solution.md) for architecture, API contracts, URI formatting rules, and sequencing with Project Workspace.
