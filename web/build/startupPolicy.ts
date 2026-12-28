@@ -17,6 +17,8 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-git-review-drawer',
     '.sf-git-settings',
     '.sf-settings-dialog',
+    '.sf-terminal-pane',
+    '.xterm',
   ],
   deferredModules: [
     {
@@ -24,6 +26,11 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
       pattern:
         /(^|\/)src\/components\/(changes\/(ChangesPanel|GitReviewDrawer)|settings\/(SettingsModal|ProjectGitSettingsTab))\.tsx(\?|$)/,
     },
+    {
+      label: 'xterm.js and addons',
+      pattern: /(^|\/)node_modules\/@xterm\/(xterm|addon-fit|addon-web-links)\//,
+    },
+    { label: 'TerminalPane', pattern: /(^|\/)src\/components\/terminal\/TerminalPane\.tsx(\?|$)/ },
     {
       label: 'Sending preferences',
       pattern: /(^|\/)src\/components\/shell\/SendingPreferences\.tsx(\?|$)/,

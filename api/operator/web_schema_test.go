@@ -93,6 +93,68 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	// Act by decoding the embedded OpenAPI specification.
 	require.NoError(t, yaml.Unmarshal(historySpec, &contract))
 
+	// Assert the terminal REST operations and WebSocket upgrade share the Web contract.
+	terminalCollection := contract.Paths["/api/v1/web/tasks/{id}/terminals"]
+	terminalItem := contract.Paths["/api/v1/web/terminals/{id}"]
+	terminalSocket := contract.Paths["/api/v1/web/terminals/{id}/ws"].Get
+	require.NotNil(t, terminalCollection.Get)
+	require.NotNil(t, terminalCollection.Post)
+	require.NotNil(t, terminalItem.Delete)
+	require.NotNil(t, terminalSocket)
+	require.Equal(t, "ListWebTerminals", terminalCollection.Get.OperationID)
+	require.Equal(t, "CreateWebTerminal", terminalCollection.Post.OperationID)
+	require.Equal(t, "CloseWebTerminal", terminalItem.Delete.OperationID)
+	require.Equal(t, "GetWebTerminalSocket", terminalSocket.OperationID)
+	require.Equal(t, []string{"web"}, terminalCollection.Get.Tags)
+	require.Equal(t, []string{"web"}, terminalCollection.Post.Tags)
+	require.Equal(t, []string{"web"}, terminalItem.Delete.Tags)
+	require.ElementsMatch(t, []string{"web", "streaming"}, terminalSocket.Tags)
+	require.Contains(t, terminalSocket.Responses, "101")
+	const (
+		terminalSocketJSON = "application/json"
+		terminalSocketText = "text/plain"
+	)
+	require.ElementsMatch(t, []string{terminalSocketJSON, terminalSocketText},
+		slices.Collect(maps.Keys(terminalSocket.Responses["400"].Content)))
+	require.Equal(t, "#/components/schemas/ErrorDetail",
+		terminalSocket.Responses["400"].Content[terminalSocketJSON].Schema.Ref)
+	for _, status := range []string{"400", "403", "426"} {
+		content := terminalSocket.Responses[status].Content
+		require.Equal(t, "string", content[terminalSocketText].Schema.Type, "status %s", status)
+		if status != "400" {
+			require.Len(t, content, 1, "status %s", status)
+		}
+	}
+	require.Contains(t, terminalItem.Delete.Responses, "204")
+	require.Equal(
+		t,
+		"#/components/schemas/WebTerminalCreateRequest",
+		terminalCollection.Post.RequestBody.Content["application/json"].Schema.Ref,
+	)
+	require.Equal(
+		t,
+		"#/components/schemas/WebTerminalSession",
+		terminalCollection.Post.Responses["201"].Content["application/json"].Schema.Ref,
+	)
+	require.Equal(
+		t,
+		"#/components/schemas/WebTerminalListResponse",
+		terminalCollection.Get.Responses["200"].Content["application/json"].Schema.Ref,
+	)
+	require.Len(t, terminalSocket.Parameters, 3)
+	for _, param := range terminalSocket.Parameters {
+		if param.In == "query" {
+			require.Contains(t, []string{"cols", "rows"}, param.Name)
+			require.False(t, param.Required)
+			require.Equal(t, "int32", param.Schema.Format)
+		}
+	}
+	listModel := contract.Components.Schemas["WebTerminalListResponse"]
+	require.Equal(t, []string{"sessions"}, listModel.Required)
+	require.Equal(t, "#/components/schemas/WebTerminalError", listModel.Properties["launch_error"].Ref)
+	require.ElementsMatch(t, []string{"running", "exited"}, contract.Components.Schemas["WebTerminalStatus"].Enum)
+	require.NotContains(t, contract.Components.Schemas["WebTerminalSession"].Required, "exit_code")
+
 	// Assert each project and worktree operation is part of the Web Workbench contract.
 	for _, route := range []struct {
 		method, path, operation string

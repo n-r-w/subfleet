@@ -3,6 +3,8 @@
 package workspace
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/samber/mo"
@@ -63,37 +65,88 @@ func TestResolveTaskDirectory(t *testing.T) {
 // TestResolveTaskDirectoryPreservesBoundSubdirectory verifies the original path inside a live linked worktree.
 func TestResolveTaskDirectoryPreservesBoundSubdirectory(t *testing.T) {
 	t.Parallel()
-	// Arrange a task registered below a linked worktree's root.
-	ctx := t.Context()
-	m := mockWorkspace(t)
-	project := projectFixture()
-	worktree := treeFixture(project)
-	subdir := worktree.Path + "/docs"
-	checkout := TaskCheckout{
-		PhysicalCWD: subdir,
-		WorktreeID:  mo.Some(worktree.ID),
-		ProjectKey:  project.Key,
-		Removed:     false,
+	for _, kind := range []string{"file browser", "matching member", "stale member"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a task registered below a linked worktree's root.
+			ctx := t.Context()
+			m := mockWorkspace(t)
+			project := projectFixture()
+			worktree := treeFixture(project)
+			subdir := worktree.Path + "/docs"
+			checkout := TaskCheckout{
+				PhysicalCWD: subdir,
+				WorktreeID:  mo.Some(worktree.ID),
+				ProjectKey:  project.Key,
+				Removed:     false,
+			}
+			gomock.InOrder(
+				m.repo.EXPECT().RegisteredTaskCheckout(ctx, "task").Return(checkout, nil),
+				m.dirs.EXPECT().ResolveWorkingDirectory(subdir).Return(subdir, nil),
+				m.repo.EXPECT().GetWorktree(ctx, worktree.ID).Return(worktree, nil),
+				m.repo.EXPECT().GetProject(ctx, project.Key).Return(project, nil),
+				m.git.EXPECT().InspectCheckout(ctx, subdir).Return(workspace.CheckoutInfo{
+					Root:          worktree.Path,
+					GitCommonDir:  project.GitCommonDir,
+					Branch:        worktree.LastKnownBranch,
+					HeadOID:       mo.None[string](),
+					IsLinked:      true,
+					Detached:      false,
+					Bare:          false,
+					MissingOnDisk: false,
+				}, nil),
+			)
+
+			// Act by verifying the root for the file browser or a shared-root member.
+			verify := m.svc.ResolveTaskDirectory
+			if kind != "file browser" {
+				verify = func(ctx context.Context, id string) (string, error) {
+					common := project.GitCommonDir
+					if kind == "stale member" {
+						common = mo.Some("/other/.git")
+					}
+					return m.svc.VerifyTaskTerminalDirectory(ctx, id, common)
+				}
+			}
+			root, err := verify(ctx, "task")
+
+			// Assert one observation checks both policies and preserves the subdirectory.
+			if kind == "stale member" {
+				require.ErrorIs(t, err, web.ErrBrowserStaleCheckout)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, subdir, root)
+		})
 	}
-	gomock.InOrder(
-		m.repo.EXPECT().RegisteredTaskCheckout(ctx, "task").Return(checkout, nil),
-		m.dirs.EXPECT().ResolveWorkingDirectory(subdir).Return(subdir, nil),
-		m.repo.EXPECT().GetWorktree(ctx, worktree.ID).Return(worktree, nil),
-		m.repo.EXPECT().GetProject(ctx, project.Key).Return(project, nil),
-		m.git.EXPECT().InspectCheckout(ctx, subdir).Return(workspace.CheckoutInfo{
-			Root:          worktree.Path,
-			GitCommonDir:  project.GitCommonDir,
-			Branch:        worktree.LastKnownBranch,
-			HeadOID:       mo.None[string](),
-			IsLinked:      true,
-			Detached:      false,
-			Bare:          false,
-			MissingOnDisk: false,
-		}, nil),
-	)
-	// Act by verifying the task's directory.
-	root, err := m.svc.ResolveTaskDirectory(ctx, "task")
-	// Assert the worktree is verified without substituting its top-level path.
+}
+
+// TestVerifySessionDirectory preserves protection, canonical-path, and Git verification for selected members.
+func TestVerifySessionDirectory(t *testing.T) {
+	t.Parallel()
+	// Arrange recorded member origins with and without Git identity.
+	m := mockWorkspace(t)
+	ctx := t.Context()
+	common := mo.Some("/registered/.git")
+	gitFailure := errors.New("checkout information unavailable")
+	m.dirs.EXPECT().ResolveWorkingDirectory("/protected").Return("", ErrWorkingDirectoryProtected)
+	m.dirs.EXPECT().ResolveWorkingDirectory("/redirected").Return("/replacement", nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory("/plain").Return("/plain", nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory("/git-error").Return("/git-error", nil)
+	m.git.EXPECT().InspectCheckout(ctx, "/git-error").Return(workspace.CheckoutInfo{}, gitFailure)
+
+	// Act by checking the differently recorded paths.
+	_, protected := m.svc.VerifySessionDirectory(ctx, "/protected", common)
+	_, replaced := m.svc.VerifySessionDirectory(ctx, "/redirected", common)
+	_, unavailable := m.svc.VerifySessionDirectory(ctx, "/git-error", common)
+	_, empty := m.svc.VerifySessionDirectory(ctx, "", common)
+	plain, err := m.svc.VerifySessionDirectory(ctx, "/plain", mo.None[string]())
+
+	// Assert only a verified canonical directory without a required Git identity can launch.
+	require.ErrorIs(t, protected, web.ErrBrowserProtectedPath)
+	require.ErrorIs(t, replaced, web.ErrBrowserStaleCheckout)
+	require.ErrorIs(t, unavailable, gitFailure)
+	require.ErrorIs(t, empty, web.ErrBrowserNoWorkingDirectory)
 	require.NoError(t, err)
-	require.Equal(t, subdir, root)
+	require.Equal(t, "/plain", plain)
 }

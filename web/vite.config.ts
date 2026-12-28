@@ -32,6 +32,7 @@ const VENDOR_GROUPS = [
     name: 'vendor-editor',
     test: /node_modules\/(@codemirror|@lezer|@marijn|style-mod|w3c-keyname)\//,
   },
+  { name: 'vendor-xterm', test: /node_modules\/@xterm\// },
   { name: 'vendor-markdown', test: /node_modules\/(marked|dompurify)\// },
 ];
 

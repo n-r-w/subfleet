@@ -73,7 +73,7 @@ In a chat context menu, **Set stage** opens a nested picker beside the highlight
 
 ## 2. Top Bar Sidebar Layout Toggles
 
-- In the right-aligned `TopBar` controls, place the Workspace board button to the left of the daemon utilities, separated by a vertical divider: `[Board] | [Reload config] [Settings] [Toggle theme] | [Chats] [Inspector]` (where the right inspector toggle controls `Activity, Changes, and Files`). Keep panel toggles together after the utility divider (including future bottom panels such as `Terminal`).
+- In the right-aligned `TopBar` controls, place the Workspace board button to the left of the daemon utilities, separated by a vertical divider: `[Board] | [Reload config] [Settings] [Toggle theme] | [Chats] [Inspector]` (where the right Inspector toggle controls `Activity, Changes, Files, and Terminal`). Keep panel toggles together after the utility divider.
 - **Closed-only numeric badges:** render each sidebar toggle with a **filled pane icon and no numeric count badge** while its panel is open, and switch to an **outline pane icon with its unread/active count badge only while closed** (when count > 0).
 - Preserve existing responsive panel behavior: docked sidebars on desktop (`>= 920px`) and dismissible overlay drawers with backdrop/`Escape` dismissal on narrower viewports (`< 920px`).
 
@@ -133,4 +133,4 @@ All chronological streams â€” Main Chat, External Session, and Subagent Detail â
 ## 7. Relationship to Planned Features
 
 - [`RM21`](../roadmap.md#rm21implemented-web-workbench-unified-visual-interface-rebuild) implements this guideline across all Web Workbench views together with unified stream pagination, virtualization, event taxonomy, collapsible intermediate step groups, compact bounded tool expansion, and self-contained queue editing (see [`docs/specs/features/web-workbench-visual-rebuild/`](../specs/features/web-workbench-visual-rebuild/prd.md)).
-- Implemented (`RM14` project and host file browser inside the right inspector) and upcoming (`RM13` bottom terminal) panels follow the quiet-chrome header rules, right-aligned Top Bar toggle grouping, and floating stream navigation defined here without reintroducing stream sub-toolbars or header scroll buttons.
+- The right Inspector's **Files** (`RM14`) and **Terminal** (`RM13`) tabs follow the quiet-chrome header rules and use the existing Inspector toggle. All Inspector tabs share the wider resize range introduced with `RM13`; Terminal adds neither a bottom panel nor a separate Top Bar toggle.

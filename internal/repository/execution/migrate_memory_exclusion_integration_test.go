@@ -135,7 +135,7 @@ func TestMigration28MemoryExclusion(t *testing.T) {
 		_, updateErr := tx.ExecContext(ctx, `UPDATE orchestrators SET archived_at_ms=2 WHERE id=?`, receipt.TaskID)
 		return updateErr
 	}))
-	lifecycleService := lifeuc.New(lifecycle.New(db, nil), nil, nil, nil, nil, nil)
+	lifecycleService := lifeuc.New(lifecycle.New(db, nil), nil, nil, nil, nil, nil, nil)
 	summary, err := lifecycleService.ProjectSummary(ctx, project.Key)
 	// Assert lifecycle uses the same durable exclusion for archived projects.
 	require.NoError(t, err)
@@ -160,7 +160,7 @@ func TestArchivedMemoryProjectOrigin(t *testing.T) {
 		return seedErr
 	}))
 	projects := registry.New(db, nil)
-	svc := lifeuc.New(lifecycle.New(db, nil), nil, nil, nil, nil, nil)
+	svc := lifeuc.New(lifecycle.New(db, nil), nil, nil, nil, nil, nil, nil)
 
 	// Act by reading the legacy project through both historical metadata paths.
 	workspaces := wsuc.New(wsuc.Options{}, projects, nil, nil, nil, nil, nil, nil, nil)

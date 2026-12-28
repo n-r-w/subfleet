@@ -3,16 +3,21 @@ import { Button } from 'antd';
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import type { usePanels } from '../../state/usePanels';
 
+/** Shared visibility and sizing state for either side panel. */
 type PanelState = ReturnType<typeof usePanels>['chats'];
 
-function Splitter({ panel }: { panel: PanelState }) {
+/** Accessible name shared by the right landmark and its controls. */
+const inspectorLabel = 'Inspector';
+
+/** Docked resize handle; its side remains the internal layout identifier. */
+function Splitter({ panel, label }: { panel: PanelState; label: string }) {
   const { side, width, min, max, resize, reset } = panel;
   const direction = side === 'Chats' ? 1 : -1;
   const drag = useRef<number | null>(null);
   return (
     <hr
       aria-orientation="vertical"
-      aria-label={`Resize ${side} panel`}
+      aria-label={`Resize ${label} panel`}
       tabIndex={0}
       aria-valuemin={min}
       aria-valuemax={max}
@@ -53,6 +58,7 @@ export function Panel({
   inert: boolean;
 }) {
   const { side, visible, fixed, close } = panel;
+  const label = side === 'Activity' ? inspectorLabel : side;
   const ref = useRef<HTMLElement>(null);
   const overlay = visible && !fixed;
   useLayoutEffect(() => {
@@ -66,7 +72,7 @@ export function Panel({
   return (
     <aside
       ref={ref}
-      aria-label={side}
+      aria-label={label}
       tabIndex={-1}
       hidden={!visible}
       style={fixed ? { flexBasis: panel.width } : undefined}
@@ -80,7 +86,7 @@ export function Panel({
             <Button
               size="small"
               type="text"
-              aria-label={`Close ${side}`}
+              aria-label={`Close ${label}`}
               onClick={close}
               icon={<CloseOutlined />}
             />
@@ -88,7 +94,7 @@ export function Panel({
         </header>
       )}
       {children}
-      {fixed && visible && <Splitter panel={panel} />}
+      {fixed && visible && <Splitter panel={panel} label={label} />}
     </aside>
   );
 }

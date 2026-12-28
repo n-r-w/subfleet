@@ -27,7 +27,8 @@ func TestDeleteTask(t *testing.T) {
 	files := NewMockFiles(ctrl)
 	workflows := NewMockWorkflows(ctrl)
 	memory := NewMockMemoryPurger(ctrl)
-	svc := New(store, execution, live, files, workflows, memory)
+	terminals := NewMockTerminals(ctrl)
+	svc := New(store, execution, live, files, workflows, memory, terminals)
 	admitted := Admission{
 		IDs:                 []string{"orch-1"},
 		Members:             nil,
@@ -53,6 +54,7 @@ func TestDeleteTask(t *testing.T) {
 		execution.EXPECT().EvictDeleted(deleted.SessionIDs),
 		files.EXPECT().RevokeOrigins(deleted.TaskIDs, deleted.SessionIDs),
 		workflows.EXPECT().ForgetDeleted(deleted.SessionIDs, deleted.RunIDs),
+		terminals.EXPECT().CloseTasks(context.WithoutCancel(t.Context()), deleted.TaskIDs),
 		live.EXPECT().ForgetTasks(deleted.TaskIDs, deleted.SessionIDs),
 	)
 
@@ -82,7 +84,7 @@ func TestDeleteBatchScope(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			store, execution := NewMockStore(ctrl), NewMockExecution(ctrl)
 			live := NewMockLive(ctrl)
-			svc := New(store, execution, live, NewMockFiles(ctrl), NewMockWorkflows(ctrl), nil)
+			svc := New(store, execution, live, NewMockFiles(ctrl), NewMockWorkflows(ctrl), nil, nil)
 			selection := Selection{
 				Task:         "",
 				Project:      tc.project,
@@ -130,7 +132,15 @@ func TestDeleteActiveTaskDoesNotCommitWhenReleaseFails(t *testing.T) {
 	ctx := t.Context()
 	ctrl := gomock.NewController(t)
 	store, execution := NewMockStore(ctrl), NewMockExecution(ctrl)
-	svc := New(store, execution, NewMockLive(ctrl), NewMockFiles(ctrl), NewMockWorkflows(ctrl), nil)
+	svc := New(
+		store,
+		execution,
+		NewMockLive(ctrl),
+		NewMockFiles(ctrl),
+		NewMockWorkflows(ctrl),
+		nil,
+		NewMockTerminals(ctrl),
+	)
 	selection := Selection{
 		Task:         "orch-1",
 		Project:      "",

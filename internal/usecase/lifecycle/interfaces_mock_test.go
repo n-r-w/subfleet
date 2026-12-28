@@ -364,3 +364,39 @@ func (mr *MockWorkflowsMockRecorder) ForgetDeleted(arg0, arg1 any) *gomock.Call 
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForgetDeleted", reflect.TypeOf((*MockWorkflows)(nil).ForgetDeleted), arg0, arg1)
 }
+
+// MockTerminals is a mock of Terminals interface.
+type MockTerminals struct {
+	ctrl     *gomock.Controller
+	recorder *MockTerminalsMockRecorder
+	isgomock struct{}
+}
+
+// MockTerminalsMockRecorder is the mock recorder for MockTerminals.
+type MockTerminalsMockRecorder struct {
+	mock *MockTerminals
+}
+
+// NewMockTerminals creates a new mock instance.
+func NewMockTerminals(ctrl *gomock.Controller) *MockTerminals {
+	mock := &MockTerminals{ctrl: ctrl}
+	mock.recorder = &MockTerminalsMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockTerminals) EXPECT() *MockTerminalsMockRecorder {
+	return m.recorder
+}
+
+// CloseTasks mocks base method.
+func (m *MockTerminals) CloseTasks(ctx context.Context, taskIDs []string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "CloseTasks", ctx, taskIDs)
+}
+
+// CloseTasks indicates an expected call of CloseTasks.
+func (mr *MockTerminalsMockRecorder) CloseTasks(ctx, taskIDs any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CloseTasks", reflect.TypeOf((*MockTerminals)(nil).CloseTasks), ctx, taskIDs)
+}

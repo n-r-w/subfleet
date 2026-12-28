@@ -22,23 +22,24 @@ const (
 	cspValue = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; " +
 		"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; " +
 		"connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
-	contentTypeOptsHdr  = "X-Content-Type-Options"
-	contentTypeOptsVal  = "nosniff"
-	referrerPolicyHdr   = "Referrer-Policy"
-	referrerPolicyVal   = "no-referrer"
-	cacheControlHeader  = "Cache-Control"
-	cacheNoStore        = "no-store"
-	contentTypeHeader   = "Content-Type"
-	jsonMedia           = "application/json"
-	apiPrefix           = "/api"
-	apiSlashPrefix      = "/api/"
-	mcpPrefix           = "/mcp"
-	mcpSlashPrefix      = "/mcp/"
-	healthPrefix        = "/health"
-	healthSlashPrefix   = "/health/"
-	streamPattern       = "GET /api/v1/web/stream"
-	defaultKeepAlive    = 15 * time.Second
-	defaultWriteTimeout = 2 * time.Second
+	contentTypeOptsHdr    = "X-Content-Type-Options"
+	contentTypeOptsVal    = "nosniff"
+	referrerPolicyHdr     = "Referrer-Policy"
+	referrerPolicyVal     = "no-referrer"
+	cacheControlHeader    = "Cache-Control"
+	cacheNoStore          = "no-store"
+	contentTypeHeader     = "Content-Type"
+	jsonMedia             = "application/json"
+	apiPrefix             = "/api"
+	apiSlashPrefix        = "/api/"
+	mcpPrefix             = "/mcp"
+	mcpSlashPrefix        = "/mcp/"
+	healthPrefix          = "/health"
+	healthSlashPrefix     = "/health/"
+	terminalSocketPattern = "GET /api/v1/web/terminals/{id}/ws"
+	streamPattern         = "GET /api/v1/web/stream"
+	defaultKeepAlive      = 15 * time.Second
+	defaultWriteTimeout   = 2 * time.Second
 )
 
 // Service serves the Web Monitor SPA, Web REST endpoints, reload endpoint, and unified SSE stream.
@@ -55,6 +56,7 @@ type Service struct {
 	gitOps      GitOpsUsecase
 	files       FileUsecase
 	fileBrowser FileBrowserUsecase
+	terminals   TerminalUsecase
 	reloader    ReloadUsecase
 	assets      fs.FS
 	// keepAliveInterval sets the pause between SSE keepalive comments.
@@ -83,6 +85,7 @@ func New(
 	memory MemoryUsecase,
 	settings SettingsUsecase,
 	gitOps GitOpsUsecase,
+	terminals TerminalUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
@@ -103,6 +106,7 @@ func New(
 		settings,
 		gitOps,
 		sub,
+		terminals,
 	)
 }
 
@@ -121,6 +125,7 @@ func newWithAssets(
 	settings SettingsUsecase,
 	gitOps GitOpsUsecase,
 	assets fs.FS,
+	terminals TerminalUsecase,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
 	if err != nil {
@@ -143,6 +148,7 @@ func newWithAssets(
 		reviewer:          reviewer,
 		files:             files,
 		fileBrowser:       fileBrowser,
+		terminals:         terminals,
 		reloader:          reloader,
 		assets:            assets,
 		keepAliveInterval: defaultKeepAlive,
@@ -151,6 +157,7 @@ func newWithAssets(
 	apiMux.HandleFunc(fileContentPattern, s.serveWebFileContent)
 	apiMux.HandleFunc(filePreviewPattern, s.serveWebFilePreview)
 	apiMux.HandleFunc(streamPattern, s.serveStream)
+	apiMux.HandleFunc(terminalSocketPattern, s.serveTerminalSocket)
 	apiMux.HandleFunc(worktreeOperationOutputPattern, s.serveWorktreeOperationOutput)
 	webapi.HandlerWithOptions(webapi.NewStrictHandler(s, nil), webapi.StdHTTPServerOptions{
 		BaseURL:          "",

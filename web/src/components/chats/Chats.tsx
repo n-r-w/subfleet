@@ -1,8 +1,8 @@
 import { ArrowRightOutlined, DatabaseOutlined, PlusOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Spin } from 'antd';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
-import { taskPath } from '../../state/useReview';
+import { taskDestination } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { detachedCheckoutLabel, stoppedLabel, taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
@@ -236,6 +236,7 @@ export function Chats({
   error: Error | null;
 }) {
   const navigate = useNavigate();
+  const { search: routeSearch } = useLocation();
   const { message } = AntApp.useApp();
   const { copy, manualDialog } = useCopyText();
   async function copyPath(path: string) {
@@ -267,7 +268,7 @@ export function Chats({
           data-unread={outcome ? 'true' : undefined}
           aria-current={selected === task.id ? 'page' : undefined}
           onClick={() => {
-            void navigate(taskPath(task.id));
+            void navigate(taskDestination(task.id, routeSearch));
             onSelect?.();
           }}
         >

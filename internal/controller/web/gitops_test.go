@@ -22,7 +22,7 @@ func TestGitCommitHTTP(t *testing.T) {
 	t.Parallel()
 	// Arrange a commit request and a later push failure after a successful local commit.
 	mock := NewMockGitOpsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock, nil)
 	const path = "/api/v1/web/tasks/task/git/commit"
 	const body = `{"root":"/checkout","session_id":"member","message":"Ready","expected_branch":"main",
         "expected_index_hash":"fingerprint","push":true,"remote":"origin",
@@ -167,7 +167,7 @@ func TestGitOperationHTTP(t *testing.T) {
 	t.Parallel()
 	// Arrange accepted requests against one checkout.
 	mock := NewMockGitOpsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock, nil)
 	const taskID, root, path = "task", "/checkout", "one.go"
 	const prefix = "/api/v1/web/tasks/" + taskID + "/git/"
 	const target = `{"root":"/checkout"}`
@@ -283,7 +283,7 @@ func TestGitWritingHTTP(t *testing.T) {
 	t.Parallel()
 	// Arrange explicit review selections, an editable commit draft, and an editable review draft.
 	mock := NewMockGitOpsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mock, nil)
 	const prefix = "/api/v1/web/tasks/task/git/"
 	const root, task, remote, source, target = "/checkout", "task", "origin", "topic", "main"
 	const pair = `"root":"/checkout","remote":"origin","source_branch":"topic","target_branch":"main"`

@@ -296,7 +296,7 @@ func (s *Service) ValidateWorktreeForLaunch(ctx context.Context, key, id, cwd st
 	if err != nil {
 		return workspace.Worktree{}, err
 	}
-	if originErr := s.validateWorktreeOrigin(ctx, w, physical); originErr != nil {
+	if originErr := s.validateWorktreeOrigin(ctx, w, physical, mo.None[string]()); originErr != nil {
 		return workspace.Worktree{}, originErr
 	}
 	return w, nil
@@ -320,8 +320,13 @@ func (s *Service) readyWorktree(ctx context.Context, key, id string) (workspace.
 	return w, nil
 }
 
-// validateWorktreeOrigin checks membership and linked identity of an already resolved physical directory.
-func (s *Service) validateWorktreeOrigin(ctx context.Context, w workspace.Worktree, physical string) error {
+// validateWorktreeOrigin checks membership and checkout identities for an already resolved physical directory.
+func (s *Service) validateWorktreeOrigin(
+	ctx context.Context,
+	w workspace.Worktree,
+	physical string,
+	common mo.Option[string],
+) error {
 	if physical != w.Path && !workspace.IsStrictlyInside(physical, w.Path) {
 		return workspace.ErrWorktreeNotFound
 	}
@@ -329,16 +334,21 @@ func (s *Service) validateWorktreeOrigin(ctx context.Context, w workspace.Worktr
 	if err != nil {
 		return err
 	}
-	return s.verifyLinkedOrigin(ctx, p, w.Path, physical)
+	return s.verifyLinkedOrigin(ctx, p, w.Path, physical, common)
 }
 
 // verifyLinkedCheckout requires the registered path to remain a linked checkout of the same repository.
 func (s *Service) verifyLinkedCheckout(ctx context.Context, p workspace.Project, path string) error {
-	return s.verifyLinkedOrigin(ctx, p, path, path)
+	return s.verifyLinkedOrigin(ctx, p, path, path, mo.None[string]())
 }
 
-// verifyLinkedOrigin rejects nested repositories as well as replaced worktree roots.
-func (s *Service) verifyLinkedOrigin(ctx context.Context, p workspace.Project, root, cwd string) error {
+// verifyLinkedOrigin uses one observation to reject replaced roots, nested repositories, and stale member origins.
+func (s *Service) verifyLinkedOrigin(
+	ctx context.Context,
+	p workspace.Project,
+	root, cwd string,
+	common mo.Option[string],
+) error {
 	checkout, err := s.git.InspectCheckout(ctx, cwd)
 	if err != nil {
 		return err
@@ -346,7 +356,7 @@ func (s *Service) verifyLinkedOrigin(ctx context.Context, p workspace.Project, r
 	if !checkout.MatchesLinked(root, p.GitCommonDir) {
 		return workspace.ErrWorktreeRemoved
 	}
-	return nil
+	return matchSessionGitIdentity(checkout, common)
 }
 
 // WorktreeRemovedForTask applies durable removal before checking the task's original physical directory.
