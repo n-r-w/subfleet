@@ -34,8 +34,9 @@ func (s *Service) ListWebTerminals(
 	var launchError *webapi.WebTerminalError
 	if list.LaunchError != nil {
 		detail, status := terminalFailure(list.LaunchError)
+		// Preserve discovery of retained tabs even when live checkout verification returns an unclassified failure.
 		if status == http.StatusInternalServerError {
-			return webapi.ListWebTerminals500JSONResponse{Error: list.LaunchError.Error()}, nil
+			detail.Code = webapi.WebTerminalErrorCodeMissingDirectory
 		}
 		launchError = &detail
 	}

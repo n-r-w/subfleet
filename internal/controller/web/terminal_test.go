@@ -4,11 +4,13 @@ package web
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -77,6 +79,39 @@ func TestWebTerminalREST(t *testing.T) {
 
 	// Assert close succeeds without a working-directory lookup.
 	require.Equal(t, http.StatusNoContent, response.Code)
+
+	// Arrange a resolved scope with a retained tab and an unclassified checkout verification failure.
+	uc.EXPECT().ListTerminals(gomock.Any(), target).Return(TerminalList{
+		CWD: mo.Some("/broken-git"),
+		Sessions: []TerminalSession{{
+			ID:        "term-retained",
+			TaskID:    "task",
+			CWD:       "/broken-git",
+			Title:     "zsh",
+			Shell:     "/bin/zsh",
+			Status:    TerminalRunning,
+			ExitCode:  mo.None[int](),
+			CreatedAt: time.Unix(1700000000, 0).UTC(),
+		}},
+		LaunchError: errors.New("git rev-parse failed: broken gitdir"),
+	}, nil)
+
+	// Act by listing the scope while live verification fails with an unclassified error.
+	response = httptest.NewRecorder()
+	svc.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+		"/api/v1/web/tasks/task/terminals?session_id=member", nil))
+
+	// Assert the existing tab stays discoverable with the original diagnostic in launch_error.
+	require.Equal(t, http.StatusOK, response.Code)
+	var degraded webapi.WebTerminalListResponse
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &degraded))
+	require.NotNil(t, degraded.Cwd)
+	require.Equal(t, "/broken-git", *degraded.Cwd)
+	require.Len(t, degraded.Sessions, 1)
+	require.Equal(t, "term-retained", degraded.Sessions[0].Id)
+	require.NotNil(t, degraded.LaunchError)
+	require.Equal(t, webapi.WebTerminalErrorCodeMissingDirectory, degraded.LaunchError.Code)
+	require.Contains(t, degraded.LaunchError.Error, "broken gitdir")
 }
 
 // TestWebTerminalOriginRejectsBeforeAttach verifies the upgrade rejects a foreign authority.
