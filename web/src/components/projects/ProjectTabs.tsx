@@ -5,6 +5,7 @@ export function ProjectTabs<Key extends string>({
   active,
   onSelect,
   disabled,
+  idPrefix = 'sf-project',
 }: {
   /** Accessible name of the tab group. */
   label: string;
@@ -16,6 +17,8 @@ export function ProjectTabs<Key extends string>({
   onSelect: (key: Key) => void;
   /** Prevents leaving the form during submission. */
   disabled?: boolean;
+  /** Prefix for tab and tabpanel IDs so peer dialogs remain distinct. */
+  idPrefix?: string;
 }) {
   return (
     <div role="tablist" aria-label={label} className="sf-project-tabs">
@@ -24,8 +27,8 @@ export function ProjectTabs<Key extends string>({
           key={key}
           type="button"
           role="tab"
-          id={`sf-project-${key}-tab`}
-          aria-controls={`sf-project-${key}-panel`}
+          id={`${idPrefix}-${key}-tab`}
+          aria-controls={`${idPrefix}-${key}-panel`}
           aria-selected={active === key}
           tabIndex={active === key ? 0 : -1}
           disabled={disabled}

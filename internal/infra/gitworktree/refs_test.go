@@ -7,21 +7,21 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	wsuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 // TestRefRecords verifies fetch ownership independent of namespace and incomplete tracking data.
 func TestRefRecords(t *testing.T) {
 	t.Parallel()
 	// Arrange one remote ref with two configured remotes with matching name prefixes.
-	line := strings.Join([]string{"refs/remotes/team/upstream/feature", "oid", "", "", "1689999999", ""}, "\x00")
+	line := strings.Join([]string{
+		"refs/remotes/team/upstream/feature", "oid", "", "", "1689999999", "", "", "", "",
+	}, "\x00")
 	specs := map[string][]string{
 		"team":          {"+refs/heads/*:refs/remotes/team/unused/*"},
 		"team/upstream": {"+refs/heads/*:refs/remotes/team/upstream/*"},
 	}
 	// Act on the Git output.
-	var refs wsuc.RawGitRefs
+	var refs RefObservation
 	_, err := readDetails(&refs, line, specs)
 	require.NoError(t, err)
 	require.Len(t, refs.Remote, 1)

@@ -1,12 +1,16 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ProjectMemoryTab } from '../memory/ProjectMemoryTab';
+import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { ProjectDialog } from './ProjectDialog';
 import { ProjectSetupScript } from './ProjectSetupScript';
 import { ProjectTabs } from './ProjectTabs';
 import { ProjectWorktreesPanel } from './ProjectWorktreesPanel';
 
 /** Top-level views in project settings. */
-type ProjectSettingsTab = 'worktrees' | 'setup' | 'memory';
+type ProjectSettingsTab = 'worktrees' | 'setup' | 'memory' | 'git';
+
+/** Git settings code is needed only for the corresponding project tab. */
+const ProjectGitSettingsTab = lazy(() => import('../settings/ProjectGitSettingsTab'));
 
 /** The one settings panel available for any directory. */
 const MEMORY_TAB = { key: 'memory', label: 'Memory' } as const;
@@ -16,6 +20,7 @@ const TABS = [
   { key: 'worktrees', label: 'Worktrees' },
   { key: 'setup', label: 'Setup script' },
   MEMORY_TAB,
+  { key: 'git', label: 'Git writing' },
 ] as const;
 
 /** A project management surface separate from chat launch. */
@@ -76,6 +81,13 @@ export default function ProjectSettingsModal({
             onClose={onClose}
           />
         </>
+      )}
+      {isGit && tab === 'git' && (
+        <ChunkErrorBoundary errorTitle="Git writing settings could not be loaded.">
+          <Suspense fallback={<ChunkLoading />}>
+            <ProjectGitSettingsTab projectKey={projectKey} onClose={onClose} />
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
       {tab === 'memory' && (
         <ProjectMemoryTab

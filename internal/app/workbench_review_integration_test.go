@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +35,23 @@ agents: {worker: {backend: fixture, description: Test worker}}
 	base := "http://" + daemon.Addr()
 	client, err := operator.NewClientWithResponses(base)
 	require.NoError(t, err)
+	// Act by listing the registered writing namespaces and eligible backends.
+	settings, err := client.GetWebSettingsWithResponse(ctx, &operator.GetWebSettingsParams{Namespace: nil})
+	require.NoError(t, err)
+	require.NotNil(t, settings.JSON200, string(settings.Body))
+	// Assert both writing namespaces are registered independently and share the live catalog.
+	require.Len(t, settings.JSON200.Namespaces, 2)
+	require.Equal(t, "git.commit", settings.JSON200.Namespaces[0].Namespace)
+	require.Equal(t, "git.review", settings.JSON200.Namespaces[1].Namespace)
+	writers, err := client.GitWritingBackendsWithResponse(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, writers.JSON200, string(writers.Body))
+	require.Equal(
+		t,
+		[]operator.WebWritingBackend{{Name: "fixture", Available: true, Diagnostic: nil}},
+		writers.JSON200.Backends,
+	)
+
 	session := connectTestMCP(t, ctx, base+mcpwire.Path)
 	defer func() { _ = session.Close() }()
 	for i, cwd := range []string{dir, ""} {
@@ -79,7 +97,131 @@ agents: {worker: {backend: fixture, description: Test worker}}
 		} else {
 			require.NotNil(t, changes.JSON200, string(changes.Body))
 			require.Equal(t, dir, changes.JSON200.Root)
+			// Act with an unrelated root and assert that it cannot authorize a Git action.
+			stale, e := client.GitStageWithResponse(ctx, id, operator.GitStageJSONRequestBody{
+				Root:      t.TempDir(),
+				SessionId: nil,
+				Paths:     nil,
+				All:       new(true),
+			})
+			require.NoError(t, e)
+			require.Equal(t, http.StatusConflict, stale.StatusCode(), string(stale.Body))
+			require.NotNil(t, stale.JSON409)
+			require.Equal(t, operator.WebGitErrorCodeStale, stale.JSON409.Code)
+			checkGitCommitHistory(t, ctx, client, id, dir)
 		}
+	}
+}
+
+// checkGitCommitHistory exercises the reviewed index and both historical diff selectors through the running daemon.
+func checkGitCommitHistory(t *testing.T, ctx context.Context, client *operator.ClientWithResponses, id, dir string) {
+	t.Helper()
+	// Arrange a base commit and a changed file in the registered checkout.
+	const path = "source.txt"
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		return string(out)
+	}
+	git("config", "user.name", "Review")
+	git("config", "user.email", "test@example.com")
+	git("symbolic-ref", "HEAD", "refs/heads/topic")
+	file := filepath.Join(dir, path)
+	require.NoError(t, os.WriteFile(file, []byte("base\n"), 0o600))
+	git("add", path)
+	git("commit", "-m", "base")
+	git("branch", "comparison")
+	require.NoError(t, os.WriteFile(file, []byte("staged\n"), 0o600))
+	// Act by staging one file, then make an unstaged edit before reading the index hash.
+	stage, err := client.GitStageWithResponse(ctx, id, operator.GitStageJSONRequestBody{
+		Root:      dir,
+		SessionId: nil,
+		Paths:     new([]string{path}),
+		All:       nil,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, stage.JSON200, string(stage.Body))
+	require.NoError(t, os.WriteFile(file, []byte("unstaged\n"), 0o600))
+	changes, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{
+		SessionId: nil,
+		Base:      new("comparison"),
+		Commit:    nil,
+	})
+	// Assert the response includes one change with two active layers and a reviewed index snapshot.
+	require.NoError(t, err)
+	require.NotNil(t, changes.JSON200, string(changes.Body))
+	require.NotNil(t, changes.JSON200.GitState)
+	require.NotEmpty(t, changes.JSON200.GitState.IndexHash)
+	require.Len(t, changes.JSON200.Files, 1)
+	require.Equal(t, "M", changes.JSON200.Files[0].Index.Status)
+	require.Equal(t, "M", changes.JSON200.Files[0].Worktree.Status)
+	// Act on an empty precondition, then on the reviewed hash.
+	cmd := operator.GitCommitJSONRequestBody{
+		Root:              dir,
+		SessionId:         nil,
+		Message:           "stage only",
+		ExpectedBranch:    new("topic"),
+		ExpectedIndexHash: "",
+		Push:              nil,
+		Remote:            nil,
+		DestinationBranch: nil,
+		SetUpstream:       nil,
+	}
+	stale, err := client.GitCommitWithResponse(ctx, id, cmd)
+	require.NoError(t, err)
+	require.NotNil(t, stale.JSON409, string(stale.Body))
+	require.Equal(t, operator.WebGitErrorCodeStaleIndex, stale.JSON409.Code)
+	require.Equal(t, "base\n", git("show", "HEAD:"+path))
+	cmd.ExpectedIndexHash = changes.JSON200.GitState.IndexHash
+	committed, err := client.GitCommitWithResponse(ctx, id, cmd)
+	// Assert the commit changed HEAD, but did not consume the unstaged edit.
+	require.NoError(t, err)
+	require.NotNil(t, committed.JSON200, string(committed.Body))
+	require.True(t, committed.JSON200.Committed)
+	require.Equal(t, "staged\n", git("show", "HEAD:"+path))
+	require.Contains(t, git("diff", "--", path), "+unstaged")
+	// Act by comparing to the base and selecting the new commit.
+	oid := committed.JSON200.CommitOid
+	history, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{
+		SessionId: nil,
+		Base:      new("comparison"),
+		Commit:    &oid,
+	})
+	// Assert these views supplement rather than replace the local edit.
+	require.NoError(t, err)
+	require.NotNil(t, history.JSON200, string(history.Body))
+	require.Len(t, history.JSON200.Files, 1)
+	require.NotNil(t, history.JSON200.Committed)
+	require.Equal(t, int32(1), history.JSON200.Committed.CommitCount)
+	require.NotNil(t, history.JSON200.RecentCommits)
+	require.Equal(t, oid, (*history.JSON200.RecentCommits)[0].Oid)
+	require.NotNil(t, history.JSON200.SelectedCommit)
+	require.Equal(t, oid, history.JSON200.SelectedCommit.Oid)
+	for _, layer := range []operator.WebGitDiffLayer{operator.Committed, operator.Commit} {
+		// Act by reading the same file in each historical scope.
+		patch, patchErr := client.GetDiffWithResponse(ctx, id, &operator.GetDiffParams{
+			Root:      dir,
+			Path:      path,
+			SessionId: nil,
+			Layer:     &layer,
+			Base:      new("comparison"),
+			Commit:    &oid,
+		})
+		// Assert historical patches do not masquerade as either local layer.
+		require.NoError(t, patchErr)
+		require.NotNil(t, patch.JSON200, string(patch.Body))
+		require.NotNil(t, patch.JSON200.Committed)
+		require.Contains(t, *patch.JSON200.Committed, "+staged")
+		require.NotContains(t, *patch.JSON200.Committed, "unstaged")
+		require.Empty(t, patch.JSON200.Index)
+		require.Empty(t, patch.JSON200.Worktree)
+		require.Empty(t, patch.JSON200.File.Index.Status)
+		require.Empty(t, patch.JSON200.File.Worktree.Status)
+		require.NotNil(t, patch.JSON200.CommittedLayer)
+		require.Equal(t, "M", patch.JSON200.CommittedLayer.Status)
 	}
 }
 
@@ -91,7 +233,11 @@ func checkReview(
 ) {
 	t.Helper()
 	// Arrange a shared checkout with an initially unavailable Git status.
-	selected := &operator.GetChangesParams{SessionId: &child}
+	selected := &operator.GetChangesParams{
+		SessionId: &child,
+		Base:      nil,
+		Commit:    nil,
+	}
 	// Act on the member before Git initialization.
 	missing, err := client.GetChangesWithResponse(ctx, id, selected)
 	// Assert the selected error is preserved without duplicating the root in navigation.
@@ -141,13 +287,20 @@ func checkReview(
 	require.Len(t, status.Files, 1)
 	require.Equal(t, 1, status.Files[0].Index.Lines.Added)
 	require.Equal(t, 1, status.Files[0].Worktree.Lines.Removed)
-	foreign, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{SessionId: new("sf-999")})
+	foreign, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{
+		SessionId: new("sf-999"),
+		Base:      nil,
+		Commit:    nil,
+	})
 	require.NoError(t, err)
 	require.NotNil(t, foreign.JSON404)
 	params := &operator.GetDiffParams{
 		SessionId: &child,
 		Root:      t.TempDir(),
 		Path:      path,
+		Layer:     nil,
+		Base:      nil,
+		Commit:    nil,
 	}
 	stale, err := client.GetDiffWithResponse(ctx, id, params)
 	require.NoError(t, err)

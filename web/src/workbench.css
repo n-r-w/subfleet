@@ -118,25 +118,6 @@
   background: var(--sf-surface);
   font-size: 9px;
 }
-.sf-settings-content {
-  width: min(320px, calc(100vw - 42px));
-  max-height: calc(100vh - 72px);
-  overflow-y: auto;
-}
-
-@media (max-width: 420px) {
-  .sf-settings-popover.ant-popover {
-    /* biome-ignore lint/complexity/noImportantStyles: Override the popup engine's inline horizontal offsets on phones. */
-    inset-inline: 12px !important;
-  }
-  .sf-settings-popover .ant-popover-arrow {
-    display: none;
-  }
-  .sf-settings-content {
-    width: 100%;
-  }
-}
-
 .sf-project-memory-badge {
   position: relative;
   display: inline-flex;
@@ -156,7 +137,6 @@
   margin: 0;
   border: 0;
   padding: 0;
-  max-width: 225px;
   color: var(--sf-text);
 }
 .sf-sending legend {
@@ -326,6 +306,10 @@
   padding: 10px;
   scrollbar-gutter: stable;
 }
+.sf-diff-head .sf-path-copy-btn:not(:hover, :focus-visible) {
+  border-color: transparent;
+  background: transparent;
+}
 .sf-diff-head strong {
   display: flex;
   font-family: var(--sf-font-mono);
@@ -351,6 +335,11 @@
   max-width: 35%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+@media (max-width: 520px) {
+  .sf-pill.sf-diff-branch {
+    display: none;
+  }
 }
 .sf-failure {
   border: 1px solid var(--sf-border);
@@ -721,6 +710,7 @@
 }
 
 .sf-side > header:has(.sf-tabs) {
+  container-type: inline-size;
   flex-wrap: nowrap;
   padding-block: 0;
 }
@@ -745,6 +735,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Keep the active count visible even when the Inspector reaches its minimum width. */
+.sf-workbench-tab:has(.sf-count) {
+  flex-shrink: 0;
+}
+
+@container (max-width: 260px) {
+  .sf-tabs {
+    gap: 0;
+  }
+
+  .sf-workbench-tab {
+    padding-inline: 2px;
+  }
 }
 
 .sf-workbench-tab:hover {

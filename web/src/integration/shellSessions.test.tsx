@@ -26,6 +26,26 @@ import { transcriptHistory } from '../test/transcript';
 describe('MonitorShell cached data preservation and timestamps', () => {
   registerMonitorShellHooks();
 
+  // Activity shows only positive active subagent counts for the selected chat.
+  it.each([0, 123])('shows the Activity count for %i active subagents', async (active) => {
+    // Arrange a chat with a known active count.
+    globalThis.fetch = vi.fn(async (input) => {
+      const { pathname } = new URL(String(input), location.origin);
+      if (pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (pathname.endsWith('/orch-alpha'))
+        return Response.json({ ...detail, task: { ...task, active_count: active } });
+      return Response.json(page);
+    });
+
+    // Act by opening the chat.
+    browse('/tasks/orch-alpha');
+    const activity = await screen.findByRole('button', { name: 'Show activity' });
+
+    // Assert the full count is visible or omitted when idle.
+    if (active) expect(within(activity).getByText(String(active))).toBeVisible();
+    else expect(activity).not.toHaveTextContent(/\d/);
+  });
+
   // Group membership is local to each session and discarded on confirmed deletion.
   it('restores a session group after a view switch but not after its session is deleted', async () => {
     // Arrange two session views with overlapping numeric member keys.

@@ -18,6 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
+	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
@@ -50,6 +51,7 @@ var (
 	_ executionuc.CatalogPolicy     = (*Service)(nil)
 	_ daemon.CatalogLifecycle       = (*Service)(nil)
 	_ hook.Catalog                  = (*Service)(nil)
+	_ gitopsuc.CatalogReader        = (*Service)(nil)
 )
 
 // New takes ownership of the validated configuration snapshot.

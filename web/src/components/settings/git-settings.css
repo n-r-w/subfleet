@@ -1,0 +1,169 @@
+.sf-git-settings {
+  color: var(--sf-text);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sf-git-settings-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.sf-project-dialog .sf-settings-slot {
+  height: clamp(320px, calc(100dvh - 220px), 390px);
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 2px 10px 0;
+}
+.sf-git-settings-empty {
+  margin: 0;
+  color: var(--sf-text-muted);
+}
+.sf-viewer-mode.sf-git-settings-toggle.ant-segmented {
+  --ant-segmented-item-selected-bg: var(--sf-surface-hover);
+  --ant-segmented-item-selected-color: var(--sf-text);
+  align-self: flex-start;
+}
+.sf-git-settings-reset {
+  margin-inline-end: auto;
+}
+.sf-git-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.sf-git-exec-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.15fr;
+  gap: 10px;
+  min-width: 0;
+}
+.sf-git-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.sf-git-settings-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  min-width: 0;
+}
+.sf-git-settings-label > span {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.sf-git-settings-label small {
+  color: var(--sf-text-muted);
+  border-radius: 4px;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 17px;
+  background: var(--sf-surface-hover);
+  white-space: nowrap;
+}
+.sf-git-settings-label small[data-override="true"] {
+  color: var(--sf-link);
+  background: color-mix(in srgb, var(--sf-accent) 14%, transparent);
+}
+.sf-git-settings-label .sf-inline-action.ant-btn,
+.sf-project-dialog .sf-git-settings-label .sf-inline-action.ant-btn {
+  margin-inline-start: auto;
+  height: 20px;
+  min-height: 0;
+  padding: 0 4px;
+  font-size: 11.5px;
+}
+.sf-git-thinking-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  border: 0;
+  padding: 0;
+  margin: 2px 0 0;
+  min-inline-size: 0;
+}
+.sf-git-chip {
+  border: 1px solid var(--sf-border);
+  background: var(--sf-surface);
+  color: var(--sf-text-muted);
+  border-radius: 999px;
+  padding: 0 7px;
+  font: 500 11px / 1.65 inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sf-git-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.sf-git-chip[aria-pressed="true"] {
+  color: var(--sf-link);
+  border-color: color-mix(in srgb, var(--sf-accent) 55%, var(--sf-border));
+  background: color-mix(in srgb, var(--sf-accent) 12%, transparent);
+}
+.sf-git-chip:hover:not(:disabled) {
+  color: var(--sf-text);
+  border-color: var(--sf-btn-border);
+  background: var(--sf-surface-hover);
+}
+.sf-git-prompt-preview summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--sf-text-muted);
+  user-select: none;
+}
+.sf-git-prompt-preview summary::-webkit-details-marker {
+  display: none;
+}
+.sf-git-prompt-preview summary:hover {
+  color: var(--sf-text);
+}
+.sf-git-prompt-chevron {
+  font-size: 10px;
+  transition: transform 120ms ease;
+}
+.sf-git-prompt-preview[open] .sf-git-prompt-chevron {
+  transform: rotate(90deg);
+}
+.sf-git-prompt-pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--sf-bg);
+  border: 1px solid var(--sf-border);
+  font: 11.5px / 1.5 var(--sf-font-mono);
+  color: var(--sf-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sf-git-prompt-fixed {
+  color: var(--sf-text-muted);
+}
+.sf-git-settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.sf-git-settings-footer {
+  margin-top: auto;
+}
+.sf-git-settings [role="alert"] {
+  color: var(--sf-hl-keyword);
+  white-space: pre-wrap;
+}
+@media (max-width: 560px) {
+  .sf-git-exec-grid {
+    grid-template-columns: 1fr;
+  }
+}

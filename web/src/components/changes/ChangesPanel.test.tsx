@@ -1,0 +1,617 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { Changes } from '../../api/types';
+import { registerMonitorShellHooks } from '../../test/monitorShell';
+import { browse, detail, page, task } from '../../test/shell';
+import { checkoutState, mixedChanges, reviewStatus } from './fixtures.testdata';
+
+registerMonitorShellHooks();
+
+/** Provides a running shell with changing checkout snapshots and records explicit writes. */
+function installCheckout(
+  initial: Changes,
+  onCommit?: () => unknown,
+  onReview = () => Promise.resolve(Response.json(reviewStatus)),
+) {
+  let checkout = initial;
+  const requests: { endpoint: string; body: Record<string, unknown> }[] = [];
+  const reads: URL[] = [];
+  const reviews: URL[] = [];
+  globalThis.fetch = vi.fn(async (input, init) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+    if (url.pathname.endsWith('/orch-alpha')) return Response.json({ ...detail, task });
+    if (url.pathname.endsWith('/changes')) return Response.json(checkout);
+    if (url.pathname.endsWith('/diff')) {
+      reads.push(url);
+      return Response.json({
+        file: {
+          path: url.searchParams.get('path'),
+          preview: 'text',
+          index: { status: '' },
+          worktree: { status: '' },
+        },
+        index: 'staged only patch',
+        worktree: 'working copy patch',
+        committed: ['commit', 'committed'].includes(url.searchParams.get('layer') ?? '')
+          ? 'example patch'
+          : undefined,
+        committed_layer: { status: 'A', lines: { added: 5, removed: 0 } },
+      });
+    }
+    if (url.pathname.includes('/git/') && init?.method === 'POST') {
+      requests.push({
+        endpoint: url.pathname.split('/').at(-1) ?? '',
+        body: JSON.parse(String(init.body)),
+      });
+      if (url.pathname.endsWith('/draft-commit'))
+        return Response.json({ message: 'Generated from index', index_hash: 'index-1' });
+      if (url.pathname.endsWith('/commit'))
+        return Response.json(
+          onCommit?.() ?? { committed: true, commit_oid: 'new', short_oid: 'new' },
+        );
+      return Response.json({});
+    }
+    if (url.pathname.endsWith('/git/review')) {
+      reviews.push(url);
+      return onReview();
+    }
+    return Response.json(page);
+  });
+  return {
+    requests,
+    reads,
+    reviews,
+    replace: (value: Changes) => {
+      checkout = value;
+    },
+  };
+}
+
+beforeEach(() => localStorage.clear());
+
+// Staging and unstaging use only the selected Git layer, including both ends of a rename.
+it('stages the working copy and unstages both paths of a rename', async () => {
+  // Arrange
+  const { requests } = installCheckout(mixedChanges);
+  browse('/tasks/orch-alpha?panel=changes');
+  const choices = await screen.findAllByRole('button', { name: 'new.ts' });
+  const staged = within(choices[0]?.parentElement as HTMLElement);
+  const unstaged = within(choices[1]?.parentElement as HTMLElement);
+  // Act
+  fireEvent.click(unstaged.getByRole('button', { name: 'Stage' }));
+  // Assert
+  await waitFor(() =>
+    expect(requests).toContainEqual({
+      endpoint: 'stage',
+      body: { root: '/repo', paths: ['src/new.ts'] },
+    }),
+  );
+  // Act
+  await waitFor(() => expect(staged.getByRole('button', { name: 'Unstage' })).toBeEnabled());
+  fireEvent.click(staged.getByRole('button', { name: 'Unstage' }));
+  // Assert
+  await waitFor(() =>
+    expect(requests).toContainEqual({
+      endpoint: 'unstage',
+      body: { root: '/repo', paths: ['old/previous.ts', 'src/new.ts'] },
+    }),
+  );
+});
+
+// Destructive scope is captured at confirmation, not re-expanded when the checkout updates.
+it('deletes only confirmed untracked leaves and discards only tracked changes', async () => {
+  // Arrange
+  const fixture = installCheckout(mixedChanges);
+  browse('/tasks/orch-alpha?panel=changes');
+  // Act
+  fireEvent.click(await screen.findByRole('button', { name: 'Changes actions' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete untracked files (1)' }));
+  const modalTitle = await screen.findByText('Delete untracked files?');
+  const modal = within(modalTitle.closest('[role="dialog"]') as HTMLElement);
+  // Assert
+  await waitFor(() => expect(modal.getByText('src/ignored.txt')).toBeVisible());
+  // Act: an external write arrives while confirmation is open.
+  fixture.replace({
+    ...mixedChanges,
+    files: [
+      ...mixedChanges.files,
+      { path: 'src/later.txt', index: { status: '' }, worktree: { status: '?' }, preview: 'text' },
+    ],
+  });
+  act(() => window.dispatchEvent(new Event('focus')));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'later.txt' })).toBeVisible());
+  fireEvent.click(modal.getByRole('button', { name: 'Delete (1)' }));
+  // Assert
+  await waitFor(() =>
+    expect(fixture.requests).toContainEqual({
+      endpoint: 'delete-untracked',
+      body: { root: '/repo', paths: ['src/ignored.txt'] },
+    }),
+  );
+  // Act
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Discard all' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Discard all' }));
+  const discardTitle = await screen.findByText('Discard unstaged changes?');
+  const discard = within(discardTitle.closest('[role="dialog"]') as HTMLElement);
+  fireEvent.click(discard.getByRole('button', { name: 'Discard (1)' }));
+  // Assert
+  await waitFor(() =>
+    expect(fixture.requests).toContainEqual({
+      endpoint: 'discard',
+      body: { root: '/repo', paths: ['src/new.ts'] },
+    }),
+  );
+});
+
+// A live update cannot turn an already open discard into permission to delete.
+it('freezes the operation of an open single-file confirmation', async () => {
+  // Arrange an unstaged edit to a file that is also staged.
+  const fixture = installCheckout(mixedChanges);
+  browse('/tasks/orch-alpha?panel=changes');
+  const [, unstaged] = await screen.findAllByRole('button', { name: 'new.ts' });
+  const row = within(unstaged?.parentElement as HTMLElement);
+  fireEvent.click(row.getByRole('button', { name: 'Discard' }));
+  await waitFor(() => expect(screen.getByText('Discard unstaged changes?')).toBeVisible());
+
+  // Act by observing the file become untracked while the confirmation remains open.
+  fixture.replace({
+    ...mixedChanges,
+    files: mixedChanges.files.map((file) =>
+      file.path === 'src/new.ts'
+        ? { ...file, index: { status: '' }, worktree: { status: '?' } }
+        : file,
+    ),
+  });
+  act(() => window.dispatchEvent(new Event('focus')));
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'new.ts' })).toHaveLength(1));
+
+  // Assert the original authorization cannot execute against the new status.
+  await waitFor(() => expect(screen.getByText('Discard unstaged changes?')).toBeVisible());
+  expect(screen.queryByText('Delete untracked file?')).toBeNull();
+  const confirm = screen
+    .getAllByRole('button', { name: 'Discard' })
+    .find((button) => button.textContent);
+  expect(confirm).toBeDisabled();
+  if (confirm) fireEvent.click(confirm);
+  expect(fixture.requests).toEqual([]);
+});
+
+// A pending hosting lookup must not keep local operations busy.
+it('releases Stage before hosted review refresh finishes and omits the implicit base', async () => {
+  // Arrange a branch whose second hosted lookup stays pending.
+  let calls = 0;
+  let finish: ((value: Response) => void) | undefined;
+  const fixture = installCheckout(mixedChanges, undefined, () =>
+    ++calls === 1
+      ? Promise.resolve(Response.json(reviewStatus))
+      : new Promise((resolve) => {
+          finish = resolve;
+        }),
+  );
+  browse('/tasks/orch-alpha?panel=changes');
+  const [, unstaged] = await screen.findAllByRole('button', { name: 'new.ts' });
+  const stage = within(unstaged?.parentElement as HTMLElement).getByRole('button', {
+    name: 'Stage',
+  });
+  await waitFor(() => expect(calls).toBe(1));
+
+  // Act by staging and waiting for the hosted invalidation to start.
+  fireEvent.click(stage);
+  await waitFor(() => expect(calls).toBe(2));
+
+  // Assert checkout commands are available again while the hosted response is pending.
+  expect(fixture.reviews[0]?.searchParams.has('target')).toBe(false);
+  await waitFor(() => expect(stage).toBeEnabled());
+  finish?.(Response.json(reviewStatus));
+});
+
+// A fallback list from a different base must not open the same path under the old base.
+it('rejects fallback membership for a pinned committed diff', async () => {
+  // Arrange a file that also occurs against the fallback comparison base.
+  const fixture = installCheckout({
+    ...mixedChanges,
+    committed: {
+      base_ref: 'refs/heads/main',
+      files: [{ path: 'report.txt', status: 'M', preview: 'text' }],
+      commit_count: 1,
+    },
+  });
+  // Act by reopening a diff for a deleted base (the Changes response uses main).
+  browse(
+    '/tasks/orch-alpha?panel=changes&root=%2Frepo&diff=report.txt&layer=committed&base=refs%2Fheads%2Fgone',
+  );
+  // Assert no misleading patch is requested.
+  const drawer = within(await screen.findByLabelText('Diff'));
+  expect(await drawer.findByRole('alert')).toBeVisible();
+  expect(fixture.reads).toEqual([]);
+});
+
+// Display labels do not change navigation identity, and historical diffs expose status and stats.
+it('shows a short committed base and the committed diff status', async () => {
+  // Arrange a branch comparison against a canonical tracking ref.
+  const base = 'refs/remotes/origin/main';
+  const fixture = installCheckout({
+    ...mixedChanges,
+    git_state: { ...checkoutState, compare_refs: [base, 'origin/release'] },
+    committed: {
+      base_ref: base,
+      files: [{ path: 'report.txt', status: 'A', added: 5, preview: 'text' }],
+      commit_count: 1,
+    },
+  });
+  browse('/tasks/orch-alpha?panel=changes');
+
+  // Act by inspecting the branch and scope selectors, then opening the committed file.
+  fireEvent.click(await screen.findByRole('button', { name: 'Branches' }));
+  expect(await screen.findByRole('button', { name: 'feat', current: true })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Review scope' }));
+  expect(
+    await screen.findByRole('button', { name: 'All changes', current: true }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Compare to origin/main ›' })).toHaveAttribute(
+    'title',
+    base,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Compare to origin/main ›' }));
+  expect(
+    await screen.findByRole('button', { name: 'origin/main', current: true }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'origin/release', current: false }),
+  ).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: 'report.txt' }));
+
+  // Assert the patch label and badge are human-readable, while the request retains the full ref.
+  const drawer = within(await screen.findByLabelText('Diff'));
+  expect(await drawer.findByRole('heading', { name: 'Committed (origin/main)' })).toHaveAttribute(
+    'title',
+    base,
+  );
+  expect(drawer.getByTitle('Committed · Added')).toHaveTextContent('A');
+  expect(drawer.getByText('+5')).toBeVisible();
+  expect(fixture.reads[0]?.searchParams.get('base')).toBe(base);
+});
+
+// A fresh index invalidates a generated message without losing the text.
+it('requires acknowledging an old generated draft before commit', async () => {
+  // Arrange
+  const fixture = installCheckout(mixedChanges);
+  browse('/tasks/orch-alpha?panel=changes');
+  // Act
+  fireEvent.click(await screen.findByRole('button', { name: 'Generate commit message' }));
+  fireEvent.change(await screen.findByDisplayValue('Generated from index'), {
+    target: { value: 'Edited generated text' },
+  });
+  fixture.replace({ ...mixedChanges, git_state: { ...checkoutState, index_hash: 'index-2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+  // Assert
+  expect(await screen.findByRole('button', { name: 'Keep draft' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Commit' })).toBeDisabled();
+  // Act
+  fireEvent.click(screen.getByRole('button', { name: 'Keep draft' }));
+  fixture.replace({ ...mixedChanges, git_state: { ...checkoutState, index_hash: 'index-3' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+  // Assert the next staging change requires a new acknowledgement without losing the edit.
+  expect(await screen.findByRole('button', { name: 'Keep draft' })).toBeVisible();
+  expect(screen.getByDisplayValue('Edited generated text')).toBeVisible();
+  // Act by acknowledging the current index and committing.
+  fireEvent.click(screen.getByRole('button', { name: 'Keep draft' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Commit' }));
+  // Assert
+  await waitFor(() =>
+    expect(fixture.requests).toContainEqual({
+      endpoint: 'commit',
+      body: {
+        root: '/repo',
+        expected_branch: 'feat',
+        expected_index_hash: 'index-3',
+        message: 'Edited generated text',
+      },
+    }),
+  );
+});
+
+// First publication is confirmed before consuming the index; a remote rejection takes precedence over stale tracking data.
+it('confirms Commit & Push and recommends Fetch when the remote rejects the push', async () => {
+  // Arrange an unpublished branch with a staged rename.
+  const state = {
+    ...checkoutState,
+    upstream: undefined,
+    upstream_remote: undefined,
+    upstream_branch: undefined,
+  };
+  const initial = { ...mixedChanges, git_state: state };
+  let commitCount = 0;
+  const fixture = installCheckout(initial, () => {
+    commitCount += 1;
+    fixture.replace({
+      ...initial,
+      files: initial.files.map((file) => ({ ...file, index: { status: '' } })),
+    });
+    if (commitCount > 1) return { committed: true, commit_oid: 'next', short_oid: 'next' };
+    return {
+      committed: true,
+      commit_oid: 'new',
+      short_oid: 'new',
+      push_succeeded: false,
+      push_error_kind: 'non_fast_forward',
+      push_error: 'Remote advanced',
+    };
+  });
+  browse('/tasks/orch-alpha?panel=changes');
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Commit message' }), {
+    target: { value: 'Ship it' },
+  });
+  // Act by selecting the combined operation.
+  fireEvent.click(screen.getByRole('button', { name: 'Other Git actions' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Commit & Push' }));
+  // Assert that no mutation happens before confirmation.
+  expect(await screen.findByText('feat → origin/feat')).toBeInTheDocument();
+  expect(fixture.requests).toEqual([]);
+  // Act by confirming the displayed publication destination.
+  fireEvent.click(await screen.findByRole('button', { name: 'Commit & Push' }));
+  // Assert the combined request and recovery based on the original failure, not on the cached delta.
+  await waitFor(() =>
+    expect(fixture.requests).toEqual([
+      {
+        endpoint: 'commit',
+        body: {
+          root: '/repo',
+          expected_branch: 'feat',
+          expected_index_hash: 'index-1',
+          message: 'Ship it',
+          push: true,
+          remote: 'origin',
+          destination_branch: 'feat',
+          set_upstream: true,
+        },
+      },
+    ]),
+  );
+  expect(await screen.findByText(/Committed locally \(new\).*Remote advanced/)).toBeVisible();
+  const fetchButton = await screen.findByRole('button', { name: 'Fetch' });
+  await waitFor(() => expect(fetchButton).toBeEnabled());
+
+  // Act by staging and committing another local change without attempting a push.
+  const row = within(screen.getByRole('button', { name: 'new.ts' }).parentElement as HTMLElement);
+  fireEvent.click(row.getByRole('button', { name: 'Stage' }));
+  fixture.replace(initial);
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Commit message' }), {
+    target: { value: 'Local follow-up' },
+  });
+  const commitButton = screen.getByRole('button', { name: 'Commit' });
+  await waitFor(() => expect(commitButton).toBeEnabled());
+  fireEvent.click(commitButton);
+  // Assert a standalone commit does not resolve the rejected push.
+  await waitFor(() =>
+    expect(fixture.requests.at(-1)).toEqual({
+      endpoint: 'commit',
+      body: {
+        root: '/repo',
+        expected_branch: 'feat',
+        expected_index_hash: 'index-1',
+        message: 'Local follow-up',
+      },
+    }),
+  );
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Fetch' })).toBeEnabled());
+  expect(screen.getByText(/Push failed: Remote advanced/)).toBeVisible();
+
+  // Act by fetching and revealing actual divergence.
+  fixture.replace({ ...initial, files: [], git_state: { ...checkoutState, ahead: 1, behind: 1 } });
+  fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
+  // Assert live divergence, not the earlier push failure, controls the recommendation.
+  expect(await screen.findByText(/This branch and its upstream have diverged/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Fetch' })).toBeEnabled();
+
+  // Act by refreshing after another client reconciles the outgoing side.
+  fixture.replace({ ...initial, files: [], git_state: { ...checkoutState, ahead: 0, behind: 1 } });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+  // Assert a behind-only checkout can pull rather than repeatedly fetching.
+  expect(await screen.findByRole('button', { name: 'Pull' })).toBeEnabled();
+  expect(screen.queryByText(/Push failed: Remote advanced/)).toBeNull();
+});
+
+// Staged and unstaged entries can have the same path but must show different patches.
+it('switches between layers of the same path without showing the other patch', async () => {
+  // Arrange
+  installCheckout(mixedChanges);
+  browse('/tasks/orch-alpha?panel=changes');
+  const [staged, unstaged] = await screen.findAllByRole('button', { name: 'new.ts' });
+  if (!staged || !unstaged) throw Error('Expected both entries for the partially staged file');
+  // Act
+  fireEvent.click(staged);
+  const diff = within(await screen.findByLabelText('Diff'));
+  // Assert
+  expect(await diff.findByText('staged only patch')).toBeVisible();
+  expect(diff.queryByText('working copy patch')).toBeNull();
+  // Act
+  fireEvent.click(unstaged);
+  // Assert
+  const next = within(await screen.findByLabelText('Diff'));
+  expect(await next.findByText('working copy patch')).toBeVisible();
+  expect(next.queryByText('staged only patch')).toBeNull();
+});
+
+// A direct historical URL must work with a clean index and page inside the chosen commit.
+it('opens and pages historical diffs without local file membership', async () => {
+  // Arrange
+  const files = ['match-first.txt', 'other.txt', 'match-last.txt'].map((path) => ({
+    path,
+    status: 'M',
+    preview: 'text' as const,
+  }));
+  const selected = {
+    oid: 'old',
+    short_oid: 'old',
+    subject: 'History',
+    author: 'Fixture',
+    committed_at_ms: 0,
+    files,
+  };
+  const fixture = installCheckout({
+    ...mixedChanges,
+    files: [],
+    selected_commit: selected,
+    recent_commits: [selected],
+  });
+  // Act
+  browse('/tasks/orch-alpha?panel=changes&commit=old');
+  // Act by selecting the commit, filtering its paths and opening the first match.
+  fireEvent.click(await screen.findByRole('button', { name: 'Review scope' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'History' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Search files' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search file paths' }), {
+    target: { value: 'match' },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'match-first.txt' }));
+  // Assert
+  const drawer = within(await screen.findByLabelText('Diff'));
+  expect(await drawer.findByText('old History')).toBeVisible();
+  // Act
+  fireEvent.click(drawer.getByRole('button', { name: 'Next file' }));
+  // Assert
+  await waitFor(() =>
+    expect(
+      fixture.reads.map(({ searchParams }) => [
+        searchParams.get('path'),
+        searchParams.get('layer'),
+        searchParams.get('commit'),
+      ]),
+    ).toEqual([
+      ['match-first.txt', 'commit', 'old'],
+      ['match-last.txt', 'commit', 'old'],
+    ]),
+  );
+});
+
+// The review shortcut keeps its action label separate from muted target context and opens the drawer.
+it('renders the review shortcut as a standalone action link beside its target branch', async () => {
+  // Arrange a checkout with local edits and a ready review target.
+  installCheckout(mixedChanges);
+  browse('/tasks/orch-alpha?panel=changes');
+
+  // Act by activating the inline review shortcut.
+  const shortcut = await screen.findByRole('button', { name: 'Create MR' });
+  expect(screen.getByText('→ main')).toBeVisible();
+  fireEvent.click(shortcut);
+
+  // Assert the hosted review drawer opens for the selected pair.
+  expect(await screen.findByLabelText('Hosted review')).toBeVisible();
+});
+
+// Pushing updates hosted review eligibility cleanly and Refresh changes rechecks external host changes.
+it('rechecks hosted review after push and manual refresh without showing stale Up to date', async () => {
+  // Arrange an ahead branch whose post-push review lookup is initially delayed.
+  const aheadCheckout: Changes = {
+    ...mixedChanges,
+    files: [],
+    git_state: { ...checkoutState, ahead: 1, behind: 0, upstream_oid: 'old-oid' },
+  };
+  const syncedCheckout: Changes = {
+    ...mixedChanges,
+    files: [],
+    git_state: { ...checkoutState, ahead: 0, behind: 0, upstream_oid: checkoutState.head_oid },
+  };
+  let pushed = false;
+  let releasePostPushReview!: () => void;
+  const postPushReview = new Promise<void>((resolve) => {
+    releasePostPushReview = resolve;
+  });
+  let existingReview: typeof reviewStatus.existing;
+  const fixture = installCheckout(aheadCheckout, undefined, () => {
+    if (!pushed) return Promise.resolve(Response.json({ ...reviewStatus, source_ahead: 1 }));
+    if (existingReview)
+      return Promise.resolve(
+        Response.json({ ...reviewStatus, lookup_status: 'found', existing: existingReview }),
+      );
+    return postPushReview.then(() => Response.json(reviewStatus));
+  });
+  browse('/tasks/orch-alpha?panel=changes');
+
+  // Act by pushing the outgoing commit and holding the post-push hosted lookup open.
+  const push = await screen.findByRole('button', { name: 'Push' });
+  pushed = true;
+  fixture.replace(syncedCheckout);
+  fireEvent.click(push);
+
+  // Assert the panel indicates review checking rather than reporting a false disabled Up to date.
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Up to date' })).toBeNull());
+  expect(await screen.findByRole('button', { name: /Checking review/i })).toBeDisabled();
+
+  // Act by resolving the post-push review lookup.
+  releasePostPushReview();
+
+  // Assert Create MR appears immediately without leaving the chat.
+  expect(await screen.findByRole('button', { name: 'Create MR' })).toBeEnabled();
+
+  // Act by creating the review externally and clicking Refresh changes.
+  existingReview = {
+    number: 6,
+    title: 'External MR',
+    url: 'https://gitlab.example/team/repo/-/merge_requests/6',
+    draft: false,
+  };
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+
+  // Assert manual refresh rechecks hosted review status and upgrades the CTA to Open MR !6.
+  expect(await screen.findByRole('link', { name: 'Open MR !6' })).toHaveAttribute(
+    'href',
+    existingReview.url,
+  );
+});
+
+// Warm cached negative review lookups show Checking review and manual Refresh supersedes an outdated in-flight lookup.
+it('shows Checking review on cached refetch and cancels stale in-flight lookups on manual refresh', async () => {
+  // Arrange a synced branch with a cached zero-commit review result, followed by a slow focus lookup and a newer manual refresh.
+  const syncedCheckout: Changes = {
+    ...mixedChanges,
+    files: [],
+    git_state: { ...checkoutState, ahead: 0, behind: 0, upstream_oid: checkoutState.head_oid },
+  };
+  let callCount = 0;
+  let releaseFocusLookup!: () => void;
+  const focusLookup = new Promise<void>((resolve) => {
+    releaseFocusLookup = resolve;
+  });
+  const created = {
+    number: 7,
+    title: 'Fresh MR',
+    url: 'https://gitlab.example/team/repo/-/merge_requests/7',
+    draft: false,
+  };
+  installCheckout(syncedCheckout, undefined, () => {
+    callCount += 1;
+    if (callCount === 1)
+      return Promise.resolve(Response.json({ ...reviewStatus, commit_count: 0 }));
+    if (callCount === 2)
+      return focusLookup.then(() => Response.json({ ...reviewStatus, commit_count: 0 }));
+    return Promise.resolve(
+      Response.json({ ...reviewStatus, lookup_status: 'found', existing: created }),
+    );
+  });
+  browse('/tasks/orch-alpha?panel=changes');
+
+  // Assert the initial cached negative result settles as Up to date.
+  expect(await screen.findByRole('button', { name: 'Up to date' })).toBeDisabled();
+
+  // Act by triggering a window focus refetch that stays in flight.
+  fireEvent(window, new Event('focus'));
+
+  // Assert Checking review replaces disabled Up to date during the cached refetch.
+  expect(await screen.findByRole('button', { name: /Checking review/i })).toBeDisabled();
+
+  // Act by clicking manual Refresh changes before the slow focus lookup finishes, then resolving the stale lookup.
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+  expect(await screen.findByRole('link', { name: 'Open MR !7' })).toHaveAttribute(
+    'href',
+    created.url,
+  );
+  releaseFocusLookup();
+
+  // Assert the newer manual refresh result remains active after the outdated lookup settles.
+  await waitFor(() =>
+    expect(screen.getByRole('link', { name: 'Open MR !7' })).toHaveAttribute('href', created.url),
+  );
+});

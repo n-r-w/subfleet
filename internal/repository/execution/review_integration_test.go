@@ -15,7 +15,9 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/review"
+	gitopsinfra "github.com/n-r-w/subfleet/internal/infra/gitops"
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
@@ -65,7 +67,7 @@ func TestReviewScope(t *testing.T) {
  UPDATE sessions SET orchestrator_id='orch-2' WHERE id='foreign';
  INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','Review');
  INSERT INTO managed_conversations(owner,settings,git_error,revision,attempt_id,status)
- VALUES('orch-1','{}','initial discovery failed',1,0,'idle')`, mainDir)
+ VALUES('orch-1','{"Choice":{"Backend":"saved-writer"}}','initial discovery failed',1,0,'idle')`, mainDir)
 	require.NoError(t, err)
 	denied := false
 	files := hostfile.New(func(path string) bool { return denied && strings.HasSuffix(path, "/file") })
@@ -82,7 +84,15 @@ func TestReviewScope(t *testing.T) {
 		nil,
 		nil,
 	)
-	svc := workbench.NewReviewer(inspection.New(state.Reader), projectdir.NewReview(files, ""), checkout, tasks)
+	queries := inspection.New(state.Reader)
+	svc := workbench.NewReviewer(
+		queries,
+		projectdir.NewReview(files, ""),
+		checkout,
+		tasks,
+		gitopsinfra.New(files, checkout),
+		tasks,
+	)
 	task := web.ReviewTarget{
 		TaskID:    "orch-1",
 		SessionID: mo.None[string](),
@@ -97,7 +107,7 @@ func TestReviewScope(t *testing.T) {
 	}
 
 	// Act from the root and a nested member.
-	changes, err := svc.Changes(ctx, task)
+	changes, err := svc.Changes(ctx, task, mo.None[string](), mo.None[string]())
 	// Assert only this task's physical worktrees contribute to sharing.
 	require.NoError(t, err)
 	require.Equal(t, mainDir, changes.Root)
@@ -110,18 +120,34 @@ func TestReviewScope(t *testing.T) {
 	require.Equal(t, mo.Some("second"), changes.Workspaces[1].Branch)
 	require.Equal(t, 1, changes.Workspaces[1].SessionCount)
 	// Act on a delegated checkout after Git recovered on the root.
-	child, err := svc.Changes(ctx, member)
+	child, err := svc.Changes(ctx, member, mo.None[string](), mo.None[string]())
 	// Assert the launch diagnostic belongs to the root, not every checkout in this task.
 	require.NoError(t, err)
 	require.True(t, child.InitialGitError.IsNone())
 	require.Equal(t, mo.Some("second"), child.Branch)
 	// Act from each checkout using the same relative path.
-	first, err := svc.Diff(ctx, shared, mainDir, "sub/file")
+	first, err := svc.Diff(
+		ctx,
+		shared,
+		mainDir,
+		"sub/file",
+		gitops.DiffLayerLocal,
+		mo.None[string](),
+		mo.None[string](),
+	)
 	// Assert review paths are checkout-relative, not relative to the subdirectory.
 	require.NoError(t, err)
 	require.Contains(t, first.Worktree, "+first")
 	// Act with a linked checkout.
-	second, err := svc.Diff(ctx, member, linked, "sub/file")
+	second, err := svc.Diff(
+		ctx,
+		member,
+		linked,
+		"sub/file",
+		gitops.DiffLayerLocal,
+		mo.None[string](),
+		mo.None[string](),
+	)
 	// Assert the selected session's edit is independent.
 	require.NoError(t, err)
 	require.Contains(t, second.Worktree, "+second")
@@ -137,7 +163,7 @@ func TestReviewScope(t *testing.T) {
 	require.Len(t, matches.Items, 1)
 	require.Equal(t, filepath.Join(linked, "unique"), matches.Items[0].AbsPath)
 	// Act and assert that neither arbitrary checkouts nor sessions outside this lineage are selectable.
-	_, err = svc.Diff(ctx, member, mainDir, "sub/file")
+	_, err = svc.Diff(ctx, member, mainDir, "sub/file", gitops.DiffLayerLocal, mo.None[string](), mo.None[string]())
 	require.ErrorIs(t, err, review.ErrStale)
 	_, err = svc.Mentions(ctx, web.ReviewTarget{
 		TaskID:    "orch-1",
@@ -147,7 +173,7 @@ func TestReviewScope(t *testing.T) {
 	_, err = svc.Changes(ctx, web.ReviewTarget{
 		TaskID:    "nested",
 		SessionID: mo.None[string](),
-	})
+	}, mo.None[string](), mo.None[string]())
 	require.ErrorIs(t, err, web.ErrUnknownTask)
 	_, err = svc.Mentions(ctx, web.ReviewTarget{
 		TaskID:    "orch-2",
@@ -156,7 +182,7 @@ func TestReviewScope(t *testing.T) {
 	require.ErrorIs(t, err, web.ErrBrowserNoWorkingDirectory)
 	// Act after a policy change without changing the status row.
 	denied = true
-	diff, err := svc.Diff(ctx, member, linked, "sub/file")
+	diff, err := svc.Diff(ctx, member, linked, "sub/file", gitops.DiffLayerLocal, mo.None[string](), mo.None[string]())
 	// Assert policy is checked again for file contents and mentions.
 	require.ErrorIs(t, err, review.ErrProtected)
 	require.Empty(t, diff.Worktree)

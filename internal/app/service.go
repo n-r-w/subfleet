@@ -24,13 +24,16 @@ import (
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/infra/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
+	gitopsinfra "github.com/n-r-w/subfleet/internal/infra/gitops"
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/infra/hostreview"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/memoryhttp"
 	"github.com/n-r-w/subfleet/internal/infra/operationoutput"
@@ -40,6 +43,7 @@ import (
 	lifecyclerepo "github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	"github.com/n-r-w/subfleet/internal/repository/memorydb"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
+	settingsrepo "github.com/n-r-w/subfleet/internal/repository/settings"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
 	workspacerepo "github.com/n-r-w/subfleet/internal/repository/workspace"
@@ -48,6 +52,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
+	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	lifecycleuc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
@@ -55,6 +60,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	settingsuc "github.com/n-r-w/subfleet/internal/usecase/settings"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	terminaluc "github.com/n-r-w/subfleet/internal/usecase/terminal"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
@@ -228,7 +234,25 @@ func New(
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	}, webFiles, homeDir, git, workspaceStore)
-	reviewer := workbench.NewReviewer(queries, projectdir.NewReview(hostFiles, homeDir), git, workspaces)
+	gitOpsAdapter := gitopsinfra.New(hostFiles, git)
+	writers := []gitopsuc.TextGeneratorRegistration{
+		{Driver: driver.PiRPC, Generator: piAdapter},
+		{Driver: driver.CodexAppServer, Generator: codexAdapter},
+	}
+	validateWriting := gitopsuc.ValidateWritingSettings(agents, writers)
+	settings := settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{
+		{Spec: gitops.CommitNamespaceSpec(), Validate: validateWriting},
+		{Spec: gitops.ReviewNamespaceSpec(), Validate: validateWriting},
+	})
+	reviewer := workbench.NewReviewer(
+		queries,
+		projectdir.NewReview(hostFiles, homeDir),
+		git,
+		workspaces,
+		gitOpsAdapter,
+		workspaces,
+	)
+	gitOps := gitopsuc.New(reviewer, gitOpsAdapter, hostreview.New(), writers, settings, agents, observations)
 	registrations := registration.New(db)
 	if resetErr := registrations.ResetManaged(ctx); resetErr != nil {
 		return nil, errors.Join(fmt.Errorf("reset managed bindings: %w", resetErr), closeStartup())
@@ -282,6 +306,8 @@ func New(
 		workstageuc.New(workstagerepo.New(db), observations),
 		fileBrowser,
 		memSvc,
+		settings,
+		gitOps,
 		terminals,
 	)
 	var webHandler http.Handler

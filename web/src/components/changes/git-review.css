@@ -1,0 +1,61 @@
+.sf-git-review-drawer {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  color: var(--sf-text);
+  background: var(--sf-bg);
+}
+.sf-git-review-body {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 16px;
+}
+.sf-git-review-body > .ant-btn {
+  justify-self: start;
+}
+.sf-git-review-body p {
+  margin-block: 0;
+  color: var(--sf-text-muted);
+}
+.sf-git-review-branches {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+}
+.sf-git-review-branches label {
+  display: grid;
+  gap: 4px;
+}
+.sf-git-review-branches > span {
+  padding-bottom: 5px;
+}
+.sf-git-review-field,
+.sf-git-review-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sf-git-review-body textarea {
+  resize: none;
+}
+.sf-git-review-warning,
+.sf-git-review-body [role="alert"] {
+  border-inline-start: 2px solid var(--sf-hl-warning);
+  padding: 7px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sf-git-review-body [role="alert"] {
+  border-color: var(--sf-hl-keyword);
+}
+@media (max-width: 430px) {
+  .sf-git-review-branches {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sf-git-review-branches > span {
+    display: none;
+  }
+}

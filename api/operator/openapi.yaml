@@ -907,6 +907,67 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebProjectPath'
+  /api/v1/web/git/writing-backends:
+    get:
+      operationId: GitWritingBackends
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWritingBackendsResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
   /api/v1/web/launch-options:
     get:
       operationId: GetLaunchOptions
@@ -1645,6 +1706,117 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebProjectRestoreRequest'
+  /api/v1/web/projects/{projectKey}/settings:
+    get:
+      operationId: GetWebProjectSettings
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: namespace
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsListResponse'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+      tags:
+        - web
+  /api/v1/web/projects/{projectKey}/settings/{namespace}:
+    patch:
+      operationId: PatchWebProjectSettings
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebResolvedSettingsNamespace'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsValidationError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebSettingsPatchRequest'
+    delete:
+      operationId: DeleteWebProjectSettings
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebResolvedSettingsNamespace'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+      tags:
+        - web
   /api/v1/web/projects/{projectKey}/setup-script:
     put:
       operationId: UpdateProjectSetupScript
@@ -1983,6 +2155,90 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebWorkspaceError'
+      tags:
+        - web
+  /api/v1/web/settings:
+    get:
+      operationId: GetWebSettings
+      parameters:
+        - name: namespace
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsListResponse'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+      tags:
+        - web
+  /api/v1/web/settings/{namespace}:
+    patch:
+      operationId: PatchWebSettings
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebResolvedSettingsNamespace'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsValidationError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebSettingsPatchRequest'
+    delete:
+      operationId: DeleteWebSettings
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebResolvedSettingsNamespace'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebSettingsError'
       tags:
         - web
   /api/v1/web/stops:
@@ -2461,6 +2717,18 @@ paths:
           schema:
             type: string
           explode: false
+        - name: base
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: commit
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -2573,6 +2841,24 @@ paths:
             type: string
           explode: false
         - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: layer
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/WebGitDiffLayer'
+          explode: false
+        - name: base
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: commit
           in: query
           required: false
           schema:
@@ -2769,6 +3055,965 @@ paths:
                 $ref: '#/components/schemas/WebFileBrowserError'
       tags:
         - web
+  /api/v1/web/tasks/{id}/git/checkout:
+    post:
+      operationId: GitCheckout
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitCheckoutResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitCheckoutRequest'
+  /api/v1/web/tasks/{id}/git/commit:
+    post:
+      operationId: GitCommit
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitCommitResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitCommitRequest'
+  /api/v1/web/tasks/{id}/git/delete-untracked:
+    post:
+      operationId: GitDeleteUntracked
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitDeleteUntrackedResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitDeleteUntrackedRequest'
+  /api/v1/web/tasks/{id}/git/discard:
+    post:
+      operationId: GitDiscard
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitActionResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitPathSelection'
+  /api/v1/web/tasks/{id}/git/draft-commit:
+    post:
+      operationId: GitDraftCommit
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitDraftCommitResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitDraftCommitRequest'
+  /api/v1/web/tasks/{id}/git/draft-review:
+    post:
+      operationId: GitDraftReview
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitDraftReviewResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitReviewPair'
+  /api/v1/web/tasks/{id}/git/fetch:
+    post:
+      operationId: GitFetch
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitFetchResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitFetchRequest'
+  /api/v1/web/tasks/{id}/git/pull:
+    post:
+      operationId: GitPull
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitPullResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitCheckoutTarget'
+  /api/v1/web/tasks/{id}/git/push:
+    post:
+      operationId: GitPush
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitPushResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitPushRequest'
+  /api/v1/web/tasks/{id}/git/review:
+    post:
+      operationId: GitCreateReview
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitCreateReviewResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitCreateReviewRequest'
+    get:
+      operationId: GitReviewStatus
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: root
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: remote
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: source
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: target
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitReviewStatus'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+  /api/v1/web/tasks/{id}/git/stage:
+    post:
+      operationId: GitStage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitActionResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitPathSelection'
+  /api/v1/web/tasks/{id}/git/unstage:
+    post:
+      operationId: GitUnstage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitActionResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebGitError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebGitPathSelection'
   /api/v1/web/tasks/{id}/images/{part}:
     get:
       operationId: GetMessageImage
@@ -5505,6 +6750,18 @@ components:
             $ref: '#/components/schemas/WebReviewWorkspace'
         initial_git_error:
           type: string
+        project_key:
+          type: string
+        git_state:
+          $ref: '#/components/schemas/WebGitCheckoutState'
+        committed:
+          $ref: '#/components/schemas/WebCommittedChanges'
+        recent_commits:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebGitCommitSummary'
+        selected_commit:
+          $ref: '#/components/schemas/WebGitCommitDetail'
     WebChat:
       type: object
       required:
@@ -5652,6 +6909,50 @@ components:
           type: string
         current:
           $ref: '#/components/schemas/WebChat'
+    WebCommittedChanges:
+      type: object
+      required:
+        - base_ref
+        - commit_count
+        - files
+      properties:
+        base_ref:
+          type: string
+        commit_count:
+          type: integer
+          format: int32
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebCommittedFile'
+    WebCommittedFile:
+      type: object
+      required:
+        - path
+        - status
+        - preview
+      properties:
+        path:
+          type: string
+        old_path:
+          type: string
+        status:
+          type: string
+        added:
+          type: integer
+        removed:
+          type: integer
+        preview:
+          type: string
+          enum:
+            - text
+            - binary
+            - oversized
+            - conflict
+            - submodule
+            - inaccessible
+        diagnostic:
+          type: string
     WebCompact:
       type: object
       required:
@@ -5885,6 +7186,10 @@ components:
         worktree:
           type: string
           description: Index to working copy, or an untracked addition.
+        committed:
+          type: string
+        committed_layer:
+          $ref: '#/components/schemas/WebChangeLayer'
     WebDirectoryEntry:
       type: object
       required:
@@ -6161,6 +7466,306 @@ components:
           minimum: 1
           description: Preview byte cap reported when preview_kind is oversized.
       description: Metadata and optional inline text for a transcript-linked or browser-opened file grant.
+    WebGitActionResult:
+      type: object
+    WebGitCheckoutRequest:
+      type: object
+      required:
+        - branch
+      properties:
+        branch:
+          type: string
+        create:
+          type: boolean
+      allOf:
+        - $ref: '#/components/schemas/WebGitCheckoutTarget'
+    WebGitCheckoutResult:
+      type: object
+      required:
+        - branch
+        - created
+      properties:
+        branch:
+          type: string
+        created:
+          type: boolean
+    WebGitCheckoutState:
+      type: object
+      required:
+        - head_oid
+        - detached
+        - unborn
+        - index_hash
+        - upstream_gone
+        - upstream_unknown
+        - remotes
+        - ahead
+        - behind
+        - has_conflicts
+        - conflict_files
+        - compare_refs
+        - local_branches
+      properties:
+        head_oid:
+          type: string
+        branch:
+          type: string
+        detached:
+          type: boolean
+        unborn:
+          type: boolean
+        index_hash:
+          type: string
+        upstream:
+          type: string
+        upstream_remote:
+          type: string
+        upstream_branch:
+          type: string
+        upstream_oid:
+          type: string
+        upstream_gone:
+          type: boolean
+        upstream_unknown:
+          type: boolean
+        remote:
+          type: string
+        remotes:
+          type: array
+          items:
+            type: string
+        ahead:
+          type: integer
+          format: int32
+        behind:
+          type: integer
+          format: int32
+        has_conflicts:
+          type: boolean
+        conflict_files:
+          type: array
+          items:
+            type: string
+        base_ref:
+          type: string
+        default_base_ref:
+          type: string
+        compare_refs:
+          type: array
+          items:
+            type: string
+        local_branches:
+          type: array
+          items:
+            type: string
+        history_error:
+          type: string
+    WebGitCheckoutTarget:
+      type: object
+      required:
+        - root
+      properties:
+        session_id:
+          type: string
+        root:
+          type: string
+    WebGitCommitDetail:
+      type: object
+      required:
+        - files
+      properties:
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebCommittedFile'
+      allOf:
+        - $ref: '#/components/schemas/WebGitCommitSummary'
+    WebGitCommitRequest:
+      type: object
+      required:
+        - message
+        - expected_index_hash
+      properties:
+        message:
+          type: string
+        expected_branch:
+          type: string
+        expected_index_hash:
+          type: string
+        push:
+          type: boolean
+        remote:
+          type: string
+        destination_branch:
+          type: string
+        set_upstream:
+          type: boolean
+      allOf:
+        - $ref: '#/components/schemas/WebGitCheckoutTarget'
+    WebGitCommitResult:
+      type: object
+      required:
+        - committed
+        - commit_oid
+        - short_oid
+      properties:
+        committed:
+          type: boolean
+        commit_oid:
+          type: string
+        short_oid:
+          type: string
+        push_succeeded:
+          type: boolean
+        push_error:
+          type: string
+        push_error_kind:
+          $ref: '#/components/schemas/WebGitPushErrorKind'
+    WebGitCommitSummary:
+      type: object
+      required:
+        - oid
+        - short_oid
+        - subject
+        - author
+        - committed_at_ms
+      properties:
+        oid:
+          type: string
+        short_oid:
+          type: string
+        subject:
+          type: string
+        author:
+          type: string
+        committed_at_ms:
+          type: integer
+          format: int64
+    WebGitCreateReviewRequest:
+      type: object
+      required:
+        - title
+        - description
+        - draft
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        draft:
+          type: boolean
+      allOf:
+        - $ref: '#/components/schemas/WebGitReviewPair'
+    WebGitCreateReviewResult:
+      type: object
+      required:
+        - review
+      properties:
+        review:
+          $ref: '#/components/schemas/WebGitHostedReview'
+    WebGitDeleteUntrackedRequest:
+      type: object
+      required:
+        - paths
+      properties:
+        paths:
+          type: array
+          items:
+            type: string
+      allOf:
+        - $ref: '#/components/schemas/WebGitCheckoutTarget'
+    WebGitDeleteUntrackedResult:
+      type: object
+      required:
+        - deleted_paths
+      properties:
+        deleted_paths:
+          type: array
+          items:
+            type: string
+    WebGitDiffLayer:
+      type: string
+      enum:
+        - local
+        - staged
+        - unstaged
+        - committed
+        - commit
+    WebGitDraftCommitRequest:
+      type: object
+      required:
+        - expected_index_hash
+      properties:
+        expected_index_hash:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebGitCheckoutTarget'
+    WebGitDraftCommitResult:
+      type: object
+      required:
+        - message
+        - index_hash
+        - truncated
+      properties:
+        message:
+          type: string
+        index_hash:
+          type: string
+        truncated:
+          type: boolean
+    WebGitDraftReviewResult:
+      type: object
+      required:
+        - title
+        - description
+        - truncated
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        truncated:
+          type: boolean
+    WebGitError:
+      type: object
+      required:
+        - error
+        - code
+      properties:
+        error:
+          type: string
+        code:
+          $ref: '#/components/schemas/WebGitErrorCode'
+    WebGitErrorCode:
+      type: string
+      enum:
+        - stale_index
+        - branch_changed
+        - nothing_staged
+        - unresolved_conflicts
+        - lease_rejected
+        - diverged
+        - checkout_conflict
+        - invalid_path
+        - invalid_ref
+        - not_untracked
+        - nothing_to_discard
+        - no_remote
+        - detached_head
+        - unborn_branch
+        - no_writing_backend
+        - review_not_ready
+        - duplicate_review
+        - same_branch
+        - unknown_task
+        - unknown_session
+        - unknown_directory
+        - missing_directory
+        - not_repository
+        - git_unavailable
+        - protected
+        - stale
+        - command_failed
     WebGitFetch:
       type: object
       properties:
@@ -6188,6 +7793,98 @@ components:
           type: string
         cached_refs:
           $ref: '#/components/schemas/WebProjectGitRefs'
+    WebGitFetchRequest:
+      type: object
+      properties:
+        remote:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebGitCheckoutTarget'
+    WebGitFetchResult:
+      type: object
+      required:
+        - remote
+      properties:
+        remote:
+          type: string
+    WebGitHostedReview:
+      type: object
+      required:
+        - number
+        - title
+        - url
+        - draft
+      properties:
+        number:
+          type: integer
+          format: int32
+        title:
+          type: string
+        url:
+          type: string
+        draft:
+          type: boolean
+    WebGitPathSelection:
+      type: object
+      properties:
+        paths:
+          type: array
+          items:
+            type: string
+        all:
+          type: boolean
+      allOf:
+        - $ref: '#/components/schemas/WebGitCheckoutTarget'
+    WebGitPullResult:
+      type: object
+      required:
+        - previous_head_oid
+        - head_oid
+      properties:
+        previous_head_oid:
+          type: string
+        head_oid:
+          type: string
+    WebGitPushErrorKind:
+      type: string
+      enum:
+        - transport
+        - non_fast_forward
+        - rejected
+        - unknown
+    WebGitPushRequest:
+      type: object
+      required:
+        - remote
+        - destination_branch
+      properties:
+        remote:
+          type: string
+        destination_branch:
+          type: string
+        set_upstream:
+          type: boolean
+        force_with_lease:
+          type: boolean
+        expected_upstream_oid:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebGitCheckoutTarget'
+    WebGitPushResult:
+      type: object
+      required:
+        - remote
+        - destination_branch
+        - set_upstream
+      properties:
+        remote:
+          type: string
+        destination_branch:
+          type: string
+        set_upstream:
+          type: boolean
+        error_kind:
+          $ref: '#/components/schemas/WebGitPushErrorKind'
     WebGitRef:
       type: object
       required:
@@ -6211,6 +7908,108 @@ components:
           format: int32
         has_local:
           type: boolean
+    WebGitReviewCLIStatus:
+      type: string
+      enum:
+        - ready
+        - missing
+        - unauthenticated
+        - unsupported_host
+        - no_remote
+        - error
+    WebGitReviewLookupStatus:
+      type: string
+      enum:
+        - found
+        - not_found
+        - unavailable
+        - error
+    WebGitReviewPair:
+      type: object
+      required:
+        - source_branch
+        - target_branch
+      properties:
+        remote:
+          type: string
+        source_branch:
+          type: string
+        target_branch:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebGitCheckoutTarget'
+    WebGitReviewProvider:
+      type: string
+      enum:
+        - github
+        - gitlab
+        - unsupported
+        - none
+    WebGitReviewStatus:
+      type: object
+      required:
+        - provider
+        - cli_status
+        - source_branch
+        - target_branch
+        - source_published
+        - source_ahead
+        - source_behind
+        - same_branch
+        - commit_count
+        - lookup_status
+        - source_branches
+        - target_branches
+      properties:
+        provider:
+          $ref: '#/components/schemas/WebGitReviewProvider'
+        host:
+          type: string
+        repo:
+          type: string
+        remote:
+          type: string
+        cli_name:
+          type: string
+        cli_status:
+          $ref: '#/components/schemas/WebGitReviewCLIStatus'
+        cli_reason:
+          type: string
+        source_branch:
+          type: string
+        target_branch:
+          type: string
+        source_tip_oid:
+          type: string
+        target_tip_oid:
+          type: string
+        source_published:
+          type: boolean
+        source_ahead:
+          type: integer
+          format: int32
+        source_behind:
+          type: integer
+          format: int32
+        same_branch:
+          type: boolean
+        commit_count:
+          type: integer
+          format: int32
+        lookup_status:
+          $ref: '#/components/schemas/WebGitReviewLookupStatus'
+        lookup_error:
+          type: string
+        existing:
+          $ref: '#/components/schemas/WebGitHostedReview'
+        source_branches:
+          type: array
+          items:
+            type: string
+        target_branches:
+          type: array
+          items:
+            type: string
     WebHostEntriesResponse:
       type: object
       required:
@@ -7043,6 +8842,58 @@ components:
             type: string
       allOf:
         - $ref: '#/components/schemas/WebWorkspace'
+    WebResolvedSettingField:
+      type: object
+      required:
+        - key
+        - kind
+        - value
+        - source
+        - explicit
+        - inherited_value
+        - default_value
+        - allow_project_override
+        - allow_empty
+      properties:
+        key:
+          type: string
+        kind:
+          $ref: '#/components/schemas/WebSettingValueKind'
+        value:
+          $ref: '#/components/schemas/WebSettingValue'
+        source:
+          $ref: '#/components/schemas/WebSettingSource'
+        explicit:
+          type: boolean
+        inherited_value:
+          $ref: '#/components/schemas/WebSettingValue'
+        default_value:
+          $ref: '#/components/schemas/WebSettingValue'
+        allow_project_override:
+          type: boolean
+        allow_empty:
+          type: boolean
+      description: A preference as resolved for the requested scope.
+    WebResolvedSettingsNamespace:
+      type: object
+      required:
+        - namespace
+        - scope
+        - fields
+      properties:
+        namespace:
+          type: string
+        scope:
+          type: string
+          enum:
+            - global
+            - project
+        project_key:
+          type: string
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebResolvedSettingField'
     WebResumeQueue:
       type: object
       required:
@@ -7370,6 +9221,39 @@ components:
         stage_id:
           type: string
       description: Assignment of a stage; omit stage_id or send an empty string to clear it.
+    WebSettingFieldError:
+      type: object
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+    WebSettingSource:
+      type: string
+      enum:
+        - default
+        - global
+        - project
+    WebSettingValue:
+      type: object
+      required:
+        - kind
+      properties:
+        kind:
+          $ref: '#/components/schemas/WebSettingValueKind'
+        string_value:
+          type: string
+        bool_value:
+          type: boolean
+      description: A typed preference. Exactly the value arm matching kind must be supplied.
+    WebSettingValueKind:
+      type: string
+      enum:
+        - string
+        - bool
     WebSettings:
       type: object
       required:
@@ -7394,6 +9278,58 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebIntent'
+    WebSettingsError:
+      type: object
+      required:
+        - error
+        - code
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum:
+            - unknown_namespace
+            - project_not_found
+            - project_deleting
+    WebSettingsListResponse:
+      type: object
+      required:
+        - namespaces
+      properties:
+        namespaces:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebResolvedSettingsNamespace'
+    WebSettingsPatchRequest:
+      type: object
+      properties:
+        values:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/WebSettingValue'
+        reset:
+          type: array
+          items:
+            type: string
+      description: Sets or resets individual fields atomically.
+    WebSettingsValidationError:
+      type: object
+      required:
+        - error
+        - code
+        - field_errors
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum:
+            - validation_failed
+        field_errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSettingFieldError'
     WebStop:
       type: object
       required:
@@ -8407,6 +10343,27 @@ components:
           type: array
           items:
             type: string
+    WebWritingBackend:
+      type: object
+      required:
+        - name
+        - available
+      properties:
+        name:
+          type: string
+        available:
+          type: boolean
+        diagnostic:
+          type: string
+    WebWritingBackendsResponse:
+      type: object
+      required:
+        - backends
+      properties:
+        backends:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebWritingBackend'
     WorkflowCall:
       type: object
       required:

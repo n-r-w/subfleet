@@ -34,7 +34,7 @@ func worktreeGit(ctx context.Context, h *runtimeCase, in struct {
 	return map[string]any{"output": output, "succeeded": err == nil}, nil
 }
 
-// worktreeFile verifies fixture content and can simulate an external filesystem deletion.
+// worktreeFile reads fixture content or simulates an external edit or deletion.
 func worktreeFile(ctx context.Context, h *runtimeCase, in struct {
 	// Path locates the file or directory under the case fixture.
 	Path string `json:"path"`
@@ -42,6 +42,8 @@ func worktreeFile(ctx context.Context, h *runtimeCase, in struct {
 	Name string `json:"name"`
 	// Remove simulates deletion outside Subfleet.
 	Remove bool `json:"remove"`
+	// Content replaces a file's contents outside Subfleet when present.
+	Content *string `json:"content"`
 },
 ) (any, error) {
 	if err := ctx.Err(); err != nil {
@@ -53,6 +55,9 @@ func worktreeFile(ctx context.Context, h *runtimeCase, in struct {
 	}
 	if in.Remove {
 		return struct{}{}, os.RemoveAll(full)
+	}
+	if in.Content != nil {
+		return struct{}{}, os.WriteFile(full, []byte(*in.Content), 0o600)
 	}
 	info, err := os.Stat(full)
 	if errors.Is(err, fs.ErrNotExist) {

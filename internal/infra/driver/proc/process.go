@@ -415,7 +415,11 @@ func RunCaptured(
 	env map[string]string,
 	timeout time.Duration,
 ) (CapturedOutput, error) {
-	var stdout versionPrefix
+	stdout := stdoutPrefix{
+		data:    nil,
+		written: 0,
+		limit:   diagnosticLimit,
+	}
 	stderr, err := runCaptured(ctx, path, args, cwd, env, timeout, &stdout)
 	return CapturedOutput{
 		StdoutPrefix: stdout.versionText(),
@@ -441,6 +445,32 @@ func RunWithStdout(
 	return err
 }
 
+// RunWithStdinStdout sends stdin to a one-shot command and captures bounded output.
+// Stdout is the retained prefix; stderr retains the diagnostic tail. The caller owns the deadline.
+func RunWithStdinStdout(
+	ctx context.Context,
+	name, binary, cwd string,
+	args, env []string,
+	stdin string,
+	maxStdoutBytes int,
+) (stdout, stderr string, err error) {
+	cmd, err := newCommand(ctx, binary, cwd, args, nil, env)
+	if err != nil {
+		return "", "", fmt.Errorf("prepare %s: %w", name, errors.Join(err, ctx.Err()))
+	}
+	prefix := stdoutPrefix{
+		data:    nil,
+		written: 0,
+		limit:   max(0, maxStdoutBytes),
+	}
+	cmd.Stdin, cmd.Stdout = strings.NewReader(stdin), &prefix
+	stderr, err = runOneShot(ctx, cmd)
+	if err != nil {
+		err = fmt.Errorf("run %s: %w", name, err)
+	}
+	return string(prefix.data), stderr, err
+}
+
 // runCaptured owns the process and bounded stderr capture for non-interactive probes.
 func runCaptured(
 	ctx context.Context,
@@ -457,7 +487,13 @@ func runCaptured(
 	if err != nil {
 		return "", errors.Join(err, ctx.Err())
 	}
-	// A descendant may still own the probe's output pipes after the leader exits.
+	cmd.Stdout = stdout
+	return runOneShot(ctx, cmd)
+}
+
+// runOneShot runs a configured command with bounded diagnostics and process-group teardown.
+func runOneShot(ctx context.Context, cmd *exec.Cmd) (diagnostics string, err error) {
+	// A descendant may still own the command's pipes after the leader exits.
 	killProcessGroup := func() error {
 		killErr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		if errors.Is(killErr, syscall.ESRCH) {
@@ -471,13 +507,14 @@ func runCaptured(
 	if err != nil {
 		return "", fmt.Errorf("prepare captured stderr: %w", err)
 	}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	if runErr := cmd.Run(); runErr != nil {
+	cmd.Stderr = stderr
+	runErr := cmd.Run()
+	if runErr != nil {
 		ctxErr := ctx.Err()
 		if cmd.Process != nil {
 			// A non-zero exit can mask ErrWaitDelay while descendants still hold the pipes.
 			if killErr := killProcessGroup(); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
-				runErr = errors.Join(runErr, fmt.Errorf("kill probe process group: %w", killErr))
+				runErr = errors.Join(runErr, fmt.Errorf("kill one-shot process group: %w", killErr))
 			}
 		}
 		return stderrText(stderr), errors.Join(runErr, ctxErr)

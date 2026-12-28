@@ -35,11 +35,11 @@
 }
 .sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text {
   box-sizing: border-box;
-  flex: 0 0 26px;
-  width: 26px;
-  min-width: 26px;
-  height: 26px;
-  min-height: 26px;
+  flex: 0 0 var(--sf-icon-btn-size, 26px);
+  width: var(--sf-icon-btn-size, 26px);
+  min-width: var(--sf-icon-btn-size, 26px);
+  height: var(--sf-icon-btn-size, 26px);
+  min-height: var(--sf-icon-btn-size, 26px);
   padding: 0;
   border: 0;
   background: transparent;

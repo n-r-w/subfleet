@@ -1,5 +1,9 @@
 import { useLocation, useNavigate } from 'react-router';
+import type { DiffOptions } from '../api/client';
 import type { FileRequest, FileTarget } from './sourceFiles';
+
+/** URL keys owned by a single-file diff. */
+const diffParams = ['diff', 'root', 'layer', 'base', 'commit'];
 
 // Generic return target when a response cannot identify the original checkout.
 const unknownRootLabel = 'chat checkout';
@@ -47,6 +51,17 @@ export function useReview(task?: string, session?: string) {
   const path = query.get('diff');
   const root = query.get('root');
   const files = query.getAll('file');
+  const layer = query.get('layer');
+  const diffLayer =
+    layer === 'staged' ||
+    layer === 'unstaged' ||
+    layer === 'committed' ||
+    layer === 'commit' ||
+    layer === 'local'
+      ? layer
+      : undefined;
+  const diffBase = query.get('base') || undefined;
+  const diffCommit = query.get('commit') || undefined;
   function visit(
     pathname: string,
     params: URLSearchParams,
@@ -85,15 +100,18 @@ export function useReview(task?: string, session?: string) {
     if (target) params.set('worktree', target);
     visit(base, params, false, 0);
   }
-  function diff(checkout: string, file: string) {
+  function diff(checkout: string, file: string, scope?: DiffOptions) {
     const params = new URLSearchParams({ panel: 'changes', root: checkout, diff: file });
+    if (scope?.layer && scope.layer !== 'local') params.set('layer', scope.layer);
+    if (scope?.base) params.set('base', scope.base);
+    if (scope?.commit) params.set('commit', scope.commit);
     if (worktree) params.set('worktree', worktree);
     visit(base, params, !!path && root === checkout);
   }
   function openFile(request: FileRequest) {
     const params = new URLSearchParams(query);
     const source = request.sourceRef;
-    for (const key of ['arg', 'item', 'slot', 'diff', 'root']) params.delete(key);
+    for (const key of ['arg', 'item', 'slot', ...diffParams]) params.delete(key);
     params.set('source', String(source.cursor));
     params.set('file', source.rawTarget);
     if (source.kind === 'task') params.set('item', source.item);
@@ -123,8 +141,7 @@ export function useReview(task?: string, session?: string) {
       if (files.length === 1)
         for (const key of ['arg', 'item', 'source', 'slot']) params.delete(key);
     } else if (path) {
-      params.delete('diff');
-      params.delete('root');
+      for (const key of diffParams) params.delete(key);
     } else return close();
     visit(location.pathname, params, true, 0);
   }
@@ -139,8 +156,7 @@ export function useReview(task?: string, session?: string) {
       return;
     }
     const params = new URLSearchParams(query);
-    params.delete('diff');
-    params.delete('root');
+    for (const key of diffParams) params.delete(key);
     visit(location.pathname, params, true, 0);
   }
   return {
@@ -149,6 +165,9 @@ export function useReview(task?: string, session?: string) {
     inTask: location.pathname.startsWith('/tasks/'),
     root,
     path,
+    diffLayer: diffLayer as DiffOptions['layer'],
+    diffBase,
+    diffCommit,
     select,
     selectWorktree,
     tab,

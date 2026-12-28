@@ -10,7 +10,7 @@ import {
 } from 'react';
 import type { FileBrowserEntry } from '../../api/types';
 import { fileNameParts } from '../../utils/fileName';
-import { ActionRow } from '../ui/ActionRow';
+import { ActionRow, treeDepthStyle } from '../ui/ActionRow';
 import { FileRowMenu } from './FileRowMenu';
 import { FileTypeIcon } from './FileTypeIcon';
 
@@ -217,11 +217,6 @@ interface FileRowProps {
   onActivate?: () => void;
 }
 
-/** Inline inset shared by a tree row and its nested feedback. */
-export function treeRowInset(depth: number) {
-  return 4 + depth * 16;
-}
-
 /** An aligned file row with separate activation and action-menu targets. */
 export function FileRow({
   entry,
@@ -238,7 +233,7 @@ export function FileRow({
   const [head, tail] = fileNameParts(entry.name);
   const content = (
     <>
-      <span className="sf-files-chevron" aria-hidden="true">
+      <span className="sf-tree-chevron" aria-hidden="true">
         {expanded === undefined ? '' : expanded ? '⌄' : '›'}
       </span>
       <FileTypeIcon
@@ -262,11 +257,11 @@ export function FileRow({
   );
   return (
     <ActionRow
-      className="sf-files-row"
+      className="sf-tree-row sf-files-row"
       data-ignored={entry.ignored || undefined}
       data-active={active || undefined}
       data-highlighted={!!targetId || undefined}
-      style={{ paddingInlineStart: treeRowInset(depth) }}
+      style={treeDepthStyle(depth)}
     >
       {onActivate ? (
         <button

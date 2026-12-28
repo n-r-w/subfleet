@@ -4,11 +4,12 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import type { ReloadResult } from '../../api/types';
+import type { SettingsTab } from '../settings/SettingsModal';
 import { TopBar } from './TopBar';
 
 /** Supplies the same controlled Settings state as the workbench shell. */
 function StatefulTopBar(props: Omit<Parameters<typeof TopBar>[0], 'settings'>) {
-  const settings = useState(false);
+  const settings = useState<SettingsTab | null>(null);
   return <TopBar {...props} settings={settings} />;
 }
 
@@ -188,5 +189,56 @@ describe('TopBar reload config and status indicators', () => {
 
     // Assert it requests a reconnect.
     expect(onReconnect).toHaveBeenCalledTimes(1);
+  });
+
+  // Switching outer Settings tabs preserves unsaved Git writing edits until the modal closes.
+  it('preserves unsaved Git writing edits across Settings tab switches', async () => {
+    // Arrange global writing preferences served to the Settings modal.
+    const stringValue = (string_value: string) => ({ kind: 'string' as const, string_value });
+    const field = (key: string, val: string) => ({
+      key,
+      kind: 'string',
+      value: stringValue(val),
+      source: 'default',
+      explicit: false,
+      inherited_value: stringValue(val),
+      default_value: stringValue(val),
+      allow_project_override: true,
+      allow_empty: true,
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/writing-backends'))
+        return Response.json({ backends: [{ name: 'pi', available: true }] });
+      return Response.json({
+        namespaces: [
+          {
+            namespace: 'git.commit',
+            scope: 'global',
+            fields: [
+              field('backend', ''),
+              field('model', ''),
+              field('thinking', ''),
+              field('instructions', 'Use Conventional Commits.'),
+            ],
+          },
+        ],
+      });
+    });
+    try {
+      renderTopBar(vi.fn());
+
+      // Act by editing Model in Git writing, switching to General, and returning to Git writing.
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      fireEvent.click(await screen.findByRole('tab', { name: 'Git writing' }));
+      const model = await screen.findByRole('textbox', { name: 'Model' });
+      fireEvent.change(model, { target: { value: 'gpt-5.4-mini' } });
+      fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Git writing' }));
+
+      // Assert the unsaved Model edit remains intact.
+      expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('gpt-5.4-mini');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

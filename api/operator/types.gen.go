@@ -468,6 +468,36 @@ func (e WebChangePreview) Valid() bool {
 	}
 }
 
+// Defines values for WebCommittedFilePreview.
+const (
+	WebCommittedFilePreviewBinary       WebCommittedFilePreview = "binary"
+	WebCommittedFilePreviewConflict     WebCommittedFilePreview = "conflict"
+	WebCommittedFilePreviewInaccessible WebCommittedFilePreview = "inaccessible"
+	WebCommittedFilePreviewOversized    WebCommittedFilePreview = "oversized"
+	WebCommittedFilePreviewSubmodule    WebCommittedFilePreview = "submodule"
+	WebCommittedFilePreviewText         WebCommittedFilePreview = "text"
+)
+
+// Valid indicates whether the value is a known member of the WebCommittedFilePreview enum.
+func (e WebCommittedFilePreview) Valid() bool {
+	switch e {
+	case WebCommittedFilePreviewBinary:
+		return true
+	case WebCommittedFilePreviewConflict:
+		return true
+	case WebCommittedFilePreviewInaccessible:
+		return true
+	case WebCommittedFilePreviewOversized:
+		return true
+	case WebCommittedFilePreviewSubmodule:
+		return true
+	case WebCommittedFilePreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFileBrowserErrorCode.
 const (
 	WebFileBrowserErrorInternalError      WebFileBrowserErrorCode = "internal_error"
@@ -615,6 +645,126 @@ func (e WebFilePreviewKind) Valid() bool {
 	}
 }
 
+// Defines values for WebGitDiffLayer.
+const (
+	Commit    WebGitDiffLayer = "commit"
+	Committed WebGitDiffLayer = "committed"
+	Local     WebGitDiffLayer = "local"
+	Staged    WebGitDiffLayer = "staged"
+	Unstaged  WebGitDiffLayer = "unstaged"
+)
+
+// Valid indicates whether the value is a known member of the WebGitDiffLayer enum.
+func (e WebGitDiffLayer) Valid() bool {
+	switch e {
+	case Commit:
+		return true
+	case Committed:
+		return true
+	case Local:
+		return true
+	case Staged:
+		return true
+	case Unstaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitErrorCode.
+const (
+	WebGitErrorCodeBranchChanged       WebGitErrorCode = "branch_changed"
+	WebGitErrorCodeCheckoutConflict    WebGitErrorCode = "checkout_conflict"
+	WebGitErrorCodeCommandFailed       WebGitErrorCode = "command_failed"
+	WebGitErrorCodeDetachedHead        WebGitErrorCode = "detached_head"
+	WebGitErrorCodeDiverged            WebGitErrorCode = "diverged"
+	WebGitErrorCodeDuplicateReview     WebGitErrorCode = "duplicate_review"
+	WebGitErrorCodeGitUnavailable      WebGitErrorCode = "git_unavailable"
+	WebGitErrorCodeInvalidPath         WebGitErrorCode = "invalid_path"
+	WebGitErrorCodeInvalidRef          WebGitErrorCode = "invalid_ref"
+	WebGitErrorCodeLeaseRejected       WebGitErrorCode = "lease_rejected"
+	WebGitErrorCodeMissingDirectory    WebGitErrorCode = "missing_directory"
+	WebGitErrorCodeNoRemote            WebGitErrorCode = "no_remote"
+	WebGitErrorCodeNoWritingBackend    WebGitErrorCode = "no_writing_backend"
+	WebGitErrorCodeNotRepository       WebGitErrorCode = "not_repository"
+	WebGitErrorCodeNotUntracked        WebGitErrorCode = "not_untracked"
+	WebGitErrorCodeNothingStaged       WebGitErrorCode = "nothing_staged"
+	WebGitErrorCodeNothingToDiscard    WebGitErrorCode = "nothing_to_discard"
+	WebGitErrorCodeProtected           WebGitErrorCode = "protected"
+	WebGitErrorCodeReviewNotReady      WebGitErrorCode = "review_not_ready"
+	WebGitErrorCodeSameBranch          WebGitErrorCode = "same_branch"
+	WebGitErrorCodeStale               WebGitErrorCode = "stale"
+	WebGitErrorCodeStaleIndex          WebGitErrorCode = "stale_index"
+	WebGitErrorCodeUnbornBranch        WebGitErrorCode = "unborn_branch"
+	WebGitErrorCodeUnknownDirectory    WebGitErrorCode = "unknown_directory"
+	WebGitErrorCodeUnknownSession      WebGitErrorCode = "unknown_session"
+	WebGitErrorCodeUnknownTask         WebGitErrorCode = "unknown_task"
+	WebGitErrorCodeUnresolvedConflicts WebGitErrorCode = "unresolved_conflicts"
+)
+
+// Valid indicates whether the value is a known member of the WebGitErrorCode enum.
+func (e WebGitErrorCode) Valid() bool {
+	switch e {
+	case WebGitErrorCodeBranchChanged:
+		return true
+	case WebGitErrorCodeCheckoutConflict:
+		return true
+	case WebGitErrorCodeCommandFailed:
+		return true
+	case WebGitErrorCodeDetachedHead:
+		return true
+	case WebGitErrorCodeDiverged:
+		return true
+	case WebGitErrorCodeDuplicateReview:
+		return true
+	case WebGitErrorCodeGitUnavailable:
+		return true
+	case WebGitErrorCodeInvalidPath:
+		return true
+	case WebGitErrorCodeInvalidRef:
+		return true
+	case WebGitErrorCodeLeaseRejected:
+		return true
+	case WebGitErrorCodeMissingDirectory:
+		return true
+	case WebGitErrorCodeNoRemote:
+		return true
+	case WebGitErrorCodeNoWritingBackend:
+		return true
+	case WebGitErrorCodeNotRepository:
+		return true
+	case WebGitErrorCodeNotUntracked:
+		return true
+	case WebGitErrorCodeNothingStaged:
+		return true
+	case WebGitErrorCodeNothingToDiscard:
+		return true
+	case WebGitErrorCodeProtected:
+		return true
+	case WebGitErrorCodeReviewNotReady:
+		return true
+	case WebGitErrorCodeSameBranch:
+		return true
+	case WebGitErrorCodeStale:
+		return true
+	case WebGitErrorCodeStaleIndex:
+		return true
+	case WebGitErrorCodeUnbornBranch:
+		return true
+	case WebGitErrorCodeUnknownDirectory:
+		return true
+	case WebGitErrorCodeUnknownSession:
+		return true
+	case WebGitErrorCodeUnknownTask:
+		return true
+	case WebGitErrorCodeUnresolvedConflicts:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebGitFetchErrorCode.
 const (
 	GitFetchFailed WebGitFetchErrorCode = "git_fetch_failed"
@@ -624,6 +774,108 @@ const (
 func (e WebGitFetchErrorCode) Valid() bool {
 	switch e {
 	case GitFetchFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitPushErrorKind.
+const (
+	WebGitPushErrorKindNonFastForward WebGitPushErrorKind = "non_fast_forward"
+	WebGitPushErrorKindRejected       WebGitPushErrorKind = "rejected"
+	WebGitPushErrorKindTransport      WebGitPushErrorKind = "transport"
+	WebGitPushErrorKindUnknown        WebGitPushErrorKind = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the WebGitPushErrorKind enum.
+func (e WebGitPushErrorKind) Valid() bool {
+	switch e {
+	case WebGitPushErrorKindNonFastForward:
+		return true
+	case WebGitPushErrorKindRejected:
+		return true
+	case WebGitPushErrorKindTransport:
+		return true
+	case WebGitPushErrorKindUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitReviewCLIStatus.
+const (
+	WebGitReviewCLIStatusError           WebGitReviewCLIStatus = "error"
+	WebGitReviewCLIStatusMissing         WebGitReviewCLIStatus = "missing"
+	WebGitReviewCLIStatusNoRemote        WebGitReviewCLIStatus = "no_remote"
+	WebGitReviewCLIStatusReady           WebGitReviewCLIStatus = "ready"
+	WebGitReviewCLIStatusUnauthenticated WebGitReviewCLIStatus = "unauthenticated"
+	WebGitReviewCLIStatusUnsupportedHost WebGitReviewCLIStatus = "unsupported_host"
+)
+
+// Valid indicates whether the value is a known member of the WebGitReviewCLIStatus enum.
+func (e WebGitReviewCLIStatus) Valid() bool {
+	switch e {
+	case WebGitReviewCLIStatusError:
+		return true
+	case WebGitReviewCLIStatusMissing:
+		return true
+	case WebGitReviewCLIStatusNoRemote:
+		return true
+	case WebGitReviewCLIStatusReady:
+		return true
+	case WebGitReviewCLIStatusUnauthenticated:
+		return true
+	case WebGitReviewCLIStatusUnsupportedHost:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitReviewLookupStatus.
+const (
+	WebGitReviewLookupStatusError       WebGitReviewLookupStatus = "error"
+	WebGitReviewLookupStatusFound       WebGitReviewLookupStatus = "found"
+	WebGitReviewLookupStatusNotFound    WebGitReviewLookupStatus = "not_found"
+	WebGitReviewLookupStatusUnavailable WebGitReviewLookupStatus = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the WebGitReviewLookupStatus enum.
+func (e WebGitReviewLookupStatus) Valid() bool {
+	switch e {
+	case WebGitReviewLookupStatusError:
+		return true
+	case WebGitReviewLookupStatusFound:
+		return true
+	case WebGitReviewLookupStatusNotFound:
+		return true
+	case WebGitReviewLookupStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitReviewProvider.
+const (
+	Github      WebGitReviewProvider = "github"
+	Gitlab      WebGitReviewProvider = "gitlab"
+	None        WebGitReviewProvider = "none"
+	Unsupported WebGitReviewProvider = "unsupported"
+)
+
+// Valid indicates whether the value is a known member of the WebGitReviewProvider enum.
+func (e WebGitReviewProvider) Valid() bool {
+	switch e {
+	case Github:
+		return true
+	case Gitlab:
+		return true
+	case None:
+		return true
+	case Unsupported:
 		return true
 	default:
 		return false
@@ -867,6 +1119,24 @@ func (e WebPromptBindingKind) Valid() bool {
 	}
 }
 
+// Defines values for WebResolvedSettingsNamespaceScope.
+const (
+	WebResolvedSettingsNamespaceScopeGlobal  WebResolvedSettingsNamespaceScope = "global"
+	WebResolvedSettingsNamespaceScopeProject WebResolvedSettingsNamespaceScope = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebResolvedSettingsNamespaceScope enum.
+func (e WebResolvedSettingsNamespaceScope) Valid() bool {
+	switch e {
+	case WebResolvedSettingsNamespaceScopeGlobal:
+		return true
+	case WebResolvedSettingsNamespaceScopeProject:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebReviewErrorCode.
 const (
 	WebReviewErrorCodeGitUnavailable   WebReviewErrorCode = "git_unavailable"
@@ -993,21 +1263,96 @@ func (e WebSessionStatus) Valid() bool {
 	}
 }
 
+// Defines values for WebSettingSource.
+const (
+	WebSettingSourceDefault WebSettingSource = "default"
+	WebSettingSourceGlobal  WebSettingSource = "global"
+	WebSettingSourceProject WebSettingSource = "project"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingSource enum.
+func (e WebSettingSource) Valid() bool {
+	switch e {
+	case WebSettingSourceDefault:
+		return true
+	case WebSettingSourceGlobal:
+		return true
+	case WebSettingSourceProject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSettingValueKind.
+const (
+	Bool   WebSettingValueKind = "bool"
+	String WebSettingValueKind = "string"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingValueKind enum.
+func (e WebSettingValueKind) Valid() bool {
+	switch e {
+	case Bool:
+		return true
+	case String:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSettingsErrorCode.
+const (
+	ProjectDeleting  WebSettingsErrorCode = "project_deleting"
+	ProjectNotFound  WebSettingsErrorCode = "project_not_found"
+	UnknownNamespace WebSettingsErrorCode = "unknown_namespace"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingsErrorCode enum.
+func (e WebSettingsErrorCode) Valid() bool {
+	switch e {
+	case ProjectDeleting:
+		return true
+	case ProjectNotFound:
+		return true
+	case UnknownNamespace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebSettingsValidationErrorCode.
+const (
+	ValidationFailed WebSettingsValidationErrorCode = "validation_failed"
+)
+
+// Valid indicates whether the value is a known member of the WebSettingsValidationErrorCode enum.
+func (e WebSettingsValidationErrorCode) Valid() bool {
+	switch e {
+	case ValidationFailed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebTaskOrigin.
 const (
-	Observed   WebTaskOrigin = "observed"
-	Registered WebTaskOrigin = "registered"
-	Unknown    WebTaskOrigin = "unknown"
+	WebTaskOriginObserved   WebTaskOrigin = "observed"
+	WebTaskOriginRegistered WebTaskOrigin = "registered"
+	WebTaskOriginUnknown    WebTaskOrigin = "unknown"
 )
 
 // Valid indicates whether the value is a known member of the WebTaskOrigin enum.
 func (e WebTaskOrigin) Valid() bool {
 	switch e {
-	case Observed:
+	case WebTaskOriginObserved:
 		return true
-	case Registered:
+	case WebTaskOriginRegistered:
 		return true
-	case Unknown:
+	case WebTaskOriginUnknown:
 		return true
 	default:
 		return false
@@ -2046,17 +2391,22 @@ type WebChangeLayer struct {
 
 // WebChanges defines model for WebChanges.
 type WebChanges struct {
-	Branch          *string     `json:"branch,omitempty"`
-	Files           []WebChange `json:"files"`
-	InitialGitError *string     `json:"initial_git_error,omitempty"`
+	Branch          *string                `json:"branch,omitempty"`
+	Committed       *WebCommittedChanges   `json:"committed,omitempty"`
+	Files           []WebChange            `json:"files"`
+	GitState        *WebGitCheckoutState   `json:"git_state,omitempty"`
+	InitialGitError *string                `json:"initial_git_error,omitempty"`
+	ProjectKey      *string                `json:"project_key,omitempty"`
+	RecentCommits   *[]WebGitCommitSummary `json:"recent_commits,omitempty"`
 
 	// Restricted Some changes were excluded by host policy. Empty files need not mean clean.
-	Restricted bool                 `json:"restricted"`
-	Root       string               `json:"root"`
-	RootBranch *string              `json:"root_branch,omitempty"`
-	RootPath   *string              `json:"root_path,omitempty"`
-	Unborn     bool                 `json:"unborn"`
-	Workspaces []WebReviewWorkspace `json:"workspaces"`
+	Restricted     bool                 `json:"restricted"`
+	Root           string               `json:"root"`
+	RootBranch     *string              `json:"root_branch,omitempty"`
+	RootPath       *string              `json:"root_path,omitempty"`
+	SelectedCommit *WebGitCommitDetail  `json:"selected_commit,omitempty"`
+	Unborn         bool                 `json:"unborn"`
+	Workspaces     []WebReviewWorkspace `json:"workspaces"`
 }
 
 // WebChat defines model for WebChat.
@@ -2135,6 +2485,27 @@ type WebCommandError struct {
 	Field    *string  `json:"field,omitempty"`
 	Recovery string   `json:"recovery"`
 }
+
+// WebCommittedChanges defines model for WebCommittedChanges.
+type WebCommittedChanges struct {
+	BaseRef     string             `json:"base_ref"`
+	CommitCount int32              `json:"commit_count"`
+	Files       []WebCommittedFile `json:"files"`
+}
+
+// WebCommittedFile defines model for WebCommittedFile.
+type WebCommittedFile struct {
+	Added      *int                    `json:"added,omitempty"`
+	Diagnostic *string                 `json:"diagnostic,omitempty"`
+	OldPath    *string                 `json:"old_path,omitempty"`
+	Path       string                  `json:"path"`
+	Preview    WebCommittedFilePreview `json:"preview"`
+	Removed    *int                    `json:"removed,omitempty"`
+	Status     string                  `json:"status"`
+}
+
+// WebCommittedFilePreview defines model for WebCommittedFile.Preview.
+type WebCommittedFilePreview string
 
 // WebCompact Request native context compaction against the observed capability snapshot.
 type WebCompact struct {
@@ -2245,7 +2616,9 @@ type WebCreateWorktree struct {
 
 // WebDiff defines model for WebDiff.
 type WebDiff struct {
-	File WebChange `json:"file"`
+	Committed      *string         `json:"committed,omitempty"`
+	CommittedLayer *WebChangeLayer `json:"committed_layer,omitempty"`
+	File           WebChange       `json:"file"`
 
 	// Index HEAD to index.
 	Index string `json:"index"`
@@ -2386,6 +2759,159 @@ type WebFileResponse struct {
 	Token string  `json:"token"`
 }
 
+// WebGitActionResult defines model for WebGitActionResult.
+type WebGitActionResult = map[string]any
+
+// WebGitCheckoutRequest defines model for WebGitCheckoutRequest.
+type WebGitCheckoutRequest struct {
+	Branch    string  `json:"branch"`
+	Create    *bool   `json:"create,omitempty"`
+	Root      string  `json:"root"`
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// WebGitCheckoutResult defines model for WebGitCheckoutResult.
+type WebGitCheckoutResult struct {
+	Branch  string `json:"branch"`
+	Created bool   `json:"created"`
+}
+
+// WebGitCheckoutState defines model for WebGitCheckoutState.
+type WebGitCheckoutState struct {
+	Ahead           int32    `json:"ahead"`
+	BaseRef         *string  `json:"base_ref,omitempty"`
+	Behind          int32    `json:"behind"`
+	Branch          *string  `json:"branch,omitempty"`
+	CompareRefs     []string `json:"compare_refs"`
+	ConflictFiles   []string `json:"conflict_files"`
+	DefaultBaseRef  *string  `json:"default_base_ref,omitempty"`
+	Detached        bool     `json:"detached"`
+	HasConflicts    bool     `json:"has_conflicts"`
+	HeadOid         string   `json:"head_oid"`
+	HistoryError    *string  `json:"history_error,omitempty"`
+	IndexHash       string   `json:"index_hash"`
+	LocalBranches   []string `json:"local_branches"`
+	Remote          *string  `json:"remote,omitempty"`
+	Remotes         []string `json:"remotes"`
+	Unborn          bool     `json:"unborn"`
+	Upstream        *string  `json:"upstream,omitempty"`
+	UpstreamBranch  *string  `json:"upstream_branch,omitempty"`
+	UpstreamGone    bool     `json:"upstream_gone"`
+	UpstreamOid     *string  `json:"upstream_oid,omitempty"`
+	UpstreamRemote  *string  `json:"upstream_remote,omitempty"`
+	UpstreamUnknown bool     `json:"upstream_unknown"`
+}
+
+// WebGitCheckoutTarget defines model for WebGitCheckoutTarget.
+type WebGitCheckoutTarget struct {
+	Root      string  `json:"root"`
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// WebGitCommitDetail defines model for WebGitCommitDetail.
+type WebGitCommitDetail struct {
+	Author        string             `json:"author"`
+	CommittedAtMs int64              `json:"committed_at_ms"`
+	Files         []WebCommittedFile `json:"files"`
+	Oid           string             `json:"oid"`
+	ShortOid      string             `json:"short_oid"`
+	Subject       string             `json:"subject"`
+}
+
+// WebGitCommitRequest defines model for WebGitCommitRequest.
+type WebGitCommitRequest struct {
+	DestinationBranch *string `json:"destination_branch,omitempty"`
+	ExpectedBranch    *string `json:"expected_branch,omitempty"`
+	ExpectedIndexHash string  `json:"expected_index_hash"`
+	Message           string  `json:"message"`
+	Push              *bool   `json:"push,omitempty"`
+	Remote            *string `json:"remote,omitempty"`
+	Root              string  `json:"root"`
+	SessionId         *string `json:"session_id,omitempty"`
+	SetUpstream       *bool   `json:"set_upstream,omitempty"`
+}
+
+// WebGitCommitResult defines model for WebGitCommitResult.
+type WebGitCommitResult struct {
+	CommitOid     string               `json:"commit_oid"`
+	Committed     bool                 `json:"committed"`
+	PushError     *string              `json:"push_error,omitempty"`
+	PushErrorKind *WebGitPushErrorKind `json:"push_error_kind,omitempty"`
+	PushSucceeded *bool                `json:"push_succeeded,omitempty"`
+	ShortOid      string               `json:"short_oid"`
+}
+
+// WebGitCommitSummary defines model for WebGitCommitSummary.
+type WebGitCommitSummary struct {
+	Author        string `json:"author"`
+	CommittedAtMs int64  `json:"committed_at_ms"`
+	Oid           string `json:"oid"`
+	ShortOid      string `json:"short_oid"`
+	Subject       string `json:"subject"`
+}
+
+// WebGitCreateReviewRequest defines model for WebGitCreateReviewRequest.
+type WebGitCreateReviewRequest struct {
+	Description  string  `json:"description"`
+	Draft        bool    `json:"draft"`
+	Remote       *string `json:"remote,omitempty"`
+	Root         string  `json:"root"`
+	SessionId    *string `json:"session_id,omitempty"`
+	SourceBranch string  `json:"source_branch"`
+	TargetBranch string  `json:"target_branch"`
+	Title        string  `json:"title"`
+}
+
+// WebGitCreateReviewResult defines model for WebGitCreateReviewResult.
+type WebGitCreateReviewResult struct {
+	Review WebGitHostedReview `json:"review"`
+}
+
+// WebGitDeleteUntrackedRequest defines model for WebGitDeleteUntrackedRequest.
+type WebGitDeleteUntrackedRequest struct {
+	Paths     []string `json:"paths"`
+	Root      string   `json:"root"`
+	SessionId *string  `json:"session_id,omitempty"`
+}
+
+// WebGitDeleteUntrackedResult defines model for WebGitDeleteUntrackedResult.
+type WebGitDeleteUntrackedResult struct {
+	DeletedPaths []string `json:"deleted_paths"`
+}
+
+// WebGitDiffLayer defines model for WebGitDiffLayer.
+type WebGitDiffLayer string
+
+// WebGitDraftCommitRequest defines model for WebGitDraftCommitRequest.
+type WebGitDraftCommitRequest struct {
+	ExpectedIndexHash string  `json:"expected_index_hash"`
+	Root              string  `json:"root"`
+	SessionId         *string `json:"session_id,omitempty"`
+}
+
+// WebGitDraftCommitResult defines model for WebGitDraftCommitResult.
+type WebGitDraftCommitResult struct {
+	IndexHash string `json:"index_hash"`
+	Message   string `json:"message"`
+	Truncated bool   `json:"truncated"`
+}
+
+// WebGitDraftReviewResult defines model for WebGitDraftReviewResult.
+type WebGitDraftReviewResult struct {
+	Description string `json:"description"`
+	Title       string `json:"title"`
+	Truncated   bool   `json:"truncated"`
+}
+
+// WebGitError defines model for WebGitError.
+type WebGitError struct {
+	Code  WebGitErrorCode `json:"code"`
+	Error string          `json:"error"`
+}
+
+// WebGitErrorCode defines model for WebGitErrorCode.
+type WebGitErrorCode string
+
 // WebGitFetch defines model for WebGitFetch.
 type WebGitFetch struct {
 	Remote *string `json:"remote,omitempty"`
@@ -2407,6 +2933,62 @@ type WebGitFetchError struct {
 // WebGitFetchErrorCode defines model for WebGitFetchError.Code.
 type WebGitFetchErrorCode string
 
+// WebGitFetchRequest defines model for WebGitFetchRequest.
+type WebGitFetchRequest struct {
+	Remote    *string `json:"remote,omitempty"`
+	Root      string  `json:"root"`
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// WebGitFetchResult defines model for WebGitFetchResult.
+type WebGitFetchResult struct {
+	Remote string `json:"remote"`
+}
+
+// WebGitHostedReview defines model for WebGitHostedReview.
+type WebGitHostedReview struct {
+	Draft  bool   `json:"draft"`
+	Number int32  `json:"number"`
+	Title  string `json:"title"`
+	Url    string `json:"url"`
+}
+
+// WebGitPathSelection defines model for WebGitPathSelection.
+type WebGitPathSelection struct {
+	All       *bool     `json:"all,omitempty"`
+	Paths     *[]string `json:"paths,omitempty"`
+	Root      string    `json:"root"`
+	SessionId *string   `json:"session_id,omitempty"`
+}
+
+// WebGitPullResult defines model for WebGitPullResult.
+type WebGitPullResult struct {
+	HeadOid         string `json:"head_oid"`
+	PreviousHeadOid string `json:"previous_head_oid"`
+}
+
+// WebGitPushErrorKind defines model for WebGitPushErrorKind.
+type WebGitPushErrorKind string
+
+// WebGitPushRequest defines model for WebGitPushRequest.
+type WebGitPushRequest struct {
+	DestinationBranch   string  `json:"destination_branch"`
+	ExpectedUpstreamOid *string `json:"expected_upstream_oid,omitempty"`
+	ForceWithLease      *bool   `json:"force_with_lease,omitempty"`
+	Remote              string  `json:"remote"`
+	Root                string  `json:"root"`
+	SessionId           *string `json:"session_id,omitempty"`
+	SetUpstream         *bool   `json:"set_upstream,omitempty"`
+}
+
+// WebGitPushResult defines model for WebGitPushResult.
+type WebGitPushResult struct {
+	DestinationBranch string               `json:"destination_branch"`
+	ErrorKind         *WebGitPushErrorKind `json:"error_kind,omitempty"`
+	Remote            string               `json:"remote"`
+	SetUpstream       bool                 `json:"set_upstream"`
+}
+
 // WebGitRef defines model for WebGitRef.
 type WebGitRef struct {
 	BehindCount *int32  `json:"behind_count,omitempty"`
@@ -2416,6 +2998,49 @@ type WebGitRef struct {
 	Ref         string  `json:"ref"`
 	Remote      *string `json:"remote,omitempty"`
 	Upstream    *string `json:"upstream,omitempty"`
+}
+
+// WebGitReviewCLIStatus defines model for WebGitReviewCLIStatus.
+type WebGitReviewCLIStatus string
+
+// WebGitReviewLookupStatus defines model for WebGitReviewLookupStatus.
+type WebGitReviewLookupStatus string
+
+// WebGitReviewPair defines model for WebGitReviewPair.
+type WebGitReviewPair struct {
+	Remote       *string `json:"remote,omitempty"`
+	Root         string  `json:"root"`
+	SessionId    *string `json:"session_id,omitempty"`
+	SourceBranch string  `json:"source_branch"`
+	TargetBranch string  `json:"target_branch"`
+}
+
+// WebGitReviewProvider defines model for WebGitReviewProvider.
+type WebGitReviewProvider string
+
+// WebGitReviewStatus defines model for WebGitReviewStatus.
+type WebGitReviewStatus struct {
+	CliName         *string                  `json:"cli_name,omitempty"`
+	CliReason       *string                  `json:"cli_reason,omitempty"`
+	CliStatus       WebGitReviewCLIStatus    `json:"cli_status"`
+	CommitCount     int32                    `json:"commit_count"`
+	Existing        *WebGitHostedReview      `json:"existing,omitempty"`
+	Host            *string                  `json:"host,omitempty"`
+	LookupError     *string                  `json:"lookup_error,omitempty"`
+	LookupStatus    WebGitReviewLookupStatus `json:"lookup_status"`
+	Provider        WebGitReviewProvider     `json:"provider"`
+	Remote          *string                  `json:"remote,omitempty"`
+	Repo            *string                  `json:"repo,omitempty"`
+	SameBranch      bool                     `json:"same_branch"`
+	SourceAhead     int32                    `json:"source_ahead"`
+	SourceBehind    int32                    `json:"source_behind"`
+	SourceBranch    string                   `json:"source_branch"`
+	SourceBranches  []string                 `json:"source_branches"`
+	SourcePublished bool                     `json:"source_published"`
+	SourceTipOid    *string                  `json:"source_tip_oid,omitempty"`
+	TargetBranch    string                   `json:"target_branch"`
+	TargetBranches  []string                 `json:"target_branches"`
+	TargetTipOid    *string                  `json:"target_tip_oid,omitempty"`
 }
 
 // WebHostEntriesResponse Bounded listing of one directory on the daemon host.
@@ -2862,6 +3487,36 @@ type WebResolution struct {
 	WorktreeId    *string  `json:"worktree_id,omitempty"`
 }
 
+// WebResolvedSettingField A preference as resolved for the requested scope.
+type WebResolvedSettingField struct {
+	AllowEmpty           bool `json:"allow_empty"`
+	AllowProjectOverride bool `json:"allow_project_override"`
+
+	// DefaultValue A typed preference. Exactly the value arm matching kind must be supplied.
+	DefaultValue WebSettingValue `json:"default_value"`
+	Explicit     bool            `json:"explicit"`
+
+	// InheritedValue A typed preference. Exactly the value arm matching kind must be supplied.
+	InheritedValue WebSettingValue     `json:"inherited_value"`
+	Key            string              `json:"key"`
+	Kind           WebSettingValueKind `json:"kind"`
+	Source         WebSettingSource    `json:"source"`
+
+	// Value A typed preference. Exactly the value arm matching kind must be supplied.
+	Value WebSettingValue `json:"value"`
+}
+
+// WebResolvedSettingsNamespace defines model for WebResolvedSettingsNamespace.
+type WebResolvedSettingsNamespace struct {
+	Fields     []WebResolvedSettingField         `json:"fields"`
+	Namespace  string                            `json:"namespace"`
+	ProjectKey *string                           `json:"project_key,omitempty"`
+	Scope      WebResolvedSettingsNamespaceScope `json:"scope"`
+}
+
+// WebResolvedSettingsNamespaceScope defines model for WebResolvedSettingsNamespace.Scope.
+type WebResolvedSettingsNamespaceScope string
+
 // WebResumeQueue defines model for WebResumeQueue.
 type WebResumeQueue struct {
 	OperationId string `json:"operation_id"`
@@ -3034,6 +3689,25 @@ type WebSetTaskWorkStage struct {
 	StageId *string `json:"stage_id,omitempty"`
 }
 
+// WebSettingFieldError defines model for WebSettingFieldError.
+type WebSettingFieldError struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
+}
+
+// WebSettingSource defines model for WebSettingSource.
+type WebSettingSource string
+
+// WebSettingValue A typed preference. Exactly the value arm matching kind must be supplied.
+type WebSettingValue struct {
+	BoolValue   *bool               `json:"bool_value,omitempty"`
+	Kind        WebSettingValueKind `json:"kind"`
+	StringValue *string             `json:"string_value,omitempty"`
+}
+
+// WebSettingValueKind defines model for WebSettingValueKind.
+type WebSettingValueKind string
+
 // WebSettings defines model for WebSettings.
 type WebSettings struct {
 	CapabilityRevision int64  `json:"capability_revision"`
@@ -3043,6 +3717,36 @@ type WebSettings struct {
 	Revision           int64  `json:"revision"`
 	Thinking           string `json:"thinking"`
 }
+
+// WebSettingsError defines model for WebSettingsError.
+type WebSettingsError struct {
+	Code  WebSettingsErrorCode `json:"code"`
+	Error string               `json:"error"`
+}
+
+// WebSettingsErrorCode defines model for WebSettingsError.Code.
+type WebSettingsErrorCode string
+
+// WebSettingsListResponse defines model for WebSettingsListResponse.
+type WebSettingsListResponse struct {
+	Namespaces []WebResolvedSettingsNamespace `json:"namespaces"`
+}
+
+// WebSettingsPatchRequest Sets or resets individual fields atomically.
+type WebSettingsPatchRequest struct {
+	Reset  *[]string                   `json:"reset,omitempty"`
+	Values *map[string]WebSettingValue `json:"values,omitempty"`
+}
+
+// WebSettingsValidationError defines model for WebSettingsValidationError.
+type WebSettingsValidationError struct {
+	Code        WebSettingsValidationErrorCode `json:"code"`
+	Error       string                         `json:"error"`
+	FieldErrors []WebSettingFieldError         `json:"field_errors"`
+}
+
+// WebSettingsValidationErrorCode defines model for WebSettingsValidationError.Code.
+type WebSettingsValidationErrorCode string
 
 // WebStop defines model for WebStop.
 type WebStop struct {
@@ -3591,6 +4295,18 @@ type WebWorktreeRemoveResult struct {
 	WorktreeId        string   `json:"worktree_id"`
 }
 
+// WebWritingBackend defines model for WebWritingBackend.
+type WebWritingBackend struct {
+	Available  bool    `json:"available"`
+	Diagnostic *string `json:"diagnostic,omitempty"`
+	Name       string  `json:"name"`
+}
+
+// WebWritingBackendsResponse defines model for WebWritingBackendsResponse.
+type WebWritingBackendsResponse struct {
+	Backends []WebWritingBackend `json:"backends"`
+}
+
 // WorkflowCall Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
 type WorkflowCall struct {
 	Cwd          *string                   `json:"cwd,omitempty"`
@@ -3865,6 +4581,11 @@ type DeleteProject409JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// GetWebProjectSettingsParams defines parameters for GetWebProjectSettings.
+type GetWebProjectSettingsParams struct {
+	Namespace *string `form:"namespace,omitempty" json:"namespace,omitempty"`
+}
+
 // GetProjectWorktreesParams defines parameters for GetProjectWorktrees.
 type GetProjectWorktreesParams struct {
 	IncludeStatus *bool `form:"include_status,omitempty" json:"include_status,omitempty"`
@@ -3875,6 +4596,11 @@ type RemoveManagedWorktreeParams struct {
 	ForceDiscardUncommitted *bool   `form:"force_discard_uncommitted,omitempty" json:"force_discard_uncommitted,omitempty"`
 	DeleteBranchName        *string `form:"delete_branch_name,omitempty" json:"delete_branch_name,omitempty"`
 	ExpectedBranchOid       *string `form:"expected_branch_oid,omitempty" json:"expected_branch_oid,omitempty"`
+}
+
+// GetWebSettingsParams defines parameters for GetWebSettings.
+type GetWebSettingsParams struct {
+	Namespace *string `form:"namespace,omitempty" json:"namespace,omitempty"`
 }
 
 // GetWebStreamParams defines parameters for GetWebStream.
@@ -3935,6 +4661,8 @@ type GetTaskParams struct {
 // GetChangesParams defines parameters for GetChanges.
 type GetChangesParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Base      *string `form:"base,omitempty" json:"base,omitempty"`
+	Commit    *string `form:"commit,omitempty" json:"commit,omitempty"`
 }
 
 // CompactTask409JSONResponseBody defines the 409 response body for CompactTask for application/json ContentType.
@@ -3945,9 +4673,12 @@ type CompactTask409JSONResponseBody struct {
 // GetDiffParams defines parameters for GetDiff.
 type GetDiffParams struct {
 	// Root Expected root from Changes, not authority to select a checkout.
-	Root      string  `form:"root" json:"root"`
-	Path      string  `form:"path" json:"path"`
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Root      string           `form:"root" json:"root"`
+	Path      string           `form:"path" json:"path"`
+	SessionId *string          `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Layer     *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
+	Base      *string          `form:"base,omitempty" json:"base,omitempty"`
+	Commit    *string          `form:"commit,omitempty" json:"commit,omitempty"`
 }
 
 // SearchTaskFilesParams defines parameters for SearchTaskFiles.
@@ -3966,6 +4697,15 @@ type GetTaskFileTreeParams struct {
 
 	// IncludeIgnored Include entries ignored by Git.
 	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+}
+
+// GitReviewStatusParams defines parameters for GitReviewStatus.
+type GitReviewStatusParams struct {
+	Root      string  `form:"root" json:"root"`
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Remote    *string `form:"remote,omitempty" json:"remote,omitempty"`
+	Source    *string `form:"source,omitempty" json:"source,omitempty"`
+	Target    *string `form:"target,omitempty" json:"target,omitempty"`
 }
 
 // GetMentionsParams defines parameters for GetMentions.
@@ -4093,11 +4833,17 @@ type UpdateProjectMemoryJSONRequestBody = WebProjectMemoryUpdate
 // RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
 type RestoreProjectJSONRequestBody = WebProjectRestoreRequest
 
+// PatchWebProjectSettingsJSONRequestBody defines body for PatchWebProjectSettings for application/json ContentType.
+type PatchWebProjectSettingsJSONRequestBody = WebSettingsPatchRequest
+
 // UpdateProjectSetupScriptJSONRequestBody defines body for UpdateProjectSetupScript for application/json ContentType.
 type UpdateProjectSetupScriptJSONRequestBody = WebProjectSetupScript
 
 // ImportExternalWorktreeJSONRequestBody defines body for ImportExternalWorktree for application/json ContentType.
 type ImportExternalWorktreeJSONRequestBody = WebProjectPath
+
+// PatchWebSettingsJSONRequestBody defines body for PatchWebSettings for application/json ContentType.
+type PatchWebSettingsJSONRequestBody = WebSettingsPatchRequest
 
 // StopWorkJSONRequestBody defines body for StopWork for application/json ContentType.
 type StopWorkJSONRequestBody = WebStop
@@ -4113,6 +4859,42 @@ type ArchiveTaskJSONRequestBody = WebArchiveRequest
 
 // CompactTaskJSONRequestBody defines body for CompactTask for application/json ContentType.
 type CompactTaskJSONRequestBody = WebCompact
+
+// GitCheckoutJSONRequestBody defines body for GitCheckout for application/json ContentType.
+type GitCheckoutJSONRequestBody = WebGitCheckoutRequest
+
+// GitCommitJSONRequestBody defines body for GitCommit for application/json ContentType.
+type GitCommitJSONRequestBody = WebGitCommitRequest
+
+// GitDeleteUntrackedJSONRequestBody defines body for GitDeleteUntracked for application/json ContentType.
+type GitDeleteUntrackedJSONRequestBody = WebGitDeleteUntrackedRequest
+
+// GitDiscardJSONRequestBody defines body for GitDiscard for application/json ContentType.
+type GitDiscardJSONRequestBody = WebGitPathSelection
+
+// GitDraftCommitJSONRequestBody defines body for GitDraftCommit for application/json ContentType.
+type GitDraftCommitJSONRequestBody = WebGitDraftCommitRequest
+
+// GitDraftReviewJSONRequestBody defines body for GitDraftReview for application/json ContentType.
+type GitDraftReviewJSONRequestBody = WebGitReviewPair
+
+// GitFetchJSONRequestBody defines body for GitFetch for application/json ContentType.
+type GitFetchJSONRequestBody = WebGitFetchRequest
+
+// GitPullJSONRequestBody defines body for GitPull for application/json ContentType.
+type GitPullJSONRequestBody = WebGitCheckoutTarget
+
+// GitPushJSONRequestBody defines body for GitPush for application/json ContentType.
+type GitPushJSONRequestBody = WebGitPushRequest
+
+// GitCreateReviewJSONRequestBody defines body for GitCreateReview for application/json ContentType.
+type GitCreateReviewJSONRequestBody = WebGitCreateReviewRequest
+
+// GitStageJSONRequestBody defines body for GitStage for application/json ContentType.
+type GitStageJSONRequestBody = WebGitPathSelection
+
+// GitUnstageJSONRequestBody defines body for GitUnstage for application/json ContentType.
+type GitUnstageJSONRequestBody = WebGitPathSelection
 
 // SendMessageMultipartRequestBody defines body for SendMessage for multipart/form-data ContentType.
 type SendMessageMultipartRequestBody = WebUploadWebMessage

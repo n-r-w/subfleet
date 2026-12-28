@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	discovery "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
+	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 )
 
 // operations groups the independent Codex app-server lifecycle stages for one version route.
@@ -53,6 +54,7 @@ var (
 	_ executionuc.Driver            = (*Service)(nil)
 	_ executionuc.ManagedDriver     = (*Service)(nil)
 	_ executionuc.WaitLimitedDriver = (*Service)(nil)
+	_ gitopsuc.TextGenerator        = (*Service)(nil)
 )
 
 // ManagedWaitLimit leaves one minute for overhead before the managed bridge deadline.

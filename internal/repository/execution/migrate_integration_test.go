@@ -64,7 +64,7 @@ func readHistory(t *testing.T, db *sql.DB) []schemaVersion {
 
 func requireAppliedMigrations(t *testing.T, history []schemaVersion) {
 	t.Helper()
-	const latest = 28
+	const latest = 29
 	require.Len(t, history, latest+1)
 	for id, version := range history {
 		require.Equal(t, schemaVersion{
@@ -786,4 +786,53 @@ func TestOpenUpgradesMaster026ToWorkStages027(t *testing.T) {
 		t.Context(), `SELECT work_stage_id FROM orchestrators WHERE id='orch-1'`,
 	).Scan(&stageID))
 	require.False(t, stageID.Valid)
+}
+
+// TestOpenUpgrades28ToSharedSettings29 verifies the settings schema on an existing database.
+func TestOpenUpgrades28ToSharedSettings29(t *testing.T) {
+	t.Parallel()
+	// Arrange a v28 database with the existing migration fixtures.
+	dir := t.TempDir()
+	writer := openMigrationDB(t, dir)
+	provider, err := goose.NewProvider(
+		goose.DialectSQLite3, writer, os.DirFS("../sqlite/migrations"), goose.WithDisableGlobalRegistry(true),
+	)
+	require.NoError(t, err)
+	_, err = provider.UpTo(t.Context(), 28)
+	require.NoError(t, err)
+	seedOrchestrator(t, writer, "existing", mo.None[string]())
+
+	// Act by reopening through the normal startup migrations.
+	db, err := dbstate.New(t.Context(), dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	// Assert migration history, existing data, and the new table's constraints.
+	requireAppliedMigrations(t, readHistory(t, writer))
+	var existing string
+	require.NoError(
+		t,
+		db.Reader.QueryRowContext(t.Context(), `SELECT id FROM orchestrators WHERE id = 'existing'`).Scan(&existing),
+	)
+	require.Equal(t, "existing", existing)
+	const insert = `INSERT INTO shared_settings(scope, project_key, namespace, payload_json, updated_at_ms)
+ VALUES(?, ?, ?, ?, 1)`
+	_, err = writer.ExecContext(t.Context(), insert, "global", "", "test", `{}`)
+	require.NoError(t, err)
+	_, err = writer.ExecContext(t.Context(), insert, "project", "p", "test", `{"flag":false}`)
+	require.NoError(t, err)
+	for _, args := range [][]any{
+		{"global", "", "test", `{}`},
+		{"other", "", "test", `{}`},
+		{"global", "p", "test", `{}`},
+		{"project", " ", "test", `{}`},
+		{"global", "", " ", `{}`},
+		{"global", "", "array", `[]`},
+		{"global", "", "invalid", `{`},
+	} {
+		_, err = writer.ExecContext(t.Context(), insert, args...)
+		var sqliteErr *sqlite.Error
+		require.ErrorAs(t, err, &sqliteErr, "%v", args)
+		require.Contains(t, sqliteErr.Error(), "constraint failed", "%v", args)
+	}
 }

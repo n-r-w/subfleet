@@ -25,7 +25,7 @@ func TestWebTerminalREST(t *testing.T) {
 	t.Parallel()
 	// Arrange an unavailable worktree with retained terminal metadata.
 	uc := NewMockTerminalUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
 	target := TerminalTarget{
 		TaskID:    "task",
 		SessionID: mo.Some("member"),
@@ -152,7 +152,7 @@ func TestWebTerminalHandshakeRejections(t *testing.T) {
 			t.Parallel()
 			// Arrange a Web router with no permitted attachment calls.
 			uc := NewMockTerminalUsecase(gomock.NewController(t))
-			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
+			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+tc.query, nil)
 			if tc.key != "" {
 				req.Header.Set("Connection", "Upgrade")
@@ -254,7 +254,7 @@ func TestWebTerminalFailures(t *testing.T) {
 			t.Parallel()
 			// Arrange the use case's failure and its matching public request.
 			uc := NewMockTerminalUsecase(gomock.NewController(t))
-			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
+			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
 			target := TerminalTarget{
 				TaskID:    "task",
 				SessionID: mo.None[string](),

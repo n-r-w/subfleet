@@ -115,10 +115,10 @@ it('shows fallback diagnostics and only starts a rebuild after confirmation', as
         <MemorySettingsSection />
       </QueryClientProvider>,
     );
-    // Act by opening the rebuild confirmation.
-    fireEvent.click(await screen.findByRole('button', { name: 'Rebuild index' }));
+    // Act by waiting for fallback diagnostics to load, then opening the rebuild confirmation.
+    expect(await screen.findByText('Full-text fallback')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Rebuild index' }));
     // Assert diagnostics and that opening confirmation did not mutate the index.
-    expect(screen.getByText('Full-text fallback')).toBeVisible();
     expect(screen.getByText('Embedding server refused connection')).toBeVisible();
     expect(screen.getByText('Reranker HTTP 503')).toBeVisible();
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
@@ -247,6 +247,48 @@ it('renders grouped counts, units, approximate ETA, and storage-error status sna
     ).toBeVisible();
     expect(screen.getByText('Check storage error')).toBeVisible();
     expect(screen.queryByText('Up to date')).toBeNull();
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+// Reserved 4-row geometry renders immediately while status is pending to avoid layout shift.
+it('reserves all four diagnostic rows while status is still loading', async () => {
+  // Arrange a pending status fetch that resolves after initial mount.
+  let release!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => pending);
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemorySettingsSection />
+      </QueryClientProvider>,
+    );
+
+    // Assert all four diagnostic labels and the disabled Rebuild index action exist immediately while loading.
+    expect(screen.getByText('Interactive search')).toBeVisible();
+    expect(screen.getByText('Embeddings')).toBeVisible();
+    expect(screen.getByText('Reranker')).toBeVisible();
+    expect(screen.getByText('Index')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Rebuild index' })).toBeDisabled();
+
+    // Act by resolving the status payload.
+    release(
+      Response.json({
+        enabled: true,
+        interactive_mode: 'hybrid',
+        embeddings: { status: 'healthy', model: 'bge-m3' },
+        reranker: { status: 'healthy', model: 'bge-reranker-v2-m3' },
+        index: { chunks_total: 42, embeddings_pending: 0, rebuilding: false },
+      }),
+    );
+
+    // Assert live values replace the skeletons in place and enable Rebuild index.
+    expect(await screen.findByText('Hybrid')).toBeVisible();
+    expect(screen.getByText('42 chunks')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Rebuild index' })).toBeEnabled();
   } finally {
     fetch.mockRestore();
   }

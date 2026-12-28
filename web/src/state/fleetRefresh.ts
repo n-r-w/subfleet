@@ -15,6 +15,8 @@ const REFRESH_MATRIX = {
     'launch-options',
     'gitRefs',
     'changes',
+    'gitReview',
+    'settings',
     'tasks',
     'task',
     'projectSummary',

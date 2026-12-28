@@ -4,14 +4,18 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
+
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 
 	operator "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
@@ -304,4 +308,25 @@ func (s *Service) checkBackend(ctx context.Context, name string, backend config.
 		)
 	}
 	return avail
+}
+
+// Backends lists configured installations and their current availability.
+func (s *Service) Backends(ctx context.Context) []gitopsuc.CatalogBackend {
+	configured := s.active.Load().cfg.Backends
+	checked := s.check(ctx, configured)
+	result := make([]gitopsuc.CatalogBackend, 0, len(configured))
+	for _, name := range slices.Sorted(maps.Keys(configured)) {
+		availability := checked[name]
+		diagnostic := mo.None[string]()
+		if availability.Failure != nil {
+			diagnostic = mo.Some(availability.Failure.Error())
+		}
+		result = append(result, gitopsuc.CatalogBackend{
+			Name:       name,
+			Config:     configured[name],
+			Available:  availability.Failure == nil,
+			Diagnostic: diagnostic,
+		})
+	}
+	return result
 }

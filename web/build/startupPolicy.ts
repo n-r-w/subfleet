@@ -13,10 +13,19 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-search-modal',
     '.sf-findbar',
     '.sf-memory-settings',
+    '.sf-changes-toolbar',
+    '.sf-git-review-drawer',
+    '.sf-git-settings',
+    '.sf-settings-dialog',
     '.sf-terminal-pane',
     '.xterm',
   ],
   deferredModules: [
+    {
+      label: 'Git changes, reviews and writing preferences',
+      pattern:
+        /(^|\/)src\/components\/(changes\/(ChangesPanel|GitReviewDrawer)|settings\/(SettingsModal|ProjectGitSettingsTab))\.tsx(\?|$)/,
+    },
     {
       label: 'xterm.js and addons',
       pattern: /(^|\/)node_modules\/@xterm\/(xterm|addon-fit|addon-web-links)\//,

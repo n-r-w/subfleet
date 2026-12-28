@@ -3,6 +3,7 @@ package web
 import (
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	checkout "github.com/n-r-w/subfleet/internal/domain/review"
 )
 
@@ -52,7 +53,12 @@ type ReviewWorkspace struct {
 
 // Changes includes navigation to other sessions even when the selected checkout is unavailable.
 type Changes struct {
-	checkout.Status
+	checkout.Status                                    // Local uncommitted changes.
+	ProjectKey      mo.Option[string]                  // Live project associated with the selected checkout.
+	GitState        mo.Option[gitops.CheckoutState]    // Branch, index, and comparison state.
+	Committed       mo.Option[gitops.CommittedChanges] // Committed changes against the selected base.
+	RecentCommits   mo.Option[[]gitops.CommitSummary]  // Bounded recent history when available.
+	SelectedCommit  mo.Option[gitops.CommitDetail]     // Details for an explicitly selected commit.
 	// Workspaces lists all member workspaces available for review switching.
 	Workspaces []ReviewWorkspace
 	// RootBranch identifies the task root checkout's current branch when available.
@@ -61,4 +67,11 @@ type Changes struct {
 	RootPath string
 	// InitialGitError records an error encountered while reading the initial repository state.
 	InitialGitError mo.Option[string]
+}
+
+// ReviewDiff preserves both local layers and optionally includes a historical file patch.
+type ReviewDiff struct {
+	checkout.Diff                            // Existing local file metadata and patches.
+	Committed      mo.Option[string]         // Historical patch, present even when no text preview is possible.
+	CommittedLayer mo.Option[checkout.Layer] // Historical change status and line counts.
 }

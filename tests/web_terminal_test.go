@@ -56,7 +56,7 @@ func TestWebTerminalLifecycle(t *testing.T) {
 	first := dialTerminal(t, ctx, socketURL)
 
 	// Act by running commands whose distinctive output cannot match the input echo.
-	const ioCommand = "pwd; echo workbench-\"echo\"\n"
+	const ioCommand = "pwd; echo from-shell > terminal-change.txt; echo workbench-\"echo\"\n"
 	const echoLine = "workbench-echo\r\n"
 	writeTerminalInput(t, ctx, first, ioCommand)
 
@@ -64,6 +64,17 @@ func TestWebTerminalLifecycle(t *testing.T) {
 	requireTerminalReplayEnd(t, ctx, first)
 	output := readTerminalOutput(t, ctx, first, echoLine)
 	require.Contains(t, output, cwd+"\r\n")
+
+	// Act by refreshing Changes while the shell is still attached.
+	changes, err := client.GetChangesWithResponse(ctx, terminalTaskID, nil)
+	require.NoError(t, err)
+
+	// Assert the shell write belongs to this linked checkout, not the primary one.
+	require.NotNil(t, changes.JSON200, string(changes.Body))
+	require.Equal(t, cwd, changes.JSON200.Root)
+	require.Len(t, changes.JSON200.Files, 1)
+	require.Equal(t, "terminal-change.txt", changes.JSON200.Files[0].Path)
+	require.NoFileExists(t, filepath.Join(root, "terminal-change.txt"))
 
 	// Act by resizing over the WebSocket and asking the shell for its current dimensions.
 	const resizeFrame = `{"type":"resize","cols":121,"rows":53}`

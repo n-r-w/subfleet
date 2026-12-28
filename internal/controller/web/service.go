@@ -47,11 +47,13 @@ type Service struct {
 	apiMux      *http.ServeMux
 	monitor     MonitorUsecase
 	memory      MemoryUsecase
+	settings    SettingsUsecase
 	workbench   WorkbenchUsecase
 	lifecycle   LifecycleUsecase
 	projects    ProjectUsecase
 	workStages  WorkStageUsecase
 	reviewer    ReviewUsecase
+	gitOps      GitOpsUsecase
 	files       FileUsecase
 	fileBrowser FileBrowserUsecase
 	terminals   TerminalUsecase
@@ -81,6 +83,8 @@ func New(
 	workStages WorkStageUsecase,
 	fileBrowser FileBrowserUsecase,
 	memory MemoryUsecase,
+	settings SettingsUsecase,
+	gitOps GitOpsUsecase,
 	terminals TerminalUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
@@ -99,6 +103,8 @@ func New(
 		workStages,
 		fileBrowser,
 		memory,
+		settings,
+		gitOps,
 		sub,
 		terminals,
 	)
@@ -116,6 +122,8 @@ func newWithAssets(
 	workStages WorkStageUsecase,
 	fileBrowser FileBrowserUsecase,
 	memory MemoryUsecase,
+	settings SettingsUsecase,
+	gitOps GitOpsUsecase,
 	assets fs.FS,
 	terminals TerminalUsecase,
 ) *Service {
@@ -131,6 +139,8 @@ func newWithAssets(
 		apiMux:            apiMux,
 		monitor:           monitor,
 		memory:            memory,
+		settings:          settings,
+		gitOps:            gitOps,
 		workbench:         workbench,
 		lifecycle:         lifecycle,
 		projects:          projects,

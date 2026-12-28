@@ -1,0 +1,230 @@
+.sf-git-actions-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-changes-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sf-git-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  margin-bottom: 6px;
+}
+.sf-git-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sf-git-split-trigger.ant-btn-primary {
+  border-inline-start-color: color-mix(in srgb, white 26%, transparent);
+}
+.sf-git-review-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.sf-git-review-shortcut > .sf-inline-action.ant-btn.ant-btn-sm.ant-btn-text {
+  flex: none;
+  padding-inline: 4px;
+  margin-inline-start: -4px;
+}
+.sf-git-review-target {
+  color: var(--sf-text-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-git-tracking,
+.sf-git-base {
+  color: var(--sf-text-muted);
+  font-size: 12px;
+}
+.sf-git-tracking span {
+  margin-inline-start: 5px;
+  white-space: nowrap;
+}
+.sf-git-notice,
+.sf-git-error {
+  padding: 6px 8px;
+  border-inline-start: 2px solid var(--sf-hl-warning);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.sf-git-error {
+  border-color: var(--sf-hl-keyword);
+}
+.sf-git-popup,
+.sf-git-popup-list {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.sf-git-popup {
+  width: min(250px, 72vw);
+}
+.sf-git-popup-list {
+  max-height: 220px;
+  overflow: auto;
+}
+.sf-git-popup .ant-btn {
+  justify-content: flex-start;
+  overflow: hidden;
+}
+.sf-git-popup .ant-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-git-popup .sf-git-branch-create {
+  justify-self: end;
+}
+.sf-git-popup .ant-btn[aria-current="true"] {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+.sf-git-popup [aria-current="false"] .ant-btn-icon {
+  visibility: hidden;
+}
+.sf-git-scope-button {
+  min-width: 0;
+}
+.sf-git-scope-button > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-git-popup hr {
+  border: 0;
+  border-top: 1px solid var(--sf-border);
+  width: 100%;
+}
+.sf-commit-editor {
+  position: relative;
+}
+.sf-commit-editor textarea {
+  min-height: 58px;
+  max-height: 142px;
+  padding-inline-end: 33px;
+  overflow-y: auto;
+  resize: none;
+  field-sizing: content;
+}
+.sf-commit-editor > button {
+  position: absolute;
+  inset: 3px 4px auto auto;
+}
+.sf-git-group {
+  margin-top: 8px;
+  border-top: 1px solid var(--sf-border);
+}
+.sf-git-scope + .sf-git-group {
+  border-top: 0;
+  margin-top: 2px;
+}
+.sf-git-group-header {
+  padding-inline: 0;
+  color: var(--sf-text-muted);
+  text-transform: uppercase;
+  font-size: 11px;
+}
+.sf-git-base {
+  text-transform: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-changes-file-row,
+.sf-git-directory {
+  border-radius: 4px;
+}
+.sf-changes-file-row:hover,
+.sf-git-directory:hover {
+  background: var(--sf-surface-hover);
+}
+.sf-git-tree-line .sf-chevron,
+.sf-changes .sf-git-directory {
+  color: var(--sf-text-muted);
+  font-weight: normal;
+}
+.sf-git-tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-git-tree-spacer {
+  flex: 1;
+}
+.sf-changes-file-row:has(> .sf-file-row[aria-current="true"]) {
+  background: var(--sf-surface-active);
+  box-shadow: inset 2px 0 var(--sf-accent);
+}
+.sf-changes-file-row:has(> .sf-file-row[aria-current="true"]):hover {
+  background: color-mix(in srgb, var(--sf-surface-active) 82%, var(--sf-surface-hover));
+}
+.sf-changes-file-row .sf-file-row {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  color: var(--sf-text);
+}
+.sf-changes-file-row .sf-file-row:hover,
+.sf-changes-file-row .sf-file-row[aria-current="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+.sf-git-row-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: var(--sf-tree-row-height);
+}
+.sf-changes-file-row .sf-layer {
+  padding-inline-end: 4px;
+}
+.sf-changes-row-actions {
+  display: inline-flex;
+  height: var(--sf-tree-row-height);
+  align-items: center;
+  flex: none;
+}
+.sf-git-tree-line .sf-git-overflow.ant-btn {
+  color: var(--sf-text);
+}
+:root:not([data-theme="light"]) .sf-git-tree-line .sf-git-overflow.ant-btn {
+  color: color-mix(in srgb, var(--sf-text) 80%, white);
+}
+@media (hover: hover) {
+  :is(.sf-changes-file-row, .sf-git-directory) .sf-changes-row-actions {
+    width: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+  :is(.sf-changes-file-row, .sf-git-directory):is(
+      :hover,
+      :has(:focus-visible),
+      :has([data-open="true"])
+    )
+    .sf-changes-row-actions {
+    width: auto;
+    overflow: visible;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.sf-git-frozen-paths {
+  overflow: auto;
+  max-height: 40vh;
+  overflow-wrap: anywhere;
+}

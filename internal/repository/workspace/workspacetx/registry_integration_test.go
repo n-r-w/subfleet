@@ -209,15 +209,17 @@ INSERT INTO orchestrators(id,initialized_at_ms,worktree_id) VALUES('orch-1',1,'e
 	require.True(t, historicalChat)
 }
 
-// TestDeleteProjectRegistryRollsBack keeps the worktree registry when deleting the project fails.
+// TestDeleteProjectRegistryRollsBack keeps worktrees and settings when deleting the project fails.
 func TestDeleteProjectRegistryRollsBack(t *testing.T) {
 	t.Parallel()
-	// Arrange a project with an external worktree and a fault in project deletion.
+	// Arrange a project with an external worktree, settings, and a fault in project deletion.
 	ctx := t.Context()
 	db := openRegistry(t, `
 INSERT INTO projects(key,name,root_path,created_at_ms,updated_at_ms) VALUES ('p','p','/p',1,1);
 INSERT INTO worktrees(id,project_key,path,ownership,status,created_at_ms,updated_at_ms)
  VALUES ('external','p','/trees/e','external','ready',1,1);
+INSERT INTO shared_settings(scope, project_key, namespace, payload_json, updated_at_ms)
+ VALUES ('project','p','test','{"flag":false}',1);
 CREATE TRIGGER reject_project_delete BEFORE DELETE ON projects
  BEGIN SELECT RAISE(ABORT, 'project deletion interrupted'); END;`)
 
@@ -227,12 +229,15 @@ CREATE TRIGGER reject_project_delete BEFORE DELETE ON projects
 		return err
 	})
 
-	// Assert the write failed without committing the earlier worktree deletion.
+	// Assert the write failed without committing the earlier deletions.
 	require.Error(t, err)
-	var worktreeExists bool
-	require.NoError(t, db.Reader.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM worktrees WHERE id='external' AND project_key='p')`).Scan(&worktreeExists))
+	var worktreeExists, settingsExist bool
+	require.NoError(t, db.Reader.QueryRowContext(ctx, `SELECT
+ EXISTS(SELECT 1 FROM worktrees WHERE id='external' AND project_key='p'),
+ EXISTS(SELECT 1 FROM shared_settings WHERE scope='project' AND project_key='p' AND namespace='test')`).
+		Scan(&worktreeExists, &settingsExist))
 	require.True(t, worktreeExists)
+	require.True(t, settingsExist)
 }
 
 // TestRegistryHelpersPropagateTransactionFailure verifies a failed writer is not treated as an empty registry.

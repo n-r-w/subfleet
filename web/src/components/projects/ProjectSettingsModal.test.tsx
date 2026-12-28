@@ -77,20 +77,30 @@ it('opens a non-Git directory directly to its Memory tab', () => {
   }
 });
 
-// Git tab navigation wraps from Worktrees to Memory and back without changing the add-project contract.
-it('moves across all three Git tabs with the keyboard', async () => {
+// Git tab navigation reaches Git writing and its adjacent Memory panel by keyboard.
+it('moves among project settings tabs with the keyboard', async () => {
   // Arrange settings for a Git repository.
   const view = mount((url) =>
     url.pathname.includes('/memory/status')
       ? Response.json({ enabled: false })
-      : Response.json(worktrees()),
+      : url.pathname.endsWith('/settings')
+        ? Response.json({ namespaces: [] })
+        : url.pathname.endsWith('/writing-backends')
+          ? Response.json({ backends: [] })
+          : Response.json(worktrees()),
   );
   try {
     const worktreesTab = screen.getByRole('tab', { name: 'Worktrees' });
-    // Act by wrapping left and then moving to the first tab.
+    // Act by wrapping left to the Git writing tab.
     fireEvent.keyDown(worktreesTab, { key: 'ArrowLeft' });
+    const gitWriting = screen.getByRole('tab', { name: 'Git writing', selected: true });
+    // Assert the newly added tab is a focus target and mounts its deferred panel.
+    expect(gitWriting).toHaveFocus();
+    expect(await screen.findByRole('region', { name: 'Git writing preferences' })).toBeVisible();
+    // Act by moving left again to Memory.
+    fireEvent.keyDown(gitWriting, { key: 'ArrowLeft' });
     const memory = screen.getByRole('tab', { name: 'Memory', selected: true });
-    // Assert the third tab is a genuine focus target and mounts its panel.
+    // Assert the adjacent tab still mounts its panel.
     expect(memory).toHaveFocus();
     await waitFor(() => expect(screen.getByText('Disabled in config')).toBeVisible());
     // Act with Home and assert the former first tab remains reachable.

@@ -62,6 +62,7 @@ type Service struct {
 var (
 	_ terminal.DirectoryResolver      = (*Service)(nil)
 	_ workbench.Workspaces            = (*Service)(nil)
+	_ workbench.WorkspaceCheckouts    = (*Service)(nil)
 	_ web.ProjectUsecase              = (*Service)(nil)
 	_ filebrowser.TaskWorkspaces      = (*Service)(nil)
 	_ workbench.TaskDirectoryVerifier = (*Service)(nil)

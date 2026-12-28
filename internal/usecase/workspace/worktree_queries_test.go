@@ -246,3 +246,27 @@ func TestActivePlainProjectCanBeReadButNotSetUp(t *testing.T) {
 	_, err = m.svc.StartProvision(ctx, provisionRequestFixture(key))
 	require.ErrorIs(t, err, workspace.ErrNotGitProject)
 }
+
+// TestResolveCheckoutBinding matches the live root, ignoring removed registrations at the same path.
+func TestResolveCheckoutBinding(t *testing.T) {
+	t.Parallel()
+	// Arrange ready and removed rows for the same checkout path with different bases.
+	ctx := t.Context()
+	m := mockWorkspace(t)
+	project := projectFixture()
+	project.Key = projectid.Key(project.GitCommonDir.OrEmpty(), project.RootPath)
+	ready := treeFixture(project)
+	ready.BaseRef = mo.Some("origin/main")
+	removed := ready
+	removed.ID, removed.Status, removed.BaseRef = "wt_removed", workspace.WorktreeStatusRemoved, mo.Some("other")
+	m.repo.EXPECT().GetProject(ctx, project.Key).Return(project, nil)
+	m.repo.EXPECT().ListProjectWorktrees(ctx, project.Key).Return([]workspace.Worktree{ready, removed}, nil)
+
+	// Act on the canonical linked checkout, without giving a historical worktree ID.
+	key, base, err := m.svc.ResolveCheckoutBinding(ctx, checkoutFixture(project, ready.Path, true, false))
+
+	// Assert the returned base belongs to the live checkout identity.
+	require.NoError(t, err)
+	require.Equal(t, mo.Some(project.Key), key)
+	require.Equal(t, ready.BaseRef, base)
+}

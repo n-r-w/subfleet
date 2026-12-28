@@ -4,6 +4,7 @@ import { useLocation } from 'react-router';
 import { fetchMemoryAvailability } from '../../api/client';
 import { type MemoryJump, staleMemoryEntry } from '../../state/memoryJump';
 import { memoryKey, memoryStatusOptions } from '../../state/memoryQueries';
+import type { SettingsTab } from '../settings/SettingsModal';
 
 /** Project identity passed when launching Search for a chosen project or listing choices. */
 export interface SearchProjectTarget {
@@ -37,7 +38,7 @@ interface MemoryView {
 export function useWorkbenchMemory(view: MemoryView) {
   const location = useLocation();
   const client = useQueryClient();
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState<SettingsTab | null>(null);
   const [search, setSearch] = useState<{
     /** Explicit project selected when Search was launched from a project menu. */
     project?: SearchProjectTarget;
@@ -76,7 +77,7 @@ export function useWorkbenchMemory(view: MemoryView) {
   const enabled = availability.data?.enabled === true;
   const openSearch = (source: HTMLElement | null, project?: SearchProjectTarget) => {
     searchInvoker.current = source;
-    setSettings(false);
+    setSettings(null);
     setSearch({ project });
   };
   const openFind = (source: HTMLElement | null) => {
@@ -128,20 +129,20 @@ export function useWorkbenchMemory(view: MemoryView) {
     if (!enabled) setSearch(null);
   }, [enabled]);
   // Both the toolbar and Search diagnostics open the same fresh status view.
-  const changeSettings = (open: boolean) => {
-    if (open)
+  const changeSettings = (tab: SettingsTab | null) => {
+    if (tab === 'memory')
       void client.invalidateQueries({ queryKey: memoryStatusOptions().queryKey, exact: true });
-    setSettings(open);
+    setSettings(tab);
   };
   return {
-    settings: [settings, changeSettings] as [boolean, (open: boolean) => void],
+    settings: [settings, changeSettings] as [SettingsTab | null, (tab: SettingsTab | null) => void],
     openSearch: enabled ? openSearch : undefined,
     searchOpen: enabled && search !== null,
     searchProject: search?.project,
     closeSearch,
     diagnostics: () => {
       closeSearch(false);
-      changeSettings(true);
+      changeSettings('memory');
     },
     findOpen,
     openFind: view.managed ? openFind : undefined,
