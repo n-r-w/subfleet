@@ -890,6 +890,18 @@ details[open] > summary > .sf-chevron,
     justify-content: flex-end;
   }
 }
+/* Reserve the spinner and gap even during the icon's entrance and exit motion. */
+.sf-stable-loading.ant-btn {
+  display: inline-grid;
+  grid-template-columns: 1em auto;
+  column-gap: 8px;
+}
+.sf-stable-loading > :last-child {
+  grid-area: 1 / 2;
+}
+.sf-stable-loading > :only-child {
+  transform: translateX(calc(-0.5em - 4px));
+}
 .sf-submit .ant-btn-primary {
   min-width: 80px;
 }

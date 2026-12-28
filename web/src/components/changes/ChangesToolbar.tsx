@@ -1,10 +1,4 @@
-import {
-  BranchesOutlined,
-  CheckOutlined,
-  DownOutlined,
-  MoreOutlined,
-  SearchOutlined,
-} from '@ant-design/icons';
+import { BranchesOutlined, CheckOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Dropdown, Input, type MenuProps, Popconfirm, Popover, Space } from 'antd';
 import { type ReactNode, useState } from 'react';
 import type { GitSchemas } from '../../api/git';
@@ -123,18 +117,16 @@ export interface TreeScope {
   /** Path filter shared by the tree and diff paging. */ search?: string;
 }
 
-/** Header and command alternatives share one menu definition. */
-export function GitActionMenu({
+/** Keeps alternative commands beside the recommendation, including hosted review. */
+function GitActionMenu({
   actions,
   onAction,
-  header,
   primary,
 }: {
   /** Nonprimary Git alternatives. */ actions: GitAction[];
   /** Dispatches the explicit choice. */ onAction: (action: GitAction) => void;
-  /** Use header overflow chrome for a review primary. */ header?: boolean;
   /** Match the filled primary split button when the main command is enabled. */
-  primary?: boolean;
+  primary: boolean;
 }) {
   if (!actions.length) return null;
   const items: NonNullable<MenuProps['items']> = actions.flatMap((action) => {
@@ -151,19 +143,15 @@ export function GitActionMenu({
       menu={{ items, onClick: ({ key }) => onAction(key as GitAction) }}
       trigger={['click']}
     >
-      {header ? (
-        <IconButton label="Git actions" icon={<MoreOutlined />} aria-haspopup="menu" />
-      ) : (
-        <Button
-          size="small"
-          type={primary ? 'primary' : 'default'}
-          className="sf-git-split-trigger"
-          icon={<DownOutlined />}
-          aria-label="Other Git actions"
-          title="Other Git actions"
-          aria-haspopup="menu"
-        />
-      )}
+      <Button
+        size="small"
+        type={primary ? 'primary' : 'default'}
+        className="sf-git-split-trigger"
+        icon={<DownOutlined />}
+        aria-label="Other Git actions"
+        title="Other Git actions"
+        aria-haspopup="menu"
+      />
     </Dropdown>
   );
 }
@@ -248,9 +236,10 @@ export function ChangesToolbar({
             <Button
               size="small"
               type="primary"
+              className="sf-git-command"
               loading={checking}
               disabled={disabled}
-              title={primary === 'pull' ? 'Pull (fast-forward only)' : undefined}
+              title={primary === 'pull' ? 'Pull (fast-forward only)' : (running ?? label)}
               href={existing?.url}
               target={existing ? '_blank' : undefined}
               rel={existing ? 'noopener noreferrer' : undefined}
@@ -259,9 +248,7 @@ export function ChangesToolbar({
               {running ?? label}
             </Button>
           </Popconfirm>
-          {primary !== 'review' && alternatives.length > 0 && (
-            <GitActionMenu actions={alternatives} onAction={onAction} primary={!disabled} />
-          )}
+          <GitActionMenu actions={alternatives} onAction={onAction} primary={!disabled} />
         </Space.Compact>
       </div>
       {shortcut && (

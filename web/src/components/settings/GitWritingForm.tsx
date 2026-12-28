@@ -392,6 +392,7 @@ function NamespaceForm({
           type="primary"
           htmlType="submit"
           size="small"
+          className="sf-stable-loading"
           loading={busy}
           disabled={!Object.keys(edits).length}
         >

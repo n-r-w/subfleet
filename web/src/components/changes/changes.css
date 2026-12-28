@@ -24,6 +24,17 @@
   gap: 6px;
   min-width: 0;
 }
+/* Keep the menu target stationary across status, command, and review labels. */
+.sf-git-command-row .ant-space-compact {
+  max-width: 100%;
+}
+.sf-git-command.ant-btn {
+  width: 12em;
+  min-width: 0;
+}
+.sf-git-split-trigger.ant-btn {
+  flex: none;
+}
 .sf-git-split-trigger.ant-btn-primary {
   border-inline-start-color: color-mix(in srgb, white 26%, transparent);
 }
@@ -98,6 +109,7 @@
 .sf-git-scope-button {
   min-width: 0;
 }
+.sf-git-command > span:last-child,
 .sf-git-scope-button > span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;

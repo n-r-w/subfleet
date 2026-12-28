@@ -231,6 +231,7 @@ export default function AddProjectModal({
           <Button
             type="primary"
             size="small"
+            className="sf-stable-loading"
             loading={pending}
             disabled={disabled}
             onClick={submit}

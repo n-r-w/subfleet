@@ -1264,6 +1264,15 @@ body .ant-message .ant-message-notice-title {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.sf-launch-progress {
+  flex-wrap: wrap;
+}
+.sf-launch-progress > button {
+  margin-inline-start: auto;
+}
+.sf-launch-progress > [role="alert"] {
+  flex-basis: 100%;
+}
 .sf-launch-space > :not(:last-child) {
   margin-block-end: 6px;
 }

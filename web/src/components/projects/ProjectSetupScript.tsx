@@ -122,6 +122,7 @@ export function ProjectSetupScript({
           size="small"
           type="primary"
           disabled={!isDirty || !project.data}
+          className="sf-stable-loading"
           loading={save.isPending}
           onClick={() => {
             if (draft && isDirty) save.mutate(draft.text);

@@ -114,6 +114,7 @@ export function RemoveWorktreeDialog({
               size="small"
               type="primary"
               danger={!external}
+              className="sf-stable-loading"
               loading={busy}
               disabled={active || waitingForStatus || (needsDiscard && !discard)}
               onClick={confirm}

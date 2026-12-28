@@ -540,11 +540,21 @@ it('rechecks hosted review after push and manual refresh without showing stale U
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Up to date' })).toBeNull());
   expect(await screen.findByRole('button', { name: /Checking review/i })).toBeDisabled();
 
-  // Act by resolving the post-push review lookup.
+  // Act by opening the command menu while the lookup is still pending.
+  const menu = screen.getByRole('button', { name: 'Other Git actions' });
+  fireEvent.click(menu);
+
+  // Assert Fetch is available before the recommendation changes.
+  await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Fetch' })).toBeVisible());
+
+  // Act by resolving the post-push review lookup with the menu open.
   releasePostPushReview();
 
-  // Assert Create MR appears immediately without leaving the chat.
+  // Assert the new recommendation preserves the open menu and its trigger.
   expect(await screen.findByRole('button', { name: 'Create MR' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Other Git actions' })).toBe(menu);
+  expect(screen.getByRole('menuitem', { name: 'Fetch' })).toBeVisible();
+  fireEvent.click(menu);
 
   // Act by creating the review externally and clicking Refresh changes.
   existingReview = {
@@ -560,6 +570,7 @@ it('rechecks hosted review after push and manual refresh without showing stale U
     'href',
     existingReview.url,
   );
+  expect(screen.getByRole('button', { name: 'Other Git actions' })).toBe(menu);
 });
 
 // Warm cached negative review lookups show Checking review and manual Refresh supersedes an outdated in-flight lookup.

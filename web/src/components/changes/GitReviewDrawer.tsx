@@ -307,6 +307,7 @@ export default function GitReviewDrawer({
                     size="small"
                     aria-label={`Recheck open ${kind}`}
                     disabled={query.isFetching}
+                    className="sf-stable-loading"
                     loading={query.isFetching}
                     onClick={async () => {
                       const result = await query.refetch();
@@ -314,7 +315,7 @@ export default function GitReviewDrawer({
                         save({ needsRecheck: false, submitError: undefined });
                     }}
                   >
-                    Recheck open {kind}
+                    <span>Recheck open {kind}</span>
                   </Button>
                 </div>
               )}
@@ -331,6 +332,7 @@ export default function GitReviewDrawer({
                     size="small"
                     aria-label={createLabel}
                     type="primary"
+                    className="sf-stable-loading"
                     loading={draft.submitting}
                     disabled={!canSubmit}
                     onClick={submit}

@@ -168,13 +168,14 @@ function ProvisionStatus({
     );
   if (provision.running)
     return (
-      <div className="sf-project-toolbar">
+      <div className="sf-project-toolbar sf-launch-progress">
         <span role="status">{phases[operation?.phase ?? 'creating']}</span>
         {operation && (
           <Button
             size="small"
             type="text"
             aria-label={cancelProvisionLabel}
+            className="sf-stable-loading"
             loading={provision.canceling}
             onClick={provision.cancel}
           >

@@ -10,7 +10,6 @@ import {
   BranchPicker,
   ChangesToolbar,
   type ConfirmationDisplay,
-  GitActionMenu,
   gitActionLabels,
   ScopeControls,
   type TreeScope,
@@ -345,9 +344,6 @@ function CheckoutChanges({
               }}
             />
             <span className="sf-git-tree-spacer" />
-            {decision.primary === 'review' && (
-              <GitActionMenu header actions={decision.alternatives} onAction={runAction} />
-            )}
           </>
         )
       }

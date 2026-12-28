@@ -128,7 +128,13 @@ function AddStageForm() {
         disabled={create.isPending}
         onChange={setCategory}
       />
-      <Button size="small" type="primary" htmlType="submit" loading={create.isPending}>
+      <Button
+        size="small"
+        type="primary"
+        htmlType="submit"
+        className="sf-stable-loading"
+        loading={create.isPending}
+      >
         {ADD}
       </Button>
       {error && (
