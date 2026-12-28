@@ -24,13 +24,16 @@ import (
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/infra/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
+	gitopsinfra "github.com/n-r-w/subfleet/internal/infra/gitops"
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/infra/hostreview"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/memoryhttp"
 	"github.com/n-r-w/subfleet/internal/infra/operationoutput"
@@ -48,6 +51,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
+	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
 	lifecycleuc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
@@ -226,7 +230,22 @@ func New(
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	}, webFiles, homeDir, git, workspaceStore)
-	reviewer := workbench.NewReviewer(queries, projectdir.NewReview(hostFiles, homeDir), git, workspaces)
+	gitOpsAdapter := gitopsinfra.New(hostFiles, git)
+	writers := map[driver.Kind]gitopsuc.TextGenerator{driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter}
+	validateWriting := gitopsuc.ValidateWritingSettings(agents, writers)
+	settings := settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{
+		{Spec: gitops.CommitNamespaceSpec(), Validate: validateWriting},
+		{Spec: gitops.ReviewNamespaceSpec(), Validate: validateWriting},
+	})
+	reviewer := workbench.NewReviewer(
+		queries,
+		projectdir.NewReview(hostFiles, homeDir),
+		git,
+		workspaces,
+		gitOpsAdapter,
+		workspaces,
+	)
+	gitOps := gitopsuc.New(reviewer, gitOpsAdapter, hostreview.New(), writers, settings, agents, observations)
 	registrations := registration.New(db)
 	if resetErr := registrations.ResetManaged(ctx); resetErr != nil {
 		return nil, errors.Join(fmt.Errorf("reset managed bindings: %w", resetErr), closeStartup())
@@ -271,7 +290,8 @@ func New(
 		workstageuc.New(workstagerepo.New(db), observations),
 		fileBrowser,
 		memSvc,
-		settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{}),
+		settings,
+		gitOps,
 	)
 	var webHandler http.Handler
 	if webListener != nil {

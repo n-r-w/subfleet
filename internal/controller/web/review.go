@@ -9,7 +9,9 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // reviewTarget builds a ReviewTarget from a task ID and optional session ID pointer.
@@ -64,7 +66,8 @@ func (s *Service) GetChanges(
 	ctx context.Context,
 	req webapi.GetChangesRequestObject,
 ) (webapi.GetChangesResponseObject, error) {
-	v, err := s.reviewer.Changes(ctx, reviewTarget(req.Id, req.Params.SessionId))
+	v, err := s.reviewer.Changes(ctx, reviewTarget(req.Id, req.Params.SessionId),
+		mo.PointerToOption(req.Params.Base), mo.PointerToOption(req.Params.Commit))
 	workspaces := make([]webapi.WebReviewWorkspace, len(v.Workspaces))
 	for i := range v.Workspaces {
 		w := &v.Workspaces[i]
@@ -87,6 +90,22 @@ func (s *Service) GetChanges(
 		}
 	}
 	if err == nil {
+		var state *webapi.WebGitCheckoutState
+		if gitState, ok := v.GitState.Get(); ok {
+			state = new(mapGitCheckoutState(gitState))
+		}
+		var committed *webapi.WebCommittedChanges
+		if comparison, ok := v.Committed.Get(); ok {
+			committed = new(mapCommittedChanges(comparison))
+		}
+		var recent *[]webapi.WebGitCommitSummary
+		if commits, ok := v.RecentCommits.Get(); ok {
+			recent = new(lo.Map(commits, mapGitCommitSummary))
+		}
+		var selected *webapi.WebGitCommitDetail
+		if commit, ok := v.SelectedCommit.Get(); ok {
+			selected = new(mapGitCommitDetail(commit))
+		}
 		return webapi.GetChanges200JSONResponse{
 			Root:            v.Root,
 			RootBranch:      v.RootBranch.ToPointer(),
@@ -97,6 +116,11 @@ func (s *Service) GetChanges(
 			Files:           lo.Map(v.Files, func(f review.Change, _ int) webapi.WebChange { return mapChange(f) }),
 			Workspaces:      workspaces,
 			InitialGitError: v.InitialGitError.ToPointer(),
+			ProjectKey:      v.ProjectKey.ToPointer(),
+			GitState:        state,
+			Committed:       committed,
+			RecentCommits:   recent,
+			SelectedCommit:  selected,
 		}, nil
 	}
 	detail, status := reviewError(err)
@@ -124,13 +148,24 @@ func (s *Service) GetChanges(
 // GetDiff rechecks membership and the checkout before serving either patch.
 func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) (webapi.GetDiffResponseObject, error) {
 	p := req.Params
-	diff, err := s.reviewer.Diff(ctx, reviewTarget(req.Id, p.SessionId), p.Root, p.Path)
+	diff, err := s.reviewer.Diff(ctx, reviewTarget(req.Id, p.SessionId), p.Root, p.Path,
+		gitops.DiffLayer(lo.FromPtr(p.Layer)), mo.PointerToOption(p.Base), mo.PointerToOption(p.Commit))
 	if err == nil {
+		var committedLayer *webapi.WebChangeLayer
+		if layer, ok := diff.CommittedLayer.Get(); ok {
+			committedLayer = new(mapLayer(layer))
+		}
 		return webapi.GetDiff200JSONResponse{
-			File:     mapChange(diff.File),
-			Index:    diff.Index,
-			Worktree: diff.Worktree,
+			File:           mapChange(diff.File),
+			Index:          diff.Index,
+			Worktree:       diff.Worktree,
+			Committed:      diff.Committed.ToPointer(),
+			CommittedLayer: committedLayer,
 		}, nil
+	}
+	if errors.Is(err, gitops.ErrInvalidRef) || errors.Is(err, gitops.ErrInvalidPath) ||
+		errors.Is(err, workspace.ErrInvalidRequest) {
+		return webapi.GetDiff400JSONResponse{Error: err.Error()}, nil
 	}
 	detail, status := reviewError(err)
 	switch status {

@@ -2444,6 +2444,11 @@ model WebChanges {
   files: WebChange[];
   workspaces: WebReviewWorkspace[];
   initial_git_error?: string;
+  project_key?: string;
+  git_state?: WebGitCheckoutState;
+  committed?: WebCommittedChanges;
+  recent_commits?: WebGitCommitSummary[];
+  selected_commit?: WebGitCommitDetail;
 }
 
 model WebDiff {
@@ -2452,6 +2457,8 @@ model WebDiff {
   index: string;
   /** Index to working copy, or an untracked addition. */
   worktree: string;
+  committed?: string;
+  committed_layer?: WebChangeLayer;
 }
 
 alias WebReviewFailure =
@@ -2472,7 +2479,12 @@ op getMentions(@path id: string, @query session_id?: string, @query q?: string):
 @route("/api/v1/web/tasks/{id}/changes")
 @operationId("GetChanges")
 @tag("web")
-op getChanges(@path id: string, @query session_id?: string): WebChanges | WebReviewFailure;
+op getChanges(
+  @path id: string,
+  @query session_id?: string,
+  @query base?: string,
+  @query commit?: string,
+): WebChanges | WebReviewFailure;
 
 @get
 @route("/api/v1/web/tasks/{id}/diff")
@@ -2484,7 +2496,389 @@ op getDiff(
   @query root: string,
   @query path: string,
   @query session_id?: string,
+  @query layer?: WebGitDiffLayer,
+  @query base?: string,
+  @query commit?: string,
 ): WebDiff | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+
+union WebGitDiffLayer {
+  local: "local",
+  staged: "staged",
+  unstaged: "unstaged",
+  committed: "committed",
+  commit: "commit",
+}
+
+model WebGitCheckoutState {
+  head_oid: string;
+  branch?: string;
+  detached: boolean;
+  unborn: boolean;
+  index_hash: string;
+  upstream?: string;
+  upstream_remote?: string;
+  upstream_branch?: string;
+  upstream_oid?: string;
+  upstream_gone: boolean;
+  upstream_unknown: boolean;
+  remote?: string;
+  remotes: string[];
+  ahead: int32;
+  behind: int32;
+  has_conflicts: boolean;
+  conflict_files: string[];
+  base_ref?: string;
+  default_base_ref?: string;
+  compare_refs: string[];
+  local_branches: string[];
+  history_error?: string;
+}
+
+model WebCommittedFile {
+  path: string;
+  old_path?: string;
+  status: string;
+  added?: integer;
+  removed?: integer;
+  preview: WebChange.preview;
+  diagnostic?: string;
+}
+
+model WebCommittedChanges {
+  base_ref: string;
+  commit_count: int32;
+  files: WebCommittedFile[];
+}
+
+model WebGitCommitSummary {
+  oid: string;
+  short_oid: string;
+  subject: string;
+  author: string;
+  committed_at_ms: int64;
+}
+
+model WebGitCommitDetail extends WebGitCommitSummary {
+  files: WebCommittedFile[];
+}
+
+union WebGitErrorCode {
+  stale_index: "stale_index",
+  branch_changed: "branch_changed",
+  nothing_staged: "nothing_staged",
+  unresolved_conflicts: "unresolved_conflicts",
+  lease_rejected: "lease_rejected",
+  diverged: "diverged",
+  checkout_conflict: "checkout_conflict",
+  invalid_path: "invalid_path",
+  invalid_ref: "invalid_ref",
+  not_untracked: "not_untracked",
+  nothing_to_discard: "nothing_to_discard",
+  no_remote: "no_remote",
+  detached_head: "detached_head",
+  unborn_branch: "unborn_branch",
+  no_writing_backend: "no_writing_backend",
+  review_not_ready: "review_not_ready",
+  duplicate_review: "duplicate_review",
+  same_branch: "same_branch",
+  unknown_task: "unknown_task",
+  unknown_session: "unknown_session",
+  unknown_directory: "unknown_directory",
+  missing_directory: "missing_directory",
+  not_repository: "not_repository",
+  git_unavailable: "git_unavailable",
+  protected: "protected",
+  stale: "stale",
+  command_failed: "command_failed",
+}
+
+model WebGitError {
+  error: string;
+  code: WebGitErrorCode;
+}
+
+alias WebGitFailure =
+  { @statusCode status: 400; @body detail: WebGitError; } |
+  { @statusCode status: 403; @body detail: WebGitError; } |
+  { @statusCode status: 404; @body detail: WebGitError; } |
+  { @statusCode status: 409; @body detail: WebGitError; } |
+  { @statusCode status: 422; @body detail: WebGitError; } |
+  { @statusCode status: 500; @body detail: WebGitError; } |
+  { @statusCode status: 502; @body detail: WebGitError; } |
+  { @statusCode status: 503; @body detail: WebGitError; };
+
+model WebGitCheckoutTarget {
+  session_id?: string;
+  root: string;
+}
+
+model WebGitPathSelection extends WebGitCheckoutTarget {
+  paths?: string[];
+  all?: boolean;
+}
+
+model WebGitActionResult {}
+
+alias WebGitActionSuccess = { @statusCode status: 200; @body result: WebGitActionResult; };
+
+union WebGitPushErrorKind {
+  transport: "transport",
+  non_fast_forward: "non_fast_forward",
+  rejected: "rejected",
+  `unknown`: "unknown",
+}
+
+union WebGitReviewProvider {
+  github: "github",
+  gitlab: "gitlab",
+  unsupported: "unsupported",
+  none: "none",
+}
+
+union WebGitReviewCLIStatus {
+  ready: "ready",
+  missing: "missing",
+  unauthenticated: "unauthenticated",
+  unsupported_host: "unsupported_host",
+  no_remote: "no_remote",
+  error: "error",
+}
+
+union WebGitReviewLookupStatus {
+  found: "found",
+  not_found: "not_found",
+  unavailable: "unavailable",
+  error: "error",
+}
+
+model WebGitHostedReview {
+  number: int32;
+  title: string;
+  url: string;
+  draft: boolean;
+}
+
+model WebGitReviewStatus {
+  provider: WebGitReviewProvider;
+  host?: string;
+  repo?: string;
+  remote?: string;
+  cli_name?: string;
+  cli_status: WebGitReviewCLIStatus;
+  cli_reason?: string;
+  source_branch: string;
+  target_branch: string;
+  source_tip_oid?: string;
+  target_tip_oid?: string;
+  source_published: boolean;
+  source_ahead: int32;
+  source_behind: int32;
+  same_branch: boolean;
+  commit_count: int32;
+  lookup_status: WebGitReviewLookupStatus;
+  lookup_error?: string;
+  existing?: WebGitHostedReview;
+  source_branches: string[];
+  target_branches: string[];
+}
+
+model WebWritingBackend {
+  name: string;
+  available: boolean;
+  diagnostic?: string;
+}
+
+model WebWritingBackendsResponse {
+  backends: WebWritingBackend[];
+}
+
+model WebGitReviewPair extends WebGitCheckoutTarget {
+  remote?: string;
+  source_branch: string;
+  target_branch: string;
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/git/stage")
+@operationId("GitStage")
+@tag("web")
+op gitStage(@path id: string, @body body: WebGitPathSelection): WebGitActionSuccess | WebGitFailure;
+
+@post
+@route("/api/v1/web/tasks/{id}/git/unstage")
+@operationId("GitUnstage")
+@tag("web")
+op gitUnstage(@path id: string, @body body: WebGitPathSelection): WebGitActionSuccess | WebGitFailure;
+
+@post
+@route("/api/v1/web/tasks/{id}/git/discard")
+@operationId("GitDiscard")
+@tag("web")
+op gitDiscard(@path id: string, @body body: WebGitPathSelection): WebGitActionSuccess | WebGitFailure;
+
+model WebGitDeleteUntrackedRequest extends WebGitCheckoutTarget {
+  paths: string[];
+}
+
+model WebGitDeleteUntrackedResult {
+  deleted_paths: string[];
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/git/delete-untracked")
+@operationId("GitDeleteUntracked")
+@tag("web")
+op gitDeleteUntracked(@path id: string, @body body: WebGitDeleteUntrackedRequest): WebGitDeleteUntrackedResult | WebGitFailure;
+
+model WebGitCommitRequest extends WebGitCheckoutTarget {
+  message: string;
+  expected_branch?: string;
+  expected_index_hash: string;
+  push?: boolean;
+  remote?: string;
+  destination_branch?: string;
+  set_upstream?: boolean;
+}
+
+model WebGitCommitResult {
+  committed: boolean;
+  commit_oid: string;
+  short_oid: string;
+  push_succeeded?: boolean;
+  push_error?: string;
+  push_error_kind?: WebGitPushErrorKind;
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/git/commit")
+@operationId("GitCommit")
+@tag("web")
+op gitCommit(@path id: string, @body body: WebGitCommitRequest): WebGitCommitResult | WebGitFailure;
+
+model WebGitPushRequest extends WebGitCheckoutTarget {
+  remote: string;
+  destination_branch: string;
+  set_upstream?: boolean;
+  force_with_lease?: boolean;
+  expected_upstream_oid?: string;
+}
+
+model WebGitPushResult {
+  remote: string;
+  destination_branch: string;
+  set_upstream: boolean;
+  error_kind?: WebGitPushErrorKind;
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/git/push")
+@operationId("GitPush")
+@tag("web")
+op gitPush(@path id: string, @body body: WebGitPushRequest): WebGitPushResult | WebGitFailure;
+
+model WebGitFetchRequest extends WebGitCheckoutTarget {
+  remote?: string;
+}
+
+model WebGitFetchResult {
+  remote: string;
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/git/fetch")
+@operationId("GitFetch")
+@tag("web")
+op gitFetch(@path id: string, @body body: WebGitFetchRequest): WebGitFetchResult | WebGitFailure;
+
+model WebGitPullResult {
+  previous_head_oid: string;
+  head_oid: string;
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/git/pull")
+@operationId("GitPull")
+@tag("web")
+op gitPull(@path id: string, @body body: WebGitCheckoutTarget): WebGitPullResult | WebGitFailure;
+
+model WebGitCheckoutRequest extends WebGitCheckoutTarget {
+  branch: string;
+  create?: boolean;
+}
+
+model WebGitCheckoutResult {
+  branch: string;
+  created: boolean;
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/git/checkout")
+@operationId("GitCheckout")
+@tag("web")
+op gitCheckout(@path id: string, @body body: WebGitCheckoutRequest): WebGitCheckoutResult | WebGitFailure;
+
+model WebGitCreateReviewRequest extends WebGitReviewPair {
+  title: string;
+  description: string;
+  draft: boolean;
+}
+
+model WebGitCreateReviewResult {
+  review: WebGitHostedReview;
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/git/review")
+@operationId("GitCreateReview")
+@tag("web")
+op gitCreateReview(@path id: string, @body body: WebGitCreateReviewRequest): WebGitCreateReviewResult | WebGitFailure;
+
+model WebGitDraftCommitRequest extends WebGitCheckoutTarget {
+  expected_index_hash: string;
+}
+
+model WebGitDraftCommitResult {
+  message: string;
+  index_hash: string;
+  truncated: boolean;
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/git/draft-commit")
+@operationId("GitDraftCommit")
+@tag("web")
+op gitDraftCommit(@path id: string, @body body: WebGitDraftCommitRequest): WebGitDraftCommitResult | WebGitFailure;
+
+model WebGitDraftReviewResult {
+  title: string;
+  description: string;
+  truncated: boolean;
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/git/draft-review")
+@operationId("GitDraftReview")
+@tag("web")
+op gitDraftReview(@path id: string, @body body: WebGitReviewPair): WebGitDraftReviewResult | WebGitFailure;
+
+@get
+@route("/api/v1/web/tasks/{id}/git/review")
+@operationId("GitReviewStatus")
+@tag("web")
+op gitReviewStatus(
+  @path id: string,
+  @query root: string,
+  @query session_id?: string,
+  @query remote?: string,
+  @query source?: string,
+  @query target?: string,
+): WebGitReviewStatus | WebGitFailure;
+
+@get
+@route("/api/v1/web/git/writing-backends")
+@operationId("GitWritingBackends")
+@tag("web")
+op gitWritingBackends(): WebWritingBackendsResponse | WebGitFailure;
 
 /** Session summary row displayed in the selected project's session list. */
 model WebSessionSummary {

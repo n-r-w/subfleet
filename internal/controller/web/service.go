@@ -52,6 +52,7 @@ type Service struct {
 	projects    ProjectUsecase
 	workStages  WorkStageUsecase
 	reviewer    ReviewUsecase
+	gitOps      GitOpsUsecase
 	files       FileUsecase
 	fileBrowser FileBrowserUsecase
 	reloader    ReloadUsecase
@@ -81,6 +82,7 @@ func New(
 	fileBrowser FileBrowserUsecase,
 	memory MemoryUsecase,
 	settings SettingsUsecase,
+	gitOps GitOpsUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
@@ -99,6 +101,7 @@ func New(
 		fileBrowser,
 		memory,
 		settings,
+		gitOps,
 		sub,
 	)
 }
@@ -116,6 +119,7 @@ func newWithAssets(
 	fileBrowser FileBrowserUsecase,
 	memory MemoryUsecase,
 	settings SettingsUsecase,
+	gitOps GitOpsUsecase,
 	assets fs.FS,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
@@ -131,6 +135,7 @@ func newWithAssets(
 		monitor:           monitor,
 		memory:            memory,
 		settings:          settings,
+		gitOps:            gitOps,
 		workbench:         workbench,
 		lifecycle:         lifecycle,
 		projects:          projects,

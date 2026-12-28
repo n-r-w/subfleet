@@ -19,7 +19,6 @@ import (
 	branch "github.com/n-r-w/subfleet/internal/domain/branch"
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
 	gitops "github.com/n-r-w/subfleet/internal/domain/gitops"
-	review "github.com/n-r-w/subfleet/internal/domain/review"
 	settings "github.com/n-r-w/subfleet/internal/domain/settings"
 	workspace "github.com/n-r-w/subfleet/internal/domain/workspace"
 	mo "github.com/samber/mo"
@@ -1003,33 +1002,33 @@ func (m *MockReviewUsecase) EXPECT() *MockReviewUsecaseMockRecorder {
 }
 
 // Changes mocks base method.
-func (m *MockReviewUsecase) Changes(arg0 context.Context, arg1 ReviewTarget) (Changes, error) {
+func (m *MockReviewUsecase) Changes(ctx context.Context, target ReviewTarget, base, commit mo.Option[string]) (Changes, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Changes", arg0, arg1)
+	ret := m.ctrl.Call(m, "Changes", ctx, target, base, commit)
 	ret0, _ := ret[0].(Changes)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Changes indicates an expected call of Changes.
-func (mr *MockReviewUsecaseMockRecorder) Changes(arg0, arg1 any) *gomock.Call {
+func (mr *MockReviewUsecaseMockRecorder) Changes(ctx, target, base, commit any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Changes", reflect.TypeOf((*MockReviewUsecase)(nil).Changes), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Changes", reflect.TypeOf((*MockReviewUsecase)(nil).Changes), ctx, target, base, commit)
 }
 
 // Diff mocks base method.
-func (m *MockReviewUsecase) Diff(arg0 context.Context, arg1 ReviewTarget, arg2, arg3 string) (review.Diff, error) {
+func (m *MockReviewUsecase) Diff(ctx context.Context, target ReviewTarget, root, path string, layer gitops.DiffLayer, base, commit mo.Option[string]) (ReviewDiff, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Diff", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(review.Diff)
+	ret := m.ctrl.Call(m, "Diff", ctx, target, root, path, layer, base, commit)
+	ret0, _ := ret[0].(ReviewDiff)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Diff indicates an expected call of Diff.
-func (mr *MockReviewUsecaseMockRecorder) Diff(arg0, arg1, arg2, arg3 any) *gomock.Call {
+func (mr *MockReviewUsecaseMockRecorder) Diff(ctx, target, root, path, layer, base, commit any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Diff", reflect.TypeOf((*MockReviewUsecase)(nil).Diff), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Diff", reflect.TypeOf((*MockReviewUsecase)(nil).Diff), ctx, target, root, path, layer, base, commit)
 }
 
 // Mentions mocks base method.

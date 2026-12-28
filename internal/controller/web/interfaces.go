@@ -11,7 +11,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
-	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
@@ -423,9 +422,18 @@ var (
 
 // ReviewUsecase resolves the selected member before reading workspace data.
 type ReviewUsecase interface {
+	// Mentions finds paths relative to a verified directory.
 	Mentions(context.Context, ReviewTarget, string) (Mentions, error)
-	Changes(context.Context, ReviewTarget) (Changes, error)
-	Diff(context.Context, ReviewTarget, string, string) (review.Diff, error)
+	// Changes combines local status and optional Git history for the selected checkout.
+	Changes(ctx context.Context, target ReviewTarget, base, commit mo.Option[string]) (Changes, error)
+	// Diff reads one file without treating the expected root as authority.
+	Diff(
+		ctx context.Context,
+		target ReviewTarget,
+		root, path string,
+		layer gitops.DiffLayer,
+		base, commit mo.Option[string],
+	) (ReviewDiff, error)
 }
 
 // GitOpsUsecase operates on a selected Workbench checkout.

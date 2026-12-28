@@ -9,7 +9,9 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	checkout "github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // Bounds and timeout for read-only review queries.
@@ -78,7 +80,11 @@ func (s *Reviewer) mentionDirectory(ctx context.Context, target web.ReviewTarget
 }
 
 // Changes compares only the selected checkout. Other locations can fail independently.
-func (s *Reviewer) Changes(ctx context.Context, target web.ReviewTarget) (web.Changes, error) {
+func (s *Reviewer) Changes(
+	ctx context.Context,
+	target web.ReviewTarget,
+	base, commit mo.Option[string],
+) (web.Changes, error) {
 	ctx, cancel := context.WithTimeout(ctx, reviewTimeout)
 	defer cancel()
 	origins, i, err := s.resolve(ctx, target)
@@ -95,20 +101,28 @@ func (s *Reviewer) Changes(ctx context.Context, target web.ReviewTarget) (web.Ch
 		InitialGitError: selectedOrigin.InitialGitError,
 		RootBranch:      root.Branch,
 		RootPath:        root.Root.OrElse(root.PhysicalCWD),
+		ProjectKey:      mo.None[string](),
+		GitState:        mo.None[gitops.CheckoutState](),
+		Committed:       mo.None[gitops.CommittedChanges](),
+		RecentCommits:   mo.None[[]gitops.CommitSummary](),
+		SelectedCommit:  mo.None[gitops.CommitDetail](),
 	}
 	result.Workspaces = s.displayWorkspaces(ctx, origins, i, root, known)
 	if selected.Err != nil {
 		return result, selected.Err
 	}
 	result.Status, err = s.files.Status(ctx, selected.Root.OrEmpty())
+	if err == nil {
+		s.readHistory(ctx, &result, selected, base, commit)
+	}
 	return result, err
 }
 
 // reviewCheckout keeps live Git identity local to the navigation projection.
 type reviewCheckout struct {
-	web.ReviewWorkspace                   // Display data for one authorized origin.
-	commonDir           mo.Option[string] // Canonical Git metadata directory shared by worktrees.
-	linked              bool              // Whether Git identifies this checkout as a linked worktree.
+	web.ReviewWorkspace                        // Display data for one authorized origin.
+	info                workspace.CheckoutInfo // Live Git identity for binding and navigation.
+	inspectErr          error                  // Why live Git metadata could not be observed.
 }
 
 // reviewWorkspace observes the review root under the same authorization used by Diff.
@@ -131,11 +145,8 @@ func (s *Reviewer) reviewWorkspace(
 			Err:          err,
 		}
 		if err == nil {
-			if info, inspectErr := s.checkout.InspectCheckout(ctx, root); inspectErr == nil {
-				w.Branch = info.Branch
-				w.commonDir = info.GitCommonDir
-				w.linked = info.IsLinked
-			}
+			w.info, w.inspectErr = s.inspectReviewCheckout(ctx, root)
+			w.Branch = w.info.Branch
 		}
 		known[origin.PhysicalCWD] = w
 	}
@@ -152,7 +163,7 @@ func (s *Reviewer) displayWorkspaces(
 	known map[string]reviewCheckout,
 ) []web.ReviewWorkspace {
 	rows := []web.ReviewWorkspace{root.ReviewWorkspace}
-	if root.commonDir.IsNone() {
+	if root.info.GitCommonDir.IsNone() {
 		return rows
 	}
 	live, removed := make(map[string]int), make(map[string]int)
@@ -162,11 +173,11 @@ func (s *Reviewer) displayWorkspaces(
 		path, group := w.Root.OrEmpty(), live
 		if w.Removed {
 			// Missing directories have only their launch-time repository identity.
-			if origins[i].GitCommonDir != root.commonDir {
+			if origins[i].GitCommonDir != root.info.GitCommonDir {
 				continue
 			}
 			path, group = w.PhysicalCWD, removed
-		} else if !candidate.linked || candidate.commonDir != root.commonDir || w.Root == root.Root {
+		} else if !candidate.info.IsLinked || candidate.info.GitCommonDir != root.info.GitCommonDir || w.Root == root.Root {
 			continue
 		}
 		if index, found := group[path]; found {
@@ -183,24 +194,4 @@ func (s *Reviewer) displayWorkspaces(
 		rows = append(rows, w)
 	}
 	return rows
-}
-
-// Diff treats the supplied checkout as a precondition, never as authority to read a path.
-func (s *Reviewer) Diff(
-	ctx context.Context,
-	target web.ReviewTarget,
-	expectedRoot, path string,
-) (checkout.Diff, error) {
-	origins, i, err := s.resolve(ctx, target)
-	if err != nil {
-		return checkout.Diff{}, err
-	}
-	root, err := s.files.Worktree(ctx, origins[i].PhysicalCWD)
-	if err != nil {
-		return checkout.Diff{}, err
-	}
-	if root != expectedRoot {
-		return checkout.Diff{}, checkout.ErrStale
-	}
-	return s.files.Patch(ctx, root, path)
 }

@@ -4,6 +4,7 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"testing/synctest"
 
@@ -255,4 +256,37 @@ func discoveryConfig(installation string) config.Config {
 			},
 		},
 	}
+}
+
+// TestBackendsProjectsLiveAvailability includes configured installations without roles in stable order.
+func TestBackendsProjectsLiveAvailability(t *testing.T) {
+	t.Parallel()
+	// Arrange two installations and probe outcomes from the current configuration.
+	cfg := discoveryConfig("fixture")
+	ready, unavailable := cfg.Backends["fixture"], cfg.Backends["fixture"]
+	unavailable.Driver = driver.CodexAppServer
+	cfg.Backends["absent"] = unavailable
+	ctrl := gomock.NewController(t)
+	pi, codex := NewMockAvailabilityChecker(ctrl), NewMockAvailabilityChecker(ctrl)
+	failure := errors.New("writing backend is not installed")
+	pi.EXPECT().CheckAvailability(t.Context(), ready).Return(catalog.Availability{})
+	codex.EXPECT().CheckAvailability(t.Context(), unavailable).Return(catalog.Availability{
+		Version:   "",
+		HandlerID: "",
+		Failure:   failure,
+		Warning:   "",
+	})
+	svc := New(cfg, map[driver.Kind]AvailabilityChecker{ready.Driver: pi, unavailable.Driver: codex})
+
+	// Act by listing the current installation catalog.
+	backends := svc.Backends(t.Context())
+
+	// Assert the result includes the available and unavailable installations and the original diagnostic.
+	require.Len(t, backends, 2)
+	require.Equal(t, "absent", backends[0].Name)
+	require.False(t, backends[0].Available)
+	require.Equal(t, mo.Some(failure.Error()), backends[0].Diagnostic)
+	require.Equal(t, "fixture", backends[1].Name)
+	require.True(t, backends[1].Available)
+	require.True(t, backends[1].Diagnostic.IsNone())
 }

@@ -60,6 +60,7 @@ type Service struct {
 // Service supplies the workspace operations needed by Workbench.
 var (
 	_ workbench.Workspaces            = (*Service)(nil)
+	_ workbench.WorkspaceCheckouts    = (*Service)(nil)
 	_ web.ProjectUsecase              = (*Service)(nil)
 	_ filebrowser.TaskWorkspaces      = (*Service)(nil)
 	_ workbench.TaskDirectoryVerifier = (*Service)(nil)

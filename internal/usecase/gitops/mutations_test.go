@@ -146,7 +146,10 @@ func commitCommand() web.GitCommitCommand {
 func TestCommitGuards(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"message", "conflict", "branch", "index", "empty", "unconfirmed-publication"} {
+	cases := []string{
+		"message", "conflict", "branch", "index", "missing-index-hash", "empty", "unconfirmed-publication",
+	}
+	for _, name := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -164,6 +167,8 @@ func TestCommitGuards(t *testing.T) {
 				state.Branch, want = mo.None[string](), gitops.ErrBranchChanged
 			case "index":
 				state.IndexHash, want = "different-index", gitops.ErrStaleIndex
+			case "missing-index-hash":
+				cmd.ExpectedIndexHash, want = "", gitops.ErrStaleIndex
 			case "empty":
 				state.IndexHash, cmd.ExpectedIndexHash, want = "", "", gitops.ErrNothingStaged
 			case "unconfirmed-publication":

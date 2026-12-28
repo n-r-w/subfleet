@@ -11,6 +11,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
 
 // statusWorkers bounds per-project status inspection.
@@ -366,4 +367,32 @@ func (s *Service) WorktreeRemovedForTask(ctx context.Context, id string) (bool, 
 		return true, nil
 	}
 	return err == nil && physical != checkout.PhysicalCWD, err
+}
+
+// ResolveCheckoutBinding finds the recorded base of the selected live checkout.
+func (s *Service) ResolveCheckoutBinding(
+	ctx context.Context, checkout workspace.CheckoutInfo,
+) (projectKey, worktreeBaseRef mo.Option[string], err error) {
+	if checkout.Root == "" || checkout.MissingOnDisk || checkout.Bare {
+		return mo.None[string](), mo.None[string](), nil
+	}
+	key := projectid.Key(checkout.GitCommonDir.OrEmpty(), checkout.Root)
+	projectKey = mo.Some(key)
+	if !checkout.IsLinked {
+		return projectKey, mo.None[string](), nil
+	}
+	project, err := s.repo.GetProject(ctx, key)
+	if errors.Is(err, workspace.ErrProjectNotFound) {
+		return projectKey, mo.None[string](), nil
+	}
+	if err != nil {
+		return projectKey, mo.None[string](), err
+	}
+	trees, err := s.repo.ListProjectWorktrees(ctx, key)
+	if err != nil {
+		return projectKey, mo.None[string](), err
+	}
+	// Passing no durable ID makes the live root and Git metadata the sole match criteria.
+	binding := workspace.NewCheckoutIndex(trees).Associate(project, checkout.Root, mo.None[string](), checkout)
+	return projectKey, binding.Tree.OrEmpty().BaseRef, nil
 }

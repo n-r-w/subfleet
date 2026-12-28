@@ -114,7 +114,7 @@ func checkCommitState(cmd web.GitCommitCommand, state gitops.CheckoutState) erro
 		return gitops.ErrUnresolvedConflicts
 	case cmd.ExpectedBranch.IsSome() && cmd.ExpectedBranch != state.Branch:
 		return gitops.ErrBranchChanged
-	case cmd.ExpectedIndexHash != "" && cmd.ExpectedIndexHash != state.IndexHash:
+	case cmd.ExpectedIndexHash != state.IndexHash:
 		return gitops.ErrStaleIndex
 	case state.IndexHash == "":
 		return gitops.ErrNothingStaged

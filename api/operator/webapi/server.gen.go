@@ -477,6 +477,36 @@ func (e WebChangePreview) Valid() bool {
 	}
 }
 
+// Defines values for WebCommittedFilePreview.
+const (
+	WebCommittedFilePreviewBinary       WebCommittedFilePreview = "binary"
+	WebCommittedFilePreviewConflict     WebCommittedFilePreview = "conflict"
+	WebCommittedFilePreviewInaccessible WebCommittedFilePreview = "inaccessible"
+	WebCommittedFilePreviewOversized    WebCommittedFilePreview = "oversized"
+	WebCommittedFilePreviewSubmodule    WebCommittedFilePreview = "submodule"
+	WebCommittedFilePreviewText         WebCommittedFilePreview = "text"
+)
+
+// Valid indicates whether the value is a known member of the WebCommittedFilePreview enum.
+func (e WebCommittedFilePreview) Valid() bool {
+	switch e {
+	case WebCommittedFilePreviewBinary:
+		return true
+	case WebCommittedFilePreviewConflict:
+		return true
+	case WebCommittedFilePreviewInaccessible:
+		return true
+	case WebCommittedFilePreviewOversized:
+		return true
+	case WebCommittedFilePreviewSubmodule:
+		return true
+	case WebCommittedFilePreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFileBrowserErrorCode.
 const (
 	WebFileBrowserErrorInternalError      WebFileBrowserErrorCode = "internal_error"
@@ -624,6 +654,126 @@ func (e WebFilePreviewKind) Valid() bool {
 	}
 }
 
+// Defines values for WebGitDiffLayer.
+const (
+	Commit    WebGitDiffLayer = "commit"
+	Committed WebGitDiffLayer = "committed"
+	Local     WebGitDiffLayer = "local"
+	Staged    WebGitDiffLayer = "staged"
+	Unstaged  WebGitDiffLayer = "unstaged"
+)
+
+// Valid indicates whether the value is a known member of the WebGitDiffLayer enum.
+func (e WebGitDiffLayer) Valid() bool {
+	switch e {
+	case Commit:
+		return true
+	case Committed:
+		return true
+	case Local:
+		return true
+	case Staged:
+		return true
+	case Unstaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitErrorCode.
+const (
+	WebGitErrorCodeBranchChanged       WebGitErrorCode = "branch_changed"
+	WebGitErrorCodeCheckoutConflict    WebGitErrorCode = "checkout_conflict"
+	WebGitErrorCodeCommandFailed       WebGitErrorCode = "command_failed"
+	WebGitErrorCodeDetachedHead        WebGitErrorCode = "detached_head"
+	WebGitErrorCodeDiverged            WebGitErrorCode = "diverged"
+	WebGitErrorCodeDuplicateReview     WebGitErrorCode = "duplicate_review"
+	WebGitErrorCodeGitUnavailable      WebGitErrorCode = "git_unavailable"
+	WebGitErrorCodeInvalidPath         WebGitErrorCode = "invalid_path"
+	WebGitErrorCodeInvalidRef          WebGitErrorCode = "invalid_ref"
+	WebGitErrorCodeLeaseRejected       WebGitErrorCode = "lease_rejected"
+	WebGitErrorCodeMissingDirectory    WebGitErrorCode = "missing_directory"
+	WebGitErrorCodeNoRemote            WebGitErrorCode = "no_remote"
+	WebGitErrorCodeNoWritingBackend    WebGitErrorCode = "no_writing_backend"
+	WebGitErrorCodeNotRepository       WebGitErrorCode = "not_repository"
+	WebGitErrorCodeNotUntracked        WebGitErrorCode = "not_untracked"
+	WebGitErrorCodeNothingStaged       WebGitErrorCode = "nothing_staged"
+	WebGitErrorCodeNothingToDiscard    WebGitErrorCode = "nothing_to_discard"
+	WebGitErrorCodeProtected           WebGitErrorCode = "protected"
+	WebGitErrorCodeReviewNotReady      WebGitErrorCode = "review_not_ready"
+	WebGitErrorCodeSameBranch          WebGitErrorCode = "same_branch"
+	WebGitErrorCodeStale               WebGitErrorCode = "stale"
+	WebGitErrorCodeStaleIndex          WebGitErrorCode = "stale_index"
+	WebGitErrorCodeUnbornBranch        WebGitErrorCode = "unborn_branch"
+	WebGitErrorCodeUnknownDirectory    WebGitErrorCode = "unknown_directory"
+	WebGitErrorCodeUnknownSession      WebGitErrorCode = "unknown_session"
+	WebGitErrorCodeUnknownTask         WebGitErrorCode = "unknown_task"
+	WebGitErrorCodeUnresolvedConflicts WebGitErrorCode = "unresolved_conflicts"
+)
+
+// Valid indicates whether the value is a known member of the WebGitErrorCode enum.
+func (e WebGitErrorCode) Valid() bool {
+	switch e {
+	case WebGitErrorCodeBranchChanged:
+		return true
+	case WebGitErrorCodeCheckoutConflict:
+		return true
+	case WebGitErrorCodeCommandFailed:
+		return true
+	case WebGitErrorCodeDetachedHead:
+		return true
+	case WebGitErrorCodeDiverged:
+		return true
+	case WebGitErrorCodeDuplicateReview:
+		return true
+	case WebGitErrorCodeGitUnavailable:
+		return true
+	case WebGitErrorCodeInvalidPath:
+		return true
+	case WebGitErrorCodeInvalidRef:
+		return true
+	case WebGitErrorCodeLeaseRejected:
+		return true
+	case WebGitErrorCodeMissingDirectory:
+		return true
+	case WebGitErrorCodeNoRemote:
+		return true
+	case WebGitErrorCodeNoWritingBackend:
+		return true
+	case WebGitErrorCodeNotRepository:
+		return true
+	case WebGitErrorCodeNotUntracked:
+		return true
+	case WebGitErrorCodeNothingStaged:
+		return true
+	case WebGitErrorCodeNothingToDiscard:
+		return true
+	case WebGitErrorCodeProtected:
+		return true
+	case WebGitErrorCodeReviewNotReady:
+		return true
+	case WebGitErrorCodeSameBranch:
+		return true
+	case WebGitErrorCodeStale:
+		return true
+	case WebGitErrorCodeStaleIndex:
+		return true
+	case WebGitErrorCodeUnbornBranch:
+		return true
+	case WebGitErrorCodeUnknownDirectory:
+		return true
+	case WebGitErrorCodeUnknownSession:
+		return true
+	case WebGitErrorCodeUnknownTask:
+		return true
+	case WebGitErrorCodeUnresolvedConflicts:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebGitFetchErrorCode.
 const (
 	GitFetchFailed WebGitFetchErrorCode = "git_fetch_failed"
@@ -633,6 +783,108 @@ const (
 func (e WebGitFetchErrorCode) Valid() bool {
 	switch e {
 	case GitFetchFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitPushErrorKind.
+const (
+	WebGitPushErrorKindNonFastForward WebGitPushErrorKind = "non_fast_forward"
+	WebGitPushErrorKindRejected       WebGitPushErrorKind = "rejected"
+	WebGitPushErrorKindTransport      WebGitPushErrorKind = "transport"
+	WebGitPushErrorKindUnknown        WebGitPushErrorKind = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the WebGitPushErrorKind enum.
+func (e WebGitPushErrorKind) Valid() bool {
+	switch e {
+	case WebGitPushErrorKindNonFastForward:
+		return true
+	case WebGitPushErrorKindRejected:
+		return true
+	case WebGitPushErrorKindTransport:
+		return true
+	case WebGitPushErrorKindUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitReviewCLIStatus.
+const (
+	WebGitReviewCLIStatusError           WebGitReviewCLIStatus = "error"
+	WebGitReviewCLIStatusMissing         WebGitReviewCLIStatus = "missing"
+	WebGitReviewCLIStatusNoRemote        WebGitReviewCLIStatus = "no_remote"
+	WebGitReviewCLIStatusReady           WebGitReviewCLIStatus = "ready"
+	WebGitReviewCLIStatusUnauthenticated WebGitReviewCLIStatus = "unauthenticated"
+	WebGitReviewCLIStatusUnsupportedHost WebGitReviewCLIStatus = "unsupported_host"
+)
+
+// Valid indicates whether the value is a known member of the WebGitReviewCLIStatus enum.
+func (e WebGitReviewCLIStatus) Valid() bool {
+	switch e {
+	case WebGitReviewCLIStatusError:
+		return true
+	case WebGitReviewCLIStatusMissing:
+		return true
+	case WebGitReviewCLIStatusNoRemote:
+		return true
+	case WebGitReviewCLIStatusReady:
+		return true
+	case WebGitReviewCLIStatusUnauthenticated:
+		return true
+	case WebGitReviewCLIStatusUnsupportedHost:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitReviewLookupStatus.
+const (
+	WebGitReviewLookupStatusError       WebGitReviewLookupStatus = "error"
+	WebGitReviewLookupStatusFound       WebGitReviewLookupStatus = "found"
+	WebGitReviewLookupStatusNotFound    WebGitReviewLookupStatus = "not_found"
+	WebGitReviewLookupStatusUnavailable WebGitReviewLookupStatus = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the WebGitReviewLookupStatus enum.
+func (e WebGitReviewLookupStatus) Valid() bool {
+	switch e {
+	case WebGitReviewLookupStatusError:
+		return true
+	case WebGitReviewLookupStatusFound:
+		return true
+	case WebGitReviewLookupStatusNotFound:
+		return true
+	case WebGitReviewLookupStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebGitReviewProvider.
+const (
+	Github      WebGitReviewProvider = "github"
+	Gitlab      WebGitReviewProvider = "gitlab"
+	None        WebGitReviewProvider = "none"
+	Unsupported WebGitReviewProvider = "unsupported"
+)
+
+// Valid indicates whether the value is a known member of the WebGitReviewProvider enum.
+func (e WebGitReviewProvider) Valid() bool {
+	switch e {
+	case Github:
+		return true
+	case Gitlab:
+		return true
+	case None:
+		return true
+	case Unsupported:
 		return true
 	default:
 		return false
@@ -1097,19 +1349,19 @@ func (e WebSettingsValidationErrorCode) Valid() bool {
 
 // Defines values for WebTaskOrigin.
 const (
-	Observed   WebTaskOrigin = "observed"
-	Registered WebTaskOrigin = "registered"
-	Unknown    WebTaskOrigin = "unknown"
+	WebTaskOriginObserved   WebTaskOrigin = "observed"
+	WebTaskOriginRegistered WebTaskOrigin = "registered"
+	WebTaskOriginUnknown    WebTaskOrigin = "unknown"
 )
 
 // Valid indicates whether the value is a known member of the WebTaskOrigin enum.
 func (e WebTaskOrigin) Valid() bool {
 	switch e {
-	case Observed:
+	case WebTaskOriginObserved:
 		return true
-	case Registered:
+	case WebTaskOriginRegistered:
 		return true
-	case Unknown:
+	case WebTaskOriginUnknown:
 		return true
 	default:
 		return false
@@ -2088,17 +2340,22 @@ type WebChangeLayer struct {
 
 // WebChanges defines model for WebChanges.
 type WebChanges struct {
-	Branch          *string     `json:"branch,omitempty"`
-	Files           []WebChange `json:"files"`
-	InitialGitError *string     `json:"initial_git_error,omitempty"`
+	Branch          *string                `json:"branch,omitempty"`
+	Committed       *WebCommittedChanges   `json:"committed,omitempty"`
+	Files           []WebChange            `json:"files"`
+	GitState        *WebGitCheckoutState   `json:"git_state,omitempty"`
+	InitialGitError *string                `json:"initial_git_error,omitempty"`
+	ProjectKey      *string                `json:"project_key,omitempty"`
+	RecentCommits   *[]WebGitCommitSummary `json:"recent_commits,omitempty"`
 
 	// Restricted Some changes were excluded by host policy. Empty files need not mean clean.
-	Restricted bool                 `json:"restricted"`
-	Root       string               `json:"root"`
-	RootBranch *string              `json:"root_branch,omitempty"`
-	RootPath   *string              `json:"root_path,omitempty"`
-	Unborn     bool                 `json:"unborn"`
-	Workspaces []WebReviewWorkspace `json:"workspaces"`
+	Restricted     bool                 `json:"restricted"`
+	Root           string               `json:"root"`
+	RootBranch     *string              `json:"root_branch,omitempty"`
+	RootPath       *string              `json:"root_path,omitempty"`
+	SelectedCommit *WebGitCommitDetail  `json:"selected_commit,omitempty"`
+	Unborn         bool                 `json:"unborn"`
+	Workspaces     []WebReviewWorkspace `json:"workspaces"`
 }
 
 // WebChat defines model for WebChat.
@@ -2177,6 +2434,27 @@ type WebCommandError struct {
 	Field    *string  `json:"field,omitempty"`
 	Recovery string   `json:"recovery"`
 }
+
+// WebCommittedChanges defines model for WebCommittedChanges.
+type WebCommittedChanges struct {
+	BaseRef     string             `json:"base_ref"`
+	CommitCount int32              `json:"commit_count"`
+	Files       []WebCommittedFile `json:"files"`
+}
+
+// WebCommittedFile defines model for WebCommittedFile.
+type WebCommittedFile struct {
+	Added      *int                    `json:"added,omitempty"`
+	Diagnostic *string                 `json:"diagnostic,omitempty"`
+	OldPath    *string                 `json:"old_path,omitempty"`
+	Path       string                  `json:"path"`
+	Preview    WebCommittedFilePreview `json:"preview"`
+	Removed    *int                    `json:"removed,omitempty"`
+	Status     string                  `json:"status"`
+}
+
+// WebCommittedFilePreview defines model for WebCommittedFile.Preview.
+type WebCommittedFilePreview string
 
 // WebCompact Request native context compaction against the observed capability snapshot.
 type WebCompact struct {
@@ -2287,7 +2565,9 @@ type WebCreateWorktree struct {
 
 // WebDiff defines model for WebDiff.
 type WebDiff struct {
-	File WebChange `json:"file"`
+	Committed      *string         `json:"committed,omitempty"`
+	CommittedLayer *WebChangeLayer `json:"committed_layer,omitempty"`
+	File           WebChange       `json:"file"`
 
 	// Index HEAD to index.
 	Index string `json:"index"`
@@ -2428,6 +2708,159 @@ type WebFileResponse struct {
 	Token string  `json:"token"`
 }
 
+// WebGitActionResult defines model for WebGitActionResult.
+type WebGitActionResult = map[string]any
+
+// WebGitCheckoutRequest defines model for WebGitCheckoutRequest.
+type WebGitCheckoutRequest struct {
+	Branch    string  `json:"branch"`
+	Create    *bool   `json:"create,omitempty"`
+	Root      string  `json:"root"`
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// WebGitCheckoutResult defines model for WebGitCheckoutResult.
+type WebGitCheckoutResult struct {
+	Branch  string `json:"branch"`
+	Created bool   `json:"created"`
+}
+
+// WebGitCheckoutState defines model for WebGitCheckoutState.
+type WebGitCheckoutState struct {
+	Ahead           int32    `json:"ahead"`
+	BaseRef         *string  `json:"base_ref,omitempty"`
+	Behind          int32    `json:"behind"`
+	Branch          *string  `json:"branch,omitempty"`
+	CompareRefs     []string `json:"compare_refs"`
+	ConflictFiles   []string `json:"conflict_files"`
+	DefaultBaseRef  *string  `json:"default_base_ref,omitempty"`
+	Detached        bool     `json:"detached"`
+	HasConflicts    bool     `json:"has_conflicts"`
+	HeadOid         string   `json:"head_oid"`
+	HistoryError    *string  `json:"history_error,omitempty"`
+	IndexHash       string   `json:"index_hash"`
+	LocalBranches   []string `json:"local_branches"`
+	Remote          *string  `json:"remote,omitempty"`
+	Remotes         []string `json:"remotes"`
+	Unborn          bool     `json:"unborn"`
+	Upstream        *string  `json:"upstream,omitempty"`
+	UpstreamBranch  *string  `json:"upstream_branch,omitempty"`
+	UpstreamGone    bool     `json:"upstream_gone"`
+	UpstreamOid     *string  `json:"upstream_oid,omitempty"`
+	UpstreamRemote  *string  `json:"upstream_remote,omitempty"`
+	UpstreamUnknown bool     `json:"upstream_unknown"`
+}
+
+// WebGitCheckoutTarget defines model for WebGitCheckoutTarget.
+type WebGitCheckoutTarget struct {
+	Root      string  `json:"root"`
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// WebGitCommitDetail defines model for WebGitCommitDetail.
+type WebGitCommitDetail struct {
+	Author        string             `json:"author"`
+	CommittedAtMs int64              `json:"committed_at_ms"`
+	Files         []WebCommittedFile `json:"files"`
+	Oid           string             `json:"oid"`
+	ShortOid      string             `json:"short_oid"`
+	Subject       string             `json:"subject"`
+}
+
+// WebGitCommitRequest defines model for WebGitCommitRequest.
+type WebGitCommitRequest struct {
+	DestinationBranch *string `json:"destination_branch,omitempty"`
+	ExpectedBranch    *string `json:"expected_branch,omitempty"`
+	ExpectedIndexHash string  `json:"expected_index_hash"`
+	Message           string  `json:"message"`
+	Push              *bool   `json:"push,omitempty"`
+	Remote            *string `json:"remote,omitempty"`
+	Root              string  `json:"root"`
+	SessionId         *string `json:"session_id,omitempty"`
+	SetUpstream       *bool   `json:"set_upstream,omitempty"`
+}
+
+// WebGitCommitResult defines model for WebGitCommitResult.
+type WebGitCommitResult struct {
+	CommitOid     string               `json:"commit_oid"`
+	Committed     bool                 `json:"committed"`
+	PushError     *string              `json:"push_error,omitempty"`
+	PushErrorKind *WebGitPushErrorKind `json:"push_error_kind,omitempty"`
+	PushSucceeded *bool                `json:"push_succeeded,omitempty"`
+	ShortOid      string               `json:"short_oid"`
+}
+
+// WebGitCommitSummary defines model for WebGitCommitSummary.
+type WebGitCommitSummary struct {
+	Author        string `json:"author"`
+	CommittedAtMs int64  `json:"committed_at_ms"`
+	Oid           string `json:"oid"`
+	ShortOid      string `json:"short_oid"`
+	Subject       string `json:"subject"`
+}
+
+// WebGitCreateReviewRequest defines model for WebGitCreateReviewRequest.
+type WebGitCreateReviewRequest struct {
+	Description  string  `json:"description"`
+	Draft        bool    `json:"draft"`
+	Remote       *string `json:"remote,omitempty"`
+	Root         string  `json:"root"`
+	SessionId    *string `json:"session_id,omitempty"`
+	SourceBranch string  `json:"source_branch"`
+	TargetBranch string  `json:"target_branch"`
+	Title        string  `json:"title"`
+}
+
+// WebGitCreateReviewResult defines model for WebGitCreateReviewResult.
+type WebGitCreateReviewResult struct {
+	Review WebGitHostedReview `json:"review"`
+}
+
+// WebGitDeleteUntrackedRequest defines model for WebGitDeleteUntrackedRequest.
+type WebGitDeleteUntrackedRequest struct {
+	Paths     []string `json:"paths"`
+	Root      string   `json:"root"`
+	SessionId *string  `json:"session_id,omitempty"`
+}
+
+// WebGitDeleteUntrackedResult defines model for WebGitDeleteUntrackedResult.
+type WebGitDeleteUntrackedResult struct {
+	DeletedPaths []string `json:"deleted_paths"`
+}
+
+// WebGitDiffLayer defines model for WebGitDiffLayer.
+type WebGitDiffLayer string
+
+// WebGitDraftCommitRequest defines model for WebGitDraftCommitRequest.
+type WebGitDraftCommitRequest struct {
+	ExpectedIndexHash string  `json:"expected_index_hash"`
+	Root              string  `json:"root"`
+	SessionId         *string `json:"session_id,omitempty"`
+}
+
+// WebGitDraftCommitResult defines model for WebGitDraftCommitResult.
+type WebGitDraftCommitResult struct {
+	IndexHash string `json:"index_hash"`
+	Message   string `json:"message"`
+	Truncated bool   `json:"truncated"`
+}
+
+// WebGitDraftReviewResult defines model for WebGitDraftReviewResult.
+type WebGitDraftReviewResult struct {
+	Description string `json:"description"`
+	Title       string `json:"title"`
+	Truncated   bool   `json:"truncated"`
+}
+
+// WebGitError defines model for WebGitError.
+type WebGitError struct {
+	Code  WebGitErrorCode `json:"code"`
+	Error string          `json:"error"`
+}
+
+// WebGitErrorCode defines model for WebGitErrorCode.
+type WebGitErrorCode string
+
 // WebGitFetch defines model for WebGitFetch.
 type WebGitFetch struct {
 	Remote *string `json:"remote,omitempty"`
@@ -2449,6 +2882,62 @@ type WebGitFetchError struct {
 // WebGitFetchErrorCode defines model for WebGitFetchError.Code.
 type WebGitFetchErrorCode string
 
+// WebGitFetchRequest defines model for WebGitFetchRequest.
+type WebGitFetchRequest struct {
+	Remote    *string `json:"remote,omitempty"`
+	Root      string  `json:"root"`
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// WebGitFetchResult defines model for WebGitFetchResult.
+type WebGitFetchResult struct {
+	Remote string `json:"remote"`
+}
+
+// WebGitHostedReview defines model for WebGitHostedReview.
+type WebGitHostedReview struct {
+	Draft  bool   `json:"draft"`
+	Number int32  `json:"number"`
+	Title  string `json:"title"`
+	Url    string `json:"url"`
+}
+
+// WebGitPathSelection defines model for WebGitPathSelection.
+type WebGitPathSelection struct {
+	All       *bool     `json:"all,omitempty"`
+	Paths     *[]string `json:"paths,omitempty"`
+	Root      string    `json:"root"`
+	SessionId *string   `json:"session_id,omitempty"`
+}
+
+// WebGitPullResult defines model for WebGitPullResult.
+type WebGitPullResult struct {
+	HeadOid         string `json:"head_oid"`
+	PreviousHeadOid string `json:"previous_head_oid"`
+}
+
+// WebGitPushErrorKind defines model for WebGitPushErrorKind.
+type WebGitPushErrorKind string
+
+// WebGitPushRequest defines model for WebGitPushRequest.
+type WebGitPushRequest struct {
+	DestinationBranch   string  `json:"destination_branch"`
+	ExpectedUpstreamOid *string `json:"expected_upstream_oid,omitempty"`
+	ForceWithLease      *bool   `json:"force_with_lease,omitempty"`
+	Remote              string  `json:"remote"`
+	Root                string  `json:"root"`
+	SessionId           *string `json:"session_id,omitempty"`
+	SetUpstream         *bool   `json:"set_upstream,omitempty"`
+}
+
+// WebGitPushResult defines model for WebGitPushResult.
+type WebGitPushResult struct {
+	DestinationBranch string               `json:"destination_branch"`
+	ErrorKind         *WebGitPushErrorKind `json:"error_kind,omitempty"`
+	Remote            string               `json:"remote"`
+	SetUpstream       bool                 `json:"set_upstream"`
+}
+
 // WebGitRef defines model for WebGitRef.
 type WebGitRef struct {
 	BehindCount *int32  `json:"behind_count,omitempty"`
@@ -2458,6 +2947,49 @@ type WebGitRef struct {
 	Ref         string  `json:"ref"`
 	Remote      *string `json:"remote,omitempty"`
 	Upstream    *string `json:"upstream,omitempty"`
+}
+
+// WebGitReviewCLIStatus defines model for WebGitReviewCLIStatus.
+type WebGitReviewCLIStatus string
+
+// WebGitReviewLookupStatus defines model for WebGitReviewLookupStatus.
+type WebGitReviewLookupStatus string
+
+// WebGitReviewPair defines model for WebGitReviewPair.
+type WebGitReviewPair struct {
+	Remote       *string `json:"remote,omitempty"`
+	Root         string  `json:"root"`
+	SessionId    *string `json:"session_id,omitempty"`
+	SourceBranch string  `json:"source_branch"`
+	TargetBranch string  `json:"target_branch"`
+}
+
+// WebGitReviewProvider defines model for WebGitReviewProvider.
+type WebGitReviewProvider string
+
+// WebGitReviewStatus defines model for WebGitReviewStatus.
+type WebGitReviewStatus struct {
+	CliName         *string                  `json:"cli_name,omitempty"`
+	CliReason       *string                  `json:"cli_reason,omitempty"`
+	CliStatus       WebGitReviewCLIStatus    `json:"cli_status"`
+	CommitCount     int32                    `json:"commit_count"`
+	Existing        *WebGitHostedReview      `json:"existing,omitempty"`
+	Host            *string                  `json:"host,omitempty"`
+	LookupError     *string                  `json:"lookup_error,omitempty"`
+	LookupStatus    WebGitReviewLookupStatus `json:"lookup_status"`
+	Provider        WebGitReviewProvider     `json:"provider"`
+	Remote          *string                  `json:"remote,omitempty"`
+	Repo            *string                  `json:"repo,omitempty"`
+	SameBranch      bool                     `json:"same_branch"`
+	SourceAhead     int32                    `json:"source_ahead"`
+	SourceBehind    int32                    `json:"source_behind"`
+	SourceBranch    string                   `json:"source_branch"`
+	SourceBranches  []string                 `json:"source_branches"`
+	SourcePublished bool                     `json:"source_published"`
+	SourceTipOid    *string                  `json:"source_tip_oid,omitempty"`
+	TargetBranch    string                   `json:"target_branch"`
+	TargetBranches  []string                 `json:"target_branches"`
+	TargetTipOid    *string                  `json:"target_tip_oid,omitempty"`
 }
 
 // WebHostEntriesResponse Bounded listing of one directory on the daemon host.
@@ -3669,6 +4201,18 @@ type WebWorktreeRemoveResult struct {
 	WorktreeId        string   `json:"worktree_id"`
 }
 
+// WebWritingBackend defines model for WebWritingBackend.
+type WebWritingBackend struct {
+	Available  bool    `json:"available"`
+	Diagnostic *string `json:"diagnostic,omitempty"`
+	Name       string  `json:"name"`
+}
+
+// WebWritingBackendsResponse defines model for WebWritingBackendsResponse.
+type WebWritingBackendsResponse struct {
+	Backends []WebWritingBackend `json:"backends"`
+}
+
 // WorkflowCall Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
 type WorkflowCall struct {
 	Cwd          *string                   `json:"cwd,omitempty"`
@@ -3988,6 +4532,8 @@ type GetTaskParams struct {
 // GetChangesParams defines parameters for GetChanges.
 type GetChangesParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Base      *string `form:"base,omitempty" json:"base,omitempty"`
+	Commit    *string `form:"commit,omitempty" json:"commit,omitempty"`
 }
 
 // CompactTask409JSONResponseBody defines the 409 response body for CompactTask for application/json ContentType.
@@ -3998,9 +4544,12 @@ type CompactTask409JSONResponseBody struct {
 // GetDiffParams defines parameters for GetDiff.
 type GetDiffParams struct {
 	// Root Expected root from Changes, not authority to select a checkout.
-	Root      string  `form:"root" json:"root"`
-	Path      string  `form:"path" json:"path"`
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Root      string           `form:"root" json:"root"`
+	Path      string           `form:"path" json:"path"`
+	SessionId *string          `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Layer     *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
+	Base      *string          `form:"base,omitempty" json:"base,omitempty"`
+	Commit    *string          `form:"commit,omitempty" json:"commit,omitempty"`
 }
 
 // SearchTaskFilesParams defines parameters for SearchTaskFiles.
@@ -4019,6 +4568,15 @@ type GetTaskFileTreeParams struct {
 
 	// IncludeIgnored Include entries ignored by Git.
 	IncludeIgnored *bool `form:"include_ignored,omitempty" json:"include_ignored,omitempty"`
+}
+
+// GitReviewStatusParams defines parameters for GitReviewStatus.
+type GitReviewStatusParams struct {
+	Root      string  `form:"root" json:"root"`
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Remote    *string `form:"remote,omitempty" json:"remote,omitempty"`
+	Source    *string `form:"source,omitempty" json:"source,omitempty"`
+	Target    *string `form:"target,omitempty" json:"target,omitempty"`
 }
 
 // GetMentionsParams defines parameters for GetMentions.
@@ -4139,6 +4697,42 @@ type ArchiveTaskJSONRequestBody = WebArchiveRequest
 
 // CompactTaskJSONRequestBody defines body for CompactTask for application/json ContentType.
 type CompactTaskJSONRequestBody = WebCompact
+
+// GitCheckoutJSONRequestBody defines body for GitCheckout for application/json ContentType.
+type GitCheckoutJSONRequestBody = WebGitCheckoutRequest
+
+// GitCommitJSONRequestBody defines body for GitCommit for application/json ContentType.
+type GitCommitJSONRequestBody = WebGitCommitRequest
+
+// GitDeleteUntrackedJSONRequestBody defines body for GitDeleteUntracked for application/json ContentType.
+type GitDeleteUntrackedJSONRequestBody = WebGitDeleteUntrackedRequest
+
+// GitDiscardJSONRequestBody defines body for GitDiscard for application/json ContentType.
+type GitDiscardJSONRequestBody = WebGitPathSelection
+
+// GitDraftCommitJSONRequestBody defines body for GitDraftCommit for application/json ContentType.
+type GitDraftCommitJSONRequestBody = WebGitDraftCommitRequest
+
+// GitDraftReviewJSONRequestBody defines body for GitDraftReview for application/json ContentType.
+type GitDraftReviewJSONRequestBody = WebGitReviewPair
+
+// GitFetchJSONRequestBody defines body for GitFetch for application/json ContentType.
+type GitFetchJSONRequestBody = WebGitFetchRequest
+
+// GitPullJSONRequestBody defines body for GitPull for application/json ContentType.
+type GitPullJSONRequestBody = WebGitCheckoutTarget
+
+// GitPushJSONRequestBody defines body for GitPush for application/json ContentType.
+type GitPushJSONRequestBody = WebGitPushRequest
+
+// GitCreateReviewJSONRequestBody defines body for GitCreateReview for application/json ContentType.
+type GitCreateReviewJSONRequestBody = WebGitCreateReviewRequest
+
+// GitStageJSONRequestBody defines body for GitStage for application/json ContentType.
+type GitStageJSONRequestBody = WebGitPathSelection
+
+// GitUnstageJSONRequestBody defines body for GitUnstage for application/json ContentType.
+type GitUnstageJSONRequestBody = WebGitPathSelection
 
 // SendMessageMultipartRequestBody defines body for SendMessage for multipart/form-data ContentType.
 type SendMessageMultipartRequestBody = WebUploadWebMessage
@@ -4965,6 +5559,9 @@ type ServerInterface interface {
 	// (POST /api/v1/web/git/refs)
 	InspectGitRefsByPath(w http.ResponseWriter, r *http.Request)
 
+	// (GET /api/v1/web/git/writing-backends)
+	GitWritingBackends(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/v1/web/launch-options)
 	GetLaunchOptions(w http.ResponseWriter, r *http.Request)
 
@@ -5093,6 +5690,45 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/tasks/{id}/files/tree)
 	GetTaskFileTree(w http.ResponseWriter, r *http.Request, id string, params GetTaskFileTreeParams)
+
+	// (POST /api/v1/web/tasks/{id}/git/checkout)
+	GitCheckout(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/git/commit)
+	GitCommit(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/git/delete-untracked)
+	GitDeleteUntracked(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/git/discard)
+	GitDiscard(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/git/draft-commit)
+	GitDraftCommit(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/git/draft-review)
+	GitDraftReview(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/git/fetch)
+	GitFetch(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/git/pull)
+	GitPull(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/git/push)
+	GitPush(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/web/tasks/{id}/git/review)
+	GitReviewStatus(w http.ResponseWriter, r *http.Request, id string, params GitReviewStatusParams)
+
+	// (POST /api/v1/web/tasks/{id}/git/review)
+	GitCreateReview(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/git/stage)
+	GitStage(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/git/unstage)
+	GitUnstage(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /api/v1/web/tasks/{id}/images/{part})
 	GetMessageImage(w http.ResponseWriter, r *http.Request, id string, part string)
@@ -5635,6 +6271,20 @@ func (siw *ServerInterfaceWrapper) InspectGitRefsByPath(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.InspectGitRefsByPath(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitWritingBackends operation middleware
+func (siw *ServerInterfaceWrapper) GitWritingBackends(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitWritingBackends(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7164,6 +7814,32 @@ func (siw *ServerInterfaceWrapper) GetChanges(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// ------------- Optional query parameter "base" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "base", r.URL.Query(), &params.Base, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "base"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "base", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "commit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "commit", r.URL.Query(), &params.Commit, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "commit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commit", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetChanges(w, r, id, params)
 	}))
@@ -7254,6 +7930,45 @@ func (siw *ServerInterfaceWrapper) GetDiff(w http.ResponseWriter, r *http.Reques
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "layer" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "layer", r.URL.Query(), &params.Layer, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "layer"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "layer", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "base" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "base", r.URL.Query(), &params.Base, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "base"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "base", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "commit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "commit", r.URL.Query(), &params.Commit, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "commit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commit", Err: err})
 		}
 		return
 	}
@@ -7370,6 +8085,412 @@ func (siw *ServerInterfaceWrapper) GetTaskFileTree(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTaskFileTree(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitCheckout operation middleware
+func (siw *ServerInterfaceWrapper) GitCheckout(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitCheckout(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitCommit operation middleware
+func (siw *ServerInterfaceWrapper) GitCommit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitCommit(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitDeleteUntracked operation middleware
+func (siw *ServerInterfaceWrapper) GitDeleteUntracked(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitDeleteUntracked(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitDiscard operation middleware
+func (siw *ServerInterfaceWrapper) GitDiscard(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitDiscard(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitDraftCommit operation middleware
+func (siw *ServerInterfaceWrapper) GitDraftCommit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitDraftCommit(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitDraftReview operation middleware
+func (siw *ServerInterfaceWrapper) GitDraftReview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitDraftReview(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitFetch operation middleware
+func (siw *ServerInterfaceWrapper) GitFetch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitFetch(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitPull operation middleware
+func (siw *ServerInterfaceWrapper) GitPull(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitPull(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitPush operation middleware
+func (siw *ServerInterfaceWrapper) GitPush(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitPush(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitReviewStatus operation middleware
+func (siw *ServerInterfaceWrapper) GitReviewStatus(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GitReviewStatusParams
+
+	// ------------- Required query parameter "root" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "root", r.URL.Query(), &params.Root, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "root"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "root", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "remote" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "remote", r.URL.Query(), &params.Remote, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "remote"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "remote", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "source" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "source", r.URL.Query(), &params.Source, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "source"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "target" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "target", r.URL.Query(), &params.Target, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "target"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "target", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitReviewStatus(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitCreateReview operation middleware
+func (siw *ServerInterfaceWrapper) GitCreateReview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitCreateReview(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitStage operation middleware
+func (siw *ServerInterfaceWrapper) GitStage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitStage(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GitUnstage operation middleware
+func (siw *ServerInterfaceWrapper) GitUnstage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GitUnstage(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8189,6 +9310,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/fs/entries", wrapper.ListHostEntries)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/git/fetch", wrapper.FetchGitRefsByPath)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/git/refs", wrapper.InspectGitRefsByPath)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/git/writing-backends", wrapper.GitWritingBackends)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/launch-options", wrapper.GetLaunchOptions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/memory/find", wrapper.FindInConversation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/memory/rebuild", wrapper.RebuildMemoryIndex)
@@ -8232,6 +9354,19 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff", wrapper.GetDiff)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/files/search", wrapper.SearchTaskFiles)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/files/tree", wrapper.GetTaskFileTree)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/checkout", wrapper.GitCheckout)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/commit", wrapper.GitCommit)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/delete-untracked", wrapper.GitDeleteUntracked)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/discard", wrapper.GitDiscard)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/draft-commit", wrapper.GitDraftCommit)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/draft-review", wrapper.GitDraftReview)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/fetch", wrapper.GitFetch)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/pull", wrapper.GitPull)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/push", wrapper.GitPush)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/review", wrapper.GitReviewStatus)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/review", wrapper.GitCreateReview)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/stage", wrapper.GitStage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/git/unstage", wrapper.GitUnstage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/images/{part}", wrapper.GetMessageImage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/mentions", wrapper.GetMentions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/messages", wrapper.SendMessage)
@@ -9016,6 +10151,139 @@ func (response InspectGitRefsByPath500JSONResponse) VisitInspectGitRefsByPathRes
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitWritingBackendsRequestObject struct {
+}
+
+type GitWritingBackendsResponseObject interface {
+	VisitGitWritingBackendsResponse(w http.ResponseWriter) error
+}
+
+type GitWritingBackends200JSONResponse WebWritingBackendsResponse
+
+func (response GitWritingBackends200JSONResponse) VisitGitWritingBackendsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitWritingBackends400JSONResponse WebGitError
+
+func (response GitWritingBackends400JSONResponse) VisitGitWritingBackendsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitWritingBackends403JSONResponse WebGitError
+
+func (response GitWritingBackends403JSONResponse) VisitGitWritingBackendsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitWritingBackends404JSONResponse WebGitError
+
+func (response GitWritingBackends404JSONResponse) VisitGitWritingBackendsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitWritingBackends409JSONResponse WebGitError
+
+func (response GitWritingBackends409JSONResponse) VisitGitWritingBackendsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitWritingBackends422JSONResponse WebGitError
+
+func (response GitWritingBackends422JSONResponse) VisitGitWritingBackendsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitWritingBackends500JSONResponse WebGitError
+
+func (response GitWritingBackends500JSONResponse) VisitGitWritingBackendsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitWritingBackends502JSONResponse WebGitError
+
+func (response GitWritingBackends502JSONResponse) VisitGitWritingBackendsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitWritingBackends503JSONResponse WebGitError
+
+func (response GitWritingBackends503JSONResponse) VisitGitWritingBackendsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -11899,6 +13167,1761 @@ func (response GetTaskFileTree500JSONResponse) VisitGetTaskFileTreeResponse(w ht
 	return err
 }
 
+type GitCheckoutRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitCheckoutJSONRequestBody
+}
+
+type GitCheckoutResponseObject interface {
+	VisitGitCheckoutResponse(w http.ResponseWriter) error
+}
+
+type GitCheckout200JSONResponse WebGitCheckoutResult
+
+func (response GitCheckout200JSONResponse) VisitGitCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCheckout400JSONResponse WebGitError
+
+func (response GitCheckout400JSONResponse) VisitGitCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCheckout403JSONResponse WebGitError
+
+func (response GitCheckout403JSONResponse) VisitGitCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCheckout404JSONResponse WebGitError
+
+func (response GitCheckout404JSONResponse) VisitGitCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCheckout409JSONResponse WebGitError
+
+func (response GitCheckout409JSONResponse) VisitGitCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCheckout422JSONResponse WebGitError
+
+func (response GitCheckout422JSONResponse) VisitGitCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCheckout500JSONResponse WebGitError
+
+func (response GitCheckout500JSONResponse) VisitGitCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCheckout502JSONResponse WebGitError
+
+func (response GitCheckout502JSONResponse) VisitGitCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCheckout503JSONResponse WebGitError
+
+func (response GitCheckout503JSONResponse) VisitGitCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCommitRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitCommitJSONRequestBody
+}
+
+type GitCommitResponseObject interface {
+	VisitGitCommitResponse(w http.ResponseWriter) error
+}
+
+type GitCommit200JSONResponse WebGitCommitResult
+
+func (response GitCommit200JSONResponse) VisitGitCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCommit400JSONResponse WebGitError
+
+func (response GitCommit400JSONResponse) VisitGitCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCommit403JSONResponse WebGitError
+
+func (response GitCommit403JSONResponse) VisitGitCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCommit404JSONResponse WebGitError
+
+func (response GitCommit404JSONResponse) VisitGitCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCommit409JSONResponse WebGitError
+
+func (response GitCommit409JSONResponse) VisitGitCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCommit422JSONResponse WebGitError
+
+func (response GitCommit422JSONResponse) VisitGitCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCommit500JSONResponse WebGitError
+
+func (response GitCommit500JSONResponse) VisitGitCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCommit502JSONResponse WebGitError
+
+func (response GitCommit502JSONResponse) VisitGitCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCommit503JSONResponse WebGitError
+
+func (response GitCommit503JSONResponse) VisitGitCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDeleteUntrackedRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitDeleteUntrackedJSONRequestBody
+}
+
+type GitDeleteUntrackedResponseObject interface {
+	VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error
+}
+
+type GitDeleteUntracked200JSONResponse WebGitDeleteUntrackedResult
+
+func (response GitDeleteUntracked200JSONResponse) VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDeleteUntracked400JSONResponse WebGitError
+
+func (response GitDeleteUntracked400JSONResponse) VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDeleteUntracked403JSONResponse WebGitError
+
+func (response GitDeleteUntracked403JSONResponse) VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDeleteUntracked404JSONResponse WebGitError
+
+func (response GitDeleteUntracked404JSONResponse) VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDeleteUntracked409JSONResponse WebGitError
+
+func (response GitDeleteUntracked409JSONResponse) VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDeleteUntracked422JSONResponse WebGitError
+
+func (response GitDeleteUntracked422JSONResponse) VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDeleteUntracked500JSONResponse WebGitError
+
+func (response GitDeleteUntracked500JSONResponse) VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDeleteUntracked502JSONResponse WebGitError
+
+func (response GitDeleteUntracked502JSONResponse) VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDeleteUntracked503JSONResponse WebGitError
+
+func (response GitDeleteUntracked503JSONResponse) VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDiscardRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitDiscardJSONRequestBody
+}
+
+type GitDiscardResponseObject interface {
+	VisitGitDiscardResponse(w http.ResponseWriter) error
+}
+
+type GitDiscard200JSONResponse WebGitActionResult
+
+func (response GitDiscard200JSONResponse) VisitGitDiscardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDiscard400JSONResponse WebGitError
+
+func (response GitDiscard400JSONResponse) VisitGitDiscardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDiscard403JSONResponse WebGitError
+
+func (response GitDiscard403JSONResponse) VisitGitDiscardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDiscard404JSONResponse WebGitError
+
+func (response GitDiscard404JSONResponse) VisitGitDiscardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDiscard409JSONResponse WebGitError
+
+func (response GitDiscard409JSONResponse) VisitGitDiscardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDiscard422JSONResponse WebGitError
+
+func (response GitDiscard422JSONResponse) VisitGitDiscardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDiscard500JSONResponse WebGitError
+
+func (response GitDiscard500JSONResponse) VisitGitDiscardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDiscard502JSONResponse WebGitError
+
+func (response GitDiscard502JSONResponse) VisitGitDiscardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDiscard503JSONResponse WebGitError
+
+func (response GitDiscard503JSONResponse) VisitGitDiscardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftCommitRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitDraftCommitJSONRequestBody
+}
+
+type GitDraftCommitResponseObject interface {
+	VisitGitDraftCommitResponse(w http.ResponseWriter) error
+}
+
+type GitDraftCommit200JSONResponse WebGitDraftCommitResult
+
+func (response GitDraftCommit200JSONResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftCommit400JSONResponse WebGitError
+
+func (response GitDraftCommit400JSONResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftCommit403JSONResponse WebGitError
+
+func (response GitDraftCommit403JSONResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftCommit404JSONResponse WebGitError
+
+func (response GitDraftCommit404JSONResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftCommit409JSONResponse WebGitError
+
+func (response GitDraftCommit409JSONResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftCommit422JSONResponse WebGitError
+
+func (response GitDraftCommit422JSONResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftCommit500JSONResponse WebGitError
+
+func (response GitDraftCommit500JSONResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftCommit502JSONResponse WebGitError
+
+func (response GitDraftCommit502JSONResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftCommit503JSONResponse WebGitError
+
+func (response GitDraftCommit503JSONResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftReviewRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitDraftReviewJSONRequestBody
+}
+
+type GitDraftReviewResponseObject interface {
+	VisitGitDraftReviewResponse(w http.ResponseWriter) error
+}
+
+type GitDraftReview200JSONResponse WebGitDraftReviewResult
+
+func (response GitDraftReview200JSONResponse) VisitGitDraftReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftReview400JSONResponse WebGitError
+
+func (response GitDraftReview400JSONResponse) VisitGitDraftReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftReview403JSONResponse WebGitError
+
+func (response GitDraftReview403JSONResponse) VisitGitDraftReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftReview404JSONResponse WebGitError
+
+func (response GitDraftReview404JSONResponse) VisitGitDraftReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftReview409JSONResponse WebGitError
+
+func (response GitDraftReview409JSONResponse) VisitGitDraftReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftReview422JSONResponse WebGitError
+
+func (response GitDraftReview422JSONResponse) VisitGitDraftReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftReview500JSONResponse WebGitError
+
+func (response GitDraftReview500JSONResponse) VisitGitDraftReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftReview502JSONResponse WebGitError
+
+func (response GitDraftReview502JSONResponse) VisitGitDraftReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitDraftReview503JSONResponse WebGitError
+
+func (response GitDraftReview503JSONResponse) VisitGitDraftReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitFetchRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitFetchJSONRequestBody
+}
+
+type GitFetchResponseObject interface {
+	VisitGitFetchResponse(w http.ResponseWriter) error
+}
+
+type GitFetch200JSONResponse WebGitFetchResult
+
+func (response GitFetch200JSONResponse) VisitGitFetchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitFetch400JSONResponse WebGitError
+
+func (response GitFetch400JSONResponse) VisitGitFetchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitFetch403JSONResponse WebGitError
+
+func (response GitFetch403JSONResponse) VisitGitFetchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitFetch404JSONResponse WebGitError
+
+func (response GitFetch404JSONResponse) VisitGitFetchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitFetch409JSONResponse WebGitError
+
+func (response GitFetch409JSONResponse) VisitGitFetchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitFetch422JSONResponse WebGitError
+
+func (response GitFetch422JSONResponse) VisitGitFetchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitFetch500JSONResponse WebGitError
+
+func (response GitFetch500JSONResponse) VisitGitFetchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitFetch502JSONResponse WebGitError
+
+func (response GitFetch502JSONResponse) VisitGitFetchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitFetch503JSONResponse WebGitError
+
+func (response GitFetch503JSONResponse) VisitGitFetchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPullRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitPullJSONRequestBody
+}
+
+type GitPullResponseObject interface {
+	VisitGitPullResponse(w http.ResponseWriter) error
+}
+
+type GitPull200JSONResponse WebGitPullResult
+
+func (response GitPull200JSONResponse) VisitGitPullResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPull400JSONResponse WebGitError
+
+func (response GitPull400JSONResponse) VisitGitPullResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPull403JSONResponse WebGitError
+
+func (response GitPull403JSONResponse) VisitGitPullResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPull404JSONResponse WebGitError
+
+func (response GitPull404JSONResponse) VisitGitPullResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPull409JSONResponse WebGitError
+
+func (response GitPull409JSONResponse) VisitGitPullResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPull422JSONResponse WebGitError
+
+func (response GitPull422JSONResponse) VisitGitPullResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPull500JSONResponse WebGitError
+
+func (response GitPull500JSONResponse) VisitGitPullResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPull502JSONResponse WebGitError
+
+func (response GitPull502JSONResponse) VisitGitPullResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPull503JSONResponse WebGitError
+
+func (response GitPull503JSONResponse) VisitGitPullResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPushRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitPushJSONRequestBody
+}
+
+type GitPushResponseObject interface {
+	VisitGitPushResponse(w http.ResponseWriter) error
+}
+
+type GitPush200JSONResponse WebGitPushResult
+
+func (response GitPush200JSONResponse) VisitGitPushResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPush400JSONResponse WebGitError
+
+func (response GitPush400JSONResponse) VisitGitPushResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPush403JSONResponse WebGitError
+
+func (response GitPush403JSONResponse) VisitGitPushResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPush404JSONResponse WebGitError
+
+func (response GitPush404JSONResponse) VisitGitPushResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPush409JSONResponse WebGitError
+
+func (response GitPush409JSONResponse) VisitGitPushResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPush422JSONResponse WebGitError
+
+func (response GitPush422JSONResponse) VisitGitPushResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPush500JSONResponse WebGitError
+
+func (response GitPush500JSONResponse) VisitGitPushResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPush502JSONResponse WebGitError
+
+func (response GitPush502JSONResponse) VisitGitPushResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitPush503JSONResponse WebGitError
+
+func (response GitPush503JSONResponse) VisitGitPushResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitReviewStatusRequestObject struct {
+	Id     string `json:"id"`
+	Params GitReviewStatusParams
+}
+
+type GitReviewStatusResponseObject interface {
+	VisitGitReviewStatusResponse(w http.ResponseWriter) error
+}
+
+type GitReviewStatus200JSONResponse WebGitReviewStatus
+
+func (response GitReviewStatus200JSONResponse) VisitGitReviewStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitReviewStatus400JSONResponse WebGitError
+
+func (response GitReviewStatus400JSONResponse) VisitGitReviewStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitReviewStatus403JSONResponse WebGitError
+
+func (response GitReviewStatus403JSONResponse) VisitGitReviewStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitReviewStatus404JSONResponse WebGitError
+
+func (response GitReviewStatus404JSONResponse) VisitGitReviewStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitReviewStatus409JSONResponse WebGitError
+
+func (response GitReviewStatus409JSONResponse) VisitGitReviewStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitReviewStatus422JSONResponse WebGitError
+
+func (response GitReviewStatus422JSONResponse) VisitGitReviewStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitReviewStatus500JSONResponse WebGitError
+
+func (response GitReviewStatus500JSONResponse) VisitGitReviewStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitReviewStatus502JSONResponse WebGitError
+
+func (response GitReviewStatus502JSONResponse) VisitGitReviewStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitReviewStatus503JSONResponse WebGitError
+
+func (response GitReviewStatus503JSONResponse) VisitGitReviewStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCreateReviewRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitCreateReviewJSONRequestBody
+}
+
+type GitCreateReviewResponseObject interface {
+	VisitGitCreateReviewResponse(w http.ResponseWriter) error
+}
+
+type GitCreateReview200JSONResponse WebGitCreateReviewResult
+
+func (response GitCreateReview200JSONResponse) VisitGitCreateReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCreateReview400JSONResponse WebGitError
+
+func (response GitCreateReview400JSONResponse) VisitGitCreateReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCreateReview403JSONResponse WebGitError
+
+func (response GitCreateReview403JSONResponse) VisitGitCreateReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCreateReview404JSONResponse WebGitError
+
+func (response GitCreateReview404JSONResponse) VisitGitCreateReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCreateReview409JSONResponse WebGitError
+
+func (response GitCreateReview409JSONResponse) VisitGitCreateReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCreateReview422JSONResponse WebGitError
+
+func (response GitCreateReview422JSONResponse) VisitGitCreateReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCreateReview500JSONResponse WebGitError
+
+func (response GitCreateReview500JSONResponse) VisitGitCreateReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCreateReview502JSONResponse WebGitError
+
+func (response GitCreateReview502JSONResponse) VisitGitCreateReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitCreateReview503JSONResponse WebGitError
+
+func (response GitCreateReview503JSONResponse) VisitGitCreateReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitStageRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitStageJSONRequestBody
+}
+
+type GitStageResponseObject interface {
+	VisitGitStageResponse(w http.ResponseWriter) error
+}
+
+type GitStage200JSONResponse WebGitActionResult
+
+func (response GitStage200JSONResponse) VisitGitStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitStage400JSONResponse WebGitError
+
+func (response GitStage400JSONResponse) VisitGitStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitStage403JSONResponse WebGitError
+
+func (response GitStage403JSONResponse) VisitGitStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitStage404JSONResponse WebGitError
+
+func (response GitStage404JSONResponse) VisitGitStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitStage409JSONResponse WebGitError
+
+func (response GitStage409JSONResponse) VisitGitStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitStage422JSONResponse WebGitError
+
+func (response GitStage422JSONResponse) VisitGitStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitStage500JSONResponse WebGitError
+
+func (response GitStage500JSONResponse) VisitGitStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitStage502JSONResponse WebGitError
+
+func (response GitStage502JSONResponse) VisitGitStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitStage503JSONResponse WebGitError
+
+func (response GitStage503JSONResponse) VisitGitStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitUnstageRequestObject struct {
+	Id   string `json:"id"`
+	Body *GitUnstageJSONRequestBody
+}
+
+type GitUnstageResponseObject interface {
+	VisitGitUnstageResponse(w http.ResponseWriter) error
+}
+
+type GitUnstage200JSONResponse WebGitActionResult
+
+func (response GitUnstage200JSONResponse) VisitGitUnstageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitUnstage400JSONResponse WebGitError
+
+func (response GitUnstage400JSONResponse) VisitGitUnstageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitUnstage403JSONResponse WebGitError
+
+func (response GitUnstage403JSONResponse) VisitGitUnstageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitUnstage404JSONResponse WebGitError
+
+func (response GitUnstage404JSONResponse) VisitGitUnstageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitUnstage409JSONResponse WebGitError
+
+func (response GitUnstage409JSONResponse) VisitGitUnstageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitUnstage422JSONResponse WebGitError
+
+func (response GitUnstage422JSONResponse) VisitGitUnstageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitUnstage500JSONResponse WebGitError
+
+func (response GitUnstage500JSONResponse) VisitGitUnstageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitUnstage502JSONResponse WebGitError
+
+func (response GitUnstage502JSONResponse) VisitGitUnstageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GitUnstage503JSONResponse WebGitError
+
+func (response GitUnstage503JSONResponse) VisitGitUnstageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMessageImageRequestObject struct {
 	Id   string `json:"id"`
 	Part string `json:"part"`
@@ -13590,6 +16613,9 @@ type StrictServerInterface interface {
 	// (POST /api/v1/web/git/refs)
 	InspectGitRefsByPath(ctx context.Context, request InspectGitRefsByPathRequestObject) (InspectGitRefsByPathResponseObject, error)
 
+	// (GET /api/v1/web/git/writing-backends)
+	GitWritingBackends(ctx context.Context, request GitWritingBackendsRequestObject) (GitWritingBackendsResponseObject, error)
+
 	// (GET /api/v1/web/launch-options)
 	GetLaunchOptions(ctx context.Context, request GetLaunchOptionsRequestObject) (GetLaunchOptionsResponseObject, error)
 
@@ -13718,6 +16744,45 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/web/tasks/{id}/files/tree)
 	GetTaskFileTree(ctx context.Context, request GetTaskFileTreeRequestObject) (GetTaskFileTreeResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/checkout)
+	GitCheckout(ctx context.Context, request GitCheckoutRequestObject) (GitCheckoutResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/commit)
+	GitCommit(ctx context.Context, request GitCommitRequestObject) (GitCommitResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/delete-untracked)
+	GitDeleteUntracked(ctx context.Context, request GitDeleteUntrackedRequestObject) (GitDeleteUntrackedResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/discard)
+	GitDiscard(ctx context.Context, request GitDiscardRequestObject) (GitDiscardResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/draft-commit)
+	GitDraftCommit(ctx context.Context, request GitDraftCommitRequestObject) (GitDraftCommitResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/draft-review)
+	GitDraftReview(ctx context.Context, request GitDraftReviewRequestObject) (GitDraftReviewResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/fetch)
+	GitFetch(ctx context.Context, request GitFetchRequestObject) (GitFetchResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/pull)
+	GitPull(ctx context.Context, request GitPullRequestObject) (GitPullResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/push)
+	GitPush(ctx context.Context, request GitPushRequestObject) (GitPushResponseObject, error)
+
+	// (GET /api/v1/web/tasks/{id}/git/review)
+	GitReviewStatus(ctx context.Context, request GitReviewStatusRequestObject) (GitReviewStatusResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/review)
+	GitCreateReview(ctx context.Context, request GitCreateReviewRequestObject) (GitCreateReviewResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/stage)
+	GitStage(ctx context.Context, request GitStageRequestObject) (GitStageResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/git/unstage)
+	GitUnstage(ctx context.Context, request GitUnstageRequestObject) (GitUnstageResponseObject, error)
 
 	// (GET /api/v1/web/tasks/{id}/images/{part})
 	GetMessageImage(ctx context.Context, request GetMessageImageRequestObject) (GetMessageImageResponseObject, error)
@@ -14128,6 +17193,30 @@ func (sh *strictHandler) InspectGitRefsByPath(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(InspectGitRefsByPathResponseObject); ok {
 		if err := validResponse.VisitInspectGitRefsByPathResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitWritingBackends operation middleware
+func (sh *strictHandler) GitWritingBackends(w http.ResponseWriter, r *http.Request) {
+	var request GitWritingBackendsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitWritingBackends(ctx, request.(GitWritingBackendsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitWritingBackends")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitWritingBackendsResponseObject); ok {
+		if err := validResponse.VisitGitWritingBackendsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -15354,6 +18443,429 @@ func (sh *strictHandler) GetTaskFileTree(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTaskFileTreeResponseObject); ok {
 		if err := validResponse.VisitGetTaskFileTreeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitCheckout operation middleware
+func (sh *strictHandler) GitCheckout(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitCheckoutRequestObject
+
+	request.Id = id
+
+	var body GitCheckoutJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitCheckout(ctx, request.(GitCheckoutRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitCheckout")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitCheckoutResponseObject); ok {
+		if err := validResponse.VisitGitCheckoutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitCommit operation middleware
+func (sh *strictHandler) GitCommit(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitCommitRequestObject
+
+	request.Id = id
+
+	var body GitCommitJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitCommit(ctx, request.(GitCommitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitCommit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitCommitResponseObject); ok {
+		if err := validResponse.VisitGitCommitResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitDeleteUntracked operation middleware
+func (sh *strictHandler) GitDeleteUntracked(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitDeleteUntrackedRequestObject
+
+	request.Id = id
+
+	var body GitDeleteUntrackedJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitDeleteUntracked(ctx, request.(GitDeleteUntrackedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitDeleteUntracked")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitDeleteUntrackedResponseObject); ok {
+		if err := validResponse.VisitGitDeleteUntrackedResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitDiscard operation middleware
+func (sh *strictHandler) GitDiscard(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitDiscardRequestObject
+
+	request.Id = id
+
+	var body GitDiscardJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitDiscard(ctx, request.(GitDiscardRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitDiscard")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitDiscardResponseObject); ok {
+		if err := validResponse.VisitGitDiscardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitDraftCommit operation middleware
+func (sh *strictHandler) GitDraftCommit(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitDraftCommitRequestObject
+
+	request.Id = id
+
+	var body GitDraftCommitJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitDraftCommit(ctx, request.(GitDraftCommitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitDraftCommit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitDraftCommitResponseObject); ok {
+		if err := validResponse.VisitGitDraftCommitResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitDraftReview operation middleware
+func (sh *strictHandler) GitDraftReview(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitDraftReviewRequestObject
+
+	request.Id = id
+
+	var body GitDraftReviewJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitDraftReview(ctx, request.(GitDraftReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitDraftReview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitDraftReviewResponseObject); ok {
+		if err := validResponse.VisitGitDraftReviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitFetch operation middleware
+func (sh *strictHandler) GitFetch(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitFetchRequestObject
+
+	request.Id = id
+
+	var body GitFetchJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitFetch(ctx, request.(GitFetchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitFetch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitFetchResponseObject); ok {
+		if err := validResponse.VisitGitFetchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitPull operation middleware
+func (sh *strictHandler) GitPull(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitPullRequestObject
+
+	request.Id = id
+
+	var body GitPullJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitPull(ctx, request.(GitPullRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitPull")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitPullResponseObject); ok {
+		if err := validResponse.VisitGitPullResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitPush operation middleware
+func (sh *strictHandler) GitPush(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitPushRequestObject
+
+	request.Id = id
+
+	var body GitPushJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitPush(ctx, request.(GitPushRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitPush")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitPushResponseObject); ok {
+		if err := validResponse.VisitGitPushResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitReviewStatus operation middleware
+func (sh *strictHandler) GitReviewStatus(w http.ResponseWriter, r *http.Request, id string, params GitReviewStatusParams) {
+	var request GitReviewStatusRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitReviewStatus(ctx, request.(GitReviewStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitReviewStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitReviewStatusResponseObject); ok {
+		if err := validResponse.VisitGitReviewStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitCreateReview operation middleware
+func (sh *strictHandler) GitCreateReview(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitCreateReviewRequestObject
+
+	request.Id = id
+
+	var body GitCreateReviewJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitCreateReview(ctx, request.(GitCreateReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitCreateReview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitCreateReviewResponseObject); ok {
+		if err := validResponse.VisitGitCreateReviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitStage operation middleware
+func (sh *strictHandler) GitStage(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitStageRequestObject
+
+	request.Id = id
+
+	var body GitStageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitStage(ctx, request.(GitStageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitStage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitStageResponseObject); ok {
+		if err := validResponse.VisitGitStageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GitUnstage operation middleware
+func (sh *strictHandler) GitUnstage(w http.ResponseWriter, r *http.Request, id string) {
+	var request GitUnstageRequestObject
+
+	request.Id = id
+
+	var body GitUnstageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GitUnstage(ctx, request.(GitUnstageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GitUnstage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GitUnstageResponseObject); ok {
+		if err := validResponse.VisitGitUnstageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

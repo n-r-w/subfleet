@@ -12,6 +12,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
@@ -20,12 +21,17 @@ func TestReviewCheckoutContext(t *testing.T) {
 	t.Parallel()
 	// Arrange an alternate checkout with a different branch and two represented sessions.
 	r := NewMockReviewUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil)
 	result := Changes{
 		Status:          review.Status{},
 		RootBranch:      mo.Some("root-topic"),
 		RootPath:        "/root",
 		InitialGitError: mo.None[string](),
+		ProjectKey:      mo.Some("project"),
+		GitState:        mo.None[gitops.CheckoutState](),
+		Committed:       mo.None[gitops.CommittedChanges](),
+		RecentCommits:   mo.None[[]gitops.CommitSummary](),
+		SelectedCommit:  mo.None[gitops.CommitDetail](),
 		Workspaces: []ReviewWorkspace{{
 			SessionID: mo.Some("child"), PhysicalCWD: "/alternate", Root: mo.Some("/alternate"), Shared: true,
 			Branch: mo.Some("subtask"), SessionCount: 2, Removed: false, Err: nil,
@@ -36,15 +42,16 @@ func TestReviewCheckoutContext(t *testing.T) {
 		SessionID: mo.Some("child"),
 	}
 	gomock.InOrder(
-		r.EXPECT().Changes(gomock.Any(), target).Return(result, nil),
-		r.EXPECT().Changes(gomock.Any(), target).Return(result, review.ErrProtected),
+		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(result, nil),
+		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(result, review.ErrProtected),
 	)
-	const url = "/api/v1/web/tasks/task/changes?session_id=child"
+	const url = "/api/v1/web/tasks/task/changes?session_id=child&base=main&commit=tip"
 	// Act and assert the live checkout facts and return location are separate.
 	success := workspaceHTTP(t, svc, http.MethodGet, url, "")
 	require.Equal(t, 200, success.Code)
 	var changes webapi.WebChanges
 	require.NoError(t, json.Unmarshal(success.Body.Bytes(), &changes))
+	require.Equal(t, new("project"), changes.ProjectKey)
 	require.Equal(t, new("root-topic"), changes.RootBranch)
 	require.Equal(t, new("/root"), changes.RootPath)
 	require.Len(t, changes.Workspaces, 1)

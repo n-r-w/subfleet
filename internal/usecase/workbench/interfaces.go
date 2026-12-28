@@ -15,7 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Directories,Inspection,Workspaces,TaskDirectoryVerifier,ReviewOrigins,ReviewFiles
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Directories,Inspection,Workspaces,TaskDirectoryVerifier,ReviewOrigins,ReviewFiles,RootCheckoutReader,GitInspector,WorkspaceCheckouts
 
 // ErrInvalidDirectory identifies a host path that the operator can correct.
 var ErrInvalidDirectory = errors.New("invalid directory")
@@ -67,6 +67,7 @@ type ReviewOrigin struct {
 	SessionID       mo.Option[string] // Session identifier owning this workspace, none for the task root.
 	PhysicalCWD     string            // Canonical physical working directory of the session or task.
 	InitialGitError mo.Option[string] // Git discovery error recorded at task creation, if any.
+	TaskBackend     mo.Option[string] // Configured backend saved for the managed task, if any.
 }
 
 // ReviewOrigins returns the task root and its entire verified delegation tree.
