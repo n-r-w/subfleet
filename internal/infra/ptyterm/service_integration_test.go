@@ -173,7 +173,11 @@ func TestWebTerminalPTYEscalates(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, p.Close()) })
 	lines := terminalLines(t.Context(), p)
-	_, err = p.Write(t.Context(), []byte("trap '' HUP TERM; printf 'ignore-%s\\n' ready; exec sleep 15\n"))
+	// Replace the interactive shell first so closing the PTY cannot race interactive exec teardown.
+	_, err = p.Write(
+		t.Context(),
+		[]byte("exec /bin/sh -c 'trap \"\" HUP TERM; printf \"ignore-%s\\n\" ready; exec sleep 15'\n"),
+	)
 	require.NoError(t, err)
 	waitForLine(t, lines, "ignore-ready")
 
