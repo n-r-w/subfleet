@@ -35,6 +35,8 @@ type Daemon struct {
 	binary string
 	// baseURL is the active loopback HTTP URL of the running daemon.
 	baseURL string
+	// webURL is the active Workbench URL, which may use a separate listener.
+	webURL string
 	// environment replaces the inherited environment when a fixture needs an isolated home.
 	environment []string
 	// tmuxDir overrides TMUX_TMPDIR for the next built daemon launch.
@@ -58,6 +60,7 @@ func New(t *testing.T, dir, binary string) *Daemon {
 		t:           t,
 		binary:      binary,
 		baseURL:     "",
+		webURL:      "",
 		environment: nil,
 		tmuxDir:     "",
 		cancel:      nil,
@@ -80,6 +83,14 @@ func (h *Daemon) Endpoint() string {
 		return ""
 	}
 	return h.baseURL
+}
+
+// WebEndpoint returns the active Workbench URL from daemon readiness.
+func (h *Daemon) WebEndpoint() string {
+	if !h.Active() {
+		return ""
+	}
+	return h.webURL
 }
 
 // ShutdownAt returns when explicit shutdown started, or zero before shutdown.
@@ -153,6 +164,7 @@ func (h *Daemon) startWithPort(ctx context.Context, expectedPort int) (any, erro
 	done := make(chan error, 1)
 	go func() { done <- daemon.Serve(run); close(done) }()
 	h.baseURL, h.cancel, h.served = "http://"+daemon.Addr(), cancel, done
+	h.webURL = "http://" + daemon.WebAddr()
 	return struct{}{}, nil
 }
 
