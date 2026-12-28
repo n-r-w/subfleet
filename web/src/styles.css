@@ -29,7 +29,7 @@
   --sf-link: var(--sf-hl-value);
   --sf-link-underline-offset: 2px;
   --sf-pane-footer-height: 37px;
-  --sf-tree-row-height: 28px;
+  --sf-tree-row-height: 22px;
   --sf-tree-indent: 16px;
   --sf-tree-padding-x: 4px;
   --sf-tree-row-gap: 5px;
@@ -1377,9 +1377,11 @@ details[open] > summary > .sf-chevron,
   margin: 5px 0;
 }
 .sf-tree-row {
+  --sf-icon-btn-size: var(--sf-tree-row-height);
   display: flex;
   align-items: center;
   min-height: var(--sf-tree-row-height);
+  line-height: 1.25;
   padding-inline-start: calc(
     var(--sf-tree-padding-x) +
     var(--sf-tree-depth, 0) *
@@ -1389,6 +1391,11 @@ details[open] > summary > .sf-chevron,
   gap: var(--sf-tree-row-gap);
   min-width: 0;
   color: var(--sf-text);
+}
+@media (hover: none) {
+  :root {
+    --sf-tree-row-height: 28px;
+  }
 }
 .sf-tree-chevron {
   flex: 0 0 var(--sf-tree-chevron-width);

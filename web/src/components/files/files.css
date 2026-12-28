@@ -156,7 +156,7 @@
     :focus-visible,
     :has(:focus-visible, .sf-files-row-menu[data-open="true"])
   ) {
-    padding-inline-end: 30px;
+    padding-inline-end: calc(var(--sf-tree-row-height) + var(--sf-tree-padding-x));
 
     & .sf-files-row-menu {
       opacity: 1;
