@@ -1,5 +1,6 @@
 import { CopyOutlined, LinkOutlined } from '@ant-design/icons';
 import { App, type MenuProps } from 'antd';
+import type { ReactNode } from 'react';
 import { buildFileReference, isStrictChildPath } from '../../utils/fileReferences';
 import { useCopyText } from '../ui/useCopyText';
 
@@ -34,13 +35,18 @@ const pathLabels = {
   relative: ['Copy relative path', 'Copied relative path'],
   absolute: ['Copy absolute path', 'Copied absolute path'],
 } as const;
+/** Command labels and feedback for selected source lines. */
 const lineLabels = {
   relative: ['Copy relative line reference', 'Copied relative line reference'],
   absolute: ['Copy absolute line reference', 'Copied absolute line reference'],
 } as const;
 
 /** Builds copy-only menu choices from the shared reference formatter. */
-export function useReferenceActions(options: ReferenceActionsProps, noticeKey?: string) {
+export function useCopyReferenceItems(
+  options: ReferenceActionsProps,
+  noticeKey?: string,
+  renderLabel?: (label: string, referenceText: string) => ReactNode,
+) {
   const { message } = App.useApp();
   const { copy, manualDialog } = useCopyText();
 
@@ -59,7 +65,7 @@ export function useReferenceActions(options: ReferenceActionsProps, noticeKey?: 
     items.push({
       key: `copy-${mode}`,
       icon: mode === 'relative' ? <LinkOutlined aria-hidden /> : <CopyOutlined aria-hidden />,
-      label,
+      label: renderLabel ? renderLabel(label, reference.text) : label,
       onClick: ({ domEvent }) => {
         domEvent.stopPropagation();
         void copyValue(reference.text, notice);
@@ -69,3 +75,6 @@ export function useReferenceActions(options: ReferenceActionsProps, noticeKey?: 
 
   return { items, copyValue, manualDialog };
 }
+
+/** Supplies plain copy commands for file rows and editor context menus. */
+export const useReferenceActions = useCopyReferenceItems;

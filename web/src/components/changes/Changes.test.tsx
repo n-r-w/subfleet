@@ -6,7 +6,7 @@ import { fetchChanges, fetchOutcomes } from '../../api/client';
 import type { Changes } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import { useOutcomes } from '../../state/useOutcomes';
-import { useCheckout } from './Changes';
+import { useCheckout } from './useCheckout';
 
 vi.mock('../../api/client', () => ({ fetchChanges: vi.fn(), fetchOutcomes: vi.fn() }));
 

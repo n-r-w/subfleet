@@ -121,9 +121,11 @@ export function diffFiles(
   layer?: Layer,
   commit?: string,
 ): (DiffOptions & { path: string })[] {
-  if (layer === 'local' && data.git_state)
-    return data.files.map(({ path }) => ({ path, layer: 'local' }));
-  return fileGroups(data, uncommitted, commit).flatMap(({ files, scope }) =>
-    treeOrder(files).map(({ path }) => ({ ...scope, path })),
+  const combined = layer === 'local' && !!data.git_state;
+  const ordered = fileGroups(data, combined || uncommitted, combined ? undefined : commit).flatMap(
+    ({ files, scope }) => treeOrder(files).map(({ path }) => ({ ...scope, path })),
   );
+  if (!combined) return ordered;
+  // One combined patch covers both rows of a partially staged path. Visit it at its first row.
+  return [...new Set(ordered.map(({ path }) => path))].map((path) => ({ path, layer: 'local' }));
 }

@@ -1,0 +1,83 @@
+import type { DiffOptions } from '../api/client';
+import { type WorkspaceTarget, workspaceTargetKey } from '../api/types';
+
+/** A single checkout comparison plus optional display hints. */
+export interface DiffSelection extends DiffOptions {
+  /** Physical checkout returned by the daemon. */
+  root: string;
+  /** Repository-relative file. */
+  path: string;
+  /** Selected patch layer. */
+  layer: NonNullable<DiffOptions['layer']>;
+  /** Limit navigation to local changes. */
+  uncommitted?: boolean;
+  /** Display-only base for copying paths. */
+  baseDir?: string;
+}
+
+/** Navigation capabilities supplied by the diff's host. */
+export interface DiffHostNavigation {
+  /** Current comparison. */
+  selection?: DiffSelection;
+  /** Opens a file in its exact comparison. */
+  selectDiff(root: string, path: string, scope: DiffOptions): void;
+  /** Returns to the preceding inspection surface. */
+  onBack?: () => void;
+  /** Opens this comparison outside the Workbench. */
+  onOpenStandalone?: () => void;
+  /** Locates the file in the Files panel. */
+  onShowInFiles?: (path: string) => void;
+}
+
+/** Identifies the patch independently of host and display preferences. */
+export function diffViewKey(
+  target: WorkspaceTarget,
+  { root, path, layer, base, commit }: DiffSelection,
+) {
+  return JSON.stringify([workspaceTargetKey(target), root, path, layer, base ?? '', commit ?? '']);
+}
+
+/** Decodes the standalone comparison without interpreting its display hints as scope. */
+export function parseDiffSelection(params: URLSearchParams): DiffSelection | undefined {
+  const root = params.get('root');
+  const path = params.get('diff');
+  const layer = params.get('layer') ?? 'local';
+  if (
+    !root ||
+    !path ||
+    !(
+      layer === 'local' ||
+      layer === 'staged' ||
+      layer === 'unstaged' ||
+      layer === 'committed' ||
+      layer === 'commit'
+    )
+  )
+    return undefined;
+  return {
+    root,
+    path,
+    layer,
+    base: params.get('base') || undefined,
+    commit: params.get('commit') || undefined,
+    uncommitted: params.get('uncommitted') === '1' || undefined,
+    baseDir: params.get('baseDir') || undefined,
+  };
+}
+
+/** Builds a link that can revalidate the exact comparison in a new tab. */
+export function buildDiffRoute(target: WorkspaceTarget, selection: DiffSelection) {
+  const { root, path, layer, base, commit, uncommitted, baseDir } = selection;
+  const query = new URLSearchParams({ root, diff: path, layer });
+  if (base) query.set('base', base);
+  if (commit) query.set('commit', commit);
+  if (uncommitted) query.set('uncommitted', '1');
+  if (baseDir) query.set('baseDir', baseDir);
+  if (target.kind === 'task' && target.sessionId) query.set('worktree', target.sessionId);
+  if (target.kind === 'project' && target.worktreeId) query.set('checkout', target.worktreeId);
+  const owner =
+    target.kind === 'task'
+      ? `/tasks/${encodeURIComponent(target.taskId)}`
+      : `/projects/${encodeURIComponent(target.projectKey)}`;
+  return `${owner}/diff?${query}`;
+}

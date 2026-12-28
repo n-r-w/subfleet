@@ -7,7 +7,7 @@ import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { WorktreeLabel } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
-import { type CheckoutProps, Problem } from './Changes';
+import { type CheckoutProps, Problem } from './useCheckout';
 
 // Review navigation labels for the root and delegated checkouts.
 const changesLabel = 'Changes';

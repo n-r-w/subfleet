@@ -32,10 +32,11 @@ export function Markdown({
   onContent,
   fileLinks,
   allowAppRoutes,
+  registeredBase,
 }: MarkdownProps) {
   const { html, embeds } = useMemo(
-    () => renderMarkdownDocument(text, { fileLinks, allowAppRoutes }),
-    [text, fileLinks, allowAppRoutes],
+    () => renderMarkdownDocument(text, { fileLinks, allowAppRoutes, registeredBase }),
+    [text, fileLinks, allowAppRoutes, registeredBase],
   );
   const [slots, setSlots] = useState<Slot[]>([]);
   const previous = useRef<Slot[]>([]);

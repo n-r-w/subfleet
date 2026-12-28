@@ -1,0 +1,36 @@
+.sf-path-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding-inline: 5px;
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sf-path-copy:hover,
+.sf-path-copy:focus-visible {
+  background: var(--sf-surface-hover);
+}
+
+.sf-path-copy > :last-child {
+  font-size: 8px;
+}
+
+.sf-path-copy-item {
+  display: grid;
+  min-width: 0;
+}
+
+.sf-path-copy-item small {
+  max-width: min(45ch, 70vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.75;
+}

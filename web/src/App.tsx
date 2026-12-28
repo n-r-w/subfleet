@@ -19,6 +19,24 @@ const FileViewerPage = lazy(() =>
   })),
 );
 
+/** Standalone diff navigation loads the inspection surface only on demand. */
+const DiffViewerPage = lazy(() =>
+  import('./components/changes/DiffViewerPage').then(({ DiffViewerPage }) => ({
+    default: DiffViewerPage,
+  })),
+);
+
+/** Keeps both standalone diff destinations on the same recovery boundary. */
+function LazyDiffViewerRoute() {
+  return (
+    <ChunkErrorBoundary>
+      <Suspense fallback={<ChunkLoading />}>
+        <DiffViewerPage />
+      </Suspense>
+    </ChunkErrorBoundary>
+  );
+}
+
 // Isolates standalone viewer chunk loading and failures from the rest of the router.
 function LazyFileViewerRoute() {
   return (
@@ -80,6 +98,8 @@ export function App() {
                   element={<MonitorShell themeMode={mode} onToggleTheme={toggleTheme} />}
                 />
                 <Route path="/files/:token" element={<LazyFileViewerRoute />} />
+                <Route path="/tasks/:taskId/diff" element={<LazyDiffViewerRoute />} />
+                <Route path="/projects/:projectKey/diff" element={<LazyDiffViewerRoute />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </BrowserRouter>

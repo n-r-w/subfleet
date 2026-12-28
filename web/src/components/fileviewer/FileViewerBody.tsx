@@ -60,6 +60,8 @@ interface BodyProps {
   // Changes when the user explicitly jumps to the referenced lines.
   scrollNonce: number;
   onDownloadFailure: () => void;
+  /** Display hint carried by native links to other granted documents. */
+  registeredBase?: string;
   onNavigateFile: (target: FileTarget) => void;
 }
 
@@ -67,10 +69,11 @@ interface BodyProps {
 function MarkdownPreview({
   file,
   onNavigateFile,
-}: {
-  file: WebFileResponse;
-  onNavigateFile: BodyProps['onNavigateFile'];
-}) {
+  registeredBase,
+}: { /** Document whose granted links can be followed. */ file: WebFileResponse } & Pick<
+  BodyProps,
+  'onNavigateFile' | 'registeredBase'
+>) {
   const available = useAvailableFiles(file.file_links);
   const ref = useRef<HTMLDivElement>(null);
   const links = useMemo(
@@ -82,8 +85,9 @@ function MarkdownPreview({
     if (!root) return;
     function handleClick(event: MouseEvent) {
       if (!isPlainClick(event) || !(event.target instanceof Element)) return;
-      const anchor = event.target.closest('a[href^="/files/"]');
-      const target = parseFileViewerRoute(anchor?.getAttribute('href') ?? '');
+      const anchor = event.target.closest<HTMLAnchorElement>('a[href^="/files/"]');
+      // The display query is not part of the grant or line locator.
+      const target = anchor && parseFileViewerRoute(anchor.pathname + anchor.hash);
       if (!target) return;
       event.preventDefault();
       const link = file.file_links?.find(
@@ -102,6 +106,7 @@ function MarkdownPreview({
       text={file.text ?? ''}
       className="sf-file-markdown"
       fileLinks={links}
+      registeredBase={registeredBase}
       allowAppRoutes={false}
       rootRef={ref}
     />
@@ -154,6 +159,7 @@ export function FileViewerBody({
   scrollNonce,
   onDownloadFailure,
   onNavigateFile,
+  registeredBase,
 }: BodyProps) {
   if (error) {
     const code =
@@ -184,7 +190,13 @@ export function FileViewerBody({
     );
   const kind = file.preview_kind;
   if (kind === 'markdown' && mode === 'preview') {
-    return <MarkdownPreview file={file} onNavigateFile={onNavigateFile} />;
+    return (
+      <MarkdownPreview
+        file={file}
+        onNavigateFile={onNavigateFile}
+        registeredBase={registeredBase}
+      />
+    );
   }
   if (kind === 'html' && mode === 'preview') {
     // Do not fetch a frame using the old grant while inspection is pending.

@@ -59,8 +59,7 @@ describe('standalone viewer', () => {
     // Act by opening the standalone route and re-rendering its parent.
     const { rerender } = open(Response.json({ ...file, home_path: '/tmp' }));
     const title = await screen.findByRole('heading', { name: 'Title' });
-    const copyPath = screen.getByRole('button', { name: 'Copy absolute path' });
-    expect(copyPath).toHaveAttribute('title', `Copy absolute path: ${file.path}`);
+    const copyPath = screen.getByRole('button', { name: 'Copy file path' });
     expect(screen.getByText(file.name)).toHaveAttribute('title', file.path);
     // Unrelated parent renders must not replace selected preview content.
     window.getSelection()?.selectAllChildren(title);
@@ -74,6 +73,10 @@ describe('standalone viewer', () => {
     expect(download).toHaveAttribute('href', '/api/v1/web/files/grant/content?download=true');
     expect(download).toHaveAttribute('download');
     fireEvent.click(copyPath);
+    const absolute = await screen.findByRole('menuitem', { name: 'Copy absolute path' });
+    expect(absolute).toHaveTextContent(file.path);
+    expect(screen.queryByRole('menuitem', { name: 'Copy relative path' })).toBeNull();
+    fireEvent.click(absolute);
     expect(writeText).toHaveBeenCalledWith(file.path);
     // Copy stays rendered in Preview mode too so toggling Preview/Raw never shifts header buttons.
     const copyButton = screen.getByRole('button', { name: 'Copy file contents' });
@@ -96,7 +99,8 @@ describe('standalone viewer', () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     open(Response.json(file));
     // Act by copying the file path.
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy absolute path' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy file path' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy absolute path' }));
 
     // Assert the visible confirmation uses the shared top offset.
     const copied = await screen.findByText('Copied absolute path');
@@ -177,6 +181,7 @@ describe('standalone viewer', () => {
           { raw_target: 'missing.md', token: 'missing' },
         ],
       }),
+      '?base=%2Ftmp',
     );
     const link = await screen.findByRole('link', { name: 'next' });
     expect(screen.getByText('missing')).not.toHaveAttribute('href');
@@ -184,7 +189,7 @@ describe('standalone viewer', () => {
       'src',
       '/api/v1/web/files/img/content',
     );
-    expect(link).toHaveAttribute('href', '/files/next#L1-L2');
+    expect(link).toHaveAttribute('href', '/files/next?base=%2Ftmp#L1-L2');
     // Act by following the nested link in the standalone viewer and navigating Back.
     fetcher.mockResolvedValueOnce(
       Response.json({ ...managed, token: 'next', name: 'next.md', text: 'one\ntwo' }),
@@ -194,7 +199,9 @@ describe('standalone viewer', () => {
     fireEvent.click(screen.getByText('next'));
     expect(await screen.findByText('next.md')).toBeInTheDocument();
     // Assert the nested document highlights its target line and Back restores the prior scroll offset.
-    expect(window.location.pathname + window.location.hash).toBe('/files/next#L1-L2');
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      '/files/next?base=%2Ftmp#L1-L2',
+    );
     expect(screen.getAllByRole('row')[1]).toHaveClass('sf-line-target');
     window.history.back();
     expect(await screen.findByRole('link', { name: 'next' })).toBeInTheDocument();
@@ -530,12 +537,12 @@ describe('standalone viewer', () => {
     const error = await screen.findByRole('alert');
     expect(error).toHaveTextContent('original detail');
     expect(error).toHaveAttribute('data-code', code);
-    if (valid)
-      expect(screen.getByRole('button', { name: 'Copy absolute path' })).toHaveAttribute(
-        'title',
-        `Copy absolute path: ${file.path}`,
+    if (valid) {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy file path' }));
+      expect(await screen.findByRole('menuitem', { name: 'Copy absolute path' })).toHaveTextContent(
+        file.path,
       );
-    else
+    } else
       expect(error).toHaveTextContent(
         'Return to the original conversation and reopen the file link.',
       );

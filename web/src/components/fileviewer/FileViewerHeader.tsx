@@ -1,9 +1,16 @@
-import { CloseOutlined, CopyOutlined, DownloadOutlined, ExportOutlined } from '@ant-design/icons';
+import {
+  CloseOutlined,
+  CompressOutlined,
+  CopyOutlined,
+  DownloadOutlined,
+  ExpandOutlined,
+  ExportOutlined,
+} from '@ant-design/icons';
 import { App as AntApp, Button, Segmented } from 'antd';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { FileTypeIcon } from '../files/FileTypeIcon';
-import { PathCopyButtons } from '../files/PathCopyButtons';
+import { PathCopyMenu } from '../files/PathCopyMenu';
 import { useCopyText } from '../ui/useCopyText';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import type { LineRange } from './CodeViewer';
@@ -55,6 +62,12 @@ interface HeaderProps {
   onDownloadFailure: () => void;
   onBack?: () => void;
   onClose?: () => void;
+  /** Whether the viewer currently fills the workspace width. */
+  focusExpanded?: boolean;
+  /** Whether the host supports changing the viewer width. */
+  canToggleFocus?: boolean;
+  /** Requests full width or restoration of the previous layout. */
+  onToggleFocus?: () => void;
 }
 
 export function formatSize(bytes: number) {
@@ -105,7 +118,7 @@ export function Download({ token, compact = false, onFailure }: DownloadProps) {
   );
 }
 
-// Renders file actions, path copy buttons, line chip, and navigation in the top bar.
+// Renders file actions, the reference menu, the line chip, and navigation.
 export function FileViewerHeader({
   file,
   error,
@@ -122,6 +135,9 @@ export function FileViewerHeader({
   onDownloadFailure,
   onBack,
   onClose,
+  focusExpanded,
+  canToggleFocus,
+  onToggleFocus,
 }: HeaderProps) {
   const { message } = AntApp.useApp();
   const { copy, manualDialog } = useCopyText();
@@ -154,7 +170,7 @@ export function FileViewerHeader({
               {name}
             </strong>
             {path && (
-              <PathCopyButtons
+              <PathCopyMenu
                 absPath={path}
                 baseDir={registeredBase}
                 lineRange={selectedRange}
@@ -215,6 +231,13 @@ export function FileViewerHeader({
                   onClick={() => handleCopyContents(file.text ?? '')}
                 />
               ) : null}
+              {canToggleFocus && onToggleFocus && (
+                <IconButton
+                  icon={focusExpanded ? <CompressOutlined /> : <ExpandOutlined />}
+                  label={focusExpanded ? 'Restore width' : 'Expand to full width'}
+                  onClick={onToggleFocus}
+                />
+              )}
               <Download compact token={file.token} onFailure={onDownloadFailure} />
               {showOpenInNewTab ? (
                 <IconButton
@@ -227,7 +250,7 @@ export function FileViewerHeader({
                       ? buildFileContentUrl(file.token, false)
                       : html
                         ? buildFilePreviewUrl(file.token)
-                        : buildFileViewerRoute(file.token, lineStart, routeLineEnd)
+                        : buildFileViewerRoute(file.token, lineStart, routeLineEnd, registeredBase)
                   }
                 />
               ) : null}

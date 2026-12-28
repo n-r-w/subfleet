@@ -15,7 +15,9 @@ import type {
   Changes,
   ConversationFindQuery,
   CreateWorkStageRequest,
-  Diff,
+  DiffContentSection,
+  DiffContents,
+  DiffResult,
   FileBrowserErrorCode,
   HostEntriesResponse,
   Intent,
@@ -295,18 +297,51 @@ export function fetchChanges(
 }
 
 /** Reads a single-file patch without changing the selected checkout. */
-export function fetchDiff(
+export async function fetchDiff(
   target: WorkspaceTarget,
   root: string,
   path: string,
   scope?: DiffOptions,
   signal?: AbortSignal,
+): Promise<DiffResult> {
+  const query = queryString({ root, path, ...scope, ...workspaceCheckoutParams(target) });
+  const response = await requestResponse(
+    `${workspaceUrl(target)}/diff${query}`,
+    { signal, cache: 'no-store' },
+    'review',
+  );
+  return { diff: await response.json(), version: response.headers.get(patchVersionHeader) ?? '' };
+}
+
+/** Binds a deferred content read to the patch the operator is viewing. */
+const patchVersionHeader = 'Subfleet-Patch-Version';
+
+/** Reads full before/after text only for the specified version and concrete section. */
+export function fetchDiffContents(
+  target: WorkspaceTarget,
+  root: string,
+  path: string,
+  scope: DiffOptions & { layer: NonNullable<DiffOptions['layer']>; section: DiffContentSection },
+  version: string,
+  signal?: AbortSignal,
 ) {
-  return reviewRead<Diff>(
-    target,
-    'diff',
-    { root, path, ...scope, ...workspaceCheckoutParams(target) },
-    signal,
+  const query = queryString({
+    root,
+    path,
+    layer: scope.layer,
+    section: scope.section,
+    base: scope.base,
+    commit: scope.commit,
+    ...workspaceCheckoutParams(target),
+  });
+  return requestJson<DiffContents>(
+    `${workspaceUrl(target)}/diff/contents${query}`,
+    {
+      signal,
+      cache: 'no-store',
+      headers: { [patchVersionHeader]: version },
+    },
+    'review',
   );
 }
 
@@ -679,9 +714,16 @@ export function buildFileContentUrl(token: string, download: boolean): string {
   return `${fileUrl(token)}/content${download ? '?download=true' : ''}`;
 }
 
-export function buildFileViewerRoute(token: string, lineStart?: number, lineEnd?: number): string {
+/** Builds a standalone file viewer locator with an optional display base. */
+export function buildFileViewerRoute(
+  token: string,
+  lineStart?: number,
+  lineEnd?: number,
+  baseDir?: string,
+): string {
+  const query = baseDir ? `?base=${encodeURIComponent(baseDir)}` : '';
   const hash = lineStart ? `#L${lineStart}${lineEnd ? `-L${lineEnd}` : ''}` : '';
-  return `/files/${encodeURIComponent(token)}${hash}`;
+  return `/files/${encodeURIComponent(token)}${query}${hash}`;
 }
 
 /** Inspects a file from an existing grant. */

@@ -108,6 +108,15 @@ export type Receipt = components['schemas']['WebReceipt'];
 export type Action = components['schemas']['WebAction'];
 export type Changes = components['schemas']['WebChanges'];
 export type Diff = components['schemas']['WebDiff'];
+/** Before and after content for a versioned diff section. */
+export type DiffContents = components['schemas']['WebDiffContents'];
+/** Concrete patch section eligible for a content read. */
+export type DiffContentSection = components['schemas']['WebGitDiffContentSection'];
+/** Patch body and the server version that binds its content reads. */
+export type DiffResult = {
+  /** Requested patch. */ diff: Diff /** Opaque patch version. */;
+  version: string;
+};
 export type ReviewError = components['schemas']['WebReviewError'];
 /** File or directory suggested by composer completion. */
 export type MentionItem = components['schemas']['WebMentionItem'];

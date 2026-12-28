@@ -22,7 +22,7 @@ import './git-review.css';
 type HostedReview = GitSchemas['WebGitHostedReview'];
 
 /** Hosted review form for committed source-to-target changes. */
-export default function GitReviewDrawer({
+export default function HostedReviewView({
   context,
   drafts,
   updateDraft,
@@ -162,7 +162,7 @@ export default function GitReviewDrawer({
     !!status?.commit_count &&
     (!status.source_published || (!status.source_ahead && !status.source_behind));
   return (
-    <section className="sf-git-review-drawer" aria-label="Hosted review">
+    <section className="sf-hosted-review" aria-label="Hosted review">
       <ViewHeader
         className="sf-viewer-header"
         heading={
@@ -176,7 +176,7 @@ export default function GitReviewDrawer({
             <span className="sf-pill">{source}</span>
           </>
         }
-        onClose={() => {
+        onBack={() => {
           request.cancel();
           close();
         }}

@@ -6,16 +6,17 @@ import {
   RollbackOutlined,
 } from '@ant-design/icons';
 import { type MenuProps, Modal, Popconfirm } from 'antd';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { DiffOptions } from '../../api/client';
 import type { Changes } from '../../api/types';
-import type { Review } from '../../state/useReview';
+import type { DiffSelection } from '../../state/diffRoute';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { useReferenceActions } from '../files/ReferenceActions';
 import { ActionRow, RowDropdown, treeDepthStyle, useRowMenu } from '../ui/ActionRow';
 import { Chevron } from '../ui/Disclosure';
 import { IconButton } from '../ui/ViewHeader';
-import { checkoutReference, Layers } from './Changes';
+import { checkoutReference, Layers, matchesDiffSelection } from './useCheckout';
+import './changes.css';
 import {
   fileGroups,
   formatRefLabel,
@@ -29,39 +30,43 @@ import {
 export type TreeAction = 'stage' | 'unstage' | 'discard' | 'deleteUntracked';
 /** Command preserves exact paths when a destructive selection is confirmed. */
 type Run = (action: TreeAction, paths?: string[]) => void;
+/** Write operations are present only in an editable checkout. */
+interface TreeMutations {
+  /** Stage All is already visible as the primary command. */ stagePrimary: boolean;
+  /** Mutations are unsafe during a checkout operation. */ disabled: boolean;
+  /** Runs a mutation on the bound checkout. */ run: Run;
+}
+
 /** Builds file groups from the checkout projection, preserving partially staged paths in both layers. */
 export function ChangesTree({
   data,
-  review,
+  selected,
   search,
   uncommitted,
   commit,
-  stagePrimary,
-  disabled,
   registeredBase,
   open,
-  run,
+  mutations,
 }: {
   /** Current checkout projection. */ data: Changes;
-  /** Active diff navigation. */ review: Review;
+  /** Active diff selection. */ selected?: DiffSelection;
   /** Full repository path substring filter. */ search: string;
   /** Hide the committed branch comparison. */ uncommitted: boolean;
   /** Selected historical commit, if browsing recent history. */ commit?: string;
-  /** Stage All is already visible as the primary command. */ stagePrimary: boolean;
-  /** Mutations are not safe during a concurrent checkout operation. */ disabled: boolean;
+  /** Available write operations. */ mutations?: TreeMutations;
   /** Preferred directory for relative path references. */ registeredBase?: string;
   /** Opens or toggles a single-file diff. */ open: (
     root: string,
     path: string,
     scope?: DiffOptions,
   ) => void;
-  /** Executes a mutation on the bound checkout. */ run: Run;
 }) {
   const [confirm, setConfirm] = useState<{
     action: 'discard' | 'deleteUntracked';
     paths: string[];
   }>();
   const groups = fileGroups(data, uncommitted, commit);
+  const disabled = mutations?.disabled ?? true;
   const ask = (action: 'discard' | 'deleteUntracked', paths: string[]) =>
     setConfirm({ action, paths: [...paths] });
   return (
@@ -70,27 +75,35 @@ export function ChangesTree({
         <div>{commit ? 'No files in this commit.' : 'No local changes.'}</div>
       )}
       {groups.map(({ name, scope, files }) => (
-        <details open key={scope.layer} className="sf-git-group">
-          <ActionRow as="summary" className="sf-tree-row sf-git-tree-line sf-git-group-header">
-            <Chevron />
-            <strong>{name}</strong>
-            <small>{files.length}</small>
-            <span className="sf-git-tree-spacer" />
-            {scope.base && (
-              <span className="sf-git-base" title={scope.base}>
-                {formatRefLabel(scope.base)}
-              </span>
-            )}
-            <TreeActions
-              layer={scope.layer}
-              level="group"
-              files={files}
-              run={run}
-              ask={ask}
-              disabled={disabled}
-              stagePrimary={stagePrimary}
-            />
-          </ActionRow>
+        <TreeDisclosure
+          key={scope.layer}
+          className="sf-git-group"
+          rowClass="sf-git-group-header"
+          actions={
+            mutations && (
+              <TreeActions
+                layer={scope.layer}
+                level="group"
+                files={files}
+                mutations={mutations}
+                ask={ask}
+              />
+            )
+          }
+          heading={
+            <>
+              <Chevron />
+              <strong>{name}</strong>
+              <small>{files.length}</small>
+              <span className="sf-git-tree-spacer" />
+              {scope.base && (
+                <span className="sf-git-base" title={scope.base}>
+                  {formatRefLabel(scope.base)}
+                </span>
+              )}
+            </>
+          }
+        >
           <TreeLevel
             files={files}
             scope={scope}
@@ -99,40 +112,74 @@ export function ChangesTree({
             show={(path) => matchesPath(path, search)}
             root={data.root}
             registeredBase={registeredBase}
-            review={review}
+            selected={selected}
             open={open}
-            run={run}
+            mutations={mutations}
             ask={ask}
-            disabled={disabled}
           />
-        </details>
+        </TreeDisclosure>
       ))}
-      <Modal
-        open={!!confirm}
-        title={
-          confirm?.action === 'discard' ? 'Discard unstaged changes?' : 'Delete untracked files?'
-        }
-        okText={`${confirm?.action === 'discard' ? 'Discard' : 'Delete'} (${confirm?.paths.length ?? 0})`}
-        okButtonProps={{ danger: true, disabled }}
-        onCancel={() => setConfirm(undefined)}
-        onOk={() => {
-          if (!confirm || disabled) return;
-          run(confirm.action, confirm.paths);
-          setConfirm(undefined);
-        }}
-      >
-        <p>
-          {confirm?.action === 'discard'
-            ? 'Staged changes and untracked files are kept.'
-            : 'This permanently deletes the listed files.'}
-        </p>
-        <ul className="sf-git-frozen-paths">
-          {confirm?.paths.map((path) => (
-            <li key={path}>{path}</li>
-          ))}
-        </ul>
-      </Modal>
+      {mutations && (
+        <Modal
+          open={!!confirm}
+          title={
+            confirm?.action === 'discard' ? 'Discard unstaged changes?' : 'Delete untracked files?'
+          }
+          okText={`${confirm?.action === 'discard' ? 'Discard' : 'Delete'} (${confirm?.paths.length ?? 0})`}
+          okButtonProps={{ danger: true, disabled }}
+          onCancel={() => setConfirm(undefined)}
+          onOk={() => {
+            if (!confirm || disabled) return;
+            mutations.run(confirm.action, confirm.paths);
+            setConfirm(undefined);
+          }}
+        >
+          <p>
+            {confirm?.action === 'discard'
+              ? 'Staged changes and untracked files are kept.'
+              : 'This permanently deletes the listed files.'}
+          </p>
+          <ul className="sf-git-frozen-paths">
+            {confirm?.paths.map((path) => (
+              <li key={path}>{path}</li>
+            ))}
+          </ul>
+        </Modal>
+      )}
     </>
+  );
+}
+
+/** Keeps controls reachable when the disclosure is collapsed without nesting buttons in summary. */
+function TreeDisclosure({
+  heading,
+  actions,
+  children,
+  className,
+  rowClass,
+  depth,
+}: {
+  /** Non-interactive disclosure contents. */ heading: ReactNode;
+  /** Sibling controls scoped to this group. */ actions?: ReactNode;
+  /** Disclosed rows. */ children: ReactNode;
+  /** Spacing class for the enclosing group. */ className?: string;
+  /** Layout class for the summary row. */ rowClass: string;
+  /** Indentation depth for a directory. */ depth?: number;
+}) {
+  const Row = actions ? ActionRow : 'div';
+  return (
+    <Row className={`sf-git-disclosure ${className ?? ''}`} data-actions={!!actions}>
+      <details open>
+        <summary
+          className={`sf-tree-row sf-git-tree-line ${rowClass}`}
+          style={depth === undefined ? undefined : treeDepthStyle(depth)}
+        >
+          {heading}
+        </summary>
+        {children}
+      </details>
+      {actions && <div className="sf-git-disclosure-actions">{actions}</div>}
+    </Row>
   );
 }
 
@@ -145,23 +192,22 @@ interface TreeLevelProps {
   /** Checks whether a file matches the path filter. */ show: (path: string) => boolean;
   /** Physical checkout root. */ root: string;
   /** Preferred base for copying references. */ registeredBase?: string;
-  /** Active diff route. */ review: Review;
+  /** Active diff selection. */ selected?: DiffSelection;
   /** Opens a file at its own layer. */ open: (
     root: string,
     path: string,
     scope: DiffOptions,
   ) => void;
-  /** Runs a non-confirmed mutation. */ run: Run;
+  /** Optional checkout mutations. */ mutations?: TreeMutations;
   /** Freezes a destructive scope for confirmation. */ ask: (
     action: 'discard' | 'deleteUntracked',
     paths: string[],
   ) => void;
-  /** Whether Git operations are disabled. */ disabled: boolean;
 }
 
 /** Compresses single-child directories without narrowing the mutation scope to search matches. */
 function TreeLevel(props: TreeLevelProps) {
-  const { files, scope, prefix, depth, show, root, registeredBase, review, open, ...actions } =
+  const { files, scope, prefix, depth, show, root, registeredBase, selected, open, ...actions } =
     props;
   const { directories, local } = splitLevel(files, prefix);
   const rootGroup = scope.layer === 'local' && !prefix && local.some(({ path }) => show(path));
@@ -170,12 +216,7 @@ function TreeLevel(props: TreeLevelProps) {
       .filter(({ path }) => show(path))
       .map((file) => {
         const name = file.path.split('/').at(-1) ?? file.path;
-        const active =
-          review.root === root &&
-          review.path === file.path &&
-          (review.diffLayer ?? 'local') === scope.layer &&
-          review.diffBase === scope.base &&
-          review.diffCommit === scope.commit;
+        const active = !!selected && matchesDiffSelection(selected, root, file.path, scope, true);
         return (
           <ActionRow
             key={file.path}
@@ -235,17 +276,11 @@ function TreeLevel(props: TreeLevelProps) {
         }
         const path = prefix + label;
         return (
-          <details key={path} open>
-            <ActionRow
-              as="summary"
-              className="sf-tree-row sf-git-tree-line sf-git-directory"
-              style={treeDepthStyle(depth)}
-            >
-              <Chevron />
-              <FileTypeIcon kind="dir" name={label.slice(0, -1)} size={16} />
-              <span className="sf-git-tree-name" title={path}>
-                {scope.layer === 'local' ? label : label.slice(0, -1)}
-              </span>
+          <TreeDisclosure
+            key={path}
+            depth={depth}
+            rowClass="sf-git-directory"
+            actions={
               <TreeActions
                 {...actions}
                 layer={scope.layer}
@@ -253,20 +288,26 @@ function TreeLevel(props: TreeLevelProps) {
                 files={children}
                 reference={checkoutReference(root, path, registeredBase)}
               />
-            </ActionRow>
+            }
+            heading={
+              <>
+                <Chevron />
+                <FileTypeIcon kind="dir" name={label.slice(0, -1)} size={16} />
+                <span className="sf-git-tree-name" title={path}>
+                  {scope.layer === 'local' ? label : label.slice(0, -1)}
+                </span>
+              </>
+            }
+          >
             <TreeLevel {...props} files={children} prefix={path} depth={depth + 1} />
-          </details>
+          </TreeDisclosure>
         );
       })}
       {rootGroup ? (
-        <details open>
-          <ActionRow
-            as="summary"
-            className="sf-tree-row sf-git-tree-line sf-git-directory"
-            style={treeDepthStyle(0)}
-          >
-            <Chevron />
-            <span className="sf-git-tree-name">./</span>
+        <TreeDisclosure
+          rowClass="sf-git-directory"
+          depth={0}
+          actions={
             <TreeActions
               {...actions}
               layer="local"
@@ -274,9 +315,16 @@ function TreeLevel(props: TreeLevelProps) {
               files={local}
               reference={checkoutReference(root, './', registeredBase)}
             />
-          </ActionRow>
+          }
+          heading={
+            <>
+              <Chevron />
+              <span className="sf-git-tree-name">./</span>
+            </>
+          }
+        >
           {renderLocal()}
-        </details>
+        </TreeDisclosure>
       ) : (
         renderLocal()
       )}
@@ -290,25 +338,22 @@ function TreeActions({
   level,
   files,
   reference,
-  run,
+  mutations,
   ask,
-  disabled,
-  stagePrimary,
 }: {
   /** Git layer displayed by this row. */ layer: Layer;
   /** Determines the available action scope. */ level: 'file' | 'folder' | 'group';
   /** Complete selection, including filtered-out paths. */ files: Leaf[];
   /** Reference copy target when applicable. */ reference?: ReturnType<typeof checkoutReference>;
-  /** Executes the bound mutation. */ run: Run;
+  /** Mutations are absent on the standalone page. */ mutations?: TreeMutations;
   /** Opens a frozen bulk confirmation. */ ask: TreeLevelProps['ask'];
-  /** Disables mutations when the checkout is not ready. */ disabled: boolean;
-  /** Prevents a duplicate Stage All command. */ stagePrimary?: boolean;
 }) {
   const tracked = files.filter(({ status }) => status !== '?').map(({ path }) => path);
   const untracked = files.filter(({ status }) => status === '?').map(({ path }) => path);
   const { open, setOpen } = useRowMenu();
   const { items, manualDialog } = useReferenceActions({ ...reference, isDir: level === 'folder' });
-  const changes = layer === 'unstaged';
+  const { disabled = true, stagePrimary, run } = mutations ?? {};
+  const changes = !!mutations && layer === 'unstaged';
   const bulkDelete = changes && level !== 'file' && untracked.length > 0;
   const menu: NonNullable<MenuProps['items']> = [...items];
   if (bulkDelete) {
@@ -360,7 +405,7 @@ function TreeActions({
           }
           onConfirm={() => {
             if (intent && applicable && !disabled)
-              run(intent.action === 'Delete' ? 'deleteUntracked' : 'discard', [intent.path]);
+              run?.(intent.action === 'Delete' ? 'deleteUntracked' : 'discard', [intent.path]);
           }}
         >
           <IconButton
@@ -388,18 +433,18 @@ function TreeActions({
           icon={<PlusOutlined />}
           onClick={(event) => {
             event.preventDefault();
-            run('stage', paths);
+            run?.('stage', paths);
           }}
         />
       )}
-      {layer === 'staged' && (
+      {mutations && layer === 'staged' && (
         <IconButton
           disabled={disabled}
           label={`Unstage${scope}`}
           icon={<MinusOutlined />}
           onClick={(event) => {
             event.preventDefault();
-            run('unstage', unstagePaths);
+            run?.('unstage', unstagePaths);
           }}
         />
       )}

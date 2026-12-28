@@ -5,7 +5,6 @@ import type { DiffOptions } from '../../api/client';
 import { GitApiError, type GitSchemas, git } from '../../api/git';
 import { type Changes, workspaceTargetKey } from '../../api/types';
 import { invalidateQueryFamily } from '../../state/fleetRefresh';
-import type { CheckoutProps } from './Changes';
 import {
   BranchPicker,
   ChangesToolbar,
@@ -20,6 +19,7 @@ import { CommitComposer, type CommitDraft } from './CommitComposer';
 import { formatRefLabel } from './changeFiles';
 import { type GitAction, gitDecision } from './gitDecision';
 import { type ReviewContext, useReviewStatus } from './reviewPair';
+import type { CheckoutProps } from './useCheckout';
 import { useDraftRequest } from './useDraftRequest';
 import './changes.css';
 
@@ -458,15 +458,27 @@ function CheckoutChanges({
       <ChangesTree
         key={state?.branch ?? ''}
         data={data}
-        review={review}
+        selected={
+          review.root && review.path
+            ? {
+                root: review.root,
+                path: review.path,
+                layer: review.diffLayer ?? 'local',
+                base: review.diffBase,
+                commit: review.diffCommit,
+              }
+            : undefined
+        }
         search={search}
         uncommitted={!!scope.uncommitted}
         commit={review.diffCommit ?? scope.commit}
-        stagePrimary={decision.primary === 'stageAll'}
-        disabled={blocked}
         registeredBase={registeredBase}
         open={open}
-        run={runTree}
+        mutations={{
+          stagePrimary: decision.primary === 'stageAll',
+          disabled: blocked,
+          run: runTree,
+        }}
       />
     </CheckoutIdentity>
   );

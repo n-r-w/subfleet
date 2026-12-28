@@ -1,0 +1,205 @@
+import { hashKey, useQuery } from '@tanstack/react-query';
+import { createElement, Fragment, useEffect, useRef } from 'react';
+import { ApiError, type ChangesOptions, type DiffOptions, fetchChanges } from '../../api/client';
+import { type Diff, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import type { DiffSelection } from '../../state/diffRoute';
+import type { TaskState } from '../../state/taskHistory';
+import type { Review } from '../../state/useReview';
+import { isInsideDirectory, normalizePosixPath } from '../../utils/fileReferences';
+import { DisclosureSummary } from '../ui/Disclosure';
+
+// Loads checkout status and refreshes it when the task subtree records a new outcome.
+export function useCheckout(
+  target: WorkspaceTarget | undefined,
+  snapshot: TaskState | undefined,
+  enabled: boolean,
+  outcomeCursor: number | undefined,
+  scope?: ChangesOptions,
+) {
+  const targetKey = target && workspaceTargetKey(target);
+  const queryKey = [
+    'changes',
+    targetKey,
+    snapshot?.sessions.map((member) => member.id),
+    scope?.base,
+    scope?.commit,
+  ];
+  const key = hashKey(queryKey);
+  const activeKey = enabled && target ? key : undefined;
+  const query = useQuery({
+    queryKey,
+    enabled: activeKey !== undefined,
+    queryFn: ({ signal }) => {
+      if (!target) throw Error('Checkout is unavailable.');
+      return fetchChanges(target, scope, signal);
+    },
+    placeholderData: (previous, query) => (query?.queryKey[1] === targetKey ? previous : undefined),
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+  const { refetch } = query;
+  useEffect(() => {
+    if (!enabled || !targetKey) return;
+    const refresh = () => void refetch();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [enabled, targetKey, refetch]);
+  const waitingForInitialRead = query.data === undefined && query.fetchStatus !== 'idle';
+  const last = useRef({ key: activeKey, cursor: outcomeCursor });
+  useEffect(() => {
+    // TanStack reuses a cold read across tab changes. Keep its cursor until that read ends.
+    const sameCheckout = last.current.key === key;
+    if (sameCheckout && waitingForInitialRead) return;
+    const needsRefresh =
+      activeKey !== undefined && sameCheckout && last.current.cursor !== outcomeCursor;
+    last.current = { key: activeKey, cursor: outcomeCursor };
+    if (needsRefresh) void refetch();
+  }, [activeKey, key, outcomeCursor, refetch, waitingForInitialRead]);
+  return query;
+}
+
+/** Local status displayed in Changes and returned with a patch. */
+export type FileChange = Diff['file'];
+
+/** Human-readable Git status labels. */
+const statuses: Record<string, string> = {
+  M: 'Modified',
+  A: 'Added',
+  D: 'Deleted',
+  R: 'Renamed',
+  C: 'Copied',
+  U: 'Unmerged',
+  T: 'Type changed',
+};
+
+/** Human-readable preview classifications. */
+export const previews = {
+  text: 'Text',
+  binary: 'Binary',
+  oversized: 'Too large',
+  conflict: 'Conflict',
+  submodule: 'Submodule',
+  inaccessible: 'Cannot read',
+};
+
+/** Combined layer badges for legacy local diffs and file rows. */
+export function Layers({
+  file,
+  layer,
+  committed,
+}: {
+  /** Local diff layers. */ file: FileChange;
+  /** Requested layer selector. */ layer?: DiffOptions['layer'];
+  /** Status and counts for a historical diff. */ committed?: Diff['committed_layer'];
+}) {
+  const local = !layer || layer === 'local';
+  return createElement(
+    Fragment,
+    null,
+    (
+      [
+        ['Staged', local || layer === 'staged' ? file.index : undefined],
+        ['Unstaged', local || layer === 'unstaged' ? file.worktree : undefined],
+        ['Committed', committed],
+      ] as const
+    ).map(([name, item]) => {
+      if (!item?.status) return null;
+      const { status, lines } = item;
+      const staged = name === 'Staged';
+      return createElement(
+        'span',
+        { className: 'sf-layer', key: name },
+        createElement(
+          'span',
+          {
+            className: staged ? 'sf-git-st staged' : 'sf-git-st',
+            'data-status': status,
+            title: status === '?' ? 'Untracked' : `${name} · ${statuses[status] ?? status}`,
+          },
+          status === '?' ? 'U' : status,
+        ),
+        lines?.added ? createElement('b', { 'data-state': 'completed' }, `+${lines.added}`) : null,
+        lines?.removed ? createElement('b', { 'data-state': 'failed' }, `−${lines.removed}`) : null,
+      );
+    }),
+  );
+}
+
+/** Maps daemon review codes to actionable summary labels. */
+function reviewMessage(code: string) {
+  const labels: Record<string, string> = {
+    missing_directory: 'Directory not found',
+    unknown_directory: 'Unknown directory',
+    not_repository: 'Not a Git repository',
+    git_unavailable: 'Git unavailable',
+    protected: 'Checkout unavailable',
+    stale: 'Checkout changed. Refresh changes.',
+  };
+  return labels[code] ?? 'Could not read changes';
+}
+
+/** Shows a review read failure and exposes its original diagnostic. */
+export function Problem({ error }: { error: Error }) {
+  const problem = error instanceof ApiError ? error.review : undefined;
+  return createElement(
+    'div',
+    { role: 'alert' },
+    problem
+      ? [
+          reviewMessage(problem.code),
+          createElement(
+            'details',
+            { key: 'details' },
+            createElement(DisclosureSummary, null, 'Technical details'),
+            error.message,
+          ),
+        ]
+      : error.message,
+  );
+}
+
+/** Matches the exact comparison, allowing only an omitted base to use the resolved default. */
+export function matchesDiffSelection(
+  selection: DiffSelection,
+  root: string,
+  path: string,
+  scope: DiffOptions,
+  includeCombined = false,
+) {
+  return (
+    selection.root === root &&
+    selection.path === path &&
+    (selection.layer === scope.layer ||
+      (includeCombined &&
+        selection.layer === 'local' &&
+        (scope.layer === 'staged' || scope.layer === 'unstaged'))) &&
+    (selection.base ?? scope.base) === scope.base &&
+    selection.commit === scope.commit
+  );
+}
+
+/** Checkout and navigation context shared by the Changes list and diff. */
+export interface CheckoutProps {
+  /** Status query for the selected checkout. */
+  checkout: ReturnType<typeof useCheckout>;
+  /** Current review route and navigation actions. */
+  review: Review;
+  /** Checkout selected by the operator. */
+  target: WorkspaceTarget;
+  /** Whether the chat itself runs in a linked worktree. */
+  linkedRoot?: boolean;
+  /** Registered chat directory preferred for relative references it contains. */
+  registeredBase?: string;
+}
+
+/** Group shown for files directly under the checkout root. */
+const rootGroup = './';
+
+/** Resolves checkout references identically for the Changes rows and the diff header. */
+export function checkoutReference(root: string, path: string, registeredBase?: string) {
+  const absPath = normalizePosixPath(path === rootGroup ? root : `${root}/${path}`);
+  const baseDir =
+    registeredBase && isInsideDirectory(absPath, registeredBase) ? registeredBase : root;
+  return { absPath, baseDir };
+}

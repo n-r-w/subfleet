@@ -332,6 +332,7 @@ export function FileViewer({
       >
         <FileViewerBody
           file={data}
+          registeredBase={registeredBase}
           onDownloadFailure={recoverDownload}
           error={error}
           isBrowserOpen={isBrowserOpen}

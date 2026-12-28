@@ -24,20 +24,23 @@ function installCheckout(
     if (url.pathname.endsWith('/changes')) return Response.json(checkout);
     if (url.pathname.endsWith('/diff')) {
       reads.push(url);
-      return Response.json({
-        file: {
-          path: url.searchParams.get('path'),
-          preview: 'text',
-          index: { status: '' },
-          worktree: { status: '' },
+      return Response.json(
+        {
+          file: {
+            path: url.searchParams.get('path'),
+            preview: 'text',
+            index: { status: '' },
+            worktree: { status: '' },
+          },
+          index: 'staged only patch',
+          worktree: 'working copy patch',
+          committed: ['commit', 'committed'].includes(url.searchParams.get('layer') ?? '')
+            ? 'example patch'
+            : undefined,
+          committed_layer: { status: 'A', lines: { added: 5, removed: 0 } },
         },
-        index: 'staged only patch',
-        worktree: 'working copy patch',
-        committed: ['commit', 'committed'].includes(url.searchParams.get('layer') ?? '')
-          ? 'example patch'
-          : undefined,
-        committed_layer: { status: 'A', lines: { added: 5, removed: 0 } },
-      });
+        { headers: { 'Subfleet-Patch-Version': 'fixture-version' } },
+      );
     }
     if (url.pathname.includes('/git/') && init?.method === 'POST') {
       requests.push({

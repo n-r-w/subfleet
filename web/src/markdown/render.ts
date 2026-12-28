@@ -91,7 +91,12 @@ function escapeCode(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-function fileRenderer(links: TranscriptFileLink[], includeImages: boolean) {
+/** Builds native grant links while keeping file content URLs independent of display hints. */
+function fileRenderer(
+  links: TranscriptFileLink[],
+  includeImages: boolean,
+  registeredBase?: string,
+) {
   const routes = new Set<string>();
   const images = new Set(links.map((link) => buildFileContentUrl(link.token, false)));
   const targets = new Map(links.map((link) => [link.raw_target, link]));
@@ -115,7 +120,7 @@ function fileRenderer(links: TranscriptFileLink[], includeImages: boolean) {
     return decoder.value;
   }
   function anchor(link: TranscriptFileLink, html: string) {
-    const href = buildFileViewerRoute(link.token, link.line_start, link.line_end);
+    const href = buildFileViewerRoute(link.token, link.line_start, link.line_end, registeredBase);
     routes.add(href);
     return `<a href="${href}" class="sf-file-link">${html}</a>`;
   }
@@ -188,6 +193,8 @@ function fileRenderer(links: TranscriptFileLink[], includeImages: boolean) {
 export interface MarkdownOptions {
   /** Files the caller can offer through this document's links. */
   fileLinks?: TranscriptFileLink[];
+  /** Optional display base for generated viewer links, not a file grant. */
+  registeredBase?: string;
   /** Whether ordinary workbench routes can be followed from the document. */
   allowAppRoutes?: boolean;
 }
@@ -197,7 +204,9 @@ export function renderMarkdownDocument(markdown: string, options?: MarkdownOptio
   const rich = markdownEmbeds();
   const allowAppRoutes = options?.allowAppRoutes ?? true;
   const links = options?.fileLinks ?? [];
-  const files = links.length ? fileRenderer(links, !allowAppRoutes) : undefined;
+  const files = links.length
+    ? fileRenderer(links, !allowAppRoutes, options?.registeredBase)
+    : undefined;
   if (allowAppRoutes && files) {
     for (const link of links) files.routes.add(buildFileViewerRoute(link.token));
   }

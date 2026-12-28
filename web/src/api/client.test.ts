@@ -171,6 +171,56 @@ describe('Project checkout Inspector API', () => {
     }
   });
 
+  // Patch and contents reads bind the same project checkout to the version header.
+  it('passes patch versions in headers without putting them in the URL', async () => {
+    // Arrange a patch response and a successful full-content response.
+    const signal = new AbortController().signal;
+    const diff = { index: 'patch' };
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        Response.json(diff, { headers: { 'Subfleet-Patch-Version': 'token' } }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ preview: 'text', old_content: '', new_content: 'new' }),
+      );
+    try {
+      // Act by reading the patch, then requesting its concrete section.
+      const result = await workspace.fetchDiff(
+        target,
+        '/root',
+        'a + b.ts',
+        { layer: 'staged' },
+        signal,
+      );
+      const full = await workspace.fetchDiffContents(
+        target,
+        '/root',
+        'a + b.ts',
+        { layer: 'staged', section: 'staged' },
+        result.version,
+        signal,
+      );
+      // Assert transport parameters and preservation of empty text.
+      expect(result).toEqual({ diff, version: 'token' });
+      expect(full.old_content).toBe('');
+      const [input, init] = fetch.mock.calls[1] ?? [];
+      const url = new URL(String(input), 'http://localhost');
+      expect(url.pathname).toBe(`${rootUrl}/diff/contents`);
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        root: '/root',
+        path: 'a + b.ts',
+        layer: 'staged',
+        section: 'staged',
+        worktree_id: 'w:y',
+      });
+      expect(new Headers(init?.headers).get('Subfleet-Patch-Version')).toBe('token');
+      expect(init).toMatchObject({ cache: 'no-store', signal });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   // Browser requests always have one owner; only a project-relative open uses a worktree selector.
   it.each(['project', 'host'] as const)(
     'opens a file in %s scope with its allowed selector',
@@ -607,6 +657,9 @@ describe('API URL builders', () => {
     expect(buildFileViewerRoute(token)).toBe('/files/a%2Fb');
     expect(buildFileViewerRoute('abc', 2)).toBe('/files/abc#L2');
     expect(buildFileViewerRoute('abc', 2, 5)).toBe('/files/abc#L2-L5');
+    expect(buildFileViewerRoute('abc', 2, 5, '/root & notes')).toBe(
+      '/files/abc?base=%2Froot%20%26%20notes#L2-L5',
+    );
     expect(buildFileContentUrl('a/b', false)).toBe('/api/v1/web/files/a%2Fb/content');
     expect(buildFileContentUrl('abc', true)).toBe('/api/v1/web/files/abc/content?download=true');
   });

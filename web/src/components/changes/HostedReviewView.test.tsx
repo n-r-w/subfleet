@@ -3,11 +3,11 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { checkoutState, reviewStatus } from './fixtures.testdata';
-import GitReviewDrawer from './GitReviewDrawer';
+import HostedReviewView from './HostedReviewView';
 import type { ReviewContext, ReviewDraft } from './reviewPair';
 
 /** Mounts the review form with the real HTTP client and a fresh cache. */
-function openReview(status = reviewStatus, client = new QueryClient()) {
+function openReview(status = reviewStatus, client = new QueryClient(), close = vi.fn()) {
   const context: ReviewContext = {
     target: { kind: 'task', taskId: 'task' },
     pair: { root: '/repo', remote: 'origin', source_branch: 'feat', target_branch: undefined },
@@ -16,7 +16,7 @@ function openReview(status = reviewStatus, client = new QueryClient()) {
   };
   const host = (open: boolean) => (
     <QueryClientProvider client={client}>
-      <Harness context={context} open={open} />
+      <Harness context={context} open={open} close={close} />
     </QueryClientProvider>
   );
   const view = render(host(true));
@@ -24,14 +24,22 @@ function openReview(status = reviewStatus, client = new QueryClient()) {
 }
 
 /** Keeps the pair store mounted as the drawer is closed and reopened. */
-function Harness({ context, open }: { context: ReviewContext; open: boolean }) {
+function Harness({
+  context,
+  open,
+  close,
+}: {
+  context: ReviewContext;
+  open: boolean;
+  close: () => void;
+}) {
   const [drafts, setDrafts] = useState(() => new Map<string, ReviewDraft>());
   return (
     open && (
-      <GitReviewDrawer
+      <HostedReviewView
         context={context}
         drafts={drafts}
-        close={vi.fn()}
+        close={close}
         updateDraft={(key, update) =>
           setDrafts((previous) => new Map(previous).set(key, update(previous.get(key))))
         }
@@ -41,6 +49,21 @@ function Harness({ context, open }: { context: ReviewContext; open: boolean }) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+// The inline review exits through its Back command.
+it('returns to its host via Back', () => {
+  // Arrange an opened review draft.
+  const back = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(reviewStatus)),
+  );
+  openReview(reviewStatus, new QueryClient(), back);
+  // Act by using the leading navigation command.
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  // Assert navigation is delegated to the owning surface.
+  expect(back).toHaveBeenCalledOnce();
+});
 
 // Retargeting the remote to another host does not reuse an old draft or retry gate.
 it('isolates drafts and submission state when only the host changes', async () => {

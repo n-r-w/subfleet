@@ -7,15 +7,16 @@ import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/sourceFiles';
 import type { ThemeMode } from '../../state/theme';
 import type { Review } from '../../state/useReview';
-import { DiffView, diffViewKey, type useCheckout } from '../changes/Changes';
-import type GitReviewDrawerComponent from '../changes/GitReviewDrawer';
+import { DiffView, diffViewKey } from '../changes/Changes';
+import type HostedReviewViewComponent from '../changes/HostedReviewView';
+import type { useCheckout } from '../changes/useCheckout';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { ViewHeader } from '../ui/ViewHeader';
 
 import { BrowserFilePreview, type BrowserPreviewProps, LazyFileViewer } from './BrowserFilePreview';
 
 /** Hosted review loads separately from file and patch inspection. */
-const GitReviewDrawer = lazy(() => import('../changes/GitReviewDrawer'));
+const HostedReviewView = lazy(() => import('../changes/HostedReviewView'));
 
 // Title shown before the deferred viewer can read the target file.
 const viewerTitle = 'File viewer';
@@ -89,7 +90,7 @@ export function FileViewerDrawer({
   /** Active checkout context for rendering git diffs inside this drawer. */
   diff?: DiffDrawerProps;
   /** Optional independently hosted review form. */
-  hosted?: ComponentProps<typeof GitReviewDrawerComponent>;
+  hosted?: ComponentProps<typeof HostedReviewViewComponent>;
   /** Reports the loaded absolute file path for active-row highlighting in Files. */
   onLoadedPath?: (path?: string) => void;
 }) {
@@ -211,20 +212,18 @@ export function FileViewerDrawer({
       {mode === 'review' && hosted && (
         <ChunkErrorBoundary
           key={workspaceTargetKey(hosted.context.target)}
-          navigation={
-            <ViewHeader heading={<strong>Hosted review</strong>} onClose={hosted.close} />
-          }
+          navigation={<ViewHeader heading={<strong>Hosted review</strong>} onBack={hosted.close} />}
         >
           <Suspense
             fallback={
               <ChunkLoading
                 navigation={
-                  <ViewHeader heading={<strong>Hosted review</strong>} onClose={hosted.close} />
+                  <ViewHeader heading={<strong>Hosted review</strong>} onBack={hosted.close} />
                 }
               />
             }
           >
-            <GitReviewDrawer {...hosted} />
+            <HostedReviewView {...hosted} />
           </Suspense>
         </ChunkErrorBoundary>
       )}

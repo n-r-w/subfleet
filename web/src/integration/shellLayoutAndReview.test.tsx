@@ -112,7 +112,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         expect(url.searchParams.get('session_id')).toBe('sf-cached-1');
         const path = url.searchParams.get('path') ?? '';
         paths.push(path);
-        return Response.json({ file: files.find((f) => f.path === path), index: '', worktree: '' });
+        return Response.json(
+          { file: files.find((f) => f.path === path), index: '', worktree: '' },
+          { headers: { 'Subfleet-Patch-Version': path } },
+        );
       }
       return Response.json({
         ...page,
@@ -176,7 +179,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await waitFor(() => expect(paths).toEqual(['src/a.ts']));
     const diffPane = within(await screen.findByLabelText('Diff'));
     // Assert header copy agrees with the side-panel reference without navigating away.
-    fireEvent.click(diffPane.getByRole('button', { name: 'Copy relative path' }));
+    fireEvent.click(diffPane.getByRole('button', { name: 'Copy file path' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy relative path' }));
     expect(writeText).toHaveBeenLastCalledWith('src/a.ts');
     expect(diffPane.getByTitle('fix/tax')).toHaveTextContent('fix/tax');
     expect(diffPane.getByTitle('fix/tax').querySelector('[data-entity="worktree"]')).toBeVisible();
@@ -616,7 +620,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(fileBtn).not.toBeVisible();
 
     // Act: activate the checkout root's focusable overflow and deny clipboard access.
-    const trigger = within(checkoutRoot).getByRole('button', { name: 'File actions' });
+    const disclosure = checkoutRoot.closest('.sf-git-disclosure') as HTMLElement;
+    const rootActions = disclosure.querySelector(
+      ':scope > .sf-git-disclosure-actions',
+    ) as HTMLElement;
+    const trigger = within(rootActions).getByRole('button', { name: 'File actions' });
+    expect(checkoutRoot).not.toContainElement(trigger);
     trigger.focus();
     expect(trigger).toHaveFocus();
     writeText.mockRejectedValueOnce(new Error('Clipboard denied'));
@@ -645,8 +654,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(fileBtn);
     const diffPane = await screen.findByLabelText('Diff');
     // Assert path copy controls appear on the left and paging controls precede Close on the right.
-    expect(within(diffPane).getByRole('button', { name: 'Copy relative path' })).toBeVisible();
-    expect(within(diffPane).getByRole('button', { name: 'Copy absolute path' })).toBeVisible();
+    fireEvent.click(within(diffPane).getByRole('button', { name: 'Copy file path' }));
+    await waitFor(() => {
+      expect(screen.getByRole('menuitem', { name: 'Copy relative path' })).toBeVisible();
+      expect(screen.getByRole('menuitem', { name: 'Copy absolute path' })).toBeVisible();
+    });
+    fireEvent.click(within(diffPane).getByRole('button', { name: 'Copy file path' }));
     expect(within(diffPane).getByRole('button', { name: 'Previous file' })).toAppearBefore(
       within(diffPane).getByRole('button', { name: 'Close' }),
     );

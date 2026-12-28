@@ -1,4 +1,4 @@
-.sf-git-review-drawer {
+.sf-hosted-review {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -11,6 +11,9 @@
   align-content: start;
   gap: 10px;
   padding: 16px;
+  width: min(100%, 680px);
+  box-sizing: border-box;
+  align-self: center;
 }
 .sf-git-review-body > .ant-btn {
   justify-self: start;
