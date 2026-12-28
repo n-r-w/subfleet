@@ -63,17 +63,15 @@ func (s *Service) lookupScope(ctx context.Context, target web.TerminalTarget) (l
 // verify checks current launch eligibility without changing the recorded list scope.
 func (s *Service) verify(ctx context.Context, origin launchOrigin) error {
 	if origin.checkRoot {
-		dir, err := s.dirs.ResolveTaskDirectory(ctx, origin.scope.taskID)
+		dir, err := s.dirs.VerifyTaskTerminalDirectory(ctx, origin.scope.taskID, origin.memberGit)
 		if err != nil {
 			return err
 		}
 		if dir != origin.scope.cwd {
 			return web.ErrBrowserStaleCheckout
 		}
+		return nil
 	}
-	if !origin.checkRoot || origin.memberGit.IsSome() {
-		_, err := s.dirs.VerifySessionDirectory(ctx, origin.scope.cwd, origin.memberGit)
-		return err
-	}
-	return nil
+	_, err := s.dirs.VerifySessionDirectory(ctx, origin.scope.cwd, origin.memberGit)
+	return err
 }

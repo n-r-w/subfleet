@@ -110,7 +110,21 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Equal(t, []string{"web"}, terminalItem.Delete.Tags)
 	require.ElementsMatch(t, []string{"web", "streaming"}, terminalSocket.Tags)
 	require.Contains(t, terminalSocket.Responses, "101")
-	require.Contains(t, terminalSocket.Responses, "403")
+	const (
+		terminalSocketJSON = "application/json"
+		terminalSocketText = "text/plain"
+	)
+	require.ElementsMatch(t, []string{terminalSocketJSON, terminalSocketText},
+		slices.Collect(maps.Keys(terminalSocket.Responses["400"].Content)))
+	require.Equal(t, "#/components/schemas/ErrorDetail",
+		terminalSocket.Responses["400"].Content[terminalSocketJSON].Schema.Ref)
+	for _, status := range []string{"400", "403", "426"} {
+		content := terminalSocket.Responses[status].Content
+		require.Equal(t, "string", content[terminalSocketText].Schema.Type, "status %s", status)
+		if status != "400" {
+			require.Len(t, content, 1, "status %s", status)
+		}
+	}
 	require.Contains(t, terminalItem.Delete.Responses, "204")
 	require.Equal(
 		t,

@@ -23,14 +23,14 @@ import (
 func TestTerminalReplayAndExit(t *testing.T) {
 	t.Parallel()
 	// Arrange a verified scope, a running tab, and an attached subscriber.
-	svc, dirs, _, runner := newTerminalTestService(t)
+	svc, dirs, _, runner, ctrl := newTerminalTestService(t)
 	target := web.TerminalTarget{
 		TaskID:    "task",
 		SessionID: mo.None[string](),
 	}
 	expectTerminalDirectory(dirs, target.TaskID, "/cwd", 1)
-	p := newMemoryPTY(nil)
-	expectTerminalStart(runner, "/cwd", p)
+	proc, p := newTerminalPTY(ctrl)
+	expectTerminalStart(runner, "/cwd", proc)
 	tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target))
 	require.NoError(t, err)
 	first, err := svc.AttachTerminal(t.Context(), tab.ID, mo.None[web.TerminalSize]())
@@ -73,8 +73,19 @@ func TestTerminalReplayAndExit(t *testing.T) {
 		Rows: 40,
 	}))
 	require.NoError(t, err)
-	require.Equal(t, mo.Some(7), third.Exited())
 	require.True(t, bytes.HasSuffix(third.Replay(), []byte("last output")))
+	select {
+	case event := <-third.Events():
+		require.Empty(t, event.Output)
+		require.Equal(t, mo.Some(7), event.ExitCode)
+	default:
+		t.Fatal("reattached terminal did not queue its exit")
+	}
+	select {
+	case event := <-third.Events():
+		t.Fatalf("unexpected second event after exit: %+v", event)
+	default:
+	}
 	require.ErrorIs(t, third.Write(t.Context(), []byte("x")), web.ErrTerminalExited)
 }
 
@@ -82,11 +93,26 @@ func TestTerminalReplayAndExit(t *testing.T) {
 func TestTerminalAttachmentReplacement(t *testing.T) {
 	t.Parallel()
 	// Arrange a terminal whose input can be blocked while a browser is attached.
-	svc, dirs, _, runner := newTerminalTestService(t)
+	svc, dirs, _, runner, ctrl := newTerminalTestService(t)
 	expectTerminalDirectory(dirs, "task", "/cwd", 1)
 	inputGate := make(chan struct{})
-	p := newMemoryPTY(inputGate)
-	expectTerminalStart(runner, "/cwd", p)
+	proc, _ := newTerminalPTY(ctrl)
+	inputStarted := make(chan struct{})
+	proc.EXPECT().Write(gomock.Any(), []byte("old input")).DoAndReturn(
+		func(ctx context.Context, data []byte) (int, error) {
+			close(inputStarted)
+			select {
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			case <-inputGate:
+				return len(data), nil
+			}
+		},
+	)
+	proc.EXPECT().Resize(uint16(500), uint16(2)).Return(nil)
+	proc.EXPECT().Resize(uint16(101), uint16(30)).Return(nil)
+	proc.EXPECT().Write(gomock.Any(), []byte("new input")).Return(len("new input"), nil)
+	expectTerminalStart(runner, "/cwd", proc)
 	tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.TerminalTarget{
 		TaskID:    "task",
 		SessionID: mo.None[string](),
@@ -96,7 +122,7 @@ func TestTerminalAttachmentReplacement(t *testing.T) {
 	require.NoError(t, err)
 	result := make(chan error, 1)
 	go func() { result <- first.Write(t.Context(), []byte("old input")) }()
-	require.Equal(t, "old input", terminalReceive(t, p.input))
+	terminalReceive(t, inputStarted)
 
 	// Act by attaching a replacement with an initial grid and then detaching the stale handle.
 	second, err := svc.AttachTerminal(t.Context(), tab.ID, mo.Some(web.TerminalSize{
@@ -110,15 +136,12 @@ func TestTerminalAttachmentReplacement(t *testing.T) {
 	require.ErrorIs(t, terminalReceive(t, result), context.Canceled)
 	require.ErrorIs(t, first.Resize(t.Context(), web.TerminalSize{}), web.ErrTerminalDetached)
 	require.ErrorIs(t, first.Write(t.Context(), []byte("stale")), web.ErrTerminalDetached)
-	require.Equal(t, [2]uint16{500, 2}, terminalReceive(t, p.sizes))
 	require.NoError(t, second.Resize(t.Context(), web.TerminalSize{
 		Cols: 101,
 		Rows: 30,
 	}))
-	require.Equal(t, [2]uint16{101, 30}, terminalReceive(t, p.sizes))
 	close(inputGate)
 	require.NoError(t, second.Write(t.Context(), []byte("new input")))
-	require.Equal(t, "new input", terminalReceive(t, p.input))
 	second.Detach()
 	terminalReceive(t, second.Done())
 }
@@ -127,10 +150,10 @@ func TestTerminalAttachmentReplacement(t *testing.T) {
 func TestTerminalOverflow(t *testing.T) {
 	t.Parallel()
 	// Arrange a subscriber that never consumes its live output.
-	svc, dirs, _, runner := newTerminalTestService(t)
+	svc, dirs, _, runner, ctrl := newTerminalTestService(t)
 	expectTerminalDirectory(dirs, "task", "/cwd", 1)
-	p := newMemoryPTY(nil)
-	expectTerminalStart(runner, "/cwd", p)
+	proc, p := newTerminalPTY(ctrl)
+	expectTerminalStart(runner, "/cwd", proc)
 	tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.TerminalTarget{
 		TaskID:    "task",
 		SessionID: mo.None[string](),
@@ -162,26 +185,26 @@ func TestTerminalOverflow(t *testing.T) {
 func TestTerminalUnavailableScope(t *testing.T) {
 	t.Parallel()
 	// Arrange a selected member sharing a root path while retaining its own recorded Git identity.
-	svc, dirs, origins, runner := newTerminalTestService(t)
+	svc, dirs, origins, runner, ctrl := newTerminalTestService(t)
 	target := web.TerminalTarget{
 		TaskID:    "task",
 		SessionID: mo.Some("member"),
 	}
 	git := mo.Some("/repo/.git")
-	expectTerminalDirectory(dirs, target.TaskID, "/cwd", 3)
+	dirs.EXPECT().TaskTerminalScope(gomock.Any(), target.TaskID).Return("/cwd", nil).Times(3)
 	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "task", "member").Return(SessionOrigin{
 		PhysicalCWD:  "/cwd",
 		GitCommonDir: git,
 	}, nil).Times(3)
 	gomock.InOrder(
-		dirs.EXPECT().VerifySessionDirectory(gomock.Any(), "/cwd", git).Return("/cwd", nil),
+		dirs.EXPECT().VerifyTaskTerminalDirectory(gomock.Any(), target.TaskID, git).Return("/cwd", nil),
 		dirs.EXPECT().
-			VerifySessionDirectory(gomock.Any(), "/cwd", git).
+			VerifyTaskTerminalDirectory(gomock.Any(), target.TaskID, git).
 			Return("", web.ErrBrowserStaleCheckout).
 			Times(2),
 	)
-	p := newMemoryPTY(nil)
-	expectTerminalStart(runner, "/cwd", p)
+	proc, _ := newTerminalPTY(ctrl)
+	expectTerminalStart(runner, "/cwd", proc)
 	tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target))
 	require.NoError(t, err)
 
@@ -202,7 +225,7 @@ func TestTerminalUnavailableScope(t *testing.T) {
 func TestTerminalAdmissionCaps(t *testing.T) {
 	t.Parallel()
 	// Arrange four independent scopes using the same directory.
-	svc, dirs, _, runner := newTerminalTestService(t)
+	svc, dirs, _, runner, ctrl := newTerminalTestService(t)
 	for i := range maxTerminals / maxScopeTerminals {
 		calls := maxScopeTerminals
 		if i < maxTerminals/maxScopeTerminals-1 {
@@ -218,7 +241,10 @@ func TestTerminalAdmissionCaps(t *testing.T) {
 		Cols: 80,
 		Rows: 24,
 	}).DoAndReturn(
-		func(context.Context, PTYSpec) (PTYProcess, error) { return newMemoryPTY(nil), nil },
+		func(context.Context, PTYSpec) (PTYProcess, error) {
+			proc, _ := newTerminalPTY(ctrl)
+			return proc, nil
+		},
 	).Times(maxTerminals)
 
 	// Act by filling each scope, with an extra request before global capacity is reached.
@@ -255,7 +281,8 @@ func TestTerminalAdmissionCaps(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, list.Sessions)
 	expectTerminalDirectory(dirs, "another", "/elsewhere", 1)
-	expectTerminalStart(runner, "/elsewhere", newMemoryPTY(nil))
+	proc, _ := newTerminalPTY(ctrl)
+	expectTerminalStart(runner, "/elsewhere", proc)
 	_, err = svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.TerminalTarget{
 		TaskID:    "another",
 		SessionID: mo.None[string](),
@@ -267,7 +294,7 @@ func TestTerminalAdmissionCaps(t *testing.T) {
 func TestTerminalDeleteBeforeLookup(t *testing.T) {
 	t.Parallel()
 	// Arrange a request stalled at its first directory lookup.
-	svc, dirs, _, _ := newTerminalTestService(t)
+	svc, dirs, _, _, _ := newTerminalTestService(t)
 	lookup := make(chan struct{})
 	dirs.EXPECT().
 		TaskTerminalScope(gomock.Any(), "task").
@@ -297,16 +324,16 @@ func TestTerminalDeleteBeforeLookup(t *testing.T) {
 func TestTerminalShutdownReapsRacingStart(t *testing.T) {
 	t.Parallel()
 	// Arrange a PTY runner that has spawned but hasn't returned ownership to the registry.
-	svc, dirs, _, runner := newTerminalTestService(t)
+	svc, dirs, _, runner, ctrl := newTerminalTestService(t)
 	expectTerminalDirectory(dirs, "task", "/cwd", 1)
 	spawning, finish := make(chan struct{}), make(chan struct{})
-	p := newMemoryPTY(nil)
+	proc, p := newTerminalPTY(ctrl)
 	runner.EXPECT().Start(gomock.Any(), PTYSpec{
 		Dir:  "/cwd",
 		Cols: 80,
 		Rows: 24,
 	}).DoAndReturn(
-		func(context.Context, PTYSpec) (PTYProcess, error) { close(spawning); <-finish; return p, nil },
+		func(context.Context, PTYSpec) (PTYProcess, error) { close(spawning); <-finish; return proc, nil },
 	)
 	created := make(chan error, 1)
 	req := defaultTerminalRequest(web.TerminalTarget{
@@ -339,7 +366,7 @@ func TestTerminalShutdownReapsRacingStart(t *testing.T) {
 func TestTerminalUnknownAndMissingScope(t *testing.T) {
 	t.Parallel()
 	// Arrange a missing task and a visible task without a registered working directory.
-	svc, dirs, origins, _ := newTerminalTestService(t)
+	svc, dirs, origins, _, _ := newTerminalTestService(t)
 	dirs.EXPECT().TaskTerminalScope(gomock.Any(), "missing").Return("", web.ErrUnknownTask)
 	dirs.EXPECT().TaskTerminalScope(gomock.Any(), "no-cwd").Return("", web.ErrBrowserNoWorkingDirectory).Times(5)
 	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "no-cwd", "member").Return(SessionOrigin{}, ErrUnknownSession)
@@ -387,7 +414,9 @@ func TestTerminalUnknownAndMissingScope(t *testing.T) {
 }
 
 // newTerminalTestService constructs a registry with generated mocks and bounded cleanup.
-func newTerminalTestService(t *testing.T) (*Service, *MockDirectoryResolver, *MockSessionOriginReader, *MockPTYRunner) {
+func newTerminalTestService(t *testing.T) (
+	*Service, *MockDirectoryResolver, *MockSessionOriginReader, *MockPTYRunner, *gomock.Controller,
+) {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	dirs, origins, runner := NewMockDirectoryResolver(ctrl), NewMockSessionOriginReader(ctrl), NewMockPTYRunner(ctrl)
@@ -397,22 +426,22 @@ func newTerminalTestService(t *testing.T) (*Service, *MockDirectoryResolver, *Mo
 		defer cancel()
 		require.NoError(t, svc.Close(ctx))
 	})
-	return svc, dirs, origins, runner
+	return svc, dirs, origins, runner, ctrl
 }
 
 // expectTerminalDirectory configures the registered and live directory lookups.
 func expectTerminalDirectory(dirs *MockDirectoryResolver, id, path string, calls int) {
 	dirs.EXPECT().TaskTerminalScope(gomock.Any(), id).Return(path, nil).Times(calls)
-	dirs.EXPECT().ResolveTaskDirectory(gomock.Any(), id).Return(path, nil).Times(calls)
+	dirs.EXPECT().VerifyTaskTerminalDirectory(gomock.Any(), id, mo.None[string]()).Return(path, nil).Times(calls)
 }
 
 // expectTerminalStart configures a single default-size shell launch.
-func expectTerminalStart(runner *MockPTYRunner, path string, p *memoryPTY) {
+func expectTerminalStart(runner *MockPTYRunner, path string, proc *MockPTYProcess) {
 	runner.EXPECT().Start(gomock.Any(), PTYSpec{
 		Dir:  path,
 		Cols: 80,
 		Rows: 24,
-	}).Return(p, nil)
+	}).Return(proc, nil)
 }
 
 // defaultTerminalRequest selects a scope without overriding the default grid.
@@ -437,63 +466,43 @@ func terminalReceive[T any](t *testing.T, data <-chan T) T {
 	}
 }
 
-// memoryPTY provides live in-memory I/O and independently controllable leader exit.
-type memoryPTY struct {
-	reader     *io.PipeReader
-	output     *io.PipeWriter
-	input      chan string
-	inputGate  <-chan struct{}
-	sizes      chan [2]uint16
-	finished   chan struct{}
+// terminalPTYFixture drives output and leader exit independently of the mocked process port.
+type terminalPTYFixture struct {
+	// output supplies bytes to the mock process reader.
+	output *io.PipeWriter
+	// finished signals that code is available.
+	finished chan struct{}
+	// finishOnce prevents shutdown and the test from publishing two statuses.
 	finishOnce sync.Once
-	code       int
+	// code is the exit status published by closing finished.
+	code int
 }
 
-// newMemoryPTY starts a readable in-memory stream without spawning an OS process.
-func newMemoryPTY(inputGate <-chan struct{}) *memoryPTY {
+// finish publishes the leader exit without closing the PTY stream.
+func (p *terminalPTYFixture) finish(code int) {
+	p.finishOnce.Do(func() { p.code = code; close(p.finished) })
+}
+
+// newTerminalPTY supplies controllable I/O and lifetime delegates to the generated mock.
+func newTerminalPTY(ctrl *gomock.Controller) (*MockPTYProcess, *terminalPTYFixture) {
+	const shell = "/bin/sh"
 	reader, writer := io.Pipe()
-	return &memoryPTY{
-		reader:     reader,
+	fixture := &terminalPTYFixture{
 		output:     writer,
-		input:      make(chan string, 8),
-		inputGate:  inputGate,
-		sizes:      make(chan [2]uint16, 8),
 		finished:   make(chan struct{}),
 		finishOnce: sync.Once{},
 		code:       0,
 	}
+	proc := NewMockPTYProcess(ctrl)
+	proc.EXPECT().Shell().Return(shell).AnyTimes()
+	proc.EXPECT().Read(gomock.Any()).DoAndReturn(reader.Read).AnyTimes()
+	proc.EXPECT().Wait().DoAndReturn(func() (int, error) {
+		<-fixture.finished
+		return fixture.code, nil
+	}).AnyTimes()
+	proc.EXPECT().Close().DoAndReturn(func() error {
+		fixture.finish(0)
+		return errors.Join(reader.Close(), writer.Close())
+	}).AnyTimes()
+	return proc, fixture
 }
-
-// Shell returns the fake launch executable name used to derive titles.
-func (p *memoryPTY) Shell() string { return "/bin/sh" }
-
-// Read receives controlled output from the peer end of the pipe.
-func (p *memoryPTY) Read(b []byte) (int, error) { return p.reader.Read(b) }
-
-// Write makes the input observable and optionally blocks until permitted or canceled.
-func (p *memoryPTY) Write(ctx context.Context, b []byte) (int, error) {
-	p.input <- string(b)
-	if p.inputGate != nil {
-		select {
-		case <-ctx.Done():
-			return 0, ctx.Err()
-		case <-p.inputGate:
-		}
-	}
-	return len(b), nil
-}
-
-// Resize records the latest requested dimensions.
-func (p *memoryPTY) Resize(cols, rows uint16) error { p.sizes <- [2]uint16{cols, rows}; return nil }
-
-// Wait responds when the fake leader exits.
-func (p *memoryPTY) Wait() (int, error) { <-p.finished; return p.code, nil }
-
-// Close unblocks the pipe reader and, if still running, exits the fake leader.
-func (p *memoryPTY) Close() error {
-	p.finish(0)
-	return errors.Join(p.reader.Close(), p.output.Close())
-}
-
-// finish publishes the leader exit without closing the PTY stream.
-func (p *memoryPTY) finish(code int) { p.finishOnce.Do(func() { p.code = code; close(p.finished) }) }

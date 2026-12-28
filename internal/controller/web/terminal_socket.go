@@ -59,10 +59,6 @@ func (s *Service) serveTerminalSocket(w http.ResponseWriter, r *http.Request) {
 		_ = sendTerminalError(ctx, conn, err)
 		return
 	}
-	if s.terminals == nil {
-		_ = sendTerminalError(ctx, conn, ErrTerminalShutdown)
-		return
-	}
 	a, err := s.terminals.AttachTerminal(ctx, r.PathValue(terminalIDParam), size)
 	if err != nil {
 		_ = sendTerminalError(ctx, conn, err)
@@ -224,11 +220,6 @@ func writeTerminalFrames(ctx context.Context, conn *websocket.Conn, a TerminalAt
 		Error:    "",
 	}); err != nil {
 		return err
-	}
-	if a.Exited().IsSome() {
-		if err := sendTerminalExit(ctx, conn, a.Exited()); err != nil {
-			return err
-		}
 	}
 	for {
 		select {

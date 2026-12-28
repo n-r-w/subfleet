@@ -3626,12 +3626,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
+            text/plain:
               schema:
-                $ref: '#/components/schemas/ErrorDetail'
+                type: string
+        '403':
+          description: Plain-text rejection written before a WebSocket upgrade.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '426':
+          description: Plain-text rejection written before a WebSocket upgrade.
+          content:
+            text/plain:
+              schema:
+                type: string
       tags:
         - web
         - streaming
@@ -8013,6 +8022,7 @@ components:
         - stale_checkout
         - limit_reached
         - invalid_input
+        - launch_unavailable
       description: Reasons a terminal request cannot be completed.
     WebTerminalListResponse:
       type: object

@@ -2992,7 +2992,7 @@ export interface components {
          * @description Reasons a terminal request cannot be completed.
          * @enum {string}
          */
-        WebTerminalErrorCode: "unknown_task" | "unknown_session" | "unknown_terminal" | "no_working_directory" | "missing_directory" | "protected_path" | "stale_checkout" | "limit_reached" | "invalid_input";
+        WebTerminalErrorCode: "unknown_task" | "unknown_session" | "unknown_terminal" | "no_working_directory" | "missing_directory" | "protected_path" | "stale_checkout" | "limit_reached" | "invalid_input" | "launch_unavailable";
         /** @description Recorded scope and sessions, even when launches are unavailable. */
         WebTerminalListResponse: {
             cwd?: string;
@@ -7428,15 +7428,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                    "text/plain": string;
                 };
             };
-            /** @description Access is forbidden. */
+            /** @description Plain-text rejection written before a WebSocket upgrade. */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorDetail"];
+                    "text/plain": string;
+                };
+            };
+            /** @description Plain-text rejection written before a WebSocket upgrade. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
                 };
             };
         };

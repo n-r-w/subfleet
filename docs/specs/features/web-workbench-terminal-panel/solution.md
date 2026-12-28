@@ -13,7 +13,7 @@ The solution adds a focused vertical slice following Subfleet's Clean Architectu
 2. **Terminal session use case (`internal/usecase/terminal`)**:
    - Separates **scope lookup** (finding the recorded `(task_id, physical_cwd)` for listing already-open sessions even after a worktree is removed) from **launch eligibility** (verifying canonical path equality, Antigravity auth protection, live linked worktree, and recorded Git identity — honoring a selected member's recorded `GitCommonDir` even when its path equals an unbound root's).
    - Manages in-memory sessions grouped by `(task_id, canonical_cwd)` using `github.com/armon/circbuf` (`256 KiB` per session, already in `go.mod`) for bounded output retention, synchronized under the session mutex with `bytes.Clone` replay snapshots.
-   - Enforces **single active interactive attachment** per session: re-attaching atomically snapshots the ring buffer, registers the new attachment, invalidates any superseded prior attachment (blocking further `Write`/`Resize` calls and canceling both read/write bridge directions promptly), and checks attachment ID on `Detach()`.
+   - Enforces **single active interactive attachment** per session: re-attaching atomically snapshots the ring buffer, registers the new attachment, invalidates any superseded prior attachment (blocking further `Write`/`Resize` calls and canceling both read/write bridge directions promptly), and checks attachment pointer identity on `Detach()`.
    - Orders final output before exit: once the shell exits, the session gives the PTY reader a brief grace window (`200 ms`) to drain buffered terminal bytes (then closes the master FD if still held by a stray child) before emitting a single `exit` event.
    - Enforces session limits (`16` per scope, `64` total including in-flight creates), registering the task-scoped pending create slot **before** the first directory lookup and coordinating against `CloseTasks` (permanent chat/project deletion) and `BeginShutdown` / `Close` (daemon shutdown) so a racing launch reaps its PTY instead of publishing into a deleted or shutting-down registry.
 3. **TypeSpec contract & Web controller (`api/operator/main.tsp`, `internal/controller/web`)**: Declares REST endpoints (`GET /api/v1/web/tasks/{id}/terminals`, `POST /api/v1/web/tasks/{id}/terminals`, `DELETE /api/v1/web/terminals/{id}`) and the streaming WebSocket endpoint (`GET /api/v1/web/terminals/{id}/ws`, tagged `web` + `streaming`) in TypeSpec. The Web controller handles REST via generated strict handlers and upgrades WebSocket connections via `github.com/coder/websocket` (whose default Origin validation enforces same-authority `host:port` matching against `r.Host` before attaching or resizing, rejecting mismatched browser `Origin` headers with HTTP `403` in both local and LAN modes).
@@ -39,7 +39,7 @@ internal/
     scope.go
     service_test.go
   usecase/workspace/
-    task_directory.go                    # Modified: add TaskTerminalScope + VerifySessionDirectory implementing terminal.DirectoryResolver
+    task_directory.go                    # Modified: implement terminal.DirectoryResolver with shared checkout verification
   usecase/lifecycle/
     interfaces.go, service.go, delete.go # Modified: optional Terminals cleanup hook on committed task/project deletion
   repository/inspection/
@@ -85,7 +85,7 @@ tests/
   - `shell string`: executable path used to launch the shell.
   - `createdAt time.Time`: creation timestamp.
   - `status web.TerminalStatus` (`running` | `exited`) and `exitCode mo.Option[int]`.
-  - Synchronized `circbuf.Buffer` (`256 KiB`) and single active attachment slot (`active *attachment`, `nextAttachID uint64`).
+  - Synchronized `circbuf.Buffer` (`256 KiB`) and single active attachment slot (`active *attachment`).
 - **OpenAPI / TypeSpec DTOs (`api/operator/main.tsp`)**:
   - `WebTerminalStatus`: `"running" | "exited"`.
   - `WebTerminalSession`: `{ id, task_id, cwd, title, shell, status, exit_code?, created_at }`.
@@ -105,10 +105,9 @@ Every interface belongs to its consumer package, and every concrete implementati
     - `CloseTerminal(ctx, id string) error`
   - `TerminalAttachment`:
     - `Replay() []byte`
-    - `Events() <-chan TerminalEvent`
+    - `Events() <-chan TerminalEvent` (ordered live output, followed by the single exit event if the shell exits or has already exited)
     - `Write(ctx, data []byte) error`
     - `Resize(ctx, size TerminalSize) error`
-    - `Exited() mo.Option[int]`
     - `Done() <-chan struct{}` (closed on replacement, overflow, explicit close, or shutdown so both bridge directions exit promptly)
     - `Detach()`
   - Implemented by `internal/usecase/terminal.Service` (`var _ web.TerminalUsecase = (*Service)(nil)`) and private `attachment` (`var _ web.TerminalAttachment = (*attachment)(nil)`).
@@ -117,7 +116,7 @@ Every interface belongs to its consumer package, and every concrete implementati
   - Implemented by `internal/usecase/terminal.Service` (`var _ lifecycle.Terminals = (*Service)(nil)`).
 - `internal/usecase/terminal/interfaces.go`:
   - `DirectoryResolver`:
-    - `ResolveTaskDirectory(ctx context.Context, taskID string) (string, error)`
+    - `VerifyTaskTerminalDirectory(ctx context.Context, taskID string, gitCommonDir mo.Option[string]) (string, error)` (verifies the registered task root and any shared-root member identity)
     - `TaskTerminalScope(ctx context.Context, taskID string) (string, error)` (returns recorded task `PhysicalCWD` even when the worktree was removed, failing only on unknown task or missing recorded cwd)
     - `VerifySessionDirectory(ctx context.Context, physicalCWD string, gitCommonDir mo.Option[string]) (string, error)` (verifies canonical equality, host protection, existence, and optional recorded Git common-dir identity)
     - Implemented by `internal/usecase/workspace.Service` (`var _ terminal.DirectoryResolver = (*Service)(nil)`).
@@ -153,10 +152,10 @@ Dependency direction verification (DAG, zero cycles):
 
 ### Behavior and Configuration
 - **Directory resolution & safety**:
-  - When `session_id` is omitted, `ResolveTaskDirectory(ctx, taskID)` runs the exact root policy used by the file browser; `TaskTerminalScope(ctx, taskID)` supplies the recorded `PhysicalCWD` for listing existing sessions even if the checkout was removed.
-  - When `session_id` is provided, `TaskSessionOrigin(ctx, taskID, sessionID)` verifies real membership via `task_owners` and returns recorded `(PhysicalCWD, GitCommonDir)`. Launch runs root verification when `PhysicalCWD` matches the root's recorded directory and always verifies any recorded `GitCommonDir` via `VerifySessionDirectory(ctx, physicalCWD, gitCommonDir)` (canonical path equality, Antigravity auth protection, and Git common-dir match when recorded).
+  - When `session_id` is omitted, `VerifyTaskTerminalDirectory` runs the same root policy as the file browser's `ResolveTaskDirectory`; `TaskTerminalScope(ctx, taskID)` supplies the recorded `PhysicalCWD` for listing existing sessions even if the checkout was removed.
+  - When `session_id` is provided, `TaskSessionOrigin(ctx, taskID, sessionID)` verifies real membership via `task_owners` and returns recorded `(PhysicalCWD, GitCommonDir)`. Launch uses `VerifyTaskTerminalDirectory` for a member at the recorded root, checking both root eligibility and any member Git identity against one directory verification and, when needed, one checkout observation. A distinct member directory uses `VerifySessionDirectory` (canonical path equality, host protection, and Git common-dir match when recorded).
 - **Atomic replay + single attachment replacement**:
-  - `AttachTerminal` acquires the session mutex once, copies `bytes.Clone(ring.Bytes())`, captures any recorded `exitCode`, invalidates and closes any prior active attachment (`Done()` + output channel, incrementing `nextAttachID`), and installs the new bounded buffered channel (`64` chunks) before releasing the mutex. Both `Write` and `Resize` verify the handle is still the active attachment before accessing the PTY.
+  - `AttachTerminal` acquires the session mutex once, copies `bytes.Clone(ring.Bytes())`, invalidates the previous attachment (closing its `Done()` and event channels), and installs the new attachment with a bounded event channel (`64` chunks). If the exit code is already known, it queues the exit event before releasing the mutex. The bridge sends replay, then `replay_end`, then queued events. `Write`, `Resize`, and `Detach` compare the attachment pointer with the active slot before acting.
   - The PTY read loop writes to `circbuf` and delivers to the single active attachment; if the attachment channel is full (stalled viewer), the session invalidates and closes the active attachment so the PTY reader never blocks and the viewer can reconnect with fresh replay.
 - **In-flight admission, task deletion, and daemon shutdown**:
   - `CreateTerminal` checks `shuttingDown` and total cap and registers a task-scoped pending create slot under the registry lock **before** the first directory lookup, reserving the per-scope cap once the canonical `cwd` is resolved and before spawning the PTY. Admission is cancelable by the request; the spawned shell and published output reader are not request-bound.

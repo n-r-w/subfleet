@@ -37,8 +37,6 @@ type session struct {
 	ring *circbuf.Buffer
 	// active is the current view, if any.
 	active *attachment
-	// nextID distinguishes consecutive views.
-	nextID uint64
 	// exitCode becomes visible only after the output drain.
 	exitCode mo.Option[int]
 	// leaderExited prevents an attach resize from racing a closing master during output drain.
@@ -57,7 +55,6 @@ func newSession(key scope, info web.TerminalSession, proc PTYProcess, ring *circ
 		mu:           sync.Mutex{},
 		ring:         ring,
 		active:       nil,
-		nextID:       0,
 		exitCode:     mo.None[int](),
 		leaderExited: false,
 		done:         make(chan struct{}),
@@ -156,16 +153,20 @@ func (s *session) attach(size mo.Option[web.TerminalSize]) (*attachment, error) 
 		}
 	}
 	s.invalidate()
-	s.nextID++
 	a := &attachment{
 		session:     s,
-		id:          s.nextID,
 		replay:      bytes.Clone(s.ring.Bytes()),
-		exited:      s.exitCode,
 		events:      make(chan web.TerminalEvent, attachmentQueue),
 		done:        make(chan struct{}),
 		writeMu:     sync.Mutex{},
 		cancelWrite: nil,
+	}
+	// An already published exit follows replay through the same stream as a live exit.
+	if s.exitCode.IsSome() {
+		a.events <- web.TerminalEvent{
+			Output:   nil,
+			ExitCode: s.exitCode,
+		}
 	}
 	s.active = a
 	return a, nil
@@ -190,13 +191,9 @@ func (s *session) invalidate() {
 // attachment is a revocable handle to one replay snapshot and live output stream.
 type attachment struct {
 	session *session
-	// id identifies this view even after another view takes over.
-	id uint64
 	// replay is immutable output captured at attach time.
 	replay []byte
-	// exited is the exit state captured with the replay.
-	exited mo.Option[int]
-	// events buffers ordered live output.
+	// events buffers ordered output and the final exit.
 	events chan web.TerminalEvent
 	// done broadcasts loss of ownership.
 	done chan struct{}
@@ -206,16 +203,14 @@ type attachment struct {
 	cancelWrite context.CancelFunc
 }
 
+// Verify that an attachment can be consumed by the Web bridge.
 var _ web.TerminalAttachment = (*attachment)(nil)
 
 // Replay returns output retained before the first live event.
 func (a *attachment) Replay() []byte { return a.replay }
 
-// Events returns ordered live terminal output.
+// Events returns ordered terminal output and exit events after replay.
 func (a *attachment) Events() <-chan web.TerminalEvent { return a.events }
-
-// Exited reports the exit code already known at attach time.
-func (a *attachment) Exited() mo.Option[int] { return a.exited }
 
 // Done closes when the view loses ownership.
 func (a *attachment) Done() <-chan struct{} { return a.done }
@@ -263,14 +258,14 @@ func (a *attachment) Detach() {
 	s := a.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.active != nil && s.active.id == a.id {
+	if s.active == a {
 		s.invalidate()
 	}
 }
 
 // checkActive requires the session lock.
 func (a *attachment) checkActive() error {
-	if a.session.active == nil || a.session.active.id != a.id {
+	if a.session.active != a {
 		return web.ErrTerminalDetached
 	}
 	if a.session.leaderExited {

@@ -3070,6 +3070,7 @@ enum WebTerminalErrorCode {
   stale_checkout,
   limit_reached,
   invalid_input,
+  launch_unavailable,
 }
 
 /** Machine-readable category and diagnostic text. */
@@ -3135,4 +3136,11 @@ The server sends {"type":"replay_end"} after any replay bytes (including when th
 op getWebTerminalSocket(@path id: string, @query cols?: int32, @query rows?: int32):
     { @statusCode status: 101; }
   | { @statusCode status: 400; @body detail: ErrorDetail; }
-  | { @statusCode status: 403; @body detail: ErrorDetail; };
+  | TerminalSocketTextError<400 | 403 | 426>;
+
+/** Plain-text rejection written before a WebSocket upgrade. */
+model TerminalSocketTextError<Status extends int32> {
+  @statusCode status: Status;
+  @header contentType: "text/plain";
+  @body detail: string;
+}

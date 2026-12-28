@@ -248,6 +248,7 @@ export function TerminalViewport({
           setObservedExit(frame.exit_code);
           setNotice(undefined);
           reportExit(frame.exit_code);
+          socket.close();
         } else if (frame?.type === frameType.error && typeof frame.error === 'string') {
           setNotice(frame.error);
         }

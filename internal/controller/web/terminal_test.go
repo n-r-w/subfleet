@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -110,30 +111,75 @@ func TestWebTerminalREST(t *testing.T) {
 	require.Len(t, degraded.Sessions, 1)
 	require.Equal(t, "term-retained", degraded.Sessions[0].Id)
 	require.NotNil(t, degraded.LaunchError)
-	require.Equal(t, webapi.WebTerminalErrorCodeMissingDirectory, degraded.LaunchError.Code)
-	require.Contains(t, degraded.LaunchError.Error, "broken gitdir")
+	require.Equal(t, webapi.WebTerminalErrorCodeLaunchUnavailable, degraded.LaunchError.Code)
+	require.Equal(t, "git rev-parse failed: broken gitdir", degraded.LaunchError.Error)
 }
 
-// TestWebTerminalOriginRejectsBeforeAttach verifies the upgrade rejects a foreign authority.
-func TestWebTerminalOriginRejectsBeforeAttach(t *testing.T) {
+// TestWebTerminalHandshakeRejections verifies the pre-upgrade status and media type without attaching.
+func TestWebTerminalHandshakeRejections(t *testing.T) {
 	t.Parallel()
-	// Arrange a valid upgrade with a nonmatching Origin and no allowed attach calls.
-	uc := NewMockTerminalUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
-		"http://workbench.example:8080/api/v1/web/terminals/tab/ws?cols=120&rows=40", nil)
-	req.Header.Set("Origin", "http://workbench.example:9090")
-	req.Header.Set("Connection", "Upgrade")
-	req.Header.Set("Upgrade", "websocket")
-	req.Header.Set("Sec-WebSocket-Version", "13")
-	req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+	const (
+		endpoint  = "http://workbench.example:8080/api/v1/web/terminals/tab/ws"
+		validKey  = "dGhlIHNhbXBsZSBub25jZQ=="
+		plainText = "text/plain"
+	)
+	for _, tc := range []struct {
+		name      string
+		query     string
+		key       string
+		origin    string
+		status    int
+		mediaType string
+	}{
+		{
+			name: "foreign origin", query: "?cols=120&rows=40", key: validKey,
+			origin: "http://workbench.example:9090", status: http.StatusForbidden, mediaType: plainText,
+		},
+		{
+			name: "bad key", query: "", key: "invalid", origin: "",
+			status: http.StatusBadRequest, mediaType: plainText,
+		},
+		{
+			name: "malformed query", query: "?cols=%ZZ", key: validKey, origin: "",
+			status: http.StatusBadRequest, mediaType: jsonMedia,
+		},
+		{
+			name: "not an upgrade", query: "", key: "", origin: "",
+			status: http.StatusUpgradeRequired, mediaType: plainText,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a Web router with no permitted attachment calls.
+			uc := NewMockTerminalUsecase(gomock.NewController(t))
+			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+tc.query, nil)
+			if tc.key != "" {
+				req.Header.Set("Connection", "Upgrade")
+				req.Header.Set("Upgrade", "websocket")
+				req.Header.Set("Sec-WebSocket-Version", "13")
+				req.Header.Set("Sec-WebSocket-Key", tc.key)
+			}
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
 
-	// Act without a live connection: same-authority rejection precedes hijacking.
-	response := httptest.NewRecorder()
-	svc.ServeHTTP(response, req)
+			// Act by dispatching the request without a live connection.
+			response := httptest.NewRecorder()
+			svc.ServeHTTP(response, req)
 
-	// Assert the WebSocket boundary rejects the request before touching the terminal.
-	require.Equal(t, http.StatusForbidden, response.Code)
+			// Assert the rejection matches the handshake contract.
+			require.Equal(t, tc.status, response.Code)
+			mediaType, _, err := mime.ParseMediaType(response.Header().Get(contentTypeHeader))
+			require.NoError(t, err)
+			require.Equal(t, tc.mediaType, mediaType)
+			if mediaType == jsonMedia {
+				var detail webapi.ErrorDetail
+				require.NoError(t, json.Unmarshal(response.Body.Bytes(), &detail))
+				require.NotEmpty(t, detail.Error)
+			}
+		})
+	}
 }
 
 // TestWebTerminalFailures verifies typed REST failures preserve the operation's status and code.

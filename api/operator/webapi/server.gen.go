@@ -1113,6 +1113,7 @@ func (e WebTaskWorkflowStatus) Valid() bool {
 // Defines values for WebTerminalErrorCode.
 const (
 	WebTerminalErrorCodeInvalidInput       WebTerminalErrorCode = "invalid_input"
+	WebTerminalErrorCodeLaunchUnavailable  WebTerminalErrorCode = "launch_unavailable"
 	WebTerminalErrorCodeLimitReached       WebTerminalErrorCode = "limit_reached"
 	WebTerminalErrorCodeMissingDirectory   WebTerminalErrorCode = "missing_directory"
 	WebTerminalErrorCodeNoWorkingDirectory WebTerminalErrorCode = "no_working_directory"
@@ -1127,6 +1128,8 @@ const (
 func (e WebTerminalErrorCode) Valid() bool {
 	switch e {
 	case WebTerminalErrorCodeInvalidInput:
+		return true
+	case WebTerminalErrorCodeLaunchUnavailable:
 		return true
 	case WebTerminalErrorCodeLimitReached:
 		return true

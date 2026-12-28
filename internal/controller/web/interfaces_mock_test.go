@@ -1449,20 +1449,6 @@ func (mr *MockTerminalAttachmentMockRecorder) Events() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Events", reflect.TypeOf((*MockTerminalAttachment)(nil).Events))
 }
 
-// Exited mocks base method.
-func (m *MockTerminalAttachment) Exited() mo.Option[int] {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Exited")
-	ret0, _ := ret[0].(mo.Option[int])
-	return ret0
-}
-
-// Exited indicates an expected call of Exited.
-func (mr *MockTerminalAttachmentMockRecorder) Exited() *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Exited", reflect.TypeOf((*MockTerminalAttachment)(nil).Exited))
-}
-
 // Replay mocks base method.
 func (m *MockTerminalAttachment) Replay() []byte {
 	m.ctrl.T.Helper()

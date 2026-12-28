@@ -452,14 +452,12 @@ type TerminalUsecase interface {
 type TerminalAttachment interface {
 	// Replay is a snapshot of output already buffered when the view attached.
 	Replay() []byte
-	// Events delivers ordered live output and the eventual process exit.
+	// Events delivers ordered output and the process exit after replay, even if the shell already exited.
 	Events() <-chan TerminalEvent
 	// Write submits input while this attachment owns the terminal.
 	Write(context.Context, []byte) error
 	// Resize updates the terminal while this attachment owns it.
 	Resize(context.Context, TerminalSize) error
-	// Exited is the exit code if the PTY had already completed when attached.
-	Exited() mo.Option[int]
 	// Done closes when this attachment is invalidated.
 	Done() <-chan struct{}
 	// Detach releases the attachment without stopping the terminal.

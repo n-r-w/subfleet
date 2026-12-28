@@ -12533,18 +12533,11 @@ type GetWebTerminalSocketResponse struct {
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *ErrorDetail
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetWebTerminalSocketResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetWebTerminalSocketResponse) GetJSON403() *ErrorDetail {
-	return r.JSON403
 }
 
 // GetBody returns the raw response body bytes
@@ -18447,12 +18440,8 @@ func ParseGetWebTerminalSocketResponse(rsp *http.Response) (*GetWebTerminalSocke
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ErrorDetail
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
 
 	}
 

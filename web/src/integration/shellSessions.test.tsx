@@ -349,7 +349,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
     wheelEarlier();
     await waitFor(() => expect(screen.getByTitle('Session created')).toBeVisible());
-    const inspector = screen.getByRole('complementary', { name: 'Activity' });
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' });
     expect(within(inspector).getByLabelText('Search subagents')).toBeVisible();
     const list = within(inspector).getByRole('list', { name: 'Subagents' });
     expect(within(list).getAllByRole('button')).toHaveLength(2);
@@ -593,7 +593,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Act by opening the session directly.
     browse('/tasks/orch-alpha/sessions/sf-cached-1');
     const session = within(await screen.findByRole('region', { name: 'Session detail' }));
-    const activity = within(await screen.findByRole('complementary', { name: 'Activity' }));
+    const activity = within(await screen.findByRole('complementary', { name: 'Inspector' }));
     // Assert the original assignment remains in history, but is no longer active.
     const card = within(
       (await activity.findByRole('list'))

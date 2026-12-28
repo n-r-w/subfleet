@@ -390,8 +390,9 @@ it('handles binary frames, resize, theme sync, reconnect and exit without losing
     attached.message(bytes.buffer);
     attached.message('{"type":"replay_end"}');
     attached.message('{"type":"exit","exit_code":7}');
-    attached.dispatchEvent(new Event('close'));
   });
+  expect(attached.close).toHaveBeenCalledOnce();
+  act(() => attached.dispatchEvent(new Event('close')));
   expect(screen.getByText('Process exited with code 7')).toBeVisible();
   expect(term.options.cursorInactiveStyle).toBe('none');
   expect(term.write).toHaveBeenLastCalledWith('\x1b[?25l');
@@ -497,6 +498,8 @@ it('offers reconnect if an exited tab disconnects before its exit frame', async 
   expect(term.options.cursorInactiveStyle).toBe('none');
   expect(term.write).toHaveBeenLastCalledWith('\x1b[?25l');
 
+  expect(first.close).not.toHaveBeenCalled();
+
   // Act by opening and losing the connection before replay completes.
   act(() => {
     first.dispatchEvent(new Event('open'));
@@ -516,8 +519,9 @@ it('offers reconnect if an exited tab disconnects before its exit frame', async 
     second.message(replay.buffer);
     second.message('{"type":"replay_end"}');
     second.message('{"type":"exit","exit_code":7}');
-    second.dispatchEvent(new Event('close'));
   });
+  expect(second.close).toHaveBeenCalledOnce();
+  act(() => second.dispatchEvent(new Event('close')));
 
   // Assert that output was rendered and the confirmed exit leaves no warning or stdin forwarding.
   expect(term.write).toHaveBeenCalledWith(replay);

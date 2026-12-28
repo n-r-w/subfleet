@@ -120,7 +120,7 @@ describe('Managed workbench', () => {
     // Act: leave an open confirmation by selecting a sibling from Activity.
     fireEvent.click(button);
     await screen.findByRole('tooltip');
-    const inspector = within(screen.getByRole('complementary', { name: 'Activity' }));
+    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }));
     fireEvent.click(await inspector.findByRole('button', { name: /Sibling/ }));
     // Assert the sibling does not inherit the previous confirmation or submit any stop.
     await pane.findByText('Sibling', { selector: 'strong' });
@@ -179,7 +179,7 @@ describe('Managed workbench', () => {
     expect(posts).toHaveLength(1);
 
     // Act: switch sessions with the parent still unconfirmed.
-    const restoredInspector = within(screen.getByRole('complementary', { name: 'Activity' }));
+    const restoredInspector = within(screen.getByRole('complementary', { name: 'Inspector' }));
     fireEvent.click(restoredInspector.getByRole('button', { name: /Sibling/ }));
     // Assert the sibling does not inherit the retained warning.
     await restored.findByText('Sibling', { selector: 'strong' });

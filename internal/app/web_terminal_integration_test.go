@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 )
 
 // Terminal WebSocket commands and control frames exercised by the app scenarios.
@@ -119,7 +120,7 @@ func TestWebTerminalIO(t *testing.T) {
 	require.JSONEq(t, terminalExitFrame, string(data))
 }
 
-// TestWebTerminalUnavailableAndOrigin covers the LAN upgrade boundary and retained tabs after removal.
+// TestWebTerminalUnavailableAndOrigin covers dedicated loopback Origin checks and retained tabs after removal.
 func TestWebTerminalUnavailableAndOrigin(t *testing.T) {
 	// Arrange an actual linked checkout and a synthetic protected directory.
 	t.Setenv("SHELL", "/bin/sh")
@@ -129,14 +130,16 @@ func TestWebTerminalUnavailableAndOrigin(t *testing.T) {
 	yaml := fmt.Sprintf(`server:
   port: 0
   state_dir: state
-  web: {host: 0.0.0.0, port: 0}
+  web: {host: 127.0.0.1, port: 0}
 backends:
   fixture: {type: tmux, profile: antigravity, data_dir: %q}
 `, protected)
 	daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
 	defer stop()
-	end := viewerAddress(t, daemon, "lan")
-	client, err := operator.NewClientWithResponses(end.base)
+	require.Equal(t, config.WebModeLocal, daemon.WebMode())
+	base := "http://" + daemon.WebAddr()
+	require.NotEqual(t, daemon.Addr(), daemon.WebAddr())
+	client, err := operator.NewClientWithResponses(base)
 	require.NoError(t, err)
 	root := t.TempDir()
 	workspaceGit(t, root, "init")
@@ -160,13 +163,13 @@ backends:
 	seedTerminalTask(t, daemon, "protected-chat", protected)
 	term := createTerminalTab(t, ctx, client, "removed-chat")
 
-	// Act with a cross-origin handshake on the LAN listener.
+	// Act with a cross-origin handshake on the dedicated loopback listener.
 	options := websocket.DialOptions{
 		HTTPClient: nil, HTTPHeader: http.Header{"Origin": {"http://foreign.example"}}, Host: "",
 		Subprotocols: nil, CompressionMode: websocket.CompressionDisabled, CompressionThreshold: 0,
 		OnPingReceived: nil, OnPongReceived: nil,
 	}
-	connection, response, err := websocket.Dial(ctx, terminalSocketURL(end.base, term.Id), &options)
+	connection, response, err := websocket.Dial(ctx, terminalSocketURL(base, term.Id), &options)
 
 	// Assert the browser authority prevents attachment.
 	require.Error(t, err)

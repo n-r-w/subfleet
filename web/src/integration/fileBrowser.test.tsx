@@ -6,7 +6,7 @@ import { registerMonitorShellHooks } from '../test/monitorShell';
 import { connect, typeText } from '../test/workbench';
 
 // Scopes inspector controls apart from the main timeline and the right preview drawer.
-const inspector = () => within(screen.getByRole('complementary', { name: 'Activity' }));
+const inspector = () => within(screen.getByRole('complementary', { name: 'Inspector' }));
 // Scopes controls rendered inside the unified right-side sliding drawer.
 const drawer = () => within(screen.getByRole('dialog'));
 // Reads a file or directory row's semantic activation button.
@@ -715,7 +715,7 @@ describe('Workbench Files', () => {
     fireEvent.click(toggle());
     await openFile('main.go');
     expect(await drawer().findByRole('button', { name: 'Copy relative path' })).toBeVisible();
-    expect(screen.queryByRole('complementary', { name: 'Activity' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Inspector' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Instruction' })).toBe(draft);
     // Act and assert: closing the drawer returns straight to the intact draft.
     fireEvent.click(drawer().getByRole('button', { name: 'Close' }));

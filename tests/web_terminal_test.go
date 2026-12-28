@@ -5,9 +5,7 @@ package tests
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,12 +24,12 @@ import (
 
 // Terminal protocol and fixture endpoints used by the public daemon scenarios.
 const (
-	terminalTaskID      = "terminal-chat"
-	terminalSocketPath  = "/api/v1/web/terminals/%s/ws"
-	terminalDeleteChat  = `{"method":"DELETE","path":"/api/v1/web/tasks/terminal-chat"}`
-	terminalLANConfig   = "  web: {host: 0.0.0.0, port: 0}\n"
-	terminalDaemonYAML  = "server:\n  port: 0\n  state_dir: %q\n%s"
-	terminalForeignSite = "http://evil.example"
+	terminalTaskID          = "terminal-chat"
+	terminalSocketPath      = "/api/v1/web/terminals/%s/ws"
+	terminalDeleteChat      = `{"method":"DELETE","path":"/api/v1/web/tasks/terminal-chat"}`
+	terminalDedicatedConfig = "  web: {host: 127.0.0.1, port: 0}\n"
+	terminalDaemonYAML      = "server:\n  port: 0\n  state_dir: %q\n%s"
+	terminalForeignSite     = "http://evil.example"
 )
 
 // TestWebTerminalLifecycle covers an interactive shell from creation to explicit tab removal.
@@ -151,24 +149,26 @@ func TestWebTerminalChatDeletion(t *testing.T) {
 	require.False(t, exists, "deleted chat must be absent from committed state")
 }
 
-// TestWebTerminalLANOrigin verifies a dedicated LAN listener rejects a foreign WebSocket Origin.
-func TestWebTerminalLANOrigin(t *testing.T) {
+// TestWebTerminalDedicatedListenerOrigin verifies a dedicated loopback listener rejects a foreign WebSocket Origin.
+func TestWebTerminalDedicatedListenerOrigin(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a terminal on the dedicated LAN listener, dialing its port over loopback.
-	h := startTerminalDaemon(t, t.TempDir(), terminalLANConfig)
+	// Arrange a terminal on the dedicated loopback listener.
+	h := startTerminalDaemon(t, t.TempDir(), terminalDedicatedConfig)
 	ctx, cancel := context.WithTimeout(t.Context(), harness.Timeout)
 	defer cancel()
-	endpoint, err := url.Parse(h.daemon.WebEndpoint())
-	require.NoError(t, err)
-	_, port, err := net.SplitHostPort(endpoint.Host)
-	require.NoError(t, err, "daemon must report its dedicated Workbench listener")
-	endpoint.Host = net.JoinHostPort("127.0.0.1", port)
-	base := endpoint.String()
+	base := h.daemon.WebEndpoint()
+	require.NotEmpty(t, base, "daemon must report its dedicated Workbench listener")
 	require.NotEqual(t, h.daemon.Endpoint(), base)
 	tab := createTerminalTab(t, ctx, terminalClient(t, base))
 	address := terminalWebSocketURL(base, tab.Id)
 	_ = dialTerminal(t, ctx, address)
+
+	// Act with an ordinary GET, then assert the live listener requires an upgrade.
+	handshake, err := terminalClient(t, base).GetWebTerminalSocketWithResponse(ctx, tab.Id, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusUpgradeRequired, handshake.StatusCode())
+	require.Contains(t, handshake.HTTPResponse.Header.Get("Content-Type"), "text/plain")
 
 	// Act by sending the same upgrade with a foreign browser Origin.
 	options := websocket.DialOptions{
@@ -189,6 +189,50 @@ func TestWebTerminalLANOrigin(t *testing.T) {
 	require.Nil(t, conn)
 	require.NotNil(t, response)
 	require.Equal(t, http.StatusForbidden, response.StatusCode)
+}
+
+// TestWebTerminalLaunchVerificationFailure verifies an existing tab stays listed with the original Git diagnostic.
+func TestWebTerminalLaunchVerificationFailure(t *testing.T) {
+	t.Parallel()
+	const (
+		member         = "terminal-member"
+		dotGit         = ".git"
+		invalidGitfile = "not a gitfile\n"
+	)
+	// Arrange a running shell in an unbound task root shared with a member that recorded Git identity.
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	h := startTerminalDaemon(t, cwd, "")
+	ctx, cancel := context.WithTimeout(t.Context(), harness.Timeout)
+	defer cancel()
+	client := terminalClient(t, h.daemon.Endpoint())
+	tab := createTerminalTab(t, ctx, client)
+	db, release, err := h.daemon.AcquireSQLDB(ctx)
+	require.NoError(t, err)
+	const seedMember = `INSERT INTO sessions
+ (id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,description,
+ status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
+ launch_settings_json,driver_launch_json,git_common_dir)
+ VALUES(?,?,'local','worker','fixture','pi_rpc','fixture',?,?,'','suspended',0,0,'h','1',1,1,1,'{}','{}',?)`
+	gitfile := filepath.Join(cwd, dotGit)
+	_, err = db.ExecContext(ctx, seedMember, member, terminalTaskID, cwd, cwd, gitfile)
+	require.NoError(t, release())
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(gitfile, []byte(invalidGitfile), 0o600))
+
+	// Act by listing the member scope while Git cannot read its invalid checkout marker.
+	state, err := client.ListWebTerminalsWithResponse(
+		ctx, terminalTaskID, &operator.ListWebTerminalsParams{SessionId: new(member)},
+	)
+
+	// Assert successful discovery retains the shell and reports verification failure, not a missing directory.
+	require.NoError(t, err)
+	require.NotNil(t, state.JSON200, string(state.Body))
+	require.Len(t, state.JSON200.Sessions, 1)
+	require.Equal(t, tab.Id, state.JSON200.Sessions[0].Id)
+	require.NotNil(t, state.JSON200.LaunchError)
+	require.Equal(t, operator.WebTerminalErrorCodeLaunchUnavailable, state.JSON200.LaunchError.Code)
+	require.Contains(t, state.JSON200.LaunchError.Error, gitfile)
 }
 
 // TestWebTerminalMissingDirectory verifies that a removed checkout cannot start a shell.

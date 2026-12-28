@@ -24,6 +24,20 @@ func (s *Service) TaskExists(ctx context.Context, id string) (bool, error) {
 
 // ResolveTaskDirectory identifies the task's verified registered directory.
 func (s *Service) ResolveTaskDirectory(ctx context.Context, id string) (string, error) {
+	return s.resolveTaskDirectory(ctx, id, mo.None[string]())
+}
+
+// VerifyTaskTerminalDirectory checks the registered root and any selected member identity.
+func (s *Service) VerifyTaskTerminalDirectory(
+	ctx context.Context,
+	id string,
+	common mo.Option[string],
+) (string, error) {
+	return s.resolveTaskDirectory(ctx, id, common)
+}
+
+// resolveTaskDirectory applies shared root policy before checking an optional member identity.
+func (s *Service) resolveTaskDirectory(ctx context.Context, id string, common mo.Option[string]) (string, error) {
 	checkout, err := s.recordedTaskDirectory(ctx, id)
 	if err != nil {
 		return "", err
@@ -37,11 +51,13 @@ func (s *Service) ResolveTaskDirectory(ctx context.Context, id string) (string, 
 		if lookupErr != nil {
 			return "", taskDirectoryError(lookupErr)
 		}
-		if originErr := s.validateWorktreeOrigin(ctx, w, physical); originErr != nil {
+		if originErr := s.validateWorktreeOrigin(ctx, w, physical, common); originErr != nil {
 			return "", taskDirectoryError(originErr)
 		}
+	} else if identityErr := s.verifySessionGitIdentity(ctx, physical, common); identityErr != nil {
+		return "", identityErr
 	}
-	return checkout.PhysicalCWD, nil
+	return physical, nil
 }
 
 // TaskTerminalScope returns the task's recorded working directory without looking at the filesystem.
@@ -56,16 +72,30 @@ func (s *Service) VerifySessionDirectory(ctx context.Context, cwd string, common
 	if err != nil {
 		return "", err
 	}
-	if common.IsSome() {
-		checkout, lookupErr := s.git.InspectCheckout(ctx, physical)
-		if lookupErr != nil {
-			return "", taskDirectoryError(lookupErr)
-		}
-		if checkout.MissingOnDisk || checkout.GitCommonDir != common {
-			return "", web.ErrBrowserStaleCheckout
-		}
+	if identityErr := s.verifySessionGitIdentity(ctx, physical, common); identityErr != nil {
+		return "", identityErr
 	}
 	return physical, nil
+}
+
+// verifySessionGitIdentity inspects a canonical directory only when a member recorded its Git identity.
+func (s *Service) verifySessionGitIdentity(ctx context.Context, physical string, common mo.Option[string]) error {
+	if common.IsNone() {
+		return nil
+	}
+	checkout, err := s.git.InspectCheckout(ctx, physical)
+	if err != nil {
+		return taskDirectoryError(err)
+	}
+	return matchSessionGitIdentity(checkout, common)
+}
+
+// matchSessionGitIdentity checks a selected member's additional constraint on an observed checkout.
+func matchSessionGitIdentity(checkout workspace.CheckoutInfo, common mo.Option[string]) error {
+	if common.IsSome() && (checkout.MissingOnDisk || checkout.GitCommonDir != common) {
+		return web.ErrBrowserStaleCheckout
+	}
+	return nil
 }
 
 // recordedTaskDirectory translates lookup errors shared by the root browser and terminal scope.

@@ -3,6 +3,7 @@
 package workspace
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -64,39 +65,60 @@ func TestResolveTaskDirectory(t *testing.T) {
 // TestResolveTaskDirectoryPreservesBoundSubdirectory verifies the original path inside a live linked worktree.
 func TestResolveTaskDirectoryPreservesBoundSubdirectory(t *testing.T) {
 	t.Parallel()
-	// Arrange a task registered below a linked worktree's root.
-	ctx := t.Context()
-	m := mockWorkspace(t)
-	project := projectFixture()
-	worktree := treeFixture(project)
-	subdir := worktree.Path + "/docs"
-	checkout := TaskCheckout{
-		PhysicalCWD: subdir,
-		WorktreeID:  mo.Some(worktree.ID),
-		ProjectKey:  project.Key,
-		Removed:     false,
+	for _, kind := range []string{"file browser", "matching member", "stale member"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a task registered below a linked worktree's root.
+			ctx := t.Context()
+			m := mockWorkspace(t)
+			project := projectFixture()
+			worktree := treeFixture(project)
+			subdir := worktree.Path + "/docs"
+			checkout := TaskCheckout{
+				PhysicalCWD: subdir,
+				WorktreeID:  mo.Some(worktree.ID),
+				ProjectKey:  project.Key,
+				Removed:     false,
+			}
+			gomock.InOrder(
+				m.repo.EXPECT().RegisteredTaskCheckout(ctx, "task").Return(checkout, nil),
+				m.dirs.EXPECT().ResolveWorkingDirectory(subdir).Return(subdir, nil),
+				m.repo.EXPECT().GetWorktree(ctx, worktree.ID).Return(worktree, nil),
+				m.repo.EXPECT().GetProject(ctx, project.Key).Return(project, nil),
+				m.git.EXPECT().InspectCheckout(ctx, subdir).Return(workspace.CheckoutInfo{
+					Root:          worktree.Path,
+					GitCommonDir:  project.GitCommonDir,
+					Branch:        worktree.LastKnownBranch,
+					HeadOID:       mo.None[string](),
+					IsLinked:      true,
+					Detached:      false,
+					Bare:          false,
+					MissingOnDisk: false,
+				}, nil),
+			)
+
+			// Act by verifying the root for the file browser or a shared-root member.
+			verify := m.svc.ResolveTaskDirectory
+			if kind != "file browser" {
+				verify = func(ctx context.Context, id string) (string, error) {
+					common := project.GitCommonDir
+					if kind == "stale member" {
+						common = mo.Some("/other/.git")
+					}
+					return m.svc.VerifyTaskTerminalDirectory(ctx, id, common)
+				}
+			}
+			root, err := verify(ctx, "task")
+
+			// Assert one observation checks both policies and preserves the subdirectory.
+			if kind == "stale member" {
+				require.ErrorIs(t, err, web.ErrBrowserStaleCheckout)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, subdir, root)
+		})
 	}
-	gomock.InOrder(
-		m.repo.EXPECT().RegisteredTaskCheckout(ctx, "task").Return(checkout, nil),
-		m.dirs.EXPECT().ResolveWorkingDirectory(subdir).Return(subdir, nil),
-		m.repo.EXPECT().GetWorktree(ctx, worktree.ID).Return(worktree, nil),
-		m.repo.EXPECT().GetProject(ctx, project.Key).Return(project, nil),
-		m.git.EXPECT().InspectCheckout(ctx, subdir).Return(workspace.CheckoutInfo{
-			Root:          worktree.Path,
-			GitCommonDir:  project.GitCommonDir,
-			Branch:        worktree.LastKnownBranch,
-			HeadOID:       mo.None[string](),
-			IsLinked:      true,
-			Detached:      false,
-			Bare:          false,
-			MissingOnDisk: false,
-		}, nil),
-	)
-	// Act by verifying the task's directory.
-	root, err := m.svc.ResolveTaskDirectory(ctx, "task")
-	// Assert the worktree is verified without substituting its top-level path.
-	require.NoError(t, err)
-	require.Equal(t, subdir, root)
 }
 
 // TestVerifySessionDirectory preserves protection, canonical-path, and Git verification for selected members.

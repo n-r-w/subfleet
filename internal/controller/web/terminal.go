@@ -16,9 +16,6 @@ func (s *Service) ListWebTerminals(
 	ctx context.Context,
 	req webapi.ListWebTerminalsRequestObject,
 ) (webapi.ListWebTerminalsResponseObject, error) {
-	if s.terminals == nil {
-		return webapi.ListWebTerminals500JSONResponse(webapi.ErrorDetail{Error: ErrTerminalShutdown.Error()}), nil
-	}
 	target := TerminalTarget{
 		TaskID:    req.Id,
 		SessionID: mo.PointerToOption(req.Params.SessionId),
@@ -36,7 +33,7 @@ func (s *Service) ListWebTerminals(
 		detail, status := terminalFailure(list.LaunchError)
 		// Preserve discovery of retained tabs even when live checkout verification returns an unclassified failure.
 		if status == http.StatusInternalServerError {
-			detail.Code = webapi.WebTerminalErrorCodeMissingDirectory
+			detail.Code = webapi.WebTerminalErrorCodeLaunchUnavailable
 		}
 		launchError = &detail
 	}
@@ -56,9 +53,6 @@ func (s *Service) CreateWebTerminal(
 	ctx context.Context,
 	req webapi.CreateWebTerminalRequestObject,
 ) (webapi.CreateWebTerminalResponseObject, error) {
-	if s.terminals == nil {
-		return webapi.CreateWebTerminal500JSONResponse(webapi.ErrorDetail{Error: ErrTerminalShutdown.Error()}), nil
-	}
 	if req.Body == nil {
 		detail, _ := terminalFailure(ErrTerminalInvalidInput)
 		return webapi.CreateWebTerminal422JSONResponse(detail), nil
@@ -97,9 +91,6 @@ func (s *Service) CloseWebTerminal(
 	ctx context.Context,
 	req webapi.CloseWebTerminalRequestObject,
 ) (webapi.CloseWebTerminalResponseObject, error) {
-	if s.terminals == nil {
-		return webapi.CloseWebTerminal500JSONResponse(webapi.ErrorDetail{Error: ErrTerminalShutdown.Error()}), nil
-	}
 	err := s.terminals.CloseTerminal(ctx, req.Id)
 	if err == nil {
 		return webapi.CloseWebTerminal204Response{}, nil

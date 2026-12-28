@@ -43,21 +43,6 @@ func (m *MockDirectoryResolver) EXPECT() *MockDirectoryResolverMockRecorder {
 	return m.recorder
 }
 
-// ResolveTaskDirectory mocks base method.
-func (m *MockDirectoryResolver) ResolveTaskDirectory(arg0 context.Context, arg1 string) (string, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ResolveTaskDirectory", arg0, arg1)
-	ret0, _ := ret[0].(string)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ResolveTaskDirectory indicates an expected call of ResolveTaskDirectory.
-func (mr *MockDirectoryResolverMockRecorder) ResolveTaskDirectory(arg0, arg1 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveTaskDirectory", reflect.TypeOf((*MockDirectoryResolver)(nil).ResolveTaskDirectory), arg0, arg1)
-}
-
 // TaskTerminalScope mocks base method.
 func (m *MockDirectoryResolver) TaskTerminalScope(arg0 context.Context, arg1 string) (string, error) {
 	m.ctrl.T.Helper()
@@ -86,6 +71,21 @@ func (m *MockDirectoryResolver) VerifySessionDirectory(arg0 context.Context, arg
 func (mr *MockDirectoryResolverMockRecorder) VerifySessionDirectory(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifySessionDirectory", reflect.TypeOf((*MockDirectoryResolver)(nil).VerifySessionDirectory), arg0, arg1, arg2)
+}
+
+// VerifyTaskTerminalDirectory mocks base method.
+func (m *MockDirectoryResolver) VerifyTaskTerminalDirectory(arg0 context.Context, arg1 string, arg2 mo.Option[string]) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "VerifyTaskTerminalDirectory", arg0, arg1, arg2)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// VerifyTaskTerminalDirectory indicates an expected call of VerifyTaskTerminalDirectory.
+func (mr *MockDirectoryResolverMockRecorder) VerifyTaskTerminalDirectory(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyTaskTerminalDirectory", reflect.TypeOf((*MockDirectoryResolver)(nil).VerifyTaskTerminalDirectory), arg0, arg1, arg2)
 }
 
 // MockSessionOriginReader is a mock of SessionOriginReader interface.

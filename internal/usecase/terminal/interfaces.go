@@ -11,8 +11,8 @@ import (
 
 // DirectoryResolver separates recorded task scope from live launch policy.
 type DirectoryResolver interface {
-	// ResolveTaskDirectory verifies the registered task checkout.
-	ResolveTaskDirectory(context.Context, string) (string, error)
+	// VerifyTaskTerminalDirectory verifies the registered checkout and any additional member identity.
+	VerifyTaskTerminalDirectory(context.Context, string, mo.Option[string]) (string, error)
 	// TaskTerminalScope returns the task's recorded working directory.
 	TaskTerminalScope(context.Context, string) (string, error)
 	// VerifySessionDirectory verifies the selected member's recorded origin.

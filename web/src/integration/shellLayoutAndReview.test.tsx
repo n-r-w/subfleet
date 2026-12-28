@@ -132,7 +132,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(await screen.findByText(/restricted/i)).toBeVisible();
     expect(screen.queryByText(/clean|no local changes/i)).toBeNull();
     expect(
-      within(screen.getByRole('complementary', { name: 'Activity' })).getByText('/main'),
+      within(screen.getByRole('complementary', { name: 'Inspector' })).getByText('/main'),
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: /other tree/ })).toBeNull();
     joined = true;
@@ -151,7 +151,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     // Act by entering the deduplicated subagent checkout.
     fireEvent.click(screen.getByRole('button', { name: /other tree/ }));
-    const inspector = screen.getByRole('complementary', { name: 'Activity' });
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' });
     expect(screen.queryByLabelText('Session detail')).toBeNull();
     expect(within(inspector).queryByText(/view only/i)).toBeNull();
     const activeBranch = await within(inspector).findByText(/fix\/tax/);
@@ -313,7 +313,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.getByText('No subagents yet')).toBeVisible();
     await act(() => router.navigate(1));
     expect(await screen.findByText('/main')).toBeVisible();
-    fireEvent.click(screen.getByLabelText('Close Activity'));
+    fireEvent.click(screen.getByLabelText('Close Inspector'));
     await act(() => router.navigate(-1));
     expect(
       screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }),
@@ -389,7 +389,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Act: drag both docked separators.
     for (const [side, dx] of [
       ['Chats', 70],
-      ['Activity', -480],
+      ['Inspector', -480],
     ] as const) {
       const target = handle(side);
       target.setPointerCapture = vi.fn();
@@ -404,24 +404,24 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse();
     resize(1540);
     expect(handle('Chats')).toHaveAttribute('aria-valuenow', '330');
-    expect(handle('Activity')).toHaveAttribute('aria-valuenow', '800');
+    expect(handle('Inspector')).toHaveAttribute('aria-valuenow', '800');
     resize(1200);
-    expect(handle('Activity')).toHaveAttribute('aria-valuenow', '510');
+    expect(handle('Inspector')).toHaveAttribute('aria-valuenow', '510');
     expect(localStorage.getItem('subfleet:activity-width')).toBe('800');
     // Act and assert: the narrower overlay has a named toggle but no docked separator.
     resize(960);
-    expect(screen.queryByRole('separator', { name: 'Resize Activity panel' })).toBeNull();
+    expect(screen.queryByRole('separator', { name: 'Resize Inspector panel' })).toBeNull();
     const bar = within(screen.getByRole('banner'));
     expect(bar.getByRole('button', { name: 'Chats' })).toBeVisible();
     fireEvent.click(bar.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }));
     resize(920);
     const width = (side: string) => Number(handle(side).getAttribute('aria-valuenow'));
-    expect(width('Chats') + width('Activity')).toBeLessThanOrEqual(560);
+    expect(width('Chats') + width('Inspector')).toBeLessThanOrEqual(560);
     resize(1300);
     fireEvent.doubleClick(handle('Chats'));
-    fireEvent.doubleClick(handle('Activity'));
+    fireEvent.doubleClick(handle('Inspector'));
     expect(width('Chats')).toBe(260);
-    expect(width('Activity')).toBe(320);
+    expect(width('Inspector')).toBe(320);
     resize(650);
     fireEvent.click(screen.getByRole('button', { name: 'Chats' }));
     expect(screen.queryByRole('separator')).toBeNull();
@@ -451,7 +451,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(right).toHaveAttribute('aria-expanded', 'false');
     // Act and assert: each overlay dismissal keeps Activity hidden after widening.
     for (const close of [
-      () => fireEvent.click(screen.getByLabelText('Close Activity')),
+      () => fireEvent.click(screen.getByLabelText('Close Inspector')),
       () => fireEvent.keyDown(window, { key: 'Escape' }),
       () => fireEvent.click(screen.getByLabelText('Dismiss panel')),
     ]) {
@@ -583,7 +583,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse('/tasks/orch-alpha');
 
     // Act: open a subagent from Activity and confirm Back leads the header.
-    const inspector = screen.getByRole('complementary', { name: 'Activity' });
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' });
     const subagentButton = () =>
       within(inspector).findByRole('button', { name: /Cached task description/ });
     const subagentCard = await subagentButton();
