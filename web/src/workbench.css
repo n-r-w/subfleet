@@ -716,6 +716,7 @@
 .sf-tabs {
   display: flex;
   align-items: stretch;
+  min-width: 0;
   gap: 4px;
 }
 
@@ -727,6 +728,7 @@
 .sf-row > :where(strong:has(> .sf-tabs)) {
   align-self: stretch;
   display: flex;
+  min-width: 0;
   font-weight: normal;
 }
 
@@ -739,7 +741,7 @@
   font: inherit;
   color: var(--sf-text-muted);
   min-width: 0;
-  padding-inline: 8px;
+  padding-inline: 5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -4,16 +4,20 @@ import { usePreference, useStoredValue } from './usePreference';
 
 type Side = 'Chats' | 'Activity';
 
+/** Shared defaults for docked panels, independent of the selected Inspector tab. */
 const sizes = {
   Chats: { min: 200, initial: 260, max: 420 },
-  Activity: { min: 240, initial: 320, max: 560 },
+  Activity: { min: 240, initial: 320 },
 };
 
+/** Restores a saved docked width before applying the current viewport budget. */
 function useWidth(side: Side) {
-  const { min, initial, max } = sizes[side];
+  const { min, initial } = sizes[side];
   return useStoredValue(`subfleet:${side.toLowerCase()}-width`, initial, (raw) => {
     const value = Number(raw);
-    return value >= min && value <= max ? value : initial;
+    return Number.isFinite(value) && value >= min && (side !== 'Chats' || value <= sizes.Chats.max)
+      ? value
+      : initial;
   });
 }
 
@@ -32,7 +36,8 @@ export function usePanels() {
     left === 'open'
       ? Math.min(chatsWidth, budget - (right === 'open' ? sizes.Activity.min : 0))
       : 0;
-  const rightWidth = right === 'open' ? Math.min(activityWidth, budget - leftWidth) : 0;
+  const rightLimit = Math.max(sizes.Activity.min, budget - leftWidth);
+  const rightWidth = right === 'open' ? Math.min(activityWidth, rightLimit) : 0;
   const [floating, setFloating] = useState<Side>();
   const { key } = useLocation();
   const navigation = useNavigationType();
@@ -73,8 +78,8 @@ export function usePanels() {
       if (!desktop) setFloating(side);
     }
     const chats = side === 'Chats';
-    const { min, initial, max } = sizes[side];
-    const limit = Math.min(max, budget - (chats ? rightWidth : leftWidth));
+    const { min, initial } = sizes[side];
+    const limit = chats ? Math.min(sizes.Chats.max, budget - rightWidth) : rightLimit;
     const setWidth = chats ? setChatsWidth : setActivityWidth;
     return {
       side,

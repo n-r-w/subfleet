@@ -1,0 +1,400 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { WebTerminalListResponse, WebTerminalSession } from '../../api/types';
+import TerminalPane from './TerminalPane';
+
+const xterm = vi.hoisted(() => ({
+  instances: [] as Array<{
+    options: { theme?: { background: string } };
+    cols: number;
+    rows: number;
+    write: ReturnType<typeof vi.fn>;
+    reset: ReturnType<typeof vi.fn>;
+    paste: ReturnType<typeof vi.fn>;
+    data?: (input: string) => void;
+    binary?: (input: string) => void;
+    key?: (event: KeyboardEvent) => boolean;
+  }>,
+}));
+vi.mock('@xterm/xterm', () => ({
+  Terminal: class {
+    cols = 80;
+    rows = 24;
+    write = vi.fn((_data: string | Uint8Array, callback?: () => void) => callback?.());
+    reset = vi.fn();
+    paste = vi.fn();
+    data?: (input: string) => void;
+    binary?: (input: string) => void;
+    key?: (event: KeyboardEvent) => boolean;
+    constructor(public options: { theme?: { background: string } }) {
+      xterm.instances.push(this);
+    }
+    open() {}
+    focus() {}
+    dispose() {}
+    loadAddon() {}
+    hasSelection() {
+      return true;
+    }
+    getSelection() {
+      return 'shell output';
+    }
+    attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) {
+      this.key = handler;
+    }
+    onData(handler: (input: string) => void) {
+      this.data = handler;
+      return { dispose() {} };
+    }
+    onBinary(handler: (input: string) => void) {
+      this.binary = handler;
+      return { dispose() {} };
+    }
+  },
+}));
+vi.mock('@xterm/addon-fit', () => ({
+  FitAddon: class {
+    fit() {}
+  },
+}));
+vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }));
+
+class Socket extends EventTarget {
+  static OPEN = 1;
+  static instances: Socket[] = [];
+  binaryType?: string;
+  readyState = Socket.OPEN;
+  send = vi.fn();
+  close = vi.fn();
+  constructor(public url: string) {
+    super();
+    Socket.instances.push(this);
+  }
+  message(data: string | ArrayBuffer) {
+    this.dispatchEvent(new MessageEvent('message', { data }));
+  }
+}
+
+let resize: ResizeObserverCallback;
+let scopes: Record<string, WebTerminalListResponse> & { chat: WebTerminalListResponse };
+const post =
+  vi.fn<(task: string, branch?: string, cols?: number, rows?: number) => Promise<Response>>();
+const remove = vi.fn<(id: string) => Promise<Response>>();
+
+// A missing fixture or connection should fail before making further assertions.
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('Missing fixture or connection');
+  return value;
+}
+
+function session(id: string, cwd = '/home/me/tree', task = 'chat'): WebTerminalSession {
+  return {
+    id,
+    task_id: task,
+    cwd,
+    title: `Shell ${id}`,
+    shell: 'sh',
+    status: 'running',
+    created_at: '',
+  };
+}
+
+beforeEach(() => {
+  xterm.instances.length = 0;
+  Socket.instances.length = 0;
+  scopes = { chat: { cwd: '/home/me/tree', sessions: [] } };
+  vi.stubGlobal('WebSocket', Socket);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  post.mockReset().mockImplementation(async (task, branch) => {
+    const scope = required(scopes[branch ?? task]);
+    const tab = session(String(post.mock.calls.length), scope.cwd, task);
+    scope.sessions.push(tab);
+    return Response.json(tab, { status: 201 });
+  });
+  remove.mockReset().mockImplementation(async (id) => {
+    for (const scope of Object.values(scopes))
+      scope.sessions = scope.sessions.filter((tab) => tab.id !== id);
+    return new Response(null, { status: 204 });
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input, init) => {
+      const url = new URL(String(input), location.origin);
+      const task = url.pathname.split('/').at(-2) ?? '';
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        return post(task, body.session_id, body.cols, body.rows);
+      }
+      if (init?.method === 'DELETE') return remove(required(url.pathname.split('/').at(-1)));
+      return Response.json(scopes[url.searchParams.get('session_id') ?? task]);
+    }),
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function workbench() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const emptiedScopes = new Set<string>();
+  const view = (taskId = 'chat', sessionId?: string, themeMode: 'dark' | 'light' = 'dark') => (
+    <QueryClientProvider client={client}>
+      <TerminalPane {...{ taskId, sessionId, themeMode, emptiedScopes }} homePath="/home/me" />
+    </QueryClientProvider>
+  );
+  return { ...render(view()), view };
+}
+
+// A fresh scope starts once; tab selection and explicit termination are independent.
+it('starts, switches, and closes shells without respawning an explicitly emptied scope', async () => {
+  // Arrange a branch alias for the chat worktree.
+  scopes.branch = scopes.chat;
+  const work = workbench();
+
+  // Act and assert: opening an empty scope starts a shell and abbreviates the cwd.
+  await screen.findByRole('button', { name: /Shell 1.*running/i });
+  expect(post).toHaveBeenCalledExactlyOnceWith('chat', undefined, 80, 24);
+  expect(screen.getByText('~/tree')).toHaveAttribute('title', '/home/me/tree');
+  await waitFor(() => expect(Socket.instances.at(-1)?.url).toContain('/1/ws?cols=80&rows=24'));
+  const firstSocket = Socket.instances.at(-1);
+
+  // Act and assert: create and select a second tab, then return to the first.
+  fireEvent.click(screen.getByRole('button', { name: 'New terminal tab' }));
+  const second = await screen.findByRole('button', { name: /Shell 2.*running/i });
+  expect(second).toHaveAttribute('aria-pressed', 'true');
+  await waitFor(() => expect(Socket.instances.at(-1)?.url).toContain('/2/ws'));
+  expect(firstSocket?.close).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: /Shell 1.*running/i }));
+  await waitFor(() => expect(Socket.instances.at(-1)?.url).toContain('/1/ws'));
+
+  // Act and assert: close both, then enter the same scope via its branch.
+  fireEvent.click(screen.getByRole('button', { name: 'Close Shell 2' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Close Shell 2' })).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: 'Close Shell 1' }));
+  await screen.findByText('No terminal sessions open in this worktree.');
+  expect(remove.mock.calls).toEqual([['2'], ['1']]);
+  work.rerender(work.view('chat', 'branch'));
+  fireEvent.click(await screen.findByRole('button', { name: 'New terminal' }));
+  await screen.findByRole('button', { name: /Shell 3.*running/i });
+  expect(post).toHaveBeenCalledTimes(3);
+  expect(post).toHaveBeenLastCalledWith('chat', 'branch', 80, 24);
+});
+
+// Launch eligibility does not hide existing daemon sessions or allow new ones.
+it.each([false, true])(
+  'reports launch unavailability with existing tabs = %s',
+  async (existing) => {
+    // Arrange an unavailable worktree with optional retained shell state.
+    scopes.chat.launch_error = { code: 'missing_directory', error: 'Checkout was removed' };
+    if (existing) scopes.chat.sessions.push(session('retained'));
+
+    // Act by opening Terminal.
+    workbench();
+
+    // Assert the inline error and that a retained tab can still be closed.
+    expect(await screen.findByRole('alert')).toHaveTextContent('Checkout was removed');
+    expect(screen.getByRole('button', { name: 'New terminal tab' })).toBeDisabled();
+    expect(post).not.toHaveBeenCalled();
+    if (existing) {
+      const close = screen.getByRole('button', { name: 'Close Shell retained' });
+      // Act and assert: a failed close reports its own error alongside launch unavailability.
+      remove.mockResolvedValueOnce(
+        Response.json({ error: 'Could not stop shell' }, { status: 500 }),
+      );
+      fireEvent.click(close);
+      expect(await screen.findByText('Could not stop shell')).toBeVisible();
+      expect(screen.getByText('Checkout was removed')).toBeVisible();
+
+      // Act and assert: a subsequent successful close leaves the unavailable empty state.
+      fireEvent.click(close);
+      await waitFor(() => expect(close).not.toBeInTheDocument());
+      expect(await screen.findByText('Terminal unavailable')).toBeVisible();
+    } else {
+      expect(screen.getByText('Terminal unavailable')).toBeVisible();
+      expect(Socket.instances).toHaveLength(0);
+    }
+  },
+);
+
+// A POST can finish after navigation without attaching in another chat.
+it('keeps late auto-start results in their original scope', async () => {
+  // Arrange a delayed shell creation and another chat with an existing shell.
+  let finish: (response: Response) => void = () => {
+    throw new Error('Missing pending POST');
+  };
+  post.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  scopes.other = { cwd: '/other', sessions: [session('other', '/other', 'other')] };
+  const work = workbench();
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+
+  // Act by switching scopes before receiving the old creation response.
+  work.rerender(work.view('other'));
+  await screen.findByRole('button', { name: /Shell other.*running/i });
+  const old = session('old');
+  scopes.chat.sessions.push(old);
+  await act(async () => finish(Response.json(old, { status: 201 })));
+
+  // Assert only this chat attaches and the original terminal can be rediscovered.
+  expect(screen.queryByRole('button', { name: /Shell old.*running/i })).toBeNull();
+  expect(Socket.instances.every((socket) => socket.url.includes('/other/ws'))).toBe(true);
+  work.rerender(work.view());
+  await screen.findByRole('button', { name: /Shell old.*running/i });
+  expect(post).toHaveBeenCalledOnce();
+});
+
+// Re-entering via a branch cannot act on a read that predates an in-flight create.
+it('refreshes a pending alias read after creation commits', async () => {
+  // Arrange a pending POST and an alias GET that will return the earlier, empty list.
+  scopes.branch = scopes.chat;
+  const fetch = vi.mocked(globalThis.fetch);
+  const fetchDefault = fetch.getMockImplementation();
+  const reads = vi.fn();
+  let staleList: (response: Response) => void = () => {
+    throw new Error('Missing alias GET');
+  };
+  fetch.mockImplementation(async (input, init) => {
+    if (String(input).endsWith('session_id=branch') && !reads.mock.calls.length) {
+      reads();
+      return new Promise((resolve) => {
+        staleList = resolve;
+      });
+    }
+    return required(fetchDefault)(input, init);
+  });
+  let commit: (response: Response) => void = () => {
+    throw new Error('Missing pending POST');
+  };
+  post.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        commit = resolve;
+      }),
+  );
+  const work = workbench();
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+
+  // Act by entering the alias and committing the first shell before the stale read resolves.
+  work.rerender(work.view('chat', 'branch'));
+  await waitFor(() => expect(reads).toHaveBeenCalledOnce());
+  const created = session('original');
+  scopes.chat.sessions.push(created);
+  await act(async () => commit(Response.json(created, { status: 201 })));
+  await act(async () => staleList(Response.json({ cwd: created.cwd, sessions: [] })));
+
+  // Assert the alias sees the created shell without starting another one.
+  await screen.findByRole('button', { name: /Shell original.*running/i });
+  expect(post).toHaveBeenCalledOnce();
+});
+
+// Replay, input, and resize use the framing expected by the daemon.
+it('handles binary frames, resize, theme sync, reconnect and exit without losing scrollback', async () => {
+  // Arrange a live session and wait for attachment.
+  scopes.chat.sessions.push(session('live'));
+  document.documentElement.style.setProperty('--sf-code-bg', '#0b0e14');
+  const work = workbench();
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const link = required(Socket.instances[0]);
+  const term = required(xterm.instances[0]);
+  expect(link.binaryType).toBe('arraybuffer');
+  expect(term.options.theme?.background).toBe('#0b0e14');
+
+  // Act and assert: stream bytes in both directions and resize with a text frame.
+  const bytes = Uint8Array.of(0x1b, 0x5b, 0x6d);
+  act(() => link.message(bytes.buffer));
+  expect(term.write).toHaveBeenCalledWith(bytes);
+  term.data?.('é');
+  term.binary?.('\u00ff');
+  expect(link.send.mock.calls.map(([frame]) => Array.from(frame))).toEqual([[195, 169], [255]]);
+  term.cols = 104;
+  term.rows = 31;
+  act(() => Reflect.apply(resize, null, [[], null]));
+  await waitFor(() =>
+    expect(link.send).toHaveBeenLastCalledWith('{"type":"resize","cols":104,"rows":31}'),
+  );
+  document.documentElement.style.setProperty('--sf-code-bg', '#f6f8fa');
+  work.rerender(work.view('chat', undefined, 'light'));
+  await waitFor(() => expect(term.options.theme?.background).toBe('#f6f8fa'));
+  document.documentElement.style.removeProperty('--sf-code-bg');
+  expect(Socket.instances).toHaveLength(1);
+
+  // Act and assert: reconnect after an abnormal close and after a server error.
+  act(() => link.dispatchEvent(new Event('close')));
+  fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+  await waitFor(() => expect(Socket.instances).toHaveLength(2));
+  expect(term.reset).toHaveBeenCalledOnce();
+  const reconnected = required(Socket.instances[1]);
+  expect(reconnected.url).toContain('?cols=104&rows=31');
+  act(() => reconnected.message('{"type":"error","error":"Attachment replaced"}'));
+  expect(screen.getByRole('alert')).toHaveTextContent('Attachment replaced');
+  fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+  await waitFor(() => expect(Socket.instances).toHaveLength(3));
+
+  // Act and assert: keep output and present the exit code and its controls.
+  const attached = required(Socket.instances[2]);
+  act(() => {
+    attached.message(bytes.buffer);
+    attached.message('{"type":"exit","exit_code":7}');
+    attached.dispatchEvent(new Event('close'));
+  });
+  expect(screen.getByText('Process exited with code 7')).toBeVisible();
+  expect(await screen.findByRole('button', { name: /Shell live.*exited/i })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'New tab' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
+  expect(term.reset).toHaveBeenCalledTimes(2);
+});
+
+// Clipboard chords stay out of stdin without consuming ordinary shell keys.
+it('uses the Clipboard API where possible and lets native paste proceed without it', async () => {
+  // Arrange a live terminal and async clipboard.
+  scopes.chat.sessions.push(session('clip'));
+  const readText = vi.fn(async () => 'pasted text');
+  const writeText = vi.fn(async () => undefined);
+  const clipboard = vi.fn((): Pick<Clipboard, 'readText' | 'writeText'> | undefined => ({
+    readText,
+    writeText,
+  }));
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, get: clipboard });
+  workbench();
+  await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  const { key, paste } = required(xterm.instances[0]);
+  const press = (value: string, modifiers: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key: value, cancelable: true, ...modifiers });
+    return { accepted: key?.(event), prevented: event.defaultPrevented };
+  };
+
+  // Act and assert the modified copy/paste actions and the plain-HTTP paste fallback.
+  try {
+    expect(press('C', { ctrlKey: true, shiftKey: true })).toEqual({
+      accepted: false,
+      prevented: true,
+    });
+    expect(writeText).toHaveBeenCalledWith('shell output');
+    expect(press('v', { metaKey: true })).toEqual({ accepted: false, prevented: true });
+    await waitFor(() => expect(paste).toHaveBeenCalledWith('pasted text'));
+    clipboard.mockReturnValue(undefined);
+    expect(press('V', { ctrlKey: true, shiftKey: true })).toEqual({
+      accepted: false,
+      prevented: false,
+    });
+    for (const value of ['c', 'd', 'r'])
+      expect(press(value, { ctrlKey: true }).accepted).toBe(true);
+    for (const value of ['Escape', 'Tab']) expect(press(value).accepted).toBe(true);
+    expect(required(Socket.instances[0]).send).not.toHaveBeenCalled();
+  } finally {
+    Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});

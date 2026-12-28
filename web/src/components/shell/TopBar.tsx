@@ -102,7 +102,7 @@ function SidebarToggle({
 }
 
 /** Views controlled by the right inspector toggle. */
-const inspectorSurfaces = 'Activity, Changes, and Files';
+const inspectorSurfaces = 'Activity, Changes, Files, and Terminal';
 
 // Opens the sending preference without leaving the toolbar.
 function SendingSettings({

@@ -7,6 +7,19 @@ import { FeedbackProvider } from '../components/ui/FeedbackProvider';
 import { registerMonitorShellHooks, SAMPLE_SESSIONS, snapshot } from '../test/monitorShell';
 import { browse, detail, page, StubEventSource, task } from '../test/shell';
 
+const terminalModule = vi.hoisted(() => ({ loaded: vi.fn() }));
+vi.mock('../components/terminal/TerminalViewport', () => {
+  terminalModule.loaded();
+  return {
+    defaultGrid: { cols: 80, rows: 24 },
+    TerminalViewport: () => (
+      <div className="sf-terminal-viewport">
+        <textarea aria-label="Shell input" />
+      </div>
+    ),
+  };
+});
+
 // Stubs clipboard writes without replacing navigator, which the patch renderer also uses.
 function stubClipboard() {
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -293,7 +306,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       </QueryClientProvider>,
     );
     resize(400);
-    fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, and Files' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
     expect(await screen.findByText('/main')).toBeVisible();
     await act(() => router.navigate(-1));
@@ -302,16 +315,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(await screen.findByText('/main')).toBeVisible();
     fireEvent.click(screen.getByLabelText('Close Activity'));
     await act(() => router.navigate(-1));
-    expect(screen.getByRole('button', { name: 'Activity, Changes, and Files' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    expect(
+      screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }),
+    ).toHaveAttribute('aria-expanded', 'false');
     resize(1200);
-    expect(screen.getByRole('button', { name: 'Activity, Changes, and Files' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, and Files' }));
+    expect(
+      screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }),
+    ).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }));
     expect(screen.getByText('No subagents yet')).toBeVisible();
     expect(screen.queryByLabelText('Dismiss panel')).toBeNull();
     localStorage.clear();
@@ -355,7 +366,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(chats).toHaveFocus();
 
     // Act and assert the other drawer still closes from the backdrop.
-    const activity = screen.getByRole('button', { name: 'Activity, Changes, and Files' });
+    const activity = screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' });
     activity.focus();
     fireEvent.click(activity);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss panel' }));
@@ -372,13 +383,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const resize = observeWidth();
     // Arrange a viewport wide enough to dock both panels.
     const first = browse();
-    resize(1300);
+    resize(1540);
     const handle = (side: string) =>
       screen.getByRole('separator', { name: `Resize ${side} panel` });
     // Act: drag both docked separators.
     for (const [side, dx] of [
       ['Chats', 70],
-      ['Activity', -90],
+      ['Activity', -480],
     ] as const) {
       const target = handle(side);
       target.setPointerCapture = vi.fn();
@@ -388,18 +399,21 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     }
     // Assert the dragged widths survive a reload.
     expect(localStorage.getItem('subfleet:chats-width')).toBe('330');
-    expect(localStorage.getItem('subfleet:activity-width')).toBe('410');
+    expect(localStorage.getItem('subfleet:activity-width')).toBe('800');
     first.unmount();
     browse();
-    resize(1300);
+    resize(1540);
     expect(handle('Chats')).toHaveAttribute('aria-valuenow', '330');
-    expect(handle('Activity')).toHaveAttribute('aria-valuenow', '410');
+    expect(handle('Activity')).toHaveAttribute('aria-valuenow', '800');
+    resize(1200);
+    expect(handle('Activity')).toHaveAttribute('aria-valuenow', '510');
+    expect(localStorage.getItem('subfleet:activity-width')).toBe('800');
     // Act and assert: the narrower overlay has a named toggle but no docked separator.
     resize(960);
     expect(screen.queryByRole('separator', { name: 'Resize Activity panel' })).toBeNull();
     const bar = within(screen.getByRole('banner'));
     expect(bar.getByRole('button', { name: 'Chats' })).toBeVisible();
-    fireEvent.click(bar.getByRole('button', { name: 'Activity, Changes, and Files' }));
+    fireEvent.click(bar.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }));
     resize(920);
     const width = (side: string) => Number(handle(side).getAttribute('aria-valuenow'));
     expect(width('Chats') + width('Activity')).toBeLessThanOrEqual(560);
@@ -425,7 +439,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Arrange both panel toggles and a viewport that can be resized during the test.
     const first = browse();
     const left = screen.getByRole('button', { name: 'Chats' });
-    const right = screen.getByRole('button', { name: 'Activity, Changes, and Files' });
+    const right = screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' });
     expect(screen.queryByLabelText(/pin |Close (Chats|Activity)/i)).toBeNull();
     // Act and assert: closing Chats does not hide Activity; narrow mode does not promote it.
     fireEvent.click(left);
@@ -442,13 +456,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       () => fireEvent.click(screen.getByLabelText('Dismiss panel')),
     ]) {
       resize(700);
-      fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, and Files' }));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }),
+      );
       close();
       resize(1200);
-      expect(screen.getByRole('button', { name: 'Activity, Changes, and Files' })).toHaveAttribute(
-        'aria-expanded',
-        'false',
-      );
+      expect(
+        screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }),
+      ).toHaveAttribute('aria-expanded', 'false');
     }
     // Assert the independent visibility choices persist on reload.
     expect(left).toHaveAttribute('aria-expanded', 'false');
@@ -456,11 +471,72 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     first.unmount();
     browse();
     expect(screen.getByRole('button', { name: 'Chats' })).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Activity, Changes, and Files' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    expect(
+      screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }),
+    ).toHaveAttribute('aria-expanded', 'false');
     localStorage.clear();
+  });
+
+  // Terminal preserves branch detail and does not attach while the Inspector is hidden.
+  it('keeps terminal scope and focus distinct from review navigation', async () => {
+    // Arrange a branch route with a closed desktop Inspector and a daemon-owned terminal.
+    const resize = observeWidth();
+    localStorage.setItem('subfleet:activity', 'closed');
+    const terminalReads = vi.fn();
+    const entry = '/tasks/orch-alpha/sessions/sf-cached-1';
+    const other = { ...task, id: 'other-chat', title: 'Another chat' };
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/terminals')) {
+        terminalReads(url.searchParams.get('session_id'));
+        return Response.json({
+          cwd: '/main',
+          sessions: [{ id: 'term_a', title: 'Shell', status: 'running' }],
+        });
+      }
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/sf-cached-1')) return Response.json(snapshot);
+      if (url.pathname.endsWith('/orch-alpha')) return Response.json(detail);
+      if (url.pathname.endsWith('/other-chat')) return Response.json({ ...detail, task: other });
+      return Response.json({
+        ...page,
+        tasks: [...page.tasks, { group_key: task.project.key, task: other }],
+      });
+    });
+    const first = browse(`${entry}?panel=terminal`, { browser: true });
+    resize(1400);
+    await screen.findByLabelText('Session detail');
+    await screen.findByText('Terminal');
+    const toggle = () => screen.getByRole('button', { name: /Activity, Changes/ });
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    expect(terminalReads).not.toHaveBeenCalled();
+    expect(terminalModule.loaded).not.toHaveBeenCalled();
+    first.unmount();
+
+    // Act by selecting Terminal explicitly while viewing the branch.
+    localStorage.setItem('subfleet:activity', 'open');
+    browse(entry, { browser: true });
+    resize(1400);
+    fireEvent.click(await screen.findByRole('button', { name: 'Terminal' }));
+    const input = await screen.findByRole('textbox', { name: 'Shell input' });
+    input.focus();
+    fireEvent.keyDown(input, { key: 'Escape' });
+
+    // Assert the branch pathname, terminal scope, and focus survive.
+    expect(location.pathname).toBe(entry);
+    expect(location.search).toBe('?panel=terminal');
+    expect(terminalReads).toHaveBeenCalledWith('sf-cached-1');
+    expect(screen.getByLabelText('Session detail')).toBeVisible();
+    expect(input).toHaveFocus();
+
+    // Act by switching chats, then collapsing the Inspector.
+    fireEvent.click(await screen.findByText('Another chat'));
+    await waitFor(() => expect(terminalReads).toHaveBeenLastCalledWith(null));
+    expect(location.pathname).toBe('/tasks/other-chat');
+    expect(location.search).toBe('?panel=terminal');
+    expect(screen.queryByLabelText('Session detail')).toBeNull();
+    fireEvent.click(toggle());
+    expect(screen.queryByRole('textbox', { name: 'Shell input' })).toBeNull();
   });
 
   // Reopening a review keeps navigation separate from the wrapped source lines.

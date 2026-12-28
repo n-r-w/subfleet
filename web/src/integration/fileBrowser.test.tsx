@@ -709,7 +709,8 @@ describe('Workbench Files', () => {
     await connect();
     const draft = await screen.findByRole('textbox', { name: 'Instruction' });
     typeText(draft, 'See');
-    const toggle = () => screen.getByRole('button', { name: 'Activity, Changes, and Files' });
+    const toggle = () =>
+      screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' });
     // Act and assert: opening a file dismisses the overlay and opens the unified drawer.
     fireEvent.click(toggle());
     await openFile('main.go');

@@ -1,5 +1,12 @@
 import type { components, operations } from './schema.gen';
 
+/** Requested directory scope and optional initial PTY size. */
+export type WebTerminalCreateRequest = components['schemas']['WebTerminalCreateRequest'];
+/** Authoritative directory scope, sessions, and launch eligibility. */
+export type WebTerminalListResponse = components['schemas']['WebTerminalListResponse'];
+/** Metadata for one daemon-owned terminal tab. */
+export type WebTerminalSession = components['schemas']['WebTerminalSession'];
+
 /** Ranked history results and retrieval mode. */
 export type WebMemorySearchResponse = components['schemas']['WebMemorySearchResponse'];
 /** Search result with conversation provenance. */
