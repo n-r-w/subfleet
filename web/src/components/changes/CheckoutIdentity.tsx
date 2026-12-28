@@ -21,7 +21,7 @@ const returnCheckoutPrefix = 'Back to';
 export function CheckoutIdentity({
   homePath,
   checkout,
-  session,
+  target,
   linkedRoot,
   header,
   onRefresh,
@@ -38,7 +38,8 @@ export function CheckoutIdentity({
   children?: ReactNode;
   /** Selects a delegated checkout or returns to the chat checkout. */
   select: (session?: string) => void;
-} & Pick<CheckoutProps, 'checkout' | 'linkedRoot' | 'session'>) {
+} & Pick<CheckoutProps, 'checkout' | 'linkedRoot' | 'target'>) {
+  const session = target.kind === 'task' ? target.sessionId : undefined;
   const { error, isFetching } = checkout;
   const data = error ? undefined : checkout.data;
   const detail = error instanceof ApiError ? error.review : undefined;

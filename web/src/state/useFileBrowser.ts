@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { type WorkspaceTarget, workspaceTargetKey } from '../api/types';
 import type { FileTarget } from './sourceFiles';
 import { useStoredValue } from './usePreference';
 
@@ -39,7 +40,7 @@ export interface HostFilesState {
   scrollTop: number;
 }
 
-/** A drawer preview location opened from Files or nested from a Markdown link. */
+/** A preview location opened from Files or nested from a Markdown link. */
 export type BrowserPreviewEntry = {
   /** Label while inspection is pending. */
   name: string;
@@ -68,8 +69,8 @@ export type BrowserPreviewEntry = {
     }
 );
 
-/** Browser navigation remembered independently for each chat. */
-export interface ChatFilesState {
+/** Browser navigation remembered independently for each workspace. */
+export interface WorkspaceFilesState {
   /** Active file browser mode. */
   mode: FileBrowserMode;
   /** Project view state. */
@@ -78,16 +79,16 @@ export interface ChatFilesState {
   host: HostFilesState;
 }
 
-/** Active drawer stack bound to the chat from which it was opened. */
+/** Active preview stack bound to the workspace from which it was opened. */
 interface ActivePreview {
-  /** Owning task ID; changing chats dismisses the transient browser drawer. */
-  taskId: string;
+  /** Workspace owning the transient preview. */
+  scopeKey: string;
   /** Root and successive nested preview locations. */
   stack: BrowserPreviewEntry[];
 }
 
-/** Empty state for chats that have not interacted with Files. */
-const initialFiles: ChatFilesState = {
+/** Empty state for workspaces that have not interacted with Files. */
+const initialFiles: WorkspaceFilesState = {
   mode: 'project',
   project: {
     expanded: new Set(),
@@ -125,16 +126,30 @@ function readRecent(raw: string): string[] {
     : [];
 }
 
-/** Owns task-local Files navigation and transient browser-opened drawer previews. */
-export function useFileBrowser(taskId?: string) {
-  const [tasks, setTasks] = useState(() => new Map<string, ChatFilesState>());
+/** Selects query records whose file access or inspection belongs to affected workspaces. */
+export function isWorkspaceFileQuery(
+  queryKey: readonly unknown[],
+  matches: (key: string) => boolean,
+) {
+  const [family, key] = queryKey;
+  return (
+    (family === 'projectFiles' || family === 'projectSearch' || family === 'browserFile') &&
+    typeof key === 'string' &&
+    matches(key)
+  );
+}
+
+/** Owns workspace-local Files navigation and transient browser previews. */
+export function useFileBrowser(target?: WorkspaceTarget) {
+  const scopeKey = target && workspaceTargetKey(target);
+  const [scopes, setScopes] = useState(() => new Map<string, WorkspaceFilesState>());
   const [preview, setPreview] = useState<ActivePreview>();
   const [recent, setRecent] = useStoredValue(recentKey, [], readRecent, JSON.stringify);
   const [previewPositions] = useState(() => new Map<string, number>());
   // Never reuse a query or position identity after an explicit open or close.
   const sequence = useRef(0);
 
-  const previewStack = taskId && preview?.taskId === taskId ? preview.stack : [];
+  const previewStack = scopeKey && preview?.scopeKey === scopeKey ? preview.stack : [];
 
   useEffect(() => {
     if (!previewPositions.size) return;
@@ -144,23 +159,22 @@ export function useFileBrowser(taskId?: string) {
       if (!activeKeys.has(key)) previewPositions.delete(key);
   }, [previewStack, previewPositions]);
 
-  const state = (taskId && tasks.get(taskId)) || initialFiles;
+  const state = (scopeKey && scopes.get(scopeKey)) || initialFiles;
 
-  function update(change: (old: ChatFilesState) => ChatFilesState) {
-    if (!taskId) return;
-    setTasks((old) => {
-      const current = old.get(taskId) ?? initialFiles;
+  function update(change: (old: WorkspaceFilesState) => WorkspaceFilesState) {
+    if (!scopeKey) return;
+    setScopes((old) => {
+      const current = old.get(scopeKey) ?? initialFiles;
       const next = change(current);
-      return next === current ? old : new Map(old).set(taskId, next);
+      return next === current ? old : new Map(old).set(scopeKey, next);
     });
   }
-  // Removes deleted chats from the current navigation state.
-  function removeTasks(deletedIds: Set<string>) {
-    setTasks((old) => {
-      const next = new Map([...old].filter(([id]) => !deletedIds.has(id)));
+  function purgeScopes(matches: (key: string) => boolean) {
+    setScopes((old) => {
+      const next = new Map([...old].filter(([id]) => !matches(id)));
       return next.size === old.size ? old : next;
     });
-    setPreview((old) => (old && deletedIds.has(old.taskId) ? undefined : old));
+    setPreview((old) => (old && matches(old.scopeKey) ? undefined : old));
   }
   function remember(path: string) {
     if (recent[0] !== path)
@@ -171,12 +185,12 @@ export function useFileBrowser(taskId?: string) {
     return { name, requestId, scrollKey: String(requestId) };
   }
   function open(scope: 'project' | 'host', path: string, name: string) {
-    if (!taskId) return;
+    if (!scopeKey) return;
     const location = newLocation(name);
-    setPreview({ taskId, stack: [{ ...location, kind: 'browser', scope, path }] });
+    setPreview({ scopeKey, stack: [{ ...location, kind: 'browser', scope, path }] });
   }
   function openNested(target: FileTarget) {
-    if (!taskId) return;
+    if (!scopeKey) return;
     const name =
       target.rawTarget
         ?.split('/')
@@ -184,9 +198,9 @@ export function useFileBrowser(taskId?: string) {
         ?.replace(/#L\d+(?:-L?\d+)?$/, '') || fallbackPreviewName;
     const location = newLocation(name);
     setPreview((old) => {
-      const current = old?.taskId === taskId ? old.stack : [];
+      const current = old?.scopeKey === scopeKey ? old.stack : [];
       return {
-        taskId,
+        scopeKey,
         stack: [
           ...current,
           {
@@ -210,11 +224,11 @@ export function useFileBrowser(taskId?: string) {
     remember,
     open,
     openNested,
-    removeTasks,
+    purgeScopes,
     close: () => setPreview(undefined),
     back: () =>
       setPreview((old) => {
-        if (!old || old.taskId !== taskId) return undefined;
+        if (!old || old.scopeKey !== scopeKey) return undefined;
         return old.stack.length > 1 ? { ...old, stack: old.stack.slice(0, -1) } : undefined;
       }),
   };

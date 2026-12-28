@@ -5,7 +5,12 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/
 import { Button } from 'antd';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { closeWebTerminal, createWebTerminal, listWebTerminals } from '../../api/client';
-import type { WebTerminalListResponse, WebTerminalSession } from '../../api/types';
+import {
+  type WebTerminalListResponse,
+  type WebTerminalSession,
+  type WorkspaceTarget,
+  workspaceTargetKey,
+} from '../../api/types';
 import type { ThemeMode } from '../../state/theme';
 import { abbreviateHomePath } from '../../utils/format';
 import { ChunkLoading } from '../ui/ChunkErrorBoundary';
@@ -14,10 +19,8 @@ import { defaultGrid, type TerminalGrid, TerminalViewport } from './TerminalView
 
 /** Workbench context for the selected terminal scope. */
 interface TerminalPaneProps {
-  /** Chat that owns the terminal sessions. */
-  taskId: string;
-  /** Branch whose working directory is selected. */
-  sessionId?: string;
+  /** Target for resolving the canonical working directory. */
+  target: WorkspaceTarget;
   /** Home directory used for display only. */
   homePath?: string;
   /** Current workbench palette. */
@@ -44,9 +47,12 @@ function activeTerminal(sessions: WebTerminalSession[], selected: string | undef
   return sessions.find((session) => session.id === selected) ?? sessions[0];
 }
 
+/** Shared list family spanning every alias of a physical terminal pool. */
+const terminalLists = { queryKey: ['webTerminals'] };
+
 /** Operation and canonical scope captured at admission, even if the viewer later detaches. */
 type TabOperation = {
-  /** Canonical task and working-directory key at the start of the operation. */
+  /** Canonical working directory at the start of the operation. */
   scope: string;
 } & (
   | {
@@ -65,25 +71,18 @@ type TabOperation = {
     }
 );
 
-/** Discards route-local selection and observers when the chat or branch changes. */
+/** Discards route-local selection and observers when the target changes. */
 export default function TerminalPane(props: TerminalPaneProps) {
-  return <ScopedTerminalPane key={JSON.stringify([props.taskId, props.sessionId])} {...props} />;
+  return <ScopedTerminalPane key={workspaceTargetKey(props.target)} {...props} />;
 }
 
-/** Lists and mutates daemon sessions, treating branches with the same cwd as one scope. */
-function ScopedTerminalPane({
-  taskId,
-  sessionId,
-  themeMode,
-  homePath,
-  emptiedScopes,
-}: TerminalPaneProps) {
+/** Lists and mutates daemon sessions, treating targets with the same cwd as one scope. */
+function ScopedTerminalPane({ target, themeMode, homePath, emptiedScopes }: TerminalPaneProps) {
   const client = useQueryClient();
-  const taskKey = ['webTerminals', taskId];
   const [selected, select] = useState<string>();
   const query = useQuery({
-    queryKey: [...taskKey, sessionId ?? ''],
-    queryFn: ({ signal }) => listWebTerminals(taskId, sessionId, signal),
+    queryKey: [...terminalLists.queryKey, workspaceTargetKey(target)],
+    queryFn: ({ signal }) => listWebTerminals(target, signal),
     refetchInterval: ({ state }) => {
       const sessions = state.data?.sessions ?? [];
       const activeId = activeTerminal(sessions, selected)?.id;
@@ -93,8 +92,7 @@ function ScopedTerminalPane({
     },
   });
   const data = query.data;
-  const cwd = data?.cwd;
-  const scope = cwd ? `${taskId}:${cwd}` : undefined;
+  const scope = data?.cwd;
   const canLaunch = Boolean(scope && !data?.launch_error);
   const grid = useRef(defaultGrid);
   const sessions = data?.sessions ?? [];
@@ -105,7 +103,7 @@ function ScopedTerminalPane({
     mutationKey,
     mutationFn: async (operation: TabOperation) => {
       if (operation.kind === 'create') {
-        return createWebTerminal(taskId, { session_id: sessionId, ...operation.grid });
+        return createWebTerminal(target, operation.grid);
       }
       await closeWebTerminal(operation.id);
       return undefined;
@@ -116,8 +114,8 @@ function ScopedTerminalPane({
     },
     // Discard pre-mutation reads, including an alias's first read with no cached data.
     onSettled: async () => {
-      await client.cancelQueries({ queryKey: taskKey });
-      await client.invalidateQueries({ queryKey: taskKey });
+      await client.cancelQueries(terminalLists);
+      await client.invalidateQueries(terminalLists);
     },
   });
 
@@ -128,7 +126,7 @@ function ScopedTerminalPane({
       {
         // A detached observer must not select the returned tab in a different route.
         onSuccess: (tab) => {
-          if (tab && tab.cwd === cwd) select(tab.id);
+          if (tab && tab.cwd === scope) select(tab.id);
         },
       },
     );
@@ -152,8 +150,9 @@ function ScopedTerminalPane({
     if (autoStart) startFirst();
   }, [autoStart]);
 
-  function markExited(id: string, exitCode: number) {
-    client.setQueriesData<WebTerminalListResponse>({ queryKey: taskKey }, (cached) => {
+  async function markExited(id: string, exitCode: number) {
+    await client.cancelQueries(terminalLists);
+    client.setQueriesData<WebTerminalListResponse>(terminalLists, (cached) => {
       if (!cached?.sessions.some((tab) => tab.id === id)) return cached;
       return {
         ...cached,
@@ -162,6 +161,7 @@ function ScopedTerminalPane({
         ),
       };
     });
+    await client.invalidateQueries(terminalLists);
   }
 
   const diagnostics = new Set(
@@ -191,9 +191,9 @@ function ScopedTerminalPane({
           />
         </div>
       )}
-      {cwd && (
-        <code className="sf-terminal-cwd" title={cwd}>
-          {abbreviateHomePath(cwd, homePath)}
+      {scope && (
+        <code className="sf-terminal-cwd" title={scope}>
+          {abbreviateHomePath(scope, homePath)}
         </code>
       )}
       {diagnostics.size > 0 && (

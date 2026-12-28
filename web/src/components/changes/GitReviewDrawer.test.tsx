@@ -9,7 +9,7 @@ import type { ReviewContext, ReviewDraft } from './reviewPair';
 /** Mounts the review form with the real HTTP client and a fresh cache. */
 function openReview(status = reviewStatus, client = new QueryClient()) {
   const context: ReviewContext = {
-    task: 'task',
+    target: { kind: 'task', taskId: 'task' },
     pair: { root: '/repo', remote: 'origin', source_branch: 'feat', target_branch: undefined },
     state: checkoutState,
     status,

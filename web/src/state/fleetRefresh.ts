@@ -4,7 +4,16 @@ import { memoryKey } from './memoryQueries';
 
 /** Query families refreshed by each cursor-free Web Workbench signal. */
 const REFRESH_MATRIX = {
-  fleet: ['tasks', 'task', 'outcomes', 'stopScope', 'worktreeCounts', 'board', 'workStages'],
+  fleet: [
+    'tasks',
+    'task',
+    'outcomes',
+    'stopScope',
+    'worktreeCounts',
+    'board',
+    'workStages',
+    'projectSummary',
+  ],
   workspace: [
     'projects',
     'project',
@@ -20,6 +29,7 @@ const REFRESH_MATRIX = {
     'tasks',
     'task',
     'projectSummary',
+    'webTerminals',
     memoryKey[0],
     'board',
     'workStages',

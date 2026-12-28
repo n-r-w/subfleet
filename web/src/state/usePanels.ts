@@ -72,10 +72,13 @@ export function usePanels() {
       setPreference('closed');
       setFloating(undefined);
     }
-    function toggle() {
-      if (visible) return close();
+    function open() {
       setPreference('open');
       if (!desktop) setFloating(side);
+    }
+    function toggle() {
+      if (visible) close();
+      else open();
     }
     const chats = side === 'Chats';
     const { min, initial } = sizes[side];
@@ -85,6 +88,7 @@ export function usePanels() {
       side,
       visible,
       fixed: desktop,
+      open,
       toggle,
       close,
       width: chats ? leftWidth : rightWidth,

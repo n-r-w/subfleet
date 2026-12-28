@@ -1,4 +1,4 @@
-import type { components } from './schema.gen';
+import type { components, operations } from './schema.gen';
 import {
   ApiError,
   jsonBody,
@@ -54,8 +54,9 @@ import type {
   WorkStage,
   WorkStageDeleteResult,
   WorkStagesResponse,
+  WorkspaceTarget,
 } from './types';
-import { workspaceConflict } from './workspace';
+import { workspaceCheckoutParams, workspaceConflict, workspaceUrl } from './workspace';
 
 export { ApiError } from './transport';
 export {
@@ -95,21 +96,23 @@ const tasksUrl = `${webUrl}/tasks`;
 /** Collection URL for the operator's work-stage catalog. */
 const workStagesUrl = `${webUrl}/work-stages`;
 
-/** Lists terminals in the worktree resolved for this chat or branch. */
-export function listWebTerminals(taskId: string, sessionId?: string, signal?: AbortSignal) {
+/** Lists terminals at the checkout resolved by the daemon. */
+export function listWebTerminals(target: WorkspaceTarget, signal?: AbortSignal) {
   return requestJson<WebTerminalListResponse>(
-    `${tasksUrl}/${encodeURIComponent(taskId)}/terminals${queryString({ session_id: sessionId })}`,
+    `${workspaceUrl(target)}/terminals${queryString(workspaceCheckoutParams(target))}`,
     { signal },
   );
 }
 
-/** Starts a daemon-owned shell in the requested chat or branch scope. */
+/** Starts a daemon-owned shell in the requested checkout. */
 export function createWebTerminal(
-  taskId: string,
-  body: WebTerminalCreateRequest,
+  target: WorkspaceTarget,
+  grid: Pick<WebTerminalCreateRequest, 'cols' | 'rows'>,
   signal?: AbortSignal,
 ) {
-  return requestJson<WebTerminalSession>(`${tasksUrl}/${encodeURIComponent(taskId)}/terminals`, {
+  const body: WebTerminalCreateRequest | components['schemas']['WebProjectTerminalCreateRequest'] =
+    { ...grid, ...workspaceCheckoutParams(target) };
+  return requestJson<WebTerminalSession>(`${workspaceUrl(target)}/terminals`, {
     ...jsonBody(body),
     signal,
   });
@@ -145,15 +148,15 @@ export function imageUrl(task: string, part: string) {
   return `${tasksUrl}/${encodeURIComponent(task)}/images/${encodeURIComponent(part)}`;
 }
 
+/** Reads the requested review resource, retaining its structured failures. */
 function reviewRead<T>(
-  task: string,
+  target: WorkspaceTarget,
   resource: string,
-  params: Record<string, string>,
+  params: Record<string, string | undefined>,
   signal?: AbortSignal,
 ) {
-  const search = new URLSearchParams(params).toString();
   return requestJson<T>(
-    `${tasksUrl}/${encodeURIComponent(task)}/${resource}${search ? `?${search}` : ''}`,
+    `${workspaceUrl(target)}/${resource}${queryString(params)}`,
     { signal, cache: 'no-store' },
     'review',
   );
@@ -161,7 +164,7 @@ function reviewRead<T>(
 
 /** Reads ranked workspace suggestions or the children of an explicitly typed directory. */
 export function fetchMentions(task: string, q: string, signal: AbortSignal) {
-  return reviewRead<Mentions>(task, 'mentions', { q }, signal);
+  return reviewRead<Mentions>({ kind: 'task', taskId: task }, 'mentions', { q }, signal);
 }
 
 /** HTTP failure from a file browser listing or search. */
@@ -194,30 +197,32 @@ function readFileBrowser<T>(
   );
 }
 
-/** Reads one directory inside the task's registered project root. */
-export function fetchTaskFileTree(
-  taskId: string,
+/** Reads one directory inside the verified workspace root. */
+export function fetchWorkspaceFileTree(
+  target: WorkspaceTarget,
   { path, includeIgnored }: { path?: string; includeIgnored?: boolean },
   signal?: AbortSignal,
 ): Promise<ProjectTreeResponse> {
-  return readFileBrowser(
-    `${tasksUrl}/${encodeURIComponent(taskId)}/files/tree`,
-    { path, include_ignored: includeIgnored },
-    signal,
-  );
+  const query: operations['GetProjectFileTree']['parameters']['query'] = {
+    worktree_id: target.kind === 'project' ? target.worktreeId : undefined,
+    path,
+    include_ignored: includeIgnored,
+  };
+  return readFileBrowser(`${workspaceUrl(target)}/files/tree`, query, signal);
 }
 
-/** Searches file names and paths inside the task's registered project root. */
-export function searchTaskFiles(
-  taskId: string,
+/** Searches file names and paths inside the verified workspace root. */
+export function searchWorkspaceFiles(
+  target: WorkspaceTarget,
   { q, includeIgnored }: { q?: string; includeIgnored?: boolean },
   signal?: AbortSignal,
 ): Promise<ProjectSearchResponse> {
-  return readFileBrowser(
-    `${tasksUrl}/${encodeURIComponent(taskId)}/files/search`,
-    { q, include_ignored: includeIgnored },
-    signal,
-  );
+  const query: operations['SearchProjectFiles']['parameters']['query'] = {
+    worktree_id: target.kind === 'project' ? target.worktreeId : undefined,
+    q,
+    include_ignored: includeIgnored,
+  };
+  return readFileBrowser(`${workspaceUrl(target)}/files/search`, query, signal);
 }
 
 /** Reads one host directory for browsing or path completion. */
@@ -245,6 +250,22 @@ export function openWebFile(
   return readWebFile(`${webUrl}/files/open`, { ...jsonBody(request), signal, cache: 'no-store' });
 }
 
+/** Grants a browser file to exactly one owner; host browsing is checkout-independent. */
+export function openBrowserFile(
+  target: WorkspaceTarget,
+  request: Pick<OpenFileRequest, 'scope' | 'path'>,
+  signal?: AbortSignal,
+) {
+  const owner =
+    target.kind === 'task'
+      ? { task_id: target.taskId }
+      : {
+          project_key: target.projectKey,
+          worktree_id: request.scope === 'project' ? target.worktreeId : undefined,
+        };
+  return openWebFile({ ...request, ...owner }, signal);
+}
+
 /** Optional historical comparison for checkout inspection. */
 export interface ChangesOptions {
   /** Branch comparison base. */
@@ -261,46 +282,31 @@ export interface DiffOptions extends ChangesOptions {
 
 /** Reads the checkout and its requested historical scope. */
 export function fetchChanges(
-  task: string,
-  session: string | undefined,
-  options?: ChangesOptions | AbortSignal,
+  target: WorkspaceTarget,
+  scope?: ChangesOptions,
   signal?: AbortSignal,
 ) {
-  const scope = options instanceof AbortSignal ? undefined : options;
   return reviewRead<Changes>(
-    task,
+    target,
     'changes',
-    {
-      ...(session ? { session_id: session } : {}),
-      ...(scope?.base ? { base: scope.base } : {}),
-      ...(scope?.commit ? { commit: scope.commit } : {}),
-    },
-    options instanceof AbortSignal ? options : signal,
+    { ...scope, ...workspaceCheckoutParams(target) },
+    signal,
   );
 }
 
 /** Reads a single-file patch without changing the selected checkout. */
 export function fetchDiff(
-  task: string,
-  session: string | undefined,
+  target: WorkspaceTarget,
   root: string,
   path: string,
-  options?: DiffOptions | AbortSignal,
+  scope?: DiffOptions,
   signal?: AbortSignal,
 ) {
-  const scope = options instanceof AbortSignal ? undefined : options;
   return reviewRead<Diff>(
-    task,
+    target,
     'diff',
-    {
-      root,
-      path,
-      ...(session ? { session_id: session } : {}),
-      ...(scope?.layer ? { layer: scope.layer } : {}),
-      ...(scope?.base ? { base: scope.base } : {}),
-      ...(scope?.commit ? { commit: scope.commit } : {}),
-    },
-    options instanceof AbortSignal ? options : signal,
+    { root, path, ...scope, ...workspaceCheckoutParams(target) },
+    signal,
   );
 }
 

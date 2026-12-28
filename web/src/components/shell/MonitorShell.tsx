@@ -15,14 +15,20 @@ import {
 } from 'react';
 import { useLocation, useParams } from 'react-router';
 import { ApiError, postReload } from '../../api/client';
-import type { Chat, SessionDetailCache, TasksDeleted } from '../../api/types';
+import {
+  type Chat,
+  type SessionDetailCache,
+  type TasksDeleted,
+  type WorkspaceTarget,
+  workspaceTargetKey,
+} from '../../api/types';
 import { FileGrantEpoch } from '../../state/fileGrantEpoch';
 import type { MemoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { visibleTranscriptEntries } from '../../state/sessionCache';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
-import { useFileBrowser } from '../../state/useFileBrowser';
+import { isWorkspaceFileQuery, useFileBrowser } from '../../state/useFileBrowser';
 import { useOutcomes } from '../../state/useOutcomes';
 import { usePanels } from '../../state/usePanels';
 import { useReview } from '../../state/useReview';
@@ -166,7 +172,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const id = taskId || owner;
   const memoryJumpToken = (location.state as { memoryJump?: MemoryJump } | null)?.memoryJump?.token;
   const sidebarRouteTarget = id ? `${id}:${sessionId ?? ''}:${memoryJumpToken ?? ''}` : undefined;
-  const fileBrowser = useFileBrowser(id);
+  const filesTarget: WorkspaceTarget | undefined = id ? { kind: 'task', taskId: id } : undefined;
+  const fileBrowser = useFileBrowser(filesTarget);
   const [loadedPreviewPath, setLoadedPreviewPath] = useState<string>();
   const reportPreviewPath = useCallback((path?: string) => {
     setLoadedPreviewPath(path);
@@ -289,7 +296,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       lifecycle.redirectRemoved(ids, previous);
     }
     work.purgeTasks(ids);
-    fileBrowser.removeTasks(deleted);
+    const deletedFileScopes = new Set(
+      ids.map((taskId) => workspaceTargetKey({ kind: 'task', taskId })),
+    );
+    fileBrowser.purgeScopes((key) => deletedFileScopes.has(key));
     const sessions = new Set<string>(ids);
     if (sessionId && id && deleted.has(id)) sessions.add(sessionId);
     for (const task of ids) {
@@ -313,13 +323,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       typeof key === 'string' &&
       (family === 'sessionDetail' || family === 'sessionPage'
         ? sessions.has(key)
-        : (family === 'task' ||
-            family === 'taskPage' ||
-            family === 'stopScope' ||
-            family === 'projectFiles' ||
-            family === 'projectSearch' ||
-            family === 'browserFile') &&
-          deleted.has(key));
+        : family === 'task' || family === 'taskPage' || family === 'stopScope'
+          ? deleted.has(key)
+          : isWorkspaceFileQuery([family, key], (scope) => deletedFileScopes.has(scope)));
     void queryClient.cancelQueries({ predicate });
     queryClient.removeQueries({ predicate });
     for (const session of sessions) {
@@ -408,14 +414,22 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const previewPath =
     route.files.length > 0 || fileBrowser.previewStack.length > 0 ? loadedPreviewPath : undefined;
   const [fileScopes, setFileScopes] = useState<Record<string, TreeScope>>({});
-  const scopeKey = JSON.stringify([id, route.worktree]);
+  const checkoutTarget: WorkspaceTarget | undefined = id
+    ? { kind: 'task', taskId: id, sessionId: route.worktree }
+    : undefined;
+  const scopeKey = checkoutTarget ? workspaceTargetKey(checkoutTarget) : '';
   const scope = fileScopes[scopeKey] ?? {};
   const [checkoutWork, setCheckoutWork] = useState(() => new Map<string, CheckoutWork>());
   const [reviewDrafts, setReviewDrafts] = useState(() => new Map<string, ReviewDraft>());
   const [hostedReview, setHostedReview] = useState<ReviewContext>();
+  useEffect(() => {
+    setHostedReview((open) =>
+      open && workspaceTargetKey(open.target) === scopeKey ? open : undefined,
+    );
+  }, [scopeKey]);
   const checkout = useCheckout(
+    snapshot ? checkoutTarget : undefined,
     snapshot,
-    route.worktree,
     (activity.visible && route.panel === 'changes') || !!route.path,
     outcomeCursor,
     { base: route.diffBase ?? scope.base, commit: route.diffCommit ?? scope.commit },
@@ -680,9 +694,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         registeredBase={registeredBase}
         onLoadedPath={reportPreviewPath}
         hosted={
-          hostedReview?.task === id &&
-          hostedReview?.pair.session_id === route.worktree &&
-          hostedReview
+          hostedReview && workspaceTargetKey(hostedReview.target) === scopeKey
             ? {
                 context: hostedReview,
                 drafts: reviewDrafts,
@@ -695,9 +707,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             : undefined
         }
         browser={
-          id && fileBrowser.previewStack.length > 0
+          filesTarget && fileBrowser.previewStack.length > 0
             ? {
-                taskId: id,
+                target: filesTarget,
                 stack: fileBrowser.previewStack,
                 positions: fileBrowser.previewPositions,
                 onBack: fileBrowser.back,
@@ -707,11 +719,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             : undefined
         }
         diff={
-          id
+          checkoutTarget
             ? {
-                taskId: id,
+                target: checkoutTarget,
                 checkout,
-                session: route.worktree,
                 linkedRoot: snapshot?.task.worktree?.is_linked,
                 theme: themeMode,
                 uncommitted: scope.uncommitted,
@@ -881,8 +892,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               <ChunkErrorBoundary errorTitle={TERMINAL_LOAD_ERROR}>
                 <Suspense fallback={<ChunkLoading />}>
                   <TerminalPane
-                    taskId={snapshot.task.id}
-                    sessionId={sessionId}
+                    target={{ kind: 'task', taskId: snapshot.task.id, sessionId }}
                     homePath={homePath}
                     themeMode={themeMode}
                     emptiedScopes={emptiedTerminalScopes}
@@ -890,10 +900,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 </Suspense>
               </ChunkErrorBoundary>
             )
-          ) : snapshot && route.panel === 'files' ? (
+          ) : snapshot && filesTarget && route.panel === 'files' ? (
             <FilesPane
-              key={snapshot.task.id}
-              taskId={snapshot.task.id}
+              key={workspaceTargetKey(filesTarget)}
+              target={filesTarget}
               registeredBase={registeredBase}
               state={fileBrowser.state}
               update={fileBrowser.update}
@@ -902,16 +912,15 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               remember={fileBrowser.remember}
               onOpen={openBrowserFile}
             />
-          ) : snapshot && route.panel === 'changes' ? (
+          ) : snapshot && checkoutTarget && route.panel === 'changes' ? (
             <ChunkErrorBoundary errorTitle="Changes could not be loaded.">
               <Suspense fallback={<ChunkLoading />}>
                 <ChangesPanel
-                  task={snapshot.task.id}
+                  target={checkoutTarget}
                   homePath={homePath}
                   registeredBase={registeredBase}
                   checkout={checkout}
                   review={route}
-                  session={route.worktree}
                   linkedRoot={snapshot.task.worktree?.is_linked}
                   scope={scope}
                   setScope={(next) =>

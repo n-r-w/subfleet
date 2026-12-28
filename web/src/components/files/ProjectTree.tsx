@@ -1,7 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button } from 'antd';
-import { FileBrowserApiError, fetchTaskFileTree, searchTaskFiles } from '../../api/client';
+import {
+  FileBrowserApiError,
+  fetchWorkspaceFileTree,
+  searchWorkspaceFiles,
+} from '../../api/client';
 import type { FileBrowserEntry } from '../../api/types';
+import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { ProjectFilesState } from '../../state/useFileBrowser';
 import { treeDepthStyle } from '../ui/ActionRow';
 import {
@@ -25,7 +30,7 @@ const labels = {
 };
 const unavailableCodes = new Set(['no_working_directory', 'missing_directory', 'stale_checkout']);
 
-/** Identifies task-wide failures, distinct from a missing or unreadable child folder. */
+/** Identifies checkout-wide failures, distinct from a missing or unreadable child folder. */
 function checkoutUnavailable(error: unknown): error is FileBrowserApiError {
   return error instanceof FileBrowserApiError && !!error.code && unavailableCodes.has(error.code);
 }
@@ -41,10 +46,10 @@ function UnavailableCheckout({ error, onSwitch }: { error: Error; onSwitch: () =
   );
 }
 
-/** Registered task context supplied to all Project rows. */
+/** Verified workspace context supplied to all Project rows. */
 interface ProjectProps {
-  /** Task whose registered checkout is browsed. */
-  taskId: string;
+  /** Owner and checkout whose files are browsed. */
+  target: WorkspaceTarget;
   /** Physical registered checkout path. */
   registeredBase?: string;
   /** Absolute path of the currently loaded preview. */
@@ -56,17 +61,22 @@ interface ProjectProps {
   onSwitch: () => void;
 }
 
+/** Registered project requests can resolve their own root; chat browsing needs a registered base. */
+export function canBrowseProjectFiles(target: WorkspaceTarget, registeredBase?: string) {
+  return target.kind === 'project' || !!registeredBase;
+}
+
 /** Caches each explicitly expanded directory until the operator refreshes. */
-function useProjectFolder({ taskId, state, registeredBase }: ProjectProps, path: string) {
+function useProjectFolder({ target, state, registeredBase }: ProjectProps, path: string) {
   return useQuery({
-    queryKey: ['projectFiles', taskId, path, state.includeIgnored],
+    queryKey: ['projectFiles', workspaceTargetKey(target), path, state.includeIgnored],
     queryFn: ({ signal }) =>
-      fetchTaskFileTree(
-        taskId,
+      fetchWorkspaceFileTree(
+        target,
         { path: path || undefined, includeIgnored: state.includeIgnored },
         signal,
       ),
-    enabled: !!registeredBase,
+    enabled: canBrowseProjectFiles(target, registeredBase),
     staleTime: Infinity,
     retry: false,
   });
@@ -154,15 +164,15 @@ function ProjectRows({
 
 /** Keeps tree and ranked search positions separate so clearing Search restores the tree. */
 export function ProjectTree(project: ProjectProps) {
-  const { taskId, registeredBase, state, update, onSwitch, onOpen, activePath } = project;
+  const { target, registeredBase, state, update, onSwitch, onOpen, activePath } = project;
   const root = useProjectFolder(project, '');
   const input = state.searchOpen ? state.searchQuery.trim() : '';
   const query = useFileFilter(input);
   const search = useQuery({
-    queryKey: ['projectSearch', taskId, query, state.includeIgnored],
+    queryKey: ['projectSearch', workspaceTargetKey(target), query, state.includeIgnored],
     queryFn: ({ signal }) =>
-      searchTaskFiles(taskId, { q: query, includeIgnored: state.includeIgnored }, signal),
-    enabled: !!registeredBase && !!query && !!root.data && !root.error,
+      searchWorkspaceFiles(target, { q: query, includeIgnored: state.includeIgnored }, signal),
+    enabled: !!query && !!root.data && !root.error,
     staleTime: Infinity,
     retry: false,
   });
@@ -180,11 +190,17 @@ export function ProjectTree(project: ProjectProps) {
     activate,
   );
   const blocked = [root.error, input ? search.error : null].find(checkoutUnavailable);
-  if (!registeredBase || blocked)
+  if (!canBrowseProjectFiles(target, registeredBase) || blocked)
     return (
       <UnavailableCheckout error={blocked ?? new Error(labels.unavailable)} onSwitch={onSwitch} />
     );
   const directory = root.data?.root_path ?? registeredBase;
+  if (!directory)
+    return root.error ? (
+      <ListingError error={root.error} retry={() => void root.refetch()} />
+    ) : (
+      <ListingLoading />
+    );
   const searchReady = !!query && !!search.data;
   const treeReady = !!root.data && !root.error;
   const error = root.error ?? (input ? search.error : null);

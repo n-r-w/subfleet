@@ -117,7 +117,7 @@ export default function GitReviewDrawer({
     if (!canSubmit || !canonical) return;
     save({ submitting: true });
     try {
-      const result = await git.createReview(context.task, {
+      const result = await git.createReview(context.target, {
         ...canonical,
         title: draft.title,
         description: draft.description,
@@ -257,7 +257,7 @@ export default function GitReviewDrawer({
                     ? request.cancel()
                     : canonical &&
                       request.run(
-                        (signal) => git.draftReview(context.task, canonical, signal),
+                        (signal) => git.draftReview(context.target, canonical, signal),
                         ({ title, description }) => save({ title, description }),
                       )
                 }

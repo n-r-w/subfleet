@@ -140,10 +140,12 @@ beforeEach(() => {
       const task = url.pathname.split('/').at(-2) ?? '';
       if (init?.method === 'POST') {
         const body = JSON.parse(String(init.body));
-        return post(task, body.session_id, body.cols, body.rows);
+        return post(task, body.session_id ?? body.worktree_id, body.cols, body.rows);
       }
       if (init?.method === 'DELETE') return remove(required(url.pathname.split('/').at(-1)));
-      return Response.json(scopes[url.searchParams.get('session_id') ?? task]);
+      return Response.json(
+        scopes[url.searchParams.get('session_id') ?? url.searchParams.get('worktree_id') ?? task],
+      );
     }),
   );
 });
@@ -154,7 +156,15 @@ function workbench() {
   const emptiedScopes = new Set<string>();
   const view = (taskId = 'chat', sessionId?: string, themeMode: 'dark' | 'light' = 'dark') => (
     <QueryClientProvider client={client}>
-      <TerminalPane {...{ taskId, sessionId, themeMode, emptiedScopes }} homePath="/home/me" />
+      <TerminalPane
+        target={
+          taskId === 'project'
+            ? { kind: 'project', projectKey: taskId, worktreeId: sessionId }
+            : { kind: 'task', taskId, sessionId }
+        }
+        {...{ themeMode, emptiedScopes }}
+        homePath="/home/me"
+      />
     </QueryClientProvider>
   );
   return { ...render(view()), view };
@@ -164,6 +174,7 @@ function workbench() {
 it('starts, switches, and closes shells without respawning an explicitly emptied scope', async () => {
   // Arrange a branch alias for the chat worktree.
   scopes.branch = scopes.chat;
+  scopes.project = scopes.chat;
   const revealed = vi.fn<(this: HTMLElement, options: ScrollIntoViewOptions) => void>();
   const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
@@ -209,6 +220,9 @@ it('starts, switches, and closes shells without respawning an explicitly emptied
   expect(screen.queryByRole('group', { name: 'Terminal sessions' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'New terminal tab' })).not.toBeInTheDocument();
   expect(remove.mock.calls).toEqual([['2'], ['1']]);
+  work.rerender(work.view('project'));
+  await screen.findByRole('button', { name: 'New terminal' });
+  expect(post).toHaveBeenCalledTimes(2);
   work.rerender(work.view('chat', 'branch'));
   fireEvent.click(await screen.findByRole('button', { name: 'New terminal' }));
   await screen.findByRole('button', { name: /Shell 3.*running/i });
@@ -288,10 +302,46 @@ it('keeps late auto-start results in their original scope', async () => {
   expect(post).toHaveBeenCalledOnce();
 });
 
-// Re-entering via a branch cannot act on a read that predates an in-flight create.
+// A project cannot submit another create while a chat starts the first terminal at the same cwd.
+it('shares the create lock across project and chat aliases', async () => {
+  // Arrange a pending create and a project checkout at the same physical path.
+  scopes.project = scopes.chat;
+  let finish!: (response: Response) => void;
+  post.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const work = workbench();
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+
+  // Act by entering the alias and allowing its first empty list to settle.
+  work.rerender(work.view('project'));
+  await waitFor(() =>
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledWith(
+      '/api/v1/web/projects/project/terminals',
+      expect.anything(),
+    ),
+  );
+  await act(async () => {});
+
+  // Assert that the first mutation still holds the canonical scope's lock.
+  expect(post).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('group', { name: 'Terminal sessions' })).not.toBeInTheDocument();
+
+  // Act by completing the chat's launch; the project must attach to that same shell.
+  const created = session('shared');
+  scopes.chat.sessions.push(created);
+  await act(async () => finish(Response.json(created, { status: 201 })));
+  expect(await screen.findByRole('button', { name: /Shell shared.*running/i })).toBeVisible();
+  expect(post).toHaveBeenCalledOnce();
+});
+
+// Re-entering via a project checkout cannot act on a read predating a chat's in-flight create.
 it('refreshes a pending alias read after creation commits', async () => {
   // Arrange a pending POST and an alias GET that will return the earlier, empty list.
-  scopes.branch = scopes.chat;
+  scopes.worktree = scopes.chat;
   const fetch = vi.mocked(globalThis.fetch);
   const fetchDefault = fetch.getMockImplementation();
   const reads = vi.fn();
@@ -299,7 +349,10 @@ it('refreshes a pending alias read after creation commits', async () => {
     throw new Error('Missing alias GET');
   };
   fetch.mockImplementation(async (input, init) => {
-    if (String(input).endsWith('session_id=branch') && !reads.mock.calls.length) {
+    if (
+      String(input).endsWith('/projects/project/terminals?worktree_id=worktree') &&
+      !reads.mock.calls.length
+    ) {
       reads();
       return new Promise((resolve) => {
         staleList = resolve;
@@ -320,7 +373,7 @@ it('refreshes a pending alias read after creation commits', async () => {
   await waitFor(() => expect(post).toHaveBeenCalledOnce());
 
   // Act by entering the alias and committing the first shell before the stale read resolves.
-  work.rerender(work.view('chat', 'branch'));
+  work.rerender(work.view('project', 'worktree'));
   await waitFor(() => expect(reads).toHaveBeenCalledOnce());
   const created = session('original');
   scopes.chat.sessions.push(created);
@@ -378,13 +431,16 @@ it('handles binary frames, resize, theme sync, reconnect and exit without losing
   expect(term.reset).toHaveBeenCalledOnce();
   const reconnected = required(Socket.instances[1]);
   expect(reconnected.url).toContain('?cols=104&rows=31');
+  const readsBeforeReplacement = vi.mocked(globalThis.fetch).mock.calls.length;
   act(() => reconnected.message('{"type":"error","error":"Attachment replaced"}'));
   expect(screen.getByRole('alert')).toHaveTextContent('Attachment replaced');
+  expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(readsBeforeReplacement);
   fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
   await waitFor(() => expect(Socket.instances).toHaveLength(3));
 
   // Act and assert: keep output and present the exit code and its controls.
   const attached = required(Socket.instances[2]);
+  scopes.chat.sessions = [{ ...required(scopes.chat.sessions[0]), status: 'exited', exit_code: 7 }];
   act(() => {
     attached.message(bytes.buffer);
     attached.message('{"type":"replay_end"}');
@@ -396,6 +452,9 @@ it('handles binary frames, resize, theme sync, reconnect and exit without losing
   expect(term.options.cursorInactiveStyle).toBe('none');
   expect(term.write).toHaveBeenLastCalledWith('\x1b[?25l');
   expect(await screen.findByRole('button', { name: /Shell live.*exited/i })).toBeVisible();
+  await waitFor(() =>
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(readsBeforeReplacement + 1),
+  );
   expect(screen.getByRole('button', { name: 'New tab' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();

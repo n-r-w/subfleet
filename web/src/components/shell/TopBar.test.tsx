@@ -50,6 +50,7 @@ describe('TopBar reload config and status indicators', () => {
     const updateSending = vi.fn();
     const controls = {
       fixed: true,
+      open: vi.fn(),
       toggle,
       close: vi.fn(),
       width: 260,

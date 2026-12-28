@@ -21,6 +21,7 @@ import { EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
 import { RemoveWorktreeDialog } from './RemoveWorktreeDialog';
 import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
+import { worktreeOverview } from './worktreeOverview';
 
 /** Keeps checkout actions aligned even when the main checkout cannot be removed. */
 function CheckoutRow({
@@ -186,26 +187,10 @@ export function ProjectWorktreesPanel({
   const importLoading = useDelayedValue(
     importing && discovery.isFetching ? 'Looking for external worktrees…' : undefined,
   );
-  // On status failure, retain registry rows and actions without presenting stale Git safety information.
-  const listing = (preview.isError ? undefined : preview.data) ?? counts.data;
-  const latest = new Map(counts.data?.worktrees.map((tree) => [tree.id, tree]));
-  const trees =
-    listing?.worktrees.map((tree) => {
-      const live = latest.get(tree.id);
-      return live
-        ? {
-            ...tree,
-            chat_count: live.chat_count,
-            running_count: live.running_count,
-            missing_on_disk:
-              counts.dataUpdatedAt >= preview.dataUpdatedAt
-                ? live.missing_on_disk
-                : tree.missing_on_disk,
-          }
-        : tree;
-    }) ?? [];
+  // On status failure, retain registry rows without presenting stale Git safety information.
+  const listing = worktreeOverview(preview.isError ? undefined : preview.data, counts.data);
+  const trees = listing?.worktrees ?? [];
   const main = listing?.main_checkout;
-  const liveMain = counts.data?.main_checkout;
   // Prefer the familiar checkout name when local and remote refs point at the same commit.
   const branches = refs.isSuccess ? refs.data : undefined;
   const mainRef = branches?.local_branches.find((ref) => ref.name === main?.branch);
@@ -317,17 +302,7 @@ export function ProjectWorktreesPanel({
             </>
           ) : (
             <>
-              {main && (
-                <CheckoutRow
-                  main
-                  homePath={homePath}
-                  tree={{
-                    ...main,
-                    chat_count: liveMain?.chat_count ?? main.chat_count,
-                    running_count: liveMain?.running_count ?? main.running_count,
-                  }}
-                />
-              )}
+              {main && <CheckoutRow main homePath={homePath} tree={main} />}
               {filtered.map((tree) => {
                 const { id } = tree;
                 return (

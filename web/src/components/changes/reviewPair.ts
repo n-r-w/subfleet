@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { fetchReviewStatus, type GitSchemas, type ReviewPair } from '../../api/git';
+import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 
 /** Selector for the status lookup; the host resolves an omitted target. */
 type ReviewSelection = Omit<ReviewPair, 'target_branch'> & {
@@ -9,7 +10,7 @@ type ReviewSelection = Omit<ReviewPair, 'target_branch'> & {
 
 /** Checkout identity and initial review selection owned by the drawer. */
 export interface ReviewContext {
-  /** Task authorizing the checkout. */ task: string;
+  /** Workspace authorizing the checkout. */ target: WorkspaceTarget;
   /** Initial lookup, with a target only if explicitly selected. */ pair: ReviewSelection;
   /** Checkout observation used to isolate cached lookups. */ state: GitSchemas['WebGitCheckoutState'];
   /** Provider and hosted repository when known on open. */ status?: GitSchemas['WebGitReviewStatus'];
@@ -35,7 +36,6 @@ export function canonicalReviewPair(
 ): ReviewPair {
   return {
     root: selection.root,
-    session_id: selection.session_id,
     remote: status.remote ?? selection.remote,
     source_branch: status.source_branch,
     target_branch: status.target_branch,
@@ -82,7 +82,7 @@ export function useReviewStatus(context: ReviewContext | undefined, pair?: Revie
   const query = useQuery({
     queryKey: [
       'gitReview',
-      context?.task,
+      context && workspaceTargetKey(context.target),
       active,
       context?.state.branch,
       context?.state.head_oid,
@@ -96,7 +96,7 @@ export function useReviewStatus(context: ReviewContext | undefined, pair?: Revie
     enabled: !!context,
     queryFn: ({ signal }) => {
       if (!context) throw Error('Checkout is unavailable.');
-      return fetchReviewStatus(context.task, active ?? context.pair, signal);
+      return fetchReviewStatus(context.target, active ?? context.pair, signal);
     },
     retry: false,
     refetchOnWindowFocus: true,

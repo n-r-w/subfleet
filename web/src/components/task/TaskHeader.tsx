@@ -10,7 +10,7 @@ import {
   stoppedChat,
   stoppedLabel,
 } from '../../utils/format';
-import { checkoutLaunchLabel, checkoutLaunchPreset } from '../chats/checkoutLaunchPreset';
+import { checkoutLaunchLabel, taskCheckoutLaunchPreset } from '../chats/checkoutLaunchPreset';
 import { ConfirmItemDelete, deletePermanently } from '../chats/TaskLifecycleMenu';
 import {
   canOfferWorktreeRemoval,
@@ -200,7 +200,7 @@ export function TaskHeader({
   const workspace = task.physical_cwd || task.cwd;
   const linked = task.worktree?.is_linked ? task.worktree : undefined;
   const branchLabel = linked?.branch || detachedCheckoutLabel;
-  const preset = checkoutLaunchPreset(task);
+  const preset = taskCheckoutLaunchPreset(task);
   const root = snapshot.workflows.find((run) => !run.session_id && run.status === 'active');
   const directory = root?.physical_cwd || root?.cwd;
   const facts = [

@@ -2,15 +2,16 @@ import { DownOutlined, MoreOutlined, ReloadOutlined, SearchOutlined } from '@ant
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { Button, Dropdown, type MenuProps } from 'antd';
 import { useState } from 'react';
+import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type {
-  ChatFilesState,
   FileBrowserMode,
   HostFilesState,
   ProjectFilesState,
+  WorkspaceFilesState,
 } from '../../state/useFileBrowser';
 import { IconButton } from '../ui/ViewHeader';
 import { HostBrowser } from './HostBrowser';
-import { ProjectTree } from './ProjectTree';
+import { canBrowseProjectFiles, ProjectTree } from './ProjectTree';
 
 /** Two file browsing modes and their inspector toolbar actions. */
 const labels = {
@@ -22,20 +23,22 @@ const labels = {
   ignored: 'Show Git-ignored files',
   collapse: 'Collapse all folders',
   hidden: 'Show hidden files',
-  workingDirectory: 'Go to chat working directory',
+  chatDirectory: 'Go to chat working directory',
+  workingDirectory: 'Go to working directory',
 };
 
-/** Independent file lists, navigation state, and capabilities for the current chat. */
+/** Independent file lists, navigation state, and capabilities for the selected checkout. */
 interface FilesPaneProps {
-  /** Task whose Files tab is selected. */
-  taskId: string;
+  /** Checkout whose Files tab is selected. */
+  target: WorkspaceTarget;
   /** Physical registered checkout path, when present. */
   registeredBase?: string;
   /** Absolute path of the currently loaded preview. */
   activePath?: string;
   /** Persistent state for the two browser modes. */
-  state: ChatFilesState;
-  update: (change: (state: ChatFilesState) => ChatFilesState) => void;
+  state: WorkspaceFilesState;
+  /** Updates the active workspace's file browser preferences. */
+  update: (change: (state: WorkspaceFilesState) => WorkspaceFilesState) => void;
   /** Recent host-folder shortcuts. */
   recent: string[];
   remember: (path: string) => void;
@@ -44,7 +47,7 @@ interface FilesPaneProps {
 
 /** Right inspector showing the selected browser and refreshing active listings in place. */
 export function FilesPane({
-  taskId,
+  target,
   registeredBase,
   activePath,
   state,
@@ -57,8 +60,10 @@ export function FilesPane({
   const [workingDirectoryRequest, setWorkingDirectoryRequest] = useState(0);
   const project = state.mode === 'project';
   const visible = project ? state.project : state.host;
-  const fetchingProjectTree = useIsFetching({ queryKey: ['projectFiles', taskId] });
-  const fetchingProjectSearch = useIsFetching({ queryKey: ['projectSearch', taskId] });
+  const projectUnavailable = project && !canBrowseProjectFiles(target, registeredBase);
+  const targetKey = workspaceTargetKey(target);
+  const fetchingProjectTree = useIsFetching({ queryKey: ['projectFiles', targetKey] });
+  const fetchingProjectSearch = useIsFetching({ queryKey: ['projectSearch', targetKey] });
   const fetchingHost = useIsFetching({ queryKey: ['hostFiles'] });
   const refreshing = project ? fetchingProjectTree + fetchingProjectSearch > 0 : fetchingHost > 0;
   const setMode = (mode: FileBrowserMode) => update((old) => ({ ...old, mode }));
@@ -79,11 +84,11 @@ export function FilesPane({
     // Refetch active queries in place so expanded branches and scroll position remain mounted.
     if (project) {
       void queryClient.invalidateQueries({
-        queryKey: ['projectFiles', taskId],
+        queryKey: ['projectFiles', targetKey],
         refetchType: 'active',
       });
       void queryClient.invalidateQueries({
-        queryKey: ['projectSearch', taskId],
+        queryKey: ['projectSearch', targetKey],
         refetchType: 'active',
       });
     } else {
@@ -125,7 +130,7 @@ export function FilesPane({
             ? [
                 {
                   key: 'working',
-                  label: labels.workingDirectory,
+                  label: target.kind === 'task' ? labels.chatDirectory : labels.workingDirectory,
                   onClick: () => setWorkingDirectoryRequest((old) => old + 1),
                 },
               ]
@@ -155,14 +160,14 @@ export function FilesPane({
             label={labels.search}
             icon={<SearchOutlined />}
             aria-pressed={visible.searchOpen}
-            disabled={project && !registeredBase}
+            disabled={projectUnavailable}
             onClick={toggleSearch}
           />
           <IconButton
             label={labels.refresh}
             icon={<ReloadOutlined />}
             loading={refreshing}
-            disabled={project && !registeredBase}
+            disabled={projectUnavailable}
             onClick={refreshVisible}
           />
           <Dropdown trigger={['click']} placement="bottomRight" menu={options}>
@@ -172,7 +177,7 @@ export function FilesPane({
       </div>
       {project ? (
         <ProjectTree
-          taskId={taskId}
+          target={target}
           registeredBase={registeredBase}
           state={state.project}
           update={updateProject}

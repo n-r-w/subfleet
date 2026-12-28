@@ -27,7 +27,7 @@ const fileTitle = 'File viewer';
 export type PreviewMode = 'preview' | 'raw';
 
 /** Surface that owns the viewer toolbar and navigation. */
-export type ViewerPresentation = 'standalone' | 'drawer';
+export type ViewerPresentation = 'standalone' | 'drawer' | 'inline';
 
 // File identity, rendering state, and actions for the viewer toolbar.
 interface HeaderProps {
@@ -45,7 +45,7 @@ interface HeaderProps {
   copyNotice: string;
   /** Surface owning the toolbar. */
   presentation: ViewerPresentation;
-  /** Chat directory used to enable relative-path copying for project files. */
+  /** Checkout directory used to enable relative-path copying. */
   registeredBase?: string;
   // Active presentation mode.
   mode: PreviewMode;

@@ -9,7 +9,7 @@ import {
   fetchChanges,
   fetchDiff,
 } from '../../api/client';
-import type { Diff } from '../../api/types';
+import { type Diff, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
 import type { Review } from '../../state/useReview';
@@ -38,43 +38,41 @@ const PatchDiff = lazy(() =>
 
 // Loads checkout status and refreshes it when the task subtree records a new outcome.
 export function useCheckout(
+  target: WorkspaceTarget | undefined,
   snapshot: TaskState | undefined,
-  session: string | undefined,
   enabled: boolean,
   outcomeCursor: number | undefined,
   scope?: ChangesOptions,
 ) {
-  const task = snapshot?.task.id;
+  const targetKey = target && workspaceTargetKey(target);
   const queryKey = [
     'changes',
-    task,
-    session,
+    targetKey,
     snapshot?.sessions.map((member) => member.id),
     scope?.base,
     scope?.commit,
   ];
   const key = hashKey(queryKey);
-  const activeKey = enabled && task ? key : undefined;
+  const activeKey = enabled && target ? key : undefined;
   const query = useQuery({
     queryKey,
     enabled: activeKey !== undefined,
-    queryFn: ({ signal }) =>
-      scope?.base || scope?.commit
-        ? fetchChanges(task as string, session, scope, signal)
-        : fetchChanges(task as string, session, signal),
-    placeholderData: (previous, query) =>
-      query?.queryKey[1] === task && query?.queryKey[2] === session ? previous : undefined,
+    queryFn: ({ signal }) => {
+      if (!target) throw Error('Checkout is unavailable.');
+      return fetchChanges(target, scope, signal);
+    },
+    placeholderData: (previous, query) => (query?.queryKey[1] === targetKey ? previous : undefined),
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: true,
   });
   const { refetch } = query;
   useEffect(() => {
-    if (!enabled || !task) return;
+    if (!enabled || !targetKey) return;
     const refresh = () => void refetch();
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [enabled, task, refetch]);
+  }, [enabled, targetKey, refetch]);
   const waitingForInitialRead = query.data === undefined && query.fetchStatus !== 'idle';
   const last = useRef({ key: activeKey, cursor: outcomeCursor });
   useEffect(() => {
@@ -193,8 +191,8 @@ export interface CheckoutProps {
   checkout: ReturnType<typeof useCheckout>;
   /** Current review route and navigation actions. */
   review: Review;
-  /** Subagent checkout selection, if not reviewing the chat checkout. */
-  session?: string;
+  /** Checkout selected by the operator. */
+  target: WorkspaceTarget;
   /** Whether the chat itself runs in a linked worktree. */
   linkedRoot?: boolean;
   /** Registered chat directory preferred for relative references it contains. */
@@ -294,8 +292,7 @@ function Patch({
 
 // Keeps file navigation outside the deferred patch renderer.
 export function DiffView({
-  task,
-  session,
+  target,
   linkedRoot,
   review,
   checkout,
@@ -309,14 +306,13 @@ export function DiffView({
   uncommitted?: boolean;
   /** Restricts file navigation to matching paths. */
   search?: string;
-  /** Task whose checkout is being reviewed. */
-  task: string;
   /** Color scheme used by the patch renderer. */
   theme: ThemeMode;
   /** Closes the unified right drawer showing this diff. */
   onClose?: () => void;
 }) {
   const { path, root } = review;
+  const session = target.kind === 'task' ? target.sessionId : undefined;
   const basenameStart = (path?.lastIndexOf('/') ?? -1) + 1;
   const filename = path?.slice(basenameStart) ?? '';
   const reference = root && path ? checkoutReference(root, path, registeredBase) : undefined;
@@ -352,11 +348,26 @@ export function DiffView({
     identities.some(matches);
   const branch = valid ? data.branch || detachedCheckoutLabel : undefined;
   const query = useQuery({
-    queryKey: ['diff', task, session, root, path, layer, base, commit, checkout.dataUpdatedAt],
-    queryFn: ({ signal }) =>
-      layer === 'local'
-        ? fetchDiff(task, session, root as string, path as string, signal)
-        : fetchDiff(task, session, root as string, path as string, { layer, base, commit }, signal),
+    queryKey: [
+      'diff',
+      workspaceTargetKey(target),
+      root,
+      path,
+      layer,
+      base,
+      commit,
+      checkout.dataUpdatedAt,
+    ],
+    queryFn: ({ signal }) => {
+      if (!root || !path) throw Error('Diff is unavailable.');
+      return fetchDiff(
+        target,
+        root,
+        path,
+        layer === 'local' ? undefined : { layer, base, commit },
+        signal,
+      );
+    },
     enabled: valid,
     gcTime: 0,
     retry: false,

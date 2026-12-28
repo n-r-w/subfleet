@@ -3,24 +3,16 @@ import { Drawer, Spin } from 'antd';
 import type { ComponentProps } from 'react';
 import { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import { fetchWebFile, WebFileApiError } from '../../api/client';
-import {
-  cachedFileGrant,
-  type FileOrigin,
-  type FileTarget,
-  renewFileGrant,
-} from '../../state/sourceFiles';
+import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/sourceFiles';
 import type { ThemeMode } from '../../state/theme';
-import type { BrowserPreviewEntry } from '../../state/useFileBrowser';
 import type { Review } from '../../state/useReview';
 import { DiffView, type useCheckout } from '../changes/Changes';
 import type GitReviewDrawerComponent from '../changes/GitReviewDrawer';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { ViewHeader } from '../ui/ViewHeader';
 
-// Defer viewer code until the open drawer has a resolved file target.
-const FileViewer = lazy(() =>
-  import('./FileViewer').then(({ FileViewer }) => ({ default: FileViewer })),
-);
+import { BrowserFilePreview, type BrowserPreviewProps, LazyFileViewer } from './BrowserFilePreview';
 
 /** Hosted review loads separately from file and patch inspection. */
 const GitReviewDrawer = lazy(() => import('../changes/GitReviewDrawer'));
@@ -34,30 +26,15 @@ const diffDrawerWidth = 'min(920px, 94vw)';
 /** Compact width for the hosted review form. */
 const reviewDrawerWidth = 'min(640px, 94vw)';
 
-/** Transient browser-opened preview stack routed into the unified right drawer. */
-export interface BrowserDrawerProps {
-  /** Active task owning the Files browser open. */
-  taskId: string;
-  /** Ordered root browser open and nested Markdown links. */
-  stack: BrowserPreviewEntry[];
-  /** Saved Markdown scroll positions across stack entries. */
-  positions: Map<string, number>;
-  /** Navigates back to the prior nested preview in the stack. */
-  onBack: () => void;
-  /** Closes the browser preview drawer. */
-  onClose: () => void;
-  /** Opens a nested Markdown link on top of the current browser preview stack. */
-  onOpenNested: (target: FileTarget) => void;
-}
+/** Browser-owned arguments for a drawer preview. */
+type BrowserDrawerProps = Omit<BrowserPreviewProps, 'mode' | 'registeredBase' | 'onLoadedPath'>;
 
 /** Git diff state rendered in the same unified right drawer. */
 export interface DiffDrawerProps {
-  /** Active task whose checkout diff is displayed. */
-  taskId: string;
+  /** Checkout whose diff is displayed. */
+  target: WorkspaceTarget;
   /** Live checkout query backing diff paging and refresh. */
   checkout: ReturnType<typeof useCheckout>;
-  /** Selected worktree session ID, when inspecting a subagent checkout. */
-  session?: string;
   /** Whether the root chat uses a linked worktree. */
   linkedRoot?: boolean;
   /** Active theme forwarded to syntax-highlighted diff rendering. */
@@ -183,16 +160,6 @@ export function FileViewerDrawer({
     />
   );
 
-  const browserBack = browser && browser.stack.length > 1 ? browser.onBack : undefined;
-  const browserFallbackNavigation = (
-    <ViewHeader
-      className="sf-viewer-header"
-      heading={<strong>{browserEntry?.name ?? viewerTitle}</strong>}
-      onBack={browserBack}
-      onClose={browser?.onClose}
-    />
-  );
-
   return (
     <Drawer
       open={mode !== undefined}
@@ -211,7 +178,7 @@ export function FileViewerDrawer({
         (data ? (
           <ChunkErrorBoundary key={key} navigation={linkFallbackNavigation}>
             <Suspense fallback={<ChunkLoading navigation={linkFallbackNavigation} />}>
-              <FileViewer
+              <LazyFileViewer
                 presentation="drawer"
                 positions={positions}
                 token={data.token}
@@ -234,48 +201,17 @@ export function FileViewerDrawer({
             </div>
           </>
         ))}
-      {mode === 'browser' && browser && browserEntry && (
-        <ChunkErrorBoundary key={browserEntry.requestId} navigation={browserFallbackNavigation}>
-          <Suspense fallback={<ChunkLoading navigation={browserFallbackNavigation} />}>
-            {browserEntry.kind === 'browser' ? (
-              <FileViewer
-                key={browserEntry.requestId}
-                presentation="drawer"
-                positions={browser.positions}
-                scrollKey={browserEntry.scrollKey}
-                browserRequest={{
-                  taskId: browser.taskId,
-                  scope: browserEntry.scope,
-                  path: browserEntry.path,
-                  requestId: browserEntry.requestId,
-                }}
-                registeredBase={registeredBase}
-                onLoadedPath={onLoadedPath}
-                onClose={browser.onClose}
-                onBack={browserBack}
-                onNavigateFile={browser.onOpenNested}
-              />
-            ) : (
-              <FileViewer
-                key={browserEntry.requestId}
-                presentation="drawer"
-                positions={browser.positions}
-                scrollKey={browserEntry.scrollKey}
-                token={browserEntry.token}
-                lineStart={browserEntry.lineStart}
-                lineEnd={browserEntry.lineEnd}
-                registeredBase={registeredBase}
-                onLoadedPath={onLoadedPath}
-                onClose={browser.onClose}
-                onBack={browserBack}
-                onNavigateFile={browser.onOpenNested}
-              />
-            )}
-          </Suspense>
-        </ChunkErrorBoundary>
+      {mode === 'browser' && browser && (
+        <BrowserFilePreview
+          {...browser}
+          mode="drawer"
+          registeredBase={registeredBase}
+          onLoadedPath={onLoadedPath}
+        />
       )}
       {mode === 'review' && hosted && (
         <ChunkErrorBoundary
+          key={workspaceTargetKey(hosted.context.target)}
           navigation={
             <ViewHeader heading={<strong>Hosted review</strong>} onClose={hosted.close} />
           }
@@ -296,7 +232,7 @@ export function FileViewerDrawer({
       {mode === 'diff' && diff && (
         <DiffView
           key={JSON.stringify([
-            review.worktree,
+            workspaceTargetKey(diff.target),
             review.root,
             review.path,
             review.diffLayer,
@@ -304,8 +240,7 @@ export function FileViewerDrawer({
             review.diffCommit,
           ])}
           checkout={diff.checkout}
-          task={diff.taskId}
-          session={diff.session}
+          target={diff.target}
           linkedRoot={diff.linkedRoot}
           review={review}
           theme={diff.theme}

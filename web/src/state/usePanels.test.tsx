@@ -1,0 +1,32 @@
+import { act, renderHook } from '@testing-library/react';
+import type { PropsWithChildren } from 'react';
+import { MemoryRouter } from 'react-router';
+import { expect, it } from 'vitest';
+import { usePanels } from './usePanels';
+
+/** Hosts the panel state at a real router location. */
+function Router({ children }: PropsWithChildren) {
+  return <MemoryRouter>{children}</MemoryRouter>;
+}
+
+// Explicit opening is idempotent and a subsequent manual closure persists.
+it('opens the Inspector explicitly without undoing a later manual closure', () => {
+  // Arrange a manually closed Inspector.
+  const { result, unmount } = renderHook(usePanels, { wrapper: Router });
+  act(() => result.current.activity.close());
+
+  // Act twice, as when another project is selected in an already open Inspector.
+  act(() => result.current.activity.open());
+  act(() => result.current.activity.open());
+
+  // Assert that explicit opening does not toggle the panel off.
+  expect(result.current.activity.visible).toBe(true);
+
+  // Act by closing the panel and mounting a new Workbench.
+  act(() => result.current.activity.close());
+  unmount();
+  const reopened = renderHook(usePanels, { wrapper: Router });
+
+  // Assert that the latest manual preference wins.
+  expect(reopened.result.current.activity.visible).toBe(false);
+});

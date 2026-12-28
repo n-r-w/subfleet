@@ -28,7 +28,7 @@ import {
   TaskStageSubmenu,
 } from '../workstages/StagePickerPopover';
 import { SET_STAGE_LABEL } from '../workstages/workStageMeta';
-import { checkoutLaunchLabel, checkoutLaunchPreset } from './checkoutLaunchPreset';
+import { checkoutLaunchLabel, taskCheckoutLaunchPreset } from './checkoutLaunchPreset';
 import { DeleteTaskWorktreeModal } from './DeleteTaskWorktreeModal';
 import {
   canOfferWorktreeRemoval,
@@ -157,7 +157,9 @@ export function TaskLifecycleMenu({
   const items: MenuProps['items'] = [];
   const linked = task.worktree?.is_linked;
   const checkout =
-    task.project.is_git && (!linked || task.worktree?.id) ? checkoutLaunchPreset(task) : undefined;
+    task.project.is_git && (!linked || task.worktree?.id)
+      ? taskCheckoutLaunchPreset(task)
+      : undefined;
   if (checkout && onNewInCheckout)
     items.push({
       key: 'launch',

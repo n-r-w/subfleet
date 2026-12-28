@@ -2,8 +2,13 @@ import { CopyOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
-import { buildFileContentUrl, fetchWebFile, openWebFile, WebFileApiError } from '../../api/client';
-import type { WebFileResponse } from '../../api/types';
+import {
+  buildFileContentUrl,
+  fetchWebFile,
+  openBrowserFile,
+  WebFileApiError,
+} from '../../api/client';
+import { type WebFileResponse, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { FileTarget } from '../../state/sourceFiles';
 import { useReferenceActions } from '../files/ReferenceActions';
 import type { LineRange } from './CodeViewer';
@@ -25,8 +30,8 @@ const lineCopyLabels = {
 
 /** Identifies a browser open whose POST response is already a complete inspection. */
 export interface BrowserRequest {
-  /** Chat to which the server grants this file. */
-  taskId: string;
+  /** Owner to which the server grants this file. */
+  target: WorkspaceTarget;
   /** Path resolution rules. */
   scope: 'project' | 'host';
   /** Navigation path as supplied by the browser. */
@@ -45,7 +50,7 @@ type ViewerSource =
     }
   | (FileTarget & { browserRequest?: never });
 
-/** Navigation and path-copy context shared by drawer and standalone viewer surfaces. */
+/** Navigation and path-copy context shared across viewer surfaces. */
 type ViewerProps = ViewerSource & {
   /** Saved Markdown reading offsets. */
   positions: Map<string, number>;
@@ -53,7 +58,7 @@ type ViewerProps = ViewerSource & {
   presentation: ViewerPresentation;
   /** Independent position identity for this preview stack entry. */
   scrollKey?: string;
-  /** Chat directory enabling relative-path copy controls. */
+  /** Checkout directory enabling relative-path copy controls. */
   registeredBase?: string;
   /** Reports the loaded absolute path for Files row highlighting. */
   onLoadedPath?: (path?: string) => void;
@@ -109,7 +114,11 @@ export function FileViewer({
   const queryClient = useQueryClient();
   const isBrowserOpen = !!browserRequest;
   const queryKey = browserRequest
-    ? (['browserFile', browserRequest.taskId, browserRequest.requestId] as const)
+    ? ([
+        'browserFile',
+        workspaceTargetKey(browserRequest.target),
+        browserRequest.requestId,
+      ] as const)
     : (['webFile', token] as const);
   // A transient failure of the replacement grant must not restart the entire recovery.
   const triedRecovery = useRef(false);
@@ -125,12 +134,9 @@ export function FileViewer({
     queryFn: async ({ signal, client, queryKey }) => {
       // Reinspect browser opens through the same POST, including after a failed download probe.
       if (browserRequest)
-        return openWebFile(
-          {
-            task_id: browserRequest.taskId,
-            scope: browserRequest.scope,
-            path: browserRequest.path,
-          },
+        return openBrowserFile(
+          browserRequest.target,
+          { scope: browserRequest.scope, path: browserRequest.path },
           signal,
         );
       const resetRecovery = () => {

@@ -3,7 +3,7 @@ import { Button } from 'antd';
 import { useEffect, useState } from 'react';
 import type { DiffOptions } from '../../api/client';
 import { GitApiError, type GitSchemas, git } from '../../api/git';
-import type { Changes } from '../../api/types';
+import { type Changes, workspaceTargetKey } from '../../api/types';
 import { invalidateQueryFamily } from '../../state/fleetRefresh';
 import type { CheckoutProps } from './Changes';
 import {
@@ -38,7 +38,6 @@ export interface CheckoutWork {
 
 /** Changes list and Git controls run only when the inspector opens Changes. */
 interface PanelProps extends CheckoutProps {
-  /** Managed task. */ task: string;
   /** Operator home for display paths. */ homePath?: string;
   /** Current file list scope. */ scope: TreeScope;
   /** Changes the file scope without selecting another checkout. */ setScope: (
@@ -103,7 +102,13 @@ export default function ChangesPanel(props: PanelProps) {
         )}
       </CheckoutIdentity>
     );
-  return <CheckoutChanges key={data.root} {...props} data={data} />;
+  return (
+    <CheckoutChanges
+      key={JSON.stringify([workspaceTargetKey(props.target), data.root])}
+      {...props}
+      data={data}
+    />
+  );
 }
 
 /** Git composition for one live physical checkout. */
@@ -112,14 +117,13 @@ function CheckoutChanges({
   ...props
 }: PanelProps & { /** Latest checkout projection. */ data: Changes }) {
   const {
-    task,
+    target,
     work,
     updateWork,
     checkout,
     scope,
     setScope,
     openReview,
-    session,
     review,
     registeredBase,
     open,
@@ -159,12 +163,14 @@ function CheckoutChanges({
     if (review.path) review.closeDiff();
     setScope(remember ? { ...next, baseBranch: state?.branch } : next);
   };
-  const request = useDraftRequest(JSON.stringify([root, state?.branch, session]));
+  const request = useDraftRequest(
+    JSON.stringify([root, state?.branch, workspaceTargetKey(target)]),
+  );
   const staged = data.files.filter((file) => file.index.status).length;
   const unstaged = data.files.filter((file) => file.worktree.status).length;
   const staleDraft = !!current.draft.hash && current.draft.hash !== state?.index_hash;
   const verified = !!state && !checkout.isPlaceholderData && !current.stale;
-  const target = { root, session_id: session };
+  const selection = { root };
   const context =
     state?.branch &&
     state.remotes.length &&
@@ -172,10 +178,10 @@ function CheckoutChanges({
     !state.detached &&
     !checkout.isPlaceholderData
       ? ({
-          task,
+          target,
           state,
           pair: {
-            ...target,
+            ...selection,
             remote:
               state.upstream_remote && state.upstream_remote !== '.'
                 ? state.upstream_remote
@@ -230,8 +236,8 @@ function CheckoutChanges({
       { stage: 'Stage', unstage: 'Unstage', discard: 'Discard', deleteUntracked: 'Delete' }[action],
       async () => {
         if (action === 'deleteUntracked') {
-          if (paths?.length) await git.deleteUntracked(task, { ...target, paths });
-        } else await git[action](task, { ...target, ...(paths ? { paths } : { all: true }) });
+          if (paths?.length) await git.deleteUntracked(target, { ...selection, paths });
+        } else await git[action](target, { ...selection, ...(paths ? { paths } : { all: true }) });
       },
     );
   };
@@ -264,8 +270,8 @@ function CheckoutChanges({
       void execute(gitActionLabels[action], async () => {
         if (action === 'commit' || action === 'commitPush') {
           if (action === 'commitPush' && !push) return;
-          const result = await git.commit(task, {
-            ...target,
+          const result = await git.commit(target, {
+            ...selection,
             message: current.draft.text,
             expected_branch: state.branch,
             expected_index_hash: state.index_hash,
@@ -279,18 +285,18 @@ function CheckoutChanges({
               }),
             });
         } else if (action === 'fetch') {
-          await git.fetch(task, {
-            ...target,
+          await git.fetch(target, {
+            ...selection,
             remote:
               state.upstream_remote && state.upstream_remote !== '.'
                 ? state.upstream_remote
                 : state.remote,
           });
           if (partial) update({ partial: { ...partial, fetched: true } });
-        } else if (action === 'pull') await git.pull(task, target);
+        } else if (action === 'pull') await git.pull(target, selection);
         else if (push && (action === 'push' || action === 'publish' || action === 'force')) {
-          await git.push(task, {
-            ...target,
+          await git.push(target, {
+            ...selection,
             ...push,
             ...(action === 'force'
               ? { force_with_lease: true, expected_upstream_oid: state.upstream_oid }
@@ -316,7 +322,7 @@ function CheckoutChanges({
     if (!state || blocked) return;
     void request.run(
       (signal) =>
-        git.draftCommit(task, { ...target, expected_index_hash: state.index_hash }, signal),
+        git.draftCommit(target, { ...selection, expected_index_hash: state.index_hash }, signal),
       (result) => update({ draft: { text: result.message, hash: result.index_hash } }),
     );
   };
@@ -338,7 +344,7 @@ function CheckoutChanges({
               checkout={(branch, create) => {
                 setBranchOpen(false);
                 void execute(create ? 'Create branch' : 'Switch branch', async () => {
-                  await git.checkout(task, { ...target, branch, create });
+                  await git.checkout(target, { ...selection, branch, create });
                   setScope({});
                 });
               }}

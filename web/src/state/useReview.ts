@@ -21,33 +21,65 @@ export function taskPath(id: string) {
 /** Right inspector views, independent of the active review and source links. */
 type InspectorTab = 'activity' | 'changes' | 'files' | 'terminal';
 
-/** Defaults missing or unsupported panel values to Activity. */
-function inspectorTab(query: URLSearchParams): InspectorTab {
-  const requested = query.get('panel');
-  return requested === 'changes' || requested === 'files' || requested === 'terminal'
+/** Project routing context once its checkout capabilities are known. */
+interface ProjectRoute {
+  /** Immutable project identity. */
+  projectKey: string;
+  /** Whether the project offers Changes. */
+  isGit: boolean;
+}
+
+/** Carries compatible Inspector state onto a different project. */
+export function projectDestination(project: ProjectRoute, search: string) {
+  const panel = compatiblePanel(new URLSearchParams(search).get('panel'), project);
+  return `${projectPath(project.projectKey)}${panel ? `?panel=${panel}` : ''}`;
+}
+
+/** Builds a project route without an open preview. */
+function projectPath(key: string) {
+  return `/projects/${encodeURIComponent(key)}`;
+}
+
+/** Default Inspector tab when the URL has no compatible selection. */
+function defaultPanel(project?: ProjectRoute): InspectorTab {
+  return project ? (project.isGit ? 'changes' : 'files') : 'activity';
+}
+
+/** Keeps explicitly requested tabs only where that Inspector offers them. */
+function compatiblePanel(
+  requested: string | null,
+  project?: ProjectRoute,
+): InspectorTab | undefined {
+  return requested === 'files' ||
+    requested === 'terminal' ||
+    (requested === 'activity' && !project) ||
+    (requested === 'changes' && (!project || project.isGit))
     ? requested
-    : 'activity';
+    : undefined;
 }
 
 /** Carries the Inspector tab across chat selections without chat-specific review state. */
 export function taskDestination(id: string, search: string) {
-  const panel = inspectorTab(new URLSearchParams(search));
-  return panel === 'activity' ? taskPath(id) : `${taskPath(id)}?panel=${panel}`;
+  const panel = compatiblePanel(new URLSearchParams(search).get('panel'));
+  return panel && panel !== 'activity' ? `${taskPath(id)}?panel=${panel}` : taskPath(id);
 }
 
 // Only semantic opens push. The depth records how far back the original
 // task is, so dismissing a nested review never traps Back at a direct URL.
-export function useReview(task?: string, session?: string) {
+export function useReview(task?: string, session?: string, project?: ProjectRoute) {
   const location = useLocation();
   const navigate = useNavigate();
   const query = new URLSearchParams(location.search);
-  const panel = inspectorTab(query);
-  const worktree = query.get('worktree') || undefined;
-  const base = task ? taskPath(task) : '/';
-  const inspector = () => {
+  const explicitPanel = compatiblePanel(query.get('panel'), project);
+  const panel = explicitPanel ?? defaultPanel(project);
+  const worktree = project ? undefined : query.get('worktree') || undefined;
+  const checkout = project ? query.get('checkout') || undefined : undefined;
+  const base = project ? projectPath(project.projectKey) : task ? taskPath(task) : '/';
+  const inspector = (tab = explicitPanel) => {
     const params = new URLSearchParams();
-    if (panel !== 'activity') params.set('panel', panel);
-    if (panel === 'changes' && worktree) params.set('worktree', worktree);
+    if (tab && tab !== 'activity') params.set('panel', tab);
+    if (tab === 'changes' && worktree) params.set('worktree', worktree);
+    if (checkout) params.set('checkout', checkout);
     return params;
   };
   const depth: number = location.state?.reviewDepth ?? 0;
@@ -93,10 +125,8 @@ export function useReview(task?: string, session?: string) {
       return;
     }
     if (!session && !path && next === panel) return;
-    const params = new URLSearchParams();
-    if (next !== 'activity') params.set('panel', next);
-    if (next === 'changes' && worktree) params.set('worktree', worktree);
-    visit(base, params, false, 0);
+    if (!compatiblePanel(next, project)) return;
+    visit(base, inspector(next), false, 0);
   }
   function selectWorktree(target?: string) {
     if (!session && !path && panel === 'changes' && worktree === target) return;
@@ -104,13 +134,21 @@ export function useReview(task?: string, session?: string) {
     if (target) params.set('worktree', target);
     visit(base, params, false, 0);
   }
-  function diff(checkout: string, file: string, scope?: DiffOptions) {
-    const params = new URLSearchParams({ panel: 'changes', root: checkout, diff: file });
+  function selectCheckout(id?: string, replace = false) {
+    if (!project || id === checkout) return;
+    const params = inspector();
+    if (id) params.set('checkout', id);
+    else params.delete('checkout');
+    visit(base, params, replace, 0);
+  }
+  function diff(directory: string, file: string, scope?: DiffOptions) {
+    const params = inspector('changes');
+    params.set('root', directory);
+    params.set('diff', file);
     if (scope?.layer && scope.layer !== 'local') params.set('layer', scope.layer);
     if (scope?.base) params.set('base', scope.base);
     if (scope?.commit) params.set('commit', scope.commit);
-    if (worktree) params.set('worktree', worktree);
-    visit(base, params, !!path && root === checkout);
+    visit(base, params, !!path && root === directory);
   }
   function openFile(request: FileRequest) {
     const params = new URLSearchParams(query);
@@ -166,6 +204,8 @@ export function useReview(task?: string, session?: string) {
   return {
     panel,
     worktree,
+    checkout,
+    selectCheckout,
     inTask: location.pathname.startsWith('/tasks/'),
     root,
     path,

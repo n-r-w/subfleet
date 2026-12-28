@@ -10,6 +10,8 @@ import {
   listDirectories,
   WebFileApiError,
 } from './client';
+import { fetchReviewStatus, git } from './git';
+import { type WorkspaceTarget, workspaceTargetKey } from './types';
 
 describe('Work-stage and board API', () => {
   const signal = new AbortController().signal;
@@ -116,6 +118,153 @@ it('serializes absolute history seeks and durable anchors on both snapshot endpo
   }
 });
 
+describe('Project checkout Inspector API', () => {
+  /** Registered project and checkout using reserved URL characters. */
+  const target = {
+    kind: 'project',
+    projectKey: 'p/x',
+    worktreeId: 'w:y',
+  } satisfies WorkspaceTarget;
+  /** URL shared by the project checkout operations. */
+  const rootUrl = '/api/v1/web/projects/p%2Fx';
+
+  // Project checkout reads keep the selected worktree and do not send a chat selector.
+  it.each([
+    [
+      () => workspace.fetchWorkspaceFileTree(target, { path: '', includeIgnored: false }),
+      '/files/tree',
+      { worktree_id: 'w:y', path: '', include_ignored: 'false' },
+    ],
+    [
+      () => workspace.searchWorkspaceFiles(target, { q: 'a b' }),
+      '/files/search',
+      { worktree_id: 'w:y', q: 'a b' },
+    ],
+    [
+      () => workspace.fetchChanges(target, { base: 'refs/heads/main' }),
+      '/changes',
+      { worktree_id: 'w:y', base: 'refs/heads/main' },
+    ],
+    [
+      () => workspace.fetchDiff(target, '/root', 'a.ts', { layer: 'staged' }),
+      '/diff',
+      { worktree_id: 'w:y', root: '/root', path: 'a.ts', layer: 'staged' },
+    ],
+    [() => workspace.listWebTerminals(target), '/terminals', { worktree_id: 'w:y' }],
+    [
+      () => fetchReviewStatus(target, { root: '/root', source_branch: 'topic' }),
+      '/git/review',
+      { worktree_id: 'w:y', root: '/root', source: 'topic' },
+    ],
+  ] as const)('reads the selected project workspace via %s', async (call, path, query) => {
+    // Arrange a daemon response.
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+    try {
+      // Act through real transport serialization.
+      await call();
+      // Assert that only the project checkout and operation filters cross the wire.
+      const url = new URL(String(fetch.mock.calls[0]?.[0]), 'http://localhost');
+      expect(url.pathname).toBe(rootUrl + path);
+      expect(Object.fromEntries(url.searchParams)).toEqual(query);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  // Browser requests always have one owner; only a project-relative open uses a worktree selector.
+  it.each(['project', 'host'] as const)(
+    'opens a file in %s scope with its allowed selector',
+    async (scope) => {
+      // Arrange a daemon file inspection.
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+      try {
+        // Act through the grant request.
+        await workspace.openBrowserFile(target, { scope, path: 'a.ts' });
+        // Assert the project owner and scope-dependent selector.
+        const [url, init] = fetch.mock.calls[0] ?? [];
+        expect(url).toBe('/api/v1/web/files/open');
+        expect(JSON.parse(String(init?.body))).toEqual({
+          project_key: 'p/x',
+          path: 'a.ts',
+          scope,
+          ...(scope === 'project' ? { worktree_id: 'w:y' } : {}),
+        });
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
+
+  // Every project Git write uses the same checkout identity and preserves the expected root guard.
+  it('sends all checkout Git commands under the project and starts its terminal', async () => {
+    // Arrange common guard and branch arguments.
+    const root = '/root';
+    const pair = { root, source_branch: 'topic', target_branch: 'main' };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+    try {
+      // Act through all explicit write APIs.
+      await Promise.all([
+        git.stage(target, { root, paths: ['a.ts'] }),
+        git.unstage(target, { root, all: true }),
+        git.discard(target, { root, paths: ['a.ts'] }),
+        git.deleteUntracked(target, { root, paths: ['b.ts'] }),
+        git.commit(target, { root, message: 'Commit', expected_index_hash: 'index' }),
+        git.push(target, { root, remote: 'origin', destination_branch: 'topic' }),
+        git.fetch(target, { root }),
+        git.pull(target, { root }),
+        git.checkout(target, { root, branch: 'main' }),
+        git.createReview(target, { ...pair, title: 'Review', description: '', draft: false }),
+        git.draftCommit(target, { root, expected_index_hash: 'index' }),
+        git.draftReview(target, pair),
+        workspace.createWebTerminal(target, { cols: 80, rows: 24 }),
+      ]);
+      // Assert exact endpoints, guards, selector exclusivity and terminal dimensions.
+      const paths = [
+        'stage',
+        'unstage',
+        'discard',
+        'delete-untracked',
+        'commit',
+        'push',
+        'fetch',
+        'pull',
+        'checkout',
+        'review',
+        'draft-commit',
+        'draft-review',
+      ];
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        ...paths.map((path) => `${rootUrl}/git/${path}`),
+        `${rootUrl}/terminals`,
+      ]);
+      for (const [, init] of fetch.mock.calls.slice(0, -1)) {
+        expect(init?.method).toBe('POST');
+        const body = JSON.parse(String(init?.body));
+        expect(body).toMatchObject({ root, worktree_id: 'w:y' });
+        expect(body).not.toHaveProperty('session_id');
+      }
+      expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({
+        cols: 80,
+        rows: 24,
+        worktree_id: 'w:y',
+      });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  // A checkout identity cannot collide with another owner or route namespace.
+  it('separates owners containing delimiters from optional checkout selectors', () => {
+    // Arrange comparable task and project identities.
+    const main = { kind: 'project', projectKey: 'p:x' } as const;
+    const linked = { kind: 'project', projectKey: 'p', worktreeId: 'x' } as const;
+    const chat = { kind: 'task', taskId: 'p', sessionId: 'x' } as const;
+    // Act and assert: all three scopes have stable distinct keys.
+    expect(new Set([main, linked, chat].map(workspaceTargetKey)).size).toBe(3);
+    expect(workspaceTargetKey({ ...main, worktreeId: undefined })).toBe(workspaceTargetKey(main));
+  });
+});
+
 describe('File browser API', () => {
   const signal = new AbortController().signal;
   // All browser reads encode their scope and keep explicit empty or false filters.
@@ -123,11 +272,20 @@ describe('File browser API', () => {
     [
       'tasks/a%2Fb/files/tree?path=src%2Ftests&include_ignored=false',
       () =>
-        workspace.fetchTaskFileTree('a/b', { path: 'src/tests', includeIgnored: false }, signal),
+        workspace.fetchWorkspaceFileTree(
+          { kind: 'task', taskId: 'a/b' },
+          { path: 'src/tests', includeIgnored: false },
+          signal,
+        ),
     ],
     [
       'tasks/a%2Fb/files/search?q=a+b&include_ignored=true',
-      () => workspace.searchTaskFiles('a/b', { q: 'a b', includeIgnored: true }, signal),
+      () =>
+        workspace.searchWorkspaceFiles(
+          { kind: 'task', taskId: 'a/b' },
+          { q: 'a b', includeIgnored: true },
+          signal,
+        ),
     ],
     [
       'fs/entries?path=%7E%2F&show_hidden=false&dirs_only=true&prefix=',
@@ -167,7 +325,9 @@ describe('File browser API', () => {
       .mockResolvedValueOnce(Response.json({ error: 'Bad path' }, { status: 400 }));
     try {
       // Act and assert both error envelopes use the browser error contract.
-      await expect(workspace.fetchTaskFileTree('t', {})).rejects.toMatchObject({
+      await expect(
+        workspace.fetchWorkspaceFileTree({ kind: 'task', taskId: 't' }, {}),
+      ).rejects.toMatchObject({
         name: 'FileBrowserApiError',
         status: 409,
         code: 'stale_checkout',
@@ -538,7 +698,9 @@ it('passes directory, task creation and changes checkout fields on the wire', as
       },
       'create-1',
     );
-    await expect(workspace.fetchChanges('task', undefined, signal)).resolves.toEqual(review);
+    await expect(
+      workspace.fetchChanges({ kind: 'task', taskId: 'task' }, undefined, signal),
+    ).resolves.toEqual(review);
 
     // Assert query and JSON names exactly match the generated wire shape.
     expect(fetch.mock.calls[0]?.[0]).toBe(

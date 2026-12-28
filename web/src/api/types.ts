@@ -1,5 +1,33 @@
 import type { components, operations } from './schema.gen';
 
+/** Checkout selector carried by the Inspector and its requests. */
+export type WorkspaceTarget =
+  | {
+      /** A chat or its member session. */
+      kind: 'task';
+      /** Managed chat identity. */
+      taskId: string;
+      /** Optional member session. */
+      sessionId?: string;
+    }
+  | {
+      /** A registered project checkout. */
+      kind: 'project';
+      /** Immutable project identity. */
+      projectKey: string;
+      /** Linked checkout identity; omitted for main. */
+      worktreeId?: string;
+    };
+
+/** Stable, delimited identity shared by workspace queries and local state. */
+export function workspaceTargetKey(target: WorkspaceTarget): string {
+  const [owner, checkout] =
+    target.kind === 'task'
+      ? [target.taskId, target.sessionId]
+      : [target.projectKey, target.worktreeId];
+  return `${target.kind}:${encodeURIComponent(owner)}${checkout === undefined ? '' : `:${encodeURIComponent(checkout)}`}`;
+}
+
 /** Requested directory scope and optional initial PTY size. */
 export type WebTerminalCreateRequest = components['schemas']['WebTerminalCreateRequest'];
 /** Authoritative directory scope, sessions, and launch eligibility. */

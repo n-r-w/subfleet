@@ -365,6 +365,7 @@ describe('useWebStream hook', () => {
       'worktreeCounts',
       'board',
       'workStages',
+      'projectSummary',
     ];
     const workspace = [
       'projects',
@@ -381,6 +382,7 @@ describe('useWebStream hook', () => {
       'tasks',
       'task',
       'projectSummary',
+      'webTerminals',
       'memory',
       'board',
       'workStages',

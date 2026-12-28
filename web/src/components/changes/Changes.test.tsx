@@ -50,7 +50,12 @@ it.each(['ready', 'pending success', 'pending failure', 'pending across tabs'] a
     const { result, rerender } = renderHook(
       ({ changesOpen }) => {
         const outcomes = useOutcomes(snapshot);
-        const checkout = useCheckout(snapshot, undefined, changesOpen, outcomes.outcomeCursor);
+        const checkout = useCheckout(
+          { kind: 'task', taskId: snapshot.task.id },
+          snapshot,
+          changesOpen,
+          outcomes.outcomeCursor,
+        );
         return { ...outcomes, changes: checkout.data, isFetching: checkout.isFetching };
       },
       { wrapper, initialProps: { changesOpen: true } },

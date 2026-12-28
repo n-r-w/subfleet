@@ -26,6 +26,7 @@ import type {
   TaskLifecycleResult,
   Workspace,
   WorkspaceError,
+  WorkspaceTarget,
   Worktree,
   WorktreeChoice,
   WorktreeForgetResult,
@@ -42,6 +43,20 @@ const worktreesUrl = `${webUrl}/worktrees`;
 /** Encodes a canonical project key as a single segment. */
 function projectUrl(key: string) {
   return `${projectsUrl}/${encodeURIComponent(key)}`;
+}
+
+/** Base URL for the owner selected by an Inspector request. */
+export function workspaceUrl(target: WorkspaceTarget) {
+  return target.kind === 'project'
+    ? projectUrl(target.projectKey)
+    : `${webUrl}/tasks/${encodeURIComponent(target.taskId)}`;
+}
+
+/** Only the owner's optional checkout selector is sent to the daemon. */
+export function workspaceCheckoutParams(target: WorkspaceTarget) {
+  return target.kind === 'project'
+    ? { worktree_id: target.worktreeId }
+    : { session_id: target.sessionId };
 }
 
 /** Addresses one registered checkout under its owning project. */

@@ -1,10 +1,12 @@
-import type { components } from './schema.gen';
+import type { components, operations } from './schema.gen';
 import { ApiError, jsonBody, type ParsedError, requestJson, webUrl } from './transport';
+import type { WorkspaceTarget } from './types';
+import { workspaceCheckoutParams, workspaceUrl } from './workspace';
 
 /** Generated Git wire models. */
 export type GitSchemas = components['schemas'];
 /** Review selector arguments as sent by the drawer. */
-export type ReviewPair = GitSchemas['WebGitReviewPair'];
+export type ReviewPair = Omit<GitSchemas['WebProjectGitReviewPair'], 'worktree_id'>;
 
 /** Structured Git command failure retaining the original diagnostic. */
 export class GitApiError extends ApiError {
@@ -23,16 +25,13 @@ function gitError(status: number, { error, code }: ParsedError) {
   return new GitApiError(status, error, code as GitSchemas['WebGitErrorCode'] | undefined);
 }
 
-/** Task checkout Git namespace. */
-const gitUrl = (task: string) => `${webUrl}/tasks/${encodeURIComponent(task)}/git`;
-
-/** Sends one explicit Git command to the selected checkout. */
+/** Sends one explicit Git command with the checkout selector owned by its target. */
 function post<Input, Output>(path: string) {
-  return (task: string, body: Input, signal?: AbortSignal) =>
+  return (target: WorkspaceTarget, body: Omit<Input, 'worktree_id'>, signal?: AbortSignal) =>
     requestJson<Output>(
-      `${gitUrl(task)}/${path}`,
+      `${workspaceUrl(target)}/git/${path}`,
       {
-        ...jsonBody(body),
+        ...jsonBody({ ...body, ...workspaceCheckoutParams(target) }),
         signal,
       },
       gitError,
@@ -41,43 +40,55 @@ function post<Input, Output>(path: string) {
 
 /** Checkout operations, separately callable and typed against the generated API. */
 export const git = {
-  stage: post<GitSchemas['WebGitPathSelection'], GitSchemas['WebGitActionResult']>('stage'),
-  unstage: post<GitSchemas['WebGitPathSelection'], GitSchemas['WebGitActionResult']>('unstage'),
-  discard: post<GitSchemas['WebGitPathSelection'], GitSchemas['WebGitActionResult']>('discard'),
+  stage: post<GitSchemas['WebProjectGitPathSelection'], GitSchemas['WebGitActionResult']>('stage'),
+  unstage: post<GitSchemas['WebProjectGitPathSelection'], GitSchemas['WebGitActionResult']>(
+    'unstage',
+  ),
+  discard: post<GitSchemas['WebProjectGitPathSelection'], GitSchemas['WebGitActionResult']>(
+    'discard',
+  ),
   deleteUntracked: post<
-    GitSchemas['WebGitDeleteUntrackedRequest'],
+    GitSchemas['WebProjectGitDeleteUntrackedRequest'],
     GitSchemas['WebGitDeleteUntrackedResult']
   >('delete-untracked'),
-  checkout: post<GitSchemas['WebGitCheckoutRequest'], GitSchemas['WebGitCheckoutResult']>(
+  checkout: post<GitSchemas['WebProjectGitCheckoutRequest'], GitSchemas['WebGitCheckoutResult']>(
     'checkout',
   ),
-  commit: post<GitSchemas['WebGitCommitRequest'], GitSchemas['WebGitCommitResult']>('commit'),
-  push: post<GitSchemas['WebGitPushRequest'], GitSchemas['WebGitPushResult']>('push'),
-  pull: post<GitSchemas['WebGitCheckoutTarget'], GitSchemas['WebGitPullResult']>('pull'),
-  fetch: post<GitSchemas['WebGitFetchRequest'], GitSchemas['WebGitFetchResult']>('fetch'),
-  draftCommit: post<GitSchemas['WebGitDraftCommitRequest'], GitSchemas['WebGitDraftCommitResult']>(
-    'draft-commit',
+  commit: post<GitSchemas['WebProjectGitCommitRequest'], GitSchemas['WebGitCommitResult']>(
+    'commit',
   ),
+  push: post<GitSchemas['WebProjectGitPushRequest'], GitSchemas['WebGitPushResult']>('push'),
+  pull: post<GitSchemas['WebProjectGitCheckoutTarget'], GitSchemas['WebGitPullResult']>('pull'),
+  fetch: post<GitSchemas['WebProjectGitFetchRequest'], GitSchemas['WebGitFetchResult']>('fetch'),
+  draftCommit: post<
+    GitSchemas['WebProjectGitDraftCommitRequest'],
+    GitSchemas['WebGitDraftCommitResult']
+  >('draft-commit'),
   draftReview: post<ReviewPair, GitSchemas['WebGitDraftReviewResult']>('draft-review'),
   createReview: post<
-    GitSchemas['WebGitCreateReviewRequest'],
+    GitSchemas['WebProjectGitCreateReviewRequest'],
     GitSchemas['WebGitCreateReviewResult']
   >('review'),
 };
 
 /** Looks up the exact review pair without creating a review. */
 export function fetchReviewStatus(
-  task: string,
-  pair: GitSchemas['WebGitCheckoutTarget'] & Partial<ReviewPair>,
+  target: WorkspaceTarget,
+  pair: Pick<ReviewPair, 'root'> & Partial<ReviewPair>,
   signal?: AbortSignal,
 ) {
-  const query = new URLSearchParams({ root: pair.root });
-  if (pair.session_id) query.set('session_id', pair.session_id);
-  if (pair.remote) query.set('remote', pair.remote);
-  if (pair.source_branch) query.set('source', pair.source_branch);
-  if (pair.target_branch) query.set('target', pair.target_branch);
+  const selection: operations['ProjectGitReviewStatus']['parameters']['query'] = {
+    root: pair.root,
+    remote: pair.remote,
+    source: pair.source_branch,
+    target: pair.target_branch,
+  };
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...selection, ...workspaceCheckoutParams(target) })) {
+    if (value) query.set(key, value);
+  }
   return requestJson<GitSchemas['WebGitReviewStatus']>(
-    `${gitUrl(task)}/review?${query}`,
+    `${workspaceUrl(target)}/git/review?${query}`,
     { signal, cache: 'no-store' },
     gitError,
   );
