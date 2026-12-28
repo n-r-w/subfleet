@@ -163,3 +163,47 @@ it('applies thinking quick chips and previews the full prompt live', async () =>
   ).toBeVisible();
   expect(within(preview as HTMLElement).getByText(/Custom commit style\./)).toBeVisible();
 });
+
+// Resetting a project override labels the pending state as Inherited rather than Default before saving.
+it('labels pending project resets as Inherited when restoring a custom global value', async () => {
+  // Arrange a project override sitting on top of a customized global model.
+  const stringValue = (string_value: string) => ({ kind: 'string' as const, string_value });
+  const field: SettingsSchemas['WebResolvedSettingField'] = {
+    key: 'model',
+    kind: 'string',
+    value: stringValue('project-model'),
+    source: 'project',
+    explicit: true,
+    inherited_value: stringValue('global-model'),
+    default_value: stringValue(''),
+    allow_project_override: true,
+    allow_empty: true,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input) => {
+      if (String(input).endsWith('/writing-backends')) return Response.json({ backends: [] });
+      return Response.json({
+        namespaces: [
+          { namespace: 'git.commit', scope: 'project', project_key: 'p', fields: [field] },
+        ],
+      });
+    }),
+  );
+
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <GitWritingForm project="p" />
+    </QueryClientProvider>,
+  );
+
+  // Act by resetting the project override before saving.
+  const input = await screen.findByRole('textbox', { name: 'Model' });
+  expect(input).toHaveValue('project-model');
+  fireEvent.click(screen.getByRole('button', { name: 'Reset to inherited: Model' }));
+
+  // Assert the restored global value is labeled Inherited rather than Default.
+  expect(input).toHaveValue('global-model');
+  expect(screen.getByText('Inherited')).toBeVisible();
+  expect(screen.queryByText('Default')).toBeNull();
+});

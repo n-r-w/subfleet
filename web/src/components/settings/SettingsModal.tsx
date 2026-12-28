@@ -1,5 +1,6 @@
 import { SettingOutlined } from '@ant-design/icons';
 import { Button, Modal } from 'antd';
+import { useState } from 'react';
 import type { Workbench } from '../../state/useWorkbench';
 import MemorySettingsSection from '../memory/MemorySettingsSection';
 import { ProjectTabs } from '../projects/ProjectTabs';
@@ -25,12 +26,18 @@ export default function SettingsModal({
   onSelectTab,
   sending,
   onClose,
+  afterClose,
 }: {
   /** Active settings tab. */ activeTab: SettingsTab;
   /** Switches to another settings tab. */ onSelectTab: (tab: SettingsTab) => void;
   /** Current message-sending preference and setter. */ sending: Workbench['sending'];
   /** Dismisses the modal. */ onClose: () => void;
+  /** Restores trigger focus after AntD modal teardown releases its focus trap. */
+  afterClose?: () => void;
 }) {
+  // Keep Git writing mounted once opened so switching tabs preserves unsaved edits.
+  const [gitMounted, setGitMounted] = useState(activeTab === 'git');
+  if (activeTab === 'git' && !gitMounted) setGitMounted(true);
   return (
     <Modal
       open
@@ -42,9 +49,10 @@ export default function SettingsModal({
         />
       }
       closable={false}
-      keyboard={false}
+      keyboard
       mask={{ closable: true }}
       onCancel={onClose}
+      afterClose={afterClose}
       className="sf-project-dialog sf-settings-dialog"
       footer={null}
       width={680}
@@ -90,12 +98,13 @@ export default function SettingsModal({
           </div>
         </div>
       )}
-      {activeTab === 'git' && (
+      {gitMounted && (
         <div
           role="tabpanel"
           id="sf-settings-git-panel"
           aria-labelledby="sf-settings-git-tab"
           className="sf-settings-panel"
+          hidden={activeTab !== 'git'}
         >
           <GitWritingForm onClose={onClose} />
         </div>

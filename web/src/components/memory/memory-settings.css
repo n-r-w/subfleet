@@ -33,10 +33,14 @@
 }
 .sf-memory-skeleton {
   display: inline-block;
-  height: 12px;
+  color: transparent;
+  user-select: none;
   border-radius: 4px;
-  background: var(--sf-surface-hover);
-  vertical-align: middle;
+  background:
+    linear-gradient(var(--sf-surface-hover), var(--sf-surface-hover)) center / 100% 11px no-repeat;
+}
+.sf-memory-skeleton::before {
+  content: "\00a0";
 }
 .sf-memory-skeleton-sm {
   width: 68px;

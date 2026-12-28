@@ -111,20 +111,29 @@ function SendingSettings({
 }: Pick<TopBarProps, 'sending' | 'settings'>) {
   const trigger = useRef<HTMLButtonElement>(null);
   const open = activeTab !== null;
+  const restoreFocus = () => {
+    trigger.current?.focus();
+    // Re-apply focus on the next frame after AntD modal unmount releases its focus trap.
+    requestAnimationFrame(() => trigger.current?.focus());
+  };
   const dismiss = () => {
     setActiveTab(null);
-    trigger.current?.focus();
+    restoreFocus();
   };
   useEffect(() => {
     if (!open) return;
+    // Bubble-phase fallback handles Escape dispatched outside the modal dialog (e.g. on window)
+    // without preempting nested Select dropdowns inside the modal.
     function close(e: KeyboardEvent) {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')) return;
       e.preventDefault();
       setActiveTab(null);
       trigger.current?.focus();
+      requestAnimationFrame(() => trigger.current?.focus());
     }
-    window.addEventListener('keydown', close, true);
-    return () => window.removeEventListener('keydown', close, true);
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
   }, [open, setActiveTab]);
   return (
     <>
@@ -143,6 +152,7 @@ function SendingSettings({
               onSelectTab={setActiveTab}
               sending={sending}
               onClose={dismiss}
+              afterClose={restoreFocus}
             />
           </Suspense>
         </ChunkErrorBoundary>

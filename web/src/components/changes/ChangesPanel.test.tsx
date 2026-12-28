@@ -561,3 +561,57 @@ it('rechecks hosted review after push and manual refresh without showing stale U
     existingReview.url,
   );
 });
+
+// Warm cached negative review lookups show Checking review and manual Refresh supersedes an outdated in-flight lookup.
+it('shows Checking review on cached refetch and cancels stale in-flight lookups on manual refresh', async () => {
+  // Arrange a synced branch with a cached zero-commit review result, followed by a slow focus lookup and a newer manual refresh.
+  const syncedCheckout: Changes = {
+    ...mixedChanges,
+    files: [],
+    git_state: { ...checkoutState, ahead: 0, behind: 0, upstream_oid: checkoutState.head_oid },
+  };
+  let callCount = 0;
+  let releaseFocusLookup!: () => void;
+  const focusLookup = new Promise<void>((resolve) => {
+    releaseFocusLookup = resolve;
+  });
+  const created = {
+    number: 7,
+    title: 'Fresh MR',
+    url: 'https://gitlab.example/team/repo/-/merge_requests/7',
+    draft: false,
+  };
+  installCheckout(syncedCheckout, undefined, () => {
+    callCount += 1;
+    if (callCount === 1)
+      return Promise.resolve(Response.json({ ...reviewStatus, commit_count: 0 }));
+    if (callCount === 2)
+      return focusLookup.then(() => Response.json({ ...reviewStatus, commit_count: 0 }));
+    return Promise.resolve(
+      Response.json({ ...reviewStatus, lookup_status: 'found', existing: created }),
+    );
+  });
+  browse('/tasks/orch-alpha?panel=changes');
+
+  // Assert the initial cached negative result settles as Up to date.
+  expect(await screen.findByRole('button', { name: 'Up to date' })).toBeDisabled();
+
+  // Act by triggering a window focus refetch that stays in flight.
+  fireEvent(window, new Event('focus'));
+
+  // Assert Checking review replaces disabled Up to date during the cached refetch.
+  expect(await screen.findByRole('button', { name: /Checking review/i })).toBeDisabled();
+
+  // Act by clicking manual Refresh changes before the slow focus lookup finishes, then resolving the stale lookup.
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+  expect(await screen.findByRole('link', { name: 'Open MR !7' })).toHaveAttribute(
+    'href',
+    created.url,
+  );
+  releaseFocusLookup();
+
+  // Assert the newer manual refresh result remains active after the outdated lookup settles.
+  await waitFor(() =>
+    expect(screen.getByRole('link', { name: 'Open MR !7' })).toHaveAttribute('href', created.url),
+  );
+});

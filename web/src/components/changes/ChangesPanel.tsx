@@ -326,7 +326,7 @@ function CheckoutChanges({
       {...props}
       onRefresh={() => {
         void refresh();
-        void invalidateQueryFamily(client, 'gitReview');
+        void hosted.refetch({ cancelRefetch: true });
       }}
       header={
         state && (
@@ -389,7 +389,7 @@ function CheckoutChanges({
             <ChangesToolbar
               {...decision}
               running={current.running}
-              checkingReview={!!context && hosted.isPending}
+              checkingReview={!!context && hosted.isFetching}
               status={hosted.data}
               context={hosted.data?.target_branch}
               onAction={runAction}

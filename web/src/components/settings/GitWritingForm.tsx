@@ -135,10 +135,12 @@ export function GitWritingForm({
 function fieldBadge(
   field: Field,
   explicit: boolean,
+  pendingReset: boolean,
   project?: string,
 ): { text: string; override: boolean } | undefined {
   if (project) {
     if (explicit) return { text: 'Project', override: true };
+    if (pendingReset) return { text: 'Inherited', override: false };
     return { text: field.source === 'global' ? 'Global' : 'Default', override: false };
   }
   if (explicit) return { text: 'Custom', override: true };
@@ -207,7 +209,7 @@ function NamespaceForm({
       explicit,
       disabled,
       label: labels[field.key] ?? field.key,
-      badge: fieldBadge(field, explicit, project),
+      badge: fieldBadge(field, explicit, edited === null, project),
     };
   };
   const fieldByKey = new Map(namespace.fields.map((item) => [item.key, item]));
