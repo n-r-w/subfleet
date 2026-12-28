@@ -128,7 +128,6 @@ function GitActionMenu({
   /** Match the filled primary split button when the main command is enabled. */
   primary: boolean;
 }) {
-  if (!actions.length) return null;
   const items: NonNullable<MenuProps['items']> = actions.flatMap((action) => {
     const item = {
       key: action,
@@ -248,7 +247,10 @@ export function ChangesToolbar({
               {running ?? label}
             </Button>
           </Popconfirm>
-          <GitActionMenu actions={alternatives} onAction={onAction} primary={!disabled} />
+          {/* Compact assigns corner radii from its direct children, even if a child renders null. */}
+          {alternatives.length > 0 && (
+            <GitActionMenu actions={alternatives} onAction={onAction} primary={!disabled} />
+          )}
         </Space.Compact>
       </div>
       {shortcut && (
