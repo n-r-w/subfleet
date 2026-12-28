@@ -62,7 +62,7 @@ If the hosting CLI is unavailable or not authenticated, keep text preparation an
 
 ## Interaction constraints
 
-- [X] FRQ.06: Use the existing [Workbench control and navigation conventions](../../../guidelines/ui-controls-and-navigation.md) and [disclosure and metadata conventions](../../../guidelines/ui-time-and-metadata.md), with the file-row exception below.
+- [X] FRQ.06: Use the existing [Workbench control and navigation conventions](../../../guidelines/ui-controls-and-navigation.md) and [disclosure and metadata conventions](../../../guidelines/ui-time-and-metadata.md).
 
 | Scope | Changes | Staged |
 | --- | --- | --- |
@@ -70,8 +70,8 @@ If the hosting CLI is unavailable or not authenticated, keep text preparation an
 | Directory | Stage directory and Discard tracked unstaged changes in that directory | Unstage directory |
 | Group | Stage All and Discard All tracked unstaged changes | Unstage All |
 
-- Keep group actions visible. When Stage All is the primary command, do not repeat it in the Changes group header. Reveal row actions on hover or keyboard focus; make them available without hover on touch devices. Hide inapplicable actions, including Discard in an untracked-only directory. Use a bent return arrow for discard/restore and a trash icon for deletion.
-- **Changes file rows only:** replace status and line counts in place with quick actions while revealed. Do not shift the filename or row. This is a local exception to keeping fixed signals visible during hover, not a change to other Workbench lists.
+- Keep group actions visible. When Stage All is the primary command, do not repeat it in the Changes group header. Reveal row actions on hover, keyboard `:focus-visible`, or open menu; make them available without hover on touch devices. Hide inapplicable actions, including Discard in an untracked-only directory. Use a bent return arrow for discard/restore and a trash icon for deletion.
+- Follow the shared Workbench hover-reveal standard across all `Changes` file and directory rows (`STAGED`, `CHANGES`, `COMMITTED`): keep diff status and line counts visible when row actions reveal, reserving `0px` at rest and expanding trailing space only while revealed so lower-priority filenames truncate cleanly without hiding diff stats or leaving actions pinned after pointer clicks.
 - The overflow button and right click open the same menu. Preserve existing file and directory path actions. Do not duplicate quick actions. Put bulk deletion of untracked files in the relevant directory or group menu.
 - Use the shared directional chevron for expanded and collapsed groups and folders. Keep drawer navigation in the header. Do not expose manual resize handles or add an ellipsis to the Commit command.
 - Place the commit message generator inside the top-right corner of the message editor. In the review form, place **Generate title and description** above both fields: one action drafts both values. Keep a separate copy action for each field.

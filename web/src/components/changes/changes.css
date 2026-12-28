@@ -1,20 +1,49 @@
-.sf-changes-toolbar,
+.sf-git-actions-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-changes-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .sf-git-scope {
-  display: grid;
-  gap: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  margin-bottom: 6px;
 }
 .sf-git-inline {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
-.sf-git-command-row {
-  gap: 2px;
+.sf-git-split-trigger.ant-btn-primary {
+  border-inline-start-color: color-mix(in srgb, white 26%, transparent);
 }
-.sf-git-review-shortcut.ant-btn {
-  justify-content: flex-start;
-  color: var(--sf-link);
+.sf-git-review-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.sf-git-review-shortcut > .sf-inline-action.ant-btn.ant-btn-sm.ant-btn-text {
+  flex: none;
+  padding-inline: 4px;
+  margin-inline-start: -4px;
+}
+.sf-git-review-target {
+  color: var(--sf-text-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sf-git-tracking,
 .sf-git-base {
@@ -51,9 +80,6 @@
 .sf-git-popup .ant-btn {
   justify-content: flex-start;
   overflow: hidden;
-}
-.sf-git-command-row > .ant-btn:first-child {
-  flex: 1;
 }
 .sf-git-popup .ant-btn > span {
   overflow: hidden;
@@ -99,6 +125,10 @@
 .sf-git-group {
   border-top: 1px solid var(--sf-border);
 }
+.sf-git-scope + .sf-git-group {
+  border-top: 0;
+  margin-top: 2px;
+}
 .sf-git-tree-line {
   display: flex;
   align-items: center;
@@ -132,17 +162,38 @@
 .sf-git-tree-spacer {
   flex: 1;
 }
+.sf-changes-file-row {
+  border-radius: 5px;
+}
+.sf-changes-file-row:hover {
+  background: var(--sf-surface-hover);
+}
+.sf-changes-file-row:has(> .sf-file-row[aria-current="true"]) {
+  background: var(--sf-surface-active);
+  box-shadow: inset 3px 0 var(--sf-accent);
+}
+.sf-changes-file-row:has(> .sf-file-row[aria-current="true"]):hover {
+  background: color-mix(in srgb, var(--sf-surface-active) 82%, var(--sf-surface-hover));
+}
 .sf-changes-file-row .sf-file-row {
   flex: 1;
   width: auto;
   min-width: 0;
   color: var(--sf-text);
 }
+.sf-changes-file-row .sf-file-row:hover,
+.sf-changes-file-row .sf-file-row[aria-current="true"] {
+  background: transparent;
+  box-shadow: none;
+}
 .sf-git-row-end {
   flex: none;
   display: flex;
   align-items: center;
   min-height: 26px;
+}
+.sf-changes-file-row .sf-layer {
+  padding-inline-end: 4px;
 }
 .sf-changes-row-actions {
   display: inline-flex;
@@ -156,58 +207,21 @@
 :root:not([data-theme="light"]) .sf-git-tree-line .sf-git-overflow.ant-btn {
   color: color-mix(in srgb, var(--sf-text) 80%, white);
 }
-.sf-changes-file-row[data-group="changes"] .sf-git-row-end {
-  display: grid;
-  grid-template-columns: minmax(78px, auto);
-  justify-items: end;
-}
-.sf-changes-file-row[data-group="changes"] .sf-git-row-end > * {
-  grid-area: 1 / 1;
-}
-.sf-changes-file-row[data-group="changes"] .sf-layer {
-  visibility: hidden;
-}
 @media (hover: hover) {
-  .sf-changes-file-row[data-group="changes"] .sf-layer {
-    visibility: visible;
-  }
-  /* Align the resting stats without changing the touch layout. */
-  .sf-changes-file-row:is([data-group="staged"], [data-group="committed"]) .sf-git-row-end {
-    display: grid;
-    justify-items: end;
-  }
-  .sf-changes-file-row:is([data-group="staged"], [data-group="committed"]) .sf-git-row-end > * {
-    grid-area: 1 / 1;
-  }
-  :is(
-      .sf-changes-file-row:is(
-        [data-group="changes"],
-        [data-group="staged"],
-        [data-group="committed"]
-      ),
-      .sf-git-directory
-    )
-    .sf-changes-row-actions {
+  :is(.sf-changes-file-row, .sf-git-directory) .sf-changes-row-actions {
+    width: 0;
+    overflow: hidden;
     opacity: 0;
     pointer-events: none;
   }
-  .sf-changes-file-row:is(
-      [data-group="changes"],
-      [data-group="staged"],
-      [data-group="committed"]
-    ):is(:hover, :focus-within, :has([data-open="true"]))
-    .sf-layer {
-    visibility: hidden;
-  }
-  :is(
-      .sf-changes-file-row:is(
-        [data-group="changes"],
-        [data-group="staged"],
-        [data-group="committed"]
-      ),
-      .sf-git-directory
-    ):is(:hover, :focus-within, :has([data-open="true"]))
+  :is(.sf-changes-file-row, .sf-git-directory):is(
+      :hover,
+      :has(:focus-visible),
+      :has([data-open="true"])
+    )
     .sf-changes-row-actions {
+    width: auto;
+    overflow: visible;
     opacity: 1;
     pointer-events: auto;
   }

@@ -485,3 +485,18 @@ it('opens and pages historical diffs without local file membership', async () =>
     ]),
   );
 });
+
+// The review shortcut keeps its action label separate from muted target context and opens the drawer.
+it('renders the review shortcut as a standalone action link beside its target branch', async () => {
+  // Arrange a checkout with local edits and a ready review target.
+  installCheckout(mixedChanges);
+  browse('/tasks/orch-alpha?panel=changes');
+
+  // Act by activating the inline review shortcut.
+  const shortcut = await screen.findByRole('button', { name: 'Create MR' });
+  expect(screen.getByText('→ main')).toBeVisible();
+  fireEvent.click(shortcut);
+
+  // Assert the hosted review drawer opens for the selected pair.
+  expect(await screen.findByLabelText('Hosted review')).toBeVisible();
+});

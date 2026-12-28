@@ -120,7 +120,7 @@ Bulk `Discard` never deletes untracked files; only the explicit confirmed `Delet
 **Shall:**
 - `POST /git/discard` for `pkg/` SHALL revert the tracked edits and restore the deleted tracked file from the index while leaving `pkg/new.txt` intact and preserving any staged index changes
 - `POST /git/delete-untracked` SHALL delete only verified untracked paths inside the checkout and reject tracked or protected paths
-- In the UI, `Discard` is hidden on untracked-only directories, hover/focus on `Changes` file rows replaces status and counts in place without shifting filenames, and `⋮` and right-click open identical menus
+- In the UI, `Discard` is hidden on untracked-only directories, hover and keyboard `:focus-visible` on `Changes` file/directory rows reveal actions beside visible diff stats without pinning after pointer clicks, and `⋮` and right-click open identical menus
 
 ### How to test
 - Run backend integration/E2E tests on mixed directories plus Vitest and Playwright visual checks for row actions and confirmations.

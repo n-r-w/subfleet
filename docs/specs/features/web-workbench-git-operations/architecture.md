@@ -176,7 +176,7 @@ None.
 
 ## Standards Deviations
 
-- Per [proposal.md](proposal.md#interaction-constraints) `FRQ.06`, `Changes` file rows replace status and line counts in place with quick actions while hovered/focused; this is an explicitly agreed local exception to keeping fixed row signals visible on hover in [ui-controls-and-navigation.md](../../../guidelines/ui-controls-and-navigation.md).
+- Per [proposal.md](proposal.md#interaction-constraints) `FRQ.06`, `Changes` file and directory rows follow the unified Workbench hover-reveal standard in [ui-controls-and-navigation.md](../../../guidelines/ui-controls-and-navigation.md): diff status and line counts stay visible while revealed actions expand trailing space, using `:focus-visible` so pointer clicks never pin hover chrome.
 
 ## References
 

@@ -5,7 +5,7 @@ import {
   MoreOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
-import { Button, Dropdown, Input, type MenuProps, Popconfirm, Popover } from 'antd';
+import { Button, Dropdown, Input, type MenuProps, Popconfirm, Popover, Space } from 'antd';
 import { type ReactNode, useState } from 'react';
 import type { GitSchemas } from '../../api/git';
 import { IconButton } from '../ui/ViewHeader';
@@ -128,10 +128,13 @@ export function GitActionMenu({
   actions,
   onAction,
   header,
+  primary,
 }: {
   /** Nonprimary Git alternatives. */ actions: GitAction[];
   /** Dispatches the explicit choice. */ onAction: (action: GitAction) => void;
   /** Use header overflow chrome for a review primary. */ header?: boolean;
+  /** Match the filled primary split button when the main command is enabled. */
+  primary?: boolean;
 }) {
   if (!actions.length) return null;
   const items: NonNullable<MenuProps['items']> = actions.flatMap((action) => {
@@ -148,11 +151,19 @@ export function GitActionMenu({
       menu={{ items, onClick: ({ key }) => onAction(key as GitAction) }}
       trigger={['click']}
     >
-      <IconButton
-        label={header ? 'Git actions' : 'Other Git actions'}
-        icon={header ? <MoreOutlined /> : <DownOutlined />}
-        aria-haspopup="menu"
-      />
+      {header ? (
+        <IconButton label="Git actions" icon={<MoreOutlined />} aria-haspopup="menu" />
+      ) : (
+        <Button
+          size="small"
+          type={primary ? 'primary' : 'default'}
+          className="sf-git-split-trigger"
+          icon={<DownOutlined />}
+          aria-label="Other Git actions"
+          title="Other Git actions"
+          aria-haspopup="menu"
+        />
+      )}
     </Dropdown>
   );
 }
@@ -198,60 +209,71 @@ export function ChangesToolbar({
   return (
     <div className="sf-changes-toolbar">
       <div className="sf-git-inline sf-git-command-row">
-        <Popconfirm
-          placement="bottomLeft"
-          open={!!confirmation}
-          onOpenChange={(open) => {
-            if (!open) cancel();
-          }}
-          title={
-            confirmation?.action === 'force' ? 'Force push with lease?' : 'Publish this branch?'
-          }
-          description={
-            confirmation && (
-              <>
-                <div>{confirmation.destination}</div>
-                <div>{confirmation.sending}</div>
-                {confirmation.action === 'force' && (
-                  <div>
-                    Rewrites remote history only if the remote still matches the reviewed lease.
-                  </div>
-                )}
-              </>
-            )
-          }
-          okText={confirmation ? gitActionLabels[confirmation.action] : undefined}
-          okButtonProps={{ danger: confirmation?.action === 'force' }}
-          onCancel={cancel}
-          onConfirm={confirm}
-        >
-          <Button
-            type="primary"
-            disabled={disabled}
-            title={primary === 'pull' ? 'Pull (fast-forward only)' : undefined}
-            href={existing?.url}
-            target={existing ? '_blank' : undefined}
-            rel={existing ? 'noopener noreferrer' : undefined}
-            onClick={existing ? undefined : () => onAction(primary)}
+        <Space.Compact size="small">
+          <Popconfirm
+            placement="bottomLeft"
+            open={!!confirmation}
+            onOpenChange={(open) => {
+              if (!open) cancel();
+            }}
+            title={
+              confirmation?.action === 'force' ? 'Force push with lease?' : 'Publish this branch?'
+            }
+            description={
+              confirmation && (
+                <>
+                  <div>{confirmation.destination}</div>
+                  <div>{confirmation.sending}</div>
+                  {confirmation.action === 'force' && (
+                    <div>
+                      Rewrites remote history only if the remote still matches the reviewed lease.
+                    </div>
+                  )}
+                </>
+              )
+            }
+            okText={confirmation ? gitActionLabels[confirmation.action] : undefined}
+            okButtonProps={{ danger: confirmation?.action === 'force' }}
+            onCancel={cancel}
+            onConfirm={confirm}
           >
-            {running ?? label}
-          </Button>
-        </Popconfirm>
-        {primary !== 'review' && <GitActionMenu actions={alternatives} onAction={onAction} />}
+            <Button
+              size="small"
+              type="primary"
+              disabled={disabled}
+              title={primary === 'pull' ? 'Pull (fast-forward only)' : undefined}
+              href={existing?.url}
+              target={existing ? '_blank' : undefined}
+              rel={existing ? 'noopener noreferrer' : undefined}
+              onClick={existing ? undefined : () => onAction(primary)}
+            >
+              {running ?? label}
+            </Button>
+          </Popconfirm>
+          {primary !== 'review' && alternatives.length > 0 && (
+            <GitActionMenu actions={alternatives} onAction={onAction} primary={!disabled} />
+          )}
+        </Space.Compact>
       </div>
       {shortcut && (
-        <Button
-          className="sf-git-review-shortcut"
-          type="text"
-          size="small"
-          href={reviewLink?.url}
-          target={reviewLink ? '_blank' : undefined}
-          rel={reviewLink ? 'noopener noreferrer' : undefined}
-          onClick={reviewLink ? undefined : () => onAction('review')}
-        >
-          {reviewLabel(status)}
-          {context && ` → ${context}`}
-        </Button>
+        <div className="sf-git-review-shortcut">
+          <Button
+            className="sf-inline-action"
+            type="text"
+            size="small"
+            href={reviewLink?.url}
+            target={reviewLink ? '_blank' : undefined}
+            rel={reviewLink ? 'noopener noreferrer' : undefined}
+            onClick={reviewLink ? undefined : () => onAction('review')}
+          >
+            <span className="sf-link-text">{reviewLabel(status)}</span>
+          </Button>
+          {context && (
+            <span className="sf-git-review-target" title={context}>
+              → {context}
+            </span>
+          )}
+        </div>
       )}
       {children}
     </div>

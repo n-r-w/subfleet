@@ -349,89 +349,91 @@ function CheckoutChanges({
     >
       {state && (
         <>
-          <div className="sf-git-tracking">
-            {state.upstream ? (
-              <>
-                {state.upstream}{' '}
-                <span>
-                  ↑{state.ahead} ↓{state.behind}
-                </span>
-              </>
-            ) : (
-              'No upstream'
+          <div className="sf-git-actions-zone">
+            <div className="sf-git-tracking">
+              {state.upstream ? (
+                <>
+                  {state.upstream}{' '}
+                  <span>
+                    ↑{state.ahead} ↓{state.behind}
+                  </span>
+                </>
+              ) : (
+                'No upstream'
+              )}
+            </div>
+            {staged > 0 && (
+              <CommitComposer
+                draft={current.draft}
+                stale={staleDraft}
+                busy={request.busy}
+                disabled={!!current.running}
+                error={request.error}
+                onEdit={(text) => {
+                  request.cancel();
+                  update({ draft: { ...current.draft, text } });
+                }}
+                generate={generate}
+                stop={request.cancel}
+                keep={() => {
+                  request.cancel();
+                  update({ draft: { ...current.draft, hash: state.index_hash } });
+                }}
+              />
             )}
+            <ChangesToolbar
+              {...decision}
+              running={current.running}
+              status={hosted.data}
+              context={hosted.data?.target_branch}
+              onAction={runAction}
+              confirmation={confirmation}
+              cancel={() => setConfirmation(undefined)}
+              confirm={() => {
+                if (!blocked && confirmation?.branch === state.branch) confirmation?.execute();
+                else if (confirmation)
+                  update({ error: 'The checkout changed. Choose the Git action again.' });
+                setConfirmation(undefined);
+              }}
+            >
+              {decision.notice && (
+                <div role="status" className="sf-git-notice">
+                  {decision.notice}
+                  {state.has_conflicts && (
+                    <ul>
+                      {state.conflict_files.map((path) => (
+                        <li key={path}>{path}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {partial && !synchronized && (
+                <div role="alert" className="sf-git-error">
+                  Committed locally ({partial.result.short_oid}). Push failed:{' '}
+                  {partial.result.push_error}
+                </div>
+              )}
+              {current.error && (
+                <div role="alert" className="sf-git-error">
+                  {current.error}
+                </div>
+              )}
+              {hosted.error && (
+                <div role="alert" className="sf-git-error">
+                  {hosted.error.message}{' '}
+                  <Button size="small" onClick={() => hosted.refetch()}>
+                    Recheck review
+                  </Button>
+                </div>
+              )}
+              {state.history_error && (
+                <div role="alert" className="sf-git-error">
+                  {state.history_error}
+                </div>
+              )}
+            </ChangesToolbar>
           </div>
-          {staged > 0 && (
-            <CommitComposer
-              draft={current.draft}
-              stale={staleDraft}
-              busy={request.busy}
-              disabled={!!current.running}
-              error={request.error}
-              onEdit={(text) => {
-                request.cancel();
-                update({ draft: { ...current.draft, text } });
-              }}
-              generate={generate}
-              stop={request.cancel}
-              keep={() => {
-                request.cancel();
-                update({ draft: { ...current.draft, hash: state.index_hash } });
-              }}
-            />
-          )}
-          <ChangesToolbar
-            {...decision}
-            running={current.running}
-            status={hosted.data}
-            context={hosted.data?.target_branch}
-            onAction={runAction}
-            confirmation={confirmation}
-            cancel={() => setConfirmation(undefined)}
-            confirm={() => {
-              if (!blocked && confirmation?.branch === state.branch) confirmation?.execute();
-              else if (confirmation)
-                update({ error: 'The checkout changed. Choose the Git action again.' });
-              setConfirmation(undefined);
-            }}
-          >
-            {decision.notice && (
-              <div role="status" className="sf-git-notice">
-                {decision.notice}
-                {state.has_conflicts && (
-                  <ul>
-                    {state.conflict_files.map((path) => (
-                      <li key={path}>{path}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-            {partial && !synchronized && (
-              <div role="alert" className="sf-git-error">
-                Committed locally ({partial.result.short_oid}). Push failed:{' '}
-                {partial.result.push_error}
-              </div>
-            )}
-            {current.error && (
-              <div role="alert" className="sf-git-error">
-                {current.error}
-              </div>
-            )}
-            {hosted.error && (
-              <div role="alert" className="sf-git-error">
-                {hosted.error.message}{' '}
-                <Button size="small" onClick={() => hosted.refetch()}>
-                  Recheck review
-                </Button>
-              </div>
-            )}
-            {state.history_error && (
-              <div role="alert" className="sf-git-error">
-                {state.history_error}
-              </div>
-            )}
-          </ChangesToolbar>
           <ScopeControls
             scope={{ ...scope, commit: review.diffCommit ?? scope.commit }}
             base={scopedBase}

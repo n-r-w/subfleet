@@ -192,7 +192,7 @@ In `api/operator/main.tsp` (all routes tagged `@tag("web")`, with concrete reque
      - Extend `useReview.ts` with `diffLayer`, `diffBase`, `diffCommit` query params (`layer`, `base`, `commit` when non-local).
      - `DiffView` includes `(layer, base, commit)` in its query key, renders `Staged`, `Unstaged`, `Committed (<base>)`, or `<shortOID> <subject>` headers, and pages Previous/Next across the active scope's visible file list (including historical-only files when local working tree is clean).
    - **Changes file-row hover exception**:
-     - `.sf-changes-file-row[data-group="changes"]` replaces `.sf-layer` stats in place with `.sf-changes-row-actions` on `:hover`, `:focus-within`, and `[data-open="true"]` without shifting filenames or row height, and keeps quick actions accessible on `@media (hover: none)`.
+     - `.sf-changes-file-row` and `.sf-git-directory` follow the shared Workbench hover-reveal standard: `.sf-layer` diff stats remain visible while `.sf-changes-row-actions` reserves `0px` at rest on `@media (hover: hover)` and expands trailing space on `:hover`, `:has(:focus-visible)`, and `:has([data-open="true"])` (always visible on `@media (hover: none)`).
    - **Confirmed leaf lists for Delete Untracked**:
      - Bulk Delete Untracked confirmation modal freezes the exact list of untracked leaf paths shown to the user and submits those exact `paths: string[]` on confirm.
    - **Review caching & target isolation**:
