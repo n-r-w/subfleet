@@ -1,5 +1,6 @@
 import { useLocation, useNavigate } from 'react-router';
 import type { DiffOptions } from '../api/client';
+import { workbenchDiffSelection } from './diffRoute';
 import type { FileRequest, FileTarget } from './sourceFiles';
 
 /** URL keys owned by a single-file diff. */
@@ -96,19 +97,16 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
   const depth: number = location.state?.reviewDepth ?? 0;
   const fileDepth: number = location.state?.fileDepth ?? 0;
   const path = query.get('diff');
-  const root = query.get('root');
   const files = project ? [] : query.getAll('file');
-  const layer = query.get('layer');
-  const diffLayer =
-    layer === 'staged' ||
-    layer === 'unstaged' ||
-    layer === 'committed' ||
-    layer === 'commit' ||
-    layer === 'local'
-      ? layer
-      : undefined;
   const diffBase = query.get('base') || undefined;
   const diffCommit = query.get('commit') || undefined;
+  const diffSelection = workbenchDiffSelection(
+    query.get('root'),
+    path,
+    query.get('layer'),
+    diffBase,
+    diffCommit,
+  );
   function visit(
     pathname: string,
     params: URLSearchParams,
@@ -222,9 +220,8 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
     checkout,
     selectCheckout,
     inTask: location.pathname.startsWith('/tasks/'),
-    root,
     path,
-    diffLayer: diffLayer as DiffOptions['layer'],
+    diffSelection,
     diffBase,
     diffCommit,
     select,

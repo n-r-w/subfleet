@@ -60,7 +60,7 @@ export function useCheckout(
 }
 
 /** Local status displayed in Changes and returned with a patch. */
-export type FileChange = Diff['file'];
+type FileChange = Diff['file'];
 
 /** Human-readable Git status labels. */
 const statuses: Record<string, string> = {

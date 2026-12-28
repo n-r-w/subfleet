@@ -29,7 +29,7 @@ export default function HostedReviewView({
   close,
 }: {
   /** Initial checkout and branch pair. */ context: ReviewContext;
-  /** Drafts survive closing the drawer and switching checkouts. */ drafts: ReadonlyMap<
+  /** Drafts survive closing the form and switching checkouts. */ drafts: ReadonlyMap<
     string,
     ReviewDraft
   >;
@@ -60,7 +60,7 @@ export default function HostedReviewView({
     /** Newly created review shown until a fresh definitive lookup replaces it. */
     review?: HostedReview;
   }>({ pair: identity, lookup: authoritativeLookup });
-  // Only a new definitive lookup or a different pair supersedes this drawer's receipt.
+  // Only a new definitive lookup or a different pair supersedes this form's receipt.
   if (
     receipt.pair !== identity ||
     (authoritativeLookup && authoritativeLookup !== receipt.lookup)
@@ -124,7 +124,7 @@ export default function HostedReviewView({
         draft: draft.draft,
       });
       save({ submitting: false });
-      // Ignore late receipts after the drawer has moved to another host or branch pair.
+      // Ignore late receipts after switching the form to another host or branch pair.
       if (activeIdentity.current === identity) {
         setReceipt((current) =>
           current.pair === identity ? { ...current, review: result.review } : current,

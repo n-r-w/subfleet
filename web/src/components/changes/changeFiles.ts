@@ -4,7 +4,7 @@ import type { Changes } from '../../api/types';
 /** Notice shown when host policy leaves some paths out of Changes. */
 export const restrictedPathsNotice = 'Restricted paths omitted by host policy.';
 
-/** A named Git layer supported by the file drawer. */
+/** A named Git layer supported by Changes and the diff viewer. */
 export type Layer = NonNullable<DiffOptions['layer']>;
 
 /** One file and metadata for this layer, not a combination of index and worktree. */

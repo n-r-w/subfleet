@@ -12,7 +12,7 @@ import type { WebFileResponse } from '../../api/types';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { useCopyText } from '../ui/useCopyText';
-import { IconButton, ViewHeader } from '../ui/ViewHeader';
+import { focusWidthLabels, IconButton, ViewHeader } from '../ui/ViewHeader';
 import type { LineRange } from './CodeViewer';
 import { buildFilePreviewUrl } from './HtmlPreview';
 import './FileViewerHeader.css';
@@ -234,7 +234,7 @@ export function FileViewerHeader({
               {canToggleFocus && onToggleFocus && (
                 <IconButton
                   icon={focusExpanded ? <CompressOutlined /> : <ExpandOutlined />}
-                  label={focusExpanded ? 'Restore width' : 'Expand to full width'}
+                  label={focusExpanded ? focusWidthLabels.restore : focusWidthLabels.expand}
                   onClick={onToggleFocus}
                 />
               )}

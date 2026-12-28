@@ -7,13 +7,10 @@ import {
   ReloadOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import { type FileDiffMetadata, getSingularPatch, splitWithNewlines } from '@pierre/diffs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Segmented, Spin } from 'antd';
 import {
-  lazy,
   type ReactNode,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -22,14 +19,7 @@ import {
   useState,
 } from 'react';
 import { ApiError, fetchDiff, fetchDiffContents } from '../../api/client';
-import type {
-  Changes,
-  Diff,
-  DiffContentSection,
-  DiffContents,
-  DiffResult,
-  WorkspaceTarget,
-} from '../../api/types';
+import type { Changes, DiffContentSection, DiffResult, WorkspaceTarget } from '../../api/types';
 import { type DiffHostNavigation, type DiffSelection, diffViewKey } from '../../state/diffRoute';
 import type { ThemeMode } from '../../state/theme';
 import { usePreference } from '../../state/usePreference';
@@ -38,8 +28,9 @@ import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { WorktreeLabel } from '../ui/EntityIcon';
-import { IconButton, ViewHeader } from '../ui/ViewHeader';
+import { focusWidthLabels, IconButton, ViewHeader } from '../ui/ViewHeader';
 import { diffFiles, formatRefLabel, matchesPath } from './changeFiles';
+import { PatchPart, patchSections } from './DiffPatchPart';
 import {
   checkoutReference,
   Layers,
@@ -50,11 +41,6 @@ import {
 } from './useCheckout';
 import './changes.css';
 
-/** Loads the interactive renderer independently so its failure leaves navigation usable. */
-const FileDiff = lazy(() =>
-  import('@pierre/diffs/react').then((module) => ({ default: module.FileDiff })),
-);
-
 /** Minimum diff body width for legible split columns. */
 const splitMinWidth = 760;
 /** Failure and recovery labels for the diff surface. */
@@ -62,7 +48,6 @@ const unavailable = 'Checkout or file changed. Return to Changes and select agai
 const outOfDate = 'This comparison is out of date.';
 const missingVersion =
   'Unmodified lines are unavailable because the patch version was not returned.';
-const mismatchedContent = 'File contents no longer match the patch. Refresh the diff to try again.';
 const rendererFailure = 'The diff preview could not be loaded.';
 /** Labels for the file-level display controls. */
 const displayLabels = {
@@ -114,258 +99,14 @@ function contextIcon(expanded: boolean) {
   );
 }
 
-/** Shadow-root styles align the dark canvas and make horizontal scroll affordances persistent. */
-const rendererCSS = `
-  :host {
-    --diffs-dark-bg: var(--sf-bg);
-    --diffs-scrollbar-gutter-override: 7px;
-    --sf-diff-scroll-thumb: color-mix(in srgb, var(--sf-text-muted) 72%, var(--sf-bg));
-    --sf-diff-scroll-track: color-mix(in srgb, var(--sf-text-muted) 15%, var(--sf-bg));
-  }
-  [data-overflow="scroll"] > [data-code] {
-    scrollbar-width: thin;
-    scrollbar-color: var(--sf-diff-scroll-thumb) var(--sf-diff-scroll-track);
-  }
-  @supports selector(::-webkit-scrollbar) {
-    [data-overflow="scroll"] > [data-code] { scrollbar-width: auto; scrollbar-color: auto; }
-    [data-overflow="scroll"] > [data-code]::-webkit-scrollbar { height: 7px; }
-    [data-overflow="scroll"] > [data-code]::-webkit-scrollbar-track { background: var(--sf-diff-scroll-track); }
-    [data-overflow="scroll"] > [data-code]::-webkit-scrollbar-thumb {
-      background: var(--sf-diff-scroll-thumb);
-      border: 0;
-      border-radius: 4px;
-    }
-  }
-`;
-
-/** A parsed patch must not reveal gaps that differ or consume the wrong rows. */
-function compatibleContents(metadata: FileDiffMetadata, oldContent: string, newContent: string) {
-  // The library's hydration wrapper only special-cases empty text before splitting.
-  const oldLines = oldContent ? splitWithNewlines(oldContent) : [];
-  const newLines = newContent ? splitWithNewlines(newContent) : [];
-  let oldEnd = 0;
-  let newEnd = 0;
-  // Matching gap lengths do not prove hidden text is unchanged (for example, Git ident filters).
-  const gapMatches = (oldStart: number, newStart: number) => {
-    const count = oldStart - oldEnd;
-    if (count < 0 || count !== newStart - newEnd) return false;
-    for (let offset = 0; offset < count; offset++) {
-      if (oldLines[oldEnd + offset] !== newLines[newEnd + offset]) return false;
-    }
-    return true;
-  };
-  for (const hunk of metadata.hunks) {
-    // Zero-length hunk sides identify the boundary *after* the numbered line.
-    const oldStart = hunk.deletionStart - (hunk.deletionCount ? 1 : 0);
-    const newStart = hunk.additionStart - (hunk.additionCount ? 1 : 0);
-    if (!gapMatches(oldStart, newStart)) return false;
-    oldEnd = oldStart + hunk.deletionCount;
-    newEnd = newStart + hunk.additionCount;
-    if (oldEnd > oldLines.length || newEnd > newLines.length) return false;
-    for (let i = 0; i < hunk.deletionCount; i++) {
-      if (metadata.deletionLines[hunk.deletionLineIndex + i] !== oldLines[oldStart + i])
-        return false;
-    }
-    for (let i = 0; i < hunk.additionCount; i++) {
-      if (metadata.additionLines[hunk.additionLineIndex + i] !== newLines[newStart + i])
-        return false;
-    }
-  }
-  return gapMatches(oldLines.length, newLines.length);
-}
-
-/** A visible section and the layer used to retrieve its full contents. */
-interface PatchSection {
-  /** Concrete transport section. */ section: DiffContentSection;
-  /** Unified patch text. */ patch: string;
-  /** Distinguishes two sections of the same selected file. */ title?: string;
-  /** Renderer metadata; unparseable patches remain on the plain-text fallback. */ metadata?: FileDiffMetadata;
-  /** Whether the renderer supports full content for this section. */ expandable: boolean;
-}
-
-/** Parses a section once while keeping Git type changes on the plain patch fallback. */
-function patchSection(
-  section: DiffContentSection,
-  patch: string,
-  typeChange: boolean,
-  title?: string,
-): PatchSection {
-  let metadata: FileDiffMetadata | undefined;
-  if (!typeChange && patch.includes('\n@@ ')) {
-    try {
-      metadata = getSingularPatch(patch);
-    } catch {
-      // A malformed patch still has a readable plain-text representation.
-    }
-  }
-  return {
-    section,
-    patch,
-    title,
-    metadata,
-    expandable: metadata?.type === 'change' || metadata?.type === 'rename-changed',
-  };
-}
-
-/** Maps wire patch sections in their presentation order. */
-function patchSections(diff: Diff, layer: DiffSelection['layer']): PatchSection[] {
-  const both = layer === 'local' && !!diff.index && !!diff.worktree;
-  const parts: PatchSection[] = [];
-  if ((layer === 'local' || layer === 'staged') && diff.index) {
-    parts.push(
-      patchSection(
-        'staged',
-        diff.index,
-        diff.file.index.status === 'T',
-        both ? 'Staged' : undefined,
-      ),
-    );
-  }
-  if ((layer === 'local' || layer === 'unstaged') && diff.worktree) {
-    parts.push(
-      patchSection(
-        'unstaged',
-        diff.worktree,
-        diff.file.worktree.status === 'T',
-        both ? (diff.file.worktree.status === '?' ? 'Untracked' : 'Unstaged') : undefined,
-      ),
-    );
-  }
-  if ((layer === 'committed' || layer === 'commit') && diff.committed) {
-    parts.push(patchSection(layer, diff.committed, diff.committed_layer?.status === 'T'));
-  }
-  return parts;
-}
-
-/** Renderer options shared by sections of one patch. */
-interface PatchOptions {
-  /** Workbench theme. */ theme: ThemeMode;
-  /** Effective layout, including automatic narrow fallback. */ style: 'split' | 'unified';
-  /** Preference for long lines. */ overflow: 'wrap' | 'scroll';
-  /** Lets the renderer fetch before/after text only on demand. */ read?: (
-    section: DiffContentSection,
-    signal: AbortSignal,
-  ) => Promise<DiffContents>;
-  /** Provides the file name fallback for missing content labels. */ path: string;
-  /** Changes on manual refresh to clear retryable errors. */ refresh: number;
-  /** Whether the file-wide toggle requests full context. */ expandAll: boolean;
-  /** Revision of the last file-wide collapse, which clears prior separator expansions. */ collapse: number;
-  /** Accounts for the start or end of one section's initial hydration. */ onHydrationChange: (
-    delta: 1 | -1,
-  ) => void;
-  /** Clears file-wide expansion when its only eligible section fails. */ onSoleExpansionFailure?: () => void;
-}
-
-/** Owns one section's contents read; the renderer alone hydrates its metadata. */
-function PatchPart({
-  part,
-  theme,
-  style,
-  overflow,
-  read,
-  path,
-  refresh,
-  expandAll,
-  collapse,
-  onHydrationChange,
-  onSoleExpansionFailure,
-}: PatchOptions & {
-  /** Patch section to render. */ part: PatchSection;
-}) {
-  const { patch, section, metadata, expandable } = part;
-  const [collapseKey, setCollapseKey] = useState(collapse);
-  useLayoutEffect(() => {
-    // Hydrated metadata survives the remount, but the renderer's incremental map does not.
-    if (metadata && !metadata.isPartial) setCollapseKey(collapse);
-  }, [collapse, metadata]);
-  const [failure, setFailure] = useState<{ error: Error; refresh: number }>();
-  const inFlight = useRef<AbortController | null>(null);
-  const latest = useRef(read);
-  useLayoutEffect(() => {
-    latest.current = read;
-  }, [read]);
-  const expandError = failure?.refresh === refresh ? failure.error : undefined;
-  const enabled = !!read;
-  useLayoutEffect(() => {
-    if (!enabled) inFlight.current?.abort();
-    return () => inFlight.current?.abort();
-  }, [enabled]);
-  const loadDiffFiles =
-    read && expandable && !expandError
-      ? async (fileDiff: FileDiffMetadata) => {
-          const controller = new AbortController();
-          inFlight.current = controller;
-          const settle = () => {
-            if (inFlight.current !== controller) return;
-            inFlight.current = null;
-            onHydrationChange(-1);
-          };
-          onHydrationChange(1);
-          controller.signal.addEventListener('abort', settle, { once: true });
-          try {
-            const contents = await read(section, controller.signal);
-            if (controller.signal.aborted || !latest.current)
-              throw new DOMException('Diff changed', 'AbortError');
-            if (
-              contents.preview !== 'text' ||
-              contents.old_content === undefined ||
-              contents.new_content === undefined
-            )
-              throw Error(contents.diagnostic || 'Full file contents are unavailable.');
-            if (!compatibleContents(fileDiff, contents.old_content, contents.new_content))
-              throw Error(mismatchedContent);
-            return {
-              oldFile: { name: contents.old_name ?? path, contents: contents.old_content },
-              newFile: { name: contents.new_name ?? path, contents: contents.new_content },
-            };
-          } catch (reason) {
-            if (!controller.signal.aborted) {
-              setFailure({ error: asError(reason), refresh });
-              onSoleExpansionFailure?.();
-            }
-            throw reason;
-          } finally {
-            settle();
-          }
-        }
-      : undefined;
-  return (
-    <section>
-      {part.title && <h4>{part.title}</h4>}
-      {expandError && <Problem error={expandError} />}
-      {metadata ? (
-        <Suspense fallback={<Spin />}>
-          <FileDiff
-            key={collapseKey}
-            fileDiff={metadata}
-            options={{
-              themeType: theme,
-              diffStyle: style,
-              overflow,
-              preferredHighlighter: 'shiki-js',
-              disableFileHeader: true,
-              expandUnchanged: enabled && expandable && expandAll && !expandError,
-              loadDiffFiles,
-              unsafeCSS: rendererCSS,
-            }}
-          />
-        </Suspense>
-      ) : (
-        <pre className="sf-plain-text">{patch}</pre>
-      )}
-    </section>
-  );
-}
-
 /** Displays a selected patch and its metadata without coupling to Workbench routing. */
-export interface DiffViewProps extends DiffHostNavigation {
+interface DiffViewProps extends DiffHostNavigation {
   /** Checkout owner against which reads are authorized. */ target: WorkspaceTarget;
   /** Live checkout verification and list. */ checkout: ReturnType<typeof useCheckout>;
   /** Color scheme used by the patch renderer. */ theme: ThemeMode;
   /** Changes path filter also applied to paging. */ search?: string;
   /** Checkout is a registered linked worktree. */ linkedRoot?: boolean;
   /** Hidden or covered viewers do not capture keyboard shortcuts. */ exposed?: boolean;
-  /** Dismisses a host that offers Close. */ onClose?: () => void;
   /** Indicates that the inspection is already at full width. */ focusExpanded?: boolean;
   /** Whether the host supports changing the inspection width. */ canToggleFocus?: boolean;
   /** Changes the inspection width. */ onToggleFocus?: () => void;
@@ -407,7 +148,6 @@ function SelectedDiff({
   linkedRoot,
   exposed = true,
   selectDiff,
-  onClose,
   onBack,
   onOpenStandalone,
   onShowInFiles,
@@ -439,13 +179,11 @@ function SelectedDiff({
   const [contentLoss, setContentLoss] = useState<Error>();
   const [verifiedAt, setVerifiedAt] = useState<number>();
   const [contentStale, setContentStale] = useState(false);
-  const [refresh, setRefresh] = useState(0);
   const [binding, setBinding] = useState<'checking' | 'valid' | 'lost'>();
-  const [expansion, setExpansion] = useState<{
-    version: string;
-    expanded: boolean;
-    collapse: number;
-  }>();
+  const [presentationVersion, setPresentationVersion] = useState<string>();
+  const [expanded, setExpanded] = useState(false);
+  const [collapse, setCollapse] = useState(0);
+  const [failures, setFailures] = useState<Partial<Record<DiffContentSection, Error>>>({});
   const [hydrating, setHydrating] = useState(0);
   const changeHydrating = useCallback(
     (delta: 1 | -1) => setHydrating((count) => count + delta),
@@ -495,7 +233,6 @@ function SelectedDiff({
   useEffect(() => {
     if (purged) {
       setRetained(undefined);
-      setExpansion(undefined);
       void client.cancelQueries({ queryKey: ['diff', identity] });
     } else if (patch.data && !checking) {
       setRetained((last) =>
@@ -522,9 +259,18 @@ function SelectedDiff({
     () => (result?.diff.file.preview === 'text' ? patchSections(result.diff, layer) : []),
     [result, layer],
   );
-  const expandableParts = parts.filter((part) => part.expandable).length;
-  const intent = expansion?.version === result?.version ? expansion : undefined;
-  const expandAll = intent?.expanded ?? false;
+  const version = result?.version;
+  // Reset on acceptance, not by masking old intent: a deterministic version can recur after undo.
+  const presentation = lost ? undefined : version;
+  if (presentation !== presentationVersion) {
+    setPresentationVersion(presentation);
+    setExpanded(false);
+    setCollapse(0);
+    setFailures({});
+  }
+  const hasExpandableParts = parts.some((part) => part.expandable);
+  const canExpand = parts.some((part) => part.expandable && !failures[part.section]);
+  const expandAll = expanded && canExpand;
   const historyError =
     !present && (layer === 'committed' || layer === 'commit') && data?.git_state?.history_error;
   const vanished = !!retained && confirmed && !present && !historyError;
@@ -614,30 +360,30 @@ function SelectedDiff({
             ? `${data.selected_commit.short_oid} ${data.selected_commit.subject}`
             : undefined;
   const read =
-    live && !contentStale && result?.version
-      ? async (section: DiffContentSection, signal: AbortSignal) => {
-          try {
-            return await fetchDiffContents(
-              target,
-              root,
-              path,
-              { layer, section, base, commit },
-              result.version,
-              signal,
-            );
-          } catch (reason) {
-            if (!signal.aborted) {
-              if (accessLost(reason)) setContentLoss(asError(reason));
-              else if (isStale(reason)) setContentStale(true);
-            }
-            throw reason;
-          }
-        }
+    live && !contentStale && version
+      ? (section: DiffContentSection, signal: AbortSignal) =>
+          fetchDiffContents(target, root, path, { layer, section, base, commit }, version, signal)
       : undefined;
+  const failExpansion = (section: DiffContentSection, reason: unknown) => {
+    const error = asError(reason);
+    if (accessLost(reason)) {
+      setContentLoss(error);
+      return;
+    }
+    if (isStale(reason)) {
+      setContentStale(true);
+      setExpanded(false);
+    }
+    setFailures((previous) => ({ ...previous, [section]: error }));
+  };
   const refreshDiff = async () => {
+    // Unlock failed sections without replaying the toggle against the retained patch.
+    if (Object.keys(failures).length) {
+      setExpanded(false);
+      setFailures({});
+    }
     setContentStale(false);
     setBinding(undefined);
-    setRefresh((value) => value + 1);
     const fresh = await refetch();
     if (contentLoss && fresh.isSuccess && !fresh.isPlaceholderData && fresh.data.root === root)
       setVerifiedAt(fresh.dataUpdatedAt);
@@ -647,7 +393,6 @@ function SelectedDiff({
     <section className="sf-diff" aria-label="Diff" tabIndex={-1} ref={focus}>
       <ViewHeader
         className="sf-diff-head"
-        onClose={onClose}
         onBack={onBack}
         lifecycle={changesToggle || undefined}
         heading={
@@ -683,19 +428,15 @@ function SelectedDiff({
                   aria-pressed={overflow === 'wrap'}
                   onClick={() => setOverflow(overflow === 'wrap' ? 'scroll' : 'wrap')}
                 />
-                {!!read && !!expandableParts && (
+                {live && version && hasExpandableParts && (
                   <IconButton
                     icon={contextIcon(expandAll)}
                     label={expandAll ? displayLabels.collapse : displayLabels.expand}
                     aria-pressed={expandAll}
-                    disabled={hydrating > 0}
+                    disabled={!read || !canExpand || hydrating > 0}
                     onClick={() => {
-                      if (!result?.version) return;
-                      setExpansion({
-                        version: result.version,
-                        expanded: !expandAll,
-                        collapse: (intent?.collapse ?? 0) + Number(expandAll),
-                      });
+                      setExpanded(!expandAll);
+                      if (expandAll) setCollapse((previous) => previous + 1);
                     }}
                   />
                 )}
@@ -729,7 +470,7 @@ function SelectedDiff({
             {canToggleFocus && onToggleFocus && (
               <IconButton
                 icon={focusExpanded ? <CompressOutlined /> : <ExpandOutlined />}
-                label={focusExpanded ? 'Restore width' : 'Expand to full width'}
+                label={focusExpanded ? focusWidthLabels.restore : focusWidthLabels.expand}
                 onClick={onToggleFocus}
               />
             )}
@@ -790,15 +531,11 @@ function SelectedDiff({
                       overflow={overflow}
                       read={read}
                       path={path}
-                      refresh={refresh}
+                      failure={failures[part.section]}
                       expandAll={expandAll}
-                      collapse={intent?.collapse ?? 0}
+                      collapse={collapse}
                       onHydrationChange={changeHydrating}
-                      onSoleExpansionFailure={
-                        expandableParts === 1
-                          ? () => setExpansion((value) => value && { ...value, expanded: false })
-                          : undefined
-                      }
+                      onFailure={failExpansion}
                     />
                   ))}
                 </ChunkErrorBoundary>

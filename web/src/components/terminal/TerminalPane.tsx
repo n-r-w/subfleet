@@ -14,7 +14,7 @@ import {
 import type { ThemeMode } from '../../state/theme';
 import { abbreviateHomePath } from '../../utils/format';
 import { ChunkLoading } from '../ui/ChunkErrorBoundary';
-import { IconButton } from '../ui/ViewHeader';
+import { focusWidthLabels, IconButton } from '../ui/ViewHeader';
 import { defaultGrid, type TerminalGrid, TerminalViewport } from './TerminalViewport';
 
 /** Workbench context for the selected terminal scope. */
@@ -45,8 +45,6 @@ const labels = {
   empty: 'No terminal sessions open in this worktree.',
   unavailable: 'Terminal unavailable',
   retry: 'Retry',
-  expand: 'Expand to full width',
-  restore: 'Restore width',
 };
 
 /** Refresh cadence for open shells that have no active attachment in this pane. */
@@ -217,7 +215,7 @@ function ScopedTerminalPane({
           />
           {canToggleFocus && (
             <IconButton
-              label={focusExpanded ? labels.restore : labels.expand}
+              label={focusExpanded ? focusWidthLabels.restore : focusWidthLabels.expand}
               icon={focusExpanded ? <CompressOutlined /> : <ExpandOutlined />}
               onClick={onToggleFocus}
             />

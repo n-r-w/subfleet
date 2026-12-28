@@ -458,17 +458,7 @@ function CheckoutChanges({
       <ChangesTree
         key={state?.branch ?? ''}
         data={data}
-        selected={
-          review.root && review.path
-            ? {
-                root: review.root,
-                path: review.path,
-                layer: review.diffLayer ?? 'local',
-                base: review.diffBase,
-                commit: review.diffCommit,
-              }
-            : undefined
-        }
+        selected={review.diffSelection}
         search={search}
         uncommitted={!!scope.uncommitted}
         commit={review.diffCommit ?? scope.commit}

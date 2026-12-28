@@ -176,9 +176,25 @@ it('hydrates compatible CRLF content, keeps the same version, and collapses with
   fireEvent.click(screen.getByRole('button', { name: 'Expand all unmodified lines' }));
   expect(screen.getByLabelText('split wrap patch')).toHaveTextContent('hidden');
   state.version = 'v2';
+  state.patch = patch.replace('+new', '+different');
   fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
   // Assert new versions open in patch-only mode.
-  expect(await screen.findByRole('button', { name: 'Expand all unmodified lines' })).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getByLabelText('split wrap patch')).toHaveTextContent('different'),
+  );
+  expect(screen.getByRole('button', { name: 'Expand all unmodified lines' })).toBeEnabled();
+  expect(screen.getByLabelText('split wrap patch')).not.toHaveTextContent('hidden');
+  expect(contentsCount()).toBe(1);
+
+  // Act by undoing the edit so the original version returns.
+  state.version = 'v1';
+  state.patch = patch;
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+  // Assert the old expansion intent does not return with the version.
+  await waitFor(() =>
+    expect(screen.getByLabelText('split wrap patch')).toHaveTextContent('new after'),
+  );
+  expect(screen.getByRole('button', { name: 'Expand all unmodified lines' })).toBeEnabled();
   expect(screen.getByLabelText('split wrap patch')).not.toHaveTextContent('hidden');
   expect(contentsCount()).toBe(1);
 });
@@ -203,10 +219,13 @@ it.each(['hidden', 'inter-hunk', 'end'])(
     expect(rendered).toHaveTextContent('new after');
     expect(rendered).not.toHaveTextContent(line);
     expect(rendered).not.toHaveTextContent('filter-transformed');
-    // Act and assert: manual refresh re-enables expansion with matching contents.
+    const retry = screen.getByRole('button', { name: 'Expand all unmodified lines' });
+    expect(retry).toBeDisabled();
+    // Act by manually refreshing with matching contents.
     state.contents = Response.json(textContents);
     fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
-    const retry = await screen.findByRole('button', { name: 'Expand all unmodified lines' });
+    // Assert a refreshed patch permits an explicit retry.
+    await waitFor(() => expect(retry).toBeEnabled());
     expect(retry).toBeEnabled();
     fireEvent.click(retry);
     await waitFor(() => expect(rendered).toHaveTextContent(line));
@@ -301,6 +320,58 @@ it('preserves the patch and reports a stale expansion after successful checkout 
   expect(screen.getByLabelText('split wrap patch')).toBeVisible();
   expect(request.mock.calls.filter(([url]) => url.endsWith('/changes'))).toHaveLength(2);
   expect(request.mock.calls.filter(([url]) => url.includes('/diff?'))).toHaveLength(1);
+});
+
+// A stale combined patch cannot trigger another contents read while its replacement is pending.
+it('does not re-expand a retained combined patch on refresh after stale contents', async () => {
+  // Arrange two expandable sections and a stale contents response.
+  const { state, request, contentsCount } = openDiff({ combined: true });
+  state.contents = Response.json({ code: 'stale', error: 'patch changed' }, { status: 409 });
+  fireEvent.click(await screen.findByRole('button', { name: 'Expand all unmodified lines' }));
+  await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0));
+  expect(screen.getByRole('button', { name: 'Expand all unmodified lines' })).toBeDisabled();
+  const priorReads = contentsCount();
+  expect(priorReads).toBeGreaterThan(0);
+  const replacement = holdRead();
+  state.patchRead = replacement.promise;
+
+  // Act by refreshing while the replacement patch is pending.
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+  await waitFor(() =>
+    expect(request.mock.calls.filter(([url]) => url.includes('/diff?'))).toHaveLength(2),
+  );
+  // Assert neither retained section reads contents again.
+  expect(contentsCount()).toBe(priorReads);
+
+  // Act by delivering a replacement version.
+  state.version = 'v2';
+  state.patch = patch.replace('+new', '+fresh');
+  await act(async () => replacement.release());
+  // Assert the new patch starts collapsed and can be expanded explicitly.
+  await waitFor(() => expect(screen.getAllByText('fresh after')).toHaveLength(2));
+  expect(screen.getByRole('button', { name: 'Expand all unmodified lines' })).toBeEnabled();
+  expect(contentsCount()).toBe(priorReads);
+});
+
+// A server failure in the only section disables expansion until the operator refreshes.
+it('disables the header expand toggle after a sole contents failure', async () => {
+  // Arrange an expandable patch with a failed contents endpoint.
+  const { state, contentsCount } = openDiff();
+  state.contents = Response.json({ error: 'contents unavailable' }, { status: 500 });
+  // Act by requesting expansion.
+  fireEvent.click(await screen.findByRole('button', { name: 'Expand all unmodified lines' }));
+  // Assert the failed section keeps its hunks but cannot be expanded again yet.
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.getByLabelText('split wrap patch')).toHaveTextContent('new after');
+  const retry = screen.getByRole('button', { name: 'Expand all unmodified lines' });
+  expect(retry).toBeDisabled();
+
+  // Act by restoring the endpoint and refreshing.
+  state.contents = Response.json(textContents);
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+  // Assert expansion is available again without an automatic contents retry.
+  await waitFor(() => expect(retry).toBeEnabled());
+  expect(contentsCount()).toBe(1);
 });
 
 // Contents denial must purge the old patch through both phases of a refresh.

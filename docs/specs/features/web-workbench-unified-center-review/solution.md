@@ -118,7 +118,8 @@ web/
         ReferenceActions.tsx                     # Existing: extract copy-only useCopyReferenceItems returning native AntD menu items with optional preview formatter
       changes/
         useCheckout.ts                           # New (eager): extract useCheckout, checkoutReference, and lightweight CheckoutProps/FileChange/Layers/Problem/reviewMessage (zero @pierre/diffs imports; updated imports in ChangesPanel, CheckoutIdentity, ChangesTree, MonitorShell, ProjectWorkspace)
-        DiffView.tsx, changes.css                # New/Existing (lazy): @pierre/diffs FileDiff single-owner hydration, pre-hydration hunk verification, retained-snapshot decision table, Split/Unified + ResizeObserver, Wrap/Scroll, counter + [/], metadata-bar branch, optional host slots
+        DiffView.tsx, changes.css                # Lazy: retained-snapshot decision table, Split/Unified + ResizeObserver, Wrap/Scroll, counter + [/], metadata-bar branch, optional host slots
+        DiffPatchPart.tsx                        # Lazy-only child of DiffView: patch parsing, per-section renderer and pre-hydration verification
         HostedReviewView.tsx, git-review.css     # Renamed from GitReviewDrawer.tsx: centered 680 px max-width inline layout with leading Back header (preserve Generate title and description & drafts)
         ChangesTree.tsx, changes-tree.css        # Existing: group writable props into optional mutations?: TreeMutations (read-only when omitted); load shared tree CSS on lazy tree path; keep actions outside <summary> (ISS.56); unify effective selection/order with DiffView
         DiffViewerPage.tsx                       # New (lazy): standalone diff tab with collapsible right-side read-only Changes list
@@ -135,7 +136,7 @@ tests/
 
 - **`internal/domain/review.DiffContents`** (`internal/domain/review/review.go`):
   - `Preview Preview` — reuses existing `review.Preview` constants (`Text`, `Binary`, `Oversized`, `Conflict`, `Submodule`, `Inaccessible`).
-  - `Diagnostic string` — original adapter error text when `Preview != Text`.
+  - `Diagnostic mo.Option[string]` — original adapter diagnostic for an unavailable text preview, absent when there is no diagnostic.
   - `OldName mo.Option[string]`, `OldContent mo.Option[string]` — repository-relative source path and UTF-8 bytes of the before side (`mo.Some("")` for an empty file; `mo.None[string]()` when absent or `Preview != Text`).
   - `NewName mo.Option[string]`, `NewContent mo.Option[string]` — repository-relative destination path and UTF-8 bytes of the after side (`mo.Some("")` for an empty file; `mo.None[string]()` when absent or `Preview != Text`).
   - Every `review.DiffContents` struct literal initializes all 6 fields explicitly (complying with `exhaustruct_v5`).
@@ -279,7 +280,7 @@ tests/
      - `staged` / `unstaged` -> `s.files.Contents(ctx, selected.path, path, section == gitops.DiffLayerStaged)`
      - `committed` -> `s.git.CommittedContents(ctx, selected.path, resolvedBase, path)` (reusing the exact same `reviewBase` ref and stale-ref handling as `CommittedPatch`)
      - `commit` -> `s.git.CommitFileContents(ctx, selected.path, commit.OrEmpty(), path)`
-  5. Run a fresh post-read verification `afterDiff, _, _, err := s.diffResolved(...)`; if `err != nil || afterDiff.Version != expectedVersion`, return `review.ErrStale` (`409 stale`). Otherwise return the read `review.DiffContents`.
+  5. Run a fresh post-read verification with `s.diffResolved(...)`. Preserve any verification error, including its access or availability classification. Return `review.ErrStale` (`409 stale`) only if verification succeeds but the version differs from `expectedVersion`; otherwise return the read `review.DiffContents`.
 - **Local side reads (`internal/infra/projectdir/diff_contents.go` + `diff.go`):**
   - Wrap with `readTimeout` matching `Patch`, and call `s.changes(ctx, root, mo.Some(path))` first for live admission, protected-path filtering, rename pairing, and preview status.
   - Fix `layerPaths` in `diff.go` so unstaged intent-to-add renames (porcelain `.R` from `git add -N`) include both `Original` and `Path` when diffing worktree (without altering `RM` where `Index.Status == "R"` already diffs `HEAD:Original -> :0:Path` and worktree diffs `:0:Path -> Path`).
@@ -336,7 +337,7 @@ tests/
 
 - **Startup isolation (`web/src/components/changes/useCheckout.ts` + `DiffView.tsx`):**
   - Move `useCheckout`, `checkoutReference`, `CheckoutProps`, `FileChange`, `previews`, `statuses`, `Layers`, `Problem`, and `reviewMessage` into eager `useCheckout.ts` (zero `@pierre/diffs` or `shiki` imports); update all existing callers (`MonitorShell`, `ProjectWorkspace`, `ChangesPanel`, `CheckoutIdentity`, `ChangesTree`, `Changes.test.tsx`).
-  - Move `DiffView` + `@pierre/diffs` imports (`FileDiff`, `getSingularPatch`) into lazy `DiffView.tsx`, loaded behind `ChunkErrorBoundary` + fallback Back header in `CenterInspectionStage`, `ProjectWorkspace`, and `DiffViewerPage`.
+  - Keep `@pierre/diffs` imports in `DiffPatchPart.tsx`, imported only by lazy `DiffView.tsx`. Keep the renderer behind a chunk error boundary so the viewer retains its navigation on a renderer load failure.
   - Update `web/build/startupPolicy.ts`: replace `.sf-git-review-drawer` with `.sf-hosted-review`; guard `DiffView.tsx`, `HostedReviewView.tsx`, and `DiffViewerPage.tsx` in `deferredModules`.
 - **Header-preserving `fetchDiff` & `fetchDiffContents` (`web/src/api/client.ts`):**
   - Implement `fetchDiff` using `requestResponse` (`web/src/api/transport.ts`) with `'review'`, `cache: 'no-store'`, and `signal` to return `{ diff: Diff, version: response.headers.get('Subfleet-Patch-Version') ?? '' }`.
@@ -354,9 +355,9 @@ tests/
   | Path filter excludes current file (`index < 0`) while comparison is still live | Keep live diff open, omit `<current>/<total>`, disable `‹`/`›` and `[`/`]`. |
   | Refresh returns same `Subfleet-Patch-Version` | Reuse existing `FileDiffMetadata` instance (preserve expanded lines, scroll, and zero `/diff/contents` refetch). |
   | Refresh returns new `Subfleet-Patch-Version` | Replace `FileDiffMetadata` cleanly and reset `expandAll` to `false` (never auto-fetching full files on refresh without a click). |
-  | Contents fails (`409 stale` with intact access, transient error, non-text 200, or pre-hydration mismatch) | Keep rendered hunks intact, surface inline `expandError` above diff, reset `expandAll` to `false`, clear on manual `Refresh`. |
+  | Contents fails (`409 stale` with intact access, transient error, non-text 200, or pre-hydration mismatch) | Keep rendered hunks and any hydrated metadata in other sections. Show the failure inline and exclude that section from expansion until Refresh. Disable the header toggle when no usable expandable section remains. A stale response clears file-wide intent even if another section is usable. Refresh clears failed-section errors without replaying expansion against the retained patch. |
 
-- **Single-owner `@pierre/diffs` hydration & pre-hydration hunk guard (`DiffView.tsx`):**
+- **Single-owner `@pierre/diffs` hydration & pre-hydration hunk guard (`DiffPatchPart.tsx`):**
   - Map concrete section identifiers explicitly: `index -> 'staged'`, `worktree -> 'unstaged'`, `committed -> (layer === 'commit' ? 'commit' : 'committed')`.
   - Parse each patch once per `(section, version)` via `useMemo(() => getSingularPatch(patch), [patch])`.
   - Section is expandable (`canExpand`) iff `file.preview === 'text'`, `patch.includes('\n@@ ')`, `!isTypeChange(file, section)` (status `'T'` stays on plain patch fallback), and parsed `fileDiff.type === 'change' || fileDiff.type === 'rename-changed'`.

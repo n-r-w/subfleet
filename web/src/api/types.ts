@@ -114,7 +114,9 @@ export type DiffContents = components['schemas']['WebDiffContents'];
 export type DiffContentSection = components['schemas']['WebGitDiffContentSection'];
 /** Patch body and the server version that binds its content reads. */
 export type DiffResult = {
-  /** Requested patch. */ diff: Diff /** Opaque patch version. */;
+  /** Requested patch. */
+  diff: Diff;
+  /** Opaque patch version. */
   version: string;
 };
 export type ReviewError = components['schemas']['WebReviewError'];

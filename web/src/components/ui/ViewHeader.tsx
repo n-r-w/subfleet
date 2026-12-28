@@ -7,6 +7,9 @@ import './ViewHeader.css';
 const backLabel = 'Back';
 const closeLabel = 'Close';
 
+/** Accessible labels for switching between full and normal workspace width. */
+export const focusWidthLabels = { expand: 'Expand to full width', restore: 'Restore width' };
+
 // Accessible, fixed-size chrome for an icon-only action or link.
 export function IconButton({
   label,

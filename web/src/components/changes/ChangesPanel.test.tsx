@@ -489,7 +489,7 @@ it('opens and pages historical diffs without local file membership', async () =>
   );
 });
 
-// The review shortcut keeps its action label separate from muted target context and opens the drawer.
+// The review shortcut keeps its action label separate from muted target context and opens the form.
 it('renders the review shortcut as a standalone action link beside its target branch', async () => {
   // Arrange a checkout with local edits and a ready review target.
   installCheckout(mixedChanges);
@@ -500,7 +500,7 @@ it('renders the review shortcut as a standalone action link beside its target br
   expect(screen.getByText('→ main')).toBeVisible();
   fireEvent.click(shortcut);
 
-  // Assert the hosted review drawer opens for the selected pair.
+  // Assert the hosted review form opens for the selected pair.
   expect(await screen.findByLabelText('Hosted review')).toBeVisible();
 });
 

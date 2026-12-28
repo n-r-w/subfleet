@@ -4,7 +4,7 @@ import type { ComponentProps } from 'react';
 import { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import { fetchWebFile, WebFileApiError } from '../../api/client';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
-import { buildDiffRoute, type DiffSelection, diffViewKey } from '../../state/diffRoute';
+import { buildDiffRoute, diffViewKey } from '../../state/diffRoute';
 import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/sourceFiles';
 import type { ThemeMode } from '../../state/theme';
 import type { Review } from '../../state/useReview';
@@ -155,17 +155,9 @@ export function CenterInspectionStage({
     retry: false,
   });
 
-  const selection: DiffSelection | undefined =
-    review.path && review.root && diff
-      ? {
-          root: review.root,
-          path: review.path,
-          layer: review.diffLayer ?? 'local',
-          base: review.diffBase,
-          commit: review.diffCommit,
-          baseDir: registeredBase,
-          uncommitted: diff.uncommitted,
-        }
+  const selection =
+    review.diffSelection && diff
+      ? { ...review.diffSelection, baseDir: registeredBase, uncommitted: diff.uncommitted }
       : undefined;
   const mode = centerSurface(review, !!hosted, !!browser?.stack.length, !!diff);
   const loadedIdentity =

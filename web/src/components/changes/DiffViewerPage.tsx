@@ -4,8 +4,14 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DiffOptions } from '../../api/client';
 import type { WorkspaceTarget } from '../../api/types';
-import { buildDiffRoute, type DiffSelection, parseDiffSelection } from '../../state/diffRoute';
+import {
+  buildDiffRoute,
+  type DiffSelection,
+  diffViewKey,
+  parseDiffSelection,
+} from '../../state/diffRoute';
 import { ThemeModeContext } from '../../state/theme';
+import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { IconButton } from '../ui/ViewHeader';
 import { ChangesTree } from './ChangesTree';
 import { restrictedPathsNotice } from './changeFiles';
@@ -15,7 +21,12 @@ import { Problem, useCheckout } from './useCheckout';
 /** Below this viewport width Changes opens as an overlay rather than a dock. */
 const narrowWidth = 920;
 /** Standalone sidebar action and accessible control names. */
-const changesLabels = { hide: 'Hide Changes', show: 'Show Changes', dismiss: 'Dismiss Changes' };
+const changesLabels = {
+  hide: 'Hide Changes',
+  show: 'Show Changes',
+  dismiss: 'Dismiss Changes',
+  filter: 'Filter paths',
+};
 
 /** A direct route has no authority until its checkout can be verified by the daemon. */
 export function DiffViewerPage() {
@@ -65,7 +76,7 @@ function StandaloneDiff({
   useEffect(() => {
     if (!overlay) return;
     const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || hasVisibleOverlayPopup()) return;
       setCollapsed(true);
       toggle.current?.focus();
     };
@@ -92,14 +103,7 @@ function StandaloneDiff({
       baseDir,
     };
     if (narrow) setCollapsed(true);
-    if (
-      path === selection.path &&
-      layer === selection.layer &&
-      nextRoot === root &&
-      next.base === base &&
-      next.commit === commit
-    )
-      return;
+    if (diffViewKey(target, next) === diffViewKey(target, selection)) return;
     void navigate(buildDiffRoute(target, next));
   };
   return (
@@ -154,8 +158,8 @@ function StandaloneDiff({
             </div>
             <Input
               size="small"
-              placeholder="Filter paths"
-              aria-label="Filter paths"
+              placeholder={changesLabels.filter}
+              aria-label={changesLabels.filter}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               allowClear

@@ -762,7 +762,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(subagentCard);
     await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
 
-    // Act: switch to Changes and open a file diff in the unified right drawer.
+    // Act: switch to Changes and open a file diff in the center stage.
     fireEvent.click(within(inspector).getByRole('button', { name: 'Changes' }));
     const fileBtn = await within(inspector).findByRole('button', { name: /app\.ts/ });
     const folder = within(inspector).getByText('src/').closest('summary') as HTMLElement;

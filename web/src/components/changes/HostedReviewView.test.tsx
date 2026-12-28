@@ -23,7 +23,7 @@ function openReview(status = reviewStatus, client = new QueryClient(), close = v
   return (open: boolean) => view.rerender(host(open));
 }
 
-/** Keeps the pair store mounted as the drawer is closed and reopened. */
+/** Keeps the pair store mounted as the form is closed and reopened. */
 function Harness({
   context,
   open,
@@ -263,7 +263,7 @@ it('requires a recheck after an uncertain submission and then creates a draft', 
   });
 });
 
-// Reopening the drawer after the hosted review closes shows the editable draft, not the receipt.
+// Reopening the form after the hosted review closes shows the editable draft, not the receipt.
 it('discards the creation receipt on close and trusts a fresh lookup on reopen', async () => {
   // Arrange an open review only after creation, then let it be closed externally.
   const created = { number: 44, title: 'Example', url: 'https://example.test/44', draft: false };
@@ -278,7 +278,7 @@ it('discards the creation receipt on close and trusts a fresh lookup on reopen',
   vi.stubGlobal('fetch', fetch);
   const show = openReview();
 
-  // Act by creating, closing the drawer, then reopening after the host closes the review.
+  // Act by creating, closing the form, then reopening after the host closes the review.
   fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), {
     target: { value: 'Example' },
   });
@@ -362,7 +362,7 @@ it('blocks creation after a background lookup fails without disabling drafting',
   expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Manual');
 });
 
-// A submission lives beyond an individual drawer and never overwrites later edits.
+// A submission lives beyond an individual form and never overwrites later edits.
 it('keeps in-flight submission and recheck state across reopen', async () => {
   // Arrange a deferred POST and the same draft store across mounts.
   const client = new QueryClient();

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConfigProvider } from 'antd';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 
@@ -174,8 +175,23 @@ it('closes the sidebar on a narrow resize and allows reopening and dismissal', a
   expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Show Changes' }));
   expect(screen.getByRole('complementary', { name: 'Changes' })).toBeVisible();
-  // Act and assert: Escape dismisses the overlay.
-  fireEvent.keyDown(window, { key: 'Escape' });
+  // Act by opening and dismissing the file's action menu.
+  const changes = within(screen.getByRole('complementary', { name: 'Changes' }));
+  fireEvent.change(changes.getByRole('textbox', { name: 'Filter paths' }), {
+    target: { value: 'local.png' },
+  });
+  const actions = await changes.findByRole('button', { name: 'File actions' });
+  fireEvent.click(actions);
+  await waitFor(() => expect(actions).toHaveAttribute('aria-expanded', 'true'));
+  expect(await screen.findByRole('menu')).toBeInTheDocument();
+  fireEvent.keyDown(actions, { key: 'Escape' });
+  // Assert only the row menu closed.
+  await waitFor(() => expect(actions).toHaveAttribute('aria-expanded', 'false'));
+  expect(screen.getByRole('complementary', { name: 'Changes' })).toBeVisible();
+
+  // Act by pressing Escape again with no visible popup.
+  fireEvent.keyDown(actions, { key: 'Escape' });
+  // Assert the Changes overlay closes.
   expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull();
 });
 
@@ -230,7 +246,11 @@ function mockComparisons(
   });
   vi.stubGlobal('fetch', request);
   window.history.replaceState({}, '', `/projects/one/diff?root=%2Frepo&diff=${locator}`);
-  render(<App />);
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <App />
+    </ConfigProvider>,
+  );
   return request;
 }
 

@@ -62,6 +62,7 @@ import { Inspector, Timeline } from '../task/TaskActivity';
 import type { HistoryPositions } from '../transcript/History';
 import { type TranscriptPosition, TranscriptView } from '../transcript/TranscriptView';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
+import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { FindInConversationIcon } from '../ui/SearchIcons';
 import { IconButton } from '../ui/ViewHeader';
 import { BoardHeader, WORKSPACE_BOARD } from './BoardHeader';
@@ -154,10 +155,6 @@ function BranchHeader({
 
 /** The workspace may temporarily show only the center stage or the terminal. */
 type FocusMode = 'none' | 'center' | 'terminal';
-
-/** Popups consume Escape before workspace navigation. */
-const escapePopups =
-  '[role="dialog"], [role="menu"], [role="listbox"], .ant-popover:not(.ant-popover-hidden), .ant-dropdown:not(.ant-dropdown-hidden)';
 
 /** Shell theme controls supplied by the app. */
 export interface MonitorShellProps {
@@ -647,11 +644,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         (event.target instanceof HTMLElement &&
           (event.target.isContentEditable ||
             event.target.closest('input, textarea, .sf-terminal-viewport'))) ||
-        Array.from(document.querySelectorAll(escapePopups)).some(
-          (dialog) =>
-            !dialog.closest('[inert], [hidden], .ant-popover-hidden, .ant-dropdown-hidden') &&
-            (dialog.checkVisibility?.({ visibilityProperty: true }) ?? true),
-        )
+        hasVisibleOverlayPopup()
       )
         return;
       if (boardOpen) closeBoard();
@@ -1117,16 +1110,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                     clearLocalInspection();
                     if (!panels.desktop) dismiss(true);
                     if (
-                      route.root &&
-                      route.path &&
+                      route.diffSelection &&
                       matchesDiffSelection(
-                        {
-                          root: route.root,
-                          path: route.path,
-                          layer: route.diffLayer ?? 'local',
-                          base: route.diffBase,
-                          commit: route.diffCommit,
-                        },
+                        route.diffSelection,
                         targetRoot,
                         path,
                         { ...options, layer: options?.layer ?? 'local' },

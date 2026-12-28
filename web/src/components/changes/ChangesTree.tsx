@@ -348,15 +348,19 @@ function TreeActions({
   /** Mutations are absent on the standalone page. */ mutations?: TreeMutations;
   /** Opens a frozen bulk confirmation. */ ask: TreeLevelProps['ask'];
 }) {
-  const tracked = files.filter(({ status }) => status !== '?').map(({ path }) => path);
-  const untracked = files.filter(({ status }) => status === '?').map(({ path }) => path);
   const { open, setOpen } = useRowMenu();
   const { items, manualDialog } = useReferenceActions({ ...reference, isDir: level === 'folder' });
   const { disabled = true, stagePrimary, run } = mutations ?? {};
   const changes = !!mutations && layer === 'unstaged';
-  const bulkDelete = changes && level !== 'file' && untracked.length > 0;
+  const bulkChanges = changes && level !== 'file';
+  const tracked = bulkChanges
+    ? files.filter(({ status }) => status !== '?').map(({ path }) => path)
+    : [];
+  const untracked = bulkChanges
+    ? files.filter(({ status }) => status === '?').map(({ path }) => path)
+    : [];
   const menu: NonNullable<MenuProps['items']> = [...items];
-  if (bulkDelete) {
+  if (untracked.length) {
     if (menu.length) menu.push({ type: 'divider' });
     menu.push({
       key: 'delete',
@@ -370,16 +374,8 @@ function TreeActions({
     });
   }
   const scope = level === 'group' ? ' all' : level === 'folder' ? ' folder' : '';
-  // A rename spans the old deletion and the new addition, even across folders.
-  const unstagePaths = [
-    ...new Set(files.flatMap(({ path, original }) => (original ? [original, path] : [path]))),
-  ];
-  const paths = level === 'group' ? undefined : files.map(({ path }) => path);
-  const singleAction = untracked.length
-    ? 'Delete'
-    : files[0]?.status === 'D'
-      ? 'Restore'
-      : 'Discard';
+  const status = files[0]?.status;
+  const singleAction = status === '?' ? 'Delete' : status === 'D' ? 'Restore' : 'Discard';
   const [intent, setIntent] = useState<{ action: typeof singleAction; path: string }>();
   const path = files[0]?.path;
   const action = intent?.action ?? singleAction;
@@ -415,7 +411,7 @@ function TreeActions({
           />
         </Popconfirm>
       )}
-      {changes && level !== 'file' && tracked.length > 0 && (
+      {tracked.length > 0 && (
         <IconButton
           disabled={disabled}
           label={`Discard${level === 'group' ? ' all' : ''}`}
@@ -433,7 +429,7 @@ function TreeActions({
           icon={<PlusOutlined />}
           onClick={(event) => {
             event.preventDefault();
-            run?.('stage', paths);
+            run?.('stage', level === 'group' ? undefined : files.map(({ path }) => path));
           }}
         />
       )}
@@ -444,7 +440,12 @@ function TreeActions({
           icon={<MinusOutlined />}
           onClick={(event) => {
             event.preventDefault();
-            run?.('unstage', unstagePaths);
+            // A rename spans the old deletion and the new addition, even across folders.
+            run?.('unstage', [
+              ...new Set(
+                files.flatMap(({ path, original }) => (original ? [original, path] : [path])),
+              ),
+            ]);
           }}
         />
       )}

@@ -37,23 +37,36 @@ export function diffViewKey(
   return JSON.stringify([workspaceTargetKey(target), root, path, layer, base ?? '', commit ?? '']);
 }
 
+/** Recognizes supported Git comparisons in route parameters. */
+function isDiffLayer(layer: string | null): layer is DiffSelection['layer'] {
+  return (
+    layer === 'local' ||
+    layer === 'staged' ||
+    layer === 'unstaged' ||
+    layer === 'committed' ||
+    layer === 'commit'
+  );
+}
+
+/** Projects an open Workbench comparison; older locators default to local changes. */
+export function workbenchDiffSelection(
+  root: string | null,
+  path: string | null,
+  layer: string | null,
+  base?: string,
+  commit?: string,
+): DiffSelection | undefined {
+  return root && path
+    ? { root, path, layer: isDiffLayer(layer) ? layer : 'local', base, commit }
+    : undefined;
+}
+
 /** Decodes the standalone comparison without interpreting its display hints as scope. */
 export function parseDiffSelection(params: URLSearchParams): DiffSelection | undefined {
   const root = params.get('root');
   const path = params.get('diff');
   const layer = params.get('layer') ?? 'local';
-  if (
-    !root ||
-    !path ||
-    !(
-      layer === 'local' ||
-      layer === 'staged' ||
-      layer === 'unstaged' ||
-      layer === 'committed' ||
-      layer === 'commit'
-    )
-  )
-    return undefined;
+  if (!root || !path || !isDiffLayer(layer)) return undefined;
   return {
     root,
     path,
