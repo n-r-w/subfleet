@@ -54,7 +54,7 @@ func gitFailure(err error, upstream bool) gitErrorResponse {
 		status: status,
 		body: webapi.WebGitError{
 			Code:  code,
-			Error: err.Error(),
+			Error: checkoutDiagnostic(err),
 		},
 	}
 }

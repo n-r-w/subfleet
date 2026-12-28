@@ -35,7 +35,6 @@ func TestProjectReviewRejectsRedirectedGitRoot(t *testing.T) {
 			}
 			selected := ProjectCheckout{
 				ProjectKey:   target.ProjectKey,
-				WorktreeID:   target.WorktreeID,
 				PhysicalCWD:  "/registered",
 				GitCommonDir: mo.Some("/registered/.git"),
 				BaseRef:      mo.None[string](),

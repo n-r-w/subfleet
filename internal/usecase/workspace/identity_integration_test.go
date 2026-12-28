@@ -10,7 +10,6 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
@@ -76,11 +75,11 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 	checkouts := checkout.New(repo, projectdir.New(files), gitworktree.New(files, 0))
 	// Act on both recorded discovery and live verification for the replaced path.
 	scope, scopeErr := checkouts.ProjectCheckoutScope(t.Context(), p.Key, mo.None[string]())
-	_, verificationErr := checkouts.VerifyProjectCheckoutDirectory(t.Context(), p.Key, mo.None[string]())
+	_, verificationErr := checkouts.ResolveProjectCheckoutDirectory(t.Context(), p.Key, mo.None[string]())
 	// Assert the terminal scope remains reachable but a new shell cannot launch through the symlink.
 	require.NoError(t, scopeErr)
 	require.Equal(t, root, scope)
-	require.ErrorIs(t, verificationErr, web.ErrBrowserStaleCheckout)
+	require.ErrorIs(t, verificationErr, workspace.ErrStaleCheckout)
 }
 
 // TestRegisteredSeparateGitDirLaunch checks main status and linked launch against separate Git metadata.

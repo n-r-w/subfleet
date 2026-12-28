@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -150,13 +151,15 @@ func browserOpenError(err error) (int, webapi.WebFileErrorDetail) {
 		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorUnknownProject
 	case errors.Is(err, ErrUnknownWorktree), errors.Is(err, workspace.ErrWorktreeNotFound):
 		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorUnknownWorktree
-	case errors.Is(err, ErrUnknownTask):
+	case errors.Is(err, ErrUnknownTask), errors.Is(err, chat.ErrUnknown):
 		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorUnknownTask
-	case errors.Is(err, ErrBrowserNoWorkingDirectory):
+		detail.Error = checkoutDiagnostic(err)
+	case errors.Is(err, workspace.ErrNoWorkingDirectory):
 		status, detail.Code = http.StatusUnprocessableEntity, webapi.WebFileErrorNoWorkingDirectory
-	case errors.Is(err, ErrBrowserMissingDirectory):
+		detail.Error = checkoutDiagnostic(err)
+	case errors.Is(err, workspace.ErrMissingWorkingDirectory):
 		status, detail.Code = http.StatusUnprocessableEntity, webapi.WebFileErrorMissingDirectory
-	case errors.Is(err, ErrBrowserStaleCheckout):
+	case errors.Is(err, workspace.ErrStaleCheckout):
 		status, detail.Code = http.StatusConflict, webapi.WebFileErrorStaleCheckout
 	}
 	return status, detail

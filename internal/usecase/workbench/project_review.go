@@ -2,19 +2,21 @@ package workbench
 
 import (
 	"context"
+	"errors"
 
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // resolveGitProject verifies that the registered checkout is still Git's working-tree root.
 func (s *Reviewer) resolveGitProject(ctx context.Context, target web.ReviewTarget) (ProjectCheckout, error) {
 	selected, err := s.bindings.ResolveProjectCheckout(ctx, target.ProjectKey, target.WorktreeID)
 	if err != nil {
-		return ProjectCheckout{}, err
+		return ProjectCheckout{}, reviewCheckoutError(err)
 	}
 	if selected.GitCommonDir.IsNone() {
 		return ProjectCheckout{}, review.ErrNotRepository
@@ -27,6 +29,14 @@ func (s *Reviewer) resolveGitProject(ctx context.Context, target web.ReviewTarge
 		return ProjectCheckout{}, review.ErrStale
 	}
 	return selected, nil
+}
+
+// reviewCheckoutError distinguishes a protected selection from a later Git read failure.
+func reviewCheckoutError(err error) error {
+	if errors.Is(err, workspace.ErrWorkingDirectoryProtected) {
+		return errors.Join(web.ErrBrowserProtectedPath, err)
+	}
+	return err
 }
 
 // projectChanges reads one registered checkout without discovering task workspaces.

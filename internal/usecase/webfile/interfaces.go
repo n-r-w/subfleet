@@ -21,11 +21,45 @@ var (
 	ErrNonRegular = errors.New("non-regular host file")
 )
 
+// BrowserOwnerKind identifies which owner checks apply to a browser-selected path.
+type BrowserOwnerKind string
+
+// Browser admission accepts a task or a registered project, not a transcript session.
+const (
+	BrowserOwnerTask    BrowserOwnerKind = "task"
+	BrowserOwnerProject BrowserOwnerKind = "project"
+)
+
 // BrowserOpenOwner identifies a validated owner and optional checkout for file admission.
 type BrowserOpenOwner struct {
-	OriginKind web.FileOriginKind // Whether the grant is attributed to a task or project.
-	OwnerID    string             // Task identifier or registered project key.
-	WorktreeID mo.Option[string]  // Linked checkout selector for project-relative opens.
+	Kind       BrowserOwnerKind  // Kind of owner to verify.
+	OwnerID    string            // Task identifier or registered project key.
+	WorktreeID mo.Option[string] // Linked checkout selector for project-relative opens.
+}
+
+// NewBrowserOpenOwner converts a validated browser target to its admission identity.
+func NewBrowserOpenOwner(target web.FileBrowserTarget) BrowserOpenOwner {
+	kind, id := BrowserOwnerTask, target.TaskID
+	if target.Kind == web.TargetKindProject {
+		kind, id = BrowserOwnerProject, target.ProjectKey
+	}
+	return BrowserOpenOwner{
+		Kind:       kind,
+		OwnerID:    id,
+		WorktreeID: target.WorktreeID,
+	}
+}
+
+// origin attributes a grant to the owner independently of its selected checkout.
+func (o BrowserOpenOwner) origin() web.FileOrigin {
+	kind := web.FileOriginTask
+	if o.Kind == BrowserOwnerProject {
+		kind = web.FileOriginProject
+	}
+	return web.FileOrigin{
+		Kind: kind,
+		ID:   o.OwnerID,
+	}
 }
 
 // BrowserPathResolver admits requested paths before any browser grant is issued.

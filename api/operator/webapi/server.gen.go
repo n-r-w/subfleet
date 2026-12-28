@@ -2775,7 +2775,7 @@ type WebFileErrorDetail struct {
 	Path *string `json:"path,omitempty"`
 }
 
-// WebFileOrigin The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links.
+// WebFileOrigin The task, delegated session, or registered project associated with a file grant and its nested links.
 type WebFileOrigin struct {
 	Id   string            `json:"id"`
 	Kind WebFileOriginKind `json:"kind"`
@@ -2798,7 +2798,7 @@ type WebFileResponse struct {
 	MediaType string  `json:"media_type"`
 	Name      string  `json:"name"`
 
-	// Origin The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links.
+	// Origin The task, delegated session, or registered project associated with a file grant and its nested links.
 	Origin WebFileOrigin `json:"origin"`
 	Path   string        `json:"path"`
 
@@ -3532,12 +3532,12 @@ type WebProjectRestoreRequest struct {
 	TaskIds *[]string `json:"task_ids,omitempty"`
 }
 
-// WebProjectSearchResponse Bounded search results within a project's verified working directory.
+// WebProjectSearchResponse Bounded search results within the verified selected directory.
 type WebProjectSearchResponse struct {
 	// Entries Matching files and directories.
 	Entries []WebFileBrowserEntry `json:"entries"`
 
-	// RootPath Absolute path of the verified working directory.
+	// RootPath Absolute path of the verified selected directory.
 	RootPath string `json:"root_path"`
 
 	// Truncated Whether search results may be incomplete because the scan budget or result cap was reached.
@@ -3572,15 +3572,15 @@ type WebProjectTerminalCreateRequest struct {
 	WorktreeId *string `json:"worktree_id,omitempty"`
 }
 
-// WebProjectTreeResponse Bounded listing of immediate children of a project directory.
+// WebProjectTreeResponse Bounded listing of immediate children within the verified selected directory.
 type WebProjectTreeResponse struct {
 	// Entries Children matching the requested filters.
 	Entries []WebFileBrowserEntry `json:"entries"`
 
-	// Path Directory path relative to the project root, empty at the root.
+	// Path Directory path relative to the verified root, empty at the root.
 	Path string `json:"path"`
 
-	// RootPath Absolute path of the verified working directory.
+	// RootPath Absolute path of the verified selected directory.
 	RootPath string `json:"root_path"`
 
 	// Truncated Whether the listing limit omitted entries.

@@ -131,8 +131,6 @@ type GitInspector interface {
 type ProjectCheckout struct {
 	// ProjectKey identifies the registered project.
 	ProjectKey string
-	// WorktreeID identifies the selected linked checkout, absent for main.
-	WorktreeID mo.Option[string]
 	// PhysicalCWD is the canonical checkout directory.
 	PhysicalCWD string
 	// GitCommonDir is the registered repository identity, absent for plain folders.

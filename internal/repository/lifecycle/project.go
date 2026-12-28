@@ -44,8 +44,11 @@ func guardProjectDeletion(ctx context.Context, tx *sql.Tx, key string) error {
 	return err
 }
 
-// revalidateProjectDeletion rejects new membership rather than deleting unreviewed roots.
+// revalidateProjectDeletion rejects new membership only when removing a project registration.
 func revalidateProjectDeletion(ctx context.Context, tx *sql.Tx, admitted uc.Admission) error {
+	if !admitted.DeleteProjectRecord {
+		return nil
+	}
 	key := admitted.ProjectKey.OrEmpty()
 	current, err := roots(ctx, tx, uc.Selection{
 		Task:         "",

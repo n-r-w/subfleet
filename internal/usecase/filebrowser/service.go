@@ -31,7 +31,7 @@ func New(checkouts Workspaces, files BrowserFS) *Service {
 
 // checkoutDirectory verifies the selected task or registered project checkout.
 func (s *Service) checkoutDirectory(ctx context.Context, owner webfile.BrowserOpenOwner) (string, error) {
-	if owner.OriginKind == web.FileOriginProject {
+	if owner.Kind == webfile.BrowserOwnerProject {
 		return s.checkouts.ResolveProjectCheckoutDirectory(ctx, owner.OwnerID, owner.WorktreeID)
 	}
 	return s.checkouts.ResolveTaskDirectory(ctx, owner.OwnerID)
@@ -75,7 +75,7 @@ func (s *Service) ResolveHostFile(
 
 // verifyHostOwner requires the declared owner without looking up any checkout.
 func (s *Service) verifyHostOwner(ctx context.Context, owner webfile.BrowserOpenOwner) error {
-	if owner.OriginKind == web.FileOriginProject {
+	if owner.Kind == webfile.BrowserOwnerProject {
 		exists, err := s.checkouts.ProjectExists(ctx, owner.OwnerID)
 		if err == nil && !exists {
 			return web.ErrUnknownProject

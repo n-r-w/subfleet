@@ -32,7 +32,6 @@ flowchart LR
   CheckoutUC --> TerminalUC
   CheckoutUC --> FileBrowserUC
   CheckoutUC --> WorkbenchUC
-  CheckoutUC --> WebCtrl
   WorkspaceUC --> WorkbenchUC
   WorkspaceUC --> WebCtrl
   TerminalUC --> WorkspaceUC
@@ -118,8 +117,8 @@ tests/
   - `GitCheckoutTarget`: `{ Review ReviewTarget; Root string }` (expected-root stale guard separate from owner identity).
 - **`web.FileOriginKind` (`internal/controller/web/types.go`):** adds `FileOriginProject FileOriginKind = "project"` alongside `FileOriginTask` and `FileOriginSession`.
 - **Consumer-owned inter-use-case contract types:**
-  - `workbench.ProjectCheckout` (`internal/usecase/workbench/interfaces.go`): `{ ProjectKey string; WorktreeID mo.Option[string]; PhysicalCWD string; GitCommonDir mo.Option[string]; BaseRef mo.Option[string] }` (`GitCommonDir.IsSome()` represents Git-ness without a redundant boolean).
-  - `webfile.BrowserOpenOwner` (`internal/usecase/webfile/interfaces.go`): `{ OriginKind web.FileOriginKind; OwnerID string; WorktreeID mo.Option[string] }`.
+  - `workbench.ProjectCheckout` (`internal/usecase/workbench/interfaces.go`): `{ ProjectKey string; PhysicalCWD string; GitCommonDir mo.Option[string]; BaseRef mo.Option[string] }` (`GitCommonDir.IsSome()` represents Git-ness without a redundant boolean).
+  - `webfile.BrowserOpenOwner` (`internal/usecase/webfile/interfaces.go`): `{ Kind BrowserOwnerKind; OwnerID string; WorktreeID mo.Option[string] }`. The consumer-owned kind accepts `BrowserOwnerTask` and `BrowserOwnerProject`; the grant origin is derived separately from the owner.
   - `gitops.CheckoutAuthTarget` (`internal/usecase/gitops/interfaces.go`): `{ TaskID mo.Option[string]; SessionID mo.Option[string]; ProjectKey mo.Option[string]; WorktreeID mo.Option[string]; ExpectedRoot string }`.
 - **`terminal.Service` in-memory state:**
   - Pool key simplifies from `struct{ taskID, cwd string }` to canonical directory string `cwd string`.
@@ -138,7 +137,7 @@ tests/
     - `checkout.GitInspector`: `InspectCheckout(context.Context, string) (workspace.CheckoutInfo, error)` (implemented by `infra/gitworktree`, reusing existing `InspectCheckout`).
   - Implements (compile-time assertions directly under `checkout.Service`):
     - `_ filebrowser.Workspaces = (*Service)(nil)` (`TaskExists`, `ProjectExists`, `ResolveTaskDirectory`, `ResolveProjectCheckoutDirectory`)
-    - `_ terminal.DirectoryResolver = (*Service)(nil)` (`TaskTerminalScope`, `VerifyTaskTerminalDirectory`, `VerifySessionDirectory`, `ProjectCheckoutScope`, `VerifyProjectCheckoutDirectory`, `CheckLaunchGuarded`)
+    - `_ terminal.DirectoryResolver = (*Service)(nil)` (`TaskTerminalScope`, `VerifyTaskTerminalDirectory`, `VerifySessionDirectory`, `ProjectCheckoutScope`, `ResolveProjectCheckoutDirectory`, `CheckLaunchGuarded`)
     - `_ workbench.WorkspaceCheckouts = (*Service)(nil)` (`ResolveCheckoutBinding`, `ResolveProjectCheckout`)
     - `_ workbench.TaskDirectoryVerifier = (*Service)(nil)` (`ResolveTaskDirectory`)
 - **`internal/usecase/workspace`:**
@@ -192,7 +191,7 @@ All Operator HTTP contracts are defined in `api/operator/main.tsp` (under `/api/
   - `CreateTerminal`:
     1) Reserves global pending slot (`pendingCreate` with `cancel` and `done`) before lookup.
     2) Calls `lookupScope` to get recorded `cwd` and binds `pending.cwd = Some(cwd)` under `s.mu` (failing immediately if already canceled).
-    3) Runs `verify`: re-reads live owner/membership (re-checking `TaskSessionOrigin` for session members, `VerifyTaskTerminalDirectory` for tasks, or `VerifyProjectCheckoutDirectory` for project checkouts) AND invokes launch-only `CheckLaunchGuarded(ctx, cwd)` against the writer-side physical checkout removal guard (`taskroot.CheckCheckoutGuarded`).
+    3) Runs `verify`: re-reads live owner/membership (re-checking `TaskSessionOrigin` for session members, `VerifyTaskTerminalDirectory` for tasks, or `ResolveProjectCheckoutDirectory` for project checkouts) AND invokes launch-only `CheckLaunchGuarded(ctx, cwd)` against the writer-side physical checkout removal guard (`taskroot.CheckCheckoutGuarded`).
     4) Reserves per-`cwd` cap (16) and spawns PTY; final locked cancellation check before publishing.
   - `CloseDirectoryTree(ctx, rootDir)`: under `s.mu`, collects all pending creates and published sessions whose `cwd` satisfies `workspace.ContainsPath(rootDir, cwd)` (exact match or strict descendant, excluding sibling prefixes like `wt-a-2`), cancels pending creates, waits for their `done` channels, and stops/reaps all matching PTYs before returning to `RemoveManagedWorktree` (which runs this independently of execution `NeedsDrain` and aborts disk removal if drain returns an error).
   - `CloseDirectories(ctx, cwds)`: cancels pending creates and stops/reaps published sessions matching exact canonical `cwd` values. Invoked post-commit in `lifecycle.Service.delete` (outside the `len(deleted.TaskIDs) != 0` guard, alongside `RevokeProject` when `ProjectDeleted.IsSome()`) and in `workspace.ForgetExternalWorktree` when `orphanedPath.IsSome()`.

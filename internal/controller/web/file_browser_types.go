@@ -6,16 +6,13 @@ import (
 	"github.com/samber/mo"
 )
 
-// Browser failures distinguish task availability from path and filesystem failures.
+// Browser failures classify browser input and filesystem errors.
 var (
-	ErrBrowserInvalidInput       = errors.New("invalid browser input")
-	ErrBrowserNoWorkingDirectory = errors.New("task has no registered working directory")
-	ErrBrowserMissingDirectory   = errors.New("working directory is unavailable")
-	ErrBrowserStaleCheckout      = errors.New("working directory has changed")
-	ErrBrowserProtectedPath      = errors.New("protected path")
-	ErrBrowserNotFound           = errors.New("path not found")
-	ErrBrowserNotDirectory       = errors.New("not a directory")
-	ErrBrowserPermissionDenied   = errors.New("permission denied")
+	ErrBrowserInvalidInput     = errors.New("invalid browser input")
+	ErrBrowserProtectedPath    = errors.New("protected path")
+	ErrBrowserNotFound         = errors.New("path not found")
+	ErrBrowserNotDirectory     = errors.New("not a directory")
+	ErrBrowserPermissionDenied = errors.New("permission denied")
 )
 
 // FileEntryKind distinguishes selectable files from navigable directories.
@@ -77,20 +74,6 @@ type FileBrowserTarget struct {
 	TaskID     string            // Task owning a chat request.
 	ProjectKey string            // Registered project owning a Project View request.
 	WorktreeID mo.Option[string] // Linked checkout instead of the project's main directory.
-}
-
-// Origin returns the file-grant identity of the selected owner, regardless of checkout.
-func (t FileBrowserTarget) Origin() FileOrigin {
-	if t.Kind == TargetKindProject {
-		return FileOrigin{
-			Kind: FileOriginProject,
-			ID:   t.ProjectKey,
-		}
-	}
-	return FileOrigin{
-		Kind: FileOriginTask,
-		ID:   t.TaskID,
-	}
 }
 
 // taskFileBrowserTarget selects a task's verified working directory.

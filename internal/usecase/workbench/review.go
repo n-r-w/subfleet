@@ -70,7 +70,8 @@ func (s *Reviewer) Mentions(ctx context.Context, target web.ReviewTarget, query 
 // mentionDirectory preserves explicit member lookup and verifies registered task-only origins.
 func (s *Reviewer) mentionDirectory(ctx context.Context, target web.ReviewTarget) (string, error) {
 	if target.SessionID.IsNone() {
-		return s.tasks.ResolveTaskDirectory(ctx, target.TaskID)
+		dir, err := s.tasks.ResolveTaskDirectory(ctx, target.TaskID)
+		return dir, reviewCheckoutError(err)
 	}
 	origins, i, err := s.resolve(ctx, target)
 	if err != nil {

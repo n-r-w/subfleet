@@ -8,7 +8,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
@@ -70,7 +69,7 @@ func (s *Service) verifyBoundTask(
 	if readyErr := w.CheckReadyForProject(key); readyErr != nil {
 		return readyErr
 	}
-	if physical != w.Path && !workspace.IsStrictlyInside(physical, w.Path) {
+	if !workspace.ContainsPath(w.Path, physical) {
 		return workspace.ErrWorktreeNotFound
 	}
 	p, err := s.repo.GetProject(ctx, key)
@@ -120,21 +119,19 @@ func (s *Service) verifySessionGitIdentity(ctx context.Context, physical string,
 // matchSessionGitIdentity checks a selected member's additional constraint on an observed checkout.
 func matchSessionGitIdentity(checkout workspace.CheckoutInfo, common mo.Option[string]) error {
 	if common.IsSome() && (checkout.MissingOnDisk || checkout.GitCommonDir != common) {
-		return web.ErrBrowserStaleCheckout
+		return workspace.ErrStaleCheckout
 	}
 	return nil
 }
 
-// recordedTaskDirectory translates lookup errors shared by the root browser and terminal scope.
+// recordedTaskDirectory requires a recorded working directory after looking up the task.
 func (s *Service) recordedTaskDirectory(ctx context.Context, id string) (TaskCheckout, error) {
 	checkout, err := s.repo.RegisteredTaskCheckout(ctx, id)
 	switch {
-	case errors.Is(err, chat.ErrUnknown):
-		return TaskCheckout{}, web.ErrUnknownTask
 	case err != nil:
 		return TaskCheckout{}, err
 	case checkout.PhysicalCWD == "":
-		return TaskCheckout{}, web.ErrBrowserNoWorkingDirectory
+		return TaskCheckout{}, workspace.ErrNoWorkingDirectory
 	default:
 		return checkout, nil
 	}
@@ -143,31 +140,31 @@ func (s *Service) recordedTaskDirectory(ctx context.Context, id string) (TaskChe
 // verifyRecordedDirectory applies canonical host policy before checkout identity checks.
 func (s *Service) verifyRecordedDirectory(cwd string, removed bool) (string, error) {
 	if cwd == "" {
-		return "", web.ErrBrowserNoWorkingDirectory
+		return "", workspace.ErrNoWorkingDirectory
 	}
 	physical, err := s.dirs.ResolveWorkingDirectory(cwd)
 	switch {
 	case errors.Is(err, workspace.ErrWorkingDirectoryProtected):
-		return "", checkoutDirectoryError(err)
+		return "", err
 	case removed:
-		return "", errors.Join(web.ErrBrowserMissingDirectory, err)
+		return "", errors.Join(workspace.ErrMissingWorkingDirectory, err)
 	case err != nil:
 		return "", checkoutDirectoryError(err)
 	case physical != cwd:
-		return "", web.ErrBrowserStaleCheckout
+		return "", workspace.ErrStaleCheckout
 	default:
 		return physical, nil
 	}
 }
 
-// checkoutDirectoryError preserves the cause of an unavailable or protected directory.
+// checkoutDirectoryError classifies unavailable directories without losing the underlying cause.
 func checkoutDirectoryError(err error) error {
 	switch {
 	case errors.Is(err, workspace.ErrWorkingDirectoryProtected):
-		return errors.Join(web.ErrBrowserProtectedPath, err)
+		return err
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR), errors.Is(err, workspace.ErrWorktreeRemoved),
 		errors.Is(err, workspace.ErrWorktreeNotFound), errors.Is(err, workspace.ErrWorktreeBusy):
-		return errors.Join(web.ErrBrowserMissingDirectory, err)
+		return errors.Join(workspace.ErrMissingWorkingDirectory, err)
 	default:
 		return err
 	}

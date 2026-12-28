@@ -18,6 +18,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // TestWebProjectTerminalSelectors verifies blank selectors are rejected before reaching the use case.
@@ -62,7 +63,7 @@ func TestWebTerminalREST(t *testing.T) {
 	uc.EXPECT().ListTerminals(gomock.Any(), target).Return(TerminalList{
 		CWD:         mo.Some("/removed"),
 		Sessions:    []TerminalSession{},
-		LaunchError: ErrBrowserMissingDirectory,
+		LaunchError: workspace.ErrMissingWorkingDirectory,
 	}, nil)
 
 	// Act by listing the selected scope.
@@ -79,25 +80,29 @@ func TestWebTerminalREST(t *testing.T) {
 	require.Equal(t, "/removed", *list.Cwd)
 	require.NotNil(t, list.Sessions)
 
-	// Arrange and Act on the same scope with a create request.
+	// Arrange a protected checkout with an underlying path-policy diagnostic.
+	cause := errors.New("checkout overlaps private data")
 	uc.EXPECT().CreateTerminal(gomock.Any(), CreateTerminalRequest{
 		Target: target,
 		Size: TerminalSize{
 			Cols: 99,
 			Rows: 0,
 		},
-	}).Return(TerminalSession{}, ErrBrowserProtectedPath)
+	}).Return(TerminalSession{}, errors.Join(workspace.ErrWorkingDirectoryProtected, cause))
+
+	// Act by creating a terminal in the same scope.
 	response = httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/web/tasks/task/terminals",
 		strings.NewReader(`{"session_id":"member","cols":99}`))
 	req.Header.Set(contentTypeHeader, jsonMedia)
 	svc.ServeHTTP(response, req)
 
-	// Assert the protected path preserves its public error category.
+	// Assert the protected path preserves its public error category and complete diagnostic.
 	require.Equal(t, http.StatusForbidden, response.Code)
 	var detail webapi.WebTerminalError
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &detail))
 	require.Equal(t, webapi.WebTerminalErrorCodeProtectedPath, detail.Code)
+	require.Equal(t, "protected path\nprotected working directory\ncheckout overlaps private data", detail.Error)
 
 	// Arrange and Act by closing a retained tab by ID.
 	uc.EXPECT().CloseTerminal(gomock.Any(), "tab").Return(nil)
@@ -241,7 +246,7 @@ func TestWebTerminalFailures(t *testing.T) {
 			name:    "missing directory record",
 			method:  http.MethodPost,
 			path:    "/api/v1/web/tasks/task/terminals",
-			failure: ErrBrowserNoWorkingDirectory,
+			failure: workspace.ErrNoWorkingDirectory,
 			status:  http.StatusUnprocessableEntity,
 			code:    webapi.WebTerminalErrorCodeNoWorkingDirectory,
 		},
@@ -314,7 +319,11 @@ func TestWebTerminalFailures(t *testing.T) {
 			var detail webapi.WebTerminalError
 			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &detail))
 			require.Equal(t, tc.code, detail.Code)
-			require.Equal(t, tc.failure.Error(), detail.Error)
+			diagnostic := tc.failure.Error()
+			if tc.code == webapi.WebTerminalErrorCodeNoWorkingDirectory {
+				diagnostic = "task has no registered working directory"
+			}
+			require.Equal(t, diagnostic, detail.Error)
 		})
 	}
 }

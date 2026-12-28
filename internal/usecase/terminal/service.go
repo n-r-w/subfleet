@@ -88,7 +88,7 @@ func (s *Service) ListTerminals(ctx context.Context, target web.ReviewTarget) (w
 		LaunchError: nil,
 	}
 	origin, err := s.lookupScope(ctx, target)
-	if errors.Is(err, web.ErrBrowserNoWorkingDirectory) {
+	if errors.Is(err, workspace.ErrNoWorkingDirectory) {
 		list.LaunchError = err
 		return list, nil
 	}

@@ -3440,11 +3440,11 @@ model WebFileBrowserEntry {
   @minValue(0) size?: int64;
 }
 
-/** Bounded listing of immediate children of a project directory. */
+/** Bounded listing of immediate children within the verified selected directory. */
 model WebProjectTreeResponse {
-  /** Absolute path of the verified working directory. */
+  /** Absolute path of the verified selected directory. */
   root_path: string;
-  /** Directory path relative to the project root, empty at the root. */
+  /** Directory path relative to the verified root, empty at the root. */
   path: string;
   /** Children matching the requested filters. */
   entries: WebFileBrowserEntry[];
@@ -3452,9 +3452,9 @@ model WebProjectTreeResponse {
   truncated: boolean;
 }
 
-/** Bounded search results within a project's verified working directory. */
+/** Bounded search results within the verified selected directory. */
 model WebProjectSearchResponse {
-  /** Absolute path of the verified working directory. */
+  /** Absolute path of the verified selected directory. */
   root_path: string;
   /** Matching files and directories. */
   entries: WebFileBrowserEntry[];
@@ -3674,7 +3674,7 @@ enum WebFileOriginKind {
   project,
 }
 
-/** The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links. */
+/** The task, delegated session, or registered project associated with a file grant and its nested links. */
 model WebFileOrigin {
   kind: WebFileOriginKind;
   id: string;

@@ -14,6 +14,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // TestBrowserHTTP maps task liveness and distinguishes omitted completion prefixes from empty ones.
@@ -24,7 +25,7 @@ func TestBrowserHTTP(t *testing.T) {
 	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, browser, nil, nil, nil, nil)
 	browser.EXPECT().
 		FileTree(gomock.Any(), taskFileBrowserTarget("task"), "dir", false).
-		Return(ProjectTreeResult{}, ErrBrowserStaleCheckout)
+		Return(ProjectTreeResult{}, workspace.ErrStaleCheckout)
 	browser.EXPECT().
 		ListHostEntries(gomock.Any(), "/tmp", false, true, mo.Some("")).
 		Return(HostEntriesResult{}, ErrBrowserNotDirectory)

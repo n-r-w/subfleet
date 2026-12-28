@@ -10,6 +10,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
@@ -28,7 +29,7 @@ func TestBrowserUsesTaskOrigin(t *testing.T) {
 			Entries:   nil,
 			Truncated: false,
 		}, nil))
-	tasks.EXPECT().ResolveTaskDirectory(ctx, "host").Return("", web.ErrBrowserNoWorkingDirectory)
+	tasks.EXPECT().ResolveTaskDirectory(ctx, "host").Return("", workspace.ErrNoWorkingDirectory)
 	gomock.InOrder(tasks.EXPECT().TaskExists(ctx, "host").Return(true, nil),
 		files.EXPECT().ResolveHostPath("~/notes.txt").Return("/home/notes.txt", nil))
 	tasks.EXPECT().TaskExists(ctx, "missing").Return(false, nil)
@@ -47,7 +48,7 @@ func TestBrowserUsesTaskOrigin(t *testing.T) {
 	_, projectErr := svc.ResolveProjectFile(ctx, taskOpenOwner("host"), "notes.txt")
 	path, hostErr := svc.ResolveHostFile(ctx, taskOpenOwner("host"), "~/notes.txt")
 	// Assert only Project admission needs a registered base.
-	require.ErrorIs(t, projectErr, web.ErrBrowserNoWorkingDirectory)
+	require.ErrorIs(t, projectErr, workspace.ErrNoWorkingDirectory)
 	require.NoError(t, hostErr)
 	require.Equal(t, "/home/notes.txt", path)
 
@@ -76,7 +77,7 @@ func TestProtectedProjectPath(t *testing.T) {
 // taskOpenOwner identifies a task for the file-admission tests.
 func taskOpenOwner(id string) webfile.BrowserOpenOwner {
 	return webfile.BrowserOpenOwner{
-		OriginKind: web.FileOriginTask,
+		Kind:       webfile.BrowserOwnerTask,
 		OwnerID:    id,
 		WorktreeID: mo.None[string](),
 	}

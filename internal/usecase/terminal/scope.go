@@ -46,7 +46,7 @@ func (s *Service) lookupScope(ctx context.Context, target web.ReviewTarget) (lau
 // lookupTaskScope preserves the exact recorded directory of a selected task member.
 func (s *Service) lookupTaskScope(ctx context.Context, target web.ReviewTarget) (launchOrigin, error) {
 	root, err := s.dirs.TaskTerminalScope(ctx, target.TaskID)
-	if err != nil && !errors.Is(err, web.ErrBrowserNoWorkingDirectory) {
+	if err != nil && !errors.Is(err, workspace.ErrNoWorkingDirectory) {
 		return launchOrigin{}, err
 	}
 	if member, ok := target.SessionID.Get(); ok {
@@ -83,7 +83,7 @@ func (s *Service) taskMember(ctx context.Context, taskID, member string) (Sessio
 	case err != nil:
 		return SessionOrigin{}, err
 	case origin.PhysicalCWD == "":
-		return SessionOrigin{}, web.ErrBrowserNoWorkingDirectory
+		return SessionOrigin{}, workspace.ErrNoWorkingDirectory
 	default:
 		return origin, nil
 	}
@@ -102,7 +102,7 @@ func (s *Service) verify(ctx context.Context, origin launchOrigin) error {
 	}
 	var dir string
 	if origin.target.Kind == web.TargetKindProject {
-		dir, err = s.dirs.VerifyProjectCheckoutDirectory(ctx, origin.target.ProjectKey, origin.target.WorktreeID)
+		dir, err = s.dirs.ResolveProjectCheckoutDirectory(ctx, origin.target.ProjectKey, origin.target.WorktreeID)
 		err = projectScopeError(err)
 	} else {
 		dir, err = s.verifyTaskScope(ctx, origin)
@@ -111,7 +111,7 @@ func (s *Service) verify(ctx context.Context, origin launchOrigin) error {
 		return err
 	}
 	if dir != origin.cwd {
-		return web.ErrBrowserStaleCheckout
+		return workspace.ErrStaleCheckout
 	}
 	return nil
 }
@@ -124,7 +124,7 @@ func (s *Service) verifyTaskScope(ctx context.Context, origin launchOrigin) (str
 			return "", err
 		}
 		if live.PhysicalCWD != origin.cwd || live.GitCommonDir != origin.memberGit {
-			return "", web.ErrBrowserStaleCheckout
+			return "", workspace.ErrStaleCheckout
 		}
 	}
 	if origin.checkRoot {

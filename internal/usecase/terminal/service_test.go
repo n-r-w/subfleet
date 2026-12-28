@@ -17,6 +17,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // TestTerminalReplayAndExit covers bounded replay, tail drain, and readable exited tabs.
@@ -213,7 +214,7 @@ func TestTerminalUnavailableScope(t *testing.T) {
 		dirs.EXPECT().VerifyTaskTerminalDirectory(gomock.Any(), target.TaskID, git).Return("/cwd", nil),
 		dirs.EXPECT().
 			VerifyTaskTerminalDirectory(gomock.Any(), target.TaskID, git).
-			Return("", web.ErrBrowserStaleCheckout).
+			Return("", workspace.ErrStaleCheckout).
 			Times(2),
 	)
 	proc, _ := newTerminalPTY(ctrl)
@@ -227,10 +228,10 @@ func TestTerminalUnavailableScope(t *testing.T) {
 	_, createErr := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target))
 
 	// Assert the stale checkout cannot launch, but still lists and closes the old tab.
-	require.ErrorIs(t, list.LaunchError, web.ErrBrowserStaleCheckout)
+	require.ErrorIs(t, list.LaunchError, workspace.ErrStaleCheckout)
 	require.Equal(t, mo.Some("/cwd"), list.CWD)
 	require.Equal(t, []web.TerminalSession{tab}, list.Sessions)
-	require.ErrorIs(t, createErr, web.ErrBrowserStaleCheckout)
+	require.ErrorIs(t, createErr, workspace.ErrStaleCheckout)
 	require.NoError(t, svc.CloseTerminal(t.Context(), tab.ID))
 }
 
@@ -339,7 +340,7 @@ func TestTerminalDeleteBeforeLookup(t *testing.T) {
 					}),
 				dirs.EXPECT().CheckLaunchGuarded(gomock.Any(), cwd).Return(false, nil),
 				dirs.EXPECT().VerifyTaskTerminalDirectory(gomock.Any(), "task", mo.None[string]()).
-					Return("", web.ErrBrowserMissingDirectory),
+					Return("", workspace.ErrMissingWorkingDirectory),
 			)
 			created := make(chan error, 1)
 			go func() {
@@ -363,7 +364,7 @@ func TestTerminalDeleteBeforeLookup(t *testing.T) {
 			close(resume)
 
 			// Assert that verification prevents any PTY spawn even though the guard has cleared.
-			require.ErrorIs(t, terminalReceive(t, created), web.ErrBrowserMissingDirectory)
+			require.ErrorIs(t, terminalReceive(t, created), workspace.ErrMissingWorkingDirectory)
 		})
 	}
 }
@@ -580,7 +581,7 @@ func TestTerminalUnknownAndMissingScope(t *testing.T) {
 	// Arrange a missing task and a visible task without a registered working directory.
 	svc, dirs, origins, _, _ := newTerminalTestService(t)
 	dirs.EXPECT().TaskTerminalScope(gomock.Any(), "missing").Return("", web.ErrUnknownTask)
-	dirs.EXPECT().TaskTerminalScope(gomock.Any(), "no-cwd").Return("", web.ErrBrowserNoWorkingDirectory).Times(5)
+	dirs.EXPECT().TaskTerminalScope(gomock.Any(), "no-cwd").Return("", workspace.ErrNoWorkingDirectory).Times(5)
 	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "no-cwd", "member").Return(SessionOrigin{}, ErrUnknownSession)
 	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "no-cwd", "root-removed").Return(SessionOrigin{}, ErrUnknownTask)
 	origins.EXPECT().TaskSessionOrigin(gomock.Any(), "no-cwd", "no-recorded-origin").Return(SessionOrigin{}, nil)
@@ -605,7 +606,7 @@ func TestTerminalUnknownAndMissingScope(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, list.CWD.IsNone())
-	require.ErrorIs(t, list.LaunchError, web.ErrBrowserNoWorkingDirectory)
+	require.ErrorIs(t, list.LaunchError, workspace.ErrNoWorkingDirectory)
 	_, err = svc.ListTerminals(t.Context(), web.ReviewTarget{
 		Kind:       web.TargetKindTask,
 		TaskID:     "no-cwd",
@@ -632,7 +633,7 @@ func TestTerminalUnknownAndMissingScope(t *testing.T) {
 		WorktreeID: mo.None[string](),
 	})
 	require.NoError(t, err)
-	require.ErrorIs(t, list.LaunchError, web.ErrBrowserNoWorkingDirectory)
+	require.ErrorIs(t, list.LaunchError, workspace.ErrNoWorkingDirectory)
 	_, err = svc.ListTerminals(t.Context(), web.ReviewTarget{
 		Kind:       web.TargetKindTask,
 		TaskID:     "no-cwd",

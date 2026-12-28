@@ -9,6 +9,8 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // taskTerminalTarget validates the task path and optional session selector.
@@ -142,7 +144,7 @@ func webTerminalSession(session TerminalSession) webapi.WebTerminalSession {
 func terminalFailure(err error) (detail webapi.WebTerminalError, status int) {
 	var code webapi.WebTerminalErrorCode
 	switch {
-	case errors.Is(err, ErrUnknownTask):
+	case errors.Is(err, ErrUnknownTask), errors.Is(err, chat.ErrUnknown):
 		code, status = webapi.WebTerminalErrorCodeUnknownTask, http.StatusNotFound
 	case errors.Is(err, ErrUnknownSession):
 		code, status = webapi.WebTerminalErrorCodeUnknownSession, http.StatusNotFound
@@ -152,13 +154,13 @@ func terminalFailure(err error) (detail webapi.WebTerminalError, status int) {
 		code, status = webapi.WebTerminalErrorCodeUnknownWorktree, http.StatusNotFound
 	case errors.Is(err, ErrUnknownTerminal):
 		code, status = webapi.WebTerminalErrorCodeUnknownTerminal, http.StatusNotFound
-	case errors.Is(err, ErrBrowserNoWorkingDirectory):
+	case errors.Is(err, workspace.ErrNoWorkingDirectory):
 		code, status = webapi.WebTerminalErrorCodeNoWorkingDirectory, http.StatusUnprocessableEntity
-	case errors.Is(err, ErrBrowserMissingDirectory):
+	case errors.Is(err, workspace.ErrMissingWorkingDirectory):
 		code, status = webapi.WebTerminalErrorCodeMissingDirectory, http.StatusUnprocessableEntity
-	case errors.Is(err, ErrBrowserStaleCheckout):
+	case errors.Is(err, workspace.ErrStaleCheckout):
 		code, status = webapi.WebTerminalErrorCodeStaleCheckout, http.StatusConflict
-	case errors.Is(err, ErrBrowserProtectedPath):
+	case errors.Is(err, workspace.ErrWorkingDirectoryProtected):
 		code, status = webapi.WebTerminalErrorCodeProtectedPath, http.StatusForbidden
 	case errors.Is(err, ErrTerminalLaunchGuarded):
 		code, status = webapi.WebTerminalErrorCodeLaunchUnavailable, http.StatusConflict
@@ -171,6 +173,6 @@ func terminalFailure(err error) (detail webapi.WebTerminalError, status int) {
 	}
 	return webapi.WebTerminalError{
 		Code:  code,
-		Error: err.Error(),
+		Error: browserPathDiagnostic(err),
 	}, status
 }

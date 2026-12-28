@@ -21,14 +21,13 @@ func FilterOrphanedDirectoriesTx(ctx context.Context, tx *sql.Tx, candidates []s
 	}
 	// Use registered paths, not navigation's inferred origins, and match only exact ownership.
 	const query = `WITH ` + taskroot.VisibleRootsCTE + `,
- candidates AS (SELECT value AS path,min(key) AS ordinal FROM json_each(?1) WHERE value<>'' GROUP BY value)
+ candidates AS (SELECT DISTINCT value AS path FROM json_each(?1) WHERE value<>'')
  SELECT c.path FROM candidates c
  WHERE NOT EXISTS (SELECT 1 FROM projects p WHERE p.root_path=c.path)
  AND NOT EXISTS (SELECT 1 FROM worktrees w WHERE w.path=c.path AND w.status<>?2)
  AND NOT EXISTS (SELECT 1 FROM roots r WHERE r.physical_cwd=c.path)
  AND NOT EXISTS (SELECT 1 FROM sessions s JOIN task_owners own ON own.owner_id=s.orchestrator_id
-                 JOIN roots r ON r.id=own.task_id AND r.standalone=0 WHERE s.physical_cwd=c.path)
- ORDER BY c.ordinal`
+                 JOIN roots r ON r.id=own.task_id AND r.standalone=0 WHERE s.physical_cwd=c.path)`
 	rows, err := tx.QueryContext(ctx, query, paths, workspace.WorktreeStatusRemoved)
 	if err != nil {
 		return nil, fmt.Errorf("filter orphaned directories: %w", err)

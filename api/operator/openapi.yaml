@@ -8848,7 +8848,7 @@ components:
           $ref: '#/components/schemas/WebFileOriginKind'
         id:
           type: string
-      description: The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links.
+      description: The task, delegated session, or registered project associated with a file grant and its nested links.
     WebFileOriginKind:
       type: string
       enum:
@@ -10247,7 +10247,7 @@ components:
       properties:
         root_path:
           type: string
-          description: Absolute path of the verified working directory.
+          description: Absolute path of the verified selected directory.
         entries:
           type: array
           items:
@@ -10256,7 +10256,7 @@ components:
         truncated:
           type: boolean
           description: Whether search results may be incomplete because the scan budget or result cap was reached.
-      description: Bounded search results within a project's verified working directory.
+      description: Bounded search results within the verified selected directory.
     WebProjectSetupScript:
       type: object
       required:
@@ -10331,10 +10331,10 @@ components:
       properties:
         root_path:
           type: string
-          description: Absolute path of the verified working directory.
+          description: Absolute path of the verified selected directory.
         path:
           type: string
-          description: Directory path relative to the project root, empty at the root.
+          description: Directory path relative to the verified root, empty at the root.
         entries:
           type: array
           items:
@@ -10343,7 +10343,7 @@ components:
         truncated:
           type: boolean
           description: Whether the listing limit omitted entries.
-      description: Bounded listing of immediate children of a project directory.
+      description: Bounded listing of immediate children within the verified selected directory.
     WebProjectWorktrees:
       type: object
       required:

@@ -30,37 +30,39 @@ func (s *Service) AdmitDelete(
 // FinalizeDelete revalidates the drained roots and deletes their frozen ownership graph on the writer.
 func (s *Service) FinalizeDelete(ctx context.Context, admitted uc.Admission, archivedOnly bool) (uc.Deleted, error) {
 	var deleted uc.Deleted
+	projectKey := mo.None[string]()
+	if admitted.DeleteProjectRecord {
+		projectKey = admitted.ProjectKey
+	}
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
-		if admitted.DeleteProjectRecord {
-			if err := revalidateProjectDeletion(ctx, tx, admitted); err != nil {
-				return err
-			}
+		if err := revalidateProjectDeletion(ctx, tx, admitted); err != nil {
+			return err
 		}
 		ids, validateErr := s.deletableRoots(ctx, tx, admitted.IDs, archivedOnly)
 		if validateErr != nil {
 			return validateErr
 		}
 		deleted.TaskIDs = ids
-		var closure map[string][]string
-		if len(ids) != 0 {
-			var resolveErr error
-			closure, resolveErr = freezeClosure(ctx, tx, ids)
-			if resolveErr != nil {
-				return resolveErr
-			}
-			deleted.SessionIDs = closure[closureSessions]
-			deleted.RunIDs = closure[closureRuns]
+		if len(ids) == 0 && !admitted.DeleteProjectRecord {
+			return releaseDeletionGuards(ctx, tx, admitted)
 		}
-		projectKey := mo.None[string]()
-		if admitted.DeleteProjectRecord {
-			projectKey = admitted.ProjectKey
+		closure, err := freezeClosure(ctx, tx, ids)
+		if err != nil {
+			return err
 		}
-		candidates, err := deletionDirectories(ctx, tx, closure, projectKey)
+		deleted.SessionIDs = closure[closureSessions]
+		deleted.RunIDs = closure[closureRuns]
+		raw, err := json.Marshal(closure)
+		if err != nil {
+			return err
+		}
+		closureJSON := string(raw)
+		candidates, err := deletionDirectories(ctx, tx, closureJSON, projectKey)
 		if err != nil {
 			return err
 		}
 		if len(ids) != 0 {
-			if deleteErr := deleteClosure(ctx, tx, closure); deleteErr != nil {
+			if deleteErr := deleteClosure(ctx, tx, closureJSON); deleteErr != nil {
 				return deleteErr
 			}
 		}
@@ -86,21 +88,14 @@ func (s *Service) FinalizeDelete(ctx context.Context, admitted uc.Admission, arc
 
 // deletionDirectories snapshots exact recorded paths before the owning rows are deleted.
 func deletionDirectories(
-	ctx context.Context, tx *sql.Tx, closure map[string][]string, projectKey mo.Option[string],
+	ctx context.Context, tx *sql.Tx, closureJSON string, projectKey mo.Option[string],
 ) (_ []string, err error) {
-	if len(closure) == 0 && projectKey.IsNone() {
-		return nil, nil
-	}
-	raw, err := json.Marshal(closure)
-	if err != nil {
-		return nil, err
-	}
 	const query = `WITH ` + taskroot.VisibleRootsCTE + `
  SELECT physical_cwd FROM roots WHERE id IN (SELECT value FROM json_each(?1,'$.` + closureRoots + `'))
  UNION SELECT physical_cwd FROM sessions WHERE id IN (SELECT value FROM json_each(?1,'$.` + closureSessions + `'))
  UNION SELECT root_path FROM projects WHERE key=?2
  UNION SELECT path FROM worktrees WHERE project_key=?2`
-	rows, err := tx.QueryContext(ctx, query, string(raw), projectKey)
+	rows, err := tx.QueryContext(ctx, query, closureJSON, projectKey)
 	if err != nil {
 		return nil, fmt.Errorf("query directories for deletion: %w", err)
 	}
@@ -151,6 +146,9 @@ const (
 
 // freezeClosure snapshots every dependent ID before any links in the live ownership view are changed.
 func freezeClosure(ctx context.Context, tx *sql.Tx, ids []string) (_ map[string][]string, err error) {
+	if len(ids) == 0 {
+		return map[string][]string{}, nil
+	}
 	const query = `WITH
  roots(id) AS (SELECT value FROM json_each(?)),
  orchs(id) AS (SELECT owner_id FROM task_owners WHERE task_id IN roots),
@@ -184,7 +182,7 @@ func freezeClosure(ctx context.Context, tx *sql.Tx, ids []string) (_ map[string]
 }
 
 // deleteClosure removes children before parents, breaking the two reference cycles explicitly.
-func deleteClosure(ctx context.Context, tx *sql.Tx, closure map[string][]string) error {
+func deleteClosure(ctx context.Context, tx *sql.Tx, closureJSON string) error {
 	const sets = `WITH
  roots(id) AS (SELECT value FROM json_each(?1,'$.` + closureRoots + `')),
  orchs(id) AS (SELECT value FROM json_each(?1,'$.orchs')),
@@ -220,12 +218,8 @@ func deleteClosure(ctx context.Context, tx *sql.Tx, closure map[string][]string)
 		`DELETE FROM sessions WHERE id IN owned_sessions`,
 		`DELETE FROM orchestrators WHERE id IN orchs`,
 	}
-	raw, err := json.Marshal(closure)
-	if err != nil {
-		return err
-	}
 	for _, statement := range statements {
-		if _, deleteErr := tx.ExecContext(ctx, sets+statement, string(raw)); deleteErr != nil {
+		if _, deleteErr := tx.ExecContext(ctx, sets+statement, closureJSON); deleteErr != nil {
 			return fmt.Errorf("delete task closure (%s): %w", statement, deleteErr)
 		}
 	}

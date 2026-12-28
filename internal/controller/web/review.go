@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
@@ -242,7 +243,7 @@ func reviewError(err error) (detail webapi.WebReviewError, status int) {
 	code, status := reviewCode(err)
 	return webapi.WebReviewError{
 		Code:            code,
-		Error:           err.Error(),
+		Error:           checkoutDiagnostic(err),
 		Workspaces:      nil,
 		InitialGitError: nil,
 		RootBranch:      nil,
@@ -257,17 +258,17 @@ func reviewCode(err error) (code webapi.WebReviewErrorCode, status int) {
 		return webapi.WebReviewErrorCodeUnknownProject, http.StatusNotFound
 	case errors.Is(err, ErrUnknownWorktree), errors.Is(err, workspace.ErrWorktreeNotFound):
 		return webapi.WebReviewErrorCodeUnknownWorktree, http.StatusNotFound
-	case errors.Is(err, ErrUnknownTask):
+	case errors.Is(err, ErrUnknownTask), errors.Is(err, chat.ErrUnknown):
 		return webapi.WebReviewErrorCodeUnknownTask, http.StatusNotFound
 	case errors.Is(err, ErrUnknownSession):
 		return webapi.WebReviewErrorCodeUnknownSession, http.StatusNotFound
 	case errors.Is(err, review.ErrProtected), errors.Is(err, ErrBrowserProtectedPath):
 		return webapi.WebReviewErrorCodeProtected, http.StatusForbidden
-	case errors.Is(err, review.ErrStale), errors.Is(err, ErrBrowserStaleCheckout):
+	case errors.Is(err, review.ErrStale), errors.Is(err, workspace.ErrStaleCheckout):
 		return webapi.WebReviewErrorCodeStale, http.StatusConflict
-	case errors.Is(err, review.ErrUnknownDirectory), errors.Is(err, ErrBrowserNoWorkingDirectory):
+	case errors.Is(err, review.ErrUnknownDirectory), errors.Is(err, workspace.ErrNoWorkingDirectory):
 		return webapi.WebReviewErrorCodeUnknownDirectory, http.StatusUnprocessableEntity
-	case errors.Is(err, review.ErrMissingDirectory), errors.Is(err, ErrBrowserMissingDirectory):
+	case errors.Is(err, review.ErrMissingDirectory), errors.Is(err, workspace.ErrMissingWorkingDirectory):
 		return webapi.WebReviewErrorCodeMissingDirectory, http.StatusUnprocessableEntity
 	case errors.Is(err, review.ErrNotRepository):
 		return webapi.WebReviewErrorCodeNotRepository, http.StatusUnprocessableEntity

@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -140,7 +141,7 @@ func browserError(err error) (int, webapi.WebFileBrowserError) {
 	status, code := browserErrorCode(err)
 	return status, webapi.WebFileBrowserError{
 		Code:  code,
-		Error: err.Error(),
+		Error: browserPathDiagnostic(err),
 	}
 }
 
@@ -153,19 +154,19 @@ func browserErrorCode(err error) (int, webapi.WebFileBrowserErrorCode) {
 		return http.StatusNotFound, webapi.WebFileBrowserErrorUnknownProject
 	case errors.Is(err, ErrUnknownWorktree), errors.Is(err, workspace.ErrWorktreeNotFound):
 		return http.StatusNotFound, webapi.WebFileBrowserErrorUnknownWorktree
-	case errors.Is(err, ErrUnknownTask):
+	case errors.Is(err, ErrUnknownTask), errors.Is(err, chat.ErrUnknown):
 		return http.StatusNotFound, webapi.WebFileBrowserErrorUnknownTask
 	case errors.Is(err, ErrBrowserNotFound):
 		return http.StatusNotFound, webapi.WebFileBrowserErrorNotFound
-	case errors.Is(err, ErrBrowserNoWorkingDirectory):
+	case errors.Is(err, workspace.ErrNoWorkingDirectory):
 		return http.StatusUnprocessableEntity, webapi.WebFileBrowserErrorNoWorkingDirectory
-	case errors.Is(err, ErrBrowserMissingDirectory):
+	case errors.Is(err, workspace.ErrMissingWorkingDirectory):
 		return http.StatusUnprocessableEntity, webapi.WebFileBrowserErrorMissingDirectory
 	case errors.Is(err, ErrBrowserNotDirectory):
 		return http.StatusUnprocessableEntity, webapi.WebFileBrowserErrorNotDirectory
-	case errors.Is(err, ErrBrowserStaleCheckout):
+	case errors.Is(err, workspace.ErrStaleCheckout):
 		return http.StatusConflict, webapi.WebFileBrowserErrorStaleCheckout
-	case errors.Is(err, ErrBrowserProtectedPath):
+	case errors.Is(err, ErrBrowserProtectedPath), errors.Is(err, workspace.ErrWorkingDirectoryProtected):
 		return http.StatusForbidden, webapi.WebFileBrowserErrorProtectedPath
 	case errors.Is(err, ErrBrowserPermissionDenied):
 		return http.StatusForbidden, webapi.WebFileBrowserErrorPermissionDenied

@@ -2726,7 +2726,7 @@ export interface components {
             /** @description Return destination for a valid grant. Omitted on grant_invalid. */
             origin?: components["schemas"]["WebFileOrigin"];
         };
-        /** @description The task or delegated session associated with a transcript-linked or browser-opened file grant and its nested links. */
+        /** @description The task, delegated session, or registered project associated with a file grant and its nested links. */
         WebFileOrigin: {
             kind: components["schemas"]["WebFileOriginKind"];
             id: string;
@@ -3266,9 +3266,9 @@ export interface components {
             /** @description When set, restore only these archived tasks in the project. Omit to restore all. */
             task_ids?: string[];
         };
-        /** @description Bounded search results within a project's verified working directory. */
+        /** @description Bounded search results within the verified selected directory. */
         WebProjectSearchResponse: {
-            /** @description Absolute path of the verified working directory. */
+            /** @description Absolute path of the verified selected directory. */
             root_path: string;
             /** @description Matching files and directories. */
             entries: components["schemas"]["WebFileBrowserEntry"][];
@@ -3301,11 +3301,11 @@ export interface components {
             /** Format: int32 */
             rows?: number;
         };
-        /** @description Bounded listing of immediate children of a project directory. */
+        /** @description Bounded listing of immediate children within the verified selected directory. */
         WebProjectTreeResponse: {
-            /** @description Absolute path of the verified working directory. */
+            /** @description Absolute path of the verified selected directory. */
             root_path: string;
-            /** @description Directory path relative to the project root, empty at the root. */
+            /** @description Directory path relative to the verified root, empty at the root. */
             path: string;
             /** @description Children matching the requested filters. */
             entries: components["schemas"]["WebFileBrowserEntry"][];

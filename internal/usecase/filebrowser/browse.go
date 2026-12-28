@@ -11,6 +11,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
@@ -23,12 +24,7 @@ func (s *Service) FileTree(
 	target web.FileBrowserTarget, path string,
 	includeIgnored bool,
 ) (web.ProjectTreeResult, error) {
-	origin := target.Origin()
-	root, err := s.checkoutDirectory(ctx, webfile.BrowserOpenOwner{
-		OriginKind: origin.Kind,
-		OwnerID:    origin.ID,
-		WorktreeID: target.WorktreeID,
-	})
+	root, err := s.checkoutDirectory(ctx, webfile.NewBrowserOpenOwner(target))
 	if err != nil {
 		return web.ProjectTreeResult{}, listingError(err)
 	}
@@ -53,12 +49,7 @@ func (s *Service) SearchFiles(
 	if strings.ContainsRune(query, 0) {
 		return web.ProjectSearchResult{}, web.ErrBrowserInvalidInput
 	}
-	origin := target.Origin()
-	root, err := s.checkoutDirectory(ctx, webfile.BrowserOpenOwner{
-		OriginKind: origin.Kind,
-		OwnerID:    origin.ID,
-		WorktreeID: target.WorktreeID,
-	})
+	root, err := s.checkoutDirectory(ctx, webfile.NewBrowserOpenOwner(target))
 	if err != nil {
 		return web.ProjectSearchResult{}, listingError(err)
 	}
@@ -111,7 +102,7 @@ func mapEntries(entries []Entry) []web.FileBrowserEntry {
 // listingError translates only classification, preserving the original cause for diagnostics.
 func listingError(err error) error {
 	switch {
-	case errors.Is(err, web.ErrBrowserMissingDirectory):
+	case errors.Is(err, workspace.ErrMissingWorkingDirectory), errors.Is(err, workspace.ErrWorkingDirectoryProtected):
 		return err
 	case errors.Is(err, ErrInvalidPath):
 		return errors.Join(web.ErrBrowserInvalidInput, err)

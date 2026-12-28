@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	gitopsinfra "github.com/n-r-w/subfleet/internal/infra/gitops"
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
@@ -187,7 +188,7 @@ func TestReviewScope(t *testing.T) {
 		ProjectKey: "",
 		WorktreeID: mo.None[string](),
 	}, "")
-	require.ErrorIs(t, err, web.ErrBrowserNoWorkingDirectory)
+	require.ErrorIs(t, err, workspace.ErrNoWorkingDirectory)
 	// Act after a policy change without changing the status row.
 	denied = true
 	diff, err := svc.Diff(ctx, member, linked, "sub/file", gitops.DiffLayerLocal, mo.None[string](), mo.None[string]())

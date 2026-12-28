@@ -11,19 +11,20 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // TestOpenBrowserFile checks authorization before granting and normal task attribution after admission.
 func TestOpenBrowserFile(t *testing.T) {
 	t.Parallel()
-	// Arrange one denied project path and one readable host file.
+	// Arrange a denied path, a protected checkout, and a readable host file.
 	ctrl := gomock.NewController(t)
 	reader := NewMockHostFileReader(ctrl)
 	resolver := NewMockBrowserPathResolver(ctrl)
 	svc := New(reader, time.Now, "", resolver)
 	ctx := t.Context()
 	owner := BrowserOpenOwner{
-		OriginKind: web.FileOriginTask,
+		Kind:       BrowserOwnerTask,
 		OwnerID:    "task",
 		WorktreeID: mo.None[string](),
 	}
@@ -34,6 +35,7 @@ func TestOpenBrowserFile(t *testing.T) {
 		WorktreeID: mo.None[string](),
 	}
 	resolver.EXPECT().ResolveProjectFile(ctx, owner, "blocked.txt").Return("", ErrDenied)
+	resolver.EXPECT().ResolveProjectFile(ctx, owner, "file.txt").Return("", workspace.ErrWorkingDirectoryProtected)
 	origin := web.FileOrigin{
 		Kind: web.FileOriginTask,
 		ID:   "task",
@@ -54,13 +56,20 @@ func TestOpenBrowserFile(t *testing.T) {
 		Scope:  web.OpenFileProject,
 		Path:   "blocked.txt",
 	})
+	_, protected := svc.OpenBrowserFile(ctx, web.OpenBrowserFileRequest{
+		Target: target,
+		Scope:  web.OpenFileProject,
+		Path:   "file.txt",
+	})
 	view, err := svc.OpenBrowserFile(ctx, web.OpenBrowserFileRequest{
 		Target: target,
 		Scope:  web.OpenFileHost,
 		Path:   "/notes.txt",
 	})
-	// Assert the denied path never reaches the reader and the admitted file uses the usual revocable task grant.
+	// Assert neither denial reaches the reader or exposes the cause, and the admitted file uses a revocable task grant.
 	require.ErrorIs(t, denied, web.ErrFileGrantInvalid)
+	require.ErrorIs(t, protected, web.ErrFileGrantInvalid)
+	require.NotErrorIs(t, protected, workspace.ErrWorkingDirectoryProtected)
 	require.NoError(t, err)
 	require.NotEmpty(t, view.Token)
 	require.Equal(t, origin, view.Origin)

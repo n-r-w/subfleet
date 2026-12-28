@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
@@ -49,11 +48,11 @@ func TestResolveTaskDirectory(t *testing.T) {
 	_, absent := m.svc.ResolveTaskDirectory(ctx, "observed-only")
 	_, unknown := m.svc.ResolveTaskDirectory(ctx, "invisible")
 	// Assert the distinct outcomes without querying Git for an unfit checkout.
-	require.ErrorIs(t, protected, web.ErrBrowserProtectedPath)
-	require.ErrorIs(t, removed, web.ErrBrowserMissingDirectory)
-	require.ErrorIs(t, stale, web.ErrBrowserStaleCheckout)
-	require.ErrorIs(t, absent, web.ErrBrowserNoWorkingDirectory)
-	require.ErrorIs(t, unknown, web.ErrUnknownTask)
+	require.ErrorIs(t, protected, workspace.ErrWorkingDirectoryProtected)
+	require.ErrorIs(t, removed, workspace.ErrMissingWorkingDirectory)
+	require.ErrorIs(t, stale, workspace.ErrStaleCheckout)
+	require.ErrorIs(t, absent, workspace.ErrNoWorkingDirectory)
+	require.ErrorIs(t, unknown, chat.ErrUnknown)
 
 	// Act on existence independently of the registered origin.
 	visible, err := m.svc.TaskExists(ctx, "observed-only")
@@ -115,7 +114,7 @@ func TestResolveTaskDirectoryPreservesBoundSubdirectory(t *testing.T) {
 
 			// Assert one observation checks both policies and preserves the subdirectory.
 			if kind == "stale member" {
-				require.ErrorIs(t, err, web.ErrBrowserStaleCheckout)
+				require.ErrorIs(t, err, workspace.ErrStaleCheckout)
 				return
 			}
 			require.NoError(t, err)
@@ -146,10 +145,10 @@ func TestVerifySessionDirectory(t *testing.T) {
 	plain, err := m.svc.VerifySessionDirectory(ctx, "/plain", mo.None[string]())
 
 	// Assert only a verified canonical directory without a required Git identity can launch.
-	require.ErrorIs(t, protected, web.ErrBrowserProtectedPath)
-	require.ErrorIs(t, replaced, web.ErrBrowserStaleCheckout)
+	require.ErrorIs(t, protected, workspace.ErrWorkingDirectoryProtected)
+	require.ErrorIs(t, replaced, workspace.ErrStaleCheckout)
 	require.ErrorIs(t, unavailable, gitFailure)
-	require.ErrorIs(t, empty, web.ErrBrowserNoWorkingDirectory)
+	require.ErrorIs(t, empty, workspace.ErrNoWorkingDirectory)
 	require.NoError(t, err)
 	require.Equal(t, "/plain", plain)
 }
@@ -265,35 +264,31 @@ func TestResolveProjectCheckout(t *testing.T) {
 					w.Ownership, w.BaseRef = workspace.OwnershipExternal, mo.None[string]()
 				}
 				path, id, base = w.Path, mo.Some(w.ID), w.BaseRef
-				m.repo.EXPECT().GetWorktree(ctx, w.ID).Return(w, nil).Times(3)
+				m.repo.EXPECT().GetWorktree(ctx, w.ID).Return(w, nil).Times(2)
 			}
-			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(3)
-			m.dirs.EXPECT().ResolveWorkingDirectory(path).Return(path, nil).Times(3)
+			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(2)
+			m.dirs.EXPECT().ResolveWorkingDirectory(path).Return(path, nil).Times(2)
 			if p.IsGit() {
 				m.git.EXPECT().
 					InspectCheckout(ctx, path).
 					Return(checkoutFixture(p, path, id.IsSome(), false), nil).
-					Times(3)
+					Times(2)
 			}
 
-			// Act through the Workbench, file browser, and terminal verification ports.
+			// Act through the binding and shared live-directory ports.
 			binding, err := m.svc.ResolveProjectCheckout(ctx, p.Key, id)
-			files, fileErr := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
-			terminal, terminalErr := m.svc.VerifyProjectCheckoutDirectory(ctx, p.Key, id)
+			dir, dirErr := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
 
 			// Assert no surface substitutes a different directory or invents Git metadata.
 			require.NoError(t, err)
 			require.Equal(t, workbench.ProjectCheckout{
 				ProjectKey:   p.Key,
-				WorktreeID:   id,
 				PhysicalCWD:  path,
 				GitCommonDir: p.GitCommonDir,
 				BaseRef:      base,
 			}, binding)
-			require.NoError(t, fileErr)
-			require.Equal(t, path, files)
-			require.NoError(t, terminalErr)
-			require.Equal(t, path, terminal)
+			require.NoError(t, dirErr)
+			require.Equal(t, path, dir)
 		})
 	}
 }
@@ -326,11 +321,10 @@ func TestProjectCheckoutDirectoryFailures(t *testing.T) {
 			_, denied := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
 			_, stale := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
 			// Assert the error retains its category and any underlying cause.
-			require.ErrorIs(t, missing, web.ErrBrowserMissingDirectory)
+			require.ErrorIs(t, missing, workspace.ErrMissingWorkingDirectory)
 			require.ErrorIs(t, missing, fs.ErrNotExist)
-			require.ErrorIs(t, denied, web.ErrBrowserProtectedPath)
 			require.ErrorIs(t, denied, workspace.ErrWorkingDirectoryProtected)
-			require.ErrorIs(t, stale, web.ErrBrowserStaleCheckout)
+			require.ErrorIs(t, stale, workspace.ErrStaleCheckout)
 		})
 	}
 }
@@ -367,14 +361,14 @@ func TestProjectCheckoutGitFailures(t *testing.T) {
 			)
 
 			// Act on each unavailable or invalid checkout observation.
-			_, stale := m.svc.VerifyProjectCheckoutDirectory(ctx, p.Key, id)
-			_, missing := m.svc.VerifyProjectCheckoutDirectory(ctx, p.Key, id)
-			_, denied := m.svc.VerifyProjectCheckoutDirectory(ctx, p.Key, id)
+			_, stale := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
+			_, missing := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
+			_, denied := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
 
 			// Assert repointing and disappearance are classified independently of protection.
-			require.ErrorIs(t, stale, web.ErrBrowserStaleCheckout)
-			require.ErrorIs(t, missing, web.ErrBrowserMissingDirectory)
-			require.ErrorIs(t, denied, web.ErrBrowserProtectedPath)
+			require.ErrorIs(t, stale, workspace.ErrStaleCheckout)
+			require.ErrorIs(t, missing, workspace.ErrMissingWorkingDirectory)
+			require.ErrorIs(t, denied, workspace.ErrWorkingDirectoryProtected)
 		})
 	}
 }

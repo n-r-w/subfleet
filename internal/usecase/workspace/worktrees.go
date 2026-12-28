@@ -322,7 +322,7 @@ func (s *Service) readyWorktree(ctx context.Context, key, id string) (workspace.
 
 // validateWorktreeOrigin checks membership and checkout identity for an already resolved physical directory.
 func (s *Service) validateWorktreeOrigin(ctx context.Context, w workspace.Worktree, physical string) error {
-	if physical != w.Path && !workspace.IsStrictlyInside(physical, w.Path) {
+	if !workspace.ContainsPath(w.Path, physical) {
 		return workspace.ErrWorktreeNotFound
 	}
 	p, err := s.repo.GetProject(ctx, w.ProjectKey)

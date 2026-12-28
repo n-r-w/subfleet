@@ -6,7 +6,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
 	"github.com/n-r-w/subfleet/internal/usecase/terminal"
@@ -56,7 +55,7 @@ func (s *Service) ProjectCheckoutScope(
 	return binding.PhysicalCWD, err
 }
 
-// ResolveProjectCheckoutDirectory verifies the directory used by the project file browser.
+// ResolveProjectCheckoutDirectory verifies the live directory of a registered checkout.
 func (s *Service) ResolveProjectCheckoutDirectory(
 	ctx context.Context,
 	projectKey string,
@@ -64,15 +63,6 @@ func (s *Service) ResolveProjectCheckoutDirectory(
 ) (string, error) {
 	binding, err := s.ResolveProjectCheckout(ctx, projectKey, worktreeID)
 	return binding.PhysicalCWD, err
-}
-
-// VerifyProjectCheckoutDirectory verifies the live directory for a terminal launch.
-func (s *Service) VerifyProjectCheckoutDirectory(
-	ctx context.Context,
-	projectKey string,
-	worktreeID mo.Option[string],
-) (string, error) {
-	return s.ResolveProjectCheckoutDirectory(ctx, projectKey, worktreeID)
 }
 
 // ResolveProjectCheckout verifies a registered directory and returns its checkout binding.
@@ -97,14 +87,14 @@ func (s *Service) ResolveProjectCheckout(
 		return workbench.ProjectCheckout{}, checkoutDirectoryError(err)
 	}
 	if info.MissingOnDisk {
-		return workbench.ProjectCheckout{}, web.ErrBrowserMissingDirectory
+		return workbench.ProjectCheckout{}, workspace.ErrMissingWorkingDirectory
 	}
 	if worktreeID.IsSome() {
 		if !info.MatchesLinked(physical, binding.GitCommonDir) {
-			return workbench.ProjectCheckout{}, web.ErrBrowserStaleCheckout
+			return workbench.ProjectCheckout{}, workspace.ErrStaleCheckout
 		}
 	} else if !info.MatchesMain(physical, binding.GitCommonDir.OrEmpty()) {
-		return workbench.ProjectCheckout{}, web.ErrBrowserStaleCheckout
+		return workbench.ProjectCheckout{}, workspace.ErrStaleCheckout
 	}
 	return binding, nil
 }
@@ -132,7 +122,6 @@ func (s *Service) recordedProjectCheckout(
 	}
 	return workbench.ProjectCheckout{
 		ProjectKey:   p.Key,
-		WorktreeID:   worktreeID,
 		PhysicalCWD:  path,
 		GitCommonDir: p.GitCommonDir,
 		BaseRef:      base,

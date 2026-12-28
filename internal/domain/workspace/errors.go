@@ -91,6 +91,12 @@ func (ProjectHasManagedWorktreesError) Unwrap() error { return ErrProjectHasMana
 var (
 	// ErrWorkingDirectoryProtected means the host path policy rejected a directory.
 	ErrWorkingDirectoryProtected = errors.New("protected working directory")
+	// ErrNoWorkingDirectory means there is no recorded directory.
+	ErrNoWorkingDirectory = errors.New("no registered working directory")
+	// ErrMissingWorkingDirectory means the recorded directory is unavailable.
+	ErrMissingWorkingDirectory = errors.New("working directory is unavailable")
+	// ErrStaleCheckout means the live directory or Git identity differs from the recorded checkout.
+	ErrStaleCheckout = errors.New("working directory has changed")
 	// ErrInvalidRequest indicates that a workspace selection is malformed.
 	ErrInvalidRequest = errors.New("invalid workspace request")
 	// ErrOperationConflict indicates mismatched reuse of a provisioning operation ID.
