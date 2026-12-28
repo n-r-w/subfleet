@@ -112,7 +112,11 @@ func (s *Service) Fetch(ctx context.Context, root string, remote mo.Option[strin
 		return gitops.FetchResult{}, err
 	}
 	if err := s.worktrees.FetchRemote(ctx, root, name); err != nil {
-		return gitops.FetchResult{}, err
+		// The worktree adapter already includes captured stderr in the cause.
+		return gitops.FetchResult{}, &gitops.CommandError{
+			Cause:  err,
+			Stderr: "",
+		}
 	}
 	return gitops.FetchResult{Remote: name}, nil
 }

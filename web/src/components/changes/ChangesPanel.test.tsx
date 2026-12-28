@@ -233,6 +233,7 @@ it('shows a short committed base and the committed diff status', async () => {
   const base = 'refs/remotes/origin/main';
   const fixture = installCheckout({
     ...mixedChanges,
+    git_state: { ...checkoutState, compare_refs: [base, 'origin/release'] },
     committed: {
       base_ref: base,
       files: [{ path: 'report.txt', status: 'A', added: 5, preview: 'text' }],
@@ -252,6 +253,13 @@ it('shows a short committed base and the committed diff status', async () => {
     'title',
     base,
   );
+  fireEvent.click(screen.getByRole('button', { name: 'Compare to origin/main ›' }));
+  expect(
+    await screen.findByRole('button', { name: 'origin/main', current: true }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'origin/release', current: false }),
+  ).toBeInTheDocument();
   fireEvent.click(await screen.findByRole('button', { name: 'report.txt' }));
 
   // Assert the patch label and badge are human-readable, while the request retains the full ref.
@@ -314,11 +322,14 @@ it('confirms Commit & Push and recommends Fetch when the remote rejects the push
     upstream_branch: undefined,
   };
   const initial = { ...mixedChanges, git_state: state };
+  let commitCount = 0;
   const fixture = installCheckout(initial, () => {
+    commitCount += 1;
     fixture.replace({
       ...initial,
       files: initial.files.map((file) => ({ ...file, index: { status: '' } })),
     });
+    if (commitCount > 1) return { committed: true, commit_oid: 'next', short_oid: 'next' };
     return {
       committed: true,
       commit_oid: 'new',
@@ -362,9 +373,34 @@ it('confirms Commit & Push and recommends Fetch when the remote rejects the push
   const fetchButton = await screen.findByRole('button', { name: 'Fetch' });
   await waitFor(() => expect(fetchButton).toBeEnabled());
 
+  // Act by staging and committing another local change without attempting a push.
+  const row = within(screen.getByRole('button', { name: 'new.ts' }).parentElement as HTMLElement);
+  fireEvent.click(row.getByRole('button', { name: 'Stage' }));
+  fixture.replace(initial);
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Commit message' }), {
+    target: { value: 'Local follow-up' },
+  });
+  const commitButton = screen.getByRole('button', { name: 'Commit' });
+  await waitFor(() => expect(commitButton).toBeEnabled());
+  fireEvent.click(commitButton);
+  // Assert a standalone commit does not resolve the rejected push.
+  await waitFor(() =>
+    expect(fixture.requests.at(-1)).toEqual({
+      endpoint: 'commit',
+      body: {
+        root: '/repo',
+        expected_branch: 'feat',
+        expected_index_hash: 'index-1',
+        message: 'Local follow-up',
+      },
+    }),
+  );
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Fetch' })).toBeEnabled());
+  expect(screen.getByText(/Push failed: Remote advanced/)).toBeVisible();
+
   // Act by fetching and revealing actual divergence.
   fixture.replace({ ...initial, files: [], git_state: { ...checkoutState, ahead: 1, behind: 1 } });
-  fireEvent.click(fetchButton);
+  fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
   // Assert live divergence, not the earlier push failure, controls the recommendation.
   expect(await screen.findByText(/This branch and its upstream have diverged/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Fetch' })).toBeEnabled();

@@ -27,7 +27,7 @@ See [terms.md](terms.md), [docs/terms.md](../../../terms.md), and [RM50 architec
    - `GET /api/v1/web/tasks/{id}/changes` and `GET /api/v1/web/tasks/{id}/diff` remain backward-compatible for existing callers while additively carrying `project_key`, `git_state`, `committed`, `recent_commits`, `selected_commit`, and scoped historical diff selectors (`layer`, `base`, `commit`) end to end through URL, cache keys, and drawer paging. History/base lookup failures never hide local uncommitted changes.
 2. **Serialized Git Mutations, Hosted Review & AI Drafting (`usecase/gitops`)**:
    - Uses a lightweight per-physical-root mutex inside `usecase/gitops` to prevent concurrent Git writes on the same checkout while keeping unrelated checkouts concurrent.
-   - Enforces reviewed preconditions (`expected_branch` and `expected_index_hash` on commits; explicit `remote`, destination ref, and `expected_upstream_oid` on publish/lease push), `--literal-pathspecs`, exact confirmed leaf lists on `DeleteUntracked`, `hostfile` exclusion on reads/diffs/drafts, and `--no-overwrite-ignore` / `merge.autoStash=false` safety flags.
+   - Enforces reviewed preconditions (`expected_branch` and `expected_index_hash` on commits; explicit `remote`, destination ref, and `expected_upstream_oid` on publish/lease push), literal path selection, exact confirmed leaf lists on `DeleteUntracked`, `hostfile` exclusion on reads/diffs/drafts, and `--no-overwrite-ignore` / `--no-autostash` safety flags.
 3. **Lightweight Optional Driver `TextGenerator` Capability (`infra/driver/{pi,codex}`)**:
    - `pi` and `codex` implement `usecase/gitops.TextGenerator` via their native ephemeral/read-only/no-MCP one-shot CLI flags (`pi --print`, `codex exec`), reusing `proc` process-group teardown on `ctx.Done()`. `internal/app` injects `map[driver.Kind]gitops.TextGenerator` directly into `usecase/gitops`, serving as the single source of truth for writing-backend discovery, RM50 validation, and drafting.
 4. **Lazy-Loaded Web Workbench Architecture**:
@@ -39,7 +39,7 @@ See [terms.md](terms.md), [docs/terms.md](../../../terms.md), and [RM50 architec
 - `internal/usecase/gitops` (new): Application orchestrator for selected-checkout mutations, hosted review status/creation, writing-backend discovery/validation, and AI commit/review drafting. Consumes `CheckoutAuthorizer` (`usecase/workbench.Reviewer`), `GitExecutor` (`infra/gitops`), `HostedReviewer` (`infra/hostreview`), `SettingsReader` (`usecase/settings`), `CatalogReader` (`usecase/catalog`), `TextGenerator` map (`infra/driver/{pi,codex}`), and `LiveNotifier` (`usecase/live`). Implements `controller/web.GitOpsUsecase`.
 - `internal/usecase/workbench` (existing, extended): Extends `Reviewer` with live project/worktree association (`WorkspaceCheckouts`), base/committed/recent-commit inspection (`GitInspector`), historical single-file diffs, and implements `usecase/gitops.CheckoutAuthorizer`.
 - `internal/usecase/workspace` (existing, extended): Provides read-only live checkout binding lookup (`ResolveCheckoutBinding`) for `Reviewer` using `domain/workspace.CheckoutIndex.Associate`.
-- `internal/infra/gitops` (new): Safe, non-shell `git --literal-pathspecs -C <root>` adapter injecting `infra/hostfile.Service` and reusing `infra/gitworktree.Service` for shared ref inspection, default-branch resolution, literal branch validation, and remote fetch. Owns `index_hash`, committed/recent-commit inspection, bounded full-prompt diff extraction, and selected-checkout write commands. Implements `usecase/workbench.GitInspector` and `usecase/gitops.GitExecutor`.
+- `internal/infra/gitops` (new): Safe, non-shell `git -C <root>` adapter injecting `infra/hostfile.Service` and reusing `infra/gitworktree.Service` for shared ref inspection, default-branch resolution, literal branch validation, and remote fetch. Owns `index_hash`, committed/recent-commit inspection, bounded full-prompt diff extraction, and selected-checkout write commands. Implements `usecase/workbench.GitInspector` and `usecase/gitops.GitExecutor`.
 - `internal/infra/hostreview` (new): Remote URL parser and non-shell `gh`/`glab` CLI adapter for CLI availability/auth classification, repository-scoped open PR/MR lookup, and explicit PR/MR creation via stdin body/description flags. Implements `usecase/gitops.HostedReviewer`.
 - `internal/infra/driver/{pi,codex}` (existing, extended): Implement `usecase/gitops.TextGenerator` using native isolated one-shot CLI invocations (`pi --print --no-session --no-tools --no-mcp --no-approve`, `codex exec --ephemeral --sandbox read-only --ignore-user-config --no-subagents -o <tmpFile>`).
 - `internal/controller/web` (existing, extended): Extends `review.go` DTO mapping and adds `gitops.go` implementing generated TypeSpec Git/review/draft endpoints.
@@ -118,9 +118,9 @@ flowchart LR
 
 - **Local per-checkout serialization:** A lightweight per-root mutex inside `usecase/gitops` prevents concurrent Git writes on the same checkout while unrelated checkouts run concurrently.
 - **Reviewed preconditions:** Commits verify `expected_branch` and `expected_index_hash` (computed over staged diff/status so intent-to-add changes are detected); publish/push bind explicit `remote` and destination branch; lease push passes `--force-with-lease=<destBranch>:<expectedUpstreamOID>` and never falls back to `--force`.
-- **Literal pathspecs & confirmed untracked lists:** `--literal-pathspecs` prevents glob expansion; `DeleteUntracked` deletes only verified untracked paths from the explicit confirmed list.
+- **Literal pathspecs & confirmed untracked lists:** Use `--literal-pathspecs` for commands receiving plain literal paths, not for commands using explicit pathspec magic; `DeleteUntracked` deletes only verified untracked paths from the explicit confirmed list.
 - **Protected-path enforcement on reads, diffs & drafting:** `hostfile.Service` pre-excludes protected paths on reads, committed/historical diffs (checking both rename sides), and AI draft inputs so protected content is never shown or sent to a model.
-- **No implicit actions or autostash:** `Pull` sets `merge.autoStash=false` and `rebase.autoStash=false`; `switch` sets `--no-overwrite-ignore`; no endpoint combines staging with committing or pushing with review submission.
+- **No implicit actions or autostash:** `Pull` uses `--no-autostash`; `switch` sets `--no-overwrite-ignore`; no endpoint combines staging with committing or pushing with review submission.
 
 ## Configuration
 
@@ -137,12 +137,12 @@ flowchart LR
 
 ### Security
 
-- All Git, hosting CLI, and text-generation CLI commands run without a shell (`exec.CommandContext`), use `--literal-pathspecs` and `--` separators, enforce checkout-root confinement and `hostfile.Service` protection on reads/diffs/drafts, and isolate AI drafting via native ephemeral/read-only/no-MCP flags without touching Antigravity auth.
+- All Git, hosting CLI, and text-generation CLI commands run without a shell (`exec.CommandContext`), use `--` separators where supported, enforce checkout-root confinement and `hostfile.Service` protection on reads/diffs/drafts, and isolate AI drafting via native ephemeral/read-only/no-MCP flags without touching Antigravity auth.
 
 ### Reliability and Observability
 
 - Structured `slog` logging records operation kind, checkout root, duration, and errors without dumping diff contents.
-- Original Git, `gh`/`glab`, and driver errors are preserved verbatim in API responses and UI diagnostics.
+- Git and hosting CLI adapters use `gitops.CommandError` for command failures. Original Git, `gh`/`glab`, and driver diagnostics are preserved in API responses and UI diagnostics.
 
 ## Evolution, Compatibility, and Transition
 

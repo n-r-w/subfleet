@@ -88,9 +88,16 @@ func (s *checkoutStatus) header(record string) {
 // parseEntry preserves literal paths, including spaces, tabs and newlines.
 func parseEntry(record string) (statusEntry, error) {
 	const ordinary, normalFields, conflictFields = "1", 9, 11
+	const submodulePrefix = "S"
 	kind, path, _ := strings.Cut(record, " ")
 	if kind == untracked {
-		return statusEntry{kind: kind, path: path, x: unchanged, y: unchanged, submodule: false}, nil
+		return statusEntry{
+			kind:      kind,
+			path:      path,
+			x:         unchanged,
+			y:         unchanged,
+			submodule: false,
+		}, nil
 	}
 	var count int
 	switch kind {
@@ -106,8 +113,11 @@ func parseEntry(record string) (statusEntry, error) {
 		return statusEntry{}, fmt.Errorf("invalid Git status record %q", record)
 	}
 	return statusEntry{
-		kind: kind, path: fields[count-1], x: fields[1][0], y: fields[1][1],
-		submodule: strings.HasPrefix(fields[2], "S"),
+		kind:      kind,
+		path:      fields[count-1],
+		x:         fields[1][0],
+		y:         fields[1][1],
+		submodule: strings.HasPrefix(fields[2], submodulePrefix),
 	}, nil
 }
 

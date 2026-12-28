@@ -4,7 +4,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
-	"os/exec"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
@@ -96,9 +95,6 @@ func gitErrorCode(err error, upstream bool) (code webapi.WebGitErrorCode, status
 	}
 	if upstream {
 		if _, command := errors.AsType[*gitops.CommandError](err); command {
-			return webapi.WebGitErrorCodeCommandFailed, http.StatusBadGateway
-		}
-		if _, command := errors.AsType[*exec.ExitError](err); command {
 			return webapi.WebGitErrorCodeCommandFailed, http.StatusBadGateway
 		}
 	}

@@ -163,8 +163,8 @@ func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) 
 			CommittedLayer: committedLayer,
 		}, nil
 	}
-	if errors.Is(err, gitops.ErrInvalidRef) || errors.Is(err, gitops.ErrInvalidPath) ||
-		errors.Is(err, workspace.ErrInvalidRequest) {
+	if !errors.Is(err, review.ErrStale) && (errors.Is(err, gitops.ErrInvalidRef) ||
+		errors.Is(err, gitops.ErrInvalidPath) || errors.Is(err, workspace.ErrInvalidRequest)) {
 		return webapi.GetDiff400JSONResponse{Error: err.Error()}, nil
 	}
 	detail, status := reviewError(err)

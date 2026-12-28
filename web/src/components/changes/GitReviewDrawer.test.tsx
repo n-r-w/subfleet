@@ -68,6 +68,7 @@ it('opens an existing MR instead of creating a duplicate', async () => {
 it('requires a recheck after an uncertain submission and then creates a draft', async () => {
   // Arrange
   let attempt = 0;
+  const created = { number: 43, title: 'Example', url: 'https://example.test/43', draft: true };
   const create = vi.fn();
   vi.stubGlobal(
     'fetch',
@@ -80,11 +81,13 @@ it('requires a recheck after an uncertain submission and then creates a draft', 
             { error: 'Connection closed after submit', code: 'command_failed' },
             { status: 502 },
           );
-        return Response.json({
-          review: { number: 43, title: 'Example', url: 'https://example.test/43', draft: true },
-        });
+        return Response.json({ review: created });
       }
-      return Response.json(reviewStatus);
+      return Response.json(
+        attempt === 2
+          ? { ...reviewStatus, lookup_status: 'found', existing: created }
+          : reviewStatus,
+      );
     }),
   );
   openReview();
@@ -118,6 +121,39 @@ it('requires a recheck after an uncertain submission and then creates a draft', 
     description: '',
     draft: true,
   });
+});
+
+// Reopening the drawer after the hosted review closes shows the editable draft, not the receipt.
+it('discards the creation receipt on close and trusts a fresh lookup on reopen', async () => {
+  // Arrange an open review only after creation, then let it be closed externally.
+  const created = { number: 44, title: 'Example', url: 'https://example.test/44', draft: false };
+  let lookup = reviewStatus;
+  const fetch = vi.fn(async (_input, options) => {
+    if (options?.method === 'POST') {
+      lookup = { ...reviewStatus, lookup_status: 'found', existing: created };
+      return Response.json({ review: created });
+    }
+    return Response.json(lookup);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const show = openReview();
+
+  // Act by creating, closing the drawer, then reopening after the host closes the review.
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), {
+    target: { value: 'Example' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Create MR' }));
+  expect(await screen.findByRole('link', { name: 'Open MR !44' })).toBeVisible();
+  show(false);
+  lookup = reviewStatus;
+  fetch.mockClear();
+  show(true);
+
+  // Assert a fresh lookup restores the editable form while retaining the title.
+  expect(await screen.findByRole('textbox', { name: 'Title' })).toHaveValue('Example');
+  expect(screen.getByRole('textbox', { name: 'Description' })).toBeEnabled();
+  expect(screen.queryByRole('link', { name: 'Open MR !44' })).toBeNull();
+  expect(fetch).toHaveBeenCalled();
 });
 
 // Reselecting a canonical branch restores its draft even though it was initially inferred.
@@ -240,7 +276,7 @@ it('cancels the old pair’s generation and keeps both copy controls in fallback
   const fallback = {
     ...reviewStatus,
     cli_status: 'unauthenticated' as const,
-    cli_reason: 'Run glab auth login',
+    cli_reason: 'run glab: auth login required',
     lookup_status: 'unavailable' as const,
   };
   let signal: AbortSignal | undefined;
@@ -272,8 +308,11 @@ it('cancels the old pair’s generation and keeps both copy controls in fallback
     finish?.(Response.json({ title: 'Late', description: 'Late body' }));
   });
   expect(await screen.findByRole('textbox', { name: 'Title' })).toHaveValue('');
-  expect(screen.getByRole('button', { name: 'Copy title' })).toBeEnabled();
-  expect(screen.getByRole('button', { name: 'Copy description' })).toBeEnabled();
-  expect(screen.getByText('Run glab auth login')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Copy title' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Copy description' })).toBeDisabled();
+  expect(screen.getByPlaceholderText('Title')).toBeVisible();
+  expect(screen.getByPlaceholderText('Description')).toBeVisible();
+  const warning = screen.getByText(fallback.cli_reason);
+  expect(warning.textContent).toBe(fallback.cli_reason);
   expect(screen.queryByRole('checkbox', { name: 'Draft' })).toBeNull();
 });

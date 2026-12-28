@@ -22,7 +22,6 @@ export interface ReviewDraft {
   /** Creation is in flight, even if the drawer is closed. */ submitting?: boolean;
   /** Original error from creation, if any. */ submitError?: string;
   /** An uncertain result requires a fresh lookup before retry. */ needsRecheck?: boolean;
-  /** Creation succeeded for this pair. */ createdReview?: GitSchemas['WebGitHostedReview'];
 }
 
 /** Empty form for a pair with no stored edits. */

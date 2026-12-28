@@ -1,7 +1,7 @@
 import { CopyOutlined, StopOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Input, Select, Spin } from 'antd';
 import { useId, useState } from 'react';
-import { git } from '../../api/git';
+import { type GitSchemas, git } from '../../api/git';
 import { copyText } from '../../utils/clipboard';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import {
@@ -17,6 +17,9 @@ import {
 import { useDraftRequest } from './useDraftRequest';
 import { WritingIcon } from './WritingIcon';
 import './git-review.css';
+
+/** Review returned by hosted creation or lookup. */
+type HostedReview = GitSchemas['WebGitHostedReview'];
 
 /** Hosted review form for committed source-to-target changes. */
 export default function GitReviewDrawer({
@@ -43,6 +46,19 @@ export default function GitReviewDrawer({
   const identity = canonical && status ? reviewPairKey(canonical, status) : undefined;
   const request = useDraftRequest(identity ?? '');
   const [copied, setCopied] = useState<string>();
+  const [createdReview, setCreatedReview] = useState<HostedReview | undefined>();
+  const authoritativeLookup =
+    status?.lookup_status === 'found' || status?.lookup_status === 'not_found'
+      ? query.dataUpdatedAt
+      : undefined;
+  const [receiptPair, setReceiptPair] = useState(identity);
+  const [receiptLookup, setReceiptLookup] = useState(authoritativeLookup);
+  // Only a new definitive lookup or a different pair supersedes this drawer's receipt.
+  if (receiptPair !== identity || (authoritativeLookup && authoritativeLookup !== receiptLookup)) {
+    setReceiptPair(identity);
+    setReceiptLookup(authoritativeLookup);
+    setCreatedReview(undefined);
+  }
   const draft = (identity && drafts.get(identity)) || emptyReviewDraft;
   const save = (patch: Partial<ReviewDraft>) => {
     if (identity)
@@ -53,7 +69,7 @@ export default function GitReviewDrawer({
     save(next);
   };
   const kind = reviewKind(status?.provider ?? context.status?.provider);
-  const existing = draft.createdReview ?? status?.existing;
+  const existing = createdReview ?? status?.existing;
   const cliReady = status?.cli_status === 'ready';
   const submitReady =
     cliReady &&
@@ -98,7 +114,8 @@ export default function GitReviewDrawer({
         description: draft.description,
         draft: draft.draft,
       });
-      save({ submitting: false, createdReview: result.review });
+      save({ submitting: false });
+      setCreatedReview(result.review);
       void query.refetch();
     } catch (reason) {
       save({
@@ -118,6 +135,13 @@ export default function GitReviewDrawer({
   };
   const diagnostic =
     status?.cli_reason ?? (status?.lookup_status === 'error' ? status.lookup_error : undefined);
+  const cliPrefix = status?.cli_name ? `${status.cli_name}:` : undefined;
+  const normalizedDiagnostic = diagnostic?.trimStart().toLowerCase();
+  const showCLIPrefix =
+    cliPrefix &&
+    !cliReady &&
+    !normalizedDiagnostic?.startsWith(cliPrefix) &&
+    !normalizedDiagnostic?.startsWith(`run ${cliPrefix}`);
   const generateLabel = request.busy ? 'Stop generation' : 'Generate title and description';
   const createLabel = `Create ${draft.draft ? 'draft ' : ''}${kind}`;
   const canGenerate =
@@ -185,7 +209,7 @@ export default function GitReviewDrawer({
         {existing ? (
           <>
             <p>
-              {draft.createdReview
+              {createdReview
                 ? `${kind} created.`
                 : `An open ${kind} already exists for these branches.`}
             </p>
@@ -229,11 +253,13 @@ export default function GitReviewDrawer({
                 <IconButton
                   label="Copy title"
                   icon={<CopyOutlined />}
+                  disabled={!draft.title}
                   onClick={() => copy('title')}
                 />
               </div>
               <Input.TextArea
                 aria-label="Title"
+                placeholder="Title"
                 autoSize={{ minRows: 2, maxRows: 5 }}
                 disabled={!identity}
                 value={draft.title}
@@ -244,11 +270,13 @@ export default function GitReviewDrawer({
                 <IconButton
                   label="Copy description"
                   icon={<CopyOutlined />}
+                  disabled={!draft.description}
                   onClick={() => copy('description')}
                 />
               </div>
               <Input.TextArea
                 aria-label="Description"
+                placeholder="Description"
                 autoSize={{ minRows: 8, maxRows: 16 }}
                 disabled={!identity}
                 value={draft.description}
@@ -296,7 +324,7 @@ export default function GitReviewDrawer({
               ) : (
                 status && (
                   <div className="sf-git-review-warning" role="status">
-                    {status.cli_name && !cliReady && <strong>{status.cli_name}: </strong>}
+                    {showCLIPrefix && <strong>{cliPrefix} </strong>}
                     {diagnostic ??
                       (status.cli_status === 'no_remote'
                         ? 'No Git remote is configured for this review.'

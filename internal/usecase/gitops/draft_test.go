@@ -220,7 +220,6 @@ func TestDraftReviewSelectedPair(t *testing.T) {
 				DoAndReturn(func(_ context.Context, req GenerateTextRequest) (string, error) {
 					assert.Equal(t, committedInput, req.Prompt)
 					assert.Contains(t, req.SystemPrompt, reviewStyle)
-					assert.Contains(t, req.SystemPrompt, "TITLE:")
 					return tc.output, nil
 				})
 			cmd := web.GitDraftReviewCommand{

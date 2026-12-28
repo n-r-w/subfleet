@@ -13,7 +13,7 @@ Implement an extensible namespace-based shared settings subsystem stored in `sub
 ```txt
 - internal/domain/settings (new) - Scope, Source, Namespace, ValueKind, Value, FieldSpec, NamespaceSpec, ResolvedNamespace, ResolveNamespace, Patch, ValidationError
 - internal/repository/sqlite/migrations/029_shared_settings.sql (new) - creates shared_settings table
-- internal/repository/settings (new) - atomic SQLite Store implementation (service.go, store.go, store_integration_test.go)
+- internal/repository/settings (new) - atomic SQLite Store implementation (`service.go`, `store_integration_test.go`)
 - internal/repository/workspace/workspacetx/registry.go (existing) - delete project shared_settings inside DeleteProjectRegistryTx
 - internal/usecase/settings (new) - Service, NamespaceRegistration, update/reset, tests
 - internal/controller/web/settings.go (new) - HTTP handlers and strict typed DTO mapping for global/project settings routes

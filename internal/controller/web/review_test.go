@@ -4,6 +4,7 @@ package web
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -66,4 +67,28 @@ func TestReviewCheckoutContext(t *testing.T) {
 	require.Equal(t, changes.RootBranch, problem.RootBranch)
 	require.Equal(t, changes.RootPath, problem.RootPath)
 	require.Equal(t, changes.Workspaces, *problem.Workspaces)
+}
+
+// TestDiffStaleRef reports a vanished historical ref as a stale review selection.
+func TestDiffStaleRef(t *testing.T) {
+	t.Parallel()
+	// Arrange a historical preview whose selected commit no longer resolves.
+	r := NewMockReviewUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil)
+	r.EXPECT().Diff(gomock.Any(), ReviewTarget{
+		TaskID:    "task",
+		SessionID: mo.None[string](),
+	},
+		"/root", "app", gitops.DiffLayer("commit"), mo.None[string](), mo.Some("tip")).
+		Return(ReviewDiff{}, errors.Join(review.ErrStale, gitops.ErrInvalidRef))
+
+	// Act through the HTTP handler.
+	const url = "/api/v1/web/tasks/task/diff?root=/root&path=app&layer=commit&commit=tip"
+	response := workspaceHTTP(t, svc, http.MethodGet, url, "")
+
+	// Assert the conflict is classified as stale rather than an invalid request.
+	require.Equal(t, http.StatusConflict, response.Code)
+	var problem webapi.WebReviewError
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
+	require.Equal(t, webapi.WebReviewErrorCodeStale, problem.Code)
 }

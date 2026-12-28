@@ -15,11 +15,15 @@ Implement selected-checkout Git inspection and safe write operations, hosted Git
   - state.go       # CheckoutState, CommittedChanges, CommitSummary, CommitDetail, DiffLayer
   - actions.go     # CommitResult, PushResult, PushErrorKind, ReviewStatus, HostedReview, DraftResult
   - settings.go    # git.commit & git.review NamespaceSpecs, built-in default instructions, typed decoders
-  - errors.go      # Domain error sentinels and structured GitError
+  - errors.go      # Domain error sentinels and structured CommandError
 - internal/infra/gitops/ (new)
   - service.go     # Service constructor (injecting hostfile.Service and gitworktree.Service), safe git runner, literal path validation
-  - inspect.go     # InspectState (reusing gitworktree refs/defaults + index_hash + conflicts), CommittedChanges, RecentCommits, CommitDetail, CommittedPatch, CommitFilePatch
-  - write.go       # Stage, Unstage, DiscardTracked, DeleteUntracked, Commit, Push, Fetch, PullFFOnly, CheckoutBranch
+  - inspect.go     # InspectState (reusing gitworktree refs/defaults + index_hash + conflicts)
+  - status.go      # Porcelain status, index fingerprint, and protected path exclusions
+  - history.go     # CommittedChanges, RecentCommits, CommitDetail
+  - patch.go       # CommittedPatch, CommitFilePatch
+  - write.go       # Stage, Unstage, DiscardTracked, DeleteUntracked, Commit, CheckoutBranch
+  - remote.go      # Push, Fetch, PullFFOnly
   - draft_diff.go  # Bounded full-prompt staged diff and target...source log + diff extraction with hostfile pre-exclusion
   - *_integration_test.go
 - internal/infra/hostreview/ (new)
@@ -44,7 +48,8 @@ Implement selected-checkout Git inspection and safe write operations, hosted Git
 - internal/controller/web/ (existing)
   - interfaces.go  # Add GitOpsUsecase; extend ReviewUsecase signatures for base/commit/layer params
   - review.go / review_types.go # Map additive WebChanges & WebDiff fields
-  - gitops.go      # HTTP handlers and structured error mapping for /tasks/{id}/git/* and /git/writing-backends
+  - gitops.go      # HTTP handlers for /tasks/{id}/git/* and /git/writing-backends
+  - gitops_errors.go # Structured Git error mapping
 - internal/app/ (existing)
   - service.go     # Wire settings, gitops, hostreview, TextGenerator map, and RM50 namespace registrations
 - api/operator/main.tsp (existing)
@@ -143,7 +148,7 @@ In `api/operator/main.tsp` (all routes tagged `@tag("web")`, with concrete reque
 ### Behavior and Configuration
 
 1. **Exact Git CLI Operations (`internal/infra/gitops`)**:
-   - Every Git invocation uses `git --literal-pathspecs -C <root> --no-pager -c core.fsmonitor=false ...` with sanitized `GIT_*` env, `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0` (`GIT_OPTIONAL_LOCKS=0` on reads only).
+   - The Git operations runner uses `git -C <root> --no-pager -c core.fsmonitor=false ...` with sanitized `GIT_*` env, `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0` (`GIT_OPTIONAL_LOCKS=0` on reads only). It adds `--literal-pathspecs` only for plain literal path arguments, leaving explicit pathspec magic enabled for exclusions.
    - **Shared ref & fetch reuse**: Adds a focused read-only observation helper `ObserveRefs` inside `infra/gitworktree` (returning `domain/workspace` ref/remote/default facts reused by both `gitworktree.ListRefs` and `infra/gitops.InspectState`), plus reuses `FetchRemote` and `CheckRefFormat` (forbidding `@{-1}` and non-literal ref specs).
    - **`index_hash` (single canonical staged projection)**: Computed by one helper shared across `Changes`, `DraftCommit`, and `Commit`: hashes `hostfile`-filtered staged index entries (mode, OID, stage, path from `git ls-files --stage -z` combined with staged status flags `X != '.'` excluding working-tree-only `Y` columns) so later unstaged edits (`M.` → `MM`) never falsely invalidate a staged draft while `git add -N` and staging changes always update the hash.
    - **Protected-path enforcement on reads, diffs & drafting**:
@@ -158,6 +163,7 @@ In `api/operator/main.tsp` (all routes tagged `@tag("web")`, with concrete reque
      - `Push`: verifies configured `remote` and `destination_branch`; publishes with `git push --set-upstream -- <remote> HEAD:refs/heads/<destBranch>`, ordinary pushes with `git push -- <remote> HEAD:refs/heads/<destBranch>`, and lease-pushes with `git push --force-with-lease=refs/heads/<destBranch>:<expected_upstream_oid> -- <remote> HEAD:refs/heads/<destBranch>` (never falling back to bare `git push` or `--force`).
    - **Autostash & ignored-file protection**:
      - `PullFFOnly`: `git pull --ff-only --no-autostash`.
+     - `Fetch`: delegates remote refresh to `gitworktree` and wraps failures as `CommandError`, retaining the original cause and the stderr already captured in its text.
      - `CheckoutBranch`: validates branch via `gitworktree.CheckRefFormat`; create runs `git switch --no-overwrite-ignore -c <branch>` (or `git checkout -b <branch>` on unborn); switch runs `git switch --no-overwrite-ignore <branch>`.
 
 2. **Hosted Review Adapter (`internal/infra/hostreview`)**:
@@ -201,11 +207,11 @@ Depends on `RM50` migration `029_shared_settings.sql`. No additional migration i
 
 ## Security Considerations
 
-- All Git, hosting CLI, and text-generation commands execute without a shell (`exec.CommandContext`), use `--literal-pathspecs` and `--`, enforce checkout-root confinement and `hostfile.Service` protection on reads/diffs/drafts, isolate AI drafting via native read-only/no-tools/no-MCP flags, and preserve Antigravity authentication boundaries (`AGENTS.md`).
+- All Git, hosting CLI, and text-generation commands execute without a shell (`exec.CommandContext`), use `--` separators where supported, enforce checkout-root confinement and `hostfile.Service` protection on reads/diffs/drafts, isolate AI drafting via native read-only/no-tools/no-MCP flags, and preserve Antigravity authentication boundaries (`AGENTS.md`).
 
 ## Overengineering and Overspecification Considerations
 
-- **Complexity:** Every remaining safeguard (`--literal-pathspecs`, exact untracked leaf confirmation, `-c merge.autoStash=false`, `--no-overwrite-ignore`, `index_hash` + `expected_branch` on Commit, `--force-with-lease=<dest>:<oid>`, native one-shot `pi`/`codex` flags, and lazy `ChangesPanel`) is small, low-risk, and addresses a verified real-operation issue or hard build budget.
+- **Complexity:** Every remaining safeguard (`--literal-pathspecs`, exact untracked leaf confirmation, `--no-autostash`, `--no-overwrite-ignore`, `index_hash` + `expected_branch` on Commit, `--force-with-lease=<dest>:<oid>`, native one-shot `pi`/`codex` flags, and lazy `ChangesPanel`) is small, low-risk, and addresses a verified real-operation issue or hard build budget.
 - **Accepted limits / rejected assessment additions:**
   - Rejected writing three custom low-level JSON-RPC clients below execution actors and an ACP `TextGenProfile` hierarchy (`FND.01`): replaced with native `pi --print` and `codex exec` one-shot flags; `acp`/`tmux` are simply excluded from AI drafting.
   - Rejected cross-usecase `CheckoutGate` coupling `usecase/workspace.RemoveWorktree` with `usecase/gitops` (`FND.14`): kept a simple per-root mutex inside `usecase/gitops`; concurrently removing a worktree while pushing in the same single-owner tool is an accepted rare limit.

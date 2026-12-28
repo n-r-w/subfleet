@@ -401,6 +401,19 @@ func TestRemoteOperations(t *testing.T) {
 	require.ErrorIs(t, err, gitops.ErrLeaseRejected)
 	require.Equal(t, fixtureGit(t, peer, "rev-parse", "HEAD"), fixtureGit(t, remote, "rev-parse", "HEAD"))
 	require.Equal(t, "staged", fixtureGit(t, root, "diff", "--cached", "--name-only"))
+
+	// Act by fetching from a configured remote whose repository does not exist.
+	missing := filepath.Join(t.TempDir(), "missing.git")
+	fixtureGit(t, root, "remote", "set-url", "origin", missing)
+	_, err = s.Fetch(t.Context(), root, mo.Some("origin"))
+
+	// Assert the upstream failure retains its original exit error and stderr.
+	var command *gitops.CommandError
+	require.ErrorAs(t, err, &command)
+	var exit *exec.ExitError
+	require.ErrorAs(t, command.Cause, &exit)
+	require.ErrorContains(t, err, missing)
+	require.Equal(t, command.Cause.Error(), err.Error())
 }
 
 // TestCheckoutEdges admits detached branch creation and observes conflicts without dropping local state.

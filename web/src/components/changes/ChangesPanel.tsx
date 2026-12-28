@@ -273,8 +273,9 @@ function CheckoutChanges({
           if (result.committed)
             update({
               draft: { text: '' },
-              partial:
-                result.push_succeeded === false ? { branch: state.branch, result } : undefined,
+              ...(result.push_succeeded !== undefined && {
+                partial: result.push_succeeded ? undefined : { branch: state.branch, result },
+              }),
             });
         } else if (action === 'fetch') {
           await git.fetch(task, {

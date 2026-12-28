@@ -321,6 +321,8 @@ export function ScopeControls({
                           type="text"
                           size="small"
                           title={ref}
+                          aria-current={ref === base}
+                          icon={<CheckOutlined aria-hidden />}
                           onClick={() => choose({ ...scope, base: ref }, true)}
                         >
                           {formatRefLabel(ref)}

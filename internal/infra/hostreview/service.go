@@ -186,11 +186,13 @@ func parseRemote(raw string) remote {
 	if repo == "" {
 		return unsupported
 	}
+	const githubHost, githubHostSuffix, githubHostPrefix = "github.com", ".github.com", "github."
+	const gitlabHostMarker = "gitlab"
 	provider := gitops.ProviderUnsupported
 	switch {
-	case host == "github.com", strings.HasSuffix(host, ".github.com"), strings.HasPrefix(host, "github."):
+	case host == githubHost, strings.HasSuffix(host, githubHostSuffix), strings.HasPrefix(host, githubHostPrefix):
 		provider = gitops.ProviderGitHub
-	case strings.Contains(host, "gitlab"):
+	case strings.Contains(host, gitlabHostMarker):
 		provider = gitops.ProviderGitLab
 	}
 	return remote{host: strings.ToLower(u.Host), repo: repo, provider: provider}
@@ -246,15 +248,17 @@ func (r remote) lookup(
 
 // authFailure recognizes CLI authentication diagnostics without changing the displayed stderr.
 func authFailure(provider gitops.ReviewProvider, stderr string) bool {
+	const githubLogin, githubNotLoggedIn = "gh auth login", "not logged into"
+	const gitlabLogin, gitlabNoToken = "glab auth login", "no token"
 	diagnostic := strings.ToLower(stderr)
 	if unauthenticatedCode.MatchString(diagnostic) {
 		return true
 	}
 	switch provider {
 	case gitops.ProviderGitHub:
-		return strings.Contains(diagnostic, "gh auth login") || strings.Contains(diagnostic, "not logged into")
+		return strings.Contains(diagnostic, githubLogin) || strings.Contains(diagnostic, githubNotLoggedIn)
 	case gitops.ProviderGitLab:
-		return strings.Contains(diagnostic, "glab auth login") || strings.Contains(diagnostic, "no token")
+		return strings.Contains(diagnostic, gitlabLogin) || strings.Contains(diagnostic, gitlabNoToken)
 	case gitops.ProviderUnsupported, gitops.ProviderNone:
 		return false
 	}

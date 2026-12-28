@@ -153,6 +153,9 @@
 .sf-git-tree-line .sf-git-overflow.ant-btn {
   color: var(--sf-text);
 }
+:root:not([data-theme="light"]) .sf-git-tree-line .sf-git-overflow.ant-btn {
+  color: color-mix(in srgb, var(--sf-text) 80%, white);
+}
 .sf-changes-file-row[data-group="changes"] .sf-git-row-end {
   display: grid;
   grid-template-columns: minmax(78px, auto);
@@ -168,22 +171,40 @@
   .sf-changes-file-row[data-group="changes"] .sf-layer {
     visibility: visible;
   }
+  /* Align the resting stats without changing the touch layout. */
+  .sf-changes-file-row:is([data-group="staged"], [data-group="committed"]) .sf-git-row-end {
+    display: grid;
+    justify-items: end;
+  }
+  .sf-changes-file-row:is([data-group="staged"], [data-group="committed"]) .sf-git-row-end > * {
+    grid-area: 1 / 1;
+  }
   :is(
-      .sf-changes-file-row[data-group="changes"],
-      .sf-changes-file-row[data-group="staged"],
+      .sf-changes-file-row:is(
+        [data-group="changes"],
+        [data-group="staged"],
+        [data-group="committed"]
+      ),
       .sf-git-directory
     )
     .sf-changes-row-actions {
     opacity: 0;
     pointer-events: none;
   }
-  .sf-changes-file-row[data-group="changes"]:is(:hover, :focus-within, :has([data-open="true"]))
+  .sf-changes-file-row:is(
+      [data-group="changes"],
+      [data-group="staged"],
+      [data-group="committed"]
+    ):is(:hover, :focus-within, :has([data-open="true"]))
     .sf-layer {
     visibility: hidden;
   }
   :is(
-      .sf-changes-file-row[data-group="changes"],
-      .sf-changes-file-row[data-group="staged"],
+      .sf-changes-file-row:is(
+        [data-group="changes"],
+        [data-group="staged"],
+        [data-group="committed"]
+      ),
       .sf-git-directory
     ):is(:hover, :focus-within, :has([data-open="true"]))
     .sf-changes-row-actions {
